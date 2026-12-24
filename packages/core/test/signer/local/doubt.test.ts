@@ -154,6 +154,8 @@ describe("the answer to a transaction is lost", () => {
         assert.strictEqual(lost.transaction, keccak256(node.sends[0]!));
         assert.instanceOf(lost.cause, RpcError.RpcError);
         assert.include(lost.message, "refuses it: insufficient funds");
+        assert.strictEqual(lost.nonce, 0);
+        assert.include(lost.message, "send it at its nonce: fields: { nonce: 0 }");
         assert.deepStrictEqual(lost.pending?._tag, "Transactions");
         assert.strictEqual(distinct(node.sends).length, 1);
 

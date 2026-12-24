@@ -198,18 +198,25 @@ describe("a transaction the node lost", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
-  it.effect("a node with too many requests says nothing of it: the send fails with that", () => {
-    const node = pool();
-    const busy = RpcError.fromWire({ code: -32005, message: "too many requests" });
-    return Effect.gen(function* () {
-      yield* send();
-      yield* node.forget(0);
-      node.state.refuses = () => busy;
-      assert.strictEqual(yield* refused(), busy);
-      node.state.refuses = () => undefined;
-      assert.deepStrictEqual((yield* send(set)).nonces, [1]);
-    }).pipe(node.provide, Effect.provide(Alice));
-  });
+  for (const [code, message] of [
+    [-32005, "too many requests"],
+    [-32000, "execution aborted (timeout = 5s)"],
+    [-32603, "internal error"],
+  ] as const) {
+    it.effect(`"${message}" says nothing of it: the send fails with that`, () => {
+      const node = pool();
+      const busy = RpcError.fromWire({ code, message });
+      return Effect.gen(function* () {
+        yield* send();
+        yield* node.forget(0);
+        node.state.refuses = () => busy;
+        assert.strictEqual(yield* refused(), busy);
+        node.state.refuses = () => undefined;
+        assert.deepStrictEqual((yield* send(set)).nonces, [1]);
+        assert.deepStrictEqual(node.sends.map(nonceOf), [0, 0, 0, 1]);
+      }).pipe(node.provide, Effect.provide(Alice));
+    });
+  }
 
   it.effect("the node was never given it: what is above it is looked at", () => {
     const node = pool();
