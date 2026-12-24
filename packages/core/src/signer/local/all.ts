@@ -1,9 +1,9 @@
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, identity, Layer, Option } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
-import { Authorizer, type Both, Sender, Signer } from "../service.ts";
+import { Authorizer, type Both, Digests, Sender, Signer } from "../service.ts";
 
-/** What holds accounts: a `Signer`, a `Sender` or an `Authorizer`. */
+/** What holds accounts: any of the services of a signer. */
 interface Holds {
   readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
 }
@@ -81,6 +81,36 @@ const joined = (built: ReadonlyArray<Both>): Both => {
   };
 };
 
+/** Those of the signers that sign digests, as one. */
+const digesting = (built: ReadonlyArray<Digests["Service"]>): Digests["Service"] => {
+  const { accounts, ask } = together(built);
+  return {
+    accounts,
+    signDigest: (account, digest) => ask(account, (key) => key.signDigest(account, digest)),
+  };
+};
+
+/** What each signer gives, together: what only some of them give is given for those. */
+const merged = (built: ReadonlyArray<Context.Context<Signer | Sender>>) => {
+  const { signer, sender } = joined(
+    built.map((context) => ({
+      signer: Context.get(context, Signer),
+      sender: Context.get(context, Sender),
+    })),
+  );
+  const given = <I, S>(service: Context.Service<I, S>): ReadonlyArray<S> =>
+    built.flatMap((context) =>
+      Option.toArray(Context.getOption(context as Context.Context<never>, service)),
+    );
+  const authorizers = given(Authorizer);
+  const keys = given(Digests);
+  return Context.make(Signer, signer).pipe(
+    Context.add(Sender, sender),
+    authorizers.length === 0 ? identity : Context.add(Authorizer, authorizing(authorizers)),
+    keys.length === 0 ? identity : Context.add(Digests, digesting(keys)),
+  );
+};
+
 /** One of the signers, with what any of them can fail with and need. */
 type Built<L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>> = Layer.Layer<
   Signer | Sender,
@@ -90,32 +120,18 @@ type Built<L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>> = La
 
 /**
  * Layer: several signers as one: `from` picks the account. Each signs and sends. When some of them
- * are an `Authorizer`, so are they together, for the accounts of those.
+ * are an `Authorizer`, so are they together, for the accounts of those. So for `Digests`.
  */
 export const all = <const L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>>(
   ...signers: L
 ): Layer.Layer<
-  Signer | Sender | Extract<Layer.Success<L[number]>, Authorizer>,
+  Signer | Sender | Extract<Layer.Success<L[number]>, Authorizer | Digests>,
   Layer.Error<L[number]>,
   Layer.Services<L[number]>
 > =>
   Layer.effectContext(
     Effect.map(
       Effect.forEach(signers as ReadonlyArray<Built<L>>, (signer) => Layer.build(signer)),
-      (contexts) => {
-        const { signer, sender } = joined(
-          contexts.map((context) => ({
-            signer: Context.get(context, Signer),
-            sender: Context.get(context, Sender),
-          })),
-        );
-        const authorizers = contexts.flatMap((context) =>
-          Option.toArray(Context.getOption(context, Authorizer)),
-        );
-        const services = Context.add(Context.make(Signer, signer), Sender, sender);
-        return authorizers.length === 0
-          ? services
-          : Context.add(services, Authorizer, authorizing(authorizers));
-      },
+      merged,
     ),
   ) as never;

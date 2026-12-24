@@ -51,6 +51,7 @@ becomes of that nonce.
 | said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
 | refused it in words that nobody knows | is kept | the same bytes are sent again, for 3 seconds. When it says the same to the end, and does not have the transaction, it refused it |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
+| answered HTTP 401 or 403 | is given back, and the count is read again | the node did nothing: the send fails at once with the `TransportError` |
 | still did not answer, or refused it after a lost answer | is kept | the send gives its hash, for a wait to say what became of it. The count is read again before the next nonce is handed out |
 
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.

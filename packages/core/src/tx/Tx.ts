@@ -216,10 +216,10 @@ export interface Transactions {
   readonly atomic?: true;
 }
 
-/** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
+/** An id only the signer can resolve: a batch of a wallet, the operation of a smart account. */
 export interface Handle {
   readonly _tag: "Handle";
-  readonly kind: "eip5792" | (string & {});
+  readonly kind: "eip5792" | "erc4337" | (string & {});
   readonly id: string;
   /**
    * The transactions the calls went out in, when the signer said them as it took the calls. Some
@@ -249,15 +249,25 @@ export declare namespace Handle {
    * `"dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
    * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
+   *
+   * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
+   * a transaction with those of others, as in the bundle of a smart account: from the index
+   * `from` among the logs of that transaction, up to and without `to`. `Tx.wait` gives the
+   * receipt with those alone.
    */
   type Status =
     | { readonly _tag: "pending" }
-    | { readonly _tag: "included"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | {
+        readonly _tag: "included";
+        readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly logs?: { readonly from: number; readonly to: number };
+      }
     | {
         readonly _tag: "reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
+        readonly logs?: { readonly from: number; readonly to: number };
       }
     | { readonly _tag: "dropped" };
 }

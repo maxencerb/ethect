@@ -53,7 +53,10 @@ const signsOnly = Effect.gen(function* () {
 expectType<
   Same<
     typeof signsOnly,
-    Effect.Effect<Layer.Layer<Signer.Signer | Signer.Authorizer, Signer.Error>, Mnemonic.Error>
+    Effect.Effect<
+      Layer.Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>,
+      Mnemonic.Error
+    >
   >
 >();
 

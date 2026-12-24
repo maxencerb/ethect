@@ -68,6 +68,14 @@ export const emptyIfAbsent = <Item extends Schema.Top>(item: Item) =>
   );
 
 /**
+ * A field that is read when it is in the shape of `schema`, and left out otherwise: it never
+ * refuses the value it is in. For what a program can do without, and servers write in ways of
+ * their own.
+ */
+export const ifValid = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
+
+/**
  * A block number or a timestamp that a node writes as a JSON number rather
  * than in hex: a `bigint` all the same, as everywhere else.
  */
