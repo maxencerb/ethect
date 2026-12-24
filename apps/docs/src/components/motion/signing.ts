@@ -1319,95 +1319,162 @@ export const signing = {
       },
     ],
   },
-  "reference/signer/sign-typed-data": {
-    question: "How does the permit become an EIP-712 signature?",
+  "reference/signer/typed-data": {
+    question: "How does one struct serve the wallet and the contract?",
     paths: [
       {
-        label: "Local key",
-        summary: "Hash the permit and its domain before signing with the owner’s key.",
+        label: "Sign",
+        summary: "Write the data to sign from the struct, then give it to the signer.",
         demo: {
-          api: "Signer.signTypedData(permit)",
+          api: "Order({ domain, message })",
           moves: [
-            ["pack", ["1000000n", "nonce 0", "deadline"], "Permit", "1 USDC"],
-            ["hash", ["USD Coin v2", "chain 1", "USDC"], "Domain", "0x06c3…e335"],
-            ["hash", ["0x1901", "0x06c3…e335", "0xdf1c…10a8"], "Digest", "0xdb72…a1b9"],
-            ["sign", "0xdb72…a1b9", "Permit", "0x6b13…1b"],
+            ["pack", ["Order", "4 fields"], "Types", "Order"],
+            ["pack", ["Exchange v1", "chain 1", "1000000n"], "Data", "Typed data"],
+            ["Wallet", "sign Order", "Signature", "0x2f72…1b"],
           ],
         },
-        names: ["Permit", "Domain", "Digest", "Sign"],
+        names: ["Declare", "Fill", "Sign"],
+        steps: [
+          ["Program", "Declare `Order` once, with its four fields in order.", "TypedData.make"],
+          [
+            "Program",
+            "Call it with a domain and a message. The compiler checked both.",
+            "Domain + message",
+          ],
+          ["Wallet", "Show the fields and return the signature on approval.", "Signature"],
+        ],
+      },
+      {
+        label: "Encode",
+        summary: "Give the same struct to the contract that checks the signature.",
+        demo: {
+          api: "fill(order, signature)",
+          moves: [
+            ["pack", ["Order", "bytes"], "Inputs", "fill"],
+            ["pack", ["order", "0x2f72…1b"], "Data", "fill(Order, bytes)"],
+            ["Node", "raw fill", "Order", "Filled"],
+          ],
+        },
+        names: ["Declare", "Encode", "Send"],
         steps: [
           [
             "Program",
-            "Build `Permit` for `1_000_000n` units with nonce `0n`.",
-            "Permit: 1_000_000n",
+            "Use `Order` as an input of the function: it is a type of `Abi`.",
+            "inputs: [Order, bytes]",
           ],
           [
             "Program",
-            "Derive `EIP712Domain` from the USD Coin domain and check the fields.",
+            "Encode the message that was signed, with its signature.",
+            "fill(order, signature)",
+          ],
+          ["Node", "The contract hashes the same struct and accepts the order.", "Order filled"],
+        ],
+      },
+      {
+        label: "Too large",
+        summary: "See where a value the compiler cannot check is refused.",
+        demo: {
+          api: "Order → expiry 2⁴⁸",
+          moves: [
+            ["pack", ["maker", "expiry 2⁴⁸"], "Data", "Typed data"],
+            ["test", ["uint48", "2⁴⁸"], "Digest", "None", true],
+            ["store", "expiry", "Error", "SignerError", true],
+          ],
+        },
+        names: ["Fill", "Check", "Reject"],
+        steps: [
+          ["Program", "Fill the struct with an `expiry` of 49 bits.", "expiry: 2 ** 48"],
+          ["Signer", "Find that it is no `uint48` while computing the digest.", "Not a uint48"],
+          [
+            "Program",
+            "Receive a `SignerError` that names the field. The user saw nothing.",
+            "SignerError",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/signer/sign-typed-data": {
+    question: "How does the order become an EIP-712 signature?",
+    paths: [
+      {
+        label: "Local key",
+        summary: "Hash the order and its domain before signing with the maker’s key.",
+        demo: {
+          api: "Signer.signTypedData(Order({ … }))",
+          moves: [
+            ["pack", ["maker", "1000000n", "expiry"], "Order", "1 USDC"],
+            ["hash", ["Exchange v1", "chain 1", "0x5fbd…"], "Domain", "0x0732…2e29"],
+            ["hash", ["0x1901", "0x0732…2e29", "0xe049…5404"], "Digest", "0x988a…041e"],
+            ["sign", "0x988a…041e", "Order", "0x2f72…1b"],
+          ],
+        },
+        names: ["Order", "Domain", "Digest", "Sign"],
+        steps: [
+          ["Program", "Build `Order` for `1_000_000n` units of USDC.", "Order: 1_000_000n"],
+          [
+            "Program",
+            "Derive `EIP712Domain` from the domain of the exchange and check the fields.",
             "EIP712Domain",
           ],
           [
             "Program",
-            "Hash `0x1901`, the domain separator and the permit hash together.",
+            "Hash `0x1901`, the domain separator and the order hash together.",
             "EIP-712 digest",
           ],
           [
             "Signer",
-            "Sign the digest with the owner’s key and return the signature.",
-            "Owner signature",
+            "Sign the digest with the maker’s key and return the signature.",
+            "Maker signature",
           ],
         ],
       },
       {
         label: "Wallet",
-        summary: "Show the complete permit in the wallet on the matching chain.",
+        summary: "Show the complete order in the wallet on the matching chain.",
         demo: {
           api: "Signer.signTypedData → wallet",
           moves: [
             ["decode", "1000000n", "JSON", '"1000000"'],
             ["Wallet", "eth_chainId", "Chain", "1"],
-            ["pack", ["owner", "JSON"], "Prompt", "Permit"],
-            ["Wallet", "sign Permit", "Prompt", "0x6b13…1b"],
+            ["pack", ["maker", "JSON"], "Prompt", "Order"],
+            ["Wallet", "sign Order", "Prompt", "0x2f72…1b"],
           ],
         },
         names: ["Encode", "Chain", "Request", "Approve"],
         steps: [
           [
             "Program",
-            "Check the permit and write its big integers as decimal strings in JSON.",
-            "Permit JSON",
+            "Check the order and write its big integers as decimal strings in JSON.",
+            "Order JSON",
           ],
-          ["Wallet", "Confirm chain `1`, the chain in the USD Coin domain.", "chainId: 1"],
+          ["Wallet", "Confirm chain `1`, the chain in the domain.", "chainId: 1"],
           [
             "Signer",
-            "Pass the owner and the JSON to `eth_signTypedData_v4`.",
+            "Pass the maker and the JSON to `eth_signTypedData_v4`.",
             "eth_signTypedData_v4",
           ],
-          ["Wallet", "Show the fields and return the signature on approval.", "Approve permit"],
+          ["Wallet", "Show the fields and return the signature on approval.", "Approve order"],
         ],
       },
       {
         label: "Missing field",
-        summary: "See how an omitted deadline prevents signing.",
+        summary: "See how an omitted expiry prevents signing.",
         demo: {
-          api: "Signer.signTypedData → no deadline",
+          api: "Signer.signTypedData → no expiry",
           moves: [
-            ["pack", ["owner", "value", "nonce"], "Deadline", "Missing"],
-            ["test", ["Permit", "no deadline"], "Digest", "None", true],
+            ["pack", ["maker", "sell", "amount"], "Expiry", "Missing"],
+            ["test", ["Order", "no expiry"], "Digest", "None", true],
             ["store", "Missing field", "Error", "Unknown", true],
           ],
         },
         names: ["Input", "Check", "Reject"],
         steps: [
-          [
-            "Program",
-            "Declare `deadline` in `Permit` but omit it from the message.",
-            "Omit deadline",
-          ],
+          ["Program", "Declare `expiry` in `Order` but omit it from the message.", "Omit expiry"],
           [
             "Signer",
-            "Find that `Permit.deadline` is missing while computing the digest.",
-            "Missing deadline",
+            "Find that `Order.expiry` is missing while computing the digest.",
+            "Missing expiry",
           ],
           [
             "Program",

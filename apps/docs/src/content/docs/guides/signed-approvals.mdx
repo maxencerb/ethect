@@ -1,0 +1,249 @@
+---
+title: Approve with a signature
+description: Take a token with a signature in place of an approval. A permit for a token that has one, such as USDC, and Permit2 for the others, each a complete program.
+---
+
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Take a token with one transaction in place of two: the user signs the approval, and the call
+that takes the token carries the signature. The example supplies USDC to Aave.
+
+<Files>
+```ts title="supply.ts" {13-19,21,23}
+import { Effect } from "effect";
+import { Abi, Call, Permit, Signer, Tx, type Address } from "@ethect/core";
+
+export const Pool = Abi.parse([
+  "function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode)",
+  "function supplyWithPermit(address asset, uint256 amount, address onBehalfOf, uint16 referralCode, uint256 deadline, uint8 permitV, bytes32 permitR, bytes32 permitS)",
+]);
+
+export const supply = (token: Address.Address, pool: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    // Asks the token for its nonce and its domain. The user sees nothing yet.
+    const permit = yield* Permit.prepare({
+      token,
+      owner: me,
+      spender: pool,
+      value: amount,
+      deadline: (yield* Call.timestamp) + 1800n,
+    });
+    // The user signs. Nothing is sent.
+    const { deadline, v, r, s } = yield* Permit.sign(permit);
+    // One transaction: the pool gives the signature to the token, then takes the amount.
+    return yield* Tx.send(Pool(pool).supplyWithPermit(token, amount, me, 0, deadline, v, r, s));
+  });
+```
+```ts title="main.ts"
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { supply } from "./supply";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const AAVE = Address.makeUnsafe("0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2");
+
+// A key and a node, both read from the environment as secrets.
+const Script = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    const key = yield* Config.Redacted("PRIVATE_KEY");
+    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const receipt = await supply(USDC, AAVE, 1_000_000n).pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
+```
+</Files>
+
+In a browser, the program is the same over
+[`Signer.connected`](/reference/signer/connected/): the wallet shows the permit, then the
+transaction.
+
+## Which one to use
+
+| The token or the account | Use |
+| --- | --- |
+| The token has a permit, and the contract takes one: USDC and Aave | [`Permit`](/reference/standards/permit/), as above |
+| The contract takes Permit2: the routers of Uniswap | [Permit2](#permit2-for-the-other-tokens), with any token |
+| The wallet sends several calls as one | neither: `Tx.send([approve, supply])` is one prompt already |
+| The account is a contract, or nothing above fits | [an approval, then the call](#a-token-without-a-permit) |
+
+## A token without a permit
+
+USDT and WETH have no permit, and the one of DAI on mainnet is its own. `Permit.prepare` finds
+out before the user is asked, and fails with `PermitUnsupported`. Send an approval then:
+
+```ts title="fallback.ts" {7}
+import { Effect } from "effect";
+import { Erc20, Signer, Tx, type Address } from "@ethect/core";
+import { Pool, supply } from "./supply";
+
+export const supplyAny = (token: Address.Address, pool: Address.Address, amount: bigint) =>
+  supply(token, pool, amount).pipe(
+    Effect.catchTag("PermitUnsupported", () =>
+      Effect.gen(function* () {
+        const [, supplied] = yield* Tx.send([
+          Erc20(token).approve(pool, amount),
+          Pool(pool).supply(token, amount, yield* Signer.address, 0),
+        ]);
+        return supplied;
+      }),
+    ),
+  );
+```
+
+`error.reason` says why, and `error.message` says it in a sentence:
+[the four reasons](/reference/standards/permit/#permitunsupported).
+
+## Permit2, for the other tokens
+
+[Permit2](https://docs.uniswap.org/contracts/permit2/overview) is a contract that gives any
+token a permit. The user approves it once per token. After that, each app asks for a signature.
+
+Its message is a struct with another inside. Declare both once with
+[`TypedData.make`](/reference/signer/typed-data/): the same `PermitSingle` writes the message
+the user signs, and is the type the router's input is encoded with.
+
+<Files>
+```ts title="swap.ts" {21-26,30-33,34-39,43}
+import { Effect } from "effect";
+import { Abi, Address, Call, Erc20, Signer, Tx, type Hex } from "@ethect/core";
+import { PERMIT2, Permit2, PermitSingle, ROUTER, Router } from "./permit2";
+
+/** The router reads this address as "who sent the transaction". */
+const SENDER = Address.makeUnsafe("0x0000000000000000000000000000000000000001");
+
+export interface Order {
+  readonly token: Address.Address;
+  readonly amount: bigint;
+  /** The least the swap may give. */
+  readonly least: bigint;
+  /** The pools to go through, as Uniswap writes them: token, fee, token. */
+  readonly path: Hex.Hex;
+}
+
+export const swap = ({ token, amount, least, path }: Order) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    // Four reads, one request.
+    const { held, allowed, now, chainId } = yield* Call.all({
+      held: Erc20(token).allowance(me, PERMIT2),
+      allowed: Permit2(PERMIT2).allowance(me, token, ROUTER),
+      now: Call.timestamp,
+      chainId: Call.chainId,
+    });
+
+    // The first time a token is used: every app that uses Permit2 shares this approval.
+    if (held < amount) yield* Tx.send(Erc20(token).approve(PERMIT2, 2n ** 256n - 1n));
+
+    const deadline = now + 1800n;
+    const permit = {
+      details: { token, amount, expiration: Number(deadline), nonce: allowed.nonce },
+      spender: ROUTER,
+      sigDeadline: deadline,
+    };
+    const signature = yield* Signer.signTypedData(
+      PermitSingle({
+        domain: { name: "Permit2", chainId, verifyingContract: PERMIT2 },
+        message: permit,
+      }),
+    );
+
+    // Two commands, 0x0a and 0x00: hand the permit to Permit2, then swap.
+    const inputs = [
+      yield* Abi.encode([PermitSingle, Abi.bytes], [permit, signature]),
+      yield* Abi.encode(
+        [Abi.address, Abi.uint256, Abi.uint256, Abi.bytes, Abi.bool],
+        [SENDER, amount, least, path, true],
+      ),
+    ];
+    return yield* Tx.send(Router(ROUTER).execute("0x0a00", inputs, deadline));
+  });
+```
+```ts title="permit2.ts" {8-13,15-19}
+import { Abi, Address, TypedData } from "@ethect/core";
+
+/** The same address on every chain that has it. */
+export const PERMIT2 = Address.makeUnsafe("0x000000000022D473030F116dDEE9F6B43aC78BA3");
+/** The Universal Router of Uniswap, on mainnet. */
+export const ROUTER = Address.makeUnsafe("0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af");
+
+const PermitDetails = TypedData.make("PermitDetails", {
+  token: Abi.address,
+  amount: Abi.uint160,
+  expiration: Abi.uint48,
+  nonce: Abi.uint48,
+});
+
+export const PermitSingle = TypedData.make("PermitSingle", {
+  details: PermitDetails,
+  spender: Abi.address,
+  sigDeadline: Abi.uint256,
+});
+
+export const Permit2 = Abi.parse([
+  "function allowance(address owner, address token, address spender) view returns (uint160 amount, uint48 expiration, uint48 nonce)",
+]);
+
+export const Router = Abi.parse([
+  "function execute(bytes commands, bytes[] inputs, uint256 deadline) payable",
+]);
+```
+</Files>
+
+- **The compiler checks the message.** A field that is missing, or an `amount` that is no
+  `bigint`, does not compile.
+- **`least` protects the user.** Take it from a quote, less the slippage they accept. The swap
+  reverts when it would give less.
+- **USDT changes an approval only from zero.** This one is unlimited, so it is given once. For
+  an amount that is used up, approve `0n` first.
+
+A contract that takes the struct as an argument is declared with it too. This is the `permit`
+of Permit2 itself:
+
+```ts {5}
+import { Abi, Fn } from "@ethect/core";
+import { PERMIT2, PermitSingle } from "./permit2";
+
+// function permit(address owner, PermitSingle permitSingle, bytes signature)
+const permit = Fn.nonpayable()("permit", { inputs: [Abi.address, PermitSingle, Abi.bytes] });
+
+// a call to give to `Tx.send`, by whoever pays
+const allow = (...signed: Parameters<typeof permit>) => permit(...signed).at(PERMIT2);
+```
+
+## What the user signs
+
+- **A signature can be used until its deadline.** Keep it short: half an hour lets a slow user
+  finish. Read the time with `Call.timestamp`: the clock of a computer can be wrong.
+- **Anyone who holds it can send it.** It lets the `spender` take the amount, and nobody else.
+- **Two permits of one token have the same nonce** until the first is mined. Only one is taken.
+  Sign the second after the first.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`supply`, with a permit">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([nonces, DOMAIN_SEPARATOR, …]) })">what the token says of its permit, in one request</Request>
+    <Request to="node" method="eth_getCode(owner)">beside it: a contract cannot sign a permit</Request>
+    <Request to="wallet" method="eth_signTypedData_v4(owner, permit)">with a wallet. A local key signs in the process</Request>
+    <Request to="node" method="eth_sendRawTransaction">`supplyWithPermit`: one transaction. A wallet sends it with `eth_sendTransaction`</Request>
+  </Phase>
+  <Phase when="`swap`, with Permit2">
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([allowance, allowance, …]) })">the approval, the nonce, the time and the chain</Request>
+    <Request to="node" method="eth_sendRawTransaction">`approve(PERMIT2)`: the first time a token is used</Request>
+    <Request to="wallet" method="eth_signTypedData_v4(owner, PermitSingle)" />
+    <Request to="node" method="eth_sendRawTransaction">`execute`: the permit, then the swap</Request>
+  </Phase>
+</Requests>
+
+[`Permit`](/reference/standards/permit/) says how the domain of a token is found, and
+[`Tx.send`](/reference/tx/send/#under-the-hood) has every request of a send.
