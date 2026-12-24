@@ -6,10 +6,13 @@
  * nothing else.
  *
  * A transaction in which the account delegates (EIP-7702) takes two nonces, its own and that of
- * the authorization. The nonce is taken first, since the authorization is signed for it:
+ * the authorization. The nonce is taken first, since the authorization is signed for it, and the
+ * gas is measured with an authorization nobody signed: an account signs nothing for calls that
+ * would revert, and no node holds an authorization of a transaction that did not go out.
  *
  * ```text
- * nonce n → the authorization signed for n + 1 → the gas, with it → the transaction signed → sent
+ * nonce n → the gas, on an account that runs the code → the authorization signed for n + 1
+ *         → the transaction signed → sent
  * ```
  */
 import { Effect, type Result } from "effect";
@@ -22,6 +25,7 @@ import { beyond, set, uncreatable } from "../../internal/fields.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
+import { toCode } from "../../delegation/code.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender, Three } from "../service.ts";
 import type { Unsigned } from "./account.ts";
@@ -237,35 +241,39 @@ export const sender = (
       const fields = yield* Effect.forEach(calls, (_, index) =>
         sendable((Array.isArray(given) ? given[index] : given) ?? {}),
       );
+      const seen = new Set<string>();
       const own = yield* Effect.forEach(fields, (fields) =>
-        Effect.fromResult(ownOf(address, chainId, fields)),
+        Effect.fromResult(ownOf(address, chainId, fields, seen)),
       );
       const [first = {}, ...others] = fields;
       // the fields of a transaction that went out hold the authorization it had: it is that one
       const carried = own[0]?.at(-1)?.address === wanted?.address;
       const delegate = carried ? undefined : wanted;
-      yield* possible(
-        chainId,
-        calls,
+      // what the first one carries before the account signs that it delegates
+      const drafts =
         delegate === undefined
           ? fields
-          : [carrying(first, unsigned(delegate.address, chainId)), ...others],
-      );
+          : [carrying(first, unsigned(delegate.address, chainId)), ...others];
+      yield* possible(chainId, calls, drafts);
 
-      /** Every transaction, on the state of an account at `nonce` when one is given. */
-      const ready = (fields: ReadonlyArray<Tx.Fields>, nonce?: number) =>
-        prepare(chainId, calls, fields, Gas.of(from, calls, fields, nonce));
+      /** Every transaction, sent by an account that stands as is said. */
+      const ready = (standing?: Gas.Standing) =>
+        prepare(chainId, calls, drafts, Gas.of(from, calls, drafts, standing));
       // with an authorization of the account, the nonce of the first transaction is known
       const signs = own.findIndex((own) => own.length > 0);
       const at = fields[signs]?.nonce;
       let prepared: ReadonlyArray<Prepared> =
-        delegate === undefined ? yield* ready(fields, at === undefined ? at : at - signs) : [];
+        delegate === undefined ? yield* ready(at === undefined ? at : { nonce: at - signs }) : [];
 
       /** The first transaction, in which the account delegates: prepared once its nonce is known. */
       const delegating = (delegate: NonNullable<typeof wanted>) =>
         Effect.fnUntraced(function* (nonce: number) {
+          const measured = yield* ready({ nonce, code: toCode(delegate.address) });
           const authorization = yield* delegate.authorize(nonce + 1 + (own[0]?.length ?? 0));
-          prepared = yield* ready([carrying(first, authorization), ...others], nonce);
+          const { authorizationList } = carrying(first, authorization);
+          prepared = measured.map((each, index) =>
+            index === 0 ? { ...each, authorizationList } : each,
+          );
           return yield* send(prepared[0]!)(nonce);
         });
 
@@ -318,7 +326,12 @@ export const sender = (
       const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
       yield* possible(chainId, [call], [fields]);
       const gas = Effect.map(
-        Gas.single(address, call, fields, own.length === 0 ? undefined : fields.nonce),
+        Gas.single(
+          address,
+          call,
+          fields,
+          own.length === 0 || fields.nonce === undefined ? undefined : { nonce: fields.nonce },
+        ),
         (gas) => [gas],
       );
       const [transaction] = yield* prepare(chainId, [call], [fields], gas);

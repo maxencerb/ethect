@@ -20,10 +20,10 @@ export interface Counter {
   /** The highest nonce a node accepted, -1 before any. */
   top: number;
   /**
-   * The last nonce an authorization took beside that of its transaction (EIP-7702), -1 before
-   * any. Another transaction in the place of that one gives it back.
+   * The nonces authorizations took, each after that of its transaction (EIP-7702). Another
+   * transaction in the place of that one gives back those it does not take.
    */
-  authorized: number;
+  readonly authorized: Set<number>;
   /** How many times the counter was put in doubt. It starts in doubt: the node was never asked. */
   doubts: number;
   /** How many of those doubts the node's count has answered. */
@@ -50,7 +50,7 @@ export const of = (
         next: 0,
         holes: [],
         top: -1,
-        authorized: -1,
+        authorized: new Set(),
         doubts: 1,
         answered: 0,
         lock: Semaphore.makeUnsafe(1),
@@ -126,13 +126,27 @@ export const accepted = (counter: Counter, nonce: number, count = 1): void => {
   counter.top = Math.max(counter.top, nonce + count - 1);
   counter.next = Math.max(counter.next, nonce + count);
   counter.holes = without(counter, nonce, count);
-  if (count > 1) counter.authorized = nonce + count - 1;
-  else if (counter.authorized === nonce + 1) {
-    // it takes the place of one that authorized: nothing uses the nonce of the authorization
-    counter.authorized = -1;
-    release(counter, nonce + 1);
-  }
+  for (let at = nonce + 1; at < nonce + count; at++) counter.authorized.add(at);
+  // it takes the place of one that authorized more: nothing uses the nonces after its own
+  for (let at = nonce + count; counter.authorized.delete(at); at++) release(counter, at);
 };
+
+/**
+ * Whether the account delegates in a transaction that is not mined yet, as far as this counter
+ * knows: what `eth_getCode` says of the account is then about to change. The node is asked for
+ * the count only when an authorization went out.
+ */
+export const delegates = (counter: Counter): Effect.Effect<boolean, Error, Transport> =>
+  Effect.suspend(() =>
+    counter.authorized.size === 0
+      ? Effect.succeed(false)
+      : Effect.map(ask(getTransactionCount(counter.account, "latest")), (mined) => {
+          for (const nonce of counter.authorized) {
+            if (nonce < mined) counter.authorized.delete(nonce);
+          }
+          return counter.authorized.size > 0;
+        }),
+  );
 
 /** The counter may be wrong: the node's count is read again before the next nonce is taken. */
 export const doubt = (counter: Counter): void => {

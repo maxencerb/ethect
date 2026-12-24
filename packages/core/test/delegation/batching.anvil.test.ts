@@ -7,6 +7,7 @@ import { basic, simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { TestSigner } from "../../src/testing.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, fees, more, quickly, setup } from "../tx/kit.ts";
 import { Basic, Batching, chain, delegateOf, deposit, found, paramsOf } from "./kit.ts";
@@ -87,14 +88,14 @@ anvil("a signer that batches", (it) => {
         const counter = Counting.make();
         // over one transport, where the chain and the nonce are asked once for both. What the
         // wait asks is not counted
-        const [first, second] = yield* Effect.gen(function* () {
+        const once = Effect.gen(function* () {
+          const from = counter.requests.length;
           const pending = yield* Tx.submit(calls);
-          const first = [...counter.requests];
+          const asked = counter.requests.slice(from);
           yield* Tx.wait(pending);
-          const until = counter.requests.length;
-          yield* Tx.submit(calls);
-          return [first, counter.requests.slice(until)] as const;
-        }).pipe(counter.provide);
+          return asked;
+        });
+        const [first, second, third] = yield* Effect.all([once, once, once]).pipe(counter.provide);
         assert.deepStrictEqual(first.map(({ method }) => method).sort(), [
           "eth_chainId",
           "eth_estimateGas",
@@ -115,14 +116,20 @@ anvil("a signer that batches", (it) => {
         );
         assert.deepStrictEqual(new Set(lists), new Set([false, true]));
 
-        // once it delegates: its code, and what any transaction asks
-        assert.deepStrictEqual(second.map(({ method }) => method).sort(), [
+        // once it delegates: its code, and what any transaction asks. The first time, whether the
+        // delegation this signer sent is mined
+        const ordinary = [
           "eth_estimateGas",
           "eth_getBlockByNumber",
           "eth_getCode",
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
-        ]);
+        ];
+        assert.deepStrictEqual(
+          second.map(({ method }) => method).sort(),
+          [...ordinary, "eth_getTransactionCount"].sort(),
+        );
+        assert.deepStrictEqual(third.map(({ method }) => method).sort(), ordinary);
       }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -440,7 +447,7 @@ anvil("batching, over other signers", (it) => {
     ),
   );
 
-  it.effect("an account whose signer signs no authorization batches once it delegates", () =>
+  it.effect("an account whose signer signs no authorization is sent for as it was", () =>
     Effect.gen(function* () {
       yield* chain;
       const pay = [
@@ -450,13 +457,11 @@ anvil("batching, over other signers", (it) => {
       const signer = yield* Signer.Sender;
       const { atomic } = yield* signer.capabilities(alice.address, ANVIL);
       assert.strictEqual(atomic, "unsupported");
-      const step = stepOf(pay);
-      const error = yield* Effect.flip(Tx.submit(step));
-      assert.strictEqual(error._tag, "TxUnsupported");
-      assert.match(error.message, /its signer signs no authorization/);
+      // even when it runs the code of the delegate
       yield* Anvil.setCode(alice.address, Delegation.toCode(simple7702.address));
-      const pending = yield* Tx.submit(step);
-      assert.strictEqual((yield* Tx.wait(pending)).length, 1);
+      const error = yield* Effect.flip(Tx.submit(stepOf(pay)));
+      assert.strictEqual(error._tag, "TxUnsupported");
+      assert.match(error.message, /^A local signer sends one transaction per call/);
     }).pipe(
       Effect.provide(
         // the keys of alice for its transactions, and those of bob for authorizations
@@ -470,6 +475,174 @@ anvil("batching, over other signers", (it) => {
       ),
       quickly,
     ),
+  );
+});
+
+anvil("a wallet beside a key", (it) => {
+  it.effect("batches as it did: only the account whose key is held runs the delegate", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const pay = [
+        { to: carol.address, value: 1n },
+        { to: carol.address, value: 2n },
+      ];
+      const counter = Counting.make();
+      const [ofWallet] = yield* Tx.send(pay, { from: bob.address, batch: "atomic" }).pipe(
+        counter.provide,
+      );
+      // the wallet ran the calls its own way: the account delegates to nothing, and nobody asked
+      assert.strictEqual(ofWallet!.from, bob.address);
+      assert.strictEqual(yield* delegateOf(bob.address), undefined);
+      const asked = paramsOf(counter.requests, "eth_getCode").map(([address]) => address);
+      assert.notInclude(asked, Address.checksum(simple7702.address));
+      yield* Tx.send(pay, { from: alice.address, batch: "atomic" });
+      assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
+    }).pipe(
+      Effect.provide(
+        Signer.all(
+          Signer.privateKey(keyOf(alice)),
+          TestSigner.layer({ accounts: [bob.address], atomic: "supported" }),
+        ).pipe(Delegation.batching(Delegation.simple7702)),
+      ),
+      quickly,
+    ),
+  );
+});
+
+/** What carol has: it says whether the calls that pay carol ran. */
+const paid = Eth.getBalance(carol.address, "latest");
+
+anvil("a batch behind a delegation that is on its way", (it) => {
+  const pay = [
+    { to: carol.address, value: 1n },
+    { to: carol.address, value: 2n },
+  ];
+
+  /** Mines what is pending, then `waiting`: anvil leaves in its queue what waited for an authorization. */
+  const mineBehind = Effect.fnUntraced(function* (waiting: Tx.Transactions) {
+    const [hash] = waiting.hashes;
+    const raw = yield* Eth.getRawTransactionByHash(hash!);
+    yield* Chain.mine();
+    yield* Chain.drop(hash!);
+    yield* Eth.sendRawTransaction(raw!);
+    yield* Chain.mine();
+  });
+
+  it.effect("delegates again: after a revoke that is not mined, its calls run", () =>
+    Effect.gen(function* () {
+      const kit = yield* chain;
+      yield* Tx.send(pay, { batch: "atomic" });
+      const before = yield* paid;
+      yield* Chain.automine(false);
+      yield* Tx.submit({ to: Address.zero }).pipe(Tx.delegate(Address.zero));
+      const batch = yield* submitted(Tx.submit(stepOf(pay)));
+      const [sent] = yield* found(batch);
+      assert.deepStrictEqual(
+        sent!.authorizationList!.map(({ address, nonce }) => [address, nonce]),
+        [[simple7702.address, BigInt(sent!.nonce + 1)]],
+      );
+      yield* mineBehind(batch);
+      yield* Tx.wait(batch);
+      // a call to an account without code would have succeeded too, and paid nobody
+      assert.strictEqual((yield* paid) - before, 3n);
+      assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
+      yield* Chain.automine(true);
+      // all of it is mined: the next one is an ordinary transaction
+      const next = yield* submitted(Tx.submit(stepOf(pay)));
+      assert.strictEqual((yield* found(next))[0]!.type, "eip1559");
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("and behind the first batch", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const before = yield* paid;
+      yield* Chain.automine(false);
+      const first = yield* submitted(Tx.submit(stepOf(pay)));
+      const second = yield* submitted(Tx.submit(stepOf(pay)));
+      const sent = yield* Effect.forEach([first, second], found);
+      assert.deepStrictEqual(
+        sent.flat().map((transaction) => transaction!.type),
+        ["eip7702", "eip7702"],
+      );
+      yield* mineBehind(second);
+      yield* Tx.wait(second);
+      assert.strictEqual((yield* paid) - before, 6n);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+});
+
+anvil("a contract that would ignore the batch", (it) => {
+  const pay = [
+    { to: carol.address, value: 1n },
+    { to: carol.address, value: 2n },
+  ];
+  const submit = Tx.submit(stepOf(pay));
+  /** A signer that batches through a contract as one of ERC-7821. */
+  const through = (address: Address.Address) =>
+    Alice.pipe(Delegation.batching(Delegation.erc7821(address)));
+
+  it.effect("is not delegated to, nor sent one: it has to say that it runs it", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      for (const code of ["0x", Delegation.toCode(simple7702.address)] as const) {
+        // whether the account runs its code already or not
+        yield* Anvil.setCode(alice.address, code);
+        const counter = Counting.make();
+        const error = yield* Effect.flip(submit).pipe(
+          Effect.provide(through(simple7702.address)),
+          counter.provide,
+        );
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+        assert.include(error.message, "execute(bytes32,bytes)");
+        assert.include(error.message, "supportsExecutionMode(bytes32)");
+        assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      }
+      yield* Anvil.setCode(alice.address, "0x");
+      // it has no such function and reverts, it is not there, or its answer is no
+      for (const code of ["0x5f5ffd", "0x", "0x5f5f5260205ff3"] as const) {
+        yield* Anvil.setCode(bob.address, code);
+        const error = yield* Effect.flip(submit).pipe(Effect.provide(through(bob.address)));
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic", code);
+      }
+      // asked for one transaction or none, it is none. Otherwise each call goes alone
+      const none = Tx.send(pay, { batch: "atomic" });
+      const [refused, receipts] = yield* Effect.all([Effect.flip(none), Tx.send(pay)]).pipe(
+        Effect.provide(through(simple7702.address)),
+      );
+      assert.strictEqual(refused._tag, "TxUnsupported");
+      assert.strictEqual(receipts.length, 2);
+      assert.strictEqual(yield* delegateOf(alice.address), undefined);
+    }).pipe(quickly),
+  );
+
+  it.effect("is asked once on a chain, whatever the account runs", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      const counter = Counting.make();
+      yield* Effect.gen(function* () {
+        for (let sends = 0; sends < 3; sends++) yield* Tx.send(pay, { batch: "atomic" });
+      }).pipe(Effect.provide(through(basic.address)), counter.provide);
+      const question = `0xd03c791401${"00".repeat(31)}`;
+      const questions = paramsOf(counter.requests, "eth_call").filter(
+        ([request]) => (request as { readonly data: string }).data === question,
+      );
+      assert.lengthOf(questions, 1);
+      assert.deepInclude(questions[0]![0], { to: Address.checksum(basic.address) });
+    }).pipe(quickly),
+  );
+
+  it.effect("nor an account that delegates itself: its code is no contract", () =>
+    Effect.gen(function* () {
+      yield* chain;
+      yield* Anvil.setCode(bob.address, Delegation.toCode(simple7702.address));
+      const { encode } = Delegation.simple7702;
+      const error = yield* Effect.flip(submit).pipe(
+        Effect.provide(Alice.pipe(Delegation.batching({ address: bob.address, encode }))),
+      );
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+      assert.include(error.message, `There is no contract at ${bob.address}`);
+    }).pipe(quickly),
   );
 });
 
