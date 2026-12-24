@@ -1,6 +1,6 @@
 ---
 title: The queue of a Safe (SafeQueue)
-description: Where the transactions of a Safe wait for its owners. Safe's own service, one of yours, or the memory of a program.
+description: Where the transactions of a Safe wait for its owners. Safe's own service, a service at another address (its URL), a queue of your own in a database, or the memory of a program.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -35,6 +35,107 @@ const Queue = Layer.unwrap(
 | [`SafeQueue.Origin`](#layer) | type | The `name` and the `url` of an app. |
 | [`SafeQueue.Entry`](#safequeueentry) | type | What a queue holds of a transaction. |
 
+## A service at another address
+
+`url` says where the queue is. Nothing else changes in your program.
+
+```ts
+import { SafeQueue } from "@ethect/core/safe";
+
+const Queue = SafeQueue.layer({ url: "https://safe.example.com/queue" });
+```
+
+It is the address of a [Safe Queue Service](https://docs.safe.global/core-api/safe-queue-service-overview)
+that you run, or of a route of your server in front of Safe's. ethect adds `/api/v1/…` to it.
+
+- **Safe's API key is not sent there**, also when `apiKey` is set.
+- **With a service that you run, the owners do not see the transaction in Safe\{Wallet}**, which reads
+  Safe's own. A route in front of Safe's does show it.
+- **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.layer`
+  does not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
+
+If your service wants a header, change the `HttpClient` you give to the layer. Only the queue uses
+this one: the other requests of your program do not have the header.
+
+```ts {9,14}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { SafeQueue } from "@ethect/core/safe";
+
+const Authorized = Layer.effect(HttpClient.HttpClient)(
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const token = yield* Config.Redacted("QUEUE_TOKEN");
+    return HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token));
+  }),
+);
+
+const Queue = SafeQueue.layer({ url: "https://safe.example.com/queue" }).pipe(
+  Layer.provide(Authorized),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+`HttpClientRequest.setHeader(name, value)` sets any other header. Do it on a server: a token in a page
+is public.
+
+## A queue of your own
+
+Give [the service](#the-service) yourself to keep the transactions where you want. This one keeps them
+in a `KeyValueStore` of Effect: a table of your database with `KeyValueStore.layerSql()`, a folder
+with `KeyValueStore.layerFileSystem(directory)`.
+
+```ts
+import { Array, Effect, Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+// `mayHaveIt`: a `put` that failed may have kept some of the signatures.
+const failed = ({ message }: { message: string }) =>
+  new SafeQueue.Error({ reason: "Unavailable", message, mayHaveIt: true });
+
+// One row for each signature: two owners who sign at the same moment both keep theirs.
+export const Stored = Layer.effect(SafeQueue.SafeQueue)(
+  Effect.gen(function* () {
+    const store = yield* KeyValueStore.KeyValueStore;
+
+    const under = Effect.fnUntraced(function* (start: string) {
+      const keys = (yield* store.keys).filter((key) => key.startsWith(start));
+      const rows = yield* Effect.forEach(keys, (key) =>
+        Effect.flatMap(store.get(key), (text = "") => Safe.fromJson(text)),
+      );
+      return Object.values(Array.groupBy(rows, (row) => row.safeTxHash)).map((signed) => ({
+        ...signed[0],
+        confirmations: signed.flatMap((row) => row.confirmations),
+      }));
+    }, Effect.mapError(failed));
+
+    return {
+      put: Effect.fnUntraced(function* (entry) {
+        for (const one of entry.confirmations) {
+          const row = { ...entry, confirmations: [one], calls: [], since: { block: 0n, nonce: 0 } };
+          const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
+          yield* store.set(key, Safe.toJson(row));
+        }
+      }, Effect.mapError(failed)),
+      waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
+      get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {
+        const [found] = yield* under(`${chainId}/${safe}/${safeTxHash}/`);
+        return found ?? (yield* new SafeQueue.Error({ reason: "NotFound", message: safeTxHash }));
+      }),
+    };
+  }),
+);
+```
+
+Give it in place of `SafeQueue.layer`: `Safe.signer(safe).pipe(Layer.provide(Stored))`. All the owners
+have to use the same store, and Safe\{Wallet} does not show what is in it.
+
+- **What was executed stays in the store.** [`Safe.waiting`](/reference/safe/waiting/) leaves it out:
+  it asks the Safe for its nonce.
+- **It reads each key of the store to find those of a Safe.** For many Safes, write `waiting` as a
+  query on a table with a column for the Safe.
+
 ## layer
 
 - **Type:** `(options?: SafeQueue.Options) => Layer<SafeQueue, never, HttpClient>`
@@ -45,7 +146,7 @@ looked for.
 | Option | Type | Is |
 | --- | --- | --- |
 | `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes 5,000 requests from one visitor in a few days, by its answers of December 2026: enough for a page, and not for a server that watches many Safes |
-| `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
+| `url` | `string` or `Redacted<string>`, optional | the address of [another service](#a-service-at-another-address), or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
 | `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
 
 - **The key goes to Safe's own hosts only**, `https://api.safe.global` and `https://api.5afe.dev`. With a
@@ -73,7 +174,7 @@ const alone = (safe: Address.Address, key: Redacted.Redacted<string>) =>
 ## The service
 
 `SafeQueue.SafeQueue` has three functions. Implement them to keep the transactions in a database of
-yours.
+yours, as [this one does](#a-queue-of-your-own).
 
 | Field | Type | Does |
 | --- | --- | --- |
