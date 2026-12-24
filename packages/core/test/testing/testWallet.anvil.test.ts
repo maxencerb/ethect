@@ -333,6 +333,10 @@ anvil("TestWallet: batches", (it) => {
       assert.strictEqual(status.status, 500);
       assert.strictEqual(status.receipts[0]!.status, "reverted");
       assert.strictEqual(yield* valueOf(probe), 0n);
+      // kept until another block, so that the batch still reverts when it is run again after its own
+      assert.notStrictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+      yield* Chain.mine();
+      yield* settled(id).pipe(through(wallet));
       assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
     }),
   );

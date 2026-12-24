@@ -12,6 +12,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { setCode } from "../rpc/namespaces/anvil/state.ts";
+import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
@@ -90,7 +91,10 @@ export interface Batches {
     calls: ReadonlyArray<Packed>,
     fields?: Partial<TransactionRequest.TransactionRequest>,
   ) => Effect.Effect<Hash.Hash, Error, Transport>;
-  /** Puts back the code of every account whose batches are all mined or dropped. */
+  /**
+   * Puts back the code of every account whose batches are all mined or dropped. After one that
+   * reverted, once another block follows.
+   */
   readonly settle: Effect.Effect<void, Error>;
 }
 
@@ -135,10 +139,21 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
       }),
     ).pipe(Semaphore.withPermit(lock));
 
+  /**
+   * Whether a batch no longer needs the code. One that reverted is run again after its block to say
+   * why, and anvil changes the state of its last block when a code is put back: it waits for another.
+   */
+  const isOver = (hash: Hash.Hash) =>
+    Effect.gen(function* () {
+      const stands = yield* standing(hash);
+      if (stands === "pending" || stands === "dropped") return stands === "dropped";
+      return stands.status !== "reverted" || (yield* ask(blockNumber())) > stands.blockNumber;
+    });
+
   const settleOne = (entry: Placed) =>
     Effect.gen(function* () {
       for (const hash of entry.pending) {
-        if ((yield* standing(hash)) !== "pending") entry.pending.delete(hash);
+        if (yield* isOver(hash)) entry.pending.delete(hash);
       }
       if (entry.pending.size === 0) yield* restore(entry);
     }).pipe(Effect.provideService(Transport, entry.transport));
