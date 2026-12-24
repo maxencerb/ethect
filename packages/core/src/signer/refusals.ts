@@ -279,6 +279,9 @@ const unread: ReadonlySet<number> = new Set([
   codes.InvalidParams,
   codes.MethodNotFound,
   codes.MethodNotSupported,
+  // of `eth_sendRawTransactionSync` (EIP-7966): the node did not add it to its pool
+  codes.TransactionNotReady,
+  codes.NonceGap,
 ]);
 
 /**
@@ -324,6 +327,7 @@ const unsent: ReadonlySet<string> = new Set(["Unserializable", "Closed", "WrongC
  *                the request never got to the pool: it could not be written, -32700, -32600, -32601,
  *                -32602, -32004, the server let nothing in: HTTP 401, 403, 429, or no connection
  *                was made: `isUntaken` of `transport/failures.ts`
+ *                5 and 6, the two EIP-7966 has for a transaction that was not added to it
  *                of `eth_sendUserOperation` alone: -32500 to -32508, and -32521
  * isUnknown      -32000, -32003, -32010 or 3, in words that nobody knows. It is a refusal once the
  *                same bytes are refused so again, for about three seconds

@@ -216,6 +216,8 @@ describe("signed bytes over several members", () => {
   const unknown = rpcError(-32000, "a sentence nobody knows");
   const other = rpcError(-32010, "another one");
   const proxied = rpcError(-32000, "502 Bad Gateway");
+  /** What `eth_sendRawTransactionSync` says of a transaction that waits in the pool. */
+  const late = rpcError(4, "The transaction was added to the mempool but wasn't processed in 2s");
 
   /** A weighted list of members that weigh the same. */
   const evenly: typeof Transport.fallback = (members, options) =>
@@ -330,6 +332,22 @@ describe("signed bytes over several members", () => {
       }
     }),
   );
+
+  for (const [name, errors, expected] of [
+    ["a refusal, after a lost answer", [broken, poor], broken],
+    ["not mined in time, after a lost answer", [broken, late, poor], late],
+    ["not mined in time: the next one is not asked", [late, undefined], late],
+  ] as const) {
+    it.effect(`the receipt in the same request: ${name}`, () =>
+      Effect.gen(function* () {
+        for (const options of [undefined, always]) {
+          const method = "eth_sendRawTransactionSync";
+          const outcome = yield* sent(errors, Transport.fallback, options, method);
+          assert.strictEqual(outcome._tag === "Failure" && outcome.failure, expected);
+        }
+      }),
+    );
+  }
 
   it.effect("a `when` of your own changes nothing to it", () =>
     Effect.gen(function* () {
