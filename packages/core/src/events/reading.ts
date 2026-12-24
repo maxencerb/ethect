@@ -204,11 +204,15 @@ export const reading = (
         if (tip !== undefined && parent !== tip && head.number - tip.number <= recent) {
           replacedAt = tip.number > head.number ? tip.number : head.number;
         }
+        const last = ends.at(-1);
+        const isKnown = last === undefined || chain.some((block) => block.hash === last.hash);
         chain = [...chain.slice(0, index + 1), head].slice(-recent);
         // the blocks start here, or start over: the pages are asked about
         if (parent === undefined) return yield* goBack;
         // a reorg of blocks that a page covered: they are read again, from the first that changed
         if (parent !== tip && cursor() > head.number) {
+          // the last page is of a chain that was left before: no page is of the blocks up to the parent
+          if (!isKnown) return yield* goBack;
           ends = ends.filter((end) => end.number < parent.number);
           if (parent.number >= first) ends = [...ends, parent];
           else start = first;

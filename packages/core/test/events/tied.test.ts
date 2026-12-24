@@ -346,6 +346,42 @@ describe("the pages are tied to each other", () => {
     }),
   );
 
+  it.effect("two reorgs in a row lose no log when a node is late to the first one", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 76 });
+      const store = storing();
+      // what a node says that is still on the chain of before the first reorg
+      const late = new Map<unknown, unknown>();
+      const transport = Transport.Transport.of({
+        request: (method, params) => {
+          const [block] = params as ReadonlyArray<unknown>;
+          return method !== "eth_getLogs" && late.has(block)
+            ? Effect.succeed(late.get(block))
+            : node.transport.request(method, params);
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* noting(pages({}).pipe(Stream.tap((page) => Effect.sync(() => store.save(page)))));
+        for (const transfers of [0, 1, 1, 0]) {
+          node.emit(transfers);
+          yield* poll;
+        }
+        yield* caughtUp(node, store);
+        const old = node.chain.wireAt(79);
+        node.reorg(3, 0);
+        for (const transfers of [1, 1, 0, 0, 0]) node.emit(transfers);
+        late.set("0x4f", old).set(node.chain.wireAt(77).hash, null);
+        yield* poll;
+        late.clear();
+        // from a block of the chain that no page is of
+        node.reorg(3, 0);
+        for (let block = 79; block <= 83; block++) node.emit(0);
+        yield* caughtUp(node, store);
+        assert.deepStrictEqual(store.logs(), onChain(node));
+      }).pipe(through(transport));
+    }),
+  );
+
   it.effect("a reorg that goes back before the first page starts again at the first page", () =>
     Effect.gen(function* () {
       for (const isResumed of [false, true]) {
