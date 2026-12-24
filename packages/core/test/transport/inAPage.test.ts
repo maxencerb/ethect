@@ -5,6 +5,7 @@ import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { anvil, mainnet } from "../../src/chains.ts";
 import { Eth } from "../../src/rpc.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import * as BrowserFetch from "../harness/browserFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -60,6 +61,7 @@ describe("over HTTP, from a page", () => {
       // and one that does not take it is out of reach of the page
       const refusing = BrowserFetch.make(onMainnet);
       const error = yield* Eth.chainId().pipe(
+        askedOnce,
         Effect.flip,
         Effect.provide(Transport.bare(traced).pipe(Layer.provide(refusing.layer))),
       );
@@ -176,6 +178,7 @@ describe("what is given for a URL", () => {
         Effect.provide(
           Transport.bare(mainnet.pipe(Transport.http("/rpc"))).pipe(Layer.provide(failing.layer)),
         ),
+        askedOnce,
         Effect.flip,
         inAPage,
       );

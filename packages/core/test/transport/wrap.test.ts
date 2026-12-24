@@ -19,6 +19,7 @@ import { Eth } from "../../src/rpc.ts";
 import { callsOf } from "../call/aggregates.ts";
 import * as FakeNode from "../call/fakeNode.ts";
 import { reads } from "../call/reads.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
 import { marker, written } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -84,9 +85,17 @@ const web = (answer: (host: string, method: string) => string | { readonly statu
   return { asked, layer };
 };
 
-/** Runs a program over chain 1, as `wrapped` gives it. */
-const over = <R, Provided>(wrapped: Transport.Connected<R, Provided>) =>
-  Effect.provide(Transport.layer(wrapped));
+/**
+ * Runs a program over chain 1, as `wrapped` gives it, whose chain was asked before. Nothing is
+ * sent again: what is seen is what the wrap does.
+ */
+const over =
+  <R0, Provided>(wrapped: Transport.Connected<R0, Provided>) =>
+  <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Eth.chainId(), program).pipe(
+      askedOnce,
+      Effect.provide(Transport.layer(wrapped)),
+    );
 
 const reverted = RpcError.fromWire({ code: 3, message: "execution reverted" });
 const down = new TransportError.TransportError({
@@ -121,7 +130,7 @@ describe("Transport.wrap", () => {
         assert.strictEqual(yield* Eth.getBalance(Address.zero, "latest"), 7n);
       }).pipe(over(chain(1).pipe(a.connector, told)));
       assert.deepStrictEqual(seen, [
-        // the check of the layer is a request like another
+        // the check of the chain is a request like another
         [{ method: "eth_chainId", params: [] }, 1, "custom", undefined],
         [{ method: "eth_blockNumber", params: [] }, 1, "custom", undefined],
         [{ method: "eth_getBalance", params: [Address.zero, "latest"] }, 1, "custom", undefined],
@@ -331,8 +340,8 @@ describe("Transport.wrap", () => {
         over(chain(10).pipe(a.connector, noting("wrap", seen))),
         Effect.flip,
       );
-      assert.strictEqual(error._tag, "TransportUnknownChain");
-      assert.strictEqual(error.message, "The transport given for chain 10 is on chain 1");
+      assert.strictEqual(error._tag, "TransportError");
+      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
       assert.deepStrictEqual(seen, ["wrap eth_chainId"]);
     }),
   );
@@ -341,15 +350,23 @@ describe("Transport.wrap", () => {
     Effect.gen(function* () {
       const a = node(7);
       const seen: Array<string> = [];
-      // the node is away while the layer is built, and back for the program
+      // the node is away for the first request, and back for the second
       a.fails = down;
       yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), down);
         a.fails = undefined;
         assert.strictEqual(yield* Eth.blockNumber(), 7n);
-      }).pipe(over(chain(1).pipe(a.connector, noting("wrap", seen))));
-      // the check of the layer, which failed, and the request: as without the wrap
-      assert.deepStrictEqual(methods(a), ["eth_chainId", "eth_blockNumber"]);
-      assert.deepStrictEqual(seen, ["wrap eth_chainId", "wrap eth_blockNumber"]);
+      }).pipe(
+        askedOnce,
+        Effect.provide(Transport.layer(chain(1).pipe(a.connector, noting("wrap", seen)))),
+      );
+      // each time the check of the chain, and the request beside it: as without the wrap
+      const asked = ["eth_chainId", "eth_blockNumber", "eth_chainId", "eth_blockNumber"];
+      assert.deepStrictEqual(methods(a), asked);
+      assert.deepStrictEqual(
+        seen,
+        asked.map((method) => `wrap ${method}`),
+      );
     }),
   );
 });
@@ -468,9 +485,9 @@ describe("the model of a wrap", () => {
       yield* Effect.gen(function* () {
         // every member is built with the layer, in the order of the list, then what is around
         assert.deepStrictEqual(yield* counts, [
-          "1 a.example: 1",
+          "1 a.example: 0",
           "1 <redacted>: 0",
-          "1 fallback(a.example, <redacted>): 1",
+          "1 fallback(a.example, <redacted>): 0",
         ]);
         assert.strictEqual(yield* Eth.blockNumber(), 10n);
         assert.deepStrictEqual(yield* counts, [
@@ -611,7 +628,7 @@ describe("the model of a wrap", () => {
             Effect.andThen(next(request)),
           ),
       });
-      // the layer is built inside a span of its own, which ends before a request is sent
+      // the layer is built inside a span of its own, which holds no request
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(
         Transport.layer(chain(1).pipe(a.connector, spied)),
@@ -620,7 +637,7 @@ describe("the model of a wrap", () => {
       yield* Eth.blockNumber().pipe(Effect.withSpan("mine"), Effect.provide(context));
       yield* Scope.close(scope, Exit.void);
       assert.deepStrictEqual(within, [
-        ["eth_chainId", "building"],
+        ["eth_chainId", "eth_blockNumber", "mine"],
         ["eth_blockNumber", "mine"],
       ]);
     }),

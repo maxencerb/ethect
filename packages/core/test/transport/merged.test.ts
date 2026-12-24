@@ -3,6 +3,7 @@ import { Effect, Layer, Random, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 
@@ -54,9 +55,17 @@ const node = (
 const asked = (...nodes: ReadonlyArray<Node>) =>
   nodes.map((each) => each.calls.filter((method) => method === "eth_blockNumber").length);
 
-/** Runs a program over chain 1, reached with `connector`. */
-const over = <R>(connector: Transport.Connector<R, any>) =>
-  Effect.provide(Transport.layer(chain(1).pipe(connector)));
+/**
+ * Runs a program over chain 1, reached with `connector`, whose chain was asked before. Nothing
+ * is sent again: what is seen is what the merged transport does.
+ */
+const over =
+  <R0>(connector: Transport.Connector<R0, any>) =>
+  <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Eth.chainId(), program).pipe(
+      askedOnce,
+      Effect.provide(Transport.layer(chain(1).pipe(connector))),
+    );
 
 const transportError = (reason: TransportError.Reason) =>
   new TransportError.TransportError({ reason, message: `The node failed: ${reason._tag}` });
@@ -75,6 +84,15 @@ const ofTheNode: ReadonlyArray<readonly [name: string, error: Transport.Error]> 
   ["MethodNotFound", rpcError(-32601)],
   ["MethodNotSupported", rpcError(-32004)],
   ["LimitExceeded", rpcError(-32005)],
+  ["RateLimited", rpcError(-32011, "request limit reached")],
+  ["Timeout", transportError({ _tag: "Timeout" })],
+  [
+    "an HTTP 403 with an error of JSON-RPC",
+    RpcError.fromWire(
+      { code: -32602, message: "Archive requests require a token" },
+      { status: 403 },
+    ),
+  ],
   ["ResourceUnavailable", rpcError(-32002)],
   ["InternalError", rpcError(-32603)],
   ["ExecutionTimeout", rpcError(-32016)],
@@ -83,6 +101,7 @@ const ofTheNode: ReadonlyArray<readonly [name: string, error: Transport.Error]> 
 /** The answers to the call: another node gives the same. */
 const theAnswer: ReadonlyArray<readonly [name: string, error: Transport.Error]> = [
   ["Unserializable", transportError({ _tag: "Unserializable" })],
+  ["Closed", transportError({ _tag: "Closed" })],
   ["ExecutionReverted", rpcError(3, "execution reverted")],
   ["InvalidParams", rpcError(-32602)],
   ["InvalidInput", rpcError(-32000, "header not found")],
@@ -96,7 +115,7 @@ describe("Transport.isNodeFailure", () => {
   it("is true of what another node may not fail with, and of nothing else", () => {
     for (const [name, error] of ofTheNode) assert.isTrue(Transport.isNodeFailure(error), name);
     for (const [name, error] of theAnswer) assert.isFalse(Transport.isNodeFailure(error), name);
-    assert.strictEqual((theAnswer[1]![1] as RpcError.RpcError).reason._tag, "ExecutionReverted");
+    assert.strictEqual((theAnswer[2]![1] as RpcError.RpcError).reason._tag, "ExecutionReverted");
   });
 });
 
@@ -273,7 +292,7 @@ describe("the chain of each member", () => {
     Effect.gen(function* () {
       const [a, b] = [node(1), node(2)];
       yield* Effect.gen(function* () {
-        // the layer asked the chain of the transport: that was the check of the first member
+        // the chain of the transport was asked: that was the check of the first member
         assert.deepStrictEqual([a.calls, b.calls], [["eth_chainId"], []]);
         yield* Effect.all([Eth.blockNumber(), Eth.blockNumber()], { concurrency: "unbounded" });
         assert.deepStrictEqual(a.calls, ["eth_chainId", "eth_blockNumber", "eth_blockNumber"]);
@@ -289,15 +308,18 @@ describe("the chain of each member", () => {
     }),
   );
 
-  it.effect("fails the layer with UnknownChain when the first member is on another one", () =>
+  it.effect("fails every request when the first member is on another one", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1, { chainId: 8453 }), node(2)];
       const error = yield* Eth.blockNumber().pipe(
         over(Transport.fallback([a.connector, b.connector])),
         Effect.flip,
       );
-      assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 1);
-      assert.strictEqual(error.message, "The transport given for chain 1 is on chain 8453");
+      assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+      assert.strictEqual(
+        error.message,
+        "The transport fallback(custom, custom) given for chain 1 is on chain 8453",
+      );
       // it is not moved on from: the other member was not asked
       assert.deepStrictEqual([a.calls, b.calls], [["eth_chainId"], []]);
     }),
@@ -315,12 +337,12 @@ describe("the chain of each member", () => {
         const cause = (error as TransportError.TransportError).cause as Transport.UnknownChain;
         assert.strictEqual(cause._tag, "TransportUnknownChain");
         assert.strictEqual(cause.chainId, 1);
-        // nothing was read from the wrong chain, and nobody was asked in its place
-        assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId"], []]);
+        // what was read of the wrong chain was not given, and nobody was asked in its place
+        assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId", "eth_blockNumber"], []]);
         // it is not asked again, and it fails the same way
         yield* TestClock.adjust("1 minute");
         assert.strictEqual((yield* Effect.flip(Eth.blockNumber())).message, error.message);
-        assert.deepStrictEqual(b.calls, ["eth_chainId"]);
+        assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_blockNumber"]);
         // whatever `when` says
       }).pipe(
         over(Transport.fallback([a.connector, b.connector, c.connector], { when: () => true })),
@@ -334,13 +356,13 @@ describe("the chain of each member", () => {
       yield* Effect.gen(function* () {
         a.fails = down;
         b.fails = down;
-        // it could not say its chain: its failure is the one of a node, and nothing more is sent
+        // it could not say its chain: its failure is the one of a node
         assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), down);
-        assert.deepStrictEqual(b.calls, ["eth_chainId"]);
+        assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_blockNumber"]);
         b.fails = undefined;
         const error = yield* Effect.flip(Eth.blockNumber());
         assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
-        assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_chainId"]);
+        assert.strictEqual(b.calls.filter((method) => method === "eth_chainId").length, 2);
       }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown: 0 })));
     }),
   );
@@ -432,7 +454,7 @@ describe("Transport.weighted", () => {
             [b.connector, 1],
           ]),
         ),
-        // the first draw is the check of the layer
+        // the first draw is the check of the chain
         drawing(0, 0, 0.7499, 0.75, 0.9999),
       );
       assert.deepStrictEqual(heights, [1n, 1n, 2n, 2n]);
@@ -458,7 +480,7 @@ describe("Transport.weighted", () => {
             [c.connector, 1],
           ]),
         ),
-        // every draw is the third member: the check of the layer, then the request
+        // every draw is the third member: the check of the chain, then the request
         drawing(0.99),
       );
     }),

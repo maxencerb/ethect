@@ -1,0 +1,299 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Clock, Duration, Effect, Fiber, Layer, Random, Result, Schedule } from "effect";
+import { TestClock } from "effect/testing";
+import { RpcError, Transport, TransportError } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { chain } from "../harness/chains.ts";
+import * as MockHttp from "../harness/mockHttp.ts";
+
+type Answer = Effect.Effect<unknown, Transport.Error>;
+
+const failed = (reason: TransportError.TransportError["reason"]) =>
+  new TransportError.TransportError({ reason, message: `failed: ${reason._tag}` });
+const down = failed({ _tag: "Unreachable" });
+const busy = (retryAfter?: Duration.Duration) =>
+  RpcError.fromWire(
+    { code: -32005, message: "Too many requests" },
+    { status: 429, ...(retryAfter === undefined ? {} : { retryAfter }) },
+  );
+
+/** A node on chain 1. `asked` is what it was asked but its chain, and at which millisecond. */
+const node = (answer: (nth: number, method: string) => Answer) => {
+  const asked: Array<{ readonly method: string; readonly at: number }> = [];
+  const connector = Transport.fromLayer(
+    Layer.succeed(Transport.Transport)({
+      request: (method) =>
+        method === "eth_chainId"
+          ? Effect.succeed("0x1")
+          : Effect.flatMap(Clock.currentTimeMillis, (at) => {
+              asked.push({ method, at });
+              return answer(asked.length, method);
+            }),
+    }),
+  );
+  return { asked, connector, times: () => asked.map(({ at }) => at) };
+};
+
+/** Runs a program on the clock of the test, which goes on for an hour. No test waits. */
+const run = <A, E>(program: Effect.Effect<A, E, Transport.Transport>, on: Transport.Connector) =>
+  Effect.gen(function* () {
+    const running = yield* program.pipe(
+      Effect.provide(Transport.bare(chain(1).pipe(on))),
+      Random.withSeed("retries"),
+      Effect.result,
+      Effect.forkChild,
+    );
+    yield* TestClock.adjust("1 hour");
+    return yield* Fiber.join(running);
+  });
+
+const asks = (method: string) =>
+  Transport.Transport.use((transport) => transport.request(method, []));
+
+/** The pauses between the times a node was asked. */
+const pauses = (times: ReadonlyArray<number>) =>
+  times.slice(1).map((time, index) => time - times[index]!);
+
+describe("Transport.Retries, by default", () => {
+  it.effect("a read that fails is asked 3 more times, after pauses that double", () =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.fail(down));
+      const exit = yield* run(Eth.blockNumber(), a.connector);
+      assert.deepStrictEqual(exit, Result.fail(down));
+      assert.lengthOf(a.asked, 4);
+      const waited = pauses(a.times());
+      for (const [index, pause] of [250, 500, 1000].entries()) {
+        assert.isAtLeast(waited[index]!, pause * 0.8);
+        assert.isAtMost(waited[index]!, pause * 1.2);
+      }
+      // a little random, so that the programs that failed together do not come back together
+      assert.notDeepEqual(waited, [250, 500, 1000]);
+    }),
+  );
+
+  it.effect("the first answer ends it", () =>
+    Effect.gen(function* () {
+      const a = node((nth) => (nth < 3 ? Effect.fail(busy()) : Effect.succeed("0x7")));
+      assert.deepStrictEqual(yield* run(Eth.blockNumber(), a.connector), Result.succeed(7n));
+      assert.lengthOf(a.asked, 3);
+    }),
+  );
+
+  it.effect("calls that fail together are asked again together", () =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.fail(down));
+      yield* run(
+        Effect.all(
+          Array.from({ length: 20 }, () => Effect.exit(Eth.blockNumber())),
+          { concurrency: "unbounded" },
+        ),
+        a.connector,
+      );
+      assert.lengthOf(a.asked, 80);
+      // a batch leaves again as one batch
+      assert.strictEqual(new Set(a.times()).size, 4);
+    }),
+  );
+
+  const again = [
+    ["an HTTP 408", failed({ _tag: "HttpStatus", status: 408, body: "" })],
+    ["an HTTP 429", failed({ _tag: "HttpStatus", status: 429, body: "" })],
+    ["an HTTP 502", failed({ _tag: "HttpStatus", status: 502, body: "" })],
+    ["a node that is not reached", down],
+    ["a lost connection", failed({ _tag: "ConnectionLost" })],
+    ["a rate limit", busy()],
+    [
+      "an internal error with an HTTP 503",
+      RpcError.fromWire({ code: -32603, message: "Internal error" }, { status: 503 }),
+    ],
+  ] as const;
+  const once = [
+    ["an HTTP 401", failed({ _tag: "HttpStatus", status: 401, body: "" })],
+    ["an HTTP 404", failed({ _tag: "HttpStatus", status: 404, body: "" })],
+    ["an HTTP 501", failed({ _tag: "HttpStatus", status: 501, body: "" })],
+    ["no answer in time", failed({ _tag: "Timeout" })],
+    ["a layer that was released", failed({ _tag: "Closed" })],
+    ["an answer that is not JSON-RPC", failed({ _tag: "MalformedResponse", body: "" })],
+    ["a request that cannot be written", failed({ _tag: "Unserializable" })],
+    ["a revert", RpcError.fromWire({ code: 3, message: "execution reverted" }, { status: 500 })],
+    ["wrong params", RpcError.fromWire({ code: -32602, message: "Invalid params" })],
+    ["an internal error", RpcError.fromWire({ code: -32603, message: "Internal error" })],
+  ] as const;
+
+  it.effect.each([
+    ...again.map(([what, error]) => [what, error, 4] as const),
+    ...once.map(([what, error]) => [what, error, 1] as const),
+  ])("%s: isTransient says whether it is asked again", ([, error, times]) =>
+    Effect.gen(function* () {
+      assert.strictEqual(Transport.isTransient(error), times > 1);
+      const a = node(() => Effect.fail(error));
+      assert.deepStrictEqual(yield* run(Eth.blockNumber(), a.connector), Result.fail(error));
+      assert.lengthOf(a.asked, times);
+    }),
+  );
+});
+
+describe("Transport.Retries, and a server that says how long to wait", () => {
+  it.effect("it is waited for as long, and no shorter pause is made", () =>
+    Effect.gen(function* () {
+      const a = node((nth) =>
+        nth === 1 ? Effect.fail(busy(Duration.seconds(3))) : Effect.succeed("0x7"),
+      );
+      assert.deepStrictEqual(yield* run(Eth.blockNumber(), a.connector), Result.succeed(7n));
+      assert.deepStrictEqual(pauses(a.times()), [3000]);
+    }),
+  );
+
+  it.effect("a pause that is longer already is kept", () =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.fail(busy(Duration.millis(10))));
+      yield* run(Eth.blockNumber(), a.connector);
+      assert.isTrue(pauses(a.times()).every((pause) => pause >= 200));
+      assert.lengthOf(a.asked, 4);
+    }),
+  );
+
+  it.effect("10 seconds are waited for, and more fail at once", () =>
+    Effect.gen(function* () {
+      for (const [seconds, times] of [
+        [10, 4],
+        [11, 1],
+      ] as const) {
+        const a = node(() => Effect.fail(busy(Duration.seconds(seconds))));
+        yield* run(Eth.blockNumber(), a.connector);
+        assert.lengthOf(a.asked, times);
+      }
+    }),
+  );
+
+  it.effect("over HTTP, it is the header Retry-After", () =>
+    Effect.gen(function* () {
+      const times: Array<number> = [];
+      const http = MockHttp.make((body) =>
+        Effect.map(Clock.currentTimeMillis, (at) => {
+          if (body.method === "eth_chainId") return MockHttp.json(MockHttp.result(body, "0x1"));
+          times.push(at);
+          return times.length === 1
+            ? new Response("slow down", { status: 429, headers: { "retry-after": "2" } })
+            : MockHttp.json(MockHttp.result(body, "0x7"));
+        }),
+      );
+      const reading = yield* Eth.blockNumber().pipe(
+        Effect.provide(
+          Transport.bare(chain(1).pipe(Transport.http("https://node.test"))).pipe(
+            Layer.provide(http.layer),
+          ),
+        ),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* Fiber.join(reading), 7n);
+      assert.deepStrictEqual(pauses(times), [2000]);
+    }),
+  );
+});
+
+describe("Transport.Retries, and what is never sent twice", () => {
+  const always = Effect.provideService(Transport.Retries, { when: () => true });
+
+  it.effect.each([
+    "eth_sendRawTransaction",
+    "eth_sendTransaction",
+    "eth_signTypedData_v4",
+    "eth_requestAccounts",
+    "eth_getEncryptionPublicKey",
+    "personal_sign",
+    "wallet_sendCalls",
+    "anvil_mine",
+    "acme_order",
+  ])("%s is sent once, whatever `when` says", (method) =>
+    Effect.gen(function* () {
+      for (const error of [down, busy()]) {
+        const a = node(() => Effect.fail(error));
+        yield* run(always(asks(method)), a.connector);
+        assert.lengthOf(a.asked, 1);
+      }
+    }),
+  );
+
+  it.effect.each(["eth_subscribe", "eth_newFilter", "eth_getFilterChanges", "eth_uninstallFilter"])(
+    "%s is sent again only where the node refused it for its rate",
+    (method) =>
+      Effect.gen(function* () {
+        for (const [error, times] of [
+          // it may have run, and its logs or its id would be lost
+          [down, 1],
+          [failed({ _tag: "ConnectionLost" }), 1],
+          [busy(), 4],
+        ] as const) {
+          const a = node(() => Effect.fail(error));
+          yield* run(asks(method), a.connector);
+          assert.lengthOf(a.asked, times);
+        }
+      }),
+  );
+
+  it.effect("a transport on another chain is not asked again", () =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.succeed("0x7"));
+      const reading = yield* always(Eth.blockNumber()).pipe(
+        Effect.provide(Transport.bare(chain(10).pipe(a.connector))),
+        Effect.result,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1 hour");
+      assert.isTrue(Result.isFailure(yield* Fiber.join(reading)));
+      assert.lengthOf(a.asked, 1);
+    }),
+  );
+});
+
+describe("Transport.Retries, as it is set", () => {
+  it.effect("for one call: `when` says which failures, and `schedule` the pauses", () =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.fail(down));
+      const never = Effect.provideService(Transport.Retries, { when: () => false });
+      yield* run(never(Eth.blockNumber()), a.connector);
+      assert.lengthOf(a.asked, 1);
+
+      const b = node(() => Effect.fail(failed({ _tag: "Timeout" })));
+      const patient = Effect.provideService(Transport.Retries, {
+        when: (error) => error._tag === "TransportError" && error.reason._tag === "Timeout",
+        schedule: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(5)]),
+      });
+      yield* run(patient(Eth.blockNumber()), b.connector);
+      // no jitter but the one of the schedule
+      assert.deepStrictEqual(pauses(b.times()), [1000, 1000, 1000, 1000, 1000]);
+    }),
+  );
+
+  it.effect("for a program, as a layer", () =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.fail(down));
+      const twice = Layer.succeed(Transport.Retries, { schedule: Schedule.recurs(1) });
+      yield* run(Eth.blockNumber().pipe(Effect.provide(twice)), a.connector);
+      assert.lengthOf(a.asked, 2);
+    }),
+  );
+});
+
+describe("Transport.Retries, around several nodes", () => {
+  it.effect("the next node is asked at once, with no pause", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(() => Effect.fail(busy())), node(() => Effect.succeed("0x7"))];
+      const both = Transport.fallback([a.connector, b.connector]);
+      assert.deepStrictEqual(yield* run(Eth.blockNumber(), both), Result.succeed(7n));
+      assert.deepStrictEqual([a.times(), b.times()], [[0], [0]]);
+    }),
+  );
+
+  it.effect("a pause is made when every node failed, then they are asked again", () =>
+    Effect.gen(function* () {
+      const first = (nth: number) => (nth === 1 ? Effect.fail(busy()) : Effect.succeed("0x7"));
+      const [a, b] = [node(first), node(first)];
+      const both = Transport.fallback([a.connector, b.connector]);
+      assert.deepStrictEqual(yield* run(Eth.blockNumber(), both), Result.succeed(7n));
+      assert.strictEqual(a.asked.length + b.asked.length, 3);
+    }),
+  );
+});

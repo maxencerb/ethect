@@ -6,6 +6,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import { marker } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -72,7 +73,7 @@ interface Recorded {
 /**
  * Runs a program as an application that traces, logs and keeps metrics does, with a tracer
  * and a registry of its own. `spans` are those of `Transport.measured`, in the order they
- * began; `metrics` are its series, each as `id {attributes} count`.
+ * began; `metrics` are its series, each as `id {attributes} count`. A request is sent once.
  */
 const watched = <A, E, R>(program: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
@@ -88,6 +89,7 @@ const watched = <A, E, R>(program: Effect.Effect<A, E, R>) =>
     });
     const registry: Metric.MetricRegistry = new Map();
     const exit = yield* program.pipe(
+      askedOnce,
       Effect.tapCause((cause) => Effect.logError("The program failed", cause)),
       Effect.exit,
       Effect.provide(Logger.layer([Logger.map(Logger.formatJson, (line) => void logs.push(line))])),
@@ -230,7 +232,7 @@ describe("Transport.measured", () => {
         `ethect_transport_failures ${about("eth_gasPrice", "custom", { error: "TransportError" })} 1`,
         `ethect_transport_requests ${counted("eth_gasPrice", "custom", "failure")} 1`,
       ]);
-      // nothing failed for the check of the layer
+      // nothing failed for the check of the chain
       assert.deepStrictEqual(of("eth_chainId", seen.metrics), [
         `ethect_transport_duration ${timed("eth_chainId", "custom")} 1`,
         `ethect_transport_requests ${counted("eth_chainId", "custom")} 1`,

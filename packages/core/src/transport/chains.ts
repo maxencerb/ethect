@@ -12,6 +12,7 @@ import { checking, hereBy } from "./here.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
+import { patient } from "./retries.ts";
 import { remade, type Through } from "./through.ts";
 import { TransportUnknownChain } from "./unknownChain.ts";
 import type { Needs, On, Provides } from "./Transport.ts";
@@ -48,10 +49,11 @@ const connected = (chain: Chain.Any): Connected<unknown> =>
   isConnected(chain) ? chain : publicly(chain);
 
 /**
- * The transport of a chain, as the program is given it. A request made after the layer was
- * released fails with that. Its node is asked which chain it is on with the first request, and
- * one on another chain answers none. The chain of the transport is the one it was given for:
- * nobody asks again, and what reads through it knows what the chain says of itself.
+ * The transport of a chain, as the program is given it. A request that failed is sent again as
+ * `Retries` says, and one made after the layer was released fails with that. Its node is asked
+ * which chain it is on with the first request, and one on another chain answers none. The chain
+ * of the transport is the one it was given for: nobody asks again, and what reads through it
+ * knows what the chain says of itself.
  */
 const onChain = (
   given: Connected<unknown>,
@@ -64,9 +66,12 @@ const onChain = (
       const inner = Context.get(context, Transport);
       let released = false;
       yield* Effect.addFinalizer(() => Effect.sync(() => void (released = true)));
-      /** What is around every call: it is not sent once the layer is released. */
-      const sent: Through = (request) => (method, params) =>
-        Effect.suspend(() => (released ? Effect.fail(closedOf(given)) : request(method, params)));
+      const again = patient();
+      /** What is around every call: it is sent again, and it is not once the layer is released. */
+      const sent: Through = (request) =>
+        again((method, params) =>
+          Effect.suspend(() => (released ? Effect.fail(closedOf(given)) : request(method, params))),
+        );
       const request = sent(inner.request);
       const through = checked(given, nameOf(given), request);
       const service = Transport.of({ request: through(request) });

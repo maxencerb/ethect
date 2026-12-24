@@ -7,7 +7,7 @@
 import * as Chain from "@ethect/core/Chain";
 import * as Err from "@ethect/core/Err";
 import * as Transport from "@ethect/core/Transport";
-import { Effect, Schema, Semaphore, Stream } from "effect";
+import { Effect, Layer, Schedule, Schema, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 
 export const mainnet = Chain.make({
@@ -82,6 +82,13 @@ export const listing = <
 ) => Transport.chains(entries);
 export const needing = <R>(around: Transport.Wrap<R>) =>
   Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example"), around));
+// how a request that fails is sent again, and how long a node has
+export const Stubborn = Layer.succeed(Transport.Retries, { schedule: Schedule.recurs(8) });
+export const settings = Effect.all([Transport.Retries, Transport.Timeout]);
+export const patiently = <A, E, R>(
+  self: Effect.Effect<A, E, R>,
+  { when = Transport.isTransient, ...rest }: Transport.Retries = {},
+) => self.pipe(Effect.provideService(Transport.Retries, { when, ...rest }));
 export const Unknown = Schema.Union([Err.schema(Transport.UnknownChain)]);
 export const orUnknown = <const S extends Schema.Top>(schema: S) =>
   Schema.Union([schema, Err.schema(Transport.UnknownChain)]);
