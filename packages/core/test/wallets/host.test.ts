@@ -1082,6 +1082,24 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
     }).pipe(app()),
   );
 
+  it.effect("stays open when another entry of the list has the same provider", () =>
+    Effect.gen(function* () {
+      const provider = scripted({ eth_requestAccounts: gives([alice]), eth_chainId: gives("0x1") });
+      let ended = 0;
+      const disconnect = Effect.sync(() => {
+        ended++;
+        provider.emit("accountsChanged", []);
+      });
+      yield* Connection.connect({ ...listed("one", provider), disconnect });
+      yield* Connection.connect({ ...listed("two", provider), disconnect });
+      yield* turn;
+      assert.deepInclude(yield* Connection.get, { status: "connected", wallet: "two" });
+      assert.strictEqual(ended, 0);
+      yield* Connection.disconnect;
+      assert.strictEqual(ended, 1);
+    }).pipe(app()),
+  );
+
   it.effect("holds nobody when it never ends: the new wallet is connected", () =>
     Effect.gen(function* () {
       const { wallet } = phone(Effect.never);

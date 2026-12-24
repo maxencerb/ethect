@@ -211,6 +211,31 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
     }),
   );
 
+  it.effect("is asked for its prompt at once when it is the wallet around the page", () =>
+    Effect.gen(function* () {
+      const initial = yield* closed();
+      const { provider, wallet } = phone();
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(Connection.reconnect);
+        yield* turn;
+        assert.deepStrictEqual(asked(provider), [
+          "eth_accounts",
+          "eth_accounts",
+          "eth_requestAccounts",
+        ]);
+      }).pipe(app({ initial }, Wallets.of([{ ...wallet, host: true }])));
+    }),
+  );
+
+  it.effect("ends what it opened when the user disconnects, also before it is asked", () =>
+    Effect.gen(function* () {
+      const initial = yield* closed(connectedTo("before", bob));
+      const { events, wallet } = phone();
+      yield* Connection.disconnect.pipe(app({ initial }, Wallets.of([wallet])));
+      assert.deepStrictEqual(events, ["disconnect"]);
+    }),
+  );
+
   it.effect("does not undo what the user does meanwhile", () =>
     Effect.gen(function* () {
       const initial = yield* closed();

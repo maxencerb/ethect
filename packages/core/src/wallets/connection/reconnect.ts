@@ -175,7 +175,8 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   const patiently = (wallet: Listed) =>
     unprompted(wallet, (provider) =>
       Effect.retry(answer(wallet, provider, Wallet.accounts()), {
-        while: isUnauthorized,
+        // The wallet around the page is not on its way: it is asked with a prompt next.
+        while: (error) => wallet.host !== true && isUnauthorized(error),
         schedule: Schedule.spaced("200 millis"),
       }),
     );

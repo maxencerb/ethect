@@ -185,6 +185,8 @@ export const layer = (
         if (before.session !== undefined) yield* Scope.close(before.session.scope, Exit.void);
         const others = holders({ ...before, asking: undefined });
         others.delete(wallet.id);
+        // Two entries of the list may speak for one wallet, which was just connected.
+        if (before.session?.provider === provider) others.delete(before.session.wallet.id);
         yield* Effect.forEach(others, ([id, found]) => end(id, found), { discard: true });
         return true;
       }, Effect.uninterruptible);
