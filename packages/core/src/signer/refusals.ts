@@ -5,7 +5,7 @@
  * not guessed: the error stays what it is.
  *
  * An error is not always a refusal. A gateway answers for a node that said nothing in time, and a
- * node may give up on a request it still runs. {@link isRefusal} tells the two apart.
+ * node may give up on a request it still runs. {@link isRefusal} and {@link isUnknown} say which.
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
@@ -200,6 +200,12 @@ const revertIn = (data: unknown): Hex.Hex | undefined => {
   return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
 };
 
+/** Whether an error says that a contract reverted, in the word or in the data: a code alone may not. */
+const saysReverted = (error: RpcError): boolean =>
+  says(error, REVERTED) ||
+  revertIn(error.data) !== undefined ||
+  (error.reason._tag === "ExecutionReverted" && (error.reason.data ?? "0x") !== "0x");
+
 /**
  * Whether an error is the revert of a contract, whatever its code: its words are the contract's
  * then, and say nothing of the transaction. Moonbeam and Hardhat answer a revert with the code
@@ -209,10 +215,8 @@ const revertIn = (data: unknown): Hex.Hex | undefined => {
  * own sentence is what tells the two apart.
  */
 const reverted = (error: RpcError): boolean =>
-  says(error, REVERTED) ||
-  revertIn(error.data) !== undefined ||
-  (error.reason._tag === "ExecutionReverted" &&
-    ((error.reason.data ?? "0x") !== "0x" || !says(error, /\binsufficient funds for gas\b/i)));
+  saysReverted(error) ||
+  (error.reason._tag === "ExecutionReverted" && !says(error, /\binsufficient funds for gas\b/i));
 
 /**
  * What the answer of a node says of the transaction it refused: its code, or else its words. A
@@ -236,7 +240,10 @@ const unread: ReadonlySet<number> = new Set([
   codes.MethodNotSupported,
 ]);
 
-/** The codes clients refuse a transaction with. Some give them to a request that took too long too. */
+/**
+ * The codes clients refuse a transaction with. The first is also the one of an error that has none:
+ * a replica of the OP Stack passes on, as it is, what its sequencer or the gateway before it said.
+ */
 const refusals: ReadonlySet<number> = new Set([
   codes.InvalidInput, // Geth, and what is made from it
   codes.TransactionRejected, // anvil, Hedera
@@ -244,7 +251,15 @@ const refusals: ReadonlySet<number> = new Set([
   3, // zkSync
 ]);
 
-const LATE = /time-?out|\btimed? out\b|\bdeadline\b|\bunavailable\b/i;
+/** What is said, under these codes, of a node that had no time, or was not reached. */
+const LOST = new RegExp(
+  [
+    "time-?out|\\btimed? out\\b|^\\s*5\\d\\d\\b",
+    "\\b(?:deadline|context cancell?ed|unavailable|busy|offline|(?:internal|server) error)\\b",
+    "\\b(?:gateway|upstream|no response|EOF|connection|broken pipe|no such host|failed to publish)\\b",
+  ].join("|"),
+  "i",
+);
 
 /**
  * Whether an error says in words that a transaction was refused, for a reason with no name here.
@@ -268,31 +283,39 @@ const statusOf = (error: Error): number | undefined =>
 export const isBusy = (error: Error): boolean => statusOf(error) === 429;
 
 /**
- * Whether a failure of `eth_sendRawTransaction` says that the transaction was not taken, or one of
- * `eth_sendUserOperation` that the operation was not. Any other is no answer: it may be on its way.
+ * Whether a failure of `method`, which sends, says that the transaction or the operation was not
+ * taken.
  *
  * ```text
- * a refusal   words that are known, whatever the code
- *             the request never got to the pool: it could not be written, -32700, -32600, -32601,
- *             -32602, -32004, or the server let nothing in: HTTP 401, 403, 429
- *             -32000, -32003, -32010, 3, and nothing in the words about time
- *             of a bundler: -32500 to -32508, and -32521
- * no answer   the same four, with "timeout", "timed out", "deadline" or "unavailable"
- *             any other code: -32603, -32002, -32005, -32011 to -32020, and those nobody knows
- *             the node was not reached, or what came back is no JSON-RPC
+ * a refusal      words that are known, whatever the code. A revert, under -32000, -32003, -32010, 3
+ *                the request never got to the pool: it could not be written, -32700, -32600, -32601,
+ *                -32602, -32004, or the server let nothing in: HTTP 401, 403, 429
+ *                of `eth_sendUserOperation` alone: -32500 to -32508, and -32521
+ * isUnknown      -32000, -32003, -32010 or 3, in words that nobody knows. It is a refusal once the
+ *                same bytes are refused so again, for about three seconds
+ * no answer      the same four, in words of `LOST`: "timeout", "502 Bad Gateway", "EOF"
+ *                any other code: -32603, -32002, -32005, -32011 to -32020, and those nobody knows
+ *                the node was not reached, or what came back is no JSON-RPC
  * ```
  *
  * To take a refusal for silence costs two minutes. To take silence for a refusal may pay twice.
  */
-export const isRefusal = (error: Error): boolean => {
+export const isRefusal = (error: Error, method: string): boolean => {
   if (error._tag === "TransportError") {
     return error.reason._tag === "Unserializable" || closed.has(statusOf(error) ?? 0);
   }
   if (of(error) !== undefined || isUnnamed(error) || unread.has(error.code)) return true;
-  if (isOfBundler(error.code)) return true;
+  if (method === "eth_sendUserOperation" && isOfBundler(error.code)) return true;
   // the words of a revert are the contract's: the deadline in them is one of its own
-  return refusals.has(error.code) && (reverted(error) || !says(error, LATE));
+  return refusals.has(error.code) && saysReverted(error);
 };
+
+/** Whether an error has a code of refusals, and words that say neither a refusal nor a loss. */
+export const isUnknown = (error: Error): boolean =>
+  error._tag === "RpcError" &&
+  refusals.has(error.code) &&
+  !isRefusal(error, "") &&
+  !says(error, LOST);
 
 /**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction

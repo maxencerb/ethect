@@ -1,6 +1,6 @@
 /**
  * Handing a signed transaction to the network. A node accepts it, refuses it, or does not answer:
- * `Refusals.isRefusal` says which errors are refusals, and any other is no answer. It fails only
+ * `refusals.ts` says which errors are refusals, and any other is no answer. It fails only
  * when nothing was sent. An answer that was lost makes everything after it a guess: the hash is
  * then given in doubt, for a wait to say what became of it. A refusal would have the caller sign
  * again a transaction that may be mined.
@@ -9,6 +9,11 @@
  * eth_sendRawTransaction
  *   a hash                       the hash
  *   no answer                    the same bytes again, for 2 minutes, then the hash, in doubt
+ *   words that nobody knows      the same bytes again, for 3 seconds. The same to the end:
+ *                                eth_getTransactionByHash
+ *                                  there           the hash
+ *                                  not there       the refusal
+ *                                  not answered    the hash, in doubt
  *   too many requests, HTTP 429  the same bytes again, for 2 minutes, then the failure
  *   no right, HTTP 401 and 403   the failure
  *   "already known"              eth_getTransactionByHash. Not there: the same bytes again, for
@@ -20,8 +25,8 @@
  *                                  not answered    the hash, in doubt
  *   another refusal              the refusal
  *   any refusal, after an        eth_getTransactionByHash
- *   answer that was lost           there           the hash
- *                                  anything else   the hash, in doubt
+ *   answer that was lost, or       there           the hash
+ *   words that nobody knows        anything else   the hash, in doubt
  * ```
  */
 import { Cause, Data, Duration, Effect, Schedule } from "effect";
@@ -33,6 +38,8 @@ import type * as Hex from "../../primitives/Hex.ts";
 import * as Transport from "../../transport/service.ts";
 import { Broadcast } from "./broadcast.ts";
 import * as Refusals from "../refusals.ts";
+
+const SEND = "eth_sendRawTransaction";
 
 /** 200 ms, then twice as long each time up to 5 s. */
 const pauses = Schedule.exponential("200 millis").pipe(
@@ -50,6 +57,16 @@ const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }));
 /** For a node that is late: another one may have mined what it does not have yet. */
 const soon = Schedule.max([pauses, Schedule.recurs(4)]);
 
+/** Words that nobody knows are heard again before they are believed: the same bytes, 3 seconds. */
+export const heardAgain = <A, R>(sending: Effect.Effect<A, Transport.Error, R>) =>
+  Effect.retry(sending, { while: Refusals.isUnknown, schedule: soon });
+
+/** Whether a failure is no answer at all. */
+const isLost = (error: Transport.Error | CodecError): boolean =>
+  error._tag === "CodecError"
+    ? error.on === "result"
+    : !Refusals.isRefusal(error, SEND) && !Refusals.isUnknown(error);
+
 /**
  * Of several failures at once, the one that leaves a doubt: a broadcast to two nodes fails with
  * what both said, and the refusal of one says nothing of what the other took.
@@ -58,19 +75,15 @@ const doubtFirst = <A, E extends Transport.Error | CodecError, R>(
   sending: Effect.Effect<A, E, R>,
 ) =>
   Effect.catchCause(sending, (cause) => {
-    const lost = cause.reasons.find(
-      (reason) =>
-        Cause.isFailReason(reason) &&
-        (reason.error._tag === "CodecError"
-          ? reason.error.on === "result"
-          : !Refusals.isRefusal(reason.error)),
-    );
-    return Effect.failCause(lost === undefined ? cause : Cause.fromReasons([lost]));
+    const failures = cause.reasons.filter(Cause.isFailReason);
+    const doubt =
+      failures.find(({ error }) => isLost(error)) ??
+      failures.find(({ error }) => error._tag !== "CodecError" && Refusals.isUnknown(error));
+    return Effect.failCause(doubt === undefined ? cause : Cause.fromReasons([doubt]));
   });
 
 /** Whether the same bytes may be taken the next time: nobody answered, or nobody had the time. */
-const isPassing = (error: Transport.Error): boolean =>
-  !Refusals.isRefusal(error) || Refusals.isBusy(error);
+const isPassing = (error: Transport.Error): boolean => isLost(error) || Refusals.isBusy(error);
 
 /**
  * Whether the node has the transaction, pending or mined. Only that is read
@@ -120,22 +133,26 @@ export const deliver: (signed: {
     const sure: Delivered = { hash };
     /** What came instead of the last answer that was lost. */
     let lost: Transport.Error | undefined;
+    /** The same, of an answer in words that nobody knows. */
+    let unknown: Transport.Error | undefined;
     /** Whether the node said once that it has the transaction. */
     let had = false;
 
     const refused = Effect.fnUntraced(function* (error: RpcError) {
       const refusal = Refusals.of(error);
       had ||= refusal === "alreadyKnown";
-      if (refusal !== "alreadyKnown" && refusal !== "nonceTooLow" && !had && lost === undefined) {
-        return yield* error;
-      }
+      const isUnknown = Refusals.isUnknown(error);
+      // what was said again to the end is no doubt about itself
+      const doubt = lost ?? (isUnknown ? undefined : unknown);
+      const isAsked = refusal === "alreadyKnown" || refusal === "nonceTooLow" || isUnknown;
+      if (!isAsked && !had && doubt === undefined) return yield* error;
       // "no" is only believed of a nonce that another transaction used, when nothing else is known
-      const isAnswer = refusal === "nonceTooLow" && !had && lost === undefined;
+      const isAnswer = refusal === "nonceTooLow" && !had && doubt === undefined;
       const there = yield* Effect.result(isAnswer ? knownSoon(hash) : known(hash));
       if (there._tag === "Success" && there.success) return sure;
       if (refusal === "alreadyKnown") return yield* new Unseen();
       // From here on, a node that does not have it proves nothing: it may be behind.
-      if (lost !== undefined) return { hash, doubt: lost };
+      if (doubt !== undefined) return { hash, doubt };
       if (refusal === "nonceTooLow" && had) return sure;
       return there._tag === "Success" ? yield* error : { hash, doubt: there.failure };
     });
@@ -144,14 +161,17 @@ export const deliver: (signed: {
       Effect.as(sure),
       Effect.tapError((error) =>
         Effect.sync(() => {
-          if (!Refusals.isRefusal(error)) lost = error;
+          if (isLost(error)) lost = error;
+          else if (Refusals.isUnknown(error)) unknown = error;
         }),
       ),
+      heardAgain,
       Effect.retry({ while: isPassing, schedule: again }),
       Effect.catch(
         (error): Effect.Effect<Delivered, Transport.Error | Unseen, Transport.Transport> => {
-          if (error._tag === "RpcError" && Refusals.isRefusal(error)) return refused(error);
-          return lost === undefined ? Effect.fail(error) : Effect.succeed({ hash, doubt: lost });
+          if (error._tag === "RpcError" && !isLost(error)) return refused(error);
+          const doubt = lost ?? unknown;
+          return doubt === undefined ? Effect.fail(error) : Effect.succeed({ hash, doubt });
         },
       ),
       Effect.retry({ while: (error) => error._tag === "Unseen", schedule: shortly }),

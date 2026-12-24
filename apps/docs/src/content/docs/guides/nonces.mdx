@@ -82,6 +82,8 @@ What the node answers to a send decides what becomes of its nonce.
 
 - **A nonce is never used again on a guess.** A send that got no answer may have arrived. The
   same bytes sent twice are safe. Another transaction at that nonce would not be.
+- **A refusal in words that nobody knows is heard again**, for three seconds, before your send fails.
+  [Which words are known](/reference/signer/nonces/#a-refusal-or-no-answer).
 - **After a lost answer, a refusal is not believed.** A transaction already mined has spent the
   funds, and some nodes then answer "insufficient funds". Your send goes on to wait for it.
 - **When it never arrived, the signer sends the same bytes again:** while a `Tx.wait` runs, and

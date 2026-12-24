@@ -79,8 +79,8 @@ const isOver = (txs: ReadonlyArray<Followed>): boolean => {
 
 /**
  * What a signer is told of a transaction. One that reverted is over as one that was dropped is:
- * whoever waits may sign it again. One that waits behind a lost one is lost too: whoever waits is
- * told to look, then to sign all of them again.
+ * whoever waits may sign it again. One that waits behind a lost one is lost too: its signer lets go
+ * of both. Only the first is to be sent again, at its nonce: the node may still have the others.
  */
 const became = ({ receipt, settled, instead, lost }: Followed): Lookout.Over["became"] => {
   if (instead !== undefined || lost?.reason === "nonceTaken") return "outrun";

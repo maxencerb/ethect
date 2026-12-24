@@ -16,13 +16,14 @@
  *
  * One rule more for what sends: `eth_sendRawTransaction` and `eth_sendUserOperation`. A member that
  * gave no answer may have what it was given, and then what another one refuses says nothing of it:
- * its failure stays the result, unless one after it takes the same. `isRefusal` tells a refusal
- * from no answer, here and for the signer.
+ * its failure stays the result, unless one after it takes the same. `signer/refusals.ts` tells a
+ * refusal from no answer, here and for the signer. What is not known to be a refusal is no answer:
+ * the next one is asked, unless a `when` of the program says otherwise.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isMismatch, type Strategy } from "./merged.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
-import { isRefusal } from "../signer/refusals.ts";
+import { isRefusal, isUnknown } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";
 
@@ -42,7 +43,6 @@ export const retrying = (
   options: Retrying | undefined,
   first: (ready: ReadonlyArray<Member>) => Effect.Effect<Member>,
 ): Strategy => {
-  const when = options?.when ?? isNodeFailure;
   const cooldown = Duration.toMillis(
     Option.getOrElse(
       Duration.fromInput(options?.cooldown ?? defaultCooldown),
@@ -64,12 +64,16 @@ export const retrying = (
       return member.request(request).pipe(
         Effect.tap(() => Effect.sync(() => until.delete(member.index))),
         Effect.catch((error: Error): Effect.Effect<unknown, Error> => {
-          const isLost = sends.has(request.method) && !isRefusal(error);
-          const unsure = isLost ? error : lost;
+          const isLost = sends.has(request.method) && !isRefusal(error, request.method);
+          // words that nobody knows may be a refusal: they say less than no answer
+          const unsure = isLost && !(lost && isUnknown(error)) ? error : lost;
+          const isNext = options?.when?.(error) ?? (isLost || isNodeFailure(error));
           // A member on another chain is a mistake in the list, and no failure of a node.
-          if (isMismatch(error) || !when(error)) return Effect.fail(unsure ?? error);
+          if (isMismatch(error) || !isNext) return Effect.fail(unsure ?? error);
           return Effect.flatMap(Clock.currentTimeMillis, (now) => {
-            if (cooldown > 0) until.set(member.index, now + cooldown);
+            // a node that refuses in its own words answers all the same
+            if (cooldown > 0 && !(isLost && isUnknown(error)))
+              until.set(member.index, now + cooldown);
             return at + 1 < order.length
               ? asked(order, at + 1, request, unsure)
               : Effect.fail(unsure ?? error);

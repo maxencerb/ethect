@@ -71,20 +71,23 @@ reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
 
 ## Tx.isOutcome
 
-`Tx.isOutcome(error)` is `true` for `Tx.Reverted` and `Tx.Dropped`: it is over. A
-program that waits again asks two things of a failure: is it over, and is it lost.
+`Tx.isOutcome(error)` is `true` for `Tx.Reverted` and `Tx.Dropped`: it is over. A program that
+waits again asks it first. `settled` waits until it is known how it ended:
 
-```ts {8-10}
+```ts title="settled.ts" {8-14}
 import { Effect, Schedule } from "effect";
-import { Err, Tx } from "@ethect/core";
+import { type Call, Err, Tx } from "@ethect/core";
 
-const settled = (pending: Tx.Pending, step: Tx.Step) =>
-  Tx.wait(pending, { errors: Err.of(step.calls) }).pipe(
+/** Waits until it is known how it ended, however long nobody answers. */
+export const settled = <E>(pending: Tx.Pending, calls: ReadonlyArray<Call.Call<unknown, E>>) =>
+  Tx.wait(pending, { errors: Err.of(calls) }).pipe(
     Effect.retry({
-      // over, or lost: asking again changes nothing. Otherwise nobody answered
-      while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
+      // over, lost, or of another chain: asking again changes nothing. Otherwise nobody answered
+      while: (error) =>
+        !Tx.isOutcome(error) &&
+        error._tag !== "TxLost" &&
+        error._tag !== "TransportUnknownChain",
       schedule: Schedule.spaced("5 seconds"),
-      times: 12, // a minute: then the failure is shown, and what was sent is kept
     }),
   );
 ```
@@ -248,22 +251,24 @@ another hash, sped up in the wallet.
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
 
-```ts {7-11}
+```ts {8-12}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
+import { settled } from "./settled";
 
 const patiently = (call: Call.Call<unknown, unknown>) =>
   Tx.send(call).pipe(
     Effect.map((receipt) => [receipt]),
     Effect.catchTag("TxLost", (lost) =>
       lost.reason === "unanswered" && lost.pending !== undefined
-        ? Tx.wait(lost.pending)
+        ? settled(lost.pending, [call])
         : Effect.fail(lost),
     ),
   );
 ```
 
-For a list, some calls may not have left: [What is left of a list](#what-is-left-of-a-list).
+[`settled`](#txisoutcome) asks again for as long as nobody answers: a node that is down for a minute
+says nothing of the payment. For a list, some calls may not have left: [What is left of a list](#what-is-left-of-a-list).
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -319,6 +324,8 @@ const settle = (hash: Hash.Hash, call: Call.Call<unknown, unknown>) =>
   first one is there after all. Wait for it again.
 - **Wait for what `Tx.submit` gave, and the error has the nonce**, after a reload too. For a hash
   alone, it has it in the program that sent, on the transport the key sent through.
+- **Of a list, send only the call of `error.transaction` again**, at its nonce. Then wait for
+  `pending` again: it finds both.
 - **A wallet has no nonce to give.** The person looks in it before they sign again.
 
 ## Tx.Unsupported
@@ -353,6 +360,9 @@ user said no to the second signature, or the node refused the third transaction 
 | `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
 | `message` | `string` | `1 call went out, and the call at index 1 did not: ` and the message of the `cause` |
 
+With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
+arrived: the wait for `sent` says so.
+
 After [`Tx.speedUp` or `Tx.cancel`](/reference/tx/speed-up/) of several transactions, some were
 replaced and one was not. Every call went out before: `sent` has them all, and `failedAt` is their
 number. The same handler then has no call left to send.
@@ -373,9 +383,10 @@ is not read as `sent`: only transactions go out one by one. Its `cause` is writt
 A list can stop half way, or lose its answer. Both say what went out, so what is left can be sent
 later.
 
-```ts {9-18}
+```ts {10-23}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
+import { settled } from "./settled";
 
 /** The receipts, and the calls that are left to send. */
 const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
@@ -384,18 +395,24 @@ const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     Effect.catchTags({
       // the calls before `failedAt` went out, the others did not: `cause` says why
       TxPartial: ({ sent, failedAt }) =>
-        Effect.map(Tx.wait(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
+        Effect.map(settled(sent, calls), (receipts) => ({
+          receipts,
+          left: calls.slice(failedAt),
+        })),
       // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
       TxLost: (lost) =>
         lost.reason === "unanswered" && lost.pending !== undefined
-          ? Effect.map(Tx.wait(lost.pending), (receipts) => ({
-              receipts,
-              left: calls.slice(lost.receipts.length + receipts.length),
-            }))
+          ? Effect.map(settled(lost.pending, calls), (rest) => {
+              const receipts = [...lost.receipts, ...rest];
+              return { receipts, left: calls.slice(receipts.length) };
+            })
           : Effect.fail(lost),
     }),
   );
 ```
+
+A `Tx.Reverted` from the second wait counts from its own `pending`. After a `Tx.Lost`, the calls of
+`lost.receipts` come before that one: they are paid.
 
 This counts one receipt per call, which is right for a local key, and for a wallet asked one call at
 a time. A batch gives one receipt for all its calls.

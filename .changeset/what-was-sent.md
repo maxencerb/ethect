@@ -8,30 +8,41 @@ A failure of `Tx.send` or `Tx.submit` says that nothing was sent. Four failures 
 | --- | --- | --- |
 | `Tx.Reverted`, `Tx.Dropped` | is over | `receipts`. Empty: nothing was sent |
 | `Tx.Partial` | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` |
-| `Tx.Lost` | nobody can say | `pending`, `receipts`, `cause` |
+| `Tx.Lost` | nobody can say | `pending`, `nonce`, `receipts`, `cause` |
 
 ```ts
+/** Waits until it is known how it ended, however long nobody answers. */
+const settled = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(
+    Effect.retry({
+      while: (error) =>
+        !Tx.isOutcome(error) && error._tag !== "TxLost" && error._tag !== "TransportUnknownChain",
+      schedule: Schedule.spaced("5 seconds"),
+    }),
+  );
+
 Tx.send(calls).pipe(
   Effect.catchTags({
     // the calls before `failedAt` went out, the others did not: `cause` says why
     TxPartial: ({ sent, failedAt }) =>
-      Effect.map(Tx.wait(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
+      Effect.map(settled(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
     // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
     TxLost: (lost) =>
       lost.reason === "unanswered" && lost.pending !== undefined
-        ? Effect.map(Tx.wait(lost.pending), (receipts) => ({
-            receipts,
-            left: calls.slice(lost.receipts.length + receipts.length),
-          }))
+        ? Effect.map(settled(lost.pending), (rest) => {
+            const receipts = [...lost.receipts, ...rest];
+            return { receipts, left: calls.slice(receipts.length) };
+          })
         : Effect.fail(lost),
   }),
 );
 ```
 
 - With a key, a transaction that got no answer for two minutes gives its hash, and the wait says what became of it. When it never arrived, the signer sends the same bytes again, during the wait and before the next send. When the node refuses them for two minutes, the wait fails with `Tx.Lost`, and `cause` is the refusal.
-- Only what is known to be a refusal is one. "gateway timeout" of a proxy, or "request timed out" of Geth, is no answer: the same bytes go out again. It was taken for a refusal, and the payment could be signed twice. HTTP 401 and 403 are refusals.
+- Only what is known to be a refusal is one. "gateway timeout" of a proxy, "request timed out" of Geth, or "502 Bad Gateway" under `-32000` is no answer: the same bytes go out again. It was taken for a refusal, and the payment could be signed twice. HTTP 401 and 403 are refusals.
+- A refusal in words that nobody knows is one once the node says it again for three seconds, and does not have the transaction.
 - After "nonce too low", the node is asked for the transaction for three seconds before that is believed.
-- `Transport.fallback` and `Transport.weighted` never hide a lost answer behind the refusal of another node, for `eth_sendRawTransaction` and `eth_sendUserOperation`.
+- `Transport.fallback` and `Transport.weighted` never hide a lost answer behind the refusal of another node, for `eth_sendRawTransaction` and `eth_sendUserOperation`. What is not known to be a refusal moves on to the next node.
 - A list of a key stops at the first transaction that got no answer, with `Tx.Partial`. It waited two minutes for each of the others.
 - `Tx.Lost` has a `pending`: what the wait was given. For a batch the wallet did not answer about, it is the id that was asked for.
 - A wallet that says no with the code 5000, or with "User rejected the request", is a `SignerRejected`. An error it wraps is read in its `data` too.

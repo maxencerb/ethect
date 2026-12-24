@@ -99,6 +99,26 @@ describe("nobody has it: the wait ends in two minutes", () => {
     ),
   );
 
+  it.effect("the second of a list, after a reload: its own nonce, and not the first one's", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        const pending = (yield* Tx.submit(calls, {
+          fields: [
+            { ...fields, nonce: 0 },
+            { ...fields, nonce: 1 },
+          ],
+        })) as Tx.Transactions;
+        node.forget();
+        // the first one is there again, and is mined
+        node.include(pending.hashes[0]!);
+        const error = yield* lost(node, Tx.wait(pending).pipe(elsewhere));
+        assert.deepStrictEqual([error.transaction, error.nonce], [pending.hashes[1], 1]);
+        assert.strictEqual(error.receipts.length, 1);
+      }),
+    ),
+  );
+
   it.effect("it went to a relay that never answered: its nonce is the next one", () =>
     on((node) =>
       Effect.gen(function* () {

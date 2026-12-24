@@ -40,6 +40,8 @@ const payAll = (usdc: Address.Address, payouts: ReadonlyArray<{ to: Address.Addr
   }).pipe(Effect.provide(ViaRelay));
 ```
 
+A relay may drop a payment, and the wait for it has no end: [give it a timeout](#when-the-relay-gives-up).
+
 `Tx.Broadcast` is a reference: it has a default, so a program needs to provide nothing. Only
 signers that sign here use it: [`Signer.privateKey`](/reference/signer/private-key/),
 [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/). A
@@ -93,7 +95,7 @@ used. Give it a timeout, and send the call again at the nonce `Tx.submit` gave.
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-/** Waits five minutes for the relay, then sends through the node. */
+/** Waits five minutes for the relay, then sends again: through the node, outside of `ViaRelay`. */
 const insist = (pending: Tx.Transactions, nonce: number, call: Call.Call<unknown, unknown>) =>
   Tx.wait(pending).pipe(
     // at its nonce: only one of the two can be mined
@@ -103,6 +105,8 @@ const insist = (pending: Tx.Transactions, nonce: number, call: Call.Call<unknown
     }),
   );
 ```
+
+"nonce too low" then says that the first one was mined after all: wait for `pending` again.
 
 ## The reference
 
@@ -122,6 +126,8 @@ What `send` answers is what the signer acts on. The whole table is on
 - **A hash means accepted.** The nonce is used.
 - **A refusal gives the nonce back.** It is an `RpcError` whose code or words
   [say so](/reference/signer/nonces/#a-refusal-or-no-answer). "already known" is accepted.
+- **In words that nobody knows, it is one once it is said again.** `send` is called with the same
+  bytes for 3 seconds, and the node of the program is asked for the transaction.
 - **Anything else is no answer:** a `TransportError`, or an `RpcError` such as "request timed out".
   `send` is called again with the same bytes: 200 ms later, then twice as long each time up to
   5 s, for 2 minutes. Then the signer gives the hash: the transaction may be on its way.

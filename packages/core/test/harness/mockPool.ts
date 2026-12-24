@@ -24,10 +24,10 @@ export const refusal = (message: string) => RpcError.fromWire({ code: -32000, me
 
 /**
  * What a node does with signed bytes. `lost`: it takes them, and its answer is lost. `never`: they
- * do not arrive. A sentence: it refuses them with it. By default, and when it is `taken`, it takes
- * them, and says so.
+ * do not arrive. A sentence: it refuses them with it. An error: it takes them, and says that. By
+ * default, and when it is `taken`, it takes them, and says so.
  */
-export type Fate = "taken" | "lost" | "never" | (string & {});
+export type Fate = "taken" | "lost" | "never" | (string & {}) | RpcError.RpcError;
 
 /** Who sends: anvil's first account. */
 const sender = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
@@ -81,6 +81,8 @@ export const make = (chainId = 31337) => {
     if (fate === undefined || fate === "taken") return take(raw);
     if (fate === "never") return Effect.fail(unreachable);
     if (fate === "lost") return Effect.andThen(Effect.ignore(take(raw)), Effect.fail(unreachable));
+    if (typeof fate === "object")
+      return Effect.andThen(Effect.ignore(take(raw)), Effect.fail(fate));
     return Effect.fail(refusal(fate));
   };
   /** A transaction as a node writes it, in the pool or in a block. */

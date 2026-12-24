@@ -11,7 +11,8 @@
  *   accepted here                               the same bytes again: eth_sendRawTransaction
  *     accepted, "already known", "nonce too     the node has something there. The next nonce
  *     low", "replacement underpriced"
- *     refused in any other way                  a gap
+ *     refused in any other way                  a gap. In words that nobody knows: once they were
+ *                                               said for 3 seconds
  *     an error that is no refusal               the look ends with it: it says nothing of the bytes
  *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
  *   nothing of ours                             a gap: another program sent it, or a nonce above it
@@ -37,6 +38,7 @@ import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { SignerError } from "../errors.ts";
 import * as Counter from "./counter.ts";
+import { heardAgain } from "./deliver.ts";
 import * as Refusals from "../refusals.ts";
 
 /** How many times a gap is looked at again before it is one, and how long apart. */
@@ -61,11 +63,12 @@ const again = (
   nonce: number,
   raw: Hex.Hex,
 ): Effect.Effect<"there" | "taken" | RpcError, Error, Transport> =>
-  ask(sendRawTransaction(raw)).pipe(
+  heardAgain(ask(sendRawTransaction(raw))).pipe(
     Effect.as("there" as const),
     Effect.catchTag("RpcError", (error): Effect.Effect<"there" | "taken" | RpcError, RpcError> => {
       // too many requests, or no time: the node said nothing of the transaction
-      if (!Refusals.isRefusal(error)) return Effect.fail(error);
+      const isSaid = Refusals.isRefusal(error, "eth_sendRawTransaction");
+      if (!isSaid && !Refusals.isUnknown(error)) return Effect.fail(error);
       const refusal = Refusals.of(error);
       if (refusal === "nonceTooLow") {
         Counter.mined(counter, nonce);

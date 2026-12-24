@@ -153,12 +153,13 @@ describe("a node that does not answer", () => {
   );
 
   describe("and then answers: the first may be in a block", () => {
+    /** What it says, and how many times it is sent the bytes. */
     const refusals = [
-      refusal("insufficient funds for gas * price + value"),
-      refusal("nonce too low: next nonce 1, tx nonce 0"),
-      refusal("transaction underpriced"),
-      refusal("a sentence nobody knows"),
-    ];
+      [refusal("insufficient funds for gas * price + value"), 2],
+      [refusal("nonce too low: next nonce 1, tx nonce 0"), 2],
+      [refusal("transaction underpriced"), 2],
+      [refusal("a sentence nobody knows"), 6],
+    ] as const;
 
     /** A node that takes the bytes and loses the answer, then answers `then`. */
     const losing = (then: Transport.Error, knows: () => boolean | Transport.Error) => {
@@ -172,13 +173,13 @@ describe("a node that does not answer", () => {
 
     it.effect("whatever it says, the node that has the transaction gives its hash", () =>
       Effect.gen(function* () {
-        for (const then of refusals) {
+        for (const [then, times] of refusals) {
           const flaky = losing(then, () => true);
           const fiber = yield* Effect.forkChild(send.pipe(flaky.provide));
-          yield* TestClock.adjust("200 millis");
+          yield* TestClock.adjust(times === 2 ? "200 millis" : "3200 millis");
           const pending = yield* Fiber.join(fiber);
           assert.deepStrictEqual(pending.hashes, [keccak256(flaky.sends[0]!.raw)], then.message);
-          assert.strictEqual(flaky.sends.length, 2);
+          assert.strictEqual(flaky.sends.length, times);
         }
       }).pipe(Effect.provide(Alice)),
     );
@@ -187,16 +188,16 @@ describe("a node that does not answer", () => {
       "a node that does not have it may be behind: its hash all the same, and no other nonce",
       () =>
         Effect.gen(function* () {
-          for (const then of refusals) {
+          for (const [then, times] of refusals) {
             for (const lookup of [false, refusal("rate limited"), unreachable]) {
               const flaky = losing(then, () => lookup);
               yield* Effect.gen(function* () {
                 const fiber = yield* Effect.forkChild(send);
-                yield* TestClock.adjust("200 millis");
+                yield* TestClock.adjust(times === 2 ? "200 millis" : "3200 millis");
                 const { hashes } = yield* Fiber.join(fiber);
                 assert.deepStrictEqual(hashes, [keccak256(flaky.sends[0]!.raw)], then.message);
-                // the same bytes both times: nothing was signed again
-                assert.strictEqual(flaky.sends.length, 2);
+                // the same bytes each time: nothing was signed again
+                assert.strictEqual(flaky.sends.length, times);
                 assert.strictEqual(new Set(flaky.sends.map(({ raw }) => raw)).size, 1);
                 // the counter is in doubt: the next send asks for the count
                 const before = flaky.count("eth_getTransactionCount");
