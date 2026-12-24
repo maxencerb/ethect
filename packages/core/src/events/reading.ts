@@ -4,8 +4,10 @@
  */
 import { Cause, Effect, identity, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
+import { remembered as followed } from "../chain/follow.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
+import { smaller } from "../internal/bigint.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
@@ -36,7 +38,7 @@ import * as Pace from "./range.ts";
 export const near = 16n;
 
 /** How many of the latest blocks are remembered, as `Block.watch` does: a reorg is that deep at most. */
-export const recent = 256;
+export const recent = followed;
 
 /** How many blocks follow a block that is deep enough: a whole number, and none for what is no number of blocks. No block is ever infinitely deep. */
 const depthOf = (confirmations: number) =>
@@ -159,13 +161,13 @@ export const reading = (
 
       const latest = () => chain.at(-1)!.number;
       /** The block the depth is counted from. The node of the tag may be ahead of the one of the heads. */
-      const top = () => Pace.least(latest(), tagged);
+      const top = () => smaller(latest(), tagged);
       /** How many blocks next to the head are read by their hash. */
       const byHash = () =>
         replacedAt !== undefined && latest() - replacedAt <= near ? BigInt(remembered) : near;
       const cursor = () => (ends.length === 0 ? start : ends.at(-1)!.number + 1n);
       /** The last block that is deep enough for a page. */
-      const target = () => Pace.least(top() - depth, toBlock);
+      const target = () => smaller(top() - depth, toBlock);
 
       /** A block at or below the head: one of `Block.watch`, or asked for by its number. */
       const headerOf = (number: bigint) => {
@@ -302,11 +304,11 @@ export const reading = (
         const from = cursor();
         const far = latest() - byHash();
         if (from > far) {
-          const to = Pace.least(target(), from + Pace.least(near, most) - 1n);
+          const to = smaller(target(), from + smaller(near, most) - 1n);
           return Effect.map(each(from, to), (value) => ({ value, toBlock: to, pace }));
         }
         const read = (from: bigint, to: bigint) => (from === to ? each : wide)(from, to);
-        return Pace.piece(read, from, Pace.least(target(), far), pace);
+        return Pace.piece(read, from, smaller(target(), far), pace);
       });
 
       /** The next page, once there is a block for it. Ends after the last block asked for. */

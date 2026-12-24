@@ -5,6 +5,7 @@
  */
 import { Effect, Fiber, Stream } from "effect";
 import * as Block from "../../chain/Block.ts";
+import { smaller } from "../../internal/bigint.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import {
@@ -145,8 +146,7 @@ export const from = (fromBlock: bigint): Given => {
           (lowest, block) => (lowest && lowest.number <= block.number ? lowest : block),
           undefined,
         ),
-    lowest: () =>
-      [...gone.values()].reduce<bigint | undefined>((a, b) => Pace.least(b, a), undefined),
+    lowest: () => [...gone.values()].reduce<bigint | undefined>((a, b) => smaller(b, a), undefined),
   };
 };
 
@@ -224,7 +224,7 @@ export const readThen = <E, R>(
       const again = Effect.gen(function* () {
         yield* Fiber.join(isDeep);
         // what a reorg took back further down may have come back since
-        const from = Pace.least(fromBlock, given.lowest());
+        const from = smaller(fromBlock, given.lowest());
         const read = Effect.map(Pace.between(criteria, from, toBlock), (logs) => ({
           fromBlock: from,
           toBlock,

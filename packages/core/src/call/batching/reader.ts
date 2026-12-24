@@ -15,6 +15,7 @@ import { Context, Duration, Effect, Equal, Option, Request, RequestResolver } fr
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { Transport, type Error } from "../../transport/service.ts";
@@ -22,7 +23,8 @@ import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
 import type { GroupFor, Keyed } from "./byChain.ts";
-import { collector, patienceOf } from "./collect.ts";
+import { patienceOf } from "../patience.ts";
+import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
 import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
@@ -178,16 +180,8 @@ const answered = (group: Group, reads: ReadonlyArray<Read>) => {
  */
 export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"> => {
   const settings = settingsOf(options);
-  const nodes = new WeakMap<Transport["Service"], Node>();
-
-  /** What the node of whoever reads is asked through: made once per transport. */
-  const nodeFor = (transport: Transport["Service"]) => {
-    const known = nodes.get(transport);
-    if (known !== undefined) return known;
-    const made = nodeOf(settings, transport, keyed);
-    nodes.set(transport, made);
-    return made;
-  };
+  /** What the node of whoever reads is asked through. */
+  const nodeFor = perTransport((transport) => nodeOf(settings, transport, keyed));
 
   return {
     // one step to the node of whoever reads, in the context it reads in

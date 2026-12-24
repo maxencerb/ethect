@@ -31,6 +31,7 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import type { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Over, Word } from "../../internal/lookout.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -115,7 +116,7 @@ export interface Counter {
 const never = { next: 0, at: Number.NEGATIVE_INFINITY };
 
 /** The counters of each transport, by chain and account. Gone with the transport. */
-const counters = new WeakMap<Transport["Service"], Map<string, Counter>>();
+const counters = perTransport(() => new Map<string, Counter>());
 
 /** The counter of an account on a chain, for the transport in context. */
 export const of = (
@@ -124,8 +125,7 @@ export const of = (
 ): Effect.Effect<Counter, never, Transport> =>
   Transport.use((transport) =>
     Effect.sync(() => {
-      const ofTransport = counters.get(transport) ?? new Map<string, Counter>();
-      counters.set(transport, ofTransport);
+      const ofTransport = counters(transport);
       const key = `${chainId}:${account}`;
       const counter: Counter = ofTransport.get(key) ?? {
         account,

@@ -21,7 +21,7 @@ import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
-import { blobbed, set, uncreatable } from "../../internal/fields.ts";
+import { blobbed, ofEach, set, uncreatable } from "../../internal/fields.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -318,9 +318,7 @@ export const sender = (
         });
       }
       yield* onChain(chainId);
-      const fields = yield* Effect.forEach(calls, (_, index) =>
-        sendable((Array.isArray(given) ? given[index] : given) ?? {}, request),
-      );
+      const fields = yield* Effect.forEach(ofEach(calls, given), (each) => sendable(each, request));
       const seen = new Set<string>();
       const own = yield* Effect.forEach(fields, (fields) =>
         Effect.fromResult(ownOf(address, chainId, fields, seen)),

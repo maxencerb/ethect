@@ -117,16 +117,9 @@ interface Call {
   readonly value?: bigint | undefined;
 }
 
-// A mark at the start of a text (U+FEFF) is a part of it: left out, the owners would sign another one.
-const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-/** The text that bytes in hex are, when they are one. */
-const textOf = (bytes: Hex.Hex) =>
-  Result.flatMap(Hex.toBytesResult(bytes), (read) => Result.try(() => decoder.decode(read)));
-
 /** Whether Safe{Wallet} reads a text as the hex of another one, and signs that one. */
 const isHexOfText = (text: string) =>
-  Hex.isHex(text) && text.length % 2 === 0 && Result.isSuccess(textOf(text));
+  Hex.isHex(text) && text.length % 2 === 0 && Result.isSuccess(Hex.toUtf8Result(text));
 
 /** How long a prompt with no answer keeps the next one from being shown, in milliseconds. */
 const HELD = 60_000;
@@ -342,7 +335,9 @@ export const make: (
     });
 
     const personalSign = Effect.fnUntraced(function* (message: Hex.Hex) {
-      const read = Result.all([textOf(message), Message.digest({ raw: message })]);
+      // A mark at the start of a text (U+FEFF) is a part of it: left out, the owners would sign
+      // another one.
+      const read = Result.all([Hex.toUtf8Result(message), Message.digest({ raw: message })]);
       if (Result.isFailure(read)) {
         return yield* refuse(
           codes.InvalidParams,

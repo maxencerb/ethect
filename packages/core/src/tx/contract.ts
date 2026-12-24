@@ -24,6 +24,7 @@ import { type Duration, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { chainOf } from "../internal/chain.ts";
+import { perTransport } from "../internal/perTransport.ts";
 import * as Address from "../primitives/Address.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
@@ -32,7 +33,7 @@ import { TxNoContract } from "./errors.ts";
 import type { SendOptions, Step } from "./Tx.ts";
 
 /** The contracts each transport was seen to have, as `chain:address`. */
-const known = new WeakMap<Transport.Transport["Service"], Set<string>>();
+const known = perTransport(() => new Set<string>());
 
 /** The steps whose first call was looked at when they were planned: a click waits for nothing. */
 const planned = new WeakSet<object>();
@@ -103,8 +104,7 @@ export const deployed: (
     const transport = yield* Transport.Transport;
     if (to !== Address.zero) {
       if (to.startsWith(OWN)) return;
-      const there = known.get(transport) ?? new Set();
-      known.set(transport, there);
+      const there = known(transport);
       const key = `${chainId}:${to}`;
       if (there.has(key)) return;
       const refused = yield* missing(to, chainId).pipe(
