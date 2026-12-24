@@ -34,9 +34,6 @@ type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
 
-/** The gas of a transfer to an account without code: what an empty transaction costs. */
-const TRANSFER_GAS = 21_000n;
-
 /** A transaction as bytes. A type this library does not serialise is one the signer cannot sign. */
 const serialised = <A>(result: Result.Result<A, Transaction.Error>) =>
   Effect.mapError(Effect.fromResult(result), (error) =>
@@ -173,11 +170,17 @@ export const sender = (
       return { hash, nonce };
     });
 
-  /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
+  /**
+   * An empty transaction of the account to itself: what takes a nonce nothing else will. Its gas is
+   * measured. It is not 21,000 on every chain: Arbitrum adds the price of the bytes on Ethereum.
+   */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
-    const fees = yield* Fees.of({}, yield* Fees.market);
-    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER_GAS } as const;
-    return yield* send({ ...empty, ...fees })(nonce);
+    const empty = { to: address, data: "0x", value: 0n } as const;
+    const { fees, gas } = yield* Effect.all(
+      { fees: Fees.of({}, yield* Fees.market), gas: Gas.single(address, empty, {}) },
+      { concurrency: "unbounded" },
+    );
+    return yield* send({ ...empty, ...fees, chainId, gas })(nonce);
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
 

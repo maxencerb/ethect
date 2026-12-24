@@ -384,7 +384,7 @@ Only the `Transport` in context is asked.
     <Request to="program" method="send(nonce)">once more</Request>
   </Phase>
   <Phase when="pipelined, a hole nothing came to take">
-    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas, eth_estimateGas'>the fees, and the gas of a transfer to self</Request>
     <Request to="node" method="eth_sendRawTransaction(an empty transaction to self)">through `Tx.Broadcast`</Request>
   </Phase>
 </Requests>

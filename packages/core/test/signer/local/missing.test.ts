@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
-import { keccak256 } from "viem";
+import { keccak256, parseTransaction } from "viem";
 import { type Hash, type Hex, RpcError, Signer, Tx } from "../../../src/index.ts";
 import * as Lookout from "../../../src/internal/lookout.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
@@ -618,6 +618,31 @@ describe("Signer.Nonces", () => {
       assert.deepStrictEqual((yield* send(open)).nonces, [1]);
       assert.deepStrictEqual(node.logs, []);
     }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a nonce given back is filled with the gas the node measures, as on Arbitrum", () => {
+    const node = pool();
+    const Fast = Signer.privateKey(keyOf(alice), {
+      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+    });
+    return Effect.gen(function* () {
+      node.state.gas = "0x5382"; // 21,378 for a transfer to oneself
+      node.state.price = "0x3b9aca00";
+      node.state.refuses = (raw) => {
+        const { gas, value } = parseTransaction(raw);
+        if (gas! < 21_378n) return "intrinsic gas too low";
+        return value === 1n ? "transaction underpriced" : undefined;
+      };
+      node.state.answersIn = 100;
+      const enough = { ...set, gas: 30_000n };
+      const both = Effect.all([Effect.exit(send(enough, 1n)), send(enough, 2n)], {
+        concurrency: "unbounded",
+      });
+      yield* outcome(both);
+      assert.deepStrictEqual(node.paid(), [0n, 2n]);
+      assert.strictEqual(parseTransaction(node.has.get(0)!).gas, 21_378n);
+      assert.strictEqual(node.count("eth_estimateGas"), 1);
+    }).pipe(node.provide, Effect.provide(Fast));
   });
 
   it.effect("a nonce given back that could not be filled is the next one", () => {

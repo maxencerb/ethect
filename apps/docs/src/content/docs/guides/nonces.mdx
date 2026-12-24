@@ -189,7 +189,7 @@ export const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
 /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
 export const cancel = (me: Address.Address, sent: Tx.Fields) =>
   Tx.submit({ to: me }, {
-    fields: { nonce: sent.nonce, gas: 21_000n, ...raised(sent) },
+    fields: { nonce: sent.nonce, ...raised(sent) },
   });
 
 /** What the first transaction of a pending went out with. A wallet does not say: undefined. */
@@ -199,7 +199,8 @@ export const sentWith = (pending: Tx.Pending) =>
 
 - **Set `gas` with the `nonce`.** A field you leave out is estimated, and a node may estimate
   on its pending state, where the stuck transaction has already run. The replacement then
-  gets less gas than it needs alone, and runs out of gas.
+  gets less gas than it needs alone, and runs out of gas. A cancellation runs nothing, so its gas
+  is left to the node: it is more than 21,000 on Arbitrum.
 - **Most nodes replace a transaction only when both fees are at least a tenth higher.**
 - **A wait on the first transaction finds what took its nonce.** After `bump` it gives the
   receipt of the second one, which is the same call. After `cancel` it fails with `TxDropped`,

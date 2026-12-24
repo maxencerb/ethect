@@ -38,6 +38,9 @@ export const pool = () => {
     /** How long it takes to count, and to answer a transaction: milliseconds. */
     countsIn: 0,
     answersIn: 0,
+    /** The gas it measures, whatever is asked, and its gas price: it has none unless it is set. */
+    gas: "0x5208",
+    price: undefined as Hex.Hex | undefined,
   };
   const count = () => {
     let next = 0;
@@ -70,13 +73,19 @@ export const pool = () => {
           case "eth_chainId":
             return Effect.succeed("0x7a69");
           case "eth_estimateGas":
-            return Effect.succeed("0x5208");
+            return Effect.succeed(state.gas);
           case "eth_getTransactionByHash":
             return Effect.succeed(null);
           case "eth_getTransactionCount":
             return late(() => `0x${count().toString(16)}`, state.countsIn);
           case "eth_sendRawTransaction":
             return take((params as ReadonlyArray<Hex.Hex>)[0]!);
+          case "eth_getBlockByNumber":
+          case "eth_gasPrice":
+            if (state.price !== undefined) {
+              return Effect.succeed(method === "eth_gasPrice" ? state.price : null);
+            }
+          // falls through
           default:
             return Effect.fail(RpcError.fromWire({ code: -32601, message: `no method ${method}` }));
         }

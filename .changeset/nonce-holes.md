@@ -16,6 +16,7 @@ A local signer sends again what the node forgot. After a reorg or a drop from th
 - A missing nonce is a warning in the log, and no failure, below a nonce that is set, and under a strategy of your own.
 - `Signer.Nonces.reset(account)` forgets what was sent. It is for a test that takes the chain back: call it after `Anvil.revert` or `Anvil.reset`.
 - Nothing is looked at, nor sent to the node, when `Tx.Broadcast` is replaced.
+- The empty transaction that `Signer.Nonces.pipelined` fills a hole with has the gas the node measures. It had 21,000, which Arbitrum refuses.
 
 **Breaking.** A test that reverts its chain and goes on with the same local key calls `Signer.Nonces.reset`. Without it the signer sends again what the revert took back.
 
