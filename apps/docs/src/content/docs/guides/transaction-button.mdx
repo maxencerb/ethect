@@ -252,9 +252,6 @@ If you do not show the steps, you need none of this: `run(Tx.send(calls))` from 
 for one signature or two and waits for the blocks. It keeps what was sent too: a `TxLost` has it
 in `pending`, and a `TxPartial` in `sent`. See [Failures](/reference/tx/failures/).
 
-A token with a permit can skip the approval: see
-[Approve with a signature](/guides/signed-approvals/).
-
 ## When can the user press again?
 
 A deposit signed twice is paid twice. Let the user sign again only when the first one is over.

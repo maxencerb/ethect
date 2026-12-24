@@ -57,8 +57,6 @@ A program that does not import a feature ships none of it.
 | --- | --- | --- | --- |
 | [`Mnemonic.make` and `Mnemonic.signer`](/guides/seed-phrases/) | sends with a key | 12.2 kB | 5.3 kB |
 | the word list, `english` | does so | 13.2 kB | 6.7 kB |
-| [`Permit`](/reference/standards/permit/) | calls contracts with a wallet | 7.6 kB | 3.0 kB |
-| `Permit` | only sends value | 12.8 kB | 4.8 kB |
 | [`@ethect/walletconnect`](/guides/walletconnect/) | connects browser wallets and sends | 115.2 kB | 43.7 kB |
 | `@ethect/walletconnect` | only connects browser wallets | 144.5 kB | 53.8 kB |
 
@@ -117,10 +115,10 @@ Every module has a path of its own, the entry point it belongs to followed by it
 docs import from the entry points.
 
 - `@ethect/core/<Module>`: `Amount`, `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`,
-  `Ev`, `Revert`, `Contract`, `Deploy`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Erc2612`,
-  `Permit`, `Call`, `Tx`, `Signer`, `Signing`, `Keystore`, `Signature`, `Transaction`,
-  `Delegation`, `Blob`, `TypedData`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`,
-  `AbiError`, `CodecError`, `RpcError`, `TransportError`
+  `Ev`, `Revert`, `Contract`, `Deploy`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`,
+  `Signer`, `Signing`, `Keystore`, `Signature`, `Transaction`, `Delegation`, `Blob`, `TypedData`,
+  `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`,
+  `RpcError`, `TransportError`
 - `@ethect/core/coinbase/<Module>`: `CoinbaseWallet`, `Popup`
 - `@ethect/core/ens/<Module>`: `Ens`
 - `@ethect/core/erc4337/<Module>`: `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`,

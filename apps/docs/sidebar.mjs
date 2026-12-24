@@ -101,7 +101,6 @@ export const parts = [
               { label: "Send from a Safe", slug: "guides/send-from-a-safe" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "When a send fails", slug: "guides/send-errors" },
-              { label: "Approve with a signature", slug: "guides/signed-approvals" },
               { label: "Bridge to an L2", slug: "guides/bridge" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
@@ -164,8 +163,6 @@ export const parts = [
           { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },
           { label: "ERC-4626 vault", badge: "Erc4626", slug: "reference/standards/erc4626" },
-          { label: "Token permit", badge: "Permit", slug: "reference/standards/permit" },
-          { label: "ERC-2612 permit", badge: "Erc2612", slug: "reference/standards/erc2612" },
           {
             label: "Functions",
             badge: "Fn",
