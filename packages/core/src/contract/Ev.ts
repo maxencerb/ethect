@@ -91,12 +91,19 @@ export interface Filter<E extends Events> {
   readonly maxRange?: number;
 }
 
-/** The events of a range of blocks, with where the range ends: a cursor to resume from. */
-export interface Page<E extends Events> {
-  readonly fromBlock: bigint;
+/** Where a page ends: what a program saves to go on from there. A page is one. */
+export interface Cursor {
   readonly toBlock: bigint;
-  /** The hash of `toBlock`. A later page that does not follow it means a reorg. */
+  /** The hash of `toBlock`. */
   readonly hash: Hash.Hash;
+}
+
+/** The events of a range of blocks, with where the range ends. */
+export interface Page<E extends Events> extends Cursor {
+  /** The first block of the page. One that does not follow the page before means a reorg. */
+  readonly fromBlock: bigint;
+  /** The latest block of the chain when the page was read. */
+  readonly head: bigint;
   readonly events: ReadonlyArray<Of<E>>;
 }
 
@@ -106,6 +113,17 @@ export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock
   readonly confirmations?: number;
   /** How often to ask a transport that cannot push. Default: the block time. */
   readonly interval?: Duration.Input;
+}
+
+/** Which pages to read, and from where. */
+export interface PagesOptions<E extends Events> extends WatchOptions<E> {
+  /** The last block: the stream ends with its page. Default: it goes on with the chain. */
+  readonly toBlock?: bigint;
+  /**
+   * Pages of an earlier run, in any order. It goes on after the last one that is still on the
+   * chain. With none, it starts at `fromBlock`.
+   */
+  readonly after?: ReadonlyArray<Cursor>;
 }
 
 /** How logs arrive. The default picks from what the transport can do. */
