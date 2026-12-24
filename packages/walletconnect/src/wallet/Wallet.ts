@@ -189,9 +189,11 @@ export interface Batch {
 }
 
 /**
- * Reads the code an app shows. Its proposal is one of {@link proposals} once this is done. It fails
- * with `NoAnswer` when none comes in 10 seconds: the code was used, or the page that shows it is
- * closed.
+ * Reads the code an app shows. Its proposal is one of {@link proposals} once this is done.
+ *
+ * It fails with `Unreachable` when the relay does not answer in 10 seconds: the same code can be read
+ * again. When the relay is there and no proposal comes in 10 seconds, it fails with `NoAnswer`: the
+ * code was used, or the page that shows it is closed.
  */
 export const pair = (uri: string): Effect.Effect<void, WalletConnectError | RelayError, Wallet> =>
   Wallet.use((wallet) => wallet.pair(uri));

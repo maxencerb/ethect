@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@ethect/core": ["../../packages/core/src/index.ts"],
+      "@ethect/core/*": ["../../packages/core/src/*.ts"],
+      "@ethect/walletconnect": ["../../packages/walletconnect/src/index.ts"],
+      "@ethect/walletconnect/*": ["../../packages/walletconnect/src/*.ts"]
+    }
+  },
+  "include": ["src", "shop", "test", "*.ts"]
+}

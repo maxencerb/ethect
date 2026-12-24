@@ -3,7 +3,9 @@
  *
  * ```text
  * pair(uri)     the code's topic is listened to, and the proposal of the app is there
- *               none in 10 seconds   `NoAnswer`: the code was used, or its page is closed
+ *               the relay does not have the topic in 10 seconds   `Unreachable`: the code is not to blame
+ *               it does, and no proposal in 10 seconds            `NoAnswer`: the code was used, or its
+ *                                                                 page is closed
  *               one that needs what no wallet of Ethereum has   refused, `Unsupported`
  *
  * approve       a key pair is drawn. The two sides now share a key, and a topic
@@ -45,7 +47,7 @@ import { closed, type Session as KeptSession, type Sessions } from "../protocol/
 import type { Kept as Record } from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
-import type { RelayError } from "../relay/errors.ts";
+import { RelayError } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
@@ -81,8 +83,23 @@ interface Open {
   readonly over: Deferred.Deferred<void>;
 }
 
-/** How long an app has to be heard: it proposed before it showed its code. */
+/** How long an app has to be heard, once the relay listens: it proposed before it showed its code. */
 const PROPOSING = "10 seconds";
+
+const silent = new WalletConnectError({
+  reason: "NoAnswer",
+  message:
+    "The app that shows this code says nothing: the code was used already, or its page is closed. Show a new code in the app",
+});
+
+/** How long the relay has to listen to a code. Its own limit is longer, for one who can wait. */
+const REACHING = "10 seconds";
+
+const away = new RelayError({
+  reason: "Unreachable",
+  message:
+    "The relay cannot be reached: it did not answer in 10 seconds. Nothing was sent. The code may still be good: read it again once the network is back",
+});
 
 const ended = new WalletConnectError({
   reason: "Ended",
@@ -369,29 +386,24 @@ export const make = ({
       if (scope.state._tag === "Closed") return yield* closed;
       const now = yield* seconds;
       const { expiry, key, topic } = yield* Effect.fromResult(Uri.read(uri, now));
-      // a code that is read twice is the same one
+      // a code that is read twice is the same one, and ends as the first reading does
       const known = open.get(topic);
-      const code = known ?? (yield* opened({ topic, key }));
+      if (known !== undefined) return yield* Deferred.await(known.proposed);
+      const code = yield* opened({ topic, key });
+      const until = Math.min(expiry, now + Messages.PROPOSAL_TTL);
+      const proposing = Effect.timeoutOrElse({
+        duration: PROPOSING,
+        orElse: () => Effect.fail(silent),
+      });
       yield* Effect.gen(function* () {
-        if (known === undefined) {
-          // the tab that reads a code has it for as long as it is there
-          yield* Scope.provide(alone(lockOf(topic)), code.scope);
-          const until = Math.min(expiry, now + Messages.PROPOSAL_TTL);
-          yield* follow(code, { key, relay: yield* relay.id, expiry: until }, identity);
-        }
-        yield* Deferred.await(code.proposed);
+        // The tab that reads a code has it for as long as it is there: here the code is in use.
+        yield* proposing(Scope.provide(alone(lockOf(topic)), code.scope));
+        yield* follow(code, { key, relay: yield* relay.id, expiry: until }, identity).pipe(
+          Effect.timeoutOrElse({ duration: REACHING, orElse: () => Effect.fail(away) }),
+        );
+        yield* proposing(Deferred.await(code.proposed));
       }).pipe(
-        Effect.timeoutOrElse({
-          duration: PROPOSING,
-          orElse: () =>
-            Effect.fail(
-              new WalletConnectError({
-                reason: "NoAnswer",
-                message:
-                  "The app that shows this code says nothing: the code was used already, or its page is closed. Show a new code in the app",
-              }),
-            ),
-        }),
+        Effect.tapError((error) => Deferred.fail(code.proposed, error)),
         Effect.onError(() => close(code)),
       );
     });
