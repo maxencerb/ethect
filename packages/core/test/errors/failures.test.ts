@@ -114,6 +114,11 @@ const failures = [
     "The token has no permit",
   ],
   [
+    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
+    "PermitDeadlineError",
+    "The deadline is past",
+  ],
+  [
     new SafeApp.Error({ reason: "Outside", message: "The page is not open in Safe{Wallet}" }),
     "SafeAppError",
     "The page is not open in Safe{Wallet}",

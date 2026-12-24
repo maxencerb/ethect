@@ -26,13 +26,15 @@ export const taking = <A>(struct: TypedData.Struct<A>) =>
   Fn.nonpayable()("take", { inputs: [struct, Abi.bytes] });
 
 // --- permits ------------------------------------------------------------------------
-export const { prepare, sign, call, typedData, Unsupported } = Permit;
-export const allow = (allowance: Permit.Allowance) =>
+export const { prepare, sign, call, typedData, Unsupported, DeadlineError } = Permit;
+export const allow = (allowance: Permit.Allowance & Permit.Until) =>
   Effect.gen(function* () {
     const signed = yield* Permit.sign(yield* Permit.prepare(allowance));
     return { signed, call: Permit.call(signed) };
   });
-export const orNothing = (allowance: Permit.Allowance) =>
+export const forAnHour = (allowance: Permit.Allowance) =>
+  Permit.prepare({ ...allowance, expiresIn: "1 hour" });
+export const orNothing = (allowance: Permit.Allowance & Permit.Until) =>
   Effect.catchTag(allow(allowance), "PermitUnsupported", ({ reason, token }) =>
     Effect.succeed({ reason, token }),
   );

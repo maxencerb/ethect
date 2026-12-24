@@ -17,3 +17,18 @@ export class PermitUnsupported extends Data.TaggedError("PermitUnsupported")<{
   readonly token: Address.Address;
   readonly message: string;
 }> {}
+
+/**
+ * The end that was asked for is a mistake of the program, and an approval would hide it.
+ * Exported as `Permit.DeadlineError`. It is no Schema: `Err.schema(Permit.DeadlineError)` is
+ * its Schema.
+ */
+export class PermitDeadlineError extends Data.TaggedError("PermitDeadlineError")<{
+  /**
+   * - `"past"`: the deadline is over on the clock of the chain
+   * - `"milliseconds"`: it is a time in milliseconds, which is 55,000 years away in seconds
+   * - `"clock"`: the time of the chain could not be read, and `expiresIn` counts from it
+   */
+  readonly reason: "past" | "milliseconds" | "clock";
+  readonly message: string;
+}> {}

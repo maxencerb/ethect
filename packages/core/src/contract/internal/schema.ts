@@ -14,7 +14,7 @@ import { TransportError } from "../../errors/TransportError.ts";
 import { ofClass, type Tagged } from "../../internal/errorSchema.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
-import { PermitUnsupported } from "../../standards/internal/unsupported.ts";
+import { PermitDeadlineError, PermitUnsupported } from "../../standards/internal/unsupported.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import { TxDropped, TxPartial, TxReverted, TxUnsupported } from "../../tx/errors.ts";
 import * as Tx from "../../tx/schemas.ts";
@@ -44,6 +44,7 @@ export type Schemable =
   | typeof TransportUnknownChain
   | typeof EnsError
   | typeof PermitUnsupported
+  | typeof PermitDeadlineError
   | typeof SafeAppError;
 
 /**
@@ -70,6 +71,7 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [EnsError, Known.ensError],
     [PermitUnsupported, Known.permitUnsupported],
     [SafeAppError, Known.safeAppError],
+    [PermitDeadlineError, Known.permitDeadlineError],
   ]);
 
 let known: Map<Function, () => Schema.Top> | undefined;

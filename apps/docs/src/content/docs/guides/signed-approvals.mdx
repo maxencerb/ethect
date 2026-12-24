@@ -11,7 +11,7 @@ nothing, and the deposit carries the signature. The example supplies USDC to Aav
 <Files>
 ```ts title="supply.ts" {9-15,17,19}
 import { Effect } from "effect";
-import { Call, Permit, Signer, Tx, type Address } from "@ethect/core";
+import { Permit, Signer, Tx, type Address } from "@ethect/core";
 import { Pool } from "./pool";
 
 export const supply = (token: Address.Address, pool: Address.Address, amount: bigint) =>
@@ -23,7 +23,7 @@ export const supply = (token: Address.Address, pool: Address.Address, amount: bi
       owner: me,
       spender: pool, // who may take the token
       value: amount, // this deposit, and no more
-      deadline: (yield* Call.timestamp) + 1800n, // half an hour to send it
+      expiresIn: "30 minutes", // to sign it and send it
     });
     // The user signs. Nothing is sent.
     const { deadline, v, r, s } = yield* Permit.sign(permit);
@@ -84,7 +84,7 @@ tokens, and the user sees no transaction.
 | --- | --- | --- |
 | `spender` | who may take the token | the contract you call next, never an address from a URL or a server you do not check |
 | `value` | how much, in the smallest unit: `100000000` is 100 USDC | the amount of this deposit, never "unlimited" |
-| `deadline` | the last second the signature can be sent | short: half an hour lets a slow user finish |
+| `deadline` | the last second the signature can be sent, from `expiresIn` | short: half an hour lets a slow user finish |
 
 - **The deadline ends the signature, not the allowance.** Once the permit is mined, the
   `spender` keeps the allowance until it is spent or revoked. `supplyWithPermit` spends all of
@@ -254,8 +254,7 @@ export const Router = Abi.parse([
 
 <Requests>
   <Phase when="`supply`, with a permit">
-    <Request to="node" method={'eth_getBlockByNumber("latest")'}>the time, for the deadline</Request>
-    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([nonces, DOMAIN_SEPARATOR, …]) })">what the token says of its permit, in one request</Request>
+    <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([nonces, DOMAIN_SEPARATOR, …]) })">what the token says of its permit, and the time of the chain, in one request</Request>
     <Request to="node" method="eth_getCode(owner)">beside it: is the owner a contract? `Permit` is for keys</Request>
     <Request to="wallet" method="eth_chainId">is it on the chain of the permit?</Request>
     <Request to="wallet" method="eth_signTypedData_v4(owner, permit)">with a wallet. A local key signs in the process</Request>

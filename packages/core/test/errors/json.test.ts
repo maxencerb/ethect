@@ -206,6 +206,11 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     new Permit.Unsupported({ reason: "none", token: usdc, message: "The token has no permit" }),
   ],
   [
+    "Permit.DeadlineError",
+    Err.schema(Permit.DeadlineError),
+    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
+  ],
+  [
     "SafeApp.Error",
     Err.schema(SafeApp.Error),
     new SafeApp.Error({
@@ -343,6 +348,10 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
   "Ens.Error": ['{"_tag":"EnsError","reason":"InvalidName","message":"A label is empty"}', "same"],
   "Permit.Unsupported": [
     '{"_tag":"PermitUnsupported","reason":"none","token":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","message":"The token has no permit"}',
+    "same",
+  ],
+  "Permit.DeadlineError": [
+    '{"_tag":"PermitDeadlineError","reason":"past","message":"The deadline is past"}',
     "same",
   ],
   "SafeApp.Error": [

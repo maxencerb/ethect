@@ -259,6 +259,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
 | `PermitUnsupported` | [`Permit`](/reference/standards/permit/#permitunsupported) | The token has no permit, or refuses the signature: approve in a transaction. `reason` says why |
+| `PermitDeadlineError` | [`Permit.prepare`](/reference/standards/permit/#permitdeadlineerror) | The deadline is past, or in milliseconds: a mistake of the program |
 | `SafeAppError` | [`SafeApp`](/reference/safe/app/#failures) | The page is in no Safe, or Safe\{Wallet} did not answer |
 | `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
 | `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum |
@@ -299,7 +300,7 @@ page. [Failures](/reference/tx/failures/) has every field of the five failures o
 Every failure in the table is a plain class. Those above `InvalidAddressError` have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
-`PermitUnsupported`, `SafeAppError`, `DelegationSkipped`, `AbiError`, `RpcError`,
+`PermitUnsupported`, `PermitDeadlineError`, `SafeAppError`, `DelegationSkipped`, `AbiError`, `RpcError`,
 `TransportError` and `CodecError`. Declared in the failure of a query
 or of a command, each crosses a wire as its tag and its fields, and is read back as an instance
 of its class. Its message no longer says the read. A program that writes no failure ships no

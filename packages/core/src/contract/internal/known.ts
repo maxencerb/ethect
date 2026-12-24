@@ -17,7 +17,7 @@ import { SafeAppError } from "../../internal/safeAppError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Address from "../../primitives/Address.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
-import { PermitUnsupported } from "../../standards/internal/unsupported.ts";
+import { PermitDeadlineError, PermitUnsupported } from "../../standards/internal/unsupported.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import * as Revert from "../Revert.ts";
 
@@ -97,6 +97,13 @@ export const permitUnsupported = once<typeof PermitUnsupported>(() =>
   ofClass(PermitUnsupported, "PermitUnsupported", {
     reason: Schema.Literals(["none", "other", "domain", "signature"]),
     token: Address.wireSchema,
+    message: Schema.String,
+  }),
+);
+
+export const permitDeadlineError = once<typeof PermitDeadlineError>(() =>
+  ofClass(PermitDeadlineError, "PermitDeadlineError", {
+    reason: Schema.Literals(["past", "milliseconds", "clock"]),
     message: Schema.String,
   }),
 );

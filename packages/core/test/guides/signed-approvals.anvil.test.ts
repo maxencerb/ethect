@@ -49,7 +49,7 @@ const supply = (token: Address.Address, pool: Address.Address, amount: bigint) =
       owner: me,
       spender: pool, // who may take the token
       value: amount, // this deposit, and no more
-      deadline: (yield* Call.timestamp) + 1800n, // half an hour to send it
+      expiresIn: "30 minutes", // to sign it and send it
     });
     // The user signs. Nothing is sent.
     const { deadline, v, r, s } = yield* Permit.sign(permit);

@@ -143,6 +143,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     },
   ],
   [
+    Permit.DeadlineError,
+    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
+    { _tag: "PermitDeadlineError", reason: "past", message: "The deadline is past" },
+  ],
+  [
     SafeApp.Error,
     new SafeApp.Error({ reason: "NoAnswer", message: "Safe{Wallet} did not answer" }),
     { _tag: "SafeAppError", reason: "NoAnswer", message: "Safe{Wallet} did not answer" },

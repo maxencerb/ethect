@@ -12,9 +12,12 @@ import {
   Ev,
   type Fn,
   type Hex,
+  Permit,
   type Revert,
+  type Signer,
   type Transport,
   Tx,
+  type TypedData,
 } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 import { Effect } from "effect";
@@ -152,3 +155,24 @@ expectType<Same<typeof sent, Fn.Data<void, Nonexistent, "payable">>>();
 Contract.extend(Erc20, ["function permit(address owner)"]);
 // @ts-expect-error adress is not a type: it is no Solidity type, and no struct of that name is declared
 Contract.extend(Erc20, Abi.parse(["function permit(adress owner)"]));
+
+// --- a permit has an end that somebody chose: one, and one only ------------------
+declare const allowance: Permit.Allowance;
+const permit = Permit.prepare({ ...allowance, expiresIn: "30 minutes" });
+expectType<Same<Effect.Success<typeof permit>, Permit.Permit>>();
+expectType<
+  Same<Effect.Error<typeof permit>, Permit.Unsupported | Permit.DeadlineError | Transport.Error>
+>();
+Permit.prepare({ ...allowance, deadline: 2n ** 256n - 1n });
+// a permit that was prepared is prepared again, with the end it has
+declare const prepared: Permit.Permit;
+Permit.prepare({ ...prepared, value: 7n });
+// @ts-expect-error it has no end
+Permit.prepare(allowance);
+// @ts-expect-error it has two
+Permit.prepare({ ...allowance, expiresIn: "30 minutes", deadline: 1_900_000_000n });
+// @ts-expect-error a deadline is a bigint
+Permit.prepare({ ...allowance, deadline: 1_900_000_000 });
+
+// the data to sign has its name in both modules
+expectType<Same<TypedData.TypedData, Signer.TypedData>>();
