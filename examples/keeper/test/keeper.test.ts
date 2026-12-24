@@ -8,7 +8,6 @@ import { Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { createMarket, ether, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
-import { node } from "../src/node.ts";
 import {
   ALICE,
   BOB,
@@ -74,7 +73,9 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
       const lines: Array<string> = [];
       const Lines = Logger.layer([Logger.map(Logger.formatJson, (line) => void lines.push(line))]);
       const secret = Redacted.make("http://127.0.0.1:1/marker-of-a-secret");
-      const Down = Transport.layer(node(anvil, secret)).pipe(Layer.provide(FetchHttpClient.layer));
+      const Down = Transport.layer(anvil.pipe(Transport.http(secret))).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
       const failure = yield* Effect.gen(function* () {
         const alerts = yield* Alerts;
         yield* alerts.send("test", "Something needs a look");

@@ -5,7 +5,6 @@ import { Address, Hash, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Alerts } from "./Alerts.ts";
 import * as Keeper from "./Keeper.ts";
-import { node } from "./node.ts";
 import { State } from "./State.ts";
 
 /** An amount a person writes, `0.05`, in its smallest unit: `decimals` digits after the point. */
@@ -39,7 +38,9 @@ const Main = Effect.gen(function* () {
     Effect.provide([
       Alerts.layer(Option.getOrUndefined(webhook)),
       State.layer(file, gasPerDay),
-      Signer.privateKey(key).pipe(Layer.provideMerge(Transport.layer(node(mainnet, url)))),
+      Signer.privateKey(key).pipe(
+        Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(url)))),
+      ),
     ]),
   );
 }).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer]));

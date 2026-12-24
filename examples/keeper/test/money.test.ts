@@ -8,7 +8,6 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { eventually } from "@ethect/examples-devnet";
 import { Alerts } from "../src/Alerts.ts";
-import { node } from "../src/node.ts";
 import {
   ALICE,
   atRisk,
@@ -54,7 +53,8 @@ const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
     message: "The answer was lost",
   });
   const network = Transport.layer(
-    node(anvil, httpUrl).pipe(
+    anvil.pipe(
+      Transport.http(httpUrl),
       Transport.wrap({
         request: (request, next) => {
           if (request.method !== "eth_sendRawTransaction") return next(request);

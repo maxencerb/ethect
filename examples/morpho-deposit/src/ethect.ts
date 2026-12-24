@@ -3,13 +3,17 @@ import { FetchHttpClient } from "effect/http";
 import { useEffect, useMemo, useState } from "react";
 import { Block, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
-import { node } from "./node.ts";
 
 // `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node.
-export const chain = node(import.meta.env.DEV ? anvil : mainnet, import.meta.env["VITE_RPC_URL"]);
+const url = import.meta.env["VITE_RPC_URL"];
+const network = import.meta.env.DEV ? anvil : mainnet;
+export const chain = url ? network.pipe(Transport.http(url)) : network;
 
-/** Reads from the node of the chain. */
-const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
+/** Reads from the node of the chain. One that says nothing for ten seconds does not answer. */
+const Network = Transport.layer(chain).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.merge(Layer.succeed(Transport.Timeout, "10 seconds")),
+);
 
 /** The wallets that are installed, and the one of the last visit. */
 const Wallet = Connection.layer({ initial: Connection.fromCookie(document.cookie) }).pipe(

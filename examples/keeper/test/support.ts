@@ -10,7 +10,6 @@ import { createMarket, priceOf, usd, type World } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
 import { Morpho } from "../src/morpho.ts";
-import { node } from "../src/node.ts";
 import { State } from "../src/State.ts";
 
 /** The accounts of every anvil: the first ones borrow and lend, the last is the keeper. */
@@ -26,7 +25,7 @@ const KEEPER_KEY = Redacted.make(
 
 /** A fresh node, or a fork of mainnet. */
 export const local = (fork?: string) =>
-  Layer.mergeAll(Local.chain(anvil, { node, fork }), NodeServices.layer, FetchHttpClient.layer);
+  Layer.mergeAll(Local.chain(anvil, { fork }), NodeServices.layer, FetchHttpClient.layer);
 
 /** A market with a keeper that has dollars, and the file it keeps its state in. */
 export const setUp = Effect.fnUntraced(function* (dollars = 1_000_000) {

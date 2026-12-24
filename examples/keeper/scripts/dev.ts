@@ -9,7 +9,6 @@ import { Local } from "@ethect/examples-devnet";
 import { createMarket, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
-import { node } from "../src/node.ts";
 import { State } from "../src/State.ts";
 
 const folder = "data/dev";
@@ -81,7 +80,7 @@ const Dev = Effect.gen(function* () {
   );
 }).pipe(
   Effect.scoped,
-  Effect.provide(Local.chain(anvil, { node })),
+  Effect.provide(Local.chain(anvil)),
   Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
 );
 
