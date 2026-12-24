@@ -12,6 +12,9 @@
  *                         a second connect while one runs: the first is interrupted
  *                         interrupted before the wallet gave its accounts: its own `cancel`
  *
+ * prompt(wallet, asks)    what the connected wallet is asked next, as a part of connecting it
+ *                         a connect, a disconnect, or whoever waits goes: interrupted, its own `cancel`
+ *
  * accountsChanged(list)   the accounts. An empty list → disconnected
  * chainChanged(id)        the chain
  * disconnect              eth_accounts: the wallet lost its chains, which may be for a moment
@@ -150,10 +153,10 @@ export const layer = (
       // --- connect ----------------------------------------------------------------
 
       /** The wallet being asked. A new one takes its place: one prompt is waited for at a time. */
-      const attempts = yield* FiberHandle.make<Connected, unknown>();
+      const attempts = yield* FiberHandle.make<unknown, unknown>();
 
       /** The last attempt at each wallet, by id, until it is over. */
-      const latest = new Map<string, Fiber.Fiber<Connected, unknown>>();
+      const latest = new Map<string, Fiber.Fiber<unknown, unknown>>();
 
       /** What a wallet is ending, by id: its own `disconnect`, or its `cancel`. */
       const endings = new Map<
@@ -196,6 +199,25 @@ export const layer = (
         return known === undefined ? Effect.void : Fiber.await(known.fiber);
       };
 
+      /** Has a wallet take away what it shows. */
+      const cancel = (wallet: Listed) =>
+        wallet.cancel === undefined ? Effect.void : ending(wallet.id, "cancel", wallet.cancel);
+
+      /** Runs what a wallet is asked, in place of what one was asked before. */
+      const attempting = <A, E, R>(wallet: Listed, attempt: Effect.Effect<A, E, R>) =>
+        Effect.tap(FiberHandle.run(attempts, attempt), (fiber) =>
+          Effect.sync(() => {
+            latest.set(wallet.id, fiber);
+            fiber.addObserver(() => {
+              if (latest.get(wallet.id) === fiber) latest.delete(wallet.id);
+            });
+          }),
+        );
+
+      /** Waits for an attempt, which is given up with whoever waits. */
+      const joined = <A, E>(attempt: Fiber.Fiber<A, E>) =>
+        Effect.onInterrupt(Fiber.join(attempt), () => Fiber.interrupt(attempt));
+
       /**
        * Asks a wallet for its accounts, and connects it when it is still the one being asked. The
        * wallet asked before is given up. `given` runs `answered` once the wallet gave its accounts:
@@ -210,11 +232,7 @@ export const layer = (
         const answered = Effect.sync(() => {
           showing = false;
         });
-        const cancelled = Effect.suspend(() =>
-          showing && wallet.cancel !== undefined
-            ? ending(wallet.id, "cancel", wallet.cancel)
-            : Effect.void,
-        );
+        const cancelled = Effect.suspend(() => (showing ? cancel(wallet) : Effect.void));
         // Given up by this one, it may have something to cancel.
         const before = latest.get(wallet.id);
         const ready = Effect.andThen(
@@ -244,14 +262,7 @@ export const layer = (
           // It answered, or was given up: the state it had, unless another wallet is asked by now.
           () => change((now) => (now.asking === asking ? { ...now, asking: undefined } : now)),
         );
-        return Effect.tap(FiberHandle.run(attempts, attempt), (fiber) =>
-          Effect.sync(() => {
-            latest.set(wallet.id, fiber);
-            fiber.addObserver(() => {
-              if (latest.get(wallet.id) === fiber) latest.delete(wallet.id);
-            });
-          }),
-        );
+        return attempting(wallet, attempt);
       };
 
       const reconnection = yield* reconnecting({
@@ -288,10 +299,19 @@ export const layer = (
               ),
             ),
           ),
-          Effect.flatMap((asked) =>
-            Effect.onInterrupt(Fiber.join(asked), () => Fiber.interrupt(asked)),
-          ),
+          Effect.flatMap(joined),
         );
+
+      const prompt = <A, E, R>(wallet: Listed, asks: Effect.Effect<A, E, R>) =>
+        Effect.suspend(() => {
+          const { asking, session } = SubscriptionRef.getUnsafe(kept);
+          // Overtaken before it began. With no wallet at all, `asks` says so itself.
+          if (asking !== undefined || (session !== undefined && session.wallet !== wallet)) {
+            return Effect.interrupt;
+          }
+          const attempt = Effect.onInterrupt(asks, () => cancel(wallet));
+          return Effect.flatMap(attempting(wallet, attempt), joined);
+        });
 
       // --- the rest -----------------------------------------------------------------
 
@@ -360,6 +380,7 @@ export const layer = (
         get,
         changes: SubscriptionRef.changes(kept).pipe(Stream.map(shown), Stream.changes),
         connect,
+        prompt,
         reconnect: reconnection.run,
         disconnect,
         switchChain,

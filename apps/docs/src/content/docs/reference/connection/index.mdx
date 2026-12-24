@@ -89,6 +89,7 @@ provides. Each function of the module is one of its members.
 | --- | --- |
 | `get`, `changes` | the state now, and the stream of it |
 | `connect(wallet)`, `reconnect`, `disconnect`, `switchChain(chain)` | the functions of the same name |
+| `prompt(wallet, asks)` | asks the wallet that was just connected for something more, as a part of connecting it: it is given up as `connect` is. [`Siwe.connect`](/reference/siwe/connect/) signs with it |
 | `session` | the wallet to sign with: an `Effect<Connection.Session, Signer.Error>` |
 
 ## session

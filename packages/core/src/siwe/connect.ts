@@ -10,6 +10,8 @@
  *
  * eth_requestAccounts, eth_chainId    the connection, as `Connection.connect` makes it
  * personal_sign                       only when there is no signature yet: a second prompt
+ *
+ * interrupted, or another wallet is picked, at either prompt: the wallet's own `cancel`
  * ```
  */
 import { DateTime, Effect, Option, Schema } from "effect";
@@ -85,7 +87,8 @@ const isAnswer = Effect.fnUntraced(
  *           personal_sign, when wallet_connect did not give this message signed
  * ```
  *
- * A user who refuses the second prompt is connected, and not signed in.
+ * A user who refuses the second prompt is connected, and not signed in. The two prompts are one
+ * attempt: given up at the second, the wallet takes it away as it does the first.
  */
 export const connect: (
   wallet: Wallets.Wallet,
@@ -106,5 +109,8 @@ export const connect: (
       return answer.value;
     }
     const { issuedAt } = message;
-    return yield* Effect.provide(signIn({ ...fields, address, issuedAt }), Signing.connected());
+    return yield* connection.prompt(
+      wallet,
+      Effect.provide(signIn({ ...fields, address, issuedAt }), Signing.connected()),
+    );
   });

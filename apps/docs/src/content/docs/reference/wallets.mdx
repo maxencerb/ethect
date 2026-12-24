@@ -136,6 +136,8 @@ const inPopup: Wallets.Wallet = {
 
 - **It ends no session.** What the wallet has open already stays: `disconnect` ends that.
 - **It never runs once the wallet gave its accounts**, or refused.
+  [`Siwe.connect`](/reference/siwe/connect/) asks for a signature next: there, it is once the wallet
+  signed.
 - **Only a click on the same wallet waits for it**, so that the wallet shows one thing at a time. If
   it fails, the log has a warning.
 

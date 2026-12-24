@@ -60,8 +60,10 @@ What the message says. The account is the one the user picks in the wallet.
 - **A wrong answer is not used.** Every field that was sent is compared with the message the
   wallet signed. If one is different, or if the signature cannot be one, the wallet is asked again
   with `personal_sign`.
-- **The state is `connecting` while the prompt is open**, as with `Connection.connect`, and a
-  second `connect` takes the place of the first.
+- **The state is `connecting` while the wallet connects**, as with `Connection.connect`.
+- **A sign-in given up takes its prompt away.** You interrupt it, another wallet is picked, or the
+  user disconnects: the wallet's own [`cancel`](/reference/wallets/#a-wallet-that-shows-something)
+  runs, at either prompt. Interrupted at the second, the wallet stays connected.
 - **Refusing the second prompt leaves the app connected.** The user is connected and not signed
   in: offer [`Siwe.signIn`](/reference/siwe/sign-in/) again.
 
@@ -89,6 +91,7 @@ Only the wallet is asked.
   <Request to="program" gives="`connected`">the state</Request>
   <Case when="the wallet has not signed">
     <Request to="wallet" method="personal_sign">the text: the second prompt</Request>
+    <Case when="interrupted, or another wallet is picked, before it signed">the wallet's own `cancel` runs</Case>
   </Case>
 </Requests>
 

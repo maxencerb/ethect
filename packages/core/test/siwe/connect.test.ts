@@ -425,6 +425,125 @@ describe("Siwe.connect, with the wallet the page is opened in", () => {
   );
 });
 
+describe("Siwe.connect, given up half way", () => {
+  /** A wallet with a popup, and what happened to it. Its user answers nothing but what a test says. */
+  const popup = (
+    answers: Record<string, ReturnType<typeof gives>>,
+    closing: Effect.Effect<void> = Effect.void,
+  ) => {
+    const events: Array<string> = [];
+    const note = (event: string) => Effect.sync(() => void events.push(event));
+    const shows = (method: string) => () => Effect.andThen(note(method), Effect.never);
+    const provider = scripted({
+      wallet_connect: shows("wallet_connect"),
+      eth_requestAccounts: gives([wire.alice]),
+      eth_accounts: gives([wire.alice]),
+      eth_chainId: gives("0x1"),
+      personal_sign: shows("personal_sign"),
+      ...answers,
+    });
+    const wallet: Wallets.Wallet = {
+      ...listed("popup", provider),
+      cancel: Effect.andThen(note("cancel"), closing),
+      disconnect: note("disconnect"),
+    };
+    return { events, wallet };
+  };
+  const twoPrompts = { wallet_connect: refuses(4200) };
+  const other = () => listed("other", walletWith(refuses(4200)));
+
+  it.effect("takes the first prompt away, and the state is the one it had", () =>
+    Effect.gen(function* () {
+      const { events, wallet } = popup({});
+      const click = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+      yield* turn;
+      assert.deepStrictEqual(events, ["wallet_connect"]);
+      yield* Fiber.interrupt(click);
+      yield* turn;
+      assert.deepStrictEqual(events, ["wallet_connect", "cancel"]);
+      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected" });
+    }).pipe(app(), node()),
+  );
+
+  it.effect("takes the second prompt away, and the wallet stays connected", () =>
+    Effect.gen(function* () {
+      const { events, wallet } = popup(twoPrompts, Effect.never);
+      const click = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+      yield* turn;
+      assert.deepStrictEqual(events, ["personal_sign"]);
+      yield* Fiber.interrupt(click); // who gives up does not wait for the popup to close
+      yield* turn;
+      assert.deepStrictEqual(events, ["personal_sign", "cancel"]);
+      assert.strictEqual((yield* Connection.get).status, "connected");
+    }).pipe(app(), node()),
+  );
+
+  it.effect("takes the second prompt away when another wallet is picked", () =>
+    Effect.gen(function* () {
+      const { events, wallet } = popup(twoPrompts);
+      const click = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+      yield* turn;
+      const signed = yield* Siwe.connect(other(), fields);
+      yield* turn;
+      assert.isTrue(interrupted(click));
+      assert.deepStrictEqual(events, ["personal_sign", "cancel"]);
+      assert.strictEqual(signed.signature, ofPersonalSign);
+      assert.deepInclude(yield* Connection.get, { status: "connected", wallet: "other" });
+    }).pipe(app(), node()),
+  );
+
+  it.effect("closes the popup before the same wallet opens another", () =>
+    Effect.gen(function* () {
+      const closed = yield* Deferred.make<void>();
+      const { events, wallet } = popup(twoPrompts, Deferred.await(closed));
+      const first = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+      yield* turn;
+      const second = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+      yield* turn;
+      assert.isTrue(interrupted(first));
+      assert.deepStrictEqual(events, ["personal_sign", "cancel"]);
+      yield* Deferred.succeed(closed, undefined);
+      yield* turn;
+      assert.deepStrictEqual(events, ["personal_sign", "cancel", "personal_sign"]);
+      yield* Fiber.interrupt(second);
+    }).pipe(app(), node()),
+  );
+
+  it.effect("closes the popup, then ends the session, when the user disconnects", () =>
+    Effect.gen(function* () {
+      const { events, wallet } = popup(twoPrompts);
+      const click = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+      yield* turn;
+      yield* Connection.disconnect;
+      yield* turn;
+      assert.isTrue(interrupted(click));
+      assert.deepStrictEqual(events, ["personal_sign", "cancel", "disconnect"]);
+      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "popup" });
+    }).pipe(app(), node()),
+  );
+
+  it.effect("leaves a wallet that answered alone: signed, refused, or nothing on the screen", () =>
+    Effect.gen(function* () {
+      const answered = [
+        { ...twoPrompts, personal_sign: gives(ofPersonalSign) },
+        { ...twoPrompts, personal_sign: refuses(4001) },
+        { wallet_connect: refuses(4001) },
+        { wallet_connect: signsAs(wire.alice, yield* textFor(alice)) },
+        { ...twoPrompts, eth_chainId: () => Effect.never },
+      ];
+      for (const answers of answered) {
+        const { events, wallet } = popup(answers);
+        const click = yield* Effect.forkChild(Siwe.connect(wallet, fields));
+        yield* turn;
+        yield* Fiber.interrupt(click);
+        yield* Connection.connect(other());
+        yield* turn;
+        assert.deepStrictEqual(events, []);
+      }
+    }).pipe(app(), node()),
+  );
+});
+
 describe("Siwe.signIn, with the connected wallet", () => {
   it.effect("asks for the account the wallet shows, with personal_sign", () =>
     Effect.gen(function* () {

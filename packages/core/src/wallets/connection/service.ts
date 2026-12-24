@@ -24,6 +24,16 @@ export class Connection extends Context.Service<
       wallet: Wallet,
       accounts?: Effect.Effect<ReadonlyArray<Address.Address>, Method.Error, Transport>,
     ) => Effect.Effect<Connected, SignerRejected | SignerError>;
+    /**
+     * Asks the wallet that was just connected for something more that it shows its user, such as a
+     * signature, as a part of connecting it. It is given up as `connect` is: when it is
+     * interrupted, when a wallet is picked, or when the user disconnects. The wallet's own
+     * `cancel` then runs. The connection stays, whatever becomes of it.
+     */
+    readonly prompt: <A, E, R>(
+      wallet: Wallet,
+      asks: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     readonly reconnect: Effect.Effect<State>;
     readonly disconnect: Effect.Effect<void>;
     readonly switchChain: (

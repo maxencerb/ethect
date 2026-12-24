@@ -64,6 +64,7 @@ describe("Connection", () => {
           Effect.sync(() => calls.push(wallet)),
           connected,
         ),
+      prompt: (_, asks) => asks,
       reconnect: Effect.succeed(connected),
       disconnect: Effect.sync(() => void calls.push("disconnect")),
       switchChain: (chain) => (chain === 10 ? Effect.fail(refused) : Effect.void),

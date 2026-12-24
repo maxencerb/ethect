@@ -17,7 +17,7 @@ const signed = yield* Siwe.signIn({ domain: location.host, uri: location.origin,
 const { address } = yield* Siwe.verify(signed, { domain: "app.example.com" });
 ```
 
-- `Siwe.connect(wallet, fields)` connects a wallet and signs in: one prompt on a wallet with ERC-7846, two on any other.
+- `Siwe.connect(wallet, fields)` connects a wallet and signs in: one prompt on a wallet with ERC-7846, two on any other. Given up at either prompt, the wallet takes it away. For this the service `Connection.Connection` has one more member, `prompt`: a layer of your own that provides it needs `prompt: (_, asks) => asks` at least.
 - `Siwe.make` and `Siwe.parse` write and read the message of EIP-4361, strictly by its grammar. What they refuse is a `SiweMalformed` with the field that is wrong.
 - `Siwe.verify` fails with a `SiweRefused` whose `reason` is the rule: `"Domain"`, `"Statement"`, `"Expired"`, `"Signature"`, `"Nonce"` and the others. Accounts that are contracts are asked on the node, deployed (ERC-1271) or not yet (ERC-6492).
 - `Siwe.Nonces` keeps the nonces: `Siwe.noncesInMemory()`, `Siwe.noncesInKeyValueStore()`, or a layer of your own.
