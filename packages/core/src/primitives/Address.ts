@@ -42,8 +42,8 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
    */
   readonly reason: "Length" | "Characters" | "Checksum" | "Nonce";
   /**
-   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake, such
-   * as a private key, so do not log it.
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
+   * such as a private key, so do not log it.
    */
   readonly value: string;
   /**

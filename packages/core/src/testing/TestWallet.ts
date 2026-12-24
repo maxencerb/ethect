@@ -326,7 +326,9 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
 
     /** How the window that connects the page ends, while it is open. */
     let connection: Deferred.Deferred<void, Failure> | undefined;
-    /** Opens the window that connects the page. There is one at a time, however often it is asked. */
+    /**
+     * Opens the window that connects the page. There is one at a time, however often it is asked.
+     */
     const connects = (asked: Effect.Effect<void, Failure>): Effect.Effect<void, Failure> =>
       Effect.suspend(() => {
         if (connection !== undefined) {
@@ -461,6 +463,8 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           const standing = yield* ask(node)(Batch.standing(batch.hash));
           const status = { version: "2.0.0", id, chainId: batch.chainId, atomic: true };
           if (standing === "pending") return { ...status, status: 100, receipts: [] };
+          // Mined since the request came in, maybe: the account has its own code back before it is said.
+          yield* Effect.mapError(batches.settle, passedOn);
           if (standing === "dropped") return { ...status, status: 400, receipts: [] };
           const outcome = standing.status ?? "success";
           const receipt = { ...standing, status: outcome };

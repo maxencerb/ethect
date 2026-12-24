@@ -49,3 +49,5 @@ const wallet = yield* TestWallet.onChains({ accounts, chains: [mainnet.id, base.
 **A number of seconds on a test node is a `number`:** `Anvil.increaseTime(3600)`, `Anvil.setBlockTimestampInterval(10)` and `Anvil.mine(3, 12)`, as `Anvil.setIntervalMining(2)` already was. They took a `bigint`: drop the `n`. A timestamp is still a `bigint`, as in a block.
 
 The message of an `"UnknownChain"` names what adds the chain to the wallet: `Connection.switchChain(chain)`.
+
+**Fixed:** a batch of a `TestSigner` or a `TestWallet` that was mined while its status was read left the code that ran it at the account, once the wait had ended. A test on a busy machine failed now and then.

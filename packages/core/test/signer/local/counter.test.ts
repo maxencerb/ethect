@@ -239,6 +239,29 @@ describe("the nonces of a transaction that authorizes", () => {
     ),
   );
 
+  it.effect(
+    "are given back when it is lost, and then the one on its way to replace it refused",
+    () =>
+      five((counter) =>
+        Effect.gen(function* () {
+          const content = hashOf("cc");
+          const first = { hash: hashOf("aa"), raw: undefined, isTaken: false, content };
+          yield* take(counter, 2);
+          yield* Counter.at(counter, 5, () => Effect.succeed(first), 2);
+          const refused = yield* Deferred.make<never, string>();
+          const raise = Counter.instead(counter, 5, [content], () => Deferred.await(refused), 2);
+          const raising = yield* Effect.forkChild(Effect.exit(raise));
+          yield* Effect.yieldNow;
+          Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "lost" });
+          yield* Deferred.fail(refused, "not signed");
+          yield* Fiber.join(raising);
+          assert.deepStrictEqual([kept(counter), counter.holes], [[], [5, 6]]);
+          assert.isFalse(yield* Counter.delegates(counter));
+          assert.strictEqual(yield* take(counter, 2), 5);
+        }),
+      ),
+  );
+
   it.effect("stay when one is lost that had the nonce of its authorization before", () =>
     five((counter) =>
       Effect.gen(function* () {

@@ -162,7 +162,10 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
   return { from, each, delegate };
 });
 
-/** The cost of the gas of calls and of their blobs, now and at most, and the fields that hold it there. */
+/**
+ * The cost of the gas of calls and of their blobs, now and at most, and the fields that hold it
+ * there.
+ */
 export const summed = (each: ReadonlyArray<Costing>): Cost => ({
   fee: each.reduce((total, { used, price, blobs }) => total + used * price + blobs.fee, 0n),
   maxFee: each.reduce(

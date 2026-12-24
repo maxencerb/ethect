@@ -15,7 +15,10 @@ export const quoted = (given: unknown, most = 100): string => {
   );
 };
 
-/** The characters of an address. A private key has 64 digits, and the shortest seed phrase 47 characters. */
+/**
+ * The characters of an address. A private key has 64 digits, and the shortest seed phrase 47
+ * characters.
+ */
 export const LONGEST = 42;
 
 /**

@@ -22,8 +22,9 @@
  *   its user approves, whatever chain the request names
  * ```
  *
- * A prompt is there until the wallet answers it. One that the program gave up is too. One from before
- * the page was loaded again is there and not known here: the wallets keep it, and it can be moved.
+ * A prompt is there until the wallet answers it. One that the program gave up is too. One from
+ * before the page was loaded again is there and not known here: the wallets keep it, and it can be
+ * moved.
  *
  * A signer that follows a connection gives it each of these answers.
  */
