@@ -101,7 +101,8 @@ const onDisconnect = Connection.disconnect.pipe(
 );
 ```
 
-An installed wallet is asked nothing, and keeps the permission it gave. A wallet that keeps a
+An installed wallet is asked nothing, and keeps the permission it gave: with
+[`Wallets.revoking`](/reference/wallets/#revoking), it forgets the page. A wallet that keeps a
 session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
 A `connect` whose prompt is still open is given up, and its wallet ends what it opened too.
 
