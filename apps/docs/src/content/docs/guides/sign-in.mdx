@@ -123,18 +123,16 @@ On the server, four routes: functions from a request to a `Response`, for any fr
 sessions.
 
 <Files>
-```ts title="nonce.ts" {9-10}
+```ts title="nonce.ts" {7}
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
-import { runtime } from "./server";
+import { chain, runtime } from "./server";
 
 // POST /api/nonce
 export const nonce = (): Promise<Response> =>
-  Effect.gen(function* () {
-    const chainId = yield* Transport.chainId; // the one of `server.ts`: no request
-    return Response.json({ nonce: yield* Siwe.nonce, chainId });
-  }).pipe(runtime.runPromise);
+  Effect.map(Siwe.nonce, (nonce) => Response.json({ nonce, chainId: chain.id })).pipe(
+    runtime.runPromise,
+  );
 ```
 ```ts title="session.ts" {18}
 import { Effect, Schema } from "effect";
@@ -191,7 +189,7 @@ export const signOut = (request: Request): Response => {
   return Response.json({ address: null }, { headers });
 };
 ```
-```ts title="server.ts" {8,11}
+```ts title="server.ts" {8,14}
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
@@ -201,8 +199,11 @@ import { Siwe } from "@ethect/core/siwe";
 // The address the user sees, from your settings: https://app.example.com.
 export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
 
+// Where the smart wallets are asked. A key signs in without a request to this node.
+export const chain = mainnet;
+
 // For ONE server process. For two instances, or serverless, see "Several servers".
-const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)).pipe(
+const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(chain)).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 export const runtime = ManagedRuntime.make(Server);

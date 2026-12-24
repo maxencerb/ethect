@@ -59,10 +59,9 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
     };
 
     const nonce = (): Promise<Response> =>
-      Effect.gen(function* () {
-        const chainId = yield* Transport.chainId;
-        return Response.json({ nonce: yield* Siwe.nonce, chainId });
-      }).pipe(runtime.runPromise);
+      Effect.map(Siwe.nonce, (nonce) => Response.json({ nonce, chainId: local.id })).pipe(
+        runtime.runPromise,
+      );
 
     const refuse = (status: number, refused: string) =>
       Effect.succeed(Response.json({ refused }, { status }));
