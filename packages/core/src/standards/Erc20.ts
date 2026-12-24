@@ -9,8 +9,8 @@
  * and `Contract.extend(Erc20, …)` adds them.
  *
  * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
- * bytes, as MKR and SAI answer. A program reads any token one way. `transfer`, `approve` and
- * `transferFrom` give `true` for a token that returns nothing, as USDT does.
+ * bytes, as MKR and SAI answer. A program reads any token one way. `Tx.simulate` gives
+ * `true` for a `transfer`, an `approve` or a `transferFrom` that returned nothing, as USDT's do.
  */
 import { bool, string } from "../abi/types/elementary.ts";
 import { address } from "../abi/types/hex.ts";

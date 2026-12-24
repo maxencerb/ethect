@@ -247,7 +247,7 @@ anvil("Call.all on a node", (it) => {
       );
       assert.strictEqual(
         without.message,
-        `getEthBalance: it returned no data: there may be no contract at ${MULTICALL3}, or the function returns nothing`,
+        `getEthBalance: it returned no data: there may be no contract at ${MULTICALL3}, or the one there does not return what the ABI says`,
       );
       yield* deployed();
       const head = (yield* Eth.getBlockByNumber("latest", false))!;

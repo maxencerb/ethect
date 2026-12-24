@@ -1,12 +1,24 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Abi, AbiError, type Address, Contract, Erc20, Fn, Tx } from "../../../src/index.ts";
+import { getContractAddress } from "viem";
+import {
+  Abi,
+  AbiError,
+  Address,
+  Call,
+  Contract,
+  Erc20,
+  Erc4626,
+  Fn,
+  Tx,
+} from "../../../src/index.ts";
+import { Eth } from "../../../src/rpc.ts";
 import * as CompiledSilent from "../../fixtures/contracts/Silent.ts";
 import * as CompiledToken from "../../fixtures/contracts/Token.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
-import { alice, bob, made, send } from "./kit.ts";
+import { alice, bob, made, placed, send } from "./kit.ts";
 
 // A token that returns nothing where ERC-20 says `bool`, as USDT does, simulated with `Erc20`.
 
@@ -27,7 +39,7 @@ const codesOf = (counting: ReturnType<typeof Counting.make>) =>
 
 const NOBODY = made(77);
 const missing = (name: string, at: Address.Address) =>
-  `${name}: it returned no data: there is no contract at ${at}`;
+  `${name}: it returned no data: there was no contract at ${at} before these calls`;
 
 anvil("Tx.simulate on a token that returns nothing", (it) => {
   it.effect("gives true for transfer, approve and transferFrom, in each way", () =>
@@ -59,21 +71,29 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
       const Token = Contract.extend(Erc20, Abi.parse(["error Paused()"]));
       const extended = yield* Tx.simulate(Token(token).transfer(bob, 1n), { from: alice });
       assert.deepStrictEqual(extended.results, [true]);
+      // nor do the rules of the function
+      const approve = Fn.rules(Erc20.approve, { sideEffects: false });
+      const ruled = yield* Tx.simulate({ to: token, data: approve(bob, 1n) }, { from: alice });
+      assert.deepStrictEqual(ruled.results, [true]);
     }),
   );
 
   it.effect("still says what the token refused", () =>
     Effect.gen(function* () {
       const token = yield* deploy(CompiledSilent);
-      const counting = Counting.make();
       // an allowance goes from one amount to another through 0, as USDT has it
       const again = [Erc20(token).approve(bob, 1n), Erc20(token).approve(bob, 2n)];
-      const failure = yield* Effect.flip(Tx.simulate(again, { from: alice })).pipe(
-        counting.provide,
-      );
+      const failure = yield* Effect.flip(Tx.simulate(again, { from: alice }));
       assert.instanceOf(failure, Tx.Reverted);
       assert.strictEqual(failure.call, 1);
       assert.strictEqual(failure.reason._tag, "RevertUnknown");
+      // a call that reverted returned nothing to read: no code is asked for it
+      const counting = Counting.make();
+      const poor = yield* Effect.flip(Tx.simulate(Erc20(token).transfer(bob, 1n))).pipe(
+        counting.provide,
+      );
+      assert.instanceOf(poor, Tx.Reverted);
+      assert.deepStrictEqual(codesOf(counting), []);
     }),
   );
 
@@ -93,10 +113,75 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
       const alone = yield* Effect.flip(Tx.simulate(Erc20(NOBODY).approve(bob, 1n)));
       assert.strictEqual(alone.message, missing("approve", NOBODY));
       // any other function has no such reading, and the message names both causes
-      const read = yield* Effect.flip(Tx.simulate(Erc20(NOBODY).balanceOf(bob)));
-      assert.strictEqual(
-        read.message,
-        `balanceOf: it returned no data: there may be no contract at ${NOBODY}, or the function returns nothing`,
+      const others = [
+        ["balanceOf", Erc20(NOBODY).balanceOf(bob)],
+        ["deposit", Erc4626(NOBODY).deposit(1n, bob)],
+      ] as const;
+      for (const [name, call] of others) {
+        const read = yield* Effect.flip(Tx.simulate(call));
+        assert.strictEqual(
+          read.message,
+          `${name}: it returned no data: there may be no contract at ${NOBODY}, or the one there does not return what the ABI says`,
+        );
+      }
+    }),
+  );
+
+  it.effect("fails when the sender is the token, whose code the executor took the place of", () =>
+    Effect.gen(function* () {
+      const token = yield* deploy(CompiledSilent);
+      // it holds nothing: neither transfer goes through
+      const calls = [Erc20(token).transfer(bob, 999n), Erc20(token).transfer(bob, 1n)];
+      for (const stateOverride of [undefined, { [token]: { code: CompiledSilent.runtime } }]) {
+        const failure = yield* Effect.flip(
+          Tx.simulate(calls, {
+            from: token,
+            method: "override",
+            ...(stateOverride && { stateOverride }),
+          }),
+        );
+        assert.strictEqual(failure.message, missing("transfer", token));
+      }
+      for (const way of [{}, { method: "simulateV1" }] as const) {
+        const failure = yield* Effect.flip(Tx.simulate(calls, { from: token, ...way }));
+        assert.instanceOf(failure, Tx.Reverted);
+      }
+    }),
+  );
+
+  it.effect("fails for a token the list creates, and says when there was no contract", () =>
+    Effect.gen(function* () {
+      const nonce = yield* Eth.getTransactionCount(alice, "latest");
+      const created = getContractAddress({ from: alice, nonce: BigInt(nonce) });
+      const token = Address.makeUnsafe(created);
+      const deployed = { data: CompiledSilent.creation };
+      const failure = yield* Effect.flip(
+        Tx.simulate([deployed, Erc20(token).approve(bob, 1n)], { from: alice }),
+      );
+      assert.strictEqual(failure.message, missing("approve", token));
+    }),
+  );
+
+  it.effect("gives true for a contract that takes any call, and nothing for an empty address", () =>
+    Effect.gen(function* () {
+      const token = yield* deploy(CompiledSilent);
+      const [stop, called] = [made(78), made(79)];
+      const counting = Counting.make();
+      const { results } = yield* Tx.simulate(
+        [
+          Erc20(stop).approve(bob, 1n),
+          // no bytes from an address with no code, where nothing or bytes are expected
+          { to: called, value: 1n },
+          { to: called, data: mint(bob, 1n) },
+          Erc20(token).approve(bob, 1n),
+        ],
+        // code that is only STOP
+        { from: alice, stateOverride: placed({ [stop]: "0x00" }) },
+      ).pipe(counting.provide);
+      assert.deepStrictEqual(results, [true, "0x", undefined, true]);
+      assert.deepStrictEqual(
+        codesOf(counting).filter(([address]) => address !== alice),
+        [[token, "latest"]],
       );
     }),
   );
@@ -106,10 +191,10 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
       const token = yield* deploy(CompiledSilent);
       const counting = Counting.make();
       yield* Effect.gen(function* () {
-        const placed = { [NOBODY]: { code: CompiledSilent.runtime } };
+        const silent = placed({ [NOBODY]: CompiledSilent.runtime });
         const there = yield* Tx.simulate(Erc20(NOBODY).approve(bob, 1n), {
           from: alice,
-          stateOverride: placed,
+          stateOverride: silent,
         });
         assert.deepStrictEqual(there.results, [true]);
         const emptied = yield* Effect.flip(
@@ -126,6 +211,24 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
         );
         assert.strictEqual(before.message, missing("approve", token));
         assert.deepStrictEqual(codesOf(counting), [[token, "0x0"]]);
+        // piped around the simulation, both hold too
+        const piped = yield* Tx.simulate(Erc20(NOBODY).approve(bob, 1n), { from: alice }).pipe(
+          Call.stateOverride(silent),
+        );
+        assert.deepStrictEqual(piped.results, [true]);
+        const pipedBefore = yield* Effect.flip(
+          Tx.simulate(Erc20(token).approve(bob, 1n), { from: alice }).pipe(Call.block(0n)),
+        );
+        assert.strictEqual(pipedBefore.message, missing("approve", token));
+        assert.lengthOf(codesOf(counting), 2);
+        // an override that gives no code says nothing of it
+        const rich = yield* Effect.flip(
+          Tx.simulate(Erc20(NOBODY).approve(bob, 1n), {
+            from: alice,
+            stateOverride: { [NOBODY]: { balance: 1n } },
+          }),
+        );
+        assert.strictEqual(rich.message, missing("approve", NOBODY));
       }).pipe(counting.provide);
     }),
   );
