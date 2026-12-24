@@ -1,5 +1,5 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
-import { Clock, Duration, Effect, Layer, Redacted } from "effect";
+import { Clock, Duration, Effect, Layer, Redacted, Schedule } from "effect";
 import { Bundler, SmartAccount } from "../../src/erc4337.ts";
 import { type Address, Signer, Transport, TransportError, type Tx } from "../../src/index.ts";
 import { chainOf, register } from "../../src/internal/chain.ts";
@@ -59,6 +59,16 @@ type Request = Transport.Transport["Service"]["request"];
  * mines it: what is asked right after {@link TestBundler.bundle} may be of the block before.
  */
 export const bundled = Effect.tap(TestBundler.bundle, mined);
+
+/**
+ * Until Bob holds what an operation gave him. A bundler that sends at once answers before the block
+ * too, and a test that looks for what is in it waits for that.
+ */
+export const arrived = (token: Address.Address, amount = 4n) =>
+  Effect.repeat(Token(token).balanceOf(bob), {
+    until: (held) => held === amount,
+    schedule: Schedule.spaced("10 millis"),
+  });
 
 /** Puts something between a program and its bundler: a record, a lost answer. */
 export const between = (change: (request: Request) => Request) =>
