@@ -131,9 +131,10 @@ A `Tx.wait` for the lost transaction ends too. Once the refusal lasts two minute
 
 ### A missing nonce
 
-`Signer.Error` with the `reason` `MissingNonce` has that one as its `nonce`. Nothing was sent.
-Another program sent a transaction there and the node lost it, or you set a nonce too high. Send
-something at it, as [How nonces are managed](/guides/nonces/#when-it-goes-wrong) does.
+Your send fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing was sent. The
+reason has the `nonce` that is missing. Another program sent a transaction there and the node lost
+it, or you set a nonce too high. Send something at it, as
+[How nonces are managed](/guides/nonces/#when-it-goes-wrong) does.
 
 When another program on the same key sent the missing one, ask that program first: it may be about
 to send it again.

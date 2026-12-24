@@ -42,7 +42,15 @@ type Failure =
   | InstanceType<typeof Tx.Lost>
   | Transport.Error;
 
-const unable: Readonly<Record<string, readonly [code: number, told: string]>> = {
+/** The reasons an app is told something of its own for. */
+const unable: Readonly<
+  Partial<
+    Record<
+      InstanceType<typeof Tx.Unsupported | typeof Signer.Error>["reason"]["_tag"],
+      readonly [code: number, told: string]
+    >
+  >
+> = {
   Atomic: [codes.atomicityNotSupported, "The wallet cannot do these calls as one"],
   Capability: [codes.unsupportedCapability, "The wallet lacks a capability this asks for"],
   UpgradeRejected: [

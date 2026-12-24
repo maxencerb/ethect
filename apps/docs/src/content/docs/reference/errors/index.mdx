@@ -159,11 +159,26 @@ These failures have one:
   left out. [When a send fails](/guides/send-errors/) does it for a send.
 - **In a text, write `error.reason._tag`.** The reason itself is an object, and a template gives
   `[object Object]`. For words to show, there is `error.message`.
-- **In a function that takes any errors, compare the tags.** When a failure has the type
-  `E | Signer.Error`, with an `E` the caller chooses, `Effect.catchReason` does not compile. Test
-  `error._tag`, then `error.reason._tag`.
 - **Four failures say where, and not why.** The `on` of a `CodecError`, the `field` of a
   `SiweMalformed`, the `part` of a `ProofInvalid` and the `replay` of a `TxUnexplained` are strings.
+
+### In a function that takes any errors
+
+A helper of yours may take an effect that also fails with errors the caller chooses, `E` here.
+`Effect.catchReason` does not compile in a `pipe` then. Give it the effect first:
+
+```ts {5-7}
+import { Effect } from "effect";
+import type { Signer } from "@ethect/core";
+
+const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
+  Effect.catchReason(work, "SignerError", "FeeTooLow", () =>
+    Effect.succeed("Fees are high now, try later"),
+  );
+```
+
+`Effect.catchReasons` works in a `pipe` there too. In a condition, such as the `while` of
+`Effect.retry`, test `error instanceof Signer.Error` before you read `error.reason._tag`.
 
 ## Other tagged errors
 

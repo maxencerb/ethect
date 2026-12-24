@@ -201,6 +201,12 @@ describe("a signer that does not do it", () => {
       true,
     ],
     [
+      "the person refused to upgrade the account",
+      new Tx.Unsupported({ reason: { _tag: "UpgradeRejected" }, message: "Not upgraded" }),
+      5750,
+      true,
+    ],
+    [
       "the call reverts",
       new Signer.Estimate.Reverted({ call: 0, data: "0x08c379a0" }),
       3,
@@ -227,6 +233,12 @@ describe("a signer that does not do it", () => {
     [
       "it is on another chain",
       new Signer.Error({ reason: { _tag: "ChainMismatch" }, message: "Elsewhere" }),
+      4901,
+      true,
+    ],
+    [
+      "it does not know the chain",
+      new Signer.Error({ reason: { _tag: "UnknownChain" }, message: "Which?" }),
       4901,
       true,
     ],

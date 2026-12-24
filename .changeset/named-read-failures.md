@@ -26,4 +26,4 @@ error.message; // before: "0x39d35496"
 error.message_; // after: "0x39d35496"
 ```
 
-**Breaking:** an `InvalidAddressError` you build needs a `reason`: `Length`, `Characters`, `Checksum` or `Nonce`.
+**Breaking:** an `InvalidAddressError` you build needs a `reason`, as `{ _tag: "Length" }`. The others are `Characters`, `Checksum` and `Nonce`.

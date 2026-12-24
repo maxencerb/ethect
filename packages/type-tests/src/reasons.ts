@@ -129,6 +129,16 @@ expectType<
 >();
 expectType<Same<Extract<Effect.Error<typeof program>, { _tag: "RpcError" }>, RpcError.RpcError>>();
 
+// --- in a function that takes any errors: the effect first, or several reasons at once ---
+export const anyErrors = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) => ({
+  first: Effect.catchReason(work, "SignerError", "FeeTooLow", () => Effect.succeed("later")),
+  several: work.pipe(
+    Effect.catchReasons("SignerError", { FeeTooLow: () => Effect.succeed("later") }),
+  ),
+  // @ts-expect-error one reason in a pipe. If this compiles one day, the page on errors changes
+  piped: work.pipe(Effect.catchReason("SignerError", "FeeTooLow", () => Effect.succeed("later"))),
+});
+
 // --- told apart without a program: a `switch` on the tag of the reason ---
 export const why = ({ reason }: Tx.Lost): string => {
   switch (reason._tag) {
