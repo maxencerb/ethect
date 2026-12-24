@@ -10,15 +10,12 @@
  *
  * no receipt                             eth_getTransactionReceipt, or the receipts of the head
  *   nobody said who sent it              eth_getTransactionByHash: its sender, its nonce
- *     unknown to the node                at 3 heads in a row, and for 2 minutes           → lost
+ *     unknown to the node                for 2 minutes                       silence.ts   → lost
  *     known, with no nonce to follow     only its receipt settles it
  *   its nonce is free                    eth_getTransactionCount(sender, "latest")
  *     at 2 heads, or after a reorg       the signer that sent it from this program sends again what
  *                                        the node forgot                 signer/local/look.ts
- *     for 2 minutes                      eth_getTransactionByHash: the node still has it, or
- *                                        forgot it, at 3 heads in a row                   → lost
- *                                        not asked when its signer said the nonce: it may have
- *                                        gone where this node does not see it
+ *     nobody has it                      for 2 minutes                       silence.ts   → lost
  *   its nonce is taken                   at 2 heads in a row, and for 10 seconds: by what?
  *                                                                                    replaced.ts
  *     the same call, other fees          it was sped up: the new hash is followed
@@ -47,7 +44,8 @@ import { type Content, type Known, knownOf, type Sent, sentBy } from "./known.ts
 import * as Receipts from "./receipts.ts";
 import { takerOf } from "./replaced.ts";
 import { once } from "./shared.ts";
-import { FORGOTTEN, isSure, seen, type Sign, TAKEN, UNREAD } from "./signs.ts";
+import { isSure, seen, type Sign, TAKEN, UNREAD } from "./signs.ts";
+import { unheard, unmined } from "./silence.ts";
 
 /** A failure of the wait without its receipts, which are known once every transaction is judged. */
 type Why<Failure extends TxDropped | TxLost> = Pick<
@@ -81,7 +79,7 @@ export interface Followed {
   /** The looks in a row at which the chain did not have the block of its receipt: `proof.ts`. */
   readonly misplaced?: Sign | undefined;
   /** How long the wait had gone on when the node last knew it, in milliseconds. */
-  readonly heard?: number;
+  readonly heard?: number | undefined;
   /** The last block its nonce was seen free at. */
   readonly since?: bigint | undefined;
   /**
@@ -157,8 +155,11 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
   if (tx.fresh && known?.block !== undefined) return yield* again;
   if (known !== undefined && sent === undefined) return yield* byReceipt(tx, known, look);
   // Its receipt was not asked for at this head: nothing says this block does not hold it.
-  if (sent === undefined)
-    return unheard({ ...tx, absentAt: tx.fresh ? undefined : head.hash }, look);
+  if (sent === undefined) {
+    const { since, heard, forgotten } = tx;
+    const absentAt = tx.fresh ? undefined : head.hash;
+    return yield* unheard({ hash, since, heard, forgotten, absentAt }, look);
+  }
   const latest = ask(getTransactionCount(sent.from, "latest"));
   // No head came since the last look: what was answered then is not asked of the others, but anew.
   const count = yield* tx.absentAt === head.hash
@@ -167,38 +168,21 @@ const missing = Effect.fnUntraced(function* (tx: Followed, look: Look, deep: Dep
   if (count > sent.nonce) {
     return yield* tx.fresh ? again : outrun({ ...tx, sent }, look, deep);
   }
-  const heard = known === undefined ? (tx.heard ?? 0) : waited;
-  const behind = count < sent.nonce;
-  const free: Followed = { hash, sent, absentAt: head.hash, since: head.number, heard, behind };
-  // Two heads with no block for it, or a reorg: the node may have forgotten it, or one below it.
-  // The signer that sent it from this program looks, and sends again what is gone.
-  if (tx.since !== undefined || look.moved) {
-    yield* once(head, `lookout:${sent.from}`, Lookout.look(sent.from));
-  }
-  // The node had it, and may have forgotten it since. It is asked now and then, or this wait
-  // would have no end.
-  if (sent.signed || waited - heard < FORGOTTEN.lasting) return free;
-  if ((yield* knownOf(hash)) !== undefined) return { ...free, heard: waited };
-  return unheard({ ...free, forgotten: tx.forgotten }, look);
-});
-
-/** The node has neither the transaction nor its receipt. It may not have heard of it yet. */
-const unheard = (tx: Followed, { waited }: Look): Followed => {
-  const { hash, sent, absentAt, since, behind, heard = 0 } = tx;
-  const forgotten = seen(tx.forgotten, waited);
-  return {
+  const isFirst = tx.since === undefined && !look.moved;
+  const free: Followed = {
     hash,
     sent,
-    absentAt,
-    since,
-    behind,
-    heard,
-    forgotten,
-    lost: isSure(forgotten, waited, FORGOTTEN)
-      ? { reason: "unknownTransaction", transaction: hash }
-      : undefined,
+    absentAt: head.hash,
+    since: head.number,
+    heard: known === undefined ? tx.heard : waited,
+    behind: count < sent.nonce,
+    forgotten: tx.forgotten,
   };
-};
+  // Two heads with no block for it, or a reorg: the node may have forgotten it, or one below it.
+  // The signer that sent it from this program looks, and sends again what is gone.
+  if (!isFirst) yield* once(head, `lookout:${sent.from}`, Lookout.look(sent.from));
+  return yield* unmined(free, look, isFirst);
+});
 
 /** It names no nonce another could take. It is waited for as long as the node has it. */
 const byReceipt = Effect.fnUntraced(function* (

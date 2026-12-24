@@ -1,16 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import {
-  Abi,
-  type Address,
-  Call,
-  Err,
-  Fn,
-  type Hex,
-  type Signer,
-  Tx,
-  type _,
-} from "../../src/index.ts";
+import { Abi, type Address, Call, Err, Fn, type Hex, Signer, Tx, type _ } from "../../src/index.ts";
 import { Reverted } from "../../src/signer/Estimate.ts";
 import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
 import { onChain, scripted } from "./kit.ts";
@@ -376,8 +366,9 @@ describe("Tx.submit: what the signer answers", () => {
     Effect.gen(function* () {
       const partial = new Tx.Partial({
         sent: { _tag: "Transactions", hashes: [], from: bob, chainId: 1 },
+        receipts: [],
         failedAt: 1,
-        message: "The second call was refused",
+        cause: new Signer.Rejected({ message: "The user said no" }),
       });
       const signer = scripted({
         capabilities: () => Effect.succeed({ ...none, unattended: true }),

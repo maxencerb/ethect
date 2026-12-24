@@ -269,7 +269,7 @@ anvil("TestSigner: one transaction per call", (it) => {
       const partial = yield* Effect.flip(submit(alice, calls, { atomic: false }));
       assert.strictEqual(partial._tag, "TxPartial");
       const { failedAt, message, sent } = partial as Tx.Partial;
-      assert.match(message, /^The second call was refused after 1 went out: /);
+      assert.match(message, /^1 call went out, and the second did not: /);
       assert.strictEqual(failedAt, 1);
       assert.strictEqual(sent.hashes.length, 1);
       // the node signed: this signer knows the hash, and says nothing it does not know

@@ -112,13 +112,18 @@ export const ask =
       try: () => provider.request(params === undefined ? { method } : { method, params }),
       catch: (error) => {
         if (!(error instanceof Error) || !Predicate.hasProperty(error, "code")) throw error;
-        return { code: error.code, message: error.message };
+        return {
+          code: error.code,
+          message: error.message,
+          data: "data" in error ? error.data : undefined,
+        };
       },
     });
 
 export interface Refusal {
   readonly code: unknown;
   readonly message: string;
+  readonly data?: unknown;
 }
 
 /** The code a request is refused with. */

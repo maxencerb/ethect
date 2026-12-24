@@ -124,12 +124,16 @@ export interface Batches {
    * Sends the calls as one transaction of `from`, on the transport in
    * context, and gives its hash. The account has `Batch.sol`'s code from then
    * on, until {@link Batches.settle} finds the transaction mined or dropped.
+   * `sending` is given the one request that sends.
    */
-  readonly send: (
+  readonly send: <E>(
     from: Address.Address,
     calls: ReadonlyArray<Packed>,
-    fields?: Partial<TransactionRequest.TransactionRequest>,
-  ) => Effect.Effect<Hash.Hash, Error, Transport>;
+    fields: Partial<TransactionRequest.TransactionRequest>,
+    sending: (
+      asked: Effect.Effect<Hash.Hash, Error, Transport>,
+    ) => Effect.Effect<Hash.Hash, E, Transport>,
+  ) => Effect.Effect<Hash.Hash, Error | E, Transport>;
   /**
    * Puts back the code of every account whose batches are all mined or dropped. One that reverted
    * in the last block is followed by an empty block first. When blocks are mined by hand, the code
@@ -245,7 +249,7 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
       if (!entry.held && (yield* isPast(reverted))) yield* restore(entry);
     }).pipe(Effect.provideService(Transport, entry.transport));
 
-  const send: Batches["send"] = (from, calls, fields) =>
+  const send: Batches["send"] = (from, calls, fields, sending) =>
     Transport.use((transport) =>
       Effect.gen(function* () {
         // The batches before may be over, or gone with the blocks they were in (`evm_revert`): the
@@ -253,7 +257,9 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
         const before = there(transport, from);
         if (before !== undefined) yield* settleOne(before);
         const entry = yield* placedAt(transport, from);
-        const hash = yield* ask(sendTransaction({ ...fields, ...request(from, calls) })).pipe(
+        const hash = yield* sending(
+          ask(sendTransaction({ ...fields, ...request(from, calls) })),
+        ).pipe(
           // Nothing left to run: the code has no reason to stay.
           Effect.tapError(() =>
             entry.pending.size === 0 && !entry.held ? Effect.ignore(restore(entry)) : Effect.void,

@@ -91,9 +91,6 @@ export const label = ({ step }: Row) =>
 // Why a wallet does not take calls together, and may take each alone. Any other refusal is shown.
 const APART: ReadonlyArray<string> = ["atomic", "upgradeRejected", "gas"];
 
-// Why a wallet may have sent it, and failed after. For any other reason nothing was sent.
-const PERHAPS: ReadonlyArray<string> = ["Unknown", "Disconnected", "AlreadyKnown"];
-
 // Several calls go out as a batch. Its id is ours: it is known before the wallet is asked.
 const batchOf = ({ calls, from, chainId }: Tx.Step): Tx.Handle | undefined => {
   if (calls.length < 2) return undefined;
@@ -123,12 +120,9 @@ const sign = (step: Tx.Step, update: Update) =>
     yield* keep(sent); // for a reload while it is on its way
     yield* check(sent, step.calls, update);
   }).pipe(
-    // the wallet failed, and may have sent it before it did
-    Effect.catchIf(
-      (error) => error._tag === "SignerError" && PERHAPS.includes(error.reason),
-      (error) => Effect.sync(() => update({ status: "unsure", error })),
-    ),
-    // refused by the user, or before the wallet was asked: nothing was sent
+    // the wallet did not say whether it sent it
+    Effect.catchTag("TxLost", (error) => Effect.sync(() => update({ status: "unsure", error }))),
+    // anything else: nothing was sent
     Effect.catch((error) =>
       Effect.andThen(
         forget(step.from),
@@ -235,7 +229,8 @@ export const settled = (pending: Tx.Pending, calls: Calls) =>
 </Files>
 
 If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
-for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
+for one signature or two and waits for the blocks. It keeps what was sent too: a `TxLost` has it
+in `pending`, and a `TxPartial` in `sent`. See [Failures](/reference/tx/failures/).
 
 A token with a permit can skip the approval: see
 [Approve with a signature](/guides/signed-approvals/).
@@ -263,9 +258,10 @@ transactions of a local key, look at `receipts` first: some of them may be succe
 chain. When they differ it fails with `TxLost`, and the row is `unsure`: no click signs again
 before the user has looked.
 
-**A wallet can fail after it sent.** For three of its reasons, a `SignerError` from `Tx.submit` does
-not say that nothing was signed: the row is `unsure` too. For a batch, a click asks the wallet for its id. For one
-transaction there is no hash to ask about: only the user can say.
+**A wallet can fail after it sent.** `Tx.submit` then fails with `TxLost`, and the row is
+`unsure` too. For a batch, a click asks the wallet for its id. For one transaction there is no
+hash to ask about: only the user can say. After any other failure of `Tx.submit`, nothing was
+sent.
 
 ## The hook
 

@@ -23,7 +23,7 @@ const hashOf = (byte: string) => `0x${byte.repeat(32)}` as Hash.Hash;
 
 /** A node accepted a transaction that takes `count` nonces. */
 const accepted = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
-  Counter.at(counter, nonce, Effect.succeed({ hash, raw: undefined }), count);
+  Counter.at(counter, nonce, Effect.succeed({ hash, raw: undefined, isTaken: false }), count);
 
 /** The nonces something is kept at. */
 const kept = ({ sent }: Counter.Counter) => [...sent.keys()].sort((a, b) => a - b);

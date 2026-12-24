@@ -23,7 +23,6 @@ import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf } from "../../internal/content.ts";
 import { beyond, set, uncreatable } from "../../internal/fields.ts";
-import { callAt } from "../../internal/place.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -207,9 +206,9 @@ export const sender = (
   });
 
   /**
-   * Signs a transaction at a nonce and hands it to the network. Accepted, it is kept, to be sent
-   * again if the node forgets it: beside a later send, or by a wait on this transport. It takes
-   * `count` nonces.
+   * Signs a transaction at a nonce and hands it to the network. It is kept, to be sent again if
+   * the node forgets it, or never got it: beside a later send, or by a wait on this transport. It
+   * takes `count` nonces.
    */
   const send = (transaction: Prepared, count = 1) =>
     Effect.fnUntraced(function* (nonce: number) {
@@ -217,19 +216,24 @@ export const sender = (
       const shown = yield* toTheNode;
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
-        const hash = yield* deliver(signed);
-        const at = yield* Clock.currentTimeMillis;
-        return shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined };
+        const { hash, doubt } = yield* deliver(signed);
+        const isTaken = doubt === undefined;
+        // in doubt, the next look sends these bytes again at once if the node has not got them
+        const at = isTaken ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY;
+        const kept = shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined, isTaken };
+        return { ...kept, doubt };
       });
-      const { hash } = yield* Counter.at(counter, nonce, sending, count);
+      const { hash, doubt } = yield* Counter.at(counter, nonce, sending, count);
+      if (doubt !== undefined) Counter.doubt(counter);
       yield* Lookout.leave({
         account: address,
         chainId: transaction.chainId,
         look: Look.ofWaits(counter),
+        word: (asked, now) => Counter.word(counter, asked, now),
         quiet: Look.quiet(counter),
         over: (over) => Counter.over(counter, over),
       });
-      return { hash, nonce };
+      return { hash, nonce, doubt };
     });
 
   /**
@@ -331,7 +335,7 @@ export const sender = (
                 : Array.from({ length: counts[index]! }, (_, after) => nonce + after),
             ),
             isElsewhere(nonces),
-          )
+          ).pipe(Effect.mapError(explained))
         : Effect.void;
       // A nonce that was set may leave a gap below it, which only the node can say.
       const ahead = chosen.some((nonce) => nonce > counter.next);
@@ -383,10 +387,12 @@ export const sender = (
         from,
         chainId,
       });
+      const stopped = (cause: TxPartial["cause"]) =>
+        new TxPartial({ sent: sent(), failedAt: hashes.length, receipts: [], cause });
       for (const [index, { nonce: at }] of fields.entries()) {
         const delegates = index === 0 && delegate !== undefined;
         const count = counts[index]!;
-        const { hash, nonce } = yield* one(
+        const { hash, nonce, doubt } = yield* one(
           chainId,
           at,
           count,
@@ -394,17 +400,13 @@ export const sender = (
         ).pipe(
           Effect.mapError(explained),
           Effect.mapError((error) =>
-            index === 0
-              ? error
-              : new TxPartial({
-                  sent: sent(),
-                  failedAt: index,
-                  message: `${callAt(index)} was refused after ${index} went out: ${error.message}`,
-                }),
+            index === 0 || error._tag === "EstimateReverted" ? error : stopped(error),
           ),
         );
         hashes.push(hash);
         used.push(nonce);
+        // two minutes with no answer: the next one would wait as long, behind this one
+        if (doubt !== undefined && hashes.length < calls.length) return yield* stopped(doubt);
       }
       if (shown && (ahead || (yield* Look.isDue(counter)))) {
         yield* Effect.forkDetach(Look.beside(counter));

@@ -317,15 +317,13 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 
 - **What is piped joins the argument.** The options around the send and its second argument
   are merged before `plan`. The argument wins.
-- **The one rule.** Under `batch: "auto"`, a step of several calls that the signer does not take
-  together is planned again with `batch: "never"`, and the loop goes on with one step per call. It
-  is a `TxUnsupported` with the reason `"atomic"`, `"upgradeRejected"` or `"gas"`. Any other
-  failure ends the send, and nothing of that step went out.
-- **What the rule covers.** A user who declines the upgrade a batch needs. A node that cannot
-  measure the gas of calls sent together. A batch the wallet finds too large. Transaction
-  fields set on a wallet batch, which has no place for them.
-- **What it leaves out.** Every other reason, such as `"creation"` or `"signing"`: the signer
-  would refuse that call alone too, once the calls before it are sent. So nothing is sent.
+- **The one rule.** Under `batch: "auto"`, a step of several calls that cannot go together is
+  planned again with `batch: "never"`, and the loop goes on with one step per call.
+- **What the rule covers.** `TxUnsupported` with one of three reasons: `"atomic"`,
+  `"upgradeRejected"` and `"gas"`. A batch the wallet finds too large, or transaction fields set
+  on one. An upgrade the user declines. A node that cannot measure calls sent together.
+- **Any other refusal ends the send, and nothing of that step went out.** One by one, that call would be
+  refused too, after the ones before it were sent.
 - **Each signature waits for the one before it.** A step is submitted once the step before it
   is in a block, as deep as `confirmations` asks.
 - **A send does not fail with `TransportUnknownChain`.** [`Tx.wait`](/reference/tx/wait/#on-the-chain-it-was-submitted-on)
@@ -339,8 +337,13 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
   the receipts of the signatures before.
 - **A list of fields follows the calls.** With `fields` as a list, each signature gets
   the sets of its own calls.
-- **`TxPartial` is passed on as it is.** With a local key, calls sent together can stop half
-  way: `sent` holds what went out, and can be given to [`Tx.wait`](/reference/tx/wait/).
+- **A list stopped half way is a `TxPartial`**, whichever the signer. The user refused the second
+  signature, or the node the third transaction of a key: `cause` is that failure, and `sent` is
+  what went out, for [`Tx.wait`](/reference/tx/wait/).
+- **Arguments are checked before the first signature.** A list with one that is no value of its
+  type fails with an `AbiError`, and nothing is sent.
+- **Once something was sent, no failure hides it.** When nobody answers the wait, the send fails
+  with `TxLost`, whose `pending` can be waited for again.
 - **The state of a flow is yours.** `Tx.send` keeps nothing. To show each signature as a step
   of its own, call [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/) and
   [`Tx.wait`](/reference/tx/wait/) yourself.
@@ -349,15 +352,15 @@ export const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, options?
 
 | Error | From | When |
 | --- | --- | --- |
-| [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent for that signature |
+| [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
-| [`Tx.Lost`](/reference/tx/failures/#txlost) | `wait` | nobody knows how it ended: look in the wallet before you send again. With a local key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
-| [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | some calls went out before one was refused |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `submit`, `wait` | nobody knows how it ended: wait for its `pending` again, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) with a local key, or look in the wallet before you send again |
+| [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | a list was stopped half way: `sent` went out, and `cause` says why it stopped |
 | [`AbiError`](/reference/errors/abi-error/) | `submit` | an argument is not a value its type takes: nothing was signed |
-| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `"InsufficientFunds"`, `"FeeTooLow"`… |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | all | the node refused a request for another reason, or could not be reached |
+| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit` | the wallet is unreachable, on another chain, or does not hold the account. Or the node refused the transaction: `"InsufficientFunds"`, `"FeeTooLow"`… |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | `plan`, `submit` | the node refused a request for another reason, or could not be reached. Nothing was sent |
 
 [When a send fails](/guides/send-errors/) has what to tell the person who clicked, reason by
 reason.

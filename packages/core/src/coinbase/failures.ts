@@ -5,6 +5,7 @@
 import { Cause, Data, Option, Schema } from "effect";
 import { codes } from "../internal/rpcCodes.ts";
 import * as RpcError from "../errors/RpcError.ts";
+import { notSent } from "../signer/refusals.ts";
 
 export type Failure = typeof RpcError.Wire.Type;
 
@@ -25,6 +26,9 @@ export const unsupported = (message: string): Failure => ({
 
 /** Nobody refused, and it did not work. */
 export const internal = (message: string): Failure => ({ code: codes.InternalError, message });
+
+/** The same, before the wallet was asked: a payment was not sent. */
+export const unopened = (message: string): Failure => ({ ...internal(message), data: notSent });
 
 /**
  * What ended a request, with a code whatever it is. A defect is told by its kind alone: what it

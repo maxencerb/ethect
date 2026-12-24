@@ -3,9 +3,16 @@
  * ask its user. A few of them say it with a code. The others say it in words, and each has its
  * own: this is the one place where the text of an error is read. Words that are not here are
  * not guessed: the error stays what it is.
+ *
+ * An error is not always a refusal. A gateway answers for a node that said nothing in time, and a
+ * node may give up on a request it still runs. {@link isRefusal} and {@link isUnknown} say which.
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
+import { codes } from "../internal/rpcCodes.ts";
+import type * as Hex from "../primitives/Hex.ts";
+import { isUntaken } from "../transport/failures.ts";
+import type { Error } from "../transport/service.ts";
 
 /**
  * What a refusal says of the transaction.
@@ -53,6 +60,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "known transaction", // Besu
     "existing txn with same hash", // Erigon
     "transaction already imported", // anvil
+    "message with nonce already exists", // Lotus
   ],
   nonceTooLow: [
     "nonce too low", // all of them, but ethrex
@@ -63,18 +71,25 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "replacement transaction underpriced", // all but Erigon, which says it of a blob transaction
     "could not replace existing tx", // Erigon
     "replacementnotallowed", // Nethermind, before
+    "existing transaction had higher priority", // Monad
+    "newer transaction had higher priority", // Monad
+    "replace by fee has too low gaspremium", // Lotus
   ],
   insufficientFunds: [
     "insufficient funds", // all of them
     "insufficientfunds", // Nethermind, before
     "outoffunds", // reth, from its EVM
     "upfront gas cost exceeds account balance", // Besu
+    "signer had insufficient balance", // Monad
+    "not enough funds", // Lotus
   ],
   gasTooLow: [
     "intrinsic gas too low", // Geth, reth, Nethermind, anvil, Frontier
     "insufficient gas for floor data gas cost", // Geth
     "intrinsicgas", // Erigon
     "intrinsic gas exceeds gas limit", // Besu
+    "gas limit too low", // Monad
+    "insufficient of intrinsic gas required", // Hedera
   ],
   feeTooLow: [
     "transaction underpriced", // reth, Nethermind
@@ -87,6 +102,9 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "gas price below configured minimum gas price", // Besu
     "gas price below current base fee", // Besu
     "gas price less than block base fee", // Frontier
+    "below configured minimum gas price", // Hedera
+    "gas fee cap too low", // Lotus
+    "gasfeecap doesn't meet base fee lower bound", // Lotus
   ],
   // anvil has none: it queues what the others refuse
   busy: [
@@ -102,6 +120,39 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "delegatorhaspendingtx", // Nethermind, before
   ],
 };
+
+/**
+ * What a client writes, in lowercase, when it refuses a transaction for a reason that has no name
+ * here, and its code does not say that it refuses: Frontier and Monad give all of them the code of
+ * an internal error, and Lotus the code 1. Besu and Hedera have one for each, which others use
+ * for a node that is busy.
+ */
+export const unnamed: ReadonlyArray<string> = [
+  "exceeds block gas limit", // Frontier, Besu
+  "exceeds transaction gas limit", // Frontier, Monad
+  "invalid chain id", // Frontier, Monad
+  "max priority fee per gas higher than max fee per gas", // Frontier
+  "submit transaction to pool failed", // Frontier
+  "transaction validation error", // Frontier
+  "max priority fee too high", // Monad
+  "init code size limit exceeded", // Monad
+  "encoded length limit exceeded", // Monad
+  "transaction pool is full", // Monad
+  "unsupported transaction type", // Monad, Hedera
+  "exceeds max gas per sec limit", // Hedera
+  "oversized data", // Hedera
+  "requested resource not found. address", // Hedera: no such account
+  "too many pending messages for actor", // Lotus
+  "mpool message too large", // Lotus
+  "message not valid for block inclusion", // Lotus
+  "transaction gas limit cap exceeded", // Besu
+  "nonce too high", // Besu
+  "sender account not authorized to send transactions", // Besu
+  "invalid signature", // Besu
+  "gas required exceeds allowance", // Geth: the account cannot pay the gas a call takes
+  "unknown account", // Geth, which has no key of the account
+  "cannot estimate gas", // ethers, in a wallet made with it
+];
 
 /**
  * What a wallet writes, in lowercase, when it asks its user nothing because it is asking
@@ -122,6 +173,14 @@ export const pending: ReadonlyArray<string> = [
  */
 export const accountless: ReadonlyArray<string> = ["must has at least one account"];
 
+/**
+ * What a wallet writes, in lowercase, when its user said no and its code says something else.
+ */
+export const rejected: ReadonlyArray<string> = [
+  "user rejected the request",
+  "user denied transaction signature",
+];
+
 /** Any of the texts, as whole words: "known transaction" is not in "unknown transaction type". */
 const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
   new RegExp(`\\b(?:${texts.join("|")})${end}`, "i");
@@ -138,8 +197,24 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   ["busy", words(texts.busy)],
 ];
 
+const refusing = words(unnamed);
 const prompting = words(pending);
 const empty = words(accountless);
+const rejecting = words(rejected);
+
+/**
+ * What an error says: its message, and the one of the error it was made of. A wallet writes
+ * "Internal JSON-RPC error." of its own, and puts what its node said in the `data`.
+ */
+const sentences = ({ message, data }: RpcError): ReadonlyArray<string> => {
+  const inner = Predicate.hasProperty(data, "originalError") ? data.originalError : data;
+  return Predicate.hasProperty(inner, "message") && Predicate.isString(inner.message)
+    ? [message, inner.message]
+    : [message];
+};
+
+const says = (error: RpcError, words: RegExp): boolean =>
+  sentences(error).some((sentence) => words.test(sentence));
 
 /** The word in a sentence. An app may have it in its address, which MetaMask writes in some. */
 const REVERTED = /(?:^|[^/.])revert/i;
@@ -147,11 +222,17 @@ const REVERTED = /(?:^|[^/.])revert/i;
 /** The selectors of `Error(string)` and `Panic(uint256)`: no node writes them of its own. */
 const REVERT = /^0x(?:08c379a0|4e487b71)/i;
 
-/** Whether an error holds the data of a revert: as its `data`, or in the error a wallet wraps. */
-const holdsRevert = (data: unknown): boolean =>
-  Predicate.isString(data)
-    ? REVERT.test(data)
-    : Predicate.hasProperty(data, "data") && holdsRevert(data.data);
+/** The data of a revert an error holds: as its `data`, or in the error a wallet wraps. */
+const revertIn = (data: unknown): Hex.Hex | undefined => {
+  if (Predicate.isString(data)) return REVERT.test(data) ? (data as Hex.Hex) : undefined;
+  return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
+};
+
+/** Whether an error says that a contract reverted, in the word or in the data: a code alone may not. */
+const saysReverted = (error: RpcError): boolean =>
+  says(error, REVERTED) ||
+  revertIn(error.data) !== undefined ||
+  (error.reason._tag === "ExecutionReverted" && (error.reason.data ?? "0x") !== "0x");
 
 /**
  * Whether an error is the revert of a contract, whatever its code: its words are the contract's
@@ -161,27 +242,140 @@ const holdsRevert = (data: unknown): boolean =>
  * zkSync refuses a transaction with the code of a revert, with no data and without the word. Its
  * own sentence is what tells the two apart.
  */
-const reverted = ({ reason, message, data }: RpcError): boolean =>
-  REVERTED.test(message) ||
-  holdsRevert(data) ||
-  (reason._tag === "ExecutionReverted" &&
-    ((reason.data ?? "0x") !== "0x" || !/\binsufficient funds for gas\b/i.test(message)));
+const reverted = (error: RpcError): boolean =>
+  saysReverted(error) ||
+  (error.reason._tag === "ExecutionReverted" && !says(error, /\binsufficient funds for gas\b/i));
 
 /**
  * What the answer of a node says of the transaction it refused: its code, or else its words. A
- * wallet passes them on in the message of its own error. `undefined` for any other failure.
+ * wallet passes them on in its own error: in the message, or in the data. `undefined` for any
+ * other failure.
  */
 export const of = (failure: unknown): Refusal | undefined => {
   if (!Predicate.isTagged(failure, "RpcError")) return undefined;
   const error = failure as unknown as RpcError;
   if (!Predicate.isString(error.message) || error.reason === undefined) return undefined;
   if (reverted(error)) return undefined;
-  return byCode[error.reason._tag] ?? wordings.find(([, words]) => words.test(error.message))?.[0];
+  return byCode[error.reason._tag] ?? wordings.find(([, words]) => says(error, words))?.[0];
 };
 
-/** Whether a wallet says, in its words, that it already asks its user something. */
+/** The codes of a request that never got to the pool: it was not read, or there is no such method. */
+const unread: ReadonlySet<number> = new Set([
+  codes.ParseError,
+  codes.InvalidRequest,
+  codes.InvalidParams,
+  codes.MethodNotFound,
+  codes.MethodNotSupported,
+]);
+
+/**
+ * The codes clients refuse a transaction with. The first is also the one of an error that has none:
+ * a replica of the OP Stack passes on, as it is, what its sequencer or the gateway before it said.
+ */
+const refusals: ReadonlySet<number> = new Set([
+  codes.InvalidInput, // Geth, and what is made from it
+  codes.TransactionRejected, // anvil, Hedera
+  -32010, // Nethermind, Besu
+  3, // zkSync
+]);
+
+/** What is said, under these codes, of a node that had no time, or was not reached. */
+const LOST = new RegExp(
+  [
+    "time-?out|\\btimed? out\\b|^\\s*5\\d\\d\\b",
+    "\\b(?:deadline|context cancell?ed|unavailable|busy|offline|(?:internal|server) error)\\b",
+    "\\b(?:gateway|upstream|no response|EOF|connection|broken pipe|no such host|failed to publish)\\b",
+  ].join("|"),
+  "i",
+);
+
+/**
+ * Whether an error says in words that a transaction was refused, for a reason with no name here.
+ * A wallet passes on the words of its node, under a code of its own.
+ */
+export const isUnnamed = (error: RpcError): boolean => !reverted(error) && says(error, refusing);
+
+/** The codes a bundler refuses an operation with (ERC-7769), the revert of its calls included. */
+const isOfBundler = (code: number): boolean =>
+  (code <= -32500 && code >= -32508) || code === -32521;
+
+/** The failures of a transport that sent nothing. */
+const unsent: ReadonlySet<string> = new Set(["Unserializable", "Closed", "WrongChain"]);
+
+/**
+ * Whether a failure of `method`, which sends, says that the transaction or the operation was not
+ * taken.
+ *
+ * ```text
+ * a refusal      words that are known, whatever the code. A revert, under -32000, -32003, -32010, 3
+ *                the request never got to the pool: it could not be written, -32700, -32600, -32601,
+ *                -32602, -32004, the server let nothing in: HTTP 401, 403, 429, or no connection
+ *                was made: `isUntaken` of `transport/failures.ts`
+ *                of `eth_sendUserOperation` alone: -32500 to -32508, and -32521
+ * isUnknown      -32000, -32003, -32010 or 3, in words that nobody knows. It is a refusal once the
+ *                same bytes are refused so again, for about three seconds
+ * no answer      the same four, in words of `LOST`: "timeout", "502 Bad Gateway", "EOF"
+ *                any other code: -32603, -32002, -32005 and its words, -32011 to -32020, and those nobody knows
+ *                the node was not reached, or what came back is no JSON-RPC
+ * ```
+ *
+ * To take a refusal for silence costs two minutes. To take silence for a refusal may pay twice.
+ */
+export const isRefusal = (error: Error, method: string): boolean => {
+  if (error._tag === "TransportError") return unsent.has(error.reason._tag) || isUntaken(error);
+  // a limit without HTTP 429 may be that of a node behind the one that answers
+  if (isUntaken(error) && (error.reason._tag !== "RateLimited" || error.http?.status === 429)) {
+    return true;
+  }
+  if (of(error) !== undefined || isUnnamed(error) || unread.has(error.code)) return true;
+  if (method === "eth_sendUserOperation" && isOfBundler(error.code)) return true;
+  // the words of a revert are the contract's: the deadline in them is one of its own
+  return refusals.has(error.code) && saysReverted(error);
+};
+
+/** Whether an error has a code of refusals, and words that say neither a refusal nor a loss. */
+export const isUnknown = (error: Error): boolean =>
+  error._tag === "RpcError" &&
+  refusals.has(error.code) &&
+  !isRefusal(error, "") &&
+  !says(error, LOST);
+
+/**
+ * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction
+ * that a wallet waited for: it was sent, and is in a block.
+ */
+export const revertOf = (error: RpcError): { readonly data: Hex.Hex | undefined } | undefined => {
+  if (!reverted(error) || says(error, /\bwas mined\b/i)) return undefined;
+  const { reason, data } = error;
+  return { data: (reason._tag === "ExecutionReverted" && reason.data) || revertIn(data) };
+};
+
+/**
+ * What a provider of this library puts in the `data` of an error when nothing can have been sent, and
+ * its code does not say it: the window of the wallet never opened, the relay was not reached.
+ */
+export const notSent = { sent: false } as const;
+
+/** Whether a provider says so. */
+export const saysNotSent = ({ data }: RpcError): boolean =>
+  Predicate.hasProperty(data, "sent") && data.sent === false;
+
+/**
+ * Whether a wallet says that it already asks its user something: in its words, or by its code when it
+ * is a provider of this library.
+ */
 export const isPending = (error: RpcError): boolean =>
-  !reverted(error) && prompting.test(error.message);
+  (!reverted(error) && says(error, prompting)) ||
+  (error.reason._tag === "ResourceUnavailable" && saysNotSent(error));
 
 /** Whether a wallet says, in its words, that it holds no account to ask with. */
-export const isAccountless = (error: RpcError): boolean => empty.test(error.message);
+export const isAccountless = (error: RpcError): boolean => says(error, empty);
+
+/** The code of WalletConnect for a user who said no. The one of EIP-1193 is 4001. */
+const REJECTED = 5000;
+
+/** Whether the user said no: by the code, or in the words of the wallet. */
+export const isRejected = (error: RpcError): boolean =>
+  error.reason._tag === "UserRejectedRequest" ||
+  error.code === REJECTED ||
+  (!reverted(error) && says(error, rejecting));

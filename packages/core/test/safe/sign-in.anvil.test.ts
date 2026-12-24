@@ -122,7 +122,7 @@ anvil("A sign-in with a Safe", (it) => {
           // a page cannot close a window of Safe{Wallet}: a payment over it would hear "rejected"
           const pay = Tx.submit({ to: bob });
           const held = yield* Effect.flip(pay);
-          assert.strictEqual(held._tag, "SignerError");
+          assert.strictEqual(held._tag === "SignerError" && held.reason, "RequestPending");
           assert.include(held.message, "finish or close it first");
           assert.deepStrictEqual(yield* page.waiting, []);
 

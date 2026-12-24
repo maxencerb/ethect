@@ -152,7 +152,8 @@ anvil("what the node lost of a local signer", (it) => {
       yield* clock.skip(TEN_SECONDS);
       yield* Anvil.setBalance(alice.address, 5n * 10n ** 17n);
       const error = yield* Effect.flip(submit(alice.address, [pay(bob.address)]));
-      assert.strictEqual(error._tag, "RpcError");
+      assert(error._tag === "SignerError");
+      assert.strictEqual(error.reason, "InsufficientFunds");
       assert.include(
         error.message,
         `The node lost ${payment.hashes[0]} (nonce 0), and refuses it now`,
@@ -415,26 +416,39 @@ anvil("a payment a wait lost", (it) => {
 });
 
 anvil("a relay that gives up", (it) => {
-  it.effect("a wait on the hash is TxLost: signed again, the payment has the same nonce", () => {
-    const clock = aheadOfTime();
-    const relay = Tx.Broadcast.of({ send: (raw) => Effect.sync(() => keccak256(raw)) });
-    return Effect.gen(function* () {
-      const paid = yield* purse;
-      yield* receipts(yield* send());
-      const given = yield* toCarol(1000n).pipe(Effect.provideService(Tx.Broadcast, relay));
-      assert.deepStrictEqual(given.nonces, [1]);
-      // the relay may still have it: what follows is above it
-      const above = yield* toCarol(5n);
-      assert.deepStrictEqual(above.nonces, [2]);
+  it.effect(
+    "a wait has no end of its own: after a timeout, the payment is sent at its nonce",
+    () => {
+      const clock = aheadOfTime();
+      const relay = Tx.Broadcast.of({ send: (raw) => Effect.sync(() => keccak256(raw)) });
+      return Effect.gen(function* () {
+        const paid = yield* purse;
+        yield* receipts(yield* send());
+        const given = yield* toCarol(1000n).pipe(Effect.provideService(Tx.Broadcast, relay));
+        assert.deepStrictEqual(given.nonces, [1]);
+        // the relay may still have it: what follows is above it
+        const above = yield* toCarol(5n);
+        assert.deepStrictEqual(above.nonces, [2]);
 
-      const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(given.hashes[0]!)));
-      assert.strictEqual((yield* whileMining(waiting, clock, 20_000))._tag, "TxLost");
-      const again = yield* toCarol(1000n);
-      assert.deepStrictEqual(again.nonces, [1]);
-      yield* receipts(above);
-      assert.strictEqual(yield* paid, 1005n);
-    }).pipe(clock.provide, Effect.provide(Alice), quickly);
-  });
+        for (const waits of [Tx.wait(given), Tx.wait(given.hashes[0]!)]) {
+          const waiting = yield* Effect.forkChild(waits);
+          // five minutes, and a block at each step
+          for (let step = 0; step < 6; step++) {
+            yield* clock.skip(60_000);
+            yield* Chain.mine();
+            yield* Effect.sleep("50 millis");
+          }
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* Fiber.interrupt(waiting);
+        }
+        // with no nonce it would be paid beside the first, if the relay sends that one after all
+        const again = yield* toCarol(1000n, { ...fees, nonce: 1 });
+        assert.deepStrictEqual(again.nonces, [1]);
+        yield* receipts(above);
+        assert.strictEqual(yield* paid, 1005n);
+      }).pipe(clock.provide, Effect.provide(Alice), quickly);
+    },
+  );
 });
 
 anvil("a chain that a test takes back", (it) => {
