@@ -108,7 +108,7 @@ for (const call of Safe.describe(transaction, [Erc20(token)])) {
 // --- where it stands: of what was submitted, or of the transaction ---
 expectType<Same<Effect.Success<ReturnType<typeof Safe.status>>, Safe.Status | Safe.Missing>>();
 export const both = [Safe.status(pending), Safe.status(transaction)];
-export const last = Safe.changes(pending, { every: "10 seconds" }).pipe(Stream.runLast);
+export const last = Safe.changes(pending, { interval: "10 seconds" }).pipe(Stream.runLast);
 expectType<Same<Effect.Success<typeof last>, Option.Option<Safe.Status | Safe.Missing>>>();
 export const nonceOf = (sent: Safe.Submitted): number | undefined => sent.nonce;
 // what an owner approves with a word of their own

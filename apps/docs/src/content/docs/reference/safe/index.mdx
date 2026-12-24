@@ -86,7 +86,7 @@ show a transaction to a person, to ask several owners, or to do without a servic
 | [`Safe.Submitted`](/reference/safe/signer/#submitted) | What the handle of a submit holds. |
 | [`Safe.SignerOptions`](/reference/safe/signer/#options-optional) | Which account is the owner. |
 | [`Safe.Setup`](/reference/safe/deploy/#setup) | What a new Safe is made of. |
-| [`Safe.Error`, `Safe.SafeError`](#failures) | A Safe cannot do what was asked. |
+| [`Safe.Error`](#failures) | A Safe cannot do what was asked. |
 
 Safes of version 1.3.0, 1.4.1 and 1.5.0 are read, signed for and executed. `Safe.predict` and
 `Safe.deploy` make the last two.
@@ -193,8 +193,8 @@ browser and minified with rolldown.
 
 ## Failures
 
-`Safe.Error` is a tagged error: its `_tag` is `"SafeError"`. The class is exported under both names.
-Nothing was sent when a function fails with it.
+`Safe.Error` is a tagged error: its `_tag` is `"SafeError"`. Nothing was sent when a
+function fails with it.
 
 | `reason` | When |
 | --- | --- |

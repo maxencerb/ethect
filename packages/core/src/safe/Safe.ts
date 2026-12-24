@@ -46,7 +46,7 @@ import * as Signers from "./signer.ts";
 import * as Standing from "./status.ts";
 import * as Transactions from "./transaction.ts";
 
-export { SafeError, SafeError as Error } from "../internal/safeError.ts";
+export { SafeError as Error } from "../internal/safeError.ts";
 export { Contract } from "./contract.ts";
 
 /** A Safe, as it is on its chain. */
@@ -406,7 +406,7 @@ export const changes: (
   transaction: Tx.Pending | Transaction,
   options?: {
     /** How often it is asked. Default: 15 seconds. */
-    readonly every?: Duration.Input;
+    readonly interval?: Duration.Input;
   },
 ) => Stream.Stream<
   Status | Missing,

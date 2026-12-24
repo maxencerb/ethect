@@ -99,7 +99,7 @@ const sentence = ({ _tag, confirmedBy, notYet, required }: Safe.Status | Safe.Mi
 };
 
 const progress = (pending: Tx.Pending) =>
-  Safe.changes(pending, { every: "10 millis" }).pipe(
+  Safe.changes(pending, { interval: "10 millis" }).pipe(
     Stream.map(sentence),
     Stream.catch(({ message }) => Stream.make(message)),
   );

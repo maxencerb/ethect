@@ -67,7 +67,7 @@ transaction itself. For what was submitted in a page opened in Safe\{Wallet}, as
 
 ## changes
 
-- **Type:** `(transaction: Tx.Pending | Safe.Transaction, options?: { every?: Duration.Input }) => Stream<Safe.Status | Safe.Missing, …, SafeQueue | Call.Reader | Transport>`
+- **Type:** `(transaction: Tx.Pending | Safe.Transaction, options?: { interval?: Duration.Input }) => Stream<Safe.Status | Safe.Missing, …, SafeQueue | Call.Reader | Transport>`
 
 The status now, then each time it changes. The stream ends with the last state: `Executed`,
 `Failed` or `Replaced`. It goes on after `Missing`.
@@ -78,7 +78,7 @@ import type { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 const follow = (pending: Tx.Pending, show: (text: string) => void) =>
-  Safe.changes(pending, { every: "30 seconds" }).pipe(
+  Safe.changes(pending, { interval: "30 seconds" }).pipe(
     Stream.runForEach(({ _tag, confirmedBy, required }) =>
       Effect.sync(() => show(`${_tag}, ${confirmedBy.length} of ${required}`)),
     ),
@@ -92,7 +92,7 @@ An owner who executes with [`approve: true`](/reference/safe/execute/#who-counts
 status then goes from `Confirming` to `Executed`, and `confirmedBy` does not have that owner: show the
 count while it is `Confirming`.
 
-`every` is how often it is asked. The default is 15 seconds.
+`interval` is how often it is asked. The default is 15 seconds.
 
 ## Behavior
 

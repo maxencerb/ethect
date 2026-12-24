@@ -265,7 +265,7 @@ anvil("A Safe and the queue of its service", (it) => {
               : node.request(...request),
           )) as never,
       });
-      const following = yield* Safe.changes(pending, { every: "20 millis" }).pipe(
+      const following = yield* Safe.changes(pending, { interval: "20 millis" }).pipe(
         Stream.runForEach((status) => Ref.update(seen, (all) => [...all, status])),
         Effect.provideService(Transport.Transport, flaky),
         Effect.forkChild,

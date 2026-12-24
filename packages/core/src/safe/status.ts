@@ -162,13 +162,13 @@ const passes = (error: Failure): boolean =>
 /** Where a transaction stands, now and each time it changes, until nothing can happen to it. */
 export const changes = (
   given: Tx.Pending | Safe.Transaction,
-  options?: { readonly every?: Duration.Input },
+  options?: { readonly interval?: Duration.Input },
 ): Stream.Stream<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
   Stream.suspend(() => following(again(given), options));
 
 const following = (
   asked: Effect.Effect<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads>,
-  options?: { readonly every?: Duration.Input },
+  options?: { readonly interval?: Duration.Input },
 ): Stream.Stream<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
   asked.pipe(
     Effect.retry({ while: passes, schedule: growing }),
@@ -177,7 +177,7 @@ const following = (
       while: (error) => error._tag === "RpcError",
       schedule: Schedule.upTo(growing, { times: 4 }),
     }),
-    (asked) => Stream.fromEffectSchedule(asked, Schedule.spaced(options?.every ?? "15 seconds")),
+    (asked) => Stream.fromEffectSchedule(asked, Schedule.spaced(options?.interval ?? "15 seconds")),
     Stream.changes,
     Stream.takeUntil(isOver),
   );

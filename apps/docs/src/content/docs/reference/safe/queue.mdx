@@ -30,7 +30,7 @@ const Queue = Layer.unwrap(
 | [`SafeQueue.layer(options?)`](#layer) | layer | Safe's own service, the one of Safe\{Wallet}, or one of yours. |
 | [`SafeQueue.memory`](#memory) | layer | The memory of this program. |
 | [`SafeQueue.SafeQueue`](#the-service) | service | A queue: `put`, `get` and `waiting`. |
-| [`SafeQueue.Error`, `SafeQueue.SafeQueueError`](#failures) | error | The queue did not do what it was asked. |
+| [`SafeQueue.Error`](#failures) | error | The queue did not do what it was asked. |
 | [`SafeQueue.Options`](#layer) | type | Which service, and what it is told. |
 | [`SafeQueue.Origin`](#layer) | type | The `name` and the `url` of an app. |
 | [`SafeQueue.Entry`](#safequeueentry) | type | What a queue holds of a transaction. |
@@ -90,8 +90,7 @@ What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without wha
 
 ## Failures
 
-`SafeQueue.Error` is a tagged error: its `_tag` is `"SafeQueueError"`. The class is exported under
-both names.
+`SafeQueue.Error` is a tagged error: its `_tag` is `"SafeQueueError"`.
 
 | `reason` | When | What to do |
 | --- | --- | --- |

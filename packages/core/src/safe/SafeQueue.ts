@@ -19,7 +19,7 @@ import * as Memory from "./queue/memory.ts";
 import type { SafeQueue } from "./queue/service.ts";
 import type * as Safe from "./Safe.ts";
 
-export { SafeQueueError, SafeQueueError as Error } from "../internal/safeError.ts";
+export { SafeQueueError as Error } from "../internal/safeError.ts";
 export { SafeQueue } from "./queue/service.ts";
 
 /** The app that asks for a transaction, as the owners are shown it. */
