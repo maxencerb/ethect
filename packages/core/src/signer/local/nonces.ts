@@ -85,7 +85,14 @@ const fill = Effect.fnUntraced(
       yield* Effect.acquireUseRelease(
         Effect.sync(() => Counter.claim(counter, nonce)),
         (claimed) => (claimed ? filling : Effect.void),
-        (claimed, exit) => (claimed ? ended(counter, nonce, 1, exit) : Effect.void),
+        (claimed, exit) => {
+          if (!claimed) return Effect.void;
+          // it sent nothing: another send came to the nonce first, and was accepted there, or cut
+          const isLeft = Exit.isSuccess(exit) && exit.value === undefined;
+          return isLeft
+            ? Effect.sync(() => Counter.release(counter, nonce))
+            : ended(counter, nonce, 1, exit);
+        },
       );
     }
   },

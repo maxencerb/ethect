@@ -341,8 +341,11 @@ const free = (counter: Counter, count: number, from = counter): number => {
 /** Takes the next nonce, or as many as a transaction needs, and gives the first. */
 export const take = (counter: Counter, count = 1): number => {
   const nonce = free(counter, count);
-  // passed over, for a transaction that needs several in a row: the next one takes it
-  const passed = span(counter.next, nonce - counter.next).filter((at) => !counter.turns.has(at));
+  // passed over, for a transaction that needs several in a row: the next one takes it. Not one
+  // where something was cut: the next count says whether it is free
+  const passed = span(counter.next, nonce - counter.next).filter(
+    (at) => !counter.turns.has(at) && !isCut(counter, at),
+  );
   counter.holes = inOrder([...counter.holes, ...passed]);
   for (const at of span(nonce, count)) {
     pass(counter, at);

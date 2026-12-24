@@ -114,9 +114,9 @@ Once the node accepted a transaction, it is sent again [when the node forgets it
 as any other. That is a `Tx.send` cut while it waits for its block, or the first calls of a list that is
 cut in the middle.
 
-**In both cases, do not send the payment again yourself.** On most nodes both are paid: the first one is there, and the
-second one takes the next nonce. To stop waiting without losing the transaction, put the limit
-[on the wait](/reference/tx/sync/#stop-waiting).
+**In both cases, do not send the payment again yourself.** On most nodes both are paid: the first one
+is there, and the second one takes the next nonce. To stop waiting without losing the transaction,
+put the limit [on the wait](/reference/tx/sync/#stop-waiting).
 
 With a [`Tx.Broadcast`](/reference/tx/broadcast/) that is private, the node never shows what was cut. Its
 nonce goes to the next send after three seconds, and only one of the two is mined.
@@ -406,7 +406,7 @@ Only the `Transport` in context is asked.
       <Request to="node" method='eth_getTransactionCount(account, "latest")'>how many are mined: what is 64 below is forgotten</Request>
     </Case>
     <Case when="an authorization of this signer has it">
-      <Request to="node" method='eth_getTransactionCount(account, "latest")'>the same count: another transaction was mined where the authorization was to be, and its nonce is given back</Request>
+      <Request to="node" method='eth_getTransactionCount(account, "latest")'>the same count: another transaction was mined in place of the one that carried it, and its nonce is given back</Request>
     </Case>
     <Case when="this signer sent a transaction at it, more than ten seconds ago">
       <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops. In words that nobody knows: once it says so for 3 seconds</Request>

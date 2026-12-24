@@ -330,7 +330,9 @@ describe("a send that is cut", () => {
   on(false, "at a nonce the program chose: nobody is given it before the node is asked", (node) =>
     Effect.gen(function* () {
       yield* cut(node, send(instead(0), 1n));
-      assert.strictEqual(Counter.take(yield* Counter.of(alice.address, ANVIL)), 1);
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      assert.strictEqual(Counter.take(counter), 1);
+      assert.deepStrictEqual(counter.holes, []);
     }),
   );
 
@@ -528,27 +530,34 @@ describe("a send beside one that is cut, where several go at once", () => {
     }),
   );
 
-  on("is cut at a nonce that is being filled: nothing takes its place", (node) =>
-    Effect.gen(function* () {
-      node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
-      node.state.answersIn = 100;
-      node.state.measuresIn = 2_000;
-      const both = Effect.all([Effect.exit(send(set, 1n)), send(set, 2n)], {
-        concurrency: "unbounded",
-      });
-      const sending = yield* Effect.forkChild(both);
-      yield* TestClock.adjust("500 millis");
-      // the empty transaction is being measured
-      node.state.answersIn = 5_000;
-      const third = yield* Effect.forkChild(send(instead(0), 3n));
-      yield* TestClock.adjust("500 millis");
-      yield* Fiber.interrupt(third);
-      node.state.answersIn = 0;
-      yield* go(Fiber.join(sending));
-      assert.deepStrictEqual(node.paid(), [3n, 2n]);
-      assert.deepStrictEqual(node.sends.map(valueOf), [1n, 2n, 3n]);
-    }),
-  );
+  for (const [what, isLost] of [
+    ["and the node has it: nothing takes its place", false],
+    ["and never arrived: the next send takes it", true],
+  ] as const) {
+    on(`is cut at a nonce that is being filled, ${what}`, (node) =>
+      Effect.gen(function* () {
+        node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
+        node.state.answersIn = 100;
+        node.state.measuresIn = 2_000;
+        const both = Effect.all([Effect.exit(send(set, 1n)), send(set, 2n)], {
+          concurrency: "unbounded",
+        });
+        const sending = yield* Effect.forkChild(both);
+        yield* TestClock.adjust("500 millis");
+        // the empty transaction is being measured
+        node.state.answersIn = 5_000;
+        const third = yield* Effect.forkChild(send(instead(0), 3n));
+        yield* TestClock.adjust("500 millis");
+        yield* Fiber.interrupt(third);
+        if (isLost) node.has.delete(0);
+        node.state.answersIn = 0;
+        yield* go(Fiber.join(sending));
+        assert.deepStrictEqual(node.sends.map(valueOf), [1n, 2n, 3n]);
+        yield* pays(4n);
+        assert.deepStrictEqual(node.paid(), isLost ? [4n, 2n] : [3n, 2n, 4n]);
+      }),
+    );
+  }
 
   on("has its pending at once, and the nonce is filled later", (node) =>
     Effect.gen(function* () {
