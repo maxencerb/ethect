@@ -112,6 +112,11 @@ export const ViaSequencer = Layer.effect(Tx.Broadcast)(
 );
 ```
 
+- **For one call at a time.** Each transaction of a list waits for the block of the one before it.
+  `Tx.sync` holds only the last one.
+- **`Tx.submit` gives its pending once the transaction is mined,** or after the two seconds. Until
+  then there is no hash to show or to store.
+
 ### When the relay gives up
 
 A relay can take a transaction and never have it mined. The wait then goes on until its nonce is

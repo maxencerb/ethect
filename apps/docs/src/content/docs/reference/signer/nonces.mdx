@@ -83,7 +83,7 @@ still runs. The transaction may then be on its way.
 
 | The answer | Is | It costs |
 | --- | --- | --- |
-| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, of [`eth_sendRawTransactionSync`](/reference/tx/broadcast/#the-receipt-in-the-same-request). HTTP 401 and 403 | a refusal | nothing |
+| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, "not added to the pool", of [`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/). HTTP 401 and 403 | a refusal | nothing |
 | `-32000`, `-32003`, `-32010` or `3`, in other words | a refusal, once the same bytes are refused so again | 3 seconds |
 | the same four in the words of a lost connection: "timeout", "502 Bad Gateway", "EOF". Any other code. HTTP 502, or no connection | no answer | up to 2 minutes |
 
@@ -92,6 +92,18 @@ still runs. The transaction may then be on its way.
   the send fails.
 - **A lost answer taken for a refusal would be a payment made twice.** A replica of the OP Stack
   answers `-32000` with "502 Bad Gateway" when it lost its sequencer, which may have the transaction.
+
+### A send that is cut
+
+An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left. Your program has
+no hash of it, and the node may have it. The next send asks for it by its hash, beside the count of the
+account:
+
+| The node | The nonce |
+| --- | --- |
+| has it | is used: the next send takes the one after it, and the transaction is kept as any other |
+| does not have it | is given back. The transaction is not sent again: your program may have signed the payment a second time |
+| does not answer | is kept, and the next send fails. It sent nothing |
 
 ## What the node forgets
 
