@@ -37,9 +37,48 @@ describe("Address", () => {
         Address.make("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"),
       );
       assert.strictEqual(badChecksum._tag, "InvalidAddressError");
-      assert.include(badChecksum.message, "EIP-55");
+      assert.strictEqual(badChecksum.reason, "Checksum");
       assert.strictEqual((yield* Effect.flip(Address.make("0x1234")))._tag, "InvalidAddressError");
       yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)("0xnope"));
+    }),
+  );
+
+  it.effect("says what is wrong with an address, for the person who typed it", () =>
+    Effect.gen(function* () {
+      const right = checksummed[0];
+      const hidden = String.fromCharCode(0x200b);
+      const letters = "An address has the digits 0 to 9 and the letters a to f after 0x, and";
+      const start = "An address starts with 0x, and";
+      const refused: ReadonlyArray<readonly [string, string, string]> = [
+        ["", "Length", "An address is 0x and 40 characters, and this is empty"],
+        ["0x", "Length", "An address has 40 characters after 0x, and 0x has 0"],
+        ["0x1234", "Length", "An address has 40 characters after 0x, and 0x1234 has 4"],
+        [`${right}0`, "Length", `An address has 40 characters after 0x, and ${right}0 has 41`],
+        ["ada.eth", "Characters", `${start} ada.eth does not`],
+        [right.slice(2), "Characters", `${start} ${right.slice(2)} does not`],
+        [`0X${right.slice(2)}`, "Characters", `${start} 0X${right.slice(2)} does not`],
+        [`eth:${right}`, "Characters", `${start} eth:${right} does not`],
+        [` ${right}`, "Characters", `${start}  ${right} does not`],
+        // a letter O for a zero, and what a page or a file adds and does not show
+        ["0x12O4", "Characters", `${letters} 0x12O4 has “O”`],
+        [`${right} `, "Characters", `${letters} ${right}  has a space`],
+        [`${right}${hidden}`, "Characters", `${letters} ${right}<U+200B> has “<U+200B>”`],
+        [`0x${"g".repeat(200)}`, "Characters", `${letters} 0x${"g".repeat(98)}… has “g”`],
+        [
+          right.replace("B", "b"),
+          "Checksum",
+          `A character of ${right.replace("B", "b")} is wrong: its capital letters are not those of its checksum. Copy it again`,
+        ],
+      ];
+      for (const [value, reason, message] of refused) {
+        const error = yield* Effect.flip(Address.make(value));
+        assert.deepStrictEqual(
+          [error.value, error.reason, error.message],
+          [value, reason, message],
+        );
+        const read = yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)(value));
+        assert.include(read.message, message);
+      }
     }),
   );
 
@@ -152,7 +191,7 @@ describe("Address", () => {
         assert.isFalse(Address.isAddress(value));
         const failure = yield* Effect.flip(Address.make(value as never));
         assert.strictEqual(failure._tag, "InvalidAddressError");
-        assert.include(failure.message, `got a value of type ${typeof value}`);
+        assert.include(failure.message, `this is of type ${typeof value}`);
       }
     }),
   );
@@ -212,7 +251,7 @@ describe("Address.makeUnsafe", () => {
       assert.strictEqual(error.message, failure.message);
       assert.isAbove(error.message.length, 0);
     }
-    assert.include(Reflect.get(thrownBy(refused[0]!) as object, "message"), "EIP-55");
+    assert.strictEqual(Reflect.get(thrownBy(refused[0]!) as object, "reason"), "Checksum");
   });
 
   it("throws the same error for what is no text, forced through a cast", () => {
@@ -233,7 +272,7 @@ describe("Address.makeUnsafe", () => {
     for (const value of values) {
       const error = thrownBy(value as never);
       assert.instanceOf(error, Address.InvalidAddressError);
-      assert.include(error.message, `got a value of type ${typeof value}`);
+      assert.include(error.message, `this is of type ${typeof value}`);
     }
   });
 

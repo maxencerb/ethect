@@ -4,6 +4,7 @@
  * `effect`.
  */
 import { Effect, Result } from "effect";
+import { typed } from "../internal/quoted.ts";
 import { AmountError } from "./errors.ts";
 
 export { AmountError as Error } from "./errors.ts";
@@ -34,17 +35,8 @@ const trimmedEnd = (digits: string): string => {
 /** How much of a text a message quotes. */
 const QUOTED = 40;
 
-/** What does not show in a text: a control, a space of no width, half a character. */
-const HIDDEN = /\p{C}/gu;
-
 /** A text as a message quotes it. */
-const quoted = (text: string): string => {
-  const start = text.length > QUOTED ? `${text.slice(0, QUOTED)}…` : text;
-  return start.replace(
-    HIDDEN,
-    (hidden) => `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
-  );
-};
+const quoted = (text: string): string => typed(text, QUOTED);
 
 // digits, with one point at most: `1`, `1.5`, `1.` and `.5`. A point alone is told apart after
 const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;

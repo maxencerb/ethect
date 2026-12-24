@@ -20,7 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import { quoted } from "../internal/quoted.ts";
+import { quoted, typed } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -32,7 +32,18 @@ export type ChecksumAddress = Hex.Hex & Brand.Brand<"ChecksumAddress">;
 
 /** A string that is not an address, or whose mixed case is not a valid EIP-55 checksum. */
 export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")<{
+  /**
+   * What is wrong with it:
+   *
+   * - `"Length"`: there are more or fewer than 40 characters after `0x`
+   * - `"Characters"`: it does not start with `0x`, or a character after that is no hex digit
+   * - `"Checksum"`: its capital letters are not those of its checksum: one character is mistyped
+   * - `"Nonce"`: of {@link fromCreate} alone. The nonce is no whole number from 0
+   */
+  readonly reason: "Length" | "Characters" | "Checksum" | "Nonce";
+  /** The text that was given, as it is. */
   readonly value: string;
+  /** What is wrong with it, for the person who typed it. */
   readonly message: string;
 }> {}
 
@@ -68,28 +79,46 @@ const ADDRESS_REGEXP = /^0x[0-9a-fA-F]{40}$/;
 const LOWER_ADDRESS_REGEXP = /^0x[0-9a-f]{40}$/;
 const UPPER_ADDRESS_REGEXP = /^0x[0-9A-F]{40}$/;
 
-/** Why a value is no address. */
-interface Refused {
-  readonly message: string;
-}
-
-/** `value` in lowercase when it is a valid address, or why it is not one. */
-const read = (value: unknown): string | Refused => {
-  // What is no text is named by its type: turning any value into text can throw.
-  if (typeof value !== "string") {
-    return {
-      message: `Expected a 0x-prefixed 20-byte hex address, got a value of type ${typeof value}`,
-    };
-  }
-  if (!ADDRESS_REGEXP.test(value)) {
-    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${quoted(value)}` };
-  }
+/** `value` in lowercase when it is a valid address. */
+const read = (value: unknown): string | undefined => {
+  if (typeof value !== "string" || !ADDRESS_REGEXP.test(value)) return undefined;
   const lower = value.toLowerCase();
   // lowercase and capitals carry no checksum; mixed case is one, and has to hold
-  if (lower === value || UPPER_ADDRESS_REGEXP.test(value) || toChecksum(lower) === value) {
-    return lower;
+  return lower === value || UPPER_ADDRESS_REGEXP.test(value) || toChecksum(lower) === value
+    ? lower
+    : undefined;
+};
+
+/** Why a value {@link read} refused is no address. */
+const refusal = (value: unknown): InvalidAddressError => {
+  const because = (reason: InvalidAddressError["reason"], message: string) =>
+    new InvalidAddressError({ reason, value: value as string, message });
+  // What is no text is named by its type: turning any value into text can throw.
+  if (typeof value !== "string") {
+    return because("Characters", `An address is a text, and this is of type ${typeof value}`);
   }
-  return { message: `Invalid EIP-55 checksum for address ${value}` };
+  if (value === "") {
+    return because("Length", "An address is 0x and 40 characters, and this is empty");
+  }
+  const shown = typed(value, 100);
+  if (!value.startsWith("0x")) {
+    return because("Characters", `An address starts with 0x, and ${shown} does not`);
+  }
+  const digits = value.slice(2);
+  const [wrong] = /[^0-9a-fA-F]/u.exec(digits) ?? [];
+  if (wrong !== undefined) {
+    const named = wrong === " " ? "a space" : `“${typed(wrong, 2)}”`;
+    return because(
+      "Characters",
+      `An address has the digits 0 to 9 and the letters a to f after 0x, and ${shown} has ${named}`,
+    );
+  }
+  return digits.length === 40
+    ? because(
+        "Checksum",
+        `A character of ${value} is wrong: its capital letters are not those of its checksum. Copy it again`,
+      )
+    : because("Length", `An address has 40 characters after 0x, and ${shown} has ${digits.length}`);
 };
 
 /**
@@ -98,14 +127,12 @@ const read = (value: unknown): string | Refused => {
  * not narrow to {@link Address}, which is lowercase only: {@link make} turns
  * what passes into one.
  */
-export const isAddress = (u: unknown): u is Hex.Hex => typeof read(u) === "string";
+export const isAddress = (u: unknown): u is Hex.Hex => read(u) !== undefined;
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
 export const makeResult = (value: string): Result.Result<Address, InvalidAddressError> => {
   const address = read(value);
-  return typeof address === "string"
-    ? Result.succeed(address as Address)
-    : Result.fail(new InvalidAddressError({ value, message: address.message }));
+  return address === undefined ? Result.fail(refusal(value)) : Result.succeed(address as Address);
 };
 
 /** Validates an address and normalizes it to its canonical lowercase form. */
@@ -140,14 +167,7 @@ export const zero = "0x0000000000000000000000000000000000000000" as Address;
 /** The bytes of who creates a contract. */
 const creatorOf = (from: Address): Effect.Effect<Uint8Array, InvalidAddressError> => {
   const creator = Bytes.sized(from, 20);
-  return creator === undefined
-    ? Effect.fail(
-        new InvalidAddressError({
-          value: from,
-          message: `Expected 20 bytes in from, got ${quoted(from)}`,
-        }),
-      )
-    : Effect.succeed(creator);
+  return creator === undefined ? Effect.fail(refusal(from)) : Effect.succeed(creator);
 };
 
 /** The 32 bytes of a salt or of a hash, which `name` says. */
@@ -180,6 +200,7 @@ export const fromCreate = ({
       ? Effect.succeed(addressOf(Rlp.encode([creator, Bytes.fromUint(BigInt(nonce))])))
       : Effect.fail(
           new InvalidAddressError({
+            reason: "Nonce",
             value: `${nonce}`,
             message: `Expected a nonce, a whole number from 0, got ${nonce}`,
           }),
@@ -208,10 +229,7 @@ export const fromCreate2 = ({
   );
 
 const isValid = Schema.makeFilter<string>(
-  (value) => {
-    const address = read(value);
-    return typeof address === "string" || address.message;
-  },
+  (value) => read(value) !== undefined || refusal(value).message,
   { expected: "an address" },
 );
 
