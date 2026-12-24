@@ -115,7 +115,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "below configured minimum gas price", // Hedera
     "gas fee cap too low", // Lotus
     "gasfeecap doesn't meet base fee lower bound", // Lotus
-    "below the configured minimum", // ethrex: the tip
+    "wei below the configured minimum", // ethrex: the tip
   ],
   // anvil has none: it queues what the others refuse
   busy: [
@@ -133,7 +133,7 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
     "delegatorhaspendingtx", // Nethermind, before
     "pending transaction type conflict", // Nethermind: blobs beside a transaction without
     "pendingtxsofconflictingtype", // Nethermind, before
-    "with one of a different category", // ethrex: the same
+    "replace a pooled transaction with one of a different category", // ethrex: the same
   ],
   // anvil has none: it holds blobs past a gap
   nonceTooHigh: [
