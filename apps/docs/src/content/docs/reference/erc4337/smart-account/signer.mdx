@@ -157,7 +157,7 @@ Nothing was sent when `submit` fails, whatever the error. You can send again.
 | `Tx.Unsupported` | `"capability"` | an EIP-5792 capability that is not `optional` |
 | `RpcError`, `TransportError` | | the node, the bundler or the paymaster did not answer before the operation was sent, or let nobody in: HTTP 401 or 403 |
 
-A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-failure). Only
+A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
 `TxReverted` and `TxDropped` say that the operation is over.
 
 ## Under the hood
