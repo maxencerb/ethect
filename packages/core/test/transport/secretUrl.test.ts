@@ -36,6 +36,21 @@ const httpFailures = {
     Effect.succeed(new Response(`<html>No upstream for ${httpUrl}</html>`)),
   "an error of the node that repeats the key": (body: any) =>
     Effect.succeed(MockHttp.json(MockHttp.error(body, -32000, `Unknown key ${marker} at ${host}`))),
+  "an error of the node that repeats the URL in its data": (body: any) =>
+    Effect.succeed(
+      MockHttp.json(
+        MockHttp.error(body, -32000, "No upstream", {
+          upstream: httpUrl,
+          tried: [{ [host]: `POST ${path}` }],
+        }),
+      ),
+    ),
+  "a revert whose data repeats the URL beside its bytes": (body: any) =>
+    Effect.succeed(
+      MockHttp.json(
+        MockHttp.error(body, 3, "execution reverted", { data: "0xdeadbeef", by: httpUrl }),
+      ),
+    ),
   "an answer that is not JSON-RPC": () => Effect.succeed(MockHttp.json({ host, path })),
 };
 
@@ -145,6 +160,31 @@ describe("a secret URL stays secret, over HTTP", () => {
         "Unknown key <redacted:mainnet> at <redacted:mainnet>",
       );
       assert.isTrue(node.error._tag === "RpcError" && node.error.code === -32000);
+    }),
+  );
+
+  it.effect("the data of a node's error keeps its bytes, and all of it that is not the URL", () =>
+    Effect.gen(function* () {
+      // a key that is hex too: the bytes of a revert are left alone, whatever they hold
+      const hexKey = "0123456789abcdef";
+      const keyed = Redacted.make(`https://node.test/v2/${hexKey}`);
+      const dataOf = (data: unknown) =>
+        Effect.map(
+          observed(Eth.chainId()).pipe(
+            overHttp(keyed, (body) =>
+              Effect.succeed(MockHttp.json(MockHttp.error(body, 3, "execution reverted", data))),
+            ),
+          ),
+          ({ error }) => (error._tag === "RpcError" ? error.data : error),
+        );
+      for (const bytes of [`0x${hexKey}`, `0xDEAD${hexKey}`, `Reverted 0x${hexKey}`, "0x"]) {
+        assert.strictEqual(yield* dataOf(bytes), bytes);
+        assert.deepStrictEqual(yield* dataOf({ data: bytes }), { data: bytes });
+      }
+      assert.deepStrictEqual(
+        yield* dataOf({ data: `0x${hexKey}`, max: 5000, by: [`key ${hexKey}`, null, true] }),
+        { data: `0x${hexKey}`, max: 5000, by: ["key <redacted>", null, true] },
+      );
     }),
   );
 

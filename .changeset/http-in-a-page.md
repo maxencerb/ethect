@@ -40,6 +40,6 @@ What breaks:
 
 - The span of a request has no `url.full`, `url.path` or `url.query`, and none of the headers. Its name is always `POST`: `HttpClient.SpanNameGenerator` does not change it.
 - The `cause` of a `TransportError` over a plain URL is a plain error with the tag, the `code` and the message of the one that was met, as it is over a `Redacted` URL. A program that read `cause.request`, or tested `cause instanceof HttpClientError`, reads `reason`, `cause._tag` or `cause.code`.
-- A body or a message of the node that repeats the URL or its path holds the host in its place.
+- A body, a message or the `data` of a node's error that repeats the URL or its path holds the host in its place. Bytes in hex, as those of a revert, are left as they are.
 - A URL that is absent, or that has no scheme, fails the layer with `TransportUnknownChain`. It failed each request with a `TransportError`, or, in a page, was sent to the site of the page.
 - `Transport.layer` and `Transport.bare` of a condition give what both of its sides give. `url ? mainnet.pipe(Transport.webSocket(url)) : mainnet` no longer says that it gives `Subscriptions`: a program that subscribed over it compiled, and died where there was no URL. `Transport.Provides` follows. A transport made of several is described by `Transport.ProvidesSome`.
