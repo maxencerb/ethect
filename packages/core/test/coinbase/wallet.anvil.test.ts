@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { recoverMessageAddress } from "viem";
 import { anvil as local, base } from "../../src/chains.ts";
@@ -137,6 +137,55 @@ anvil("CoinbaseWallet", (it) => {
         assert.include(blocked.message, "blocked the popup");
         assert.strictEqual(yield* coinbase.opened, 2);
       }).pipe(Effect.provide(App(coinbase)));
+    }),
+  );
+
+  it.effect("a window that closes before it answers: what the person approved is paid once", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const paid = Eth.getBalance(bob, "latest");
+
+      /** Pays, in a window that closes while the wallet sends. */
+      const leaving = (method: string, values: ReadonlyArray<bigint>) =>
+        Effect.gen(function* () {
+          const coinbase = yield* TestCoinbase.make({
+            accounts: [alice],
+            chains,
+            silent: [method],
+          });
+          return yield* Effect.gen(function* () {
+            yield* connect;
+            const before = yield* paid;
+            const paying = yield* Effect.forkChild(
+              Effect.flip(Tx.submit(values.map((value) => ({ to: bob, value })))),
+            );
+            yield* coinbase.wallet.requests.pipe(
+              Effect.repeat({ until: (all) => all.some((asked) => asked.method === method) }),
+            );
+            yield* coinbase.close;
+            const error = yield* Fiber.join(paying);
+            yield* coinbase.wallet.unlock;
+            yield* paid.pipe(Effect.repeat({ until: (now) => now > before }));
+            assert.strictEqual(yield* paid, before + 7n);
+            const asked = yield* coinbase.wallet.requests;
+            assert.lengthOf(
+              asked.filter((request) => request.method === method),
+              1,
+            );
+            if (error._tag !== "TxLost") return assert.fail(`${error._tag}: ${error.message}`);
+            assert.strictEqual(error.reason, "unanswered");
+            assert.include(error.message, "If you approved the payment, it may be on its way");
+            if (error.pending !== undefined) {
+              // the wallet knows the batch by the id of the app
+              const [receipt] = yield* Tx.wait(error.pending);
+              assert.strictEqual(receipt?.status, "success");
+            }
+            return error.pending?._tag;
+          }).pipe(Effect.provide(App(coinbase)));
+        });
+
+      assert.isUndefined(yield* leaving("eth_sendTransaction", [7n]));
+      assert.strictEqual(yield* leaving("wallet_sendCalls", [3n, 4n]), "Handle");
     }),
   );
 

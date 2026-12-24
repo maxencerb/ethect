@@ -191,6 +191,9 @@ What `send` answers is what the signer acts on. The whole table is on
 - **The account's count and its transactions are still read from the node of the program.** A
   relay only gets the bytes. After "nonce too low", the signer asks its own node whether it
   has the transaction.
+- **A send reads the account's count beside its fees and its gas,** as with the default. It goes on
+  after what another process sent, once the node has it. What your `send` took keeps its nonce,
+  though the node may not count it.
 - **With a `send` of yours, a wait sends nothing again.** Only the default sends
   [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) once more: with yours, the
   signer does not know that the node ever had it. This holds for a `send` that writes the bytes down

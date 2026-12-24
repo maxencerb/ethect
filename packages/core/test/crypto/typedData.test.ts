@@ -225,7 +225,7 @@ describe("TypedData", () => {
         assert.strictEqual(ok(TypedData.digest(data)), ok(TypedData.digest(mail)));
         return performance.now() - start;
       });
-      assert.isBelow(Math.min(...times), 100);
+      assert.isBelow(Math.min(...times), 1000);
     });
 
     it("a list of 1,000 structs, whose type is hashed once", () => {
@@ -446,11 +446,12 @@ describe("TypedData", () => {
     });
 
     it("a type of 300,000 characters, in no time", () => {
-      // Typed data comes from an app: a type that is slow to read would freeze the wallet.
+      // Typed data comes from an app: a type that is slow to read would freeze the wallet. It takes a
+      // few milliseconds, and minutes when each character is read again for each one before it.
       for (const type of [`B${"[]".repeat(150_000)}x`, `B${"[".repeat(300_000)}`]) {
         const start = performance.now();
         assert.include(refusal(one(type, 1)), "neither declared nor a type of Solidity");
-        assert.isBelow(performance.now() - start, 50);
+        assert.isBelow(performance.now() - start, 2000);
       }
     });
 

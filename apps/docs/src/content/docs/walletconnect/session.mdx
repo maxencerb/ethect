@@ -78,15 +78,17 @@ A read such as `eth_call` is not among them: it goes to your node, through a
 | the wallet did not approve the method | `4200` | `SignerError` `"Unknown"`, with a message that says so |
 | a switch to a chain that was not approved | `4901` | `SignerError` `"Disconnected"`, with the message "Connect again with this chain" |
 | the session is over, its layer is closed, or the relay is away | `4900` | `SignerError` `"Disconnected"` |
-| the wallet did not answer in 15 minutes | `-32603` | `SignerError` `"Unknown"` |
+| the wallet did not answer in 15 minutes | `-32603` | `SignerError` `"Unknown"`, and [`Tx.Lost`](/reference/tx/failures/) for a transaction |
 
 Any other error of the wallet is given as it is. In the last two rows,
 [`WalletConnect.reasonOf`](/walletconnect/#reasonof) says which it was: `"Ended"`, `"Closed"`,
 `"Unreachable"`, `"NoAnswer"`.
 
 :::caution[Who may have paid]
-- **The relay was never reached:** the message says "Nothing was sent", and it is certain.
-- **The request went out, and no answer came:** the message says to look in the wallet first. It may have
+- **The request never went out:** the session is over, the relay was not reached, or it refused. `Tx.send`
+  fails with a `SignerError`. Nothing was sent, so the user can try again.
+- **The request went out, and no answer came:** `Tx.send` fails with
+  [`Tx.Lost`](/reference/tx/failures/), and the message says to look in the wallet first. It may have
   signed and sent. Do not send again before the user has looked.
 - **The app was asleep or offline:** when it is back, it reads what waits at the relay before it says that
   no answer came.

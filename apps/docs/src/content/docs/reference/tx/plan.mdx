@@ -183,8 +183,9 @@ The account that sends. The signer is asked what it can do for that account.
   the connection changes.
 - **A wallet can still refuse what it said it can do.** A `"ready"` wallet asks its user to
   upgrade the account when the batch is submitted. A user who declines fails the submit with
-  `TxUnsupported` `"upgradeRejected"`: plan again with `batch: "never"`, which is what
-  [`Tx.send`](/reference/tx/send/#behavior) does.
+  `TxUnsupported` `"upgradeRejected"`. Submit each call of that step alone, as
+  [`Tx.send`](/reference/tx/send/#behavior) does: `{ ...step, calls: [call] }`. A new plan of the
+  whole list would send again what the steps before it sent.
 
 ## Errors
 
