@@ -144,6 +144,7 @@ describe("types of Tx.send", () => {
       | Tx.Dropped
       | Tx.Lost
       | Tx.Unsupported
+      | Tx.NoContract
       | Tx.Partial
       | AbiError.AbiError
       | Signer.Error
@@ -155,6 +156,7 @@ describe("types of Tx.send", () => {
       | "TxDropped"
       | "TxLost"
       | "TxUnsupported"
+      | "TxNoContract"
       | "TxPartial"
       | "AbiError"
       | "SignerError"
@@ -242,17 +244,33 @@ describe("types of Tx.estimate", () => {
 describe("types of Tx.plan and Tx.submit", () => {
   it("a plan is steps that hold the errors of their calls", () => {
     expectTypeOf(Tx.plan([approve, deposit])).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<OfVault>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<OfVault>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     expectTypeOf(Tx.plan(approve)).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<OfToken>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<OfToken>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     // every shape of call: those that declare no error add none
     expectTypeOf(Tx.plan([paid, raw, pay, deployment])).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<Failed>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<Failed>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     expectTypeOf(Tx.plan(raw)).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<never>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<never>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     // a step of calls whose errors are not known is still a step
     expectTypeOf<Tx.Step<OfToken>>().toExtend<Tx.Step>();
@@ -263,6 +281,7 @@ describe("types of Tx.plan and Tx.submit", () => {
       Tx.Pending,
       | Signer.Rejected
       | Tx.Unsupported
+      | Tx.NoContract
       | Tx.Partial
       | Tx.Lost
       | Tx.Reverted<E>

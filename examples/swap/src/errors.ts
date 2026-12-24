@@ -11,6 +11,7 @@ export type Failure =
   | Tx.Dropped
   | Tx.Lost
   | Tx.Unsupported
+  | Tx.NoContract
   | Tx.Partial
   | Transport.UnknownChain
   | Call.Error
@@ -78,6 +79,8 @@ export const inWords = (error: Failure): string => {
             ? "You need some ether to pay for the gas"
             : `Your wallet could not do it: ${error.message}`;
       }
+    case "TxNoContract":
+      return "This does not exist on the network you are on. Nothing was sent";
     case "TransportError":
     case "RpcError":
       return "The network does not answer. Try again in a moment";

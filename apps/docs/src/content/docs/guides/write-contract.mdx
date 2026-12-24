@@ -69,6 +69,7 @@ transaction. The receipt tells you which block included it, and
     <Request to="node" method='eth_call({ to, data }, "latest")' />
   </Phase>
   <Phase when="Prepare and submit the transfer">
+    <Request to="node" method='eth_getCode(USDC, "pending")'>is there a contract? Once per contract</Request>
     <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
     <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
     <Request to="node" method="eth_estimateGas" />

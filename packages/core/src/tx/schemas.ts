@@ -8,11 +8,13 @@ import * as Known from "../contract/internal/known.ts";
 import * as Revert from "../contract/Revert.ts";
 import { rpcError, transportError } from "../errors/schemas.ts";
 import { ofClass, once } from "../internal/errorSchema.ts";
+import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import {
   TxDropped,
   TxLost,
+  TxNoContract,
   TxPartial,
   TxReverted,
   TxUnexplained,
@@ -112,6 +114,14 @@ export const txUnsupported = once<typeof TxUnsupported>(() =>
   }),
 );
 
+export const txNoContract = once<typeof TxNoContract>(() =>
+  ofClass(TxNoContract, "TxNoContract", {
+    to: Address.wireSchema,
+    chainId: Schema.Number,
+    message: Schema.String,
+  }),
+);
+
 export const txPartial = once<typeof TxPartial>(() =>
   ofClass(TxPartial, "TxPartial", {
     sent: pendingSchema.pipe(
@@ -123,6 +133,7 @@ export const txPartial = once<typeof TxPartial>(() =>
       Known.signerRejected(),
       Known.signerError(),
       txUnsupported(),
+      txNoContract(),
       txReverted(),
       Known.abiError(),
       rpcError(),
