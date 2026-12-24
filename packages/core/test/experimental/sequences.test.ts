@@ -9,13 +9,17 @@ import * as Node from "./node.ts";
 // Whatever a program, its node and the chain do, in any order: a payment is paid once at most, and
 // no payment takes the place of one that waits, unless the program asked for its nonce. "Dropped" is
 // only said of one that never will be paid. On half of the seeds two nodes answer, one of them late
-// and without the pool, and some payments have a time limit. A fork puts anything that was sent at a
-// nonce in a block, what was replaced there too. A wait asks for one block or for three, and no fork
-// is deeper than what it asked for. Each seed is a sequence of steps. One that fails says its seed and its steps:
+// and without the pool, and some payments have a time limit.
+//
+// A fork takes back one block or two, and puts anything that was sent at a nonce in a block, what was
+// replaced there too. A wait asks for three confirmations, or for one. One is the last block, so no
+// fork takes back a block older than fifteen seconds then: nothing would hold.
+//
+// Each seed is a sequence of steps. One that fails says its seed and its steps:
 // `SEED=17 vp test run test/experimental/sequences.test.ts` runs it alone.
 
 /** The first seed of each test, of ten. */
-const GROUPS = [1, 11, 21, 251];
+const GROUPS = [1, 11, 21, 41, 251, 321];
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -33,6 +37,7 @@ const random = (seed: number) => {
 const steps = {
   submit: 7,
   replace: 2,
+  raise: 2,
   payAgain: 3,
   cut: 4,
   wait: 4,
@@ -124,15 +129,18 @@ const run = (seed: number, countsPool: boolean) =>
     const nonceOf = (payment: Payment) => lastOf(payment)?.nonce;
     let wrong: string | undefined;
 
+    const sent = ({ value }: Payment, nonce?: number) => {
+      const fees = { maxFeePerGas: (price += 10n ** 9n), maxPriorityFeePerGas: 10n ** 9n };
+      return Tx.submit(
+        { to: Node.at("a1"), value },
+        { fields: { ...fees, ...(nonce !== undefined && { nonce }) } },
+      );
+    };
     const submit = Effect.fnUntraced(function* (payment: Payment, nonce?: number) {
       if (nonce !== undefined) chosen.add(`${payment.value} ${nonce}`);
       payment.told = "nothing";
       payment.pending = undefined;
-      const fees = { maxFeePerGas: (price += 10n ** 9n), maxPriorityFeePerGas: 10n ** 9n };
-      const effect = Tx.submit(
-        { to: Node.at("a1"), value: payment.value },
-        { fields: { ...fees, ...(nonce !== undefined && { nonce }) } },
-      ).pipe(
+      const effect = sent(payment, nonce).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
             sending.delete(payment);
@@ -170,9 +178,11 @@ const run = (seed: number, countsPool: boolean) =>
               payment.isUndone = false;
             } else if (error?._tag === "TxDropped") {
               payment.told = "over";
-              const { nonce, until, hash } = lastOf(payment)!;
-              for (const { raw } of node.accepted)
-                if (Node.readOf(raw).hash === hash) dropped.add(raw);
+              const { nonce, until } = lastOf(payment)!;
+              for (const { raw } of node.accepted) {
+                const sent = read(raw);
+                if (sent.value === payment.value && sent.nonce === nonce) dropped.add(raw);
+              }
               const isOver = until !== undefined && node.time() > until;
               const where = `seed ${seed}, countsPool ${countsPool}: ${said.join(" ")}`;
               if (!isOver && node.mines() <= nonce) wrong ??= `dropped too early: ${where}`;
@@ -234,6 +244,18 @@ const run = (seed: number, countsPool: boolean) =>
         // and with it whatever took that nonce since: a transaction may be replaced twice
         for (const each of payments) if (nonceOf(each) === nonce) each.isGivenUp = true;
         return submit(fresh(), nonce);
+      },
+      // the same payment with more fees, while the program still waits for the first one
+      raise: () => {
+        const old = one(
+          payments.filter(
+            ({ pending, told, isGivenUp }) => pending && told === "nothing" && !isGivenUp,
+          ),
+        );
+        const nonce = old && nonceOf(old);
+        if (old === undefined || nonce === undefined) return Effect.void;
+        chosen.add(`${old.value} ${nonce}`);
+        return start(sent(old, nonce), old.isShort ? Short : Alice);
       },
       payAgain: () => {
         const old = one(payments.filter(({ told }) => told === "over" || told === "lost"));

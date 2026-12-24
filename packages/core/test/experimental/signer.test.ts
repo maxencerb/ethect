@@ -2135,6 +2135,43 @@ describe("a signer of frame transactions: what took the nonce", () => {
     );
   }
 
+  it.effect("its own block may have come in between: the first look searches no block", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.mineAnother();
+        const { length } = node.asked("eth_getBlockByNumber");
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        assert.lengthOf(node.asked("eth_getBlockByNumber"), length);
+        yield* status(pending);
+        assert.isAbove(node.asked("eth_getBlockByNumber").length, length);
+      }).pipe(on(node));
+    }),
+  );
+
+  it.effect("a fork gives the nonce back, and it is taken again: the time starts over", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        const dropped = { _tag: "dropped", replacedBy: Node.hashOfOther(0) } as const;
+        node.mineAnother();
+        assert.deepStrictEqual(yield* twice(pending), dropped);
+        node.fork(1, () => undefined);
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        yield* TestClock.adjust("20 seconds");
+        node.mineAnother();
+        assert.deepStrictEqual(yield* twice(pending), dropped);
+        // the program was not told yet: the first one still goes back to the node
+        node.fork(1, () => undefined);
+        node.forget();
+        assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
+        assert.lengthOf(node.waiting(), 1);
+      }).pipe(slowly, on(node));
+    }),
+  );
+
   it.effect("a fork gives the nonce back, and the node forgot the first one: it goes there", () =>
     Effect.gen(function* () {
       const node = Node.make();
