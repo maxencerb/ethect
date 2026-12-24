@@ -12,9 +12,10 @@ import * as Service from "../transport/service.ts";
 // lookup gives, and emits its declarations, can then name it too.
 import type * as Transport from "../transport/Transport.ts";
 import * as Avatar from "./avatar.ts";
-import { following, read } from "./ccip.ts";
+import { following } from "../call/ccip/following.ts";
 import { EnsError } from "./errors.ts";
 import * as Lookups from "./lookups.ts";
+import { read } from "./read.ts";
 import { mainnet } from "./resolver.ts";
 import type { Resolving } from "./resolving.ts";
 

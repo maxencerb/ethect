@@ -22,17 +22,22 @@ interface Budget {
   readonly bytes: Ref.Ref<number>;
 }
 
-/** What a lookup asks servers with: a client, and what is left of its budget. */
+/** What a lookup asks servers with: a client, what is left of its budget, and which servers. */
 export interface Http {
   readonly client: HttpClient.HttpClient;
   readonly budget: Budget;
+  /** The only hosts asked, when the program names some. */
+  readonly hosts: ReadonlyArray<string> | undefined;
 }
 
-/** A client with the whole budget of one lookup. */
-export const within = (client: HttpClient.HttpClient): Effect.Effect<Http> =>
+/** A client with the whole budget of one lookup, for any server, or for the `hosts` named. */
+export const within = (
+  client: HttpClient.HttpClient,
+  hosts?: ReadonlyArray<string>,
+): Effect.Effect<Http> =>
   Effect.map(
     Effect.all({ requests: Ref.make(MAX_REQUESTS), bytes: Ref.make(MAX_BYTES) }),
-    (budget) => ({ client, budget }),
+    (budget) => ({ client, budget, hosts }),
   );
 
 /** Takes `amount` from what is left, or fails with `reason` when there is not that much. */
@@ -54,19 +59,29 @@ interface Answer {
   readonly body: string;
 }
 
-const isHttps = (url: string): boolean => {
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
+/** The machine the program runs on, as a URL names it. */
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+
+/**
+ * Why a URL is not asked, if it is not. Only `https` is, on a host of `hosts` when the program
+ * names some. A gateway on the program's own machine is asked over `http` too, once it is named:
+ * a contract alone cannot send a request there.
+ */
+const refused = (url: string, hosts: Http["hosts"]): string | undefined => {
+  const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
+  if (parsed === undefined) return "it is not an https URL";
+  const { protocol, host, hostname } = parsed;
+  const named = hosts?.some((each) => each.toLowerCase() === host);
+  if (protocol !== "https:" && !(protocol === "http:" && named && LOOPBACK.test(hostname)))
+    return "it is not an https URL";
+  return named === false ? `${host} is not one of the hosts the program allows` : undefined;
 };
 
 /**
  * One request: a GET, or a POST of `body` as JSON. It fails with the reason,
- * as text, when the URL is not `https`, when the lookup is out of requests or
- * of bytes, and when the server does not answer in time. An HTTP error status
- * is an answer.
+ * as text, when the URL is not one to ask, when the lookup is out of requests
+ * or of bytes, and when the server does not answer in time. An HTTP error
+ * status is an answer.
  *
  * Nothing is added to the request. The trace headers that Effect's client
  * writes by default are turned off: they would tell the server about the
@@ -74,8 +89,9 @@ const isHttps = (url: string): boolean => {
  */
 export const send: (http: Http, url: string, body?: unknown) => Effect.Effect<Answer, string> =
   Effect.fnUntraced(
-    function* ({ client, budget }, url, body) {
-      if (!isHttps(url)) return yield* Effect.fail("it is not an https URL");
+    function* ({ client, budget, hosts }, url, body) {
+      const reason = refused(url, hosts);
+      if (reason !== undefined) return yield* Effect.fail(reason);
       yield* spend(budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
       const request =
         body === undefined

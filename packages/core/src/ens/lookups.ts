@@ -1,6 +1,7 @@
 /** The lookups: a name to an address and back, and a text record. Each is one read of the Universal Resolver. */
 import { Effect, Option, Result } from "effect";
 import type * as Call from "../call/Call.ts";
+import { LOCAL_BATCH } from "../call/ccip/batch.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -76,7 +77,7 @@ const record = Effect.fnUntraced(function* (
   const normal = yield* normalized(name);
   // what is asked of the resolver does not encode: a key that is no text
   const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
-  const resolve = Resolver.resolve(dnsEncoded(normal), data, [Resolver.LOCAL_BATCH]);
+  const resolve = Resolver.resolve(dnsEncoded(normal), data, [LOCAL_BATCH]);
   const answer = yield* answered(read({ to: universal, data: resolve }));
   return Option.filter(
     Option.map(answer, ({ result }) => result),
@@ -155,7 +156,7 @@ export const name: (
   Effect.fnUntraced(function* (address, options) {
     // without a chain, the primary name is the one on Ethereum
     const coinType = yield* coinTypeOf(options?.chainId ?? 1);
-    const reverse = Resolver.reverse(address, coinType, [Resolver.LOCAL_BATCH]);
+    const reverse = Resolver.reverse(address, coinType, [LOCAL_BATCH]);
     const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
     return Option.filter(
       Option.map(answer, (primary) => primary.name),

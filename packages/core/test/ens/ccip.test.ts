@@ -179,7 +179,7 @@ describe("a redirect", () => {
     Effect.gen(function* () {
       const asked: Array<RequestInit> = [];
       // the two lines of `reference/ens`: a fetch client that does not follow redirects
-      const Client = FetchHttpClient.layer.pipe(
+      const Client = Layer.fresh(FetchHttpClient.layer).pipe(
         Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
       );
       const http = { layer: Client.pipe(Layer.provide(redirecting(asked))) };
@@ -274,7 +274,7 @@ describe("a batch of lookups, answered here", () => {
       assert.strictEqual((error as Ens.Error).reason, "Resolver");
       assert.strictEqual(
         error.message,
-        "The resolver asked for a batch of lookups that does not decode",
+        "The contract asked for a batch of lookups that does not decode",
       );
     }),
   );

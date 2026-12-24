@@ -3,6 +3,7 @@
  * asks it, and the functions of a resolver it is asked with.
  */
 import * as Abi from "../abi/Abi.ts";
+import { HttpError } from "../call/ccip/batch.ts";
 import * as Err from "../contract/Err.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
@@ -10,13 +11,6 @@ import type * as Address from "../primitives/Address.ts";
 
 /** The Universal Resolver on mainnet, created at block 23,085,558. */
 export const mainnet = "0xeeeeeeee14d718c2b47d9923deab1335e144eeee" as Address.Address;
-
-/**
- * Passed as the gateways of a lookup: it tells the Universal Resolver that the
- * client answers a batch of offchain lookups itself, by asking each gateway.
- * Without it, the batch is sent to a server the Universal Resolver names.
- */
-export const LOCAL_BATCH = "x-batch-gateway:true";
 
 /** The name has no resolver. */
 export class ResolverNotFound extends Err.make("ResolverNotFound", { name: Abi.bytes }) {}
@@ -40,12 +34,6 @@ export class ReverseAddressMismatch extends Err.make("ReverseAddressMismatch", {
 
 /** The resolver reverted, with `errorData`. */
 export class ResolverError extends Err.make("ResolverError", { errorData: Abi.bytes }) {}
-
-/** A gateway of an offchain lookup answered with an HTTP error. */
-export class HttpError extends Err.make("HttpError", {
-  status: Abi.uint16,
-  message: Abi.string,
-}) {}
 
 const errors = [
   ResolverNotFound,

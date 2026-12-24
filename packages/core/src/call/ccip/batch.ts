@@ -6,12 +6,23 @@
  * in between sees them all.
  */
 import { Effect, Result } from "effect";
-import * as Abi from "../abi/Abi.ts";
-import * as Hex from "../primitives/Hex.ts";
-import { type EnsError, resolver } from "./errors.ts";
-import { ask, isRefusal, type Query, type Unanswered } from "./gateway.ts";
+import * as Abi from "../../abi/Abi.ts";
+import * as Err from "../../contract/Err.ts";
+import * as Hex from "../../primitives/Hex.ts";
+import { ask, broken, isRefusal, type Query, unanswered, type Unanswered } from "./gateway.ts";
 import type { Http } from "./http.ts";
-import { HttpError, LOCAL_BATCH } from "./resolver.ts";
+
+/**
+ * Named as the gateway of a lookup: it says the client answers the batch itself, by asking each
+ * query of its own gateways. Without it, the batch goes to a server the contract names.
+ */
+export const LOCAL_BATCH = "x-batch-gateway:true";
+
+/** A gateway of an offchain lookup answered with an HTTP error. */
+export class HttpError extends Err.make("HttpError", {
+  status: Abi.uint16,
+  message: Abi.string,
+}) {}
 
 /** `query((address sender, string[] urls, bytes data)[])`: what a batch gateway is asked. */
 const QUERY = "0xa780bab6";
@@ -26,7 +37,7 @@ const Answers = [Abi.array(Abi.bool), Abi.array(Abi.bytes)] as const;
 const ERROR = "0x08c379a0";
 
 /** How many gateways are asked at once. */
-const CONCURRENCY = 16;
+export const CONCURRENCY = 16;
 
 /** How deep a batch may hold another. */
 const MAX_DEPTH = 4;
@@ -39,11 +50,11 @@ const MAX_DEPTH = 4;
 const TOLD = "HTTP request failed.";
 
 /** A failure as the contract reads it: revert data. */
-const errorData = ({ status }: Unanswered): Effect.Effect<Hex.Hex> =>
+const errorData = ({ reason }: Unanswered): Effect.Effect<Hex.Hex> =>
   Effect.orElseSucceed(
-    status === undefined
+    reason._tag !== "HttpStatus"
       ? Effect.map(Abi.encode(Abi.string, TOLD), (body) => Hex.concat(ERROR, body))
-      : Effect.map(Abi.encode([Abi.uint16, Abi.string], [status, TOLD]), (body) =>
+      : Effect.map(Abi.encode([Abi.uint16, Abi.string], [reason.status, TOLD]), (body) =>
           Hex.concat(HttpError.selector, body),
         ),
     (): Hex.Hex => ERROR,
@@ -53,7 +64,7 @@ const errorData = ({ status }: Unanswered): Effect.Effect<Hex.Hex> =>
 export interface Answered {
   readonly response: Hex.Hex;
   /** Why each query got no answer from its gateways. A refusal is not among them: it is an answer. */
-  readonly unanswered: ReadonlyArray<string>;
+  readonly unanswered: ReadonlyArray<Unanswered>;
 }
 
 /** One query: asked of its gateways, or answered here in turn when it is itself a batch. */
@@ -67,7 +78,7 @@ const answerOne = (
   }
   return depth + 1 < MAX_DEPTH
     ? answer(http, query.data, depth + 1)
-    : Effect.fail({ message: `Batches of lookups are nested more than ${MAX_DEPTH} deep` });
+    : Effect.fail(unanswered(`Batches of lookups are nested more than ${MAX_DEPTH} deep`));
 };
 
 /**
@@ -78,11 +89,11 @@ export const answer: (
   http: Http,
   callData: Hex.Hex,
   depth?: number,
-) => Effect.Effect<Answered, EnsError> = Effect.fnUntraced(function* (http, callData, depth = 0) {
+) => Effect.Effect<Answered, Unanswered> = Effect.fnUntraced(function* (http, callData, depth = 0) {
   const queries = yield* Abi.decode(Queries, `0x${callData.slice(10)}`).pipe(
     Effect.filterOrFail(() => callData.startsWith(QUERY)),
     Effect.mapError(() =>
-      resolver("The resolver asked for a batch of lookups that does not decode"),
+      broken("The contract asked for a batch of lookups that does not decode", callData),
     ),
   );
   const outcomes = yield* Effect.forEach(
@@ -97,11 +108,11 @@ export const answer: (
   );
   const response = yield* Effect.mapError(
     Abi.encode(Answers, [outcomes.map(Result.isFailure), responses]),
-    ({ message }) => resolver(message),
+    ({ message }) => broken(message, callData),
   );
-  const unanswered = outcomes.flatMap((outcome) => {
+  const failures = outcomes.flatMap((outcome) => {
     if (Result.isSuccess(outcome)) return outcome.success.unanswered;
-    return isRefusal(outcome.failure) ? [] : [outcome.failure.message];
+    return isRefusal(outcome.failure) ? [] : [outcome.failure];
   });
-  return { response, unanswered };
+  return { response, unanswered: failures };
 });

@@ -1,7 +1,8 @@
 /** The gateways of an offchain lookup (EIP-3668): asked in order, until one answers. */
 import { Effect, Predicate, Result } from "effect";
-import type * as Address from "../primitives/Address.ts";
-import * as Hex from "../primitives/Hex.ts";
+import type { Reason } from "../../errors/TransportError.ts";
+import type * as Address from "../../primitives/Address.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import { type Http, jsonOf, send } from "./http.ts";
 
 /** What a contract asks of gateways: who asks, where, and what. */
@@ -11,21 +12,38 @@ export interface Query {
   readonly data: Hex.Hex;
 }
 
-/** Why the gateways gave no answer. */
+/** Why a lookup has no answer. Whoever follows lookups says it as its own error. */
 export interface Unanswered {
-  /** The HTTP status, when a gateway answered with an error. */
-  readonly status?: number;
+  readonly _tag: "Unanswered";
+  /** Whose doing it is: a gateway's, or the contract's, which asked for what it may not. */
+  readonly by: "gateway" | "contract";
+  /** `HttpStatus` when a gateway answered with an error, `MalformedResponse` when with no hex. */
+  readonly reason: Reason;
   /** Which gateway, and why. */
   readonly message: string;
 }
+
+/** A gateway that gave no answer. */
+export const unanswered = (
+  message: string,
+  reason: Reason = { _tag: "Unreachable" },
+): Unanswered => ({ _tag: "Unanswered", by: "gateway", reason, message });
+
+/** A contract that asked for what it may not, with the data it asked it with. */
+export const broken = (message: string, body: Hex.Hex): Unanswered => ({
+  _tag: "Unanswered",
+  by: "contract",
+  reason: { _tag: "MalformedResponse", body },
+  message,
+});
 
 /**
  * Whether a gateway refused the request (a 4xx), as opposed to failing to
  * answer it. EIP-3668 tells the two apart: after a refusal no other gateway
  * is asked.
  */
-export const isRefusal = ({ status }: Unanswered): boolean =>
-  status !== undefined && status >= 400 && status < 500;
+export const isRefusal = ({ reason }: Unanswered): boolean =>
+  reason._tag === "HttpStatus" && reason.status >= 400 && reason.status < 500;
 
 /** The longest text of a contract or of a gateway that a message repeats. */
 const MAX_TEXT = 200;
@@ -58,19 +76,23 @@ const askOne = Effect.fnUntraced(function* (
   { sender, data }: Query,
 ): Effect.fn.Return<Hex.Hex, Unanswered> {
   const target = url.replace("{sender}", sender).replace("{data}", data);
-  const body = url.includes("{data}") ? undefined : { data, sender };
-  const answer = yield* Effect.mapError(send(http, target, body), (reason) => ({
-    message: `${named(url)} gave no answer: ${reason}`,
-  }));
-  if (answer.status < 200 || answer.status >= 300) {
-    return yield* Effect.fail({
-      status: answer.status,
-      message: `${named(url)} answered with HTTP status ${answer.status}${said(answer.body)}`,
-    });
+  const posted = url.includes("{data}") ? undefined : { data, sender };
+  const { status, json, body } = yield* Effect.mapError(send(http, target, posted), (reason) =>
+    unanswered(`${named(url)} gave no answer: ${reason}`),
+  );
+  const start = body.slice(0, MAX_TEXT);
+  if (status < 200 || status >= 300) {
+    const message = `${named(url)} answered with HTTP status ${status}${said(body)}`;
+    return yield* Effect.fail(unanswered(message, { _tag: "HttpStatus", status, body: start }));
   }
-  const answered = dataOf(answer.json, answer.body);
+  const answered = dataOf(json, body);
   return answered === undefined
-    ? yield* Effect.fail({ message: `${named(url)} answered what is not hex` })
+    ? yield* Effect.fail(
+        unanswered(`${named(url)} answered what is not hex`, {
+          _tag: "MalformedResponse",
+          body: start,
+        }),
+      )
     : answered;
 });
 
@@ -81,7 +103,7 @@ const askOne = Effect.fnUntraced(function* (
  */
 export const ask: (http: Http, query: Query) => Effect.Effect<Hex.Hex, Unanswered> =
   Effect.fnUntraced(function* (http, query) {
-    let last: Unanswered = { message: "The offchain lookup names no gateway" };
+    let last = unanswered("The offchain lookup names no gateway");
     for (const url of query.urls) {
       const outcome = yield* Effect.result(askOne(http, url, query));
       if (Result.isSuccess(outcome)) return outcome.success;
