@@ -48,7 +48,7 @@ looked for.
 | `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
 | `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
 
-- **The key goes to Safe's own hosts only**, `api.safe.global` and `api.5afe.dev`, over https. With a
+- **The key goes to Safe's own hosts only**, `https://api.safe.global` and `https://api.5afe.dev`. With a
   `url` of yours it is not sent.
 - **Neither the key nor a secret URL is ever written**: in no failure, no log and no span.
 - **In a page, do not set the key.** Whatever is in a page is public. Set the `url` of a route of your

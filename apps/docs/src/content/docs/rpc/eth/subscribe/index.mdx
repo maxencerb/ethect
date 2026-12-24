@@ -23,13 +23,15 @@ streams.
 
 ## Kinds
 
-| Kind | `eth_subscribe` param | Item | Description |
-| --- | --- | --- | --- |
-| [`subscribe.newHeads`](/rpc/eth/subscribe/new-heads/) | `newHeads` | `Block.Header` | The header of each block added to the chain. |
-| [`subscribe.logs`](/rpc/eth/subscribe/logs/) | `logs` | `Log` | The logs matching a filter, as blocks are added. |
-| [`subscribe.newPendingTransactions`](/rpc/eth/subscribe/new-pending-transactions/) | `newPendingTransactions` | `Hash` or `Transaction` | The transactions entering the pending pool. |
-| [`subscribe.transactionReceipts`](/rpc/eth/subscribe/transaction-receipts/) | `transactionReceipts` | `ReadonlyArray<Receipt>` | The receipts of each block added to the chain. |
-| [`subscribe.syncing`](/rpc/eth/subscribe/syncing/) | `syncing` | sync status | The sync status, each time it changes. |
+The name of a kind is the param of its `eth_subscribe` request.
+
+| Kind | Item | Description |
+| --- | --- | --- |
+| [`subscribe.newHeads`](/rpc/eth/subscribe/new-heads/) | `Block.Header` | The header of each block added to the chain. |
+| [`subscribe.logs`](/rpc/eth/subscribe/logs/) | `Log` | The logs matching a filter, as blocks are added. |
+| [`subscribe.newPendingTransactions`](/rpc/eth/subscribe/new-pending-transactions/) | `Hash` or `Transaction` | The transactions entering the pending pool. |
+| [`subscribe.transactionReceipts`](/rpc/eth/subscribe/transaction-receipts/) | `ReadonlyArray<Receipt>` | The receipts of each block added to the chain. |
+| [`subscribe.syncing`](/rpc/eth/subscribe/syncing/) | sync status | The sync status, each time it changes. |
 
 ## What they share
 

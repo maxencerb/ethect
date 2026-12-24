@@ -25,10 +25,10 @@ The result is the contracts the accounts of that transaction delegate to.
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Authorization.schema` | `Authorization.Authorization` | one signed authorization | the entries of a list |
-| `Authorization.listSchema` | `Authorization.List` | the authorizations of a transaction: a `ReadonlyArray<Authorization.Authorization>` | the `authorizationList` of a [`TransactionRequest`](/rpc/types/transaction-request/) and of an EIP-7702 [`Transaction`](/rpc/types/transaction/) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Authorization.schema`, `Authorization.Authorization` | one signed authorization | the entries of a list |
+| `Authorization.listSchema`, `Authorization.List` | the authorizations of a transaction, in an array | the `authorizationList` of a [`TransactionRequest`](/rpc/types/transaction-request/) and of an EIP-7702 [`Transaction`](/rpc/types/transaction/) |
 
 Import a type to name it in your own signatures.
 

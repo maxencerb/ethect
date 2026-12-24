@@ -50,7 +50,7 @@ await payroll.pipe(Effect.provide(Treasury), Effect.runPromise);
 ```
 
 **A second run proposes the salaries a second time.** Store
-[`Tx.toJson(pending)`](/reference/tx/wait/#txtojson) under the month, and look there before you submit.
+[`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) under the month, and look there before you submit.
 A submit that fails has proposed nothing, and can be made again.
 
 Get an API key at [developer.safe.global](https://developer.safe.global). Without one, Safe's service
@@ -139,7 +139,7 @@ export const linkOf = (pending: Tx.Pending): Option.Option<string> =>
 ```
 
 - **`safeTxHash` is the hash the owners sign.** It is not a transaction hash, so no explorer knows it.
-- **The wait outlives the program.** Keep [`Tx.toJson(pending)`](/reference/tx/wait/#txtojson), and wait
+- **The wait outlives the program.** Keep [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson), and wait
   again after a restart, with the same `Safe.signer` layer. The queue may have forgotten the
   transaction: the node still knows.
 - **`Tx.wait` may say that nobody has the transaction**, with

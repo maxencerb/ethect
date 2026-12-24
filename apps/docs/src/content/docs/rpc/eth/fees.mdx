@@ -6,12 +6,12 @@ description: The four methods that return one fee figure each. The node's gas pr
 The four methods that return one fee figure each, in wei: the node's suggestions for a gas
 price and a priority fee, and the base fee and blob base fee of the next block.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`gasPrice`](#gasprice) | `eth_gasPrice` | `bigint` | The node's suggestion for a legacy gas price. |
-| [`maxPriorityFeePerGas`](#maxpriorityfeepergas) | `eth_maxPriorityFeePerGas` | `bigint` | The node's suggestion for a priority fee. |
-| [`baseFee`](#basefee) | `eth_baseFee` | `bigint` | The base fee of the next block. |
-| [`blobBaseFee`](#blobbasefee) | `eth_blobBaseFee` | `bigint \| null` | The blob base fee of the next block. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`gasPrice`](#gasprice) | `bigint` | The node's suggestion for a legacy gas price. |
+| [`maxPriorityFeePerGas`](#maxpriorityfeepergas) | `bigint` | The node's suggestion for a priority fee. |
+| [`baseFee`](#basefee) | `bigint` | The base fee of the next block. |
+| [`blobBaseFee`](#blobbasefee) | `bigint \| null` | The blob base fee of the next block. |
 
 None of them takes a parameter, and each returns an
 [`Effect<bigint, Method.Error, Transport>`](/rpc/method/#calling-a-method). For fees over

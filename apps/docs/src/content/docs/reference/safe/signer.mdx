@@ -184,7 +184,7 @@ const hashOf = (pending: Tx.Pending) =>
   signature is for [`Signature.verifyMessage`](/reference/signature/verify-message/), which asks the
   Safe. With more owners, see [`Safe.messageTypedData`](/reference/safe/message/).
 - **The queue may forget a transaction, and the node still knows.** The execution is in the logs of the
-  Safe. After a restart, read what you kept with [`Tx.fromJson`](/reference/tx/wait/#txfromjson), and
+  Safe. After a restart, read what you kept with [`Tx.fromJson`](/reference/tx/storing/#txfromjson), and
   wait with the same `Safe.signer` layer.
 - **A wait of days may end with a failure**, when the node does not answer three times in a row. The
   transaction waits still: wait again. [`Safe.changes`](/reference/safe/status/#changes) goes on by

@@ -23,11 +23,11 @@ const tokens = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `WalletAsset.schema` | `WalletAsset.WalletAsset` | an asset and the account's balance of it | the lists of a `WalletAsset.ByChain` |
-| `WalletAsset.filterSchema` | `WalletAsset.Filter` | which of an account's assets to report | passed to [`Wallet.getAssets`](/rpc/wallet/get-assets/) |
-| `WalletAsset.byChainSchema` | `WalletAsset.ByChain` | assets by chain id | returned by [`Wallet.getAssets`](/rpc/wallet/get-assets/) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `WalletAsset.schema`, `WalletAsset.WalletAsset` | an asset and the account's balance of it | the lists of a `WalletAsset.ByChain` |
+| `WalletAsset.filterSchema`, `WalletAsset.Filter` | which of an account's assets to report | passed to [`Wallet.getAssets`](/rpc/wallet/get-assets/) |
+| `WalletAsset.byChainSchema`, `WalletAsset.ByChain` | assets by chain id | returned by [`Wallet.getAssets`](/rpc/wallet/get-assets/) |
 
 ## Asset fields
 

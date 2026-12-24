@@ -31,13 +31,13 @@ const outcome = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Simulate.payloadSchema` | `Simulate.Payload` | what to simulate, for blocks with their transactions as hashes | the first param of `Eth.simulateV1` |
-| `Simulate.fullPayloadSchema` | `Simulate.FullPayload` | the same with `returnFullTransactions: true` | the first param of `Eth.simulateV1` |
-| `Simulate.schema` | `Simulate.Simulate` | the simulated blocks, with `transactions` as hashes | the result for a `Simulate.Payload` |
-| `Simulate.fullSchema` | `Simulate.Full` | the simulated blocks, with `transactions` in full | the result for a `Simulate.FullPayload` |
-| `Simulate.callSchema` | `Simulate.Call` | the outcome of one call | the `calls` of a simulated block |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Simulate.payloadSchema`, `Simulate.Payload` | what to simulate, for blocks with their transactions as hashes | the first param of `Eth.simulateV1` |
+| `Simulate.fullPayloadSchema`, `Simulate.FullPayload` | the same with `returnFullTransactions: true` | the first param of `Eth.simulateV1` |
+| `Simulate.schema`, `Simulate.Simulate` | the simulated blocks, with `transactions` as hashes | the result for a `Simulate.Payload` |
+| `Simulate.fullSchema`, `Simulate.Full` | the simulated blocks, with `transactions` in full | the result for a `Simulate.FullPayload` |
+| `Simulate.callSchema`, `Simulate.Call` | the outcome of one call | the `calls` of a simulated block |
 
 ## Payload fields
 

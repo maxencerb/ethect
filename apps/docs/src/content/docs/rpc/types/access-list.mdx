@@ -25,11 +25,11 @@ const sent = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `AccessList.schema` | `AccessList.AccessList` | an access list | the `accessList` of a [`TransactionRequest`](/rpc/types/transaction-request/) and of a [`Transaction`](/rpc/types/transaction/) |
-| `AccessList.entrySchema` | `AccessList.Entry` | one account of an access list, with its storage slots | each entry of an `AccessList.AccessList` |
-| `AccessList.resultSchema` | `AccessList.Result` | an access list with the gas it leads to | [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `AccessList.schema`, `AccessList.AccessList` | an access list | the `accessList` of a [`TransactionRequest`](/rpc/types/transaction-request/) and of a [`Transaction`](/rpc/types/transaction/) |
+| `AccessList.entrySchema`, `AccessList.Entry` | one account of an access list, with its storage slots | each entry of an `AccessList.AccessList` |
+| `AccessList.resultSchema`, `AccessList.Result` | an access list with the gas it leads to | [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
 
 ## Fields
 
