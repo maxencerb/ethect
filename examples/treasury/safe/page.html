@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Test Safe</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 14px/1.5 system-ui;
+      }
+      body {
+        margin: 0;
+        display: grid;
+        grid-template: auto 1fr / 20rem 1fr;
+        height: 100vh;
+      }
+      header {
+        grid-column: 1 / -1;
+      }
+      header,
+      aside {
+        padding: 0.75rem 1rem;
+        background: #12ff8022;
+      }
+      aside article {
+        border-top: 1px solid #8886;
+        padding: 0.5rem 0;
+        overflow-wrap: anywhere;
+      }
+      iframe {
+        border: 0;
+        width: 100%;
+        height: 100%;
+      }
+      dialog pre {
+        max-height: 50vh;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Test Safe</strong> <span id="address"></span>: this page plays Safe{Wallet} around the
+      app
+    </header>
+    <aside aria-label="Queue"><div id="queue"></div></aside>
+    <!-- The rights Safe{Wallet} gives to the page of an app. -->
+    <iframe
+      title="app"
+      sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"
+    ></iframe>
+    <dialog aria-label="Transaction">
+      <strong>Sign this transaction?</strong>
+      <pre></pre>
+      <button>Close</button>
+      <button>Sign</button>
+    </dialog>
+    <script type="module">
+      const post = (path, body) =>
+        fetch(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+      const read = async (path) => (await fetch(path)).json();
+      const click = (button, id, owner) => post("click", { button, id, owner }).then(show);
+
+      const frame = document.querySelector("iframe");
+      const dialog = document.querySelector("dialog");
+      dialog.addEventListener("cancel", () => click("Close"));
+      for (const button of dialog.querySelectorAll("button")) {
+        button.addEventListener("click", () => click(button.textContent));
+      }
+
+      const element = (tag, text, ...children) => {
+        const made = document.createElement(tag);
+        made.textContent = text;
+        made.append(...children);
+        return made;
+      };
+      const button = (text, onClick) => {
+        const made = element("button", text);
+        made.addEventListener("click", onClick);
+        return made;
+      };
+
+      let shown = "";
+      let isAsking = false;
+      const show = async () => {
+        const { address, app, asked, waiting } = await read("state");
+        // The window is the one of whoever asked: another owner may have this page open too.
+        if (asked && isAsking && !dialog.open) {
+          dialog.querySelector("pre").textContent = JSON.stringify(asked, null, 2);
+          dialog.showModal();
+        }
+        if (!asked && dialog.open) dialog.close();
+        const now = JSON.stringify(waiting);
+        if (now === shown) return;
+        shown = now;
+        document.querySelector("#address").textContent = address;
+        document.querySelector("#queue").replaceChildren(
+          ...waiting.map(({ _tag, confirmedBy, notYet, nonce, required, safeTxHash }) =>
+            element(
+              "article",
+              `#${nonce}: ${confirmedBy.length} of ${required} signed `,
+              ...(_tag === "Confirming"
+                ? notYet.map((owner) =>
+                    button(`Sign as ${owner.slice(0, 6)}`, () =>
+                      click("Confirm", safeTxHash, owner),
+                    ),
+                  )
+                : [
+                    button("Execute", () => click("Execute", safeTxHash)),
+                    button("Execute, and fail", () => click("Fail", safeTxHash)),
+                  ]),
+              button("Refuse", () => click("Refuse", safeTxHash)),
+              button("Replace", () => click("Replace", safeTxHash)),
+            ),
+          ),
+        );
+      };
+
+      window.addEventListener("message", async ({ data, origin, source }) => {
+        if (source !== frame.contentWindow || !data?.method) return;
+        const isPrompt = data.method === "sendTransactions";
+        if (isPrompt) isAsking = true;
+        const answer = await (await post("ask", data)).json();
+        if (isPrompt) isAsking = false;
+        source.postMessage({ id: data.id, version: "9.1.0", ...answer }, origin);
+      });
+
+      // Loaded again: the window that was open is gone, and what it asked for with it.
+      if (sessionStorage.getItem("opened")) await post("open");
+      sessionStorage.setItem("opened", "yes");
+      const { app } = await read("state");
+      frame.src = app.url;
+      setInterval(show, 300);
+    </script>
+  </body>
+</html>
