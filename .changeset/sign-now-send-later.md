@@ -35,3 +35,5 @@ The guide "Batch from a key" has new parts: what a batch costs, "Sign now, send 
 - a `maxPriorityFeePerGas` above its `maxFeePerGas`: `Signer.Error` `"Unknown"`
 
 **Fix: `Tx.estimate` of a call an account makes to itself, when it cannot pay.** Code of the account that lacks ether for its calls reverts in its own words, and that was given as the reason. It is measured once more with a balance that pays anything, as other calls were.
+
+**Size:** a program that estimates and sends nothing grows by 2.3 kB gzipped, since it has the checks of a signer. One that does both grows by 0.1 kB.
