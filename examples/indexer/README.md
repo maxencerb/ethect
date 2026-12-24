@@ -1,26 +1,29 @@
-# Indexer
+# indexer
 
-Follows tokens and ERC-4626 vaults on several chains, keeps their transfers, deposits and
-withdrawals in SQLite, and serves them over HTTP.
-
-- The past first, then each new block, in one stream per contract.
-- A reorg replaces what it changed, also one that happens while the indexer is stopped.
-- Stopped and started again, it goes on where it was. A new contract catches up by itself.
-- A node that is down, slow or answers 429 is asked again, and `/status` says what is wrong.
-
-## Try it
-
-You need Node 22.18 or later and [Foundry](https://getfoundry.sh). From the root of the
-repository, once: `vp install` and `vp run @ethect/core#build`. Then, here:
+Follows tokens and ERC-4626 vaults on several chains, keeps their transfers, deposits and withdrawals
+in SQLite, and serves them over HTTP. A program for a server, with no page.
 
 ```sh
-vp run dev
+vp install
+cd examples/indexer && vp run dev
 ```
 
-It starts two local chains, puts a token and a vault on each, trades on them, and takes back
-the last three blocks of the first one every 20 seconds. The log prints requests to try.
+You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts two local chains with
+a token and a vault, trades on them, and takes back the last three blocks of the first one every 20
+seconds. The log prints requests to try.
 
-## The API
+## What to look at
+
+| File                               | Shows                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| [`src/Indexer.ts`](src/Indexer.ts) | the past, then each new block, in one stream per contract, and where it goes on |
+| [`src/Store.ts`](src/Store.ts)     | a page and the place to go on from, saved in one transaction                    |
+| [`src/api.ts`](src/api.ts)         | the routes, and what is wrong with a request, in words                          |
+| [`src/main.ts`](src/main.ts)       | what is followed, and the settings                                              |
+| [`src/node.ts`](src/node.ts)       | a node, with a limit on how long it may take                                    |
+
+A reorg replaces what it changed, also one that happens while the indexer is stopped. A node that is
+down, slow or answers 429, and a database that refuses, are tried again: `/status` says why.
 
 | Request                     | Answer                                                                                       |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
@@ -29,20 +32,21 @@ the last three blocks of the first one every 20 seconds. The log prints requests
 | `GET /vault-events?chain=1` | deposits and withdrawals, with the same parameters. `account` is the owner                   |
 | `GET /balances/:account`    | what the account holds of each contract that is followed                                     |
 
-A list has a `next`: give it as `before` to read the page that follows, or stop when it is
-`null`. An amount is in the smallest unit of the token, as text. `/balances` has it in decimals
-too, when the token says how many it has.
+A list has a `next`: give it as `before` to read the page that follows, or stop when it is `null`. An
+amount is in the smallest unit of the token, as text. `/balances` has it in decimals too, when the
+token says how many it has.
 
-A balance is the sum of the transfers since the first block of the contract. For a token that
-changes balances without a transfer (stETH, aTokens), read `balanceOf` instead.
+## What it leaves out
 
-## Run it on real chains
+- A balance is the sum of the transfers since the first block of the contract. For a token that
+  changes balances without a transfer (stETH, aTokens), read `balanceOf` instead.
+- What is followed is a list. A contract that a factory deploys later is not found by itself.
+- The API has no key and no limit of requests: put it behind something that has.
 
-What is followed is the list at the top of `src/main.ts`: a chain, an address, and the block
-the contract was deployed in.
+## On mainnet
 
 ```sh
-MAINNET_RPC_URL=… BASE_RPC_URL=… vp run start
+MAINNET_RPC_URL=https://… BASE_RPC_URL=https://… node src/main.ts
 ```
 
 | Variable                          |                                                                                     |
@@ -51,21 +55,9 @@ MAINNET_RPC_URL=… BASE_RPC_URL=… vp run start
 | `DATABASE`                        | the SQLite file, `data/indexer.db` by default                                       |
 | `PORT`                            | of the API, 4000 by default                                                         |
 
-## Where things are
-
-| File             |                                                                    |
-| ---------------- | ------------------------------------------------------------------ |
-| `src/source.ts`  | what is followed, and which events                                 |
-| `src/Indexer.ts` | the stream of each contract, where it starts again, and the status |
-| `src/Store.ts`   | the tables, and the one transaction that saves a page              |
-| `src/api.ts`     | the routes                                                         |
-| `src/node.ts`    | a node, with a limit on how long it may take                       |
-
 ## Tests
 
 ```sh
-vp test                        # on local chains
-MAINNET_RPC_URL=… vp test      # and against a real vault, on a fork
+vp test                                # on local chains
+MAINNET_RPC_URL=https://… vp test      # and a real vault, on a fork
 ```
-
-After a change in `contracts/`, run `node scripts/contracts.ts`.

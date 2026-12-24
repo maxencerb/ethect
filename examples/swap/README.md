@@ -1,50 +1,59 @@
-# Swap
+# swap
 
-A page that swaps tokens on Uniswap: the best price at each block, one prompt with a wallet that
-batches, an approval and a signature with any other, ether in and out, a slippage and a deadline.
+Swap tokens on Uniswap: the best price at each block, a slippage, a deadline, ether in and out.
+React, with no other library than ethect and Effect.
 
 ```sh
 vp install
-vp run dev
+cd examples/swap && vp run dev
 ```
 
-`dev` starts a local chain with its own tokens and pools, a wallet in the page that asks with
-`window.confirm`, and the app. It needs [Foundry](https://getfoundry.sh). Add `?batch` to the
-address for a wallet that takes several calls as one.
+You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain with
+Uniswap's contracts in small, their pools, and the page, with two test wallets that hold ether,
+USDC, USDT and DAI. Try a swap with both:
 
-| Token     | To try                                                       |
-| --------- | ------------------------------------------------------------ |
-| ETH, WETH | wrapped and unwrapped one for one, and swapped with anything |
-| USDC, DAI | an approval the first time, then a signature                 |
-| USDT      | `approve` returns nothing, and has to go through zero        |
-| TAX       | takes 1% of every transfer: refused before any prompt        |
-| LONELY    | has no pool                                                  |
+| The wallet, and the token     | The user signs                                                       |
+| ----------------------------- | -------------------------------------------------------------------- |
+| pays in ether                 | the swap                                                             |
+| runs several calls as one     | one transaction: the approvals and the swap                          |
+| does not, and it is the first | an approval, a Permit2 signature, which costs nothing, then the swap |
+| does not, and it is not       | a Permit2 signature, then the swap                                   |
 
-## The files
+## What to look at
 
-| File                                 | Holds                                                                               |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| [`src/quote.ts`](src/quote.ts)       | every path between two tokens, asked in one request, and the best one               |
-| [`src/swap.ts`](src/swap.ts)         | the swap: approvals, the Permit2 signature, the router's commands, the wait         |
-| [`src/messages.ts`](src/messages.ts) | each failure, in words for the user                                                 |
-| [`src/ethect.tsx`](src/ethect.tsx)   | the node, the wallet, and the three hooks the components use                        |
-| [`src/useSwap.ts`](src/useSwap.ts)   | the state of a swap, found again after a reload                                     |
-| [`dev/`](dev)                        | the local chain and its wallet. Nothing of it is in the build                       |
-| [`contracts/`](contracts)            | small contracts with the functions and errors of the real ones, for the local chain |
+| File                                 | Shows                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| [`src/quote.ts`](src/quote.ts)       | twenty paths between two tokens asked in one request, and the best one         |
+| [`src/swap.ts`](src/swap.ts)         | the approvals, the Permit2 signature, the router's commands, what was received |
+| [`src/market.ts`](src/market.ts)     | a price that follows what is typed and each block, and says when it is old     |
+| [`src/pending.ts`](src/pending.ts)   | a transaction kept from the signature to its block, and how it can end         |
+| [`src/activity.ts`](src/activity.ts) | what the page is doing, found again after a reload and in another tab          |
+| [`src/errors.ts`](src/errors.ts)     | each failure in words, down to the error of a pool inside that of the router   |
 
-## On Ethereum
+## What it leaves out
 
-`vp build` makes a page for Ethereum, with Uniswap's contracts. Give it a node of yours, which
-the page shows to anyone who reads it: `VITE_RPC_URL=https://… vp build`.
+- Pools of Uniswap v3 only, one or two of them, with WETH in the middle. An amount is not split.
+- The best price is the one that gives most tokens: what each path costs in gas is not counted.
+- The tokens are those of `src/contracts.ts`. One that takes a fee on every transfer is refused.
+- The contracts of `contracts/` are for the local chain. They are not audited: do not deploy them.
 
-The contracts of `contracts/` are for the local chain. They are not audited: do not deploy them.
+## On mainnet
+
+```sh
+MAINNET_RPC_URL=https://… vp dev       # the page, on a local fork of mainnet
+VITE_RPC_URL=https://… vp build        # the page for mainnet, through your node
+```
+
+A fork reads each pool from your node, slot by slot: a pair with no direct pool, such as USDC and DAI,
+takes minutes there. On mainnet itself it takes less than a second.
+
+A URL given to the build is in the page: anyone can read it. Restrict its key to your site.
 
 ## Tests
 
 ```sh
-vp test                                # a local chain, then the page in Chromium
-MAINNET_RPC_URL=https://… vp test      # also the real Uniswap, on a fork of mainnet
+vp test                                # what a person does, in a headless Chromium
+MAINNET_RPC_URL=https://… vp test      # the same, against the real contracts, on a fork
 ```
 
-The page is tested when Playwright has its browser: `vpx playwright install chromium`. After a
-change in `contracts/`, `vp run contracts` compiles them again.
+Chromium is installed once: `bunx playwright install chromium`.

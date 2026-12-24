@@ -1,16 +1,16 @@
 # morpho-deposit
 
-Three Morpho vaults, their yearly rate, and what you have in each. Deposit, withdraw, in as few
+Three Morpho vaults, their yearly rate, and what you have in each. Deposit and withdraw, in as few
 signatures as your wallet and the token allow. React, with no other library than ethect and Effect.
 
 ```sh
-bun install
-vp run @ethect/core#build   # once: the examples use the built package
-cd examples/morpho-deposit && vp dev
+vp install
+cd examples/morpho-deposit && vp run dev
 ```
 
-`vp dev` starts a local chain with [Foundry](https://getfoundry.sh)'s anvil, puts three vaults on it,
-and gives the page two test wallets with 10,000 USDC and 10,000 USDT each. Try a deposit with both:
+You need [Foundry](https://getfoundry.sh). `dev` builds the library, then starts a local chain with
+three vaults and the page, with two test wallets that hold 10,000 USDC and 10,000 USDT each. Try a
+deposit with both:
 
 | The wallet, and the token                  | The user signs                                      |
 | ------------------------------------------ | --------------------------------------------------- |
@@ -19,35 +19,40 @@ and gives the page two test wallets with 10,000 USDC and 10,000 USDT each. Try a
 | does not, and the token has none (USDT)    | an approval, then the deposit                       |
 | any, with enough allowance left            | the deposit                                         |
 
-| File                          | Holds                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `src/chain.ts`                | the chain, and the node the page reads from                              |
-| `src/ethect.ts`               | the app and its hooks: the wallets, the connection, a read at each block |
-| `src/contracts.ts`            | the vaults, and the functions the page calls                             |
-| `src/vaults.ts`               | what a vault holds, what it pays, and what an account has in it          |
-| `src/deposit.ts`              | the signatures of a deposit and of a withdrawal                          |
-| `src/pending.ts`              | what was signed, kept until it is in a block                             |
-| `src/activity.ts`             | what the page is doing, found again after a reload and in another tab    |
-| `src/errors.ts`               | each failure, in words                                                   |
-| `test/morpho-deposit.test.ts` | what a person does, in a real browser                                    |
+## What to look at
 
-## Your own node
+| File                                 | Shows                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------- |
+| [`src/deposit.ts`](src/deposit.ts)   | the signatures of a deposit and of a withdrawal                             |
+| [`src/pending.ts`](src/pending.ts)   | a transaction kept from the signature to its block, and how it can end      |
+| [`src/activity.ts`](src/activity.ts) | what the page is doing, found again after a reload and in another tab       |
+| [`src/vaults.ts`](src/vaults.ts)     | a rate worked out from the chain, and every vault read in one request       |
+| [`src/ethect.ts`](src/ethect.ts)     | the setup, and three hooks: the connection, an action, a read at each block |
+| [`src/errors.ts`](src/errors.ts)     | each failure, in words                                                      |
+
+The rate is what borrowers pay in each market of a vault, times the share that is borrowed,
+compounded over a year, less the fee of the vault.
+
+## What it leaves out
+
+- Rewards paid in other tokens are not in the rate.
+- The vaults are the three of `src/contracts.ts`. They are of the first version of Morpho Vaults.
+- USDT could take a signature in place of an approval, with Permit2. [`swap`](../swap) does it.
+
+## On mainnet
 
 ```sh
-VITE_RPC_URL=https://… vp build                # the page, on mainnet, through your node
-MAINNET_RPC_URL=https://… vp dev               # the page, on a local fork of mainnet
+MAINNET_RPC_URL=https://… vp dev       # the page, on a local fork of mainnet
+VITE_RPC_URL=https://… vp build        # the page for mainnet, through your node
 ```
 
 A URL given to the build is in the page: anyone can read it. Restrict its key to your site.
 
-## The rate
-
-The page computes it from the chain. For each market a vault lends to: what borrowers pay, times the
-share that is borrowed, compounded over a year. The rate of the vault is the mean of its markets by
-what it lends to each, less its fee. Rewards paid in other tokens are not in it.
-
 ## Tests
 
-`vp test` opens the page in a headless Chromium: `bunx playwright install chromium` once. With
-`MAINNET_RPC_URL`, the tests run against the real vaults on a fork, but for those that have to change
-what a vault accepts.
+```sh
+vp test                                # what a person does, in a headless Chromium
+MAINNET_RPC_URL=https://… vp test      # the same, against the real contracts, on a fork
+```
+
+Chromium is installed once: `bunx playwright install chromium`.
