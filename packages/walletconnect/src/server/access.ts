@@ -17,8 +17,6 @@ export interface Refusal {
   readonly message: string;
 }
 
-/** Longer than any token: what is above is not read. */
-const LONGEST = 2000;
 /** How far apart the clocks of a client and of this relay may be, in seconds. */
 const SKEW = 60;
 const DID = "did:key:z";
@@ -36,10 +34,10 @@ const keyOf = (id: string): Uint8Array | undefined => {
 
 const isSigned = (key: Uint8Array, text: string, signature: string): boolean => {
   const bytes = Result.getOrUndefined(Base64Url.decode(signature));
-  if (bytes?.length !== 64) return false;
   try {
-    return ed25519.verify(bytes, new TextEncoder().encode(text), key);
+    return bytes !== undefined && ed25519.verify(bytes, new TextEncoder().encode(text), key);
   } catch {
+    // it is not as long as a signature is
     return false;
   }
 };
@@ -58,8 +56,7 @@ export const read = (
 ): Result.Result<string, Refusal> => {
   if (token === null || token === "") return refuse("JWT is missing");
   const invalid = (why: string) => refuse(`JWT validation error: ${why}`);
-  const [header = "", claims = "", signature = "", ...more] =
-    token.length > LONGEST ? [] : token.split(".");
+  const [header = "", claims = "", signature = "", ...more] = token.split(".");
   const text = Result.getOrElse(Base64Url.decodeString(claims), () => "");
   const { aud, exp, iat, iss } = Read.fields(Read.json(text));
   const id = Read.text(iss);

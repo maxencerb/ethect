@@ -112,9 +112,7 @@ export const make = (limits: {
   /** Gives a socket what waits for it in some topics, for as long as it reads what it is given. */
   const give = (peer: Peer, now: number, names: Iterable<string>) => {
     for (const name of names) {
-      const { kept, peers } = topics.get(name)!;
-      if (peers.get(peer.id)?.at(-1) !== peer) continue;
-      for (const message of kept) {
+      for (const message of topics.get(name)!.kept) {
         if (message.from === peer.id || message.to !== undefined || message.until <= now) continue;
         if (peer.ahead > 0 && peer.ahead + message.size > AHEAD) {
           peer.isBehind = true;

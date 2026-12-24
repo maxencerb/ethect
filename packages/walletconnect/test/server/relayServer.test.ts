@@ -1,5 +1,6 @@
 /** The relay on a port, and clients that speak to it as the official SDK does, or as they should not. */
 import { assert, describe, it } from "@effect/vitest";
+import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   Context,
   Effect,
@@ -12,10 +13,12 @@ import {
   Scope,
   Tracer,
 } from "effect";
+import { TestClock } from "effect/testing";
 import * as UrlParams from "effect/http/UrlParams";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Socket from "effect/socket/Socket";
 import * as Signer from "@ethect/core/Signer";
+import * as Base58 from "../../src/relay/base58.ts";
 import { Relay } from "../../src/relay.ts";
 import type { RelayServer } from "../../src/server.ts";
 import { start, store } from "../harness/app.ts";
@@ -68,6 +71,31 @@ describe("a relay on a port", () => {
       );
       assert.closeTo(publishedAt, Date.now() / 1000, 5);
       assert.strictEqual(yield* Queue.size(app.heard), 0);
+      // a tag of 0 is left out, and the ids of the relay have 15 digits
+      yield* app.ask("irn_publish", post(room, "no tag", { tag: 0 }));
+      const frame = yield* Queue.take(wallet.heard);
+      assert.notProperty(JSON.parse(frame).params.data, "tag");
+      assert.match(idOf(frame), /^\d{15}$/);
+      yield* wallet.ask("irn_unsubscribe", { topic: room, id });
+      yield* app.ask("irn_publish", post(room, "to nobody"));
+      yield* wallet.ask("irn_fetchMessages", { topic: room });
+      assert.strictEqual(yield* Queue.size(wallet.heard), 0);
+    }),
+  );
+
+  it.live("goes on with the socket a client has left", () =>
+    Effect.gen(function* () {
+      const url = yield* serve();
+      const [room, of] = [topic(), seed()];
+      const app = yield* open(url);
+      const first = yield* open(url, { of });
+      yield* first.ask("irn_subscribe", { topic: room });
+      const second = yield* open(url, { of, reads: false });
+      yield* second.ask("irn_subscribe", { topic: room });
+      yield* app.ask("irn_publish", post(room, "hello"));
+      assert.strictEqual(yield* second.message, "hello");
+      second.close();
+      assert.strictEqual(yield* first.message, "hello");
     }),
   );
 
@@ -169,6 +197,8 @@ describe("a relay on a port", () => {
       assert.deepStrictEqual(tagOf(yield* Queue.take(app.heard)), ["yes", 1101]);
       yield* app.ask("irn_subscribe", { topic: session });
       assert.deepStrictEqual(tagOf(yield* Queue.take(app.heard)), ["settle", 1102]);
+      yield* app.ask("irn_publish", post(session, "sign"));
+      assert.deepStrictEqual(tagOf(yield* Queue.take(wallet.heard)), ["sign", 1108]);
     }),
   );
 
@@ -182,10 +212,8 @@ describe("a relay on a port", () => {
         assert.strictEqual(idOf(quoted), id);
       }
       // the number of the frame, and not one that a field of it has
-      const inner = `{"jsonrpc":"2.0","method":"irn_publish","params":${JSON.stringify(
-        post(topic(), 'x", "id": 1766530000000123111'),
-      )},"id":1766530000000123999}`;
-      assert.strictEqual(idOf(yield* said(client, inner)), "1766530000000123999");
+      const inner = `{"jsonrpc":"2.0","method":"irn_subscribe","params":{"id":1766530000000123111,"topic":"${topic()}"},"id":1766530000000999999}`;
+      assert.strictEqual(idOf(yield* said(client, inner)), "1766530000000999999");
     }),
   );
 
@@ -203,6 +231,8 @@ describe("a relay on a port", () => {
         request("irn_subscribe", {}),
         request("irn_subscribe", { topic: 5 }),
         request("irn_publish", { topic: room, message: "a", ttl: 300 }),
+        request("irn_publish", { topic: room, message: "a", tag: 1 }),
+        request("irn_subscribe", { topic: room }, '"1766530000000123,"'),
         request("irn_publish", { topic: room, message: 5, ttl: 300, tag: 1 }),
         request("irn_batchSubscribe", { topics: "all" }),
         request("irn_subscribe", { topic: room }, "-1766530000000123"),
@@ -251,7 +281,8 @@ describe("who may connect to a relay", () => {
   const asked = (url: string, auth?: string) =>
     Effect.promise(async () => {
       const query = auth === undefined ? "" : `?${new URLSearchParams({ auth }).toString()}`;
-      const response = await fetch(`${url.replace("ws:", "http:")}/${query}`);
+      const headers = { origin: "https://example.com" };
+      const response = await fetch(`${url.replace("ws:", "http:")}/${query}`, { headers });
       return [response.status, await response.text()] as const;
     });
 
@@ -283,6 +314,29 @@ describe("who may connect to a relay", () => {
     }),
   );
 
+  it.live("has an id that says which kind of key it is of", () =>
+    Effect.gen(function* () {
+      const url = yield* serve();
+      const secret = seed();
+      const [header, claims] = tokenFor(url, secret).split(".") as [string, string];
+      const { iss, ...others } = JSON.parse(Buffer.from(claims, "base64url").toString());
+      const statusOf = (iss: string) => {
+        const text = `${header}.${Buffer.from(JSON.stringify({ iss, ...others })).toString("base64url")}`;
+        const signature = ed25519.sign(new TextEncoder().encode(text), secret);
+        const token = `${text}.${Buffer.from(signature).toString("base64url")}`;
+        return Effect.map(asked(url, token), ([status]) => status);
+      };
+      assert.strictEqual(yield* statusOf(iss), 426);
+      // the same key, under the name of one of another curve
+      const other = Base58.decode(iss.slice("did:key:z".length))!;
+      other[0] = 0xe7;
+      assert.strictEqual(yield* statusOf(`did:key:z${Base58.encode(other)}`), 401);
+      for (const id of ["", "did:key:z", "did:web:example.com", `${iss}l`]) {
+        assert.strictEqual(yield* statusOf(id), 401, id);
+      }
+    }),
+  );
+
   it.live("reads why in the close of its socket, when it asks for that", () =>
     Effect.gen(function* () {
       const url = yield* serve();
@@ -307,6 +361,7 @@ describe("who may connect to a relay", () => {
       });
       const [status, body] = yield* asked(url, tokenFor(url));
       assert.deepStrictEqual([status, body], [403, '{"error":"This client is not allowed"}']);
+      assert.strictEqual(seen[0]!.origin, "https://example.com");
       const other = yield* open(url, { query: { projectId: "yours" } });
       assert.strictEqual((yield* other.closed).code, 3000);
       const of = seed();
@@ -362,6 +417,19 @@ describe("a client that takes too much", () => {
       assert.strictEqual(error.data, "TopicLimitExceeded");
       yield* other.ask("irn_subscribe", { topic: room });
       assert.strictEqual(yield* other.message, "a");
+    }),
+  );
+
+  it.effect("has its place again once what it left is over", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.now());
+      const url = yield* serve({ limits: { size: 40_000, keptFor: "1 minute" } });
+      const client = yield* open(url);
+      const leave = Effect.map(client.ask("irn_publish", post(topic(), "a")), ({ error }) => error);
+      assert.isUndefined(yield* leave);
+      assert.strictEqual((yield* leave).data, "MailboxFull");
+      yield* TestClock.adjust("2 minutes");
+      assert.isUndefined(yield* leave);
     }),
   );
 
@@ -433,7 +501,7 @@ describe("what a relay says of its clients", () => {
   it.live("is nothing: no token, no topic and no message, in a log or in a span", () =>
     Effect.gen(function* () {
       const written: Array<string> = [];
-      const note = Logger.make(({ message }) => void written.push(JSON.stringify(message)));
+      const note = Logger.map(Logger.formatJson, (line) => void written.push(line));
       const spans: Array<Tracer.NativeSpan> = [];
       const tracer = Tracer.make({
         span: (options) => {
@@ -452,6 +520,7 @@ describe("what a relay says of its clients", () => {
         yield* app.ask("irn_publish", post(room, "marker"));
         yield* wallet.message;
         yield* (yield* open(url, { query: { auth: "marker" } })).closed;
+        yield* Effect.promise(() => fetch(`${url.replace("ws:", "http:")}/?auth=marker`));
       }).pipe(
         Effect.scoped,
         Effect.withTracer(tracer),
@@ -459,6 +528,7 @@ describe("what a relay says of its clients", () => {
         Effect.provideService(References.MinimumLogLevel, "All"),
       );
       assert.isNotEmpty(written);
+      for (const line of written) assert.strictEqual(JSON.parse(line).level, "DEBUG", line);
       assert.isNotEmpty(spans);
       const all = [...written, ...spans.map(({ attributes }) => JSON.stringify([...attributes]))];
       for (const text of all) {

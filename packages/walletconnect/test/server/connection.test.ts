@@ -46,7 +46,7 @@ const connect = Effect.gen(function* () {
   }).pipe(Effect.scoped, Effect.forkScoped);
   const send = (...frames: ReadonlyArray<string>) =>
     Effect.andThen(Queue.offerAll(inbox, frames), settled);
-  return { closed, send, sent, serving, state };
+  return { closed, exchange, send, sent, serving, state };
 });
 
 const follow = () => request("irn_subscribe", { topic: topic() });
@@ -62,6 +62,57 @@ describe("a client on its socket", () => {
         assert.lengthOf(sent, count);
         assert.strictEqual(JSON.parse(sent[count - 1]!).method, "irn_ping");
       }
+    }),
+  );
+
+  it.effect("cannot save up while it is quiet", () =>
+    Effect.gen(function* () {
+      const { send, sent } = yield* connect;
+      yield* send(follow());
+      yield* TestClock.adjust("29 seconds");
+      yield* send(follow());
+      sent.length = 0;
+      yield* send(...Array.from({ length: 30 }, follow));
+      assert.isAtMost(sent.length, 10);
+    }),
+  );
+
+  it.effect("pays for each topic of a list", () =>
+    Effect.gen(function* () {
+      const { send, sent } = yield* connect;
+      const topics = Array.from({ length: 200 }, topic);
+      yield* send(request("irn_batchSubscribe", { topics }), follow());
+      assert.lengthOf(sent, 1);
+      yield* TestClock.adjust("2 seconds");
+      yield* settled;
+      assert.lengthOf(sent, 2);
+    }),
+  );
+
+  it.effect("is answered at once after it read much", () =>
+    Effect.gen(function* () {
+      const { exchange, send, sent } = yield* connect;
+      const room = topic();
+      yield* send(request("irn_subscribe", { topic: room }));
+      const app = exchange.join("app", () => {});
+      for (let count = 0; count < 60; count++) {
+        exchange.publish(app, { topic: room, message: "a", tag: 1108 }, 300, 0);
+      }
+      yield* settled;
+      const given = sent.splice(0).slice(1);
+      assert.lengthOf(given, 60);
+      const read = given.map((text) => JSON.stringify({ id: JSON.parse(text).id, result: true }));
+      yield* send(...read, follow());
+      assert.lengthOf(sent, 1);
+    }),
+  );
+
+  it.effect("has no frame read that is longer than any it needs", () =>
+    Effect.gen(function* () {
+      const { send, sent } = yield* connect;
+      const more = { topic: topic(), more: "a".repeat(1_000_000) };
+      yield* send(request("irn_subscribe", more));
+      assert.strictEqual(JSON.parse(sent[0]!).id, 0);
     }),
   );
 
