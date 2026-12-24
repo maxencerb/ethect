@@ -31,6 +31,19 @@ interface Commit {
   };
 }
 
+/** The same, or why they could not be read: that the text changed is said all the same. */
+const listed = async (): Promise<ReadonlyArray<string>> => {
+  try {
+    return (await since()).map(
+      ({ html_url, commit }) =>
+        `- ${commit.committer.date.slice(0, 10)} [${commit.message.split("\n")[0]}](${html_url})`,
+    );
+  } catch (error) {
+    const link = `https://github.com/${REPO}/commits/master/${PATH}`;
+    return [`The commits could not be listed (${String(error)}): see ${link}`];
+  }
+};
+
 /** The commits that changed the file since the one the code follows, the latest first. */
 const since = async (): Promise<ReadonlyArray<Commit>> => {
   const token = process.env["GITHUB_TOKEN"];
@@ -56,10 +69,7 @@ const lines = same
       "change `packages/core/src/experimental/frames/protocol.ts`, the vectors in",
       "`packages/core/test/experimental/fixtures/vectors.json` and the pages that quote numbers.",
       "",
-      ...(await since()).map(
-        ({ html_url, commit }) =>
-          `- ${commit.committer.date.slice(0, 10)} [${commit.message.split("\n")[0]}](${html_url})`,
-      ),
+      ...(await listed()),
     ];
 
 const summary = [`## EIP-${spec.eip}, the text of frame transactions`, "", ...lines, ""].join("\n");

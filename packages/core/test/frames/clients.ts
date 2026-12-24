@@ -36,6 +36,9 @@ export const names = Object.keys(clients) as ReadonlyArray<Name>;
 
 const image = (name: Name) => `ethpandaops/${name}@${clients[name].digest}`;
 
+/** What says that a container is of these tests. A run that was killed leaves some behind. */
+const LABEL = "dev.ethect.test=frames";
+
 const run = promisify(execFile);
 /** A command of Docker, stopped after two minutes: an engine that hangs is an error. */
 const docker = async (args: ReadonlyArray<string>, timeout = 120_000) => {
@@ -88,8 +91,19 @@ export interface Running {
   readonly stop: () => Promise<void>;
 }
 
+/** Removes the containers of a run that was killed. One that is an hour old is of no other run. */
+const sweep = async () => {
+  const listed = await docker(["ps", "--all", "--quiet", "--filter", `label=${LABEL}`]);
+  for (const id of listed.split("\n").filter(Boolean)) {
+    const created = Date.parse(await docker(["inspect", "--format", "{{.Created}}", id]));
+    if (Date.now() - created > 3_600_000) await docker(["rm", "--force", id]);
+  }
+};
+
 /** Starts every client, and returns once each answers. */
 export const start = async (): Promise<Running> => {
+  // a container of another run may be gone by the time it is looked at
+  await sweep().catch(() => undefined);
   for (const name of names) {
     await docker(["pull", "--quiet", image(name)], 600_000).catch((error: Error) => {
       throw new Error(`Docker gives no ${name} of ${TAG}: ${error.message}`);
@@ -107,7 +121,7 @@ export const start = async (): Promise<Running> => {
       names.map(async (name) => {
         const { args, genesis } = clients[name];
         const mount = genesis ? ["--volume", `${folder}:/genesis:ro`] : [];
-        const publish = ["--detach", "--publish", "127.0.0.1::8545"];
+        const publish = ["--detach", "--rm", "--label", LABEL, "--publish", "127.0.0.1::8545"];
         const id = await docker(["run", ...publish, ...mount, image(name), ...args.split(" ")]);
         containers.push(id);
         const url = `http://${(await docker(["port", id, "8545/tcp"])).split("\n")[0]}`;
