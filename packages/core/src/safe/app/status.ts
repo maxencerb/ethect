@@ -19,11 +19,15 @@
  * the status of a batch          for ten minutes
  * what waits for its owners      for as long as it takes: an outage never ends the wait
  * ```
+ *
+ * What an app submitted is first compared with the Safe, by `getSafeInfo`: the page would answer
+ * "Request failed" for ever to the hash of what another account sent.
  */
 import { type Duration, Effect, Schedule } from "effect";
-import type { SafeAppError } from "../../internal/safeAppError.ts";
+import { SafeAppError } from "../../internal/safeAppError.ts";
 import type * as Safe from "../Safe.ts";
-import { transaction, type Transaction } from "./answers.ts";
+import type * as Tx from "../../tx/Tx.ts";
+import { info, transaction, type Transaction } from "./answers.ts";
 import type { SafeApp } from "./service.ts";
 
 /** Reads it as a status. */
@@ -55,28 +59,51 @@ const statusOf = ({ detailedExecutionInfo, txHash, txStatus }: Transaction): Saf
 /** The pauses between two questions while Safe's service fails. */
 const growing = Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("1 minute")]);
 
-/** Asks with this hash, the one its owners sign and no other, and again when the next answer may be better. */
-const asked = (safeTxHash: string, schedule: Schedule.Schedule<Duration.Duration>) =>
-  transaction({ safeTxHash }).pipe(
-    Effect.retry({
-      schedule,
-      while: (error) => error.reason === "Refused" || error.reason === "NoAnswer",
-    }),
-    Effect.map(statusOf),
+/** Asks again when the next answer may be better. */
+const again = <A>(
+  question: Effect.Effect<A, SafeAppError, SafeApp>,
+  schedule: Schedule.Schedule<Duration.Duration>,
+) =>
+  Effect.retry(question, {
+    schedule,
+    while: ({ reason }) => reason === "Refused" || reason === "NoAnswer",
+  });
+
+/** Asks with this hash, the one its owners sign and no other. */
+const asked = (safeTxHash: string) => Effect.map(transaction({ safeTxHash }), statusOf);
+
+/** The hash the owners sign, in what a submit gave: the id of a handle, or the hash of a transaction. */
+const idOf = (pending: Tx.Pending) =>
+  pending._tag === "Handle" ? pending.id : (pending.hashes[0] ?? "");
+
+/** The same, once it is found to be of the Safe around the page. */
+const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeApp> =>
+  Effect.flatMap(info, ({ address, chainId }) =>
+    pending.from === address && pending.chainId === chainId
+      ? Effect.succeed(idOf(pending))
+      : Effect.fail(
+          new SafeAppError({
+            reason: "Outside",
+            message: `This was sent by ${pending.from} on chain ${pending.chainId}, and the page is in the Safe ${address} on chain ${chainId}, which knows nothing of it. Tx.wait follows it`,
+          }),
+        ),
   );
 
 type Asked = Effect.Effect<Safe.Status, SafeAppError, SafeApp>;
 
-/** Where a transaction stands. It fails when Safe{Wallet} cannot say for 7.5 seconds. */
-export const status = (safeTxHash: string): Asked =>
-  asked(safeTxHash, Schedule.upTo(growing, { times: 4 }));
+/** Where what was submitted stands. It fails when Safe{Wallet} cannot say for 7.5 seconds. */
+export const status = (pending: Tx.Pending): Asked =>
+  again(Effect.flatMap(ofSafe(pending), asked), Schedule.upTo(growing, { times: 4 }));
 
-/** The same, which fails when Safe{Wallet} cannot say for ten minutes. */
+/** What to follow of what was submitted, asked until Safe{Wallet} can say which Safe it is. */
+export const known = (pending: Tx.Pending) => again(ofSafe(pending), growing);
+
+/** Where a transaction stands. It fails when Safe{Wallet} cannot say for ten minutes. */
 export const patiently = (safeTxHash: string): Asked =>
-  asked(safeTxHash, Schedule.max([growing, Schedule.during("10 minutes")]));
+  again(asked(safeTxHash), Schedule.max([growing, Schedule.during("10 minutes")]));
 
 /** The same, asked until Safe{Wallet} can say. */
-export const persistently = (safeTxHash: string): Asked => asked(safeTxHash, growing);
+export const persistently = (safeTxHash: string): Asked => again(asked(safeTxHash), growing);
 
 /** Whether nothing can happen to it any more. */
 export const isOver = ({ _tag }: Safe.Status): boolean =>

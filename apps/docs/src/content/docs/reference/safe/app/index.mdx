@@ -36,7 +36,7 @@ const App = Signer.connected().pipe(
 | [`SafeApp.signedTypedData(data)`](/reference/safe/app/signed-message/#signedtypeddata) | function | The same, for typed data. |
 | [`SafeApp.SafeApp`](#the-service) | service | The page around: any question, and what is known of it. |
 | [`SafeApp.Around`](#who-is-around) | type | `"asking"`, `"safe"` or `"other"`. |
-| [`SafeApp.Error`, `SafeApp.SafeAppError`](#failures) | error | The page around did not give what it was asked for. |
+| [`SafeApp.Error`](#failures) | error | The page around did not give what it was asked for. |
 | [`SafeApp.Options`](/reference/safe/app/layer/#parameters) | type | `origins` and `timeout`, of the layer. |
 | [`SafeApp.Info`](/reference/safe/app/info/#returns) | type | A [`Safe.Info`](/reference/safe/#safeinfo), with `readOnly`. |
 | [`SafeApp.Balance`](/reference/safe/app/info/#safeappbalance) | type | What a Safe has of one token. |
@@ -85,12 +85,11 @@ const isSafe = Stream.unwrap(SafeApp.SafeApp.use((app) => Effect.succeed(app.cha
 
 ## Failures
 
-`SafeApp.Error` is a tagged error: its `_tag` is `"SafeAppError"`. The class is exported under both
-names.
+`SafeApp.Error` is a tagged error: its `_tag` is `"SafeAppError"`.
 
 | `reason` | When |
 | --- | --- |
-| `"Outside"` | the page is in no Safe, as far as is known |
+| `"Outside"` | the page is in no Safe, as far as is known. Or another account than the Safe sent what [`SafeApp.status`](/reference/safe/app/status/) is asked about |
 | `"NoAnswer"` | the page around did not answer this question in time |
 | `"Refused"` | it answered with an error, whose text is `answer` |
 | `"Unreadable"` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/), with the answer as its `value` |

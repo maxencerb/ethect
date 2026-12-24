@@ -120,7 +120,7 @@ anvil("An app in a Safe", (it) => {
         symbol: "ETH",
         decimals: 18,
         amount: ETHER - 5n,
-        value: "0",
+        worth: "0",
       });
     }),
   );
@@ -149,7 +149,7 @@ anvil("An app in a Safe", (it) => {
           const receipts = yield* Effect.forkChild(Tx.wait(pending), { startImmediately: true });
           const seen: Array<string> = [];
           // the owners act on what the app shows
-          yield* SafeApp.changes(pending, { every: "10 millis" }).pipe(
+          yield* SafeApp.changes(pending, { interval: "10 millis" }).pipe(
             Stream.runForEach((status) => {
               seen.push(status._tag);
               if (status._tag === "Confirming") return page.confirm(id, carol);
@@ -299,6 +299,39 @@ anvil("An app in a Safe", (it) => {
         assert.strictEqual((yield* SafeApp.status(pending))._tag, "Confirming");
         const unknown = yield* Effect.flip(Tx.wait(pending));
         assert.strictEqual(unknown._tag, "SignerError");
+      }).pipe(quickly, Effect.provide(App));
+    }),
+  );
+
+  it.effect("says at once that it is not the Safe's, when another wallet sent it", () =>
+    Effect.gen(function* () {
+      const { alice, page } = yield* twoOfThree;
+      const other = yield* TestWallet.make({ accounts: [alice] });
+      const App = Signer.connected().pipe(
+        Layer.provideMerge(Connection.layer()),
+        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(page.layer),
+      );
+      yield* Effect.gen(function* () {
+        yield* Connection.reconnect;
+        const ofSafe = yield* Tx.submit({ to: bob });
+        yield* Connection.connect(other.wallet);
+        const sent = yield* Tx.submit({ to: bob });
+        const questions = [
+          SafeApp.status(sent),
+          Stream.runDrain(SafeApp.changes(sent)),
+          // the Safe of this address on another chain is another Safe
+          SafeApp.status({ ...ofSafe, chainId: 1 }),
+          Stream.runDrain(SafeApp.changes({ ...ofSafe, chainId: 1 })),
+        ];
+        for (const question of questions) {
+          const refused = yield* Effect.flip(Effect.asVoid(question));
+          assert.strictEqual(refused.reason, "Outside");
+          assert.include(refused.message, `the page is in the Safe ${page.address}`);
+        }
+        const { message } = yield* Effect.flip(SafeApp.status(sent));
+        assert.include(message, `sent by ${alice} on chain 31337`);
+        assert.strictEqual((yield* SafeApp.status(ofSafe))._tag, "Confirming");
       }).pipe(quickly, Effect.provide(App));
     }),
   );

@@ -38,12 +38,13 @@ A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Exec
 
 - **Type:** [`Tx.Pending`](/reference/tx/wait/#txpending)
 
-What `Tx.submit` gave in a Safe. What another wallet gave is not known here: Safe\{Wallet} refuses
-it.
+What `Tx.submit` gave with the Safe around the page. **What another account sent fails at once, with
+`"Outside"`**: a visitor inside a Safe can pick another wallet of your list. Follow that one with
+[`Tx.wait`](/reference/tx/wait/), as [the guide](/guides/inside-a-safe/#show-who-has-signed) does.
 
 ## changes
 
-- **Type:** `(pending: Tx.Pending, options?: { every?: Duration.Input }) => Stream<Safe.Status, SafeApp.Error, SafeApp.SafeApp>`
+- **Type:** `(pending: Tx.Pending, options?: { interval?: Duration.Input }) => Stream<Safe.Status, SafeApp.Error, SafeApp.SafeApp>`
 
 The status now, then each time it changes. The stream ends with the last state: `Executed`,
 `Failed` or `Replaced`.
@@ -64,7 +65,7 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
 // "Executed, 2 of 2"
 ```
 
-`every` is how often it is asked. The default is 5 seconds. Safe\{Wallet} tells a page nothing by
+`interval` is how often it is asked. The default is 5 seconds. Safe\{Wallet} tells a page nothing by
 itself, so it has to be asked.
 
 ## Behavior
@@ -72,8 +73,8 @@ itself, so it has to be asked.
 - **One bad moment loses nothing.** A question that is refused or not answered is asked again.
   `status` asks four times more, over 7.5 seconds, before it fails.
 - **`changes` goes on through an outage.** It asks less and less often, down to once a minute, and
-  says the next state when there is one. It fails when the page is in no Safe, or when an answer
-  cannot be read.
+  says the next state when there is one. It fails when the page is in no Safe, when another account
+  sent it, or when an answer cannot be read.
 - **A deleted transaction has no last state.** An owner can delete one before it is executed.
   Safe\{Wallet} then answers as when its service is down, and `changes` goes on asking. Give the
   user a way to [forget it](/guides/inside-a-safe/#show-who-has-signed).
@@ -87,7 +88,7 @@ itself, so it has to be asked.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeAppError` | `"Outside"` | the page is in no Safe |
+| `SafeAppError` | `"Outside"` | the page is in no Safe, or another account sent it. The message says which |
 | `SafeAppError` | `"Refused"` | Safe\{Wallet} does not know the transaction, or Safe's service failed. Its answer does not say which |
 | `SafeAppError` | `"NoAnswer"` | it did not answer |
 | `SafeAppError` | `"Unreadable"` | it answered in another shape |
@@ -98,12 +99,14 @@ itself, so it has to be asked.
 
 <Requests>
   <Phase when="`SafeApp.status(pending)`">
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it the account that sent it?</Request>
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash">by the `id` of the handle</Request>
     <Case when="refused, or no answer in 10 s">
       <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5, 1, 2 and 4 s">again</Request>
     </Case>
   </Phase>
   <Phase when="`SafeApp.changes(pending)`">
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">the same, once</Request>
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s">a state that did not change is not said again</Request>
     <Case when="refused, or no answer in 10 s">
       <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5 s, then twice as long, up to 1 min">until it answers</Request>
