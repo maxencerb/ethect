@@ -81,9 +81,10 @@ export class Sender extends Context.Service<
      * sends nothing either.
      *
      * `Tx.speedUp` and `Tx.cancel` ask for it. A signer that does not decide the nonce of its
-     * transactions, such as a wallet, leaves it out: a call sent at another nonce would be made twice.
+     * transactions, such as a wallet, fails with `Tx.Unsupported`, reason `"replacement"`: a call sent
+     * at another nonce would be made twice.
      */
-    readonly replace?: (request: {
+    readonly replace: (request: {
       readonly call: Call.Encoded;
       readonly from: Address.Address;
       readonly chainId: number;

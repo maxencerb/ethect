@@ -18,6 +18,7 @@ import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender } from "../service.ts";
+import { onChain } from "../onChain.ts";
 import * as Refusals from "../refusals.ts";
 import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
@@ -49,19 +50,6 @@ const serialised = <A>(result: Result.Result<A, Transaction.Error>) =>
     error.reason === "UnsupportedType"
       ? new TxUnsupported({ reason: "signing", message: error.message })
       : failed("Unknown", error.message),
-  );
-
-/** A transaction is for the chain of the transport it is sent on. */
-const onChain = (chainId: number) =>
-  Effect.flatMap(transportChainId, (actual) =>
-    actual === chainId
-      ? Effect.void
-      : Effect.fail(
-          failed(
-            "ChainMismatch",
-            `The calls are for chain ${chainId}, and the transport in context is on chain ${actual}`,
-          ),
-        ),
   );
 
 /**
