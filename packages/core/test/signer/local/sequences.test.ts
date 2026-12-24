@@ -448,10 +448,14 @@ const run = Effect.fnUntraced(function* (
   /**
    * Whether the program sent something at the nonce of one that was on its way, and that came
    * first: the nonces of the authorizations of the other one are free then, and it may still arrive.
+   * What another program sent was never on its way from here.
    */
   const isOvertaken = (at: number) => {
-    const { nonce, left } = node.taken[at]!;
-    return node.taken.slice(left, at).some((one) => one.nonce === nonce && chosen.has(one.value));
+    const late = node.taken[at];
+    if (late === undefined) return false;
+    return node.taken
+      .slice(late.left, at)
+      .some((one) => one.nonce === late.nonce && chosen.has(one.value));
   };
 
   const inPlace = () => {
