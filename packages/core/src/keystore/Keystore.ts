@@ -7,10 +7,10 @@
  * written by a log, a span or a failure, nor is anything the file holds.
  */
 import { Effect, Predicate, Redacted, Result } from "effect";
-import { randomBytes } from "../crypto/random.ts";
+import { randomBytes, uuid } from "../crypto/random.ts";
 import * as Secp256k1 from "../crypto/Secp256k1.ts";
 import * as Hex from "../primitives/Hex.ts";
-import { aes, derived, macOf } from "./cipher.ts";
+import { aes, derived, macOf, subtleCrypto } from "./cipher.ts";
 import { KeystoreError } from "./errors.ts";
 import { type Kdf, read } from "./file.ts";
 
@@ -40,6 +40,13 @@ const addressOf = (key: Uint8Array) =>
     Result.mapError(Result.flatMap(Secp256k1.publicKey(key), Secp256k1.address), invalidKey),
   );
 
+/** A key with the zeros it starts with, which the first files of geth left out. */
+const padded = (key: Uint8Array): Uint8Array => {
+  const whole = new Uint8Array(32);
+  whole.set(key, 32 - key.length);
+  return whole;
+};
+
 /** Runs `use` with secret bytes, which are wiped after, whatever happens. */
 const wiping = <A, E>(
   bytes: Uint8Array,
@@ -60,24 +67,27 @@ export const decrypt = (
   password: Redacted.Redacted<string>,
 ): Effect.Effect<Redacted.Redacted<string>, KeystoreError> =>
   Effect.gen(function* () {
+    const subtle = yield* subtleCrypto();
     const { kdf, iv, ciphertext, mac, address } = yield* Effect.fromResult(read(file));
-    return yield* wiping(yield* derived(kdf, textOf(password)), (derived) =>
+    return yield* wiping(yield* derived(subtle, kdf, textOf(password)), (derived) =>
       Effect.gen(function* () {
         if (macOf(derived, ciphertext) !== mac)
           return yield* failed(
             "WrongPassword",
             "The password is not the one of this file, or the file was changed since it was written",
           );
-        return yield* wiping(yield* aes(derived, iv, ciphertext), (key) =>
-          Effect.gen(function* () {
-            const owner = yield* addressOf(key);
-            if (address !== undefined && address !== owner)
-              return yield* failed(
-                "AddressMismatch",
-                "The address the file names is not the one of the key it holds",
-              );
-            return Redacted.make<string>(Hex.fromBytes(key));
-          }),
+        return yield* wiping(yield* aes(subtle, derived, iv, ciphertext), (held) =>
+          wiping(padded(held), (key) =>
+            Effect.gen(function* () {
+              const owner = yield* addressOf(key);
+              if (address !== undefined && address !== owner)
+                return yield* failed(
+                  "AddressMismatch",
+                  "The address the file names is not the one of the key it holds",
+                );
+              return Redacted.make<string>(Hex.fromBytes(key));
+            }),
+          ),
         );
       }),
     );
@@ -85,13 +95,6 @@ export const decrypt = (
 
 /** What geth asks for: a second of work and 256 MiB, for each password that is tried. */
 const COST = { N: 2 ** 18, r: 8, p: 1 };
-
-/** 16 random bytes as the text of a UUID of version 4. */
-const uuid = (bytes: Uint8Array): string => {
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  return digits(bytes).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
-};
 
 /** Hex with no prefix, as the format writes it. */
 const digits = (bytes: Uint8Array): string => Hex.fromBytes(bytes).slice(2);
@@ -106,6 +109,7 @@ export const encrypt = (
   password: Redacted.Redacted<string>,
 ): Effect.Effect<string, KeystoreError> =>
   Effect.gen(function* () {
+    const subtle = yield* subtleCrypto();
     const held = Result.getOrUndefined(Result.try((): unknown => Redacted.value(key)));
     const bytes = Secp256k1.privateKey(Predicate.isString(held) ? held : "");
     return yield* wiping(yield* Effect.fromResult(Result.mapError(bytes, invalidKey)), (key) =>
@@ -113,9 +117,9 @@ export const encrypt = (
         const address = yield* addressOf(key);
         const kdf: Kdf = { name: "scrypt", ...COST, salt: yield* randomBytes(32) };
         const iv = yield* randomBytes(16);
-        const id = uuid(yield* randomBytes(16));
-        return yield* wiping(yield* derived(kdf, textOf(password)), (derived) =>
-          Effect.map(aes(derived, iv, key), (ciphertext) =>
+        const id = yield* uuid();
+        return yield* wiping(yield* derived(subtle, kdf, textOf(password)), (derived) =>
+          Effect.map(aes(subtle, derived, iv, key), (ciphertext) =>
             JSON.stringify({
               address: address.slice(2),
               crypto: {

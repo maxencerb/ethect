@@ -13,6 +13,7 @@ export type Kdf = { readonly salt: Uint8Array } & (
 export interface File {
   readonly kdf: Kdf;
   readonly iv: Uint8Array;
+  /** The key, encrypted: 32 bytes, or fewer when the zeros it starts with were left out. */
   readonly ciphertext: Uint8Array;
   /** 64 lowercase digits, with no prefix. */
   readonly mac: string;
@@ -26,7 +27,13 @@ type Read<A> = Result.Result<A, KeystoreError>;
  * The most rounds a file may ask for: `n * r * p` of scrypt, or `c` of PBKDF2. It is twice what
  * geth asks for. For scrypt it is 512 MiB too, as a round of it holds 128 bytes.
  */
-export const MOST_ROUNDS = 2 ** 22;
+const MOST_ROUNDS = 2 ** 22;
+
+/**
+ * The most a file may ask of `r * p`, which geth and the specification leave at 8. scrypt starts
+ * and ends with a hash of `128 * r * p` bytes that nothing can cut or interrupt.
+ */
+const MOST_WIDE = 1024;
 
 const refused = (reason: KeystoreError["reason"], message: string) =>
   Result.fail(new KeystoreError({ reason, message }));
@@ -42,21 +49,24 @@ const fields = (value: unknown): Record<string, unknown> =>
     : {};
 
 /** The digits of hex, with the `0x` prefix or without it. `size` is in bytes: any when absent. */
-const digits = (field: string, value: unknown, size?: number): Read<string> => {
+const digits = (field: string, value: unknown, size?: number, least = size): Read<string> => {
   const text = Predicate.isString(value)
     ? /^(?:0x)?((?:[\da-f]{2})*)$/i.exec(value)?.[1]
     : undefined;
-  return text === undefined || (size !== undefined && text.length !== size * 2)
-    ? invalid(field, size === undefined ? "hex" : `${size} bytes of hex`)
-    : Result.succeed(text.toLowerCase());
+  const isSized =
+    size === undefined ||
+    (text !== undefined && text.length <= size * 2 && text.length >= (least ?? 0) * 2);
+  if (text !== undefined && isSized) return Result.succeed(text.toLowerCase());
+  const range = least === size ? size : `${least} to ${size}`;
+  return invalid(field, size === undefined ? "hex" : `${range} bytes of hex`);
 };
 
-const bytes = (field: string, value: unknown, size?: number): Read<Uint8Array> =>
-  Result.map(digits(field, value, size), (text) => Bytes.fromDigits(text));
+const bytes = (field: string, value: unknown, size?: number, least?: number): Read<Uint8Array> =>
+  Result.map(digits(field, value, size, least), (text) => Bytes.fromDigits(text));
 
-/** A whole number of `least` or more. */
+/** A whole number of `least` or more. One that is far too large is left to the limits below. */
 const count = (field: string, value: unknown, least = 1): Read<number> =>
-  Number.isSafeInteger(value) && (value as number) >= least
+  Number.isInteger(value) && (value as number) >= least
     ? Result.succeed(value as number)
     : invalid(field, `a whole number, ${least} or more`);
 
@@ -91,14 +101,19 @@ const kdfOf = (name: unknown, params: Record<string, unknown>): Read<Kdf> =>
         "TooCostly",
         `The file asks for ${rounds} rounds of ${name}, and at most ${MOST_ROUNDS} are done here`,
       );
+    if (kdf.name === "scrypt" && kdf.r * kdf.p > MOST_WIDE)
+      return yield* refused(
+        "TooCostly",
+        `The file asks for scrypt with \`r\` times \`p\` of ${kdf.r * kdf.p}, and at most ${MOST_WIDE} is done here`,
+      );
     return kdf;
   });
 
 /** Reads the text of a keystore, or says what is wrong with it. */
 export const read = (text: string): Read<File> =>
   Result.gen(function* () {
-    // What the parser fails with quotes the text: it is dropped.
-    const file = fields(Result.getOrUndefined(Result.try((): unknown => JSON.parse(text))));
+    // What the parser fails with quotes the text: it is dropped. A byte order mark is trimmed.
+    const file = fields(Result.getOrUndefined(Result.try((): unknown => JSON.parse(text.trim()))));
     const crypto = fields(file["crypto"]);
     if (!Predicate.isObject(file["crypto"]))
       return yield* refused(
@@ -107,7 +122,7 @@ export const read = (text: string): Read<File> =>
       );
     if (file["version"] === undefined) return yield* invalid("`version`", "3");
     // the first files wrote it as text
-    if (Number(file["version"]) !== 3)
+    if (file["version"] !== 3 && file["version"] !== "3")
       return yield* refused("Unsupported", "Only version 3 of the format is read here");
     if (!Predicate.isString(crypto["cipher"])) return yield* invalid("`cipher`", "a name");
     if (crypto["cipher"] !== "aes-128-ctr")
@@ -117,7 +132,8 @@ export const read = (text: string): Read<File> =>
       );
     return {
       iv: yield* bytes("`iv`", fields(crypto["cipherparams"])["iv"], 16),
-      ciphertext: yield* bytes("`ciphertext`", crypto["ciphertext"], 32),
+      // the first files of geth left out the zeros a key starts with
+      ciphertext: yield* bytes("`ciphertext`", crypto["ciphertext"], 32, 1),
       mac: yield* digits("`mac`", crypto["mac"], 32),
       // some tools leave it empty, so that the file does not say whose it is
       address: file["address"] ? `0x${yield* digits("`address`", file["address"], 20)}` : undefined,

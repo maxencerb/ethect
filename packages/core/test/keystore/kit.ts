@@ -15,6 +15,43 @@ export const opened = (file: string, password: string = PASSWORD) =>
 /** What a file is refused for. */
 export const refused = (file: string, password?: string) => Effect.flip(opened(file, password));
 
+/** Bytes `crypto.subtle` was given or gave: what they were then, and the same bytes now. */
+interface Seen {
+  readonly by: string;
+  readonly was: string;
+  readonly now: Uint8Array;
+}
+
+/** The `crypto` of the platform, and all that went through its `subtle` in clear. */
+export const watched = () => {
+  const seen: Array<Seen> = [];
+  const see = (by: string, bytes: Uint8Array) => {
+    // the whole buffer: a part of it that is wiped says nothing of the rest
+    seen.push({ by, was: hex(bytes), now: new Uint8Array(bytes.buffer) });
+    return bytes;
+  };
+  const real = globalThis.crypto.subtle;
+  const subtle: Partial<SubtleCrypto> = {
+    importKey: (...args: ReadonlyArray<any>) => {
+      see(`${args[2]} key`, args[1]);
+      return (real.importKey as any)(...args);
+    },
+    deriveBits: async (...args) => {
+      const bits = await real.deriveBits(...args);
+      see("derived", new Uint8Array(bits));
+      return bits;
+    },
+    encrypt: async (algorithm, key, data) => {
+      see("given to AES", data as Uint8Array);
+      const answer = await real.encrypt(algorithm, key, data);
+      see("made by AES", new Uint8Array(answer));
+      return answer;
+    },
+  };
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  return { seen, crypto: { subtle, getRandomValues } as unknown as Crypto };
+};
+
 const hex = (bytes: Uint8Array) => Hex.fromBytes(bytes).slice(2);
 
 /**

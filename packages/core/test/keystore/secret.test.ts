@@ -1,9 +1,10 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
+import * as WebCrypto from "effect/crypto/WebCrypto";
 import { Keystore } from "../../src/index.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
-import { KEY, PASSWORD, written } from "./kit.ts";
+import { KEY, opened, PASSWORD, refused, watched, written } from "./kit.ts";
 
 /** A file that opens with the password, with the marker in one of its fields. */
 const marked = (change: (file: ReturnType<typeof written>) => object) =>
@@ -62,5 +63,51 @@ describe("a keystore stays secret", () => {
       assert.notInclude(shown.join("\n"), KEY.slice(2));
       assert.strictEqual(Redacted.value(key), KEY);
     }),
+  );
+
+  it.effect("the bytes of the password, of what it gives and of the key are wiped after", () =>
+    Effect.gen(function* () {
+      const file = written({ kdf: "pbkdf2" });
+      const { ciphertext } = file.crypto;
+      const password = Buffer.from(PASSWORD).toString("hex");
+      const key = KEY.slice(2);
+      const address = "70997970c51812dc3a010c7d01b50e0d17dc79c8";
+      const steps = ["PBKDF2 key", "derived", "AES-CTR key", "given to AES", "made by AES"];
+
+      const using = Effect.fnUntraced(function* (run: Effect.Effect<unknown, unknown>) {
+        const { seen, crypto } = watched();
+        yield* Effect.provideService(run, WebCrypto.WebCrypto, crypto);
+        for (const { by, was, now } of seen)
+          if (was !== ciphertext) assert.deepStrictEqual(now, new Uint8Array(now.length), by);
+        return Object.fromEntries(seen.map(({ by, was }) => [by, was]));
+      });
+
+      const open = yield* using(opened(JSON.stringify(file)));
+      assert.deepStrictEqual(Object.keys(open), steps);
+      assert.strictEqual(open["PBKDF2 key"], password);
+      assert.strictEqual(open["made by AES"], key);
+      // and when it fails, before the key is decrypted and after
+      const wrong = yield* using(refused(JSON.stringify(file), "another"));
+      assert.deepStrictEqual(Object.keys(wrong), steps.slice(0, 2));
+      const other = yield* using(refused(JSON.stringify({ ...file, address })));
+      assert.strictEqual(other["made by AES"], key);
+    }),
+  );
+
+  it.effect(
+    "so are those of a key that is encrypted",
+    () =>
+      Effect.gen(function* () {
+        const { seen, crypto } = watched();
+        yield* Keystore.encrypt(Redacted.make(KEY), Redacted.make(PASSWORD)).pipe(
+          Effect.provideService(WebCrypto.WebCrypto, crypto),
+        );
+        const [derived, key, encrypted] = seen;
+        assert.strictEqual(key?.was, KEY.slice(2));
+        for (const now of [key?.now, derived?.now]) assert.deepStrictEqual(now, new Uint8Array(32));
+        // what is written in the file is no secret
+        assert.notDeepEqual(encrypted?.now, new Uint8Array(32));
+      }),
+    60_000,
   );
 });

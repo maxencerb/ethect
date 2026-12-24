@@ -1,9 +1,9 @@
 import { assert, describe, it, vi } from "@effect/vitest";
-import { Effect, Fiber, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Redacted } from "effect";
 import * as WebCrypto from "effect/crypto/WebCrypto";
 import { privateKeyToAddress } from "viem/accounts";
 import { Keystore, Signer, Signing } from "../../src/index.ts";
-import { ADDRESS, KEY, opened, PASSWORD, refused, written } from "./kit.ts";
+import { ADDRESS, KEY, opened, PASSWORD, refused, watched, written } from "./kit.ts";
 
 /** The two files of the specification of the format, with the key and the password it gives. */
 const SPECIFICATION = {
@@ -46,6 +46,24 @@ const SPECIFICATION = {
   }`,
 };
 
+/** Two files of the first versions of geth, whose keys start with zeros it left out. */
+const SHORT = [
+  {
+    key: "fa7b3db73dc7dfdf8c5fbdb796d741e4488628c41fc4febd9160a866ba0f35",
+    iv: "e0c41130a323adc1446fc82f724bca2f",
+    ciphertext: "9517cd5bdbe69076f9bf5057248c6c050141e970efa36ce53692d5d59a3984",
+    salt: "711f816911c92d649fb4c84b047915679933555030b3552c1212609b38208c63",
+    mac: "d5e116151c6aa71470e67a7d42c9620c75c4d23229847dcc127794f0732b0db5",
+  },
+  {
+    key: "81c29e8142bb6a81bef5a92bda7a8328a5c85bb2f9542e76f9b0f94fc018",
+    iv: "3ca92af36ad7c2cd92454c59cea5ef00",
+    ciphertext: "108b7d34f3442fc26ab1ab90ca91476ba6bfa8c00975a49ef9051dc675aa",
+    salt: "d0769e608fb86cda848065642a9c6fa046845c928175662b8e356c77f914cd3b",
+    mac: "75d0e6759f7b3cefa319c3be41680ab6beea7d8328653474bd06706d4cc67420",
+  },
+];
+
 /** A file with its `crypto` changed. */
 const changed = (crypto: object) => {
   const file = written();
@@ -55,6 +73,14 @@ const changed = (crypto: object) => {
 /** A file with the parameters of its scrypt changed. */
 const asking = (kdfparams: object) =>
   changed({ kdfparams: { ...written().crypto.kdfparams, ...kdfparams } });
+
+/** What an effect dies with. */
+const deathOf = (effect: Effect.Effect<unknown, unknown>) =>
+  effect.pipe(
+    Effect.as("nothing"),
+    Effect.catchDefect((defect) => Effect.succeed(String(defect))),
+    Effect.orDie,
+  );
 
 describe("Keystore.decrypt", () => {
   for (const kdf of ["pbkdf2", "scrypt"] as const)
@@ -85,6 +111,23 @@ describe("Keystore.decrypt", () => {
       };
       for (const [name, file] of Object.entries(files))
         assert.strictEqual(yield* opened(JSON.stringify(file)), KEY, name);
+    }),
+  );
+
+  it.effect("a key of 30 or 31 bytes, as the first versions of geth wrote it", () =>
+    Effect.gen(function* () {
+      for (const { key, iv, ciphertext, salt, mac } of SHORT) {
+        const kdfparams = { dklen: 32, n: 2, r: 8, p: 1, salt };
+        const file = changed({ cipherparams: { iv }, ciphertext, kdfparams, mac });
+        assert.strictEqual(yield* opened(file, "foo"), `0x${key.padStart(64, "0")}`);
+      }
+    }),
+  );
+
+  it.effect("a file that starts with a byte order mark, as Windows writes one", () =>
+    Effect.gen(function* () {
+      const mark = String.fromCharCode(0xfeff);
+      assert.strictEqual(yield* opened(`${mark}${JSON.stringify(written())}\n`), KEY);
     }),
   );
 
@@ -130,23 +173,28 @@ describe("Keystore.decrypt", () => {
   it.effect("another password is refused, before anything is decrypted", () =>
     Effect.gen(function* () {
       const file = JSON.stringify(written());
-      let asked = 0;
-      const watched = new Proxy(globalThis.crypto, {
-        get: (crypto, name) => {
-          if (name === "subtle") asked += 1;
-          return Reflect.get(crypto, name, crypto);
-        },
-      });
+      const { seen, crypto } = watched();
+      const using = Effect.provideService(WebCrypto.WebCrypto, crypto);
       for (const password of ["", "Correct horse battery staple", `${PASSWORD} `]) {
-        const error = yield* refused(file, password).pipe(
-          Effect.provideService(WebCrypto.WebCrypto, watched),
-        );
+        const error = yield* using(refused(file, password));
         assert.strictEqual(error._tag, "KeystoreError");
         assert.strictEqual(error.reason, "WrongPassword");
       }
-      assert.strictEqual(asked, 0);
-      yield* opened(file).pipe(Effect.provideService(WebCrypto.WebCrypto, watched));
-      assert.isAbove(asked, 0);
+      assert.deepStrictEqual(seen, []);
+      yield* using(opened(file));
+      assert.isNotEmpty(seen);
+    }),
+  );
+
+  it.effect("each digit of what checks the password counts", () =>
+    Effect.gen(function* () {
+      const file = written();
+      for (const at of [0, 8, 31, 63]) {
+        const digit = file.crypto.mac[at] === "0" ? "1" : "0";
+        const mac = `${file.crypto.mac.slice(0, at)}${digit}${file.crypto.mac.slice(at + 1)}`;
+        const error = yield* refused(JSON.stringify({ ...file, crypto: { ...file.crypto, mac } }));
+        assert.strictEqual(error.reason, "WrongPassword", `digit ${at}`);
+      }
     }),
   );
 
@@ -194,7 +242,7 @@ describe("Keystore.decrypt", () => {
         [changed({ cipher: undefined }), "`cipher`"],
         [changed({ cipherparams: undefined }), "`iv`"],
         [changed({ cipherparams: { iv: "00" } }), "`iv`"],
-        [changed({ ciphertext: "00".repeat(31) }), "`ciphertext`"],
+        [changed({ ciphertext: "" }), "`ciphertext`"],
         [changed({ ciphertext: "00".repeat(33) }), "`ciphertext`"],
         [changed({ ciphertext: "zz".repeat(32) }), "`ciphertext`"],
         [changed({ ciphertext: `${"00".repeat(32)}\n` }), "`ciphertext`"],
@@ -236,6 +284,11 @@ describe("Keystore.decrypt", () => {
         [JSON.stringify({ ...written(), version: 1 }), "version 3"],
         [JSON.stringify({ ...written(), version: "1" }), "version 3"],
         [JSON.stringify({ ...written(), version: 4 }), "version 3"],
+        ...[[3], "0x3", " 3 ", "3.0", "03", true, null].map(
+          (version) => [JSON.stringify({ ...written(), version }), "version 3"] as const,
+        ),
+        // text of a value like this one is more than the stack holds
+        [`{"version":${"[".repeat(20_000)}3${"]".repeat(20_000)},"crypto":{}}`, "version 3"],
         [changed({ cipher: "aes-128-cbc" }), "`aes-128-ctr`"],
         [changed({ kdf: "argon2id" }), "`scrypt` and `pbkdf2`"],
         [changed({ kdf: "pbkdf2", kdfparams: pbkdf2 }), "`hmac-sha256`"],
@@ -253,6 +306,7 @@ describe("Keystore.decrypt", () => {
       const pbkdf2 = { dklen: 32, salt: "", c: 2 ** 22 + 1, prf: "hmac-sha256" };
       const files = [
         asking({ n: 2 ** 30 }),
+        asking({ n: 2 ** 53 }),
         asking({ n: 2 ** 1000 }),
         asking({ n: 2 ** 20, r: 8 }),
         asking({ r: 2 ** 40 }),
@@ -263,10 +317,34 @@ describe("Keystore.decrypt", () => {
       const start = performance.now();
       for (const file of files) {
         const error = yield* refused(file);
-        assert.include(["TooCostly", "InvalidFile"], error.reason);
-        if (error.reason === "TooCostly") assert.include(error.message, "4194304");
+        assert.strictEqual(error.reason, "TooCostly");
+        assert.include(error.message, "4194304");
       }
       assert.isBelow(performance.now() - start, 1000);
+    }),
+  );
+
+  it.effect("a file whose rounds are few, and whose hashes nothing can cut, is refused too", () =>
+    Effect.gen(function* () {
+      const files = [
+        asking({ n: 2, r: 1, p: 2 ** 21 }),
+        asking({ n: 2, r: 2 ** 21, p: 1 }),
+        asking({ n: 2, r: 1, p: 1025 }),
+        asking({ n: 2, r: 1025, p: 1 }),
+      ];
+      const start = performance.now();
+      for (const file of files) {
+        const error = yield* refused(file);
+        assert.strictEqual(error.reason, "TooCostly");
+        assert.include(error.message, "at most 1024");
+      }
+      assert.isBelow(performance.now() - start, 1000);
+      // the most: it is done, and the password is not the one
+      for (const most of [
+        { r: 1, p: 1024 },
+        { r: 1024, p: 1 },
+      ])
+        assert.strictEqual((yield* refused(asking({ n: 2, ...most }))).reason, "WrongPassword");
     }),
   );
 
@@ -283,40 +361,53 @@ describe("Keystore.decrypt", () => {
 
   it.live("one that is interrupted stops its work", () =>
     Effect.gen(function* () {
-      // the most a file may ask for: seconds of work, in slices of 10 ms
-      const slices = vi.spyOn(globalThis, "setTimeout");
+      // scrypt gives the thread back between two slices, and goes on when the promise resolves
+      let slices = 0;
+      let goOn = () => {};
+      const paused = yield* Deferred.make<void>();
+      const pause = () => {
+        slices += 1;
+        Deferred.doneUnsafe(paused, Effect.void);
+        return new Promise<void>((resolve) => {
+          if (slices === 1) goOn = resolve;
+        });
+      };
+      vi.stubGlobal("scheduler", { yield: pause });
       const fiber = yield* Effect.forkChild(refused(asking({ n: 2 ** 19, r: 8, p: 1 })));
-      yield* Effect.sleep(100);
+      yield* Deferred.await(paused);
       yield* Fiber.interrupt(fiber);
-      yield* Effect.sleep(20);
-      const done = slices.mock.calls.length;
-      assert.isAbove(done, 2);
-      yield* Effect.sleep(200);
-      // the sleep of this test is one more
-      assert.isAtMost(slices.mock.calls.length - done, 3);
-      slices.mockRestore();
+      goOn();
+      // the slice that would follow is over when the next task runs
+      yield* Effect.promise(() => new Promise((next) => setImmediate(next)));
+      assert.strictEqual(slices, 1);
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals()))),
+  );
+
+  it.effect("a password that is no string is a defect", () =>
+    Effect.gen(function* () {
+      const file = JSON.stringify(written());
+      const wiped = Redacted.make(PASSWORD);
+      Redacted.wipeUnsafe(wiped);
+      const unset = Redacted.make(undefined as unknown as string);
+      assert.include(yield* deathOf(Keystore.decrypt(file, unset)), "got undefined");
+      assert.include(yield* deathOf(Keystore.decrypt(file, wiped)), "wiped");
     }),
   );
 
-  it.effect(
-    "a password that is no string is a defect, and so is a page with no crypto.subtle",
-    () =>
-      Effect.gen(function* () {
-        const file = JSON.stringify(written());
-        const wiped = Redacted.make(PASSWORD);
-        Redacted.wipeUnsafe(wiped);
-        const unset = Redacted.make(undefined as unknown as string);
-        const said = (effect: Effect.Effect<unknown, unknown>) =>
-          effect.pipe(
-            Effect.as("nothing"),
-            Effect.catchDefect((defect) => Effect.succeed(String(defect))),
-            Effect.orDie,
-          );
-        assert.include(yield* said(Keystore.decrypt(file, unset)), "got undefined");
-        assert.include(yield* said(Keystore.decrypt(file, wiped)), "wiped");
-        const insecure = { getRandomValues: () => undefined } as unknown as Crypto;
-        const page = Effect.provideService(opened(file), WebCrypto.WebCrypto, insecure);
-        assert.include(yield* said(page), "crypto.subtle is not available");
-      }),
+  it.effect("so is a page with no crypto.subtle, and it is said before anything else", () =>
+    Effect.gen(function* () {
+      const password = Redacted.make(PASSWORD);
+      for (const crypto of [{ getRandomValues: () => undefined }, undefined]) {
+        const page = <A, E>(effect: Effect.Effect<A, E>) =>
+          Effect.provideService(effect, WebCrypto.WebCrypto, crypto as unknown as Crypto);
+        const nothing = Redacted.make("");
+        // neither is read far enough to say that it is no file, and no key
+        for (const died of [
+          yield* deathOf(page(Keystore.decrypt("", password))),
+          yield* deathOf(page(Keystore.encrypt(nothing, password))),
+        ])
+          assert.include(died, "crypto.subtle is not available");
+      }
+    }),
   );
 });

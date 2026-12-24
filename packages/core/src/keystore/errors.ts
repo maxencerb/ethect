@@ -2,7 +2,8 @@ import { Data } from "effect";
 
 /**
  * A keystore that gives no key, or a key that cannot be put in one. Exported as
- * `Keystore.Error`. `message` quotes nothing of the file, the password or the key.
+ * `Keystore.Error`. `message` quotes nothing of the password or the key, and of the file only how much
+ * work it asks for.
  */
 export class KeystoreError extends Data.TaggedError("KeystoreError")<{
   /**
