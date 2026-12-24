@@ -69,7 +69,8 @@ A page is a range of blocks, the deposits in it, and where it ends.
 - **The past comes in ranges as wide as your node accepts.** A node limits how many blocks or
   logs one request may cover. The limit is found for you: you do not cut ranges by hand. When
   you know it, `maxRange: 10_000` asks for no more from the first request on.
-- **Then each new block is a page.** The same loop reads the past and follows the chain.
+- **Then the new blocks come, one page at a time.** The same loop reads the past and follows the
+  chain. A page is one block, or a few that came together.
 - **A range with no deposit is a page too**, with no events. Where to go on moves all the same.
 - **`head` says how far you are.** The indexer has caught up when `page.toBlock` is
   `page.head`, less the confirmations.
@@ -85,8 +86,10 @@ nothing in `after`.
 - **Save the deposits and the end of the page in one write.** In a database, that is one
   transaction. A crash then leaves a page saved whole or not at all, and never deposits
   without their page.
-- **Nothing is missed, and nothing comes twice.** The pages follow each other: each starts at
-  the block after the one before it.
+- **Each page starts at the block after the one before it.** Only a reorg makes one start
+  earlier.
+- **One store per chain.** A node of development that starts again is another chain: start with
+  an empty store too.
 
 ## When the node is away
 
@@ -114,6 +117,9 @@ export const patient = (vault: Address.Address) =>
     Stream.runForEach((page) => Effect.sync(() => store.save(page))),
   );
 ```
+
+**Keep the `suspend`.** `after` is read when the stream is made. Without it, a retry starts from
+the pages saved when the program started, and saves the later ones again.
 
 A stop, a crash and a node that was away are the same case: the pages go on after the last one
 saved.
@@ -170,13 +176,17 @@ The indexer is the one above without `confirmations`. With only the last page in
 reorg while it was stopped makes it read 64 blocks again. With the last 64 pages, it reads what
 changed.
 
-| | The simple way | The fast way |
-| --- | --- | --- |
-| `confirmations` | larger than any reorg | none |
-| A deposit is saved | that many blocks later | as soon as its block exists |
-| `save` | adds | replaces from `page.fromBlock` on, then adds |
-| `after` holds | the end of the last page | the ends of the last 64 pages |
-| What it does not see | a reorg deeper than `confirmations` | a reorg that replaced more than all the pages in `after`, and 64 blocks before them |
+**Is your URL a gateway with several nodes?** They may be a few blocks apart. The last eight
+blocks are read by their hash, so a node that is behind says so, and is asked again. On a chain
+whose blocks come several times a second, eight blocks are not much: use `confirmations`.
+
+## Which way to take
+
+- **The simple way, when a deposit may be a few minutes late.** `save` adds, and one end is
+  enough in `after`. It does not see a reorg deeper than `confirmations`.
+- **The fast way, when a deposit must show at once.** `save` replaces from `page.fromBlock` on,
+  then adds, and `after` holds the last 64 ends. When none of the 64 is on the chain any more,
+  it stops with a failure that says so.
 
 ## Under the hood
 
@@ -190,12 +200,12 @@ One service is asked: the `Transport`. The pages are driven by the blocks of
     <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the end of the last page: is its hash still the one saved? If not, the page before it</Request>
   </Phase>
   <Phase when="the past, from there to the head less the confirmations">
-    <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })" repeat="one request per range the node accepts" />
     <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the hash of the page</Request>
+    <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })" repeat="one request per range the node accepts" />
   </Phase>
-  <Phase when="at the head: one page per block">
+  <Phase when="the last eight blocks, then each new one">
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>a new head, polled. Pushed over a WebSocket</Request>
-    <Request to="node" method="eth_getLogs({ address, topics, blockHash })">by hash: one version of the block, no other</Request>
+    <Request to="node" method="eth_getLogs({ address, topics, blockHash })" repeat="one request per block">by hash: one version of the block, no other</Request>
   </Phase>
   <Phase when="a head that does not follow the last one: a reorg">
     <Request to="node" method="eth_getBlockByHash(parentHash, false)">back to a block that was given</Request>
@@ -204,9 +214,11 @@ One service is asked: the `Transport`. The pages are driven by the blocks of
 </Requests>
 
 - **A slow save gets wider pages, and not more of them.** The blocks that come while a page is
-  read or saved are one range with the next one.
-- **The last 64 blocks the pages covered are remembered.** A reorg deeper than that is not
-  followed to its start: the page starts 64 blocks before the oldest one remembered.
+  read or saved are in the next one.
+- **Each page is checked against the one before it.** Its first block must follow the last block
+  of that page, by hash. When it does not, the pages go back to one that is still on the chain.
+- **A node that is behind is waited for**, for 30 seconds. Then the stream fails, and the message
+  says where the node is and where your last page ends.
 - **Over a WebSocket the blocks are pushed.** The code does not change: see
   [`Transport.webSocket`](/reference/transport/web-socket/).
 

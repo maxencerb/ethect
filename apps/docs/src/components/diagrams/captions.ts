@@ -11,7 +11,7 @@ export const captions = {
   SendPlan:
     "Tx.plan turns the same calls into steps, one per signature. A local key signs them together as two transactions. A wallet that batches takes them as one batch, all or nothing. A wallet that does not is asked once per call, and the second waits for the first to be in a block.",
   IndexerPages:
-    "The past comes as pages of several blocks, then the head as one page per block, each page ending at its cursor. When a block is replaced, the next page starts earlier than the cursor: everything from that block on is replaced.",
+    "The past comes as pages of several blocks, then one page per block. When a block is replaced, the next page starts at that block and replaces everything after it.",
   NonceLock:
     "Three sends started at once. Each holds the lock only while it takes its nonce, signs and sends, so they leave in order with nonces 7, 8 and 9. All three then wait for their receipts at the same time.",
   ReaderLookup:

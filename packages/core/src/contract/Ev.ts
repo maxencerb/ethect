@@ -85,8 +85,8 @@ export interface Filter<E extends Events> {
   readonly fromBlock?: BlockId.BlockId;
   readonly toBlock?: BlockId.BlockId;
   /**
-   * The most blocks one request asks for. Default: a range is asked for at once, and in the
-   * pieces the node accepts once it refused it.
+   * The most blocks one request asks for: a whole number, from 1. Anything else is no limit.
+   * Default: a range is asked for at once, and in the pieces the node accepts once it refused it.
    */
   readonly maxRange?: number;
 }
@@ -120,8 +120,9 @@ export interface PagesOptions<E extends Events> extends WatchOptions<E> {
   /** The last block: the stream ends with its page. Default: it goes on with the chain. */
   readonly toBlock?: bigint;
   /**
-   * Pages of an earlier run, in any order. It goes on after the last one that is still on the
-   * chain. With none, it starts at `fromBlock`.
+   * Pages of an earlier run, in any order: the 64 highest are looked at. It goes on after the
+   * last one that is still on the chain. With none, it starts at `fromBlock`. It is read once: a
+   * stream that is started again from a store is made again, with `Stream.unwrap`.
    */
   readonly after?: ReadonlyArray<Cursor>;
 }

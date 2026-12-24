@@ -260,7 +260,8 @@ const away = { first: Duration.seconds(1), most: Duration.seconds(30) };
  * Runs an effect at the latest block, then at each new one, and gives what each run ended with.
  *
  * - One run at a time. The blocks that come meanwhile are skipped, but for the newest.
- * - It never fails. A run that fails is a `Result` failure, and the next block runs again.
+ * - It never fails. A run that fails is a `Result` failure, and the next block runs again. A
+ *   defect of a run, or its interruption, ends the stream.
  * - So is a node that does not give its blocks: it is asked again after 1 s, then after twice as
  *   long each time, up to 30 s, until it gives one.
  *

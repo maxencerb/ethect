@@ -99,15 +99,15 @@ is not hidden. Each block says what it follows, in `parentHash`:
 | --- | --- | --- |
 | the block given before it | is the next block | acts |
 | an earlier block that was given | starts a reorg: the blocks given after that one are replaced | acts again: what it sent in the replaced blocks may be gone |
-| no block that was given | starts the stream over: more than 256 blocks were missed, or a very deep reorg | reads its state again before it acts |
+| no block that was given | came after blocks the bot skipped, or after a deep reorg | reads its state again before it acts |
 
 - **Read at the block that triggered you.** A read piped into
   [`Call.block({ blockHash: head.hash })`](/reference/call/options/#block) is the state your
   transaction is decided on, whatever a reorg does next.
 - **A bot slower than the chain skips blocks.** When a run ends, the next one is at the newest
   block. `Block.watch` gives every block, and would have it act on old ones.
-- **A node that goes away does not stop it.** The bot is told, and runs again once the node
-  gives its blocks.
+- **A node that goes away does not stop it.** It runs again at the newest block once the node is
+  back.
 
 ## Every signature first
 

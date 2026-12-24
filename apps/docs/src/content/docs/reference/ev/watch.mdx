@@ -154,7 +154,8 @@ How many blocks follow the block of an event before the event is given.
 - **Type:** `number`
 - **Default:** none: the past is asked for at once, then in the pieces the node accepts
 
-The most blocks one request asks for, when the past is read or what was missed. See
+The most blocks one request asks for, when the past is read or what was missed. A
+whole number, from 1. Anything else is no limit. See
 [`Ev.logs`](/reference/ev/logs/#filtermaxrange-optional).
 
 ### options.interval (optional)
