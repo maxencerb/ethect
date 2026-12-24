@@ -56,7 +56,7 @@ const placed =
   (error: Failure<unknown>): Failure<unknown> => {
     if (first === 0) return error;
     if (error instanceof TxReverted || error instanceof TxDropped || error instanceof TxLost) {
-      const { call } = error as TxReverted;
+      const call = error instanceof TxReverted ? error.call : undefined;
       return changed<TxReverted | TxDropped | TxLost>(error, {
         receipts: [...before, ...error.receipts],
         ...(call !== undefined && { call: first + call }),

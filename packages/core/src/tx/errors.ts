@@ -108,9 +108,13 @@ const sentAs = (pending: Pending): string =>
       ? `the transaction ${pending.hashes[0]}`
       : `the ${pending.hashes.length} transactions`;
 
+/** The words of a cause, to go on after them: a wallet ends its own with a period. */
+const quoted = (cause: { readonly message: string } | undefined): string =>
+  cause === undefined ? "" : `: ${cause.message.replace(/\.+$/, "")}`;
+
 /** Why what was sent was lost, as a sentence. */
 const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string => {
-  const said = cause === undefined ? "" : `: ${cause.message}`;
+  const said = quoted(cause);
   if (reason === "unknownBatch") return `The signer cannot say where the batch stands${said}`;
   if (reason === "unknownTransaction") {
     return cause === undefined
@@ -130,7 +134,7 @@ const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string
  * another hash, sped up in the wallet. Signing again may send it twice: look in the wallet first.
  *
  * - `"unanswered"`: nobody answered. With a `pending`, wait for it again: it may be in a block.
- *   Without one, the wallet did not say whether it sent anything.
+ *   Without one, a wallet did not say whether it sent a transaction, and knows no id of it.
  * - `"unknownTransaction"`: the node never heard of the transaction, or forgot it.
  * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
  *   does the same.
@@ -142,8 +146,9 @@ const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string
 export class TxLost extends Data.TaggedError("TxLost")<{
   readonly reason: "unanswered" | "unknownTransaction" | "nonceTaken" | "unknownBatch";
   /**
-   * What was waited for: `Tx.wait` takes it again. Absent when a hash alone was waited for, and
-   * when a wallet did not say whether it sent it.
+   * What was waited for: `Tx.wait` takes it again. For a batch the wallet did not answer about, the
+   * id it was given. Absent when a hash alone was waited for, and when a wallet did not say whether
+   * it sent a transaction.
    */
   readonly pending?: Pending;
   /** Its hash. Absent for a batch, which has none. */
@@ -157,7 +162,7 @@ export class TxLost extends Data.TaggedError("TxLost")<{
 }> {
   override get message(): string {
     if (this.reason === "unanswered") {
-      const said = this.cause === undefined ? "" : `: ${this.cause.message}`;
+      const said = quoted(this.cause);
       return this.pending === undefined
         ? `The wallet did not say whether it sent this${said}. Look at its activity before you try again`
         : `Nobody said how ${sentAs(this.pending)} ended${said}. It may be in a block: wait for \`pending\` again before you send again`;

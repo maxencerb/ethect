@@ -34,6 +34,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    * - `"InvalidKey"`: the key is not one, or it signed for another account
    * - `"UnknownBatch"`: the wallet does not know the batch it is asked about
    * - `"Unknown"`: anything else. `message` holds the words of the wallet
+   * - `"MissingNonce"`: with a key, nothing is at a nonce below the next one, and all that is sent
+   *   above it waits. `nonce` is that one
    * - `"InsufficientFunds"`: the account cannot pay the value and the gas
    * - `"FeeTooLow"`: the fee is below what the network takes
    * - `"GasTooLow"`: the gas limit is below what the transaction costs before it runs

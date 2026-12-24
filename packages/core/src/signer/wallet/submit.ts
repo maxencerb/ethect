@@ -13,10 +13,13 @@
  *
  * | The wallet answers                                   | Failure                             |
  * | ---------------------------------------------------- | ----------------------------------- |
- * | a refusal: the user's, or one `refused` lists        | as `failures.ts` says it            |
+ * | a refusal: the user's, one `refused` lists, or one   | as `failures.ts` says it            |
+ * | whose words `refusals.ts` knows                      |                                     |
  * | the revert of a call, which it ran first             | `Reverted`                          |
  * | the network has this transaction                     | `TxLost` `"unanswered"`             |
  * | anything else, or what cannot be read                | `TxLost` `"unanswered"`             |
+ *
+ * The one of a batch has the handle of the id that was chosen here: the wallet may know it.
  *
  * What a wallet refuses a batch with, beyond them:
  *
@@ -33,7 +36,7 @@ import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
-import { TxLost, TxUnsupported } from "../../tx/errors.ts";
+import { changed, TxLost, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
 import { Reverted } from "../Estimate.ts";
@@ -77,7 +80,6 @@ const AS_ONE = "send the calls as one";
  * reads, has a method for, or lets this page make, or it has not got the chain.
  */
 const refused = new Set<Code>([
-  "ParseError",
   "InvalidRequest",
   "InvalidParams",
   "MethodNotFound",
@@ -88,11 +90,14 @@ const refused = new Set<Code>([
   "UnrecognizedChain",
 ]);
 
-/** Whether nothing can have been sent: the wallet refused, or never got the request. */
+/**
+ * Whether nothing can have been sent: the wallet refused, or never got the request. -32700 is not
+ * one of them: it may be said of what the node answered, once the transaction was signed.
+ */
 const isUnsent = (error: Method.Error): boolean => {
   switch (error._tag) {
     case "RpcError":
-      return refused.has(error.reason._tag);
+      return refused.has(error.reason._tag) || Refusals.isUnnamed(error);
     case "CodecError":
       return error.on === "params";
     case "TransportError":
@@ -100,17 +105,16 @@ const isUnsent = (error: Method.Error): boolean => {
   }
 };
 
-const unanswered = (cause: SignerError) =>
-  new TxLost({ reason: "unanswered", receipts: [], cause });
+const maybeSent = (cause: SignerError) => new TxLost({ reason: "unanswered", receipts: [], cause });
 
 /** What a wallet that was asked to send answered, when it is not a hash or an id. */
-const unsent =
+const afterAsking =
   (what: string) =>
   (error: Method.Error): Failure => {
     const known = refusedToSend(what, error);
     if (known !== undefined) {
       const isThere = known._tag === "SignerError" && known.reason === "AlreadyKnown";
-      return isThere ? unanswered(known) : known;
+      return isThere ? maybeSent(known) : known;
     }
     const revert = error._tag === "RpcError" ? Refusals.revertOf(error) : undefined;
     if (revert !== undefined) {
@@ -118,18 +122,22 @@ const unsent =
       return new Reverted({ ...revert, ...words });
     }
     const said = failure(what)(error);
-    return isUnsent(error) ? said : unanswered(said);
+    return isUnsent(error) ? said : maybeSent(said);
   };
 
-/** The same for a batch, which has rows of its own. */
-const unsentBatch = (error: Method.Error): Failure => {
-  const known = refusedToSend(AS_ONE, error);
-  const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
-  const reason = known !== undefined ? undefined : unserved(error) ? "atomic" : row;
-  return reason === undefined
-    ? unsent(AS_ONE)(error)
-    : unsupported(reason, `${explained[reason]}: ${error.message}`);
-};
+/** The same for a batch, which has rows of its own, and a handle to ask the wallet about. */
+const afterAskingBatch =
+  (handle: Tx.Handle) =>
+  (error: Method.Error): Failure => {
+    const known = refusedToSend(AS_ONE, error);
+    const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
+    const reason = known !== undefined ? undefined : unserved(error) ? "atomic" : row;
+    if (reason !== undefined) {
+      return unsupported(reason, `${explained[reason]}: ${error.message}`);
+    }
+    const failure = afterAsking(AS_ONE)(error);
+    return failure._tag === "TxLost" ? changed(failure, { pending: handle }) : failure;
+  };
 
 /** An id for a batch: 32 random bytes in hex, as the hash a wallet would give. */
 const randomId = Effect.map(
@@ -151,7 +159,10 @@ export const make = (wallet: Link, chain: Chain): Submit => {
     const { calls, chainId, from } = request;
     const transaction = Request.transaction(from, calls[0]!, fieldsOf(request)[0]);
     return chain
-      .on(chainId, wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(unsent(ONE))))
+      .on(
+        chainId,
+        wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(afterAsking(ONE))),
+      )
       .pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
   };
 
@@ -174,6 +185,7 @@ export const make = (wallet: Link, chain: Chain): Submit => {
       );
     }
     const id = request.id ?? (yield* randomId);
+    const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
     const sent = wallet(
       Wallet.sendCalls({
         version: "2.0.0",
@@ -188,9 +200,9 @@ export const make = (wallet: Link, chain: Chain): Submit => {
       Effect.map((answer) => answer.id),
       // the wallet has this batch already: asked again, it is the same one
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
-      Effect.mapError(unsentBatch),
+      Effect.mapError(afterAskingBatch(handle)),
     );
-    return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
+    return { ...handle, id: yield* chain.on(chainId, sent) };
   });
 
   return (request) => (isPlain(request) ? one(request) : batch(request));
