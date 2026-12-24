@@ -95,7 +95,7 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
   override get message(): string {
     if (this.transaction === undefined) return "The wallet gave up on the batch";
     return this.replacedBy === undefined
-      ? `The transaction ${this.transaction} left the mempool`
+      ? `The transaction ${this.transaction} left the mempool, or was never in it: the wallet of a contract account, such as a Safe, can answer a hash that is no transaction's`
       : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;
   }
 }
@@ -114,7 +114,14 @@ export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDrop
  * Schema. `new` checks nothing, and never throws.
  */
 export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
-  readonly reason: "atomic" | "upgradeRejected" | "capability" | "gas" | "signing" | "simulation";
+  readonly reason:
+    | "atomic"
+    | "upgradeRejected"
+    | "capability"
+    | "gas"
+    | "signing"
+    | "simulation"
+    | "creation";
   readonly message: string;
 }> {}
 

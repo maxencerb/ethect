@@ -3823,4 +3823,235 @@ export const signing = {
       },
     ],
   },
+  "reference/safe/app/layer": {
+    question: "How does a page find out that it is in a Safe?",
+    paths: [
+      {
+        label: "In a Safe",
+        summary: "Ask the page around for its Safe, and listen to that page alone.",
+        demo: {
+          api: "SafeApp.layer()",
+          moves: [
+            ["store", "asking", "Around", "asking"],
+            ["Wallet", "getSafeInfo", "Safe", "0x5afe…5afe"],
+            ["test", ["origin", "trusted"], "Origin", "Trusted"],
+            ["store", "safe", "Around", "safe"],
+          ],
+        },
+        names: ["Start", "Ask", "Check", "Keep"],
+        steps: [
+          ["Program", "Build the layer. Nothing waits for the answer.", "Around: asking"],
+          ["Wallet", "Safe{Wallet} answers `getSafeInfo` with its Safe.", "getSafeInfo"],
+          ["Service", "Check that the answer comes from a site in `origins`.", "Check origin"],
+          [
+            "Service",
+            "Listen to that origin only, for as long as the page is open.",
+            "Around: safe",
+          ],
+        ],
+      },
+      {
+        label: "Somewhere else",
+        summary: "Go on without a Safe when nobody says that there is one.",
+        demo: {
+          api: "SafeApp.layer({ timeout })",
+          moves: [
+            ["Wallet", "getSafeInfo", "Safe", "No answer", true],
+            ["wait", "2 seconds", "Around", "other"],
+            ["select", ["Safe", "browser"], "Wallets", "browser"],
+          ],
+        },
+        names: ["Ask", "Give up", "Go on"],
+        steps: [
+          ["Wallet", "The site around the page is no Safe, and says nothing.", "getSafeInfo"],
+          ["Service", "Stop waiting after 2 seconds.", "Around: other"],
+          ["Program", "List the wallets of the browser, without the Safe.", "Wallets.browser"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/wallets": {
+    question: "What becomes of a transaction submitted in a Safe?",
+    paths: [
+      {
+        label: "Transaction",
+        summary: "One owner submits, another executes, and the wait gives the receipt.",
+        demo: {
+          api: "Tx.submit → Tx.wait",
+          moves: [
+            ["Wallet", "sendTransactions", "Handle", "0x91…4e"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "1 of 2"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Executed"],
+            ["Node", "receipt 0x3c…07", "Receipt", "Success"],
+          ],
+        },
+        names: ["Submit", "Wait", "Execute", "Receipt"],
+        steps: [
+          ["Wallet", "The first owner signs, and the app has a `Tx.Handle`.", "sendTransactions"],
+          [
+            "Wallet",
+            "At each block, say where it stands: one owner is missing.",
+            "getTxBySafeTxHash",
+          ],
+          [
+            "Wallet",
+            "The second owner has signed and executed it, in `0x3c…07`.",
+            "getTxBySafeTxHash",
+          ],
+          ["Node", "Your node gives the receipt of that transaction.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "Message",
+        summary: "Wait for every owner a signature takes, then check it with the Safe.",
+        demo: {
+          api: "Signer.signMessage(text)",
+          moves: [
+            ["Wallet", "signMessage", "Message", "0x7b…c2"],
+            ["wait", "second owner", "Signature", "0xe4…1b"],
+            ["Node", "isValidSignature", "Checked", "true"],
+          ],
+        },
+        names: ["Ask", "Complete", "Verify"],
+        steps: [
+          ["Wallet", "The first owner signs, and the window stays open.", "signMessage"],
+          [
+            "Wallet",
+            "The second owner signs, and the signature is complete.",
+            "Signature complete",
+          ],
+          ["Node", "`Signature.verifyMessage` asks the contract of the Safe.", "isValidSignature"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/info": {
+    question: "Where do the facts about the Safe come from?",
+    paths: [
+      {
+        label: "The Safe",
+        summary: "Read the owners and the threshold, and whether this person can sign.",
+        demo: {
+          api: "SafeApp.info",
+          moves: [
+            ["wait", "handshake", "Around", "safe"],
+            ["Wallet", "getSafeInfo", "Safe", "2 of 3"],
+            ["test", ["readOnly", "false"], "Button", "Enabled"],
+          ],
+        },
+        names: ["Wait", "Read", "Use"],
+        steps: [
+          ["Service", "Wait until the page around has said that it is a Safe.", "Handshake"],
+          ["Wallet", "Answer `getSafeInfo`: three owners, and a threshold of 2.", "getSafeInfo"],
+          ["Program", "Keep the button, since `readOnly` is false.", "readOnly: false"],
+        ],
+      },
+      {
+        label: "Its balances",
+        summary: "Read what the Safe holds, with what it is worth in euros.",
+        demo: {
+          api: 'SafeApp.balances({ currency: "EUR" })',
+          moves: [
+            ["Wallet", "getSafeBalances(eur)", "Balances", "2 tokens"],
+            ["decode", '"4120500000"', "Amount", "4120500000n"],
+            ["store", "value", "Shown", "4120.5 EUR"],
+          ],
+        },
+        names: ["Ask", "Decode", "Show"],
+        steps: [
+          ["Wallet", "Answer `getSafeBalances` from Safe's service.", "getSafeBalances"],
+          ["Program", "Read each amount as a `bigint`, in the smallest unit.", "bigint"],
+          [
+            "Program",
+            "Show each token with its `value`, the text Safe{Wallet} gives.",
+            "Show the values",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/status": {
+    question: "How does a page follow the owners of a Safe?",
+    paths: [
+      {
+        label: "Follow",
+        summary: "Say who has signed until the transaction is executed.",
+        demo: {
+          api: "SafeApp.changes(pending)",
+          moves: [
+            ["Wallet", "getTxBySafeTxHash", "Status", "Confirming"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Confirmed"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Executed"],
+            ["decode", "txHash", "Hash", "0x3c…07"],
+          ],
+        },
+        names: ["1 of 2", "2 of 2", "Executed", "End"],
+        steps: [
+          ["Wallet", "One owner has signed, and `notYet` names the others.", "Confirming"],
+          ["Wallet", "Five seconds or a day later, enough owners have signed.", "Confirmed"],
+          ["Wallet", "An owner has executed it.", "Executed"],
+          ["Program", "Link to `status.hash`. The stream ends here.", "Transaction hash"],
+        ],
+      },
+      {
+        label: "A bad moment",
+        summary: "Ask again when Safe's service fails, and lose nothing.",
+        demo: {
+          api: "SafeApp.status(pending)",
+          moves: [
+            ["Wallet", "getTxBySafeTxHash", "Status", "Refused", true],
+            ["wait", "0.5 seconds", "Next try", "1 of 4"],
+            ["Wallet", "getTxBySafeTxHash", "Status", "Confirming"],
+          ],
+        },
+        names: ["Ask", "Wait", "Again"],
+        steps: [
+          ["Wallet", 'Answer "Request failed": its service did not say.', "Request failed"],
+          ["Service", "Wait before asking again: 0.5, 1, 2, then 4 seconds.", "Wait 0.5 s"],
+          ["Wallet", "Say where the transaction stands.", "getTxBySafeTxHash"],
+        ],
+      },
+    ],
+  },
+  "reference/safe/app/signed-message": {
+    question: "How is a signature found after the window was closed?",
+    paths: [
+      {
+        label: "Complete",
+        summary: "Find what the owners finished while the page was closed.",
+        demo: {
+          api: "SafeApp.signedMessage(text)",
+          moves: [
+            ["Wallet", "getSafeInfo", "Safe", "0x5afe…5afe"],
+            ["hash", ["text", "Safe"], "Message", "0x7b…c2"],
+            ["Wallet", "getOffChainSignature", "Signature", "0xe4…1b"],
+          ],
+        },
+        names: ["Safe", "Hash", "Find"],
+        steps: [
+          ["Wallet", "Say which Safe it is, and on which chain.", "getSafeInfo"],
+          ["Program", "Hash the text as the owners of this Safe signed it.", "SafeMessage"],
+          ["Wallet", "Give the signature kept under that hash.", "getOffChainSignature"],
+        ],
+      },
+      {
+        label: "Not yet",
+        summary: "Give none while an owner is missing.",
+        demo: {
+          api: "SafeApp.signedMessage(text)",
+          moves: [
+            ["Wallet", "getOffChainSignature", "Signature", "No answer", true],
+            ["wait", "5 seconds", "Signature", "Option.none"],
+            ["Wallet", "signMessage", "Prompt", "Open"],
+          ],
+        },
+        names: ["Ask", "Wait", "Prompt"],
+        steps: [
+          ["Wallet", "Say nothing: the signature is not complete.", "getOffChainSignature"],
+          ["Service", "Take the silence for a no after 5 seconds.", "Option.none"],
+          ["Program", "Ask the owners with `Signer.signMessage`.", "signMessage"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

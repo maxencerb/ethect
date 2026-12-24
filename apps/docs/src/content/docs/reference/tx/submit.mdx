@@ -241,7 +241,10 @@ anything is asked. So does a transaction read from bytes that holds blobs or aut
   left out. A capability it reports with `supported: false` or `status: "unsupported"` is one
   it lacks. A signer does what it is asked, or refuses.
 - **With no capability left, one call is a plain transaction.** A wallet gets
-  `eth_sendTransaction`, not a batch of one.
+  `eth_sendTransaction`, not a batch of one. A smart account, such as a Safe, is the exception:
+  it has no transaction of its own, so
+  [its wallet gets a batch of one](/reference/signer/wallet/#one-call-of-a-contract-account),
+  and you get a `Tx.Handle`.
 - **A revert found while estimating sends nothing.** A local signer estimates before it signs:
   a call that would revert fails with `TxReverted`, its `call` and its typed `reason`, and
   empty `receipts`.
@@ -257,7 +260,8 @@ anything is asked. So does a transaction read from bytes that holds blobs or aut
   `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
   set. A wallet decides them itself and says only the hash: its pending has no `fields`.
 - **Fields on a wallet batch are refused.** EIP-5792 has no place for a nonce, a gas limit or
-  fees: several calls with `fields` set fail with `TxUnsupported` `"atomic"` on a wallet.
+  fees: several calls with `fields` set fail with `TxUnsupported` `"atomic"` on a wallet, and so
+  does one call of a smart account.
 - **No call is nothing to sign.** A list of no call gives a `Tx.Transactions` with no hash,
   and the signer is not asked.
 
@@ -300,6 +304,7 @@ The `Signer` is asked. What it sends is its own: see
     <Request to="signer" method="submit({ calls, atomic, from, chainId, id, capabilities, fields })" />
 
     <Case when="a wallet, one call" gives="a hash">
+      <Request to="node" method="eth_getCode(from)">a contract: as several calls, when its wallet says it can</Request>
       <Request to="wallet" method="eth_chainId" />
       <Request to="wallet" method="eth_sendTransaction" />
     </Case>

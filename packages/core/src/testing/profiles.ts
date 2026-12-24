@@ -20,6 +20,8 @@ const RAINBOW =
   "https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451";
 const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
+const SAFE =
+  "https://github.com/safe-global/safe-wallet-monorepo/blob/37ffe790823fb6c4b80cdd89b6126f3fa866f5fa/apps/web/src";
 const RABBY = "https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254";
 
 /** The wallets read so far. */
@@ -38,6 +40,13 @@ export const profiles: {
   readonly rainbow: Profile;
   /** Rabby v0.94.18: no EIP-5792, -32601 for all three methods. Brave and Frame do the same. */
   readonly rabby: Profile;
+  /**
+   * Safe{Wallet} web-v1.117.0, connected by WalletConnect. The account is a contract:
+   * `eth_sendTransaction` and `wallet_sendCalls` answer the hash its owners sign, which no node
+   * knows, and only `wallet_getCallsStatus` says the transaction. Its owners sign at once here:
+   * `TestSafe` is the one to play them.
+   */
+  readonly safe: Profile;
 } = {
   ambire: {
     _tag: "Ambire",
@@ -97,6 +106,22 @@ export const profiles: {
       `${RABBY}/src/background/controller/provider/rpcFlow.ts#L67-L92`,
       // the wallet_* handlers: none of EIP-5792
       `${RABBY}/src/background/controller/provider/controller.ts#L1645-L1830`,
+    ],
+  },
+  safe: {
+    _tag: "Safe",
+    release: "web-v1.117.0",
+    sources: [
+      // what a Safe transaction's state is as a status
+      `${SAFE}/services/safe-wallet-provider/index.ts#L103-L117`,
+      // a failure with no code: -32000
+      `${SAFE}/services/safe-wallet-provider/index.ts#L256-L284`,
+      // eth_sendTransaction: the hash the owners sign, unless it was executed at once
+      `${SAFE}/services/safe-wallet-provider/index.ts#L342-L381`,
+      // wallet_sendCalls, wallet_getCallsStatus: that hash as the id, one receipt per call
+      `${SAFE}/services/safe-wallet-provider/index.ts#L418-L507`,
+      // wallet_getCapabilities: the Safe's own address, compared as text
+      `${SAFE}/services/safe-wallet-provider/index.ts#L513-L527`,
     ],
   },
 };

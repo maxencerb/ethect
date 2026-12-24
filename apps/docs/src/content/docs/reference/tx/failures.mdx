@@ -239,7 +239,7 @@ Its `receipts` are written as a node writes them: quantities in hex, addresses i
 | --- | --- | --- |
 | another call took its nonce: a cancellation | its hash | the hash that took it |
 | its nonce was taken before the wait began | its hash | absent |
-| the node never heard of the hash: three heads in a row, and two minutes | its hash | absent |
+| the node never heard of the hash: three heads in a row, and two minutes. The hash a Safe answers [is such a one](/reference/tx/wait/#behavior) | its hash | absent |
 | a signer says its handle was dropped | absent | absent |
 
 A fee bump is not a failure: the same call under another hash is
@@ -260,12 +260,13 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 
 | `reason` | Means | Then |
 | --- | --- | --- |
-| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
-| `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
+| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields. One call of a smart account with transaction fields | plan with `batch: "never"`, as `Tx.send` does under `"auto"`. If you set transaction fields, leave them out: a smart account always refuses them |
+| `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | plan with `batch: "never"` |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `transaction.gas`, or send one per call |
 | `"signing"` | the signer cannot sign this: a transaction type, or a signature without sending | use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
+| `"creation"` | the wallet deploys no contract in a batch, or from a smart account | deploy through a factory contract |
 
 ## Tx.Partial
 

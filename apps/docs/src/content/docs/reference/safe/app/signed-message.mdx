@@ -1,0 +1,90 @@
+---
+title: SafeApp.signedMessage
+description: The signature of a message the owners were asked for before, by this page or by the one before a reload. None while an owner is missing.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The signature of a message the owners were asked for before: by this page, or by the one before a
+reload. `Option.none` while an owner is missing.
+
+## Usage
+
+Look for the signature before you ask for it. Nothing opens when it is there.
+
+```ts {8}
+import { Effect, Option } from "effect";
+import { Signer } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+const terms = "I accept the terms of Example, version 3";
+
+const accepted = Effect.gen(function* () {
+  const earlier = yield* SafeApp.signedMessage(terms);
+  return Option.isSome(earlier) ? earlier.value : yield* Signer.signMessage(terms);
+});
+```
+
+Outside of a Safe it fails with `"Outside"`: the [guide](/guides/inside-a-safe/#sign-a-message) has
+the version for both.
+
+This is what brings back a signature that was finished later. An owner signs and closes the window,
+`Signer.signMessage` fails with `SignerRejected`, and the others sign the next day.
+
+## Returns
+
+`Effect<Option<Hex.Hex>, SafeApp.Error, SafeApp.SafeApp>`
+
+The signature of the Safe, which
+[`Signature.verifyMessage`](/reference/signature/verify-message/) checks. `None` takes 5 seconds:
+Safe\{Wallet} does not answer while a signature is not complete.
+
+## Parameters
+
+### message
+
+- **Type:** `string`
+
+The text, exactly as it was given to `Signer.signMessage`. Another nonce or another date is another
+message.
+
+## signedTypedData
+
+- **Type:** `(data: Signer.TypedData) => Effect<Option<Hex.Hex>, SafeApp.Error, SafeApp.SafeApp>`
+
+The same, for typed data. It takes what
+[`Signer.signTypedData`](/reference/signer/sign-typed-data/) takes.
+
+```ts {5}
+import type { Signer } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+declare const order: Signer.TypedData;
+const signed = SafeApp.signedTypedData(order);
+```
+
+## Behavior
+
+- **No prompt.** The owners are not asked: this only reads what they did.
+- **A signature made on chain is not found here.** Some Safes sign with a transaction. Its
+  signature is `"0x"`, once the transaction is executed.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeAppError` | `"Outside"` | the page is in no Safe |
+| `SafeAppError` | `"Refused"` | Safe\{Wallet} refused, or the typed data cannot be hashed: nothing was asked |
+| `SafeAppError` | `"NoAnswer"` | `getSafeInfo` was not answered |
+| `SafeAppError` | `"Unreadable"` | the answer has another shape |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">the address, the chain and the version of the Safe</Request>
+  <Request to="program">hashes the message, then `SafeMessage(bytes message)` in the domain of the Safe</Request>
+  <Request to="wallet" label="Safe{Wallet}" method="getOffChainSignature" gives="`Option.some`">by that hash</Request>
+  <Case when="no answer in 5 s" gives="`Option.none`" />
+</Requests>

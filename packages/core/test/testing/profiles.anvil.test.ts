@@ -13,7 +13,7 @@ import { deploy } from "../harness/deploy.ts";
 // what ethect reads of it. The `Tx` suite over each profile is in `test/tx/profiles.anvil.test.ts`.
 
 const ANVIL = 31337;
-const { ambire, metamask, rainbow, rabby } = TestWallet.profiles;
+const { ambire, metamask, rainbow, rabby, safe } = TestWallet.profiles;
 
 /** The first two accounts of the node. */
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
@@ -371,6 +371,90 @@ anvil("TestWallet like Rabby", (it) => {
       }
       // what is not EIP-5792 is answered as before
       assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(wallet)), [alice]);
+    }),
+  );
+});
+
+anvil("TestWallet like Safe", (it) => {
+  it.effect("answers a hash no node knows, and says the transaction in the status alone", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: safe });
+      const from = Address.checksum(alice);
+      const two = [
+        { to: probe, data: set(7n) },
+        { to: probe, data: set(8n) },
+      ];
+      const batch = yield* ask(wallet, "wallet_sendCalls", [sendCalls(two, { from, id: "0x01" })]);
+      const alone = yield* ask(wallet, "eth_sendTransaction", [{ from, ...two[0] }]);
+      const { id } = batch as { readonly id: Hash.Hash };
+      for (const [hash, calls] of [
+        [id, 2],
+        [alone as Hash.Hash, 1],
+      ] as const) {
+        assert.match(hash, /^0x[0-9a-f]{64}$/);
+        assert.isNull(yield* Eth.getTransactionByHash(hash));
+        const status = (yield* ask(wallet, "wallet_getCallsStatus", [hash])) as {
+          readonly id: Hash.Hash;
+          readonly status: number;
+          readonly chainId: string;
+          readonly atomic: boolean;
+          readonly receipts: ReadonlyArray<{ readonly transactionHash: Hash.Hash }>;
+        };
+        assert.deepInclude(status, { id: hash, status: 200, chainId: "0x7a69", atomic: true });
+        // one receipt per call, all of the one transaction
+        assert.strictEqual(status.receipts.length, calls);
+        const [{ transactionHash }] = status.receipts as [{ transactionHash: Hash.Hash }];
+        assert.isTrue(status.receipts.every((each) => each.transactionHash === transactionHash));
+        assert.strictEqual((yield* Chain.mined(transactionHash)).status, "success");
+      }
+      assert.notStrictEqual(id, alone);
+    }),
+  );
+
+  it.effect("compares its address as text, and gives its failures no code of their own", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like: safe });
+      const supported = { atomicBatch: { supported: true }, atomic: { status: "supported" } };
+      const asked = (address: string) => ask(wallet, "wallet_getCapabilities", [address]);
+      assert.deepStrictEqual(yield* asked(Address.checksum(alice)), { "0x7a69": supported });
+      assert.deepStrictEqual(yield* asked(alice), {});
+      const refused = (method: string, param: unknown) => refusal(wallet, method, [param]);
+      assert.deepStrictEqual(yield* refused("wallet_sendCalls", sendCalls([], { from: alice })), {
+        code: -32000,
+        message: "Invalid from address",
+      });
+      const elsewhere = sendCalls([], { from: Address.checksum(alice), chainId: "0xa" });
+      assert.deepStrictEqual(yield* refused("wallet_sendCalls", elsewhere), {
+        code: -32000,
+        message: "Safe is not on chain 31337",
+      });
+      assert.deepStrictEqual(yield* refused("wallet_getCallsStatus", "0x1234"), {
+        code: -32000,
+        message: "Transaction not found",
+      });
+    }),
+  );
+
+  it.effect("has an account that is a contract, for as long as the wallet is", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const isContract = (account: Address.Address) =>
+        Effect.map(Eth.getCode(account, "latest"), (code) => code !== "0x");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({ accounts: [alice], like: safe });
+          assert.isTrue(yield* isContract(alice));
+          assert.isFalse(yield* isContract(bob));
+          yield* wallet.setAccounts([bob]);
+          yield* ask(wallet, "eth_accounts", []);
+          assert.isTrue(yield* isContract(bob));
+        }),
+      );
+      assert.isFalse(yield* isContract(alice));
+      assert.isFalse(yield* isContract(bob));
     }),
   );
 });

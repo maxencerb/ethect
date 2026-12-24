@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Random } from "effect";
-import type { Hex } from "../../../src/index.ts";
+import { Effect, Fiber, Random } from "effect";
+import { TestClock } from "effect/testing";
+import { type Hex, RpcError, type Signer, type Tx } from "../../../src/index.ts";
 import { beyond, parsed } from "../parsed.ts";
 import {
   alice,
@@ -98,6 +99,126 @@ describe("Signer.wallet: one call", () => {
       assert.strictEqual(pending._tag, "Transactions");
     }).pipe(node()),
   );
+});
+
+describe("Signer.wallet: one call of a contract account", () => {
+  const contract = gives("0x6080604052");
+  const batching = {
+    wallet_getCapabilities: gives({ "0x1": { atomic: { status: "supported" } } }),
+  };
+  const handle = { _tag: "Handle", kind: "eip5792", id: "0xba7c", from: alice, chainId: 1 };
+
+  it.effect("is a batch of one, which the wallet can say the transaction of", () =>
+    Effect.gen(function* () {
+      const provider = willing(batching);
+      const signer = yield* over(provider);
+      assert.deepStrictEqual(yield* signer.submit(submission), handle as Tx.Pending);
+      assert.deepStrictEqual(asked(provider), [
+        "wallet_getCapabilities",
+        "eth_chainId",
+        "wallet_sendCalls",
+      ]);
+      const [batch] = paramsOf(provider, "wallet_sendCalls").flat() as ReadonlyArray<any>;
+      assert.strictEqual(batch.atomicRequired, true);
+      assert.deepStrictEqual(batch.calls, [{ to: wire.bob, data: "0x", value: "0x1" }]);
+    }).pipe(node(1, contract)),
+  );
+
+  it.effect("asks the node for its code once, and the wallet what it can do once", () => {
+    const codes: Array<unknown> = [];
+    return Effect.gen(function* () {
+      const provider = willing(batching);
+      const signer = yield* over(provider);
+      yield* signer.submit(submission);
+      yield* signer.submit(submission);
+      assert.deepStrictEqual(codes, [[wire.alice, "latest"]]);
+      assert.strictEqual(paramsOf(provider, "wallet_getCapabilities").length, 1);
+      assert.strictEqual(paramsOf(provider, "wallet_sendCalls").length, 2);
+    }).pipe(node(1, contract, codes));
+  });
+
+  it.effect("stays a transaction for a wallet that does not say it runs calls as one", () =>
+    Effect.gen(function* () {
+      const says = (status: string) => gives({ "0x1": { atomic: { status } } });
+      for (const answer of [
+        says("ready"),
+        says("unsupported"),
+        gives({}),
+        refuses(-32601),
+        refuses(4100),
+      ]) {
+        const provider = willing({ wallet_getCapabilities: answer });
+        const signer = yield* over(provider);
+        assert.strictEqual((yield* signer.submit(submission))._tag, "Transactions");
+        assert.deepStrictEqual(paramsOf(provider, "wallet_sendCalls"), []);
+      }
+    }).pipe(node(1, contract)),
+  );
+
+  it.effect("has no place for transaction fields, which its wallet decides", () =>
+    Effect.gen(function* () {
+      const provider = willing(batching);
+      const signer = yield* over(provider);
+      const failure = yield* Effect.flip(signer.submit({ ...submission, fields: { nonce: 7 } }));
+      assert.strictEqual(tagged(failure), "TxUnsupported atomic");
+      assert.include(failure.message, "The account is a contract");
+      assert.include(failure.message, "nonce");
+      // nothing was signed, and no chain was switched
+      assert.deepStrictEqual(asked(provider), ["wallet_getCapabilities"]);
+      // a field left undefined is not set
+      yield* signer.submit({ ...submission, fields: { nonce: undefined } });
+    }).pipe(node(1, contract)),
+  );
+});
+
+describe("Signer.wallet: one call of a key", () => {
+  // An account MetaMask or Ambire upgraded: a key signs its transactions, whatever code it runs.
+  const delegated = gives(`0xef0100${"63".repeat(20)}`);
+  const down = () => Effect.fail(RpcError.fromWire({ code: -32000, message: "down" }));
+
+  it.effect.each([
+    ["with no code", gives("0x")],
+    ["that delegated its code (EIP-7702)", delegated],
+    ["whose node does not answer", down],
+  ] as const)("%s: its wallet is asked nothing more than the transaction", ([, code]) =>
+    Effect.gen(function* () {
+      const provider = willing({
+        wallet_getCapabilities: gives({ "0x1": { atomic: { status: "supported" } } }),
+      });
+      const signer = yield* over(provider);
+      const pending = yield* signer.submit({ ...submission, fields: { nonce: 7 } });
+      assert.strictEqual(pending._tag, "Transactions");
+      assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
+    }).pipe(node(1, code)),
+  );
+
+  it.effect("is asked for its transaction after 2 seconds, with a node that says nothing", () =>
+    Effect.gen(function* () {
+      const provider = willing();
+      const signer = yield* over(provider);
+      const sending = yield* Effect.forkChild(signer.submit(submission), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("1999 millis");
+      assert.deepStrictEqual(asked(provider), []);
+      yield* TestClock.adjust("1 millis");
+      assert.strictEqual((yield* Fiber.join(sending))._tag, "Transactions");
+      assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
+    }).pipe(node(1, () => Effect.never)),
+  );
+
+  it.effect("is asked for again at the next call: its first transaction may deploy it", () => {
+    let code = "0x";
+    return Effect.gen(function* () {
+      const provider = willing({
+        wallet_getCapabilities: gives({ "0x1": { atomic: { status: "supported" } } }),
+      });
+      const signer = yield* over(provider);
+      assert.strictEqual((yield* signer.submit(submission))._tag, "Transactions");
+      code = "0x6080604052";
+      assert.strictEqual((yield* signer.submit(submission))._tag, "Handle");
+    }).pipe(node(1, () => Effect.sync(() => code)));
+  });
 });
 
 describe("Signer.wallet: several calls, or capabilities", () => {
@@ -267,7 +388,7 @@ describe("Signer.wallet: a transaction that was read, given whole as the fields"
 /** What a submission fails with: its tag, and its reason when it has one. */
 const outcome = (
   script: Parameters<typeof wallet>[0],
-  request: typeof submission | typeof several,
+  request: Parameters<Signer.Sender["Service"]["submit"]>[0],
 ) =>
   Effect.gen(function* () {
     const signer = yield* over(willing(script));
@@ -335,6 +456,21 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const signer = yield* over(wallet({ eth_chainId: gives("0x1") }));
       const error = yield* Effect.flip(signer.submit(several));
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+    }).pipe(node()),
+  );
+
+  it.effect("-32602 to a batch that deploys is TxUnsupported creation, and names the way", () =>
+    Effect.gen(function* () {
+      const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
+      const refusing = { wallet_sendCalls: refuses(-32602) };
+      const deploys = { ...submission, calls: [approve, creation] };
+      assert.strictEqual((yield* outcome(refusing, deploys)).as, "TxUnsupported creation");
+      // without one, the wallet does not say what it did not like
+      assert.strictEqual((yield* outcome(refusing, several)).as, "SignerError Unknown");
+      const signer = yield* over(willing(refusing));
+      const { message } = yield* Effect.flip(signer.submit(deploys));
+      assert.include(message, "deploy through a factory contract");
+      assert.include(message, "refused with -32602");
     }).pipe(node()),
   );
 

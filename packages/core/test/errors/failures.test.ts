@@ -2,6 +2,7 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { AbiError, Address, Permit, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import { SafeApp } from "../../src/safe.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
@@ -66,7 +67,7 @@ const failures = [
   [
     new Tx.Dropped({ transaction: hash, receipts: [] }),
     "TxDropped",
-    `The transaction ${hash} left the mempool`,
+    `The transaction ${hash} left the mempool, or was never in it: the wallet of a contract account, such as a Safe, can answer a hash that is no transaction's`,
   ],
   [
     new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [] }),
@@ -93,6 +94,11 @@ const failures = [
     new Permit.Unsupported({ reason: "none", token: usdc, message: "The token has no permit" }),
     "PermitUnsupported",
     "The token has no permit",
+  ],
+  [
+    new SafeApp.Error({ reason: "Outside", message: "The page is not open in Safe{Wallet}" }),
+    "SafeAppError",
+    "The page is not open in Safe{Wallet}",
   ],
   [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),

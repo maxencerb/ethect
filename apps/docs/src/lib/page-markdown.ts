@@ -480,6 +480,8 @@ export function mdxToMarkdown(body: string, site: string, slug: string): string 
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
+    // `\{` is how MDX writes a brace in prose.
+    .replace(/\\([{}])/g, "$1")
     .replace(CODE_TOKEN, (_, n: string) => spans[Number(n)] ?? "");
 
   const out: string[] = [];

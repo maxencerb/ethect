@@ -8,11 +8,11 @@ coverage check fails when a public module or method has no page.
 
 The site follows the package, which has one entry point per part of the library.
 
-| Part of the sidebar                                                                                              | URL prefix                                    | Documents                                                                                                                                         |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Introduction, Guides, Concepts                                                                                   | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                                                         |
-| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `Mnemonic` of `@ethect/core/mnemonic`, `Siwe` of `@ethect/core/siwe` and `@ethect/core/testing` |
-| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                                                              |
+| Part of the sidebar                                                                                              | URL prefix                                    | Documents                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Introduction, Guides, Concepts                                                                                   | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                                                                                                      |
+| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `Mnemonic` of `@ethect/core/mnemonic`, `Safe` and `SafeApp` of `@ethect/core/safe`, `Siwe` of `@ethect/core/siwe` and `@ethect/core/testing` |
+| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                                                                                                           |
 
 - **Two navigation trees** share one rail. Guides contains learning material. Reference
   contains the core API and JSON-RPC. Use the header or the mobile drawer to switch trees
@@ -141,8 +141,8 @@ what they need. Open the nearest existing page next to yours and match it.
 - **Imports follow the entry points.** The modules of the library, `Address`, `Hex`, `Hash`,
   `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
   `@ethect/core/ens`. `Mnemonic` comes from `@ethect/core/mnemonic`, and a word list from the path
-  after it. `Siwe` and `Recap` come from `@ethect/core/siwe`. The chains come from
-  `@ethect/core/chains`. The namespaces, the wire
+  after it. `Safe` and `SafeApp` come from `@ethect/core/safe`, `Siwe` and `Recap` from
+  `@ethect/core/siwe`. The chains come from `@ethect/core/chains`. The namespaces, the wire
   types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
   `@ethect/core/testing`. The gates refuse anything else.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
@@ -203,7 +203,8 @@ the options of a strict project: `strict` and `noUncheckedIndexedAccess`.
 - ` ```ts nocheck ` is only for a fence that imports something this app cannot resolve. To
   show code that must not compile, mark the line with `// @ts-expect-error`.
 - ` ```txt ` holds what a terminal prints, copied from a real run.
-- `{` starts an expression in MDX prose: keep braces inside a code span or a fence.
+- `{` starts an expression in MDX prose: keep braces inside a code span or a fence, or write
+  `\{`, as in `Safe\{Wallet}`.
 
 ## Components
 

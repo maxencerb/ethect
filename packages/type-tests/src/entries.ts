@@ -5,6 +5,7 @@ import * as Names from "@ethect/core/ens";
 import * as Phrases from "@ethect/core/mnemonic";
 import * as English from "@ethect/core/mnemonic/english";
 import * as Rpc from "@ethect/core/rpc";
+import * as Safes from "@ethect/core/safe";
 import * as SignIn from "@ethect/core/siwe";
 import * as Testing from "@ethect/core/testing";
 // @ts-expect-error the modules are reached through the entry points, not one by one
@@ -86,7 +87,9 @@ expectType<Same<Extract<keyof typeof Core, "Mnemonic">, never>>();
 expectType<Same<keyof typeof SignIn, "Siwe" | "Recap">>();
 // signing in is an entry of its own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, keyof typeof SignIn>, never>>();
+// and so are Safe accounts. `Safe` is types only, and no value
+expectType<Same<keyof typeof Safes, "Safe" | "SafeApp">>();
+expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp">, never>>();
 
-expectType<
-  Same<keyof typeof Testing, "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet">
->();
+type Doubles = "AnvilNode" | "MockProvider" | "TestSafe" | "TestSigner" | "TestWallet";
+expectType<Same<keyof typeof Testing, Doubles>>();

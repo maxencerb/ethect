@@ -1,0 +1,44 @@
+/**
+ * The Safe around the page, as a wallet of the list.
+ *
+ * ```text
+ * the page around is "asking" or "safe"   [{ id: "safe", name: "Safe", host: true }]
+ * "other"                                 []
+ *
+ * its provider    waits for the handshake   SignerError "Disconnected" when no Safe answered it
+ *                 getSafeInfo               the Safe it is, asked once: the accounts and the chain
+ * ```
+ */
+import { Effect, Exit, Layer, type Scope, Stream } from "effect";
+import { SignerError } from "../../signer/errors.ts";
+import { type Wallet, Wallets } from "../../wallets/service.ts";
+import { info } from "./answers.ts";
+import * as Provider from "./provider.ts";
+import { type Around, SafeApp } from "./service.ts";
+
+/** The Safe the page is opened in, as a wallet with `host: true`. An empty list anywhere else. */
+export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallets)(
+  Effect.gen(function* () {
+    const app = yield* SafeApp;
+    const context = yield* Effect.context<SafeApp | Scope.Scope>();
+    // One provider for the page, made again only when it could not be.
+    const provider = yield* Effect.cachedWithTTL(
+      Effect.provideContext(Effect.flatMap(info, Provider.make), context),
+      (exit) => (Exit.isSuccess(exit) ? "Infinity" : 0),
+    );
+    const safe: Wallet = {
+      id: "safe",
+      name: "Safe",
+      host: true,
+      provider: Effect.mapError(
+        provider,
+        ({ message }) => new SignerError({ reason: "Disconnected", message }),
+      ),
+    };
+    const listed = (around: Around): ReadonlyArray<Wallet> => (around === "other" ? [] : [safe]);
+    return {
+      get: Effect.map(app.around, listed),
+      changes: app.changes.pipe(Stream.map(listed), Stream.changes),
+    };
+  }),
+);

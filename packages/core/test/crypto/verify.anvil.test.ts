@@ -27,7 +27,7 @@ import {
   Signer,
 } from "../../src/index.ts";
 import * as Ours from "../../src/internal/bytecode/ValidateSigOffchain.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
 import * as Factory from "../fixtures/contracts/SmartAccountFactory.ts";
@@ -391,6 +391,32 @@ anvil("Signature.verify on a node", (it) => {
         ),
       );
       assert.deepStrictEqual(counting.requests, []);
+    }),
+  );
+
+  it.effect("no address signs by answering what it is asked, or half of a yes", () =>
+    Effect.gen(function* () {
+      const answering = (word: string) => `0x7f${word}5f5260205ff3` as const;
+      const half = Address.makeUnsafe(`0x${"aa".repeat(20)}`);
+      yield* Anvil.setCode(half, answering(`1626ba7e${"ff".repeat(28)}`));
+      const yes = Address.makeUnsafe(`0x${"bb".repeat(20)}`);
+      yield* Anvil.setCode(yes, answering(`1626ba7e${"00".repeat(28)}`));
+      const short = ["0x", "0x00", `0x${"5c".repeat(31)}`] as const;
+      const whole = [`0x${"5c".repeat(32)}`, `0x${"5c".repeat(65)}`] as const;
+      // the precompiles: the one at 0x…04 answers its input
+      const precompiles = Array.from({ length: 17 }, (_, index) =>
+        Address.makeUnsafe(`0x${(index + 1).toString(16).padStart(40, "0")}`),
+      );
+      for (const signature of [...short, ...whole]) {
+        for (const address of [...precompiles, half]) {
+          const signed = yield* Signature.verifyMessage({ address, message, signature }).pipe(
+            // a precompile given what it does not take: the node fails, and says yes to nothing
+            Effect.catchTag("RpcError", () => Effect.succeed(false)),
+          );
+          assert.isFalse(signed, `${address} ${signature}`);
+        }
+        assert.isTrue(yield* Signature.verifyMessage({ address: yes, message, signature }));
+      }
     }),
   );
 });

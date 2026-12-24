@@ -201,6 +201,7 @@ const gathering = [
   "ens",
   "mnemonic",
   "rpc",
+  "safe",
   "siwe",
   "testing",
   "rpc/namespaces/Eth",

@@ -396,6 +396,10 @@ mined.
   wallet sends through a node of its own, and yours may not know the transaction until it is
   in a block: on a chain whose blocks come four a second, three heads are under a second. Past
   both, the wait fails with `TxDropped`. To give up sooner, use `Effect.timeout`.
+- **A hash can be no transaction's.** A Safe answers the hash its owners sign, which no node has
+  heard of. What [`Tx.submit`](/reference/tx/submit/) gives is safe to wait for: for such an account, it
+  is a handle, and the wallet says which transaction ran the calls. A hash taken from a Safe by
+  other means is not, and ends as `TxDropped`.
 - **A transaction whose nonce is known is waited for until that nonce is used.**
 - **What a signer answered is waited for on its chain.** A `Tx.Transactions` or a `Tx.Handle`
   whose `chainId` is not the transport's fails with `TransportUnknownChain`, before anything is asked.

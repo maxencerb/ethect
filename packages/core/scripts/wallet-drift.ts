@@ -114,6 +114,8 @@ const releases: Record<string, (path: string) => Promise<Release>> = {
   "rainbow-me/browser-extension": () => latestRelease("rainbow-me/browser-extension"),
   "rainbow-me/provider": () => latestRelease("rainbow-me/provider"),
   "RabbyHub/Rabby": () => latestRelease("RabbyHub/Rabby"),
+  // the monorepo releases the web app, and tags its mobile app apart
+  "safe-global/safe-wallet-monorepo": () => latestRelease("safe-global/safe-wallet-monorepo"),
 };
 
 /** Where the lines are in `file`, word for word, or `undefined`. */

@@ -1,7 +1,7 @@
 /**
- * The Schemas of the errors of encoding, of reverts, of signers, of chains and of ENS: built
- * the first time one is asked for, then kept. Each is its own definition, so a program ships
- * the ones it reaches and none of the custom errors' machinery. Those of a request are in
+ * The Schemas of the errors of encoding, of reverts, of signers, of chains, of ENS and of Safe:
+ * built the first time one is asked for, then kept. Each is its own definition, so a program
+ * ships the ones it reaches and none of the custom errors' machinery. Those of a request are in
  * `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
  *
  * Written, an error is its tag and its fields; read back, it is an instance of its class, so
@@ -12,6 +12,7 @@ import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { codecError, rpcError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
+import { SafeAppError } from "../../internal/safeAppError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Address from "../../primitives/Address.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
@@ -81,5 +82,14 @@ export const permitUnsupported = once<typeof PermitUnsupported>(() =>
     reason: Schema.Literals(["none", "other", "domain", "signature"]),
     token: Address.wireSchema,
     message: Schema.String,
+  }),
+);
+
+export const safeAppError = once<typeof SafeAppError>(() =>
+  ofClass(SafeAppError, "SafeAppError", {
+    reason: Schema.Literals(["Outside", "NoAnswer", "Refused", "Unreadable"]),
+    message: Schema.String,
+    answer: Schema.optionalKey(Schema.String),
+    cause: Schema.optionalKey(codecError()),
   }),
 );

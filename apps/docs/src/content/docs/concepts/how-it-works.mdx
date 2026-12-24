@@ -77,7 +77,7 @@ No function chooses between the node and the wallet. Each need has one home.
 | --- | --- | --- |
 | Reads, simulations, logs, blocks | `Transport` | `eth_call`, `eth_getLogs`, `eth_subscribe` |
 | Accounts, and what the wallet can batch | `Signer` | `eth_accounts`, `wallet_getCapabilities` |
-| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls |
+| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls and for a smart account |
 | Signing, with a key | `Signer`, in the process | no request |
 | Nonce, fees and gas for a key | `Transport` | `eth_getTransactionCount`, `eth_maxPriorityFeePerGas`, `eth_estimateGas` |
 | Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |

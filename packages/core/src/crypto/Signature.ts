@@ -177,6 +177,8 @@ const signedBy = (
  * - The signature recovers to the address: `true`, and no request.
  * - Otherwise one `eth_call` with no `to`, which runs the validator of
  *   ERC-6492 on the account, the digest and the signature.
+ * - A signature of less than 32 bytes is asked of the account itself. An empty
+ *   one is what a Safe has for a message its owners signed on chain.
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
  * is the answer. Only a node that does not answer is a failure.
@@ -188,7 +190,8 @@ const signedBy = (
  * ```text
  * service   Transport
  * RPC       none when the signature recovers to the address, else one eth_call
- *           with no `to`, at the block piped with Call.block or "latest"
+ *           with no `to` (to the account for less than 32 bytes), at the block
+ *           piped with Call.block or "latest"
  * ```
  */
 export const verify = (claim: {

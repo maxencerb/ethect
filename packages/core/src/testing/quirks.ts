@@ -8,7 +8,7 @@
  */
 import { Effect } from "effect";
 import * as Address from "../primitives/Address.ts";
-import type * as Hash from "../primitives/Hash.ts";
+import * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as MockProvider from "./MockProvider.ts";
 import type { Options, Profile } from "./TestWallet.ts";
@@ -32,6 +32,8 @@ export interface Wallet {
   readonly standing: (
     hash: Hash.Hash,
   ) => Effect.Effect<Receipt.Receipt | "pending" | "dropped", Failure>;
+  /** Has `wallet_getCallsStatus` know a transaction as a batch, whose id is its hash. */
+  readonly follow: (hash: Hash.Hash) => Effect.Effect<void, Failure>;
   /** What a wallet that answers as EIP-5792 writes it answers. */
   readonly standard: (method: string, params: unknown) => Effect.Effect<unknown, unknown>;
 }
@@ -50,7 +52,7 @@ const toBeHex = (n: bigint) => {
 /** The first param, as the app sent it. */
 const first = (params: unknown): unknown => (Array.isArray(params) ? params[0] : undefined);
 
-/** The fields of `wallet_sendCalls`'s request, as the app sent them. */
+/** The fields of a request that is one object, as the app sent them: `wallet_sendCalls`. */
 const sendCallsOf = (params: unknown): Readonly<Record<string, unknown>> => {
   const request = first(params);
   return typeof request === "object" && request !== null
@@ -277,6 +279,90 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
 /** Rabby (rpcFlow.ts): a method with no handler is not found, and EIP-5792 has none. */
 const rabby = without(-32601, (method) => `method [${method}] doesn't has corresponding handler`);
 
+/**
+ * Safe{Wallet} over WalletConnect (SafeWalletProvider): the account is a contract, and what it
+ * answers is the hash its owners sign, which no node knows. The transaction that runs the calls
+ * is in `wallet_getCallsStatus`, once it is sent. Here its owners have all signed at once.
+ */
+const safe = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
+  /** What was asked for, by the hash the owners sign. */
+  const proposed = new Map<string, { readonly hash: Hash.Hash; readonly calls: number }>();
+  /** Any failure it gives no code. */
+  const failed = (message: string) => refusal(-32000, message);
+  const propose = (from: unknown, hash: Hash.Hash, calls: number) => {
+    const safeTxHash = Hash.keccak256Utf8(`${String(from)}:${proposed.size}`);
+    proposed.set(safeTxHash, { hash, calls });
+    return safeTxHash;
+  };
+  /** Its one account, compared as text: another case is another account. */
+  const isSafe = (address: unknown) =>
+    wallet.accounts().some((account) => address === Address.checksum(account));
+
+  return [
+    {
+      method: "wallet_getCapabilities",
+      respond: (params) =>
+        Effect.map(wallet.chain, (chainId) =>
+          isSafe(first(params))
+            ? {
+                [hex(chainId)]: {
+                  atomicBatch: { supported: true },
+                  atomic: { status: "supported" },
+                },
+              }
+            : {},
+        ),
+    },
+    {
+      method: "eth_sendTransaction",
+      respond: (params) =>
+        Effect.gen(function* () {
+          const { to, data, value } = sendCallsOf(params);
+          // Its owners decide the rest: a nonce, or fees, are not read.
+          const from = wallet.accounts()[0];
+          const sent = yield* wallet.standard("eth_sendTransaction", [{ from, to, data, value }]);
+          const hash = sent as Hash.Hash;
+          yield* wallet.follow(hash);
+          return propose(from, hash, 1);
+        }),
+    },
+    {
+      method: "wallet_sendCalls",
+      respond: (params) =>
+        Effect.gen(function* () {
+          const { id: _, ...request } = sendCallsOf(params);
+          const chainId = yield* wallet.chain;
+          if (request["chainId"] !== hex(chainId)) {
+            return yield* failed(`Safe is not on chain ${chainId}`);
+          }
+          if (!isSafe(request["from"])) return yield* failed("Invalid from address");
+          const { calls, from } = request;
+          // Its id is the hash its owners sign: the app's own is not read.
+          const sent = yield* wallet.standard("wallet_sendCalls", [request]);
+          const { id } = sent as { readonly id: Hash.Hash };
+          return { id: propose(from, id, Array.isArray(calls) ? calls.length : 1) };
+        }),
+    },
+    {
+      method: "wallet_getCallsStatus",
+      respond: (params) =>
+        Effect.gen(function* () {
+          const id = first(params);
+          const known = typeof id === "string" ? proposed.get(id) : undefined;
+          if (known === undefined) return yield* failed("Transaction not found");
+          const status = yield* wallet.standard("wallet_getCallsStatus", [known.hash]);
+          const { receipts, ...rest } = status as {
+            readonly receipts: ReadonlyArray<unknown>;
+          };
+          // No receipt while it waits, and one per call afterwards: the same one.
+          return receipts.length === 0
+            ? { ...rest, id }
+            : { ...rest, id, receipts: Array.from({ length: known.calls }, () => receipts[0]) };
+        }),
+    },
+  ];
+};
+
 /** The handlers of a profile, to put before those of the wallet it changes. */
 export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   switch (profile._tag) {
@@ -289,5 +375,7 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
       return rainbow(wallet);
     case "Rabby":
       return rabby;
+    case "Safe":
+      return safe(wallet);
   }
 };

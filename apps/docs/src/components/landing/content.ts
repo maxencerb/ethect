@@ -108,6 +108,13 @@ export const entries = [
     href: "/reference/mnemonic/",
   },
   {
+    path: `${pkg.name}/safe`,
+    title: "Safe accounts",
+    detail: "Open your app inside Safe{Wallet}, and show who has signed what it submitted.",
+    names: "SafeApp · Safe",
+    href: "/reference/safe/",
+  },
+  {
     path: `${pkg.name}/siwe`,
     title: "Sign in with Ethereum",
     detail: "Have a wallet sign the message in the browser, and verify it on your server.",
@@ -118,7 +125,7 @@ export const entries = [
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
-    names: "AnvilNode · MockProvider · TestWallet · TestSigner",
+    names: "AnvilNode · MockProvider · TestWallet · TestSafe",
     href: "/reference/testing/",
   },
 ] as const;

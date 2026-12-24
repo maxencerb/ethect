@@ -24,6 +24,7 @@ import {
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
+import { SafeApp } from "../../src/safe.ts";
 
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -205,6 +206,15 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     new Permit.Unsupported({ reason: "none", token: usdc, message: "The token has no permit" }),
   ],
   [
+    "SafeApp.Error",
+    Err.schema(SafeApp.Error),
+    new SafeApp.Error({
+      reason: "Refused",
+      message: "Safe{Wallet} refused sendTransactions: Request failed",
+      answer: "Request failed",
+    }),
+  ],
+  [
     "Transport.UnknownChain",
     Err.schema(Transport.UnknownChain),
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
@@ -333,6 +343,10 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
   "Ens.Error": ['{"_tag":"EnsError","reason":"InvalidName","message":"A label is empty"}', "same"],
   "Permit.Unsupported": [
     '{"_tag":"PermitUnsupported","reason":"none","token":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","message":"The token has no permit"}',
+    "same",
+  ],
+  "SafeApp.Error": [
+    '{"_tag":"SafeAppError","reason":"Refused","message":"Safe{Wallet} refused sendTransactions: Request failed","answer":"Request failed"}',
     "same",
   ],
   "Transport.UnknownChain": [

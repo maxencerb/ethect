@@ -285,7 +285,10 @@ anvil("Tx.wait: a hash nobody knows", (it) => {
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual([error.transaction, error.replacedBy], [nobody, undefined]);
-      assert.strictEqual(error.message, `The transaction ${nobody} left the mempool`);
+      assert.include(
+        error.message,
+        `The transaction ${nobody} left the mempool, or was never in it`,
+      );
     }),
   );
 
