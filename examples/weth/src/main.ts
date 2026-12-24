@@ -16,6 +16,7 @@ const form = element<HTMLFormElement>("form");
 const fields = element<HTMLFieldSetElement>("fields");
 const amount = element<HTMLInputElement>("amount");
 const wallets = element("wallets");
+const disconnect = element("disconnect");
 const say = (text: string) => void (element("status").textContent = text);
 
 /** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
@@ -64,12 +65,14 @@ const connect = (wallet: Wallets.Wallet) =>
     Effect.catch((error) => Effect.succeed(inWords(error))),
     Effect.map(say),
   );
+disconnect.onclick = () => run(Connection.disconnect);
 
 // Who is connected, and what they hold: the page shows the wallets, or the form.
 run(
   Stream.runForEach(holdings, ({ account, held, isOffline }) =>
     Effect.sync(() => {
       element("account").textContent = account ? Address.checksum(account) : "";
+      disconnect.hidden = account === undefined;
       wallets.hidden = account !== undefined;
       form.hidden = account === undefined;
       element("ether").textContent = held ? show(held.ether) : "…";

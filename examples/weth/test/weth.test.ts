@@ -139,6 +139,21 @@ describe.concurrent("weth", () => {
     await expect(app.page.getByRole("alert")).toBeHidden();
   });
 
+  test("keeps the connection over a reload, and forgets it when asked", async ({ app }) => {
+    const { page } = app;
+    await connect(app);
+    await page.reload();
+    await expect(page.locator("#ether")).toHaveText("10,000");
+    await submit(app, "1", "Wrap");
+    await app.approve();
+    await expect(status(app)).toHaveText("Wrapped 1 ether");
+    await page.getByRole("button", { name: "Disconnect" }).click();
+    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(page.getByLabel("Amount")).toBeHidden();
+  });
+
   test("connects a wallet while the node keeps the page waiting", async ({ app }) => {
     app.node("silent");
     await app.page.reload();

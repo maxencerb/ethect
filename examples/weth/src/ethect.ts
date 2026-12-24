@@ -11,8 +11,8 @@ export const chain = url ? network.pipe(Transport.http(url, { timeout: "10 secon
 
 const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** The wallets that are installed, and the one that is connected. */
-const Wallet = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
+/** The wallets that are installed, and the one that is connected, also at the next visit. */
+const Wallet = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 
 /** The page has all of these, and signs with the wallet that is connected. */
 const App = Signer.connected().pipe(Layer.provideMerge(Wallet), Layer.provideMerge(Network));
