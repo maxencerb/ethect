@@ -60,15 +60,22 @@ const unreadable = ({ method, cause }: CodecError) => {
  */
 export const failure =
   (what: string) =>
-  (error: Method.Error): SignerError =>
-    new SignerError({
-      reason: (error._tag === "RpcError" ? reasons[error.reason._tag] : undefined) ?? "Unknown",
+  (error: Method.Error): SignerError => {
+    const reason = (error._tag === "RpcError" && reasons[error.reason._tag]) || "Unknown";
+    // a wallet passes on what its node does not have, with the same code
+    const who =
+      reason === "Unsupported"
+        ? "The wallet, or the network it uses, cannot"
+        : "The wallet could not";
+    return new SignerError({
+      reason,
       message:
         error._tag === "CodecError" && error.on === "result"
           ? unreadable(error)
-          : `The wallet could not ${what}: ${error.message}`,
+          : `${who} ${what}: ${error.message}`,
       ...(error._tag === "TransportError" ? {} : { cause: error }),
     });
+  };
 
 const pending = (what: string, cause: RpcError.RpcError) =>
   new SignerError({

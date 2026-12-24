@@ -63,8 +63,8 @@ const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market)
 });
 
 /**
- * What the calls cost to send. Sends nothing, needs no signer, and gives the cost to an account
- * that cannot pay it. `fee` is what they would cost now, `maxFee` the most they can cost, and
+ * What the calls cost to send. Sends nothing, needs no signer, and works even when the account
+ * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
  * calls is in neither.
  *

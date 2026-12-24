@@ -139,12 +139,12 @@ anvil("the nonces of a local signer", (it) => {
           Effect.provideService(Tx.Broadcast, deaf("mined")),
         );
         assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
-        // still pending when it is sent again: "already known"
+        // still pending when it is sent again: "already known", and the node shows it
         yield* Chain.automine(false);
         const pendingOne = yield* sent(alice.address, [pay(bob.address)]).pipe(
           Effect.provideService(Tx.Broadcast, deaf("pending")),
         );
-        assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
+        assert.strictEqual(counter.count("eth_getTransactionByHash"), 2);
         yield* Chain.mine();
         assert.deepStrictEqual([minedOne.nonces, pendingOne.nonces], [[0], [1]]);
         yield* receipts(pendingOne);

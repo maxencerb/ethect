@@ -58,9 +58,18 @@ const node = (answers: Readonly<Record<string, Answer>>) => {
   };
 };
 
-/** Whether the sender is given a balance, wherever the method takes it. */
+/**
+ * Whether the sender is given a balance, wherever the method takes it. It has to pay any gas at
+ * any fee: Geth counts 2^64 gas when its operator sets no limit. And a contract that reads it
+ * has to be able to multiply it by 1e18 twice.
+ */
 const isFunded = (overrides: Record<string, { balance?: string }> | undefined) =>
-  Object.values(overrides ?? {}).some(({ balance }) => balance !== undefined);
+  Object.values(overrides ?? {}).some(({ balance }) => {
+    if (balance === undefined) return false;
+    assert.isTrue(BigInt(balance) >= (2n ** 64n - 1n) ** 2n, balance);
+    assert.isTrue(BigInt(balance) * 10n ** 36n < 2n ** 256n, balance);
+    return true;
+  });
 
 describe("Tx.estimate on nodes that refuse an account in their own way", () => {
   // each is what a client answered `eth_estimateGas` with: test/fixtures/refusals/
@@ -158,6 +167,24 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       const error = yield* Effect.flip(old.provide(Tx.estimate([pay, pay], { from: poor })));
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
       assert.strictEqual(old.asked.filter((method) => method === "eth_simulateV1").length, 1);
+    }),
+  );
+
+  it.effect("nobody is named: the zero address, which is the one that is given a balance", () =>
+    Effect.gen(function* () {
+      const zero = `0x${"00".repeat(20)}`;
+      const seen: Array<unknown> = [];
+      const answering = node({
+        eth_estimateGas: ([{ from }, , overrides]) => {
+          seen.push([from, Object.keys(overrides ?? {})]);
+          return isFunded(overrides) ? Effect.succeed("0x5208") : refuses(-32000, "no");
+        },
+      });
+      yield* answering.provide(Tx.estimate(pay));
+      assert.deepStrictEqual(seen, [
+        [zero, []],
+        [zero, [zero]],
+      ]);
     }),
   );
 
