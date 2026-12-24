@@ -24,7 +24,7 @@ import { sendNow } from "../tx/kit.ts";
 
 // The program of `guides/multi-chain`, run as the page has it. Only the nodes, the token and
 // the wallet differ: two anvils stand for mainnet and Base, each with the fixture token, and
-// the wallet is a `TestWallet` over the anvil that stands for Base.
+// the wallet is a `TestWallet` over both.
 
 /** Where the token is on each chain. */
 interface Tokens {
@@ -86,19 +86,18 @@ const counted = (url: string, methods: Array<string>) =>
     ).pipe(Layer.provide(alone(Transport.http(url))), Layer.provide(FetchHttpClient.layer)),
   );
 
+const Chains = (urls: { readonly mainnet: string; readonly base: string }) =>
+  Transport.chains([
+    mainnet.pipe(Transport.http(urls.mainnet)),
+    base.pipe(Transport.http(urls.base)),
+  ]).pipe(Layer.provide(FetchHttpClient.layer));
+
 /** The layers of the page: one node per chain, and the wallet that signs. */
 const App = (
   urls: { readonly mainnet: string; readonly base: string },
   provider: Eip1193.Provider,
   options?: { readonly onWrongChain: "switch" | "fail" },
-) =>
-  Layer.merge(
-    Transport.chains([
-      mainnet.pipe(Transport.http(urls.mainnet)),
-      base.pipe(Transport.http(urls.base)),
-    ]).pipe(Layer.provide(FetchHttpClient.layer)),
-    Signer.wallet(provider, options),
-  );
+) => Layer.merge(Chains(urls), Signer.wallet(provider, options));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
 const quickly = Effect.provideService(Block.Interval, "10 millis");
@@ -150,9 +149,9 @@ live(
   "guides/multi-chain: a balance on each chain and a send on one, with a wallet that switches",
   Effect.gen(function* () {
     const { urls, transports, usdc, alice, bob } = yield* setup;
-    // The wallet knows both chains, and is on mainnet. What it sends goes to the anvil of Base.
-    const wallet = yield* TestWallet.make({ accounts: [alice], chains: [1, 8453] }).pipe(
-      Effect.provide(transports.base),
+    // The wallet knows both chains, and is on mainnet. It sends to the anvil of the chain it is on.
+    const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453] }).pipe(
+      Effect.provide(yield* Layer.build(Chains(urls))),
     );
     const { receipt, ...held } = yield* program(usdc, bob).pipe(
       Effect.provide(App(urls, wallet.provider)),

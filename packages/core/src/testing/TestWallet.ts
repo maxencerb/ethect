@@ -4,7 +4,7 @@
  * as EIP-5792 writes it, or as one real wallet answers, read in its source
  * (`like`, one of `profiles`).
  */
-import { Deferred, Effect, Result, type Scope } from "effect";
+import { Context, Deferred, Effect, Result, type Scope } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -14,6 +14,7 @@ import type * as Method from "../rpc/Method.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import { GasMargin, highest } from "../signer/local/gasMargin.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
+import { Chains } from "../transport/chains.ts";
 import * as Transport from "../transport/service.ts";
 import type { Params } from "../transport/jsonRpc.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
@@ -73,6 +74,11 @@ export interface Options {
   readonly signIn?: boolean;
 }
 
+/** The options of {@link onChains}: the chains are said, and the wallet starts on the first. */
+export interface OnChainsOptions extends Options {
+  readonly chains: readonly [number, ...ReadonlyArray<number>];
+}
+
 /** A wallet a test controls: what it answers, which account and chain it is on. */
 export interface TestWallet {
   readonly provider: Eip1193.Provider;
@@ -119,15 +125,26 @@ const absent =
     respond: () => refusal(code, `The wallet does not have the method ${method}`),
   });
 
-/**
- * Over the node of the transport in context. Undone when the scope closes:
- * every account it ran a batch from has the code it had.
- */
-export const make = (
-  options: Options,
-): Effect.Effect<TestWallet, never, Transport.Transport | Scope.Scope> =>
+type Node = Transport.Transport["Service"];
+
+/** Asks a node, and answers with its failure as a wallet passes it on. */
+const asking =
+  (node: Node) =>
+  <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
+    call.pipe(Effect.provideService(Transport.Transport, node), Effect.mapError(toWire));
+
+/** The nodes a wallet is over. */
+interface Nodes {
+  /** The chain it is on when the test names none. */
+  readonly chain: Effect.Effect<number, Failure>;
+  /** The node of a chain. A wallet with none there is refused: 4901, and why. */
+  readonly of: (chainId: number) => Effect.Effect<Node, Failure>;
+  /** The node that holds the keys of its accounts: a message is signed on any chain. */
+  readonly keys: Effect.Effect<Node, Failure>;
+}
+
+const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const transport = yield* Transport.Transport;
     const batches = yield* Batch.make;
     const { atomic = "supported", approve = () => true } = options;
     // Only for its events: the calls are answered here.
@@ -147,30 +164,28 @@ export const make = (
     const added = new Set(given);
     let picked = given?.[0];
 
-    /** Asks the node, and answers with its failure as a wallet passes it on. */
-    const node = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
-      call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(toWire));
-
     const margin = yield* GasMargin;
     /**
      * The gas it chooses: the node's estimate, and the margin in context where it was made. When
      * the estimate fails, the most a transaction may ask for: it goes out all the same, as when a
      * user confirms one that their wallet warns about, and its block says what becomes of it.
      */
-    const gasOf = (...asked: Parameters<typeof Batch.gasOf>) =>
-      node(Effect.provideService(Batch.gasOf(...asked), GasMargin, margin)).pipe(
-        Effect.catch(() => Effect.map(node(Batch.blockGas), (block) => highest(block)!)),
+    const gasOf = (node: Node, ...asked: Parameters<typeof Batch.gasOf>) =>
+      asking(node)(Effect.provideService(Batch.gasOf(...asked), GasMargin, margin)).pipe(
+        Effect.catch(() => Effect.map(asking(node)(Batch.blockGas), (block) => highest(block)!)),
         Effect.map((gas) => ({ gas })),
       );
 
     const known = Effect.suspend(() =>
       given === undefined
-        ? Effect.map(node(nodeChainId), (id) => [...new Set([id, ...added])])
+        ? Effect.map(nodes.chain, (id) => [...new Set([id, ...added])])
         : Effect.succeed([...added]),
     );
     const chain = Effect.suspend(() =>
-      picked === undefined ? node(nodeChainId) : Effect.succeed(picked),
+      picked === undefined ? nodes.chain : Effect.succeed(picked),
     );
+    /** The node of the chain it is on. Nothing is sent, and no window opens, when it has none. */
+    const here = Effect.flatMap(chain, nodes.of);
     const switchTo = (id: number) => {
       added.add(id);
       picked = id;
@@ -199,6 +214,10 @@ export const make = (
     /** What the wallet says of batches for an account: one that agreed to the upgrade has it. */
     const statusOf = (account: Address.Address) =>
       atomic === "ready" && upgraded.has(account) ? "supported" : atomic;
+
+    const signing = <A>(
+      call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>,
+    ) => Effect.flatMap(nodes.keys, (node) => asking(node)(call));
 
     /** What the user answers in one window of the wallet. */
     const approved = (request: Parameters<typeof approve>[0]) =>
@@ -247,6 +266,7 @@ export const make = (
           if (chainId !== (yield* chain)) {
             return yield* refusal(5710, `The wallet is not on the chain ${chainId}`);
           }
+          const node = yield* here;
           if (statusOf(account) === "unsupported") {
             return yield* refusal(5760, "The wallet does not run several calls as one");
           }
@@ -273,8 +293,8 @@ export const make = (
             upgraded.add(account);
           }
           yield* asked;
-          const gas = yield* gasOf(Batch.request(account, batch), Batch.override(account));
-          const hash = yield* node(batches.send(account, batch, gas));
+          const gas = yield* gasOf(node, Batch.request(account, batch), Batch.override(account));
+          const hash = yield* asking(node)(batches.send(account, batch, gas));
           sent.set(id ?? hash, { hash, chainId });
           // Mined as it is sent, on most test nodes: the account is no contract any more.
           yield* Effect.ignore(batches.settle);
@@ -285,7 +305,8 @@ export const make = (
         Effect.gen(function* () {
           const batch = sent.get(id);
           if (batch === undefined) return yield* refusal(5730, `No batch has the id ${id}`);
-          const standing = yield* node(Batch.standing(batch.hash));
+          const node = yield* nodes.of(batch.chainId);
+          const standing = yield* asking(node)(Batch.standing(batch.hash));
           const status = { version: "2.0.0", id, chainId: batch.chainId, atomic: true };
           if (standing === "pending") return { ...status, status: 100, receipts: [] };
           if (standing === "dropped") return { ...status, status: 400, receipts: [] };
@@ -313,7 +334,7 @@ export const make = (
             : {
                 signInWithEthereum: {
                   message: text,
-                  signature: yield* node(Wallet.personalSign(Hex.fromUtf8(text), account)),
+                  signature: yield* signing(Wallet.personalSign(Hex.fromUtf8(text), account)),
                 },
               };
         return {
@@ -353,23 +374,24 @@ export const make = (
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
           const from = yield* holding(request.from);
+          const node = yield* here;
           yield* asked;
-          const gas = request.gas === undefined ? yield* gasOf({ ...request, from }) : {};
-          return yield* node(Wallet.sendTransaction({ ...request, from, ...gas }));
+          const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
+          return yield* asking(node)(Wallet.sendTransaction({ ...request, from, ...gas }));
         }),
       ),
       serve(Wallet.personalSign, (asked, message, address) =>
         Effect.gen(function* () {
           yield* holding(address);
           yield* asked;
-          return yield* node(Wallet.personalSign(message, address));
+          return yield* signing(Wallet.personalSign(message, address));
         }),
       ),
       serve(Wallet.signTypedDataV4, (asked, address, typedData) =>
         Effect.gen(function* () {
           yield* holding(address);
           yield* asked;
-          return yield* node(Wallet.signTypedDataV4(address, typedData));
+          return yield* signing(Wallet.signTypedDataV4(address, typedData));
         }),
       ),
       serve(Wallet.switchEthereumChain, (asked, { chainId }) =>
@@ -400,12 +422,19 @@ export const make = (
     /** What the first of `among` for the method answers, or the node when none is. */
     const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
       among.find((handler) => handler.method === method)?.respond(params) ??
-      node(transport.request(method, params as Params));
+      Effect.flatMap(here, (node) => asking(node)(node.request(method, params as Params)));
 
     /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */
     const contracts = Effect.suspend(() =>
       options.like?._tag === "Safe"
-        ? Effect.forEach(accounts, (account) => node(batches.hold(account)), { discard: true })
+        ? Effect.matchEffect(here, {
+            // the wallet has no node there: what it refuses says so
+            onFailure: () => Effect.void,
+            onSuccess: (node) =>
+              Effect.forEach(accounts, (account) => asking(node)(batches.hold(account)), {
+                discard: true,
+              }),
+          })
         : Effect.void,
     );
     // A node that fails here fails the first request too, which says so.
@@ -421,7 +450,7 @@ export const make = (
             chain,
             known,
             statusOf,
-            standing: (hash) => node(Batch.standing(hash)),
+            standing: (hash) => Effect.flatMap(here, (node) => asking(node)(Batch.standing(hash))),
             follow: (hash) =>
               Effect.map(chain, (chainId) => void sent.set(hash, { hash, chainId })),
             standard: (method, params) => respond(handlers, method, params),
@@ -488,4 +517,51 @@ export const make = (
         Effect.promise(() => Promise.all(held)),
       ),
     };
+  });
+
+/**
+ * Over the node of the transport in context. It sends and reads on the chain of that node: on
+ * another one, which a test or its user moved it to, it signs messages and refuses the rest
+ * (4901). {@link onChains} gives it a node on each. Undone when the scope closes: every account
+ * it ran a batch from has the code it had.
+ */
+export const make = (
+  options: Options,
+): Effect.Effect<TestWallet, never, Transport.Transport | Scope.Scope> =>
+  Transport.Transport.use((node) => {
+    const own = asking(node)(nodeChainId);
+    return over(
+      {
+        chain: own,
+        of: (chainId) =>
+          Effect.flatMap(own, (id) =>
+            id === chainId
+              ? Effect.succeed(node)
+              : refusal(
+                  4901,
+                  `The test wallet is on chain ${chainId} and its only node is on chain ${id}: TestWallet.onChains gives it a node on each`,
+                ),
+          ),
+        keys: Effect.succeed(node),
+      },
+      options,
+    );
+  });
+
+/**
+ * Over the nodes of `Transport.chains`: what it sends goes to the node of the chain it is on, as
+ * a real wallet does. It starts on the first of `chains`, whose node signs its messages. On a
+ * chain that has no node there, it refuses (4901).
+ */
+export const onChains = (
+  options: OnChainsOptions,
+): Effect.Effect<TestWallet, never, Chains | Scope.Scope> =>
+  Chains.use((chains) => {
+    const [first] = options.chains;
+    const of = (chainId: number) =>
+      chains.get(chainId).pipe(
+        Effect.map(Context.get(Transport.Transport)),
+        Effect.catch(({ message }) => refusal(4901, message)),
+      );
+    return over({ chain: Effect.succeed(first), of, keys: of(first) }, options);
   });

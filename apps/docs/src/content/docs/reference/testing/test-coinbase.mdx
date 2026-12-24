@@ -129,11 +129,12 @@ The accounts of the user. The node must have them unlocked, as anvil's ten are.
 
 - **Type:** one [`Chain`](/reference/chain/) or more
 
-The chains the wallet says it knows. The node of the test answers for all of them.
+The chains the wallet says it knows. The node of the test is on one of them. While the wallet is
+on another, it signs messages, and refuses to send and to read with `4901`.
 
 ### options.approve (optional)
 
-- **Type:** `(request: { method: string; params?: unknown }) => boolean`
+- **Type:** `(request: { method: string; params?: unknown }) => boolean | Effect<boolean>`
 - **Default:** yes to everything
 
 What the user answers, as for [`TestWallet`](/reference/testing/test-wallet/#optionsapprove-optional).

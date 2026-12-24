@@ -64,7 +64,7 @@ node. `MockProvider` answers what its handlers say, and nothing happens anywhere
 | --- | --- |
 | `AnvilNode` | [Foundry](https://getfoundry.sh) on the `PATH`, a POSIX shell and `/tmp`, so it does not run on Windows. From Effect: a `ChildProcessSpawner` and a `FileSystem`, which `NodeServices.layer` of `@effect/platform-node` provides. |
 | `MockProvider` | nothing. It runs wherever the library does. |
-| `TestWallet` | a `Transport` to a node that serves `anvil_setCode` and has the wallet's accounts unlocked: anvil. A `Scope`, which a test has. |
+| `TestWallet` | a `Transport`, or the `Transport.Chains` of `TestWallet.onChains`, to a node that serves `anvil_setCode` and has the wallet's accounts unlocked: anvil. A `Scope`, which a test has. |
 | `TestSafe` | a `Transport` to anvil, and a `Scope`. |
 | `TestSigner` | nothing to be built. To send, the same node as `TestWallet`. |
 | `TestCoinbase` | what `TestWallet` needs. |

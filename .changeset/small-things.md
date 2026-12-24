@@ -35,3 +35,9 @@ const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
 ```ts
 TestWallet.make({ accounts, approve: (request) => Effect.promise(() => ask(request)) });
 ```
+
+**A `TestWallet` no longer sends on the wrong chain.** It has one node: moved to another chain, it said so and still sent to that node. It now refuses to send and to read there, with `4901`, and so does a `TestCoinbase`. `TestWallet.onChains`, over the nodes of `Transport.chains`, sends on the chain it is on:
+
+```ts
+const wallet = yield* TestWallet.onChains({ accounts, chains: [mainnet.id, base.id] });
+```

@@ -1,7 +1,7 @@
 /** The wallet and the signer of the testing kit, as a test of an application uses them. */
 import { Address, type Eip1193, type Signer, type Transport, type Wallets } from "@ethect/core";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
-import type { Effect, Layer, Scope } from "effect";
+import { Effect, type Layer, type Scope } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 export const wallet = TestWallet.make({
@@ -21,6 +21,19 @@ expectType<Same<TestWallet.TestWallet["provider"], Eip1193.Provider>>();
 expectType<Same<TestWallet.TestWallet["wallet"], Wallets.Wallet>>();
 expectType<Same<TestWallet.TestWallet["disconnect"], Effect.Effect<void>>>();
 expectType<Same<ReturnType<TestWallet.TestWallet["listenerCount"]>, Effect.Effect<number>>>();
+
+// a user who takes their time, and a wallet over the nodes of several chains
+export const everywhere = TestWallet.onChains({
+  accounts: [Address.zero],
+  chains: [1, 8453],
+  approve: ({ method }) => Effect.succeed(method === "personal_sign"),
+});
+expectType<
+  Same<
+    typeof everywhere,
+    Effect.Effect<TestWallet.TestWallet, never, Transport.Chains | Scope.Scope>
+  >
+>();
 
 // a wallet as one really answers, locked until the test unlocks it
 export const ambire = TestWallet.make({

@@ -20,6 +20,8 @@ import { TestWallet } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`TestWallet.make(options)`](#returns) | function | A wallet over the node of the transport in context. |
+| [`TestWallet.onChains(options)`](#several-chains) | function | A wallet over the nodes of `Transport.chains`: it sends on the chain it is on. |
+| [`TestWallet.OnChainsOptions`](#several-chains) | type | The same options, with `chains` required. |
 | [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `silent` and `signIn`. |
 | [`TestWallet.TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
 | [`TestWallet.profiles`](#profiles) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`, `safe`. |
@@ -179,6 +181,40 @@ A listener only receives what is emitted after it registered. A stream of
 [`Eip1193`](/reference/eip1193/) registers its listener when it starts to run: wait for
 `wallet.listenerCount("chainChanged")` to be above zero before changing the chain.
 
+### Several chains
+
+`TestWallet.make` has one node, and sends on the chain of that node alone. For an app on several
+chains, `TestWallet.onChains` takes the nodes of
+[`Transport.chains`](/reference/transport/chains/): what the wallet sends goes to the chain it is
+on, as with a real wallet.
+
+```ts {8-9,14}
+import { Effect } from "effect";
+import { type Address, Signer, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { TestWallet } from "@ethect/core/testing";
+
+const onBoth = (alice: Address.Address, bob: Address.Address) =>
+  Effect.gen(function* () {
+    // on mainnet, the first of its chains
+    const wallet = yield* TestWallet.onChains({
+      accounts: [alice],
+      chains: [mainnet.id, base.id],
+    });
+    // the signer has it switch, and the ether moves on Base
+    return yield* Tx.send({ to: bob, value: 1n }).pipe(
+      Transport.on(base),
+      Effect.provide(Signer.wallet(wallet.provider)),
+    );
+  });
+```
+
+It gives a `TestWallet.TestWallet`, and needs `Transport.Chains` and a scope. A chain the page
+adds with `Connection.switchChain` is sent to as the others are.
+
+On a chain that has no node, either wallet still signs messages. It refuses to send and to read
+with `4901`, says which chain it is on, and opens no window.
+
 ### What the app sent
 
 `requests` gives every request the wallet received, as it came.
@@ -294,7 +330,8 @@ For a window of your own that gives a Promise, `ask(request)`, write
 
 The chains the wallet knows. It starts on the first. Given a list, it knows those chains and
 no other, not even the node's: `chains: [1]` is a wallet on mainnet that answers `4902` when
-asked to switch to the chain of the test.
+asked to switch to the chain of the test. On a chain its node is not on, it signs messages and
+refuses the rest: [`TestWallet.onChains`](#several-chains) has a node on each.
 
 ### options.like (optional)
 

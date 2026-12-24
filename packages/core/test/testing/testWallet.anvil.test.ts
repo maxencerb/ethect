@@ -140,6 +140,41 @@ anvil("TestWallet: accounts and chain", (it) => {
     }),
   );
 
+  it.effect("sends and reads nothing on a chain its node is not on, and says why", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const all = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [10, ANVIL],
+        approve: all.approve,
+      });
+      const paying = Wallet.sendTransaction({ to: bob, value: 1n }).pipe(through(wallet));
+      const batching = Wallet.sendCalls({
+        version: "2.0.0",
+        chainId: 10,
+        atomicRequired: true,
+        calls: [{ to: bob, value: 1n }],
+      }).pipe(through(wallet));
+      const reading = Eth.getBalance(bob, "latest").pipe(through(wallet));
+      for (const effect of [paying, batching, reading]) {
+        const error = yield* Effect.flip<unknown, { readonly message: string }, never>(effect);
+        assert.propertyVal(error, "code", 4901);
+        assert.include(
+          error.message,
+          "The test wallet is on chain 10 and its only node is on chain 31337: TestWallet.onChains gives it a node on each",
+        );
+      }
+      assert.deepStrictEqual(all.prompts, []);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      // a message is signed on any chain, and what it sends goes out once it is back
+      yield* Wallet.personalSign("0x1234", alice).pipe(through(wallet));
+      yield* wallet.setChain(ANVIL);
+      yield* paying;
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 1);
+    }),
+  );
+
   it.effect("waits for a user who takes their time, one window at a time", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;

@@ -16,7 +16,7 @@ export const SIGNATURE = `0x${"5a".repeat(65)}`;
 /** A node that signs and sends whatever it is asked, for a wallet no test looks behind. */
 const signing = Transport.Transport.of({
   request: (method) => {
-    if (method === "eth_chainId") return Effect.succeed("0x1");
+    if (method === "eth_chainId") return Effect.succeed("0x2105"); // Base
     if (method === "eth_blockNumber") return Effect.succeed("0x10");
     if (method === "eth_estimateGas") return Effect.succeed("0x5208");
     if (method === "eth_sendTransaction") return Effect.succeed(HASH);
