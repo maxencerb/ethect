@@ -1,11 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Schema, Tracer } from "effect";
 import { readFileSync } from "node:fs";
-import { Address, CodecError, type Hash, type Hex, Transport } from "../../src/index.ts";
+import { Address, CodecError, type Hash, Hex, Transport } from "../../src/index.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import { keccak256 } from "../../src/primitives/Hash.ts";
 import { type Block, Eth, Proof } from "../../src/rpc.ts";
+import { listOf, nested } from "../harness/nested.ts";
 import { type Account, pathOf, state, storage, trie, wordOf } from "../harness/trie.ts";
 
 /** Numbers that look random and are the same at each run. */
@@ -282,6 +283,46 @@ describe("Proof.verify", () => {
       storageProof: [],
     };
     assert.include(refusal(proof, root).message, "its leaf holds no account");
+  });
+
+  it("refuses a node that nests lists deeper than a stack goes", () => {
+    /** A branch, with the lists inside of it on the way to this path, and its hash. */
+    const branch = (path: string) => {
+      const node = listOf(
+        ...Array.from({ length: 17 }, (_, digit) =>
+          digit === Number.parseInt(path[0]!, 16) ? nested(10_000) : Uint8Array.of(0x80),
+        ),
+      );
+      return { root: keccak256(node), nodes: [Hex.fromBytes(node)] };
+    };
+    const own = branch(pathOf(alone));
+    const proof = {
+      address: alone,
+      nonce: 2,
+      balance: 2n,
+      codeHash: NO_CODE,
+      storageHash: NO_CODE,
+      accountProof: own.nodes,
+      storageProof: [],
+    };
+    assert.include(refusal(proof, own.root).message, "its node 1 is not RLP");
+
+    // the account holds, and the proof of its slot is such a node
+    const [key, nonce] = [wordOf(0n), Uint8Array.of(2)];
+    const slot = branch(pathOf(key));
+    const account = Rlp.encode([nonce, nonce, Bytes.fromDigits(slot.root, 2), word]);
+    const { root, prove } = trie([[pathOf(alone), account]]);
+    const failure = refusal(
+      {
+        ...proof,
+        storageHash: slot.root,
+        accountProof: prove(pathOf(alone)),
+        storageProof: [{ key, value: 1n, proof: slot.nodes }],
+      },
+      root,
+    );
+    assert.deepStrictEqual([failure.part, failure.key], ["storage", key]);
+    assert.include(failure.message, "its node 1 is not RLP");
   });
 });
 
