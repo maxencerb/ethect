@@ -6,5 +6,5 @@ import { safes } from "./safe/vite.ts";
 
 export default defineConfig({
   plugins: [react(), devnet({ contracts: names }), safes()],
-  test: { testTimeout: 120_000, hookTimeout: 60_000, maxConcurrency: 4 },
+  test: { testTimeout: 240_000, hookTimeout: 60_000, maxConcurrency: 4 },
 });

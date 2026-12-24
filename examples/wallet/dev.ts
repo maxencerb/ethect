@@ -22,13 +22,11 @@ export const relay = (options: RelayServer.Options = {}, port = 0) =>
   });
 
 /** The app, on a port of its own: to a browser it is another site, with a storage of its own. */
-export const shop = (options: InlineConfig) =>
-  createServer({
-    root: fileURLToPath(new URL("shop", import.meta.url)),
-    cacheDir: fileURLToPath(new URL("node_modules/.vite-shop", import.meta.url)),
-    configFile: false,
-    ...options,
-  });
+export const shop: InlineConfig = {
+  root: fileURLToPath(new URL("shop", import.meta.url)),
+  cacheDir: fileURLToPath(new URL("node_modules/.vite-shop", import.meta.url)),
+  configFile: false,
+};
 
 /** `vp dev` with all the wallet needs: a chain, the relay, and an app to connect. */
 export const stage = (): Plugin => {
@@ -51,7 +49,7 @@ export const stage = (): Plugin => {
     },
     configureServer: async (server) => {
       if (define === undefined) return;
-      const app = await shop({ define, server: { port: 5174 } });
+      const app = await createServer({ ...shop, define, server: { port: 5174 } });
       await app.listen();
       server.httpServer?.on("listening", () =>
         server.config.logger.info(`\n  An app to connect:  ${app.resolvedUrls!.local[0]}\n`),
