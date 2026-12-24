@@ -10,8 +10,8 @@ const copies: ReadonlyArray<readonly [file: string, apps: ReadonlyArray<string>]
   ["src/Status.tsx", pages],
   ["src/WalletPicker.tsx", pages],
   ["src/main.tsx", pages],
-  ["src/amounts.ts", [...pages, "weth", "portfolio"]],
-  ["src/node.ts", [...pages, "weth", "portfolio", "sign-in"]],
+  ["src/amounts.ts", [...pages, "weth", "portfolio", "gasless"]],
+  ["src/node.ts", [...pages, "weth", "portfolio", "sign-in", "gasless"]],
   ["src/node.ts", ["indexer", "keeper"]],
 ];
 

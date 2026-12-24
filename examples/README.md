@@ -1,6 +1,6 @@
 # Examples
 
-Seven apps to read, run, and copy to start your own. Each is a folder with its own README.
+Eight apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -8,6 +8,7 @@ Seven apps to read, run, and copy to start your own. Each is a folder with its o
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
 | [`sign-in`](./sign-in)               | Sign in with a wallet, in React, with its server     | one prompt or two, a session in a cookie, a key, a smart account and a Safe               |
+| [`gasless`](./gasless)               | Deposit with a passkey, in React, with its server    | no wallet and no ether, the gas in USDC, a reload in the middle, a second device          |
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                                |
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash              |
@@ -40,6 +41,10 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 | `Erc20` reads the `approve` of USDT                             | `contracts.ts` of `swap`, `morpho-deposit` | `fix/first-steps`         |
 | the library has a reason for a wallet without ether for the gas | `errors.ts`, `weth/src/main.ts`            | `feat/send-errors`        |
 | a revert is read on the block it was mined in                   | `swap/src/swap.ts`                         | `fix/replay-block`        |
+| the testing entry has a gas service a page can reach            | `gasless/dev`, `gasless/contracts`         | none yet                  |
+| a service is asked what it takes in a token                     | `gasless/src/operation.ts`                 | none yet                  |
+| `Passkey` finds one that it is not told of                      | `gasless/src/device.ts`                    | none yet                  |
+| `UserOperation.send` gives what `Tx.wait` takes                 | `gasless/src/operation.ts`                 | none yet                  |
 | `TestWallet` gives gas a margin                                 | `devnet/src/wallets.ts`                    | none yet                  |
 
 ## `devnet`
