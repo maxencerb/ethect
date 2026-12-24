@@ -40,7 +40,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.erc20(options)`](#erc20) | function | The call that starts a withdrawal of a token. |
 | [`Withdrawal.of(chain, receipt)`](#of) | function | The withdrawals a receipt of the L2 started. |
 | [`Withdrawal.status(withdrawal)`](/reference/op-stack/withdrawal/status/) | function | Where it stands, and what the next step needs. |
-| [`Withdrawal.watch(withdrawal, options?)`](/reference/op-stack/withdrawal/status/#watch) | function | The status as a stream. |
+| [`Withdrawal.changes(withdrawal, options?)`](/reference/op-stack/withdrawal/status/#changes) | function | The status as a stream. |
 | [`Withdrawal.prove(withdrawal, games)`](/reference/op-stack/withdrawal/prove/) | function | The call that proves it on Ethereum. |
 | [`Withdrawal.finalize(withdrawal, proof)`](#finalize) | function | The call that finalises it on Ethereum. |
 | [`Withdrawal.toJson(withdrawal)`](#withdrawaltojson), [`Withdrawal.fromJson(text)`](#withdrawalfromjson) | function | A withdrawal as text, and back. |
@@ -203,10 +203,10 @@ const write = (user: string, withdrawal: Withdrawal.Withdrawal) =>
 | --- | --- | --- |
 | `WithdrawalNoGame` (`Withdrawal.NoGame`) | `prove` | each claim is of another state than the one the node of the L2 has, or of one it has not reached. It has `withdrawal`, the hash, and `games` |
 | [`ProofInvalid`](/rpc/types/proof/#verify) (`Withdrawal.ProofInvalid`) | `prove` | the proof the node of the L2 gave does not hold in the state it is of. Ask another node |
-| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `status`, `watch` | the portal is older than version 4. It has `portal` |
-| `TransportUnknownChain` | `of`, `status`, `watch`, `prove` | the program is on another chain. Nothing was asked |
+| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `status`, `changes` | the portal is older than version 4. It has `portal` |
+| `TransportUnknownChain` | `of`, `status`, `changes`, `prove` | the program is on another chain. Nothing was asked |
 | `TxReverted` | `Tx.send` | the portal refused. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors) |
-| [`Call.Error`](/reference/call/#what-a-read-fails-with) | `status`, `watch` | the node of Ethereum did not answer, or answered an error |
+| [`Call.Error`](/reference/call/#what-a-read-fails-with) | `status`, `changes` | the node of Ethereum did not answer, or answered an error |
 | [`Transport.Error`](/reference/transport/) | `of`, `prove` | the same, for the node of the L2 |
 
 ## Under the hood

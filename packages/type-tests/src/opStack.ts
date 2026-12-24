@@ -75,7 +75,7 @@ expectType<
 // the proof of one account
 export const own = Withdrawal.status(withdrawal, { submitter: user });
 expectType<Same<Effect.Success<typeof own>, Withdrawal.Status>>();
-export const followed = Withdrawal.watch(withdrawal, { interval: "5 minutes", submitter: user });
+export const followed = Withdrawal.changes(withdrawal, { interval: "5 minutes", submitter: user });
 
 // a withdrawal is data: a field of a row
 export const Row = Schema.Struct({ user: Schema.String, withdrawal: Withdrawal.schema });

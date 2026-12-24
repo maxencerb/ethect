@@ -285,9 +285,9 @@ export const make = (state: State) => {
       withdrawal: Withdrawal.Withdrawal,
       options?: { readonly submitter?: Address.Address },
     ) => Withdrawal.status(withdrawal, options).pipe(Transport.on(mainnet), Effect.provide(layer)),
-    watch: (
+    changes: (
       withdrawal: Withdrawal.Withdrawal,
       options?: { readonly interval?: Duration.Input; readonly submitter?: Address.Address },
-    ) => Withdrawal.watch(withdrawal, options).pipe(Transport.on(mainnet), Stream.provide(layer)),
+    ) => Withdrawal.changes(withdrawal, options).pipe(Transport.on(mainnet), Stream.provide(layer)),
   };
 };
