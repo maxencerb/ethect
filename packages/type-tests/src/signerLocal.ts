@@ -8,6 +8,7 @@ import {
   Signing,
   Transport,
   Tx,
+  type TypedData,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -19,13 +20,15 @@ declare const treasury: Address.Address;
 declare const kmsSign: (digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>;
 declare const call: Call.Call<unknown, never>;
 declare const permit: Signer.TypedData;
+// the data to sign has its name in both modules
+expectType<Same<TypedData.TypedData, Signer.TypedData>>();
 
 // --- a key from the environment --------------------------------------------------------------
 // a key is read as a secret and given as it is: the layer fails on a value that is no key
 const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
 expectType<Same<Layer.Error<typeof Script>, Signer.Error | Config.ConfigError>>();
-// it signs messages, it sends, and it signs authorizations
-type Local = Signer.Signer | Signer.Sender | Signer.Authorizer;
+// it signs messages, it sends, it signs authorizations, and any 32 bytes
+type Local = Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests;
 expectType<Same<Layer.Success<typeof Script>, Local>>();
 
 declare const key: Redacted.Redacted<string>;
@@ -55,9 +58,9 @@ const device: Signer.Account = {
 };
 expectType<Same<ReturnType<typeof Signer.make>, Layer.Layer<Signer.Signer | Signer.Sender>>>();
 
-// an account that signs authorizations too says so, and is an `Authorizer`
+// an account that signs authorizations too says so, and is an `Authorizer`. It signs no digest
 const upgraded = Signer.make({ ...device, signAuthorization: () => Effect.succeed("0x") });
-expectType<Same<typeof upgraded, Layer.Layer<Local>>>();
+expectType<Same<typeof upgraded, Layer.Layer<Exclude<Local, Signer.Digests>>>>();
 
 const Team = Signer.all(Signer.privateKey(key), Kms, Signer.make(device));
 expectType<Same<typeof Team, Layer.Layer<Local, Signer.Error>>>();
@@ -118,7 +121,7 @@ Signer.signMessage({ raw: "hello" });
 // a login signed in a backend: nothing that sends is in the program
 const login = Signer.signMessage("Sign in").pipe(Effect.provide(Signing.privateKey(key)));
 expectType<Same<typeof login, Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never>>>();
-type Alone = Signer.Signer | Signer.Authorizer;
+type Alone = Signer.Signer | Signer.Authorizer | Signer.Digests;
 expectType<Same<ReturnType<typeof Signing.privateKey>, Layer.Layer<Alone, Signer.Error>>>();
 const signsAlone: Signing.Account = {
   address: treasury,

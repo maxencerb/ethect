@@ -12,6 +12,7 @@
  * ```
  */
 import { Effect } from "effect";
+import { isDelegated } from "../delegation/code.ts";
 import { ask } from "../internal/ask.ts";
 import { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -28,9 +29,6 @@ import type * as Safe from "./Safe.ts";
 import { byKey, valid } from "./signatures.ts";
 import { agreed } from "./refund.ts";
 import { canRun, checked, sinceNow } from "./transaction.ts";
-
-/** What the code of an account starts with when a key delegated it (EIP-7702): it still signs. */
-const DELEGATION = "0xef0100";
 
 /** The account that acts as an owner: the one named, or the first of these that is one. */
 export const ownerAmong = (
@@ -69,7 +67,7 @@ export const signedBy: (
   Transport.Transport
 > = Effect.fnUntraced(function* (signer, owner, version, { data, bytes }) {
   const code = yield* ask(getCode(owner, "latest"));
-  const contract = code !== "0x" && !code.startsWith(DELEGATION);
+  const contract = code !== "0x" && !isDelegated(code);
   // asked before the owner is: its own owners may take days to sign for nothing
   if (contract && isLegacy(version)) {
     return yield* new SafeError({

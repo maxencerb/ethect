@@ -198,6 +198,18 @@ export const encodeInput = (
     ),
   );
 
+/** The calldata of the data of a function, with the bytes said to follow it. */
+export const encodeData = ({
+  fn,
+  args,
+  suffix,
+}: Fn.Data<any, any, any, any>): Result.Result<Hex.Hex, Failed> => {
+  const bytes = encodeInput(fn, args);
+  return suffix === undefined
+    ? bytes
+    : Result.map(bytes, (bytes) => `${bytes}${suffix.slice(2)}` as Hex.Hex);
+};
+
 /** The arguments of a call, from its calldata, which starts with the function's selector. */
 export const decodeInput = (
   fn: Fn.Any,

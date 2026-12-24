@@ -51,7 +51,10 @@ const VERSION = "9.1.0";
 /** What the page says when its user closes a prompt. */
 const REJECTED = "Transaction was rejected";
 
-/** What cannot be done with the page: no such transaction, no such owner, or a node that does not answer. */
+/**
+ * What cannot be done with the page: no such transaction, no such owner, or a node that does not
+ * answer.
+ */
 export class TestSafeError extends Data.TaggedError("TestSafeError")<{
   readonly message: string;
 }> {}
@@ -65,11 +68,16 @@ export interface Options {
    * it. Default: the first account of the node.
    */
   readonly owners?: ReadonlyArray<Address.Address>;
-  /** How many of them have to sign. Default 1: a transaction is executed as soon as it is asked for. */
+  /**
+   * How many of them have to sign. Default 1: a transaction is executed as soon as it is asked for.
+   */
   readonly threshold?: number;
   /** Whoever looks at the page is no owner: every prompt is refused. Default `false`. */
   readonly readOnly?: boolean;
-  /** Messages are signed by a transaction, as a Safe with no off-chain signing does. Default `false`. */
+  /**
+   * Messages are signed by a transaction, as a Safe with no off-chain signing does. Default
+   * `false`.
+   */
   readonly signsOnChain?: boolean;
 }
 
@@ -114,16 +122,9 @@ interface Window {
   readonly sign: Effect.Effect<object, TestSafeError>;
 }
 
-const FROM_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
 /** A text as Safe{Wallet} signs it: hex that is the bytes of a text is taken for that text. */
 const read = (text: string): string =>
-  /^0x([0-9a-f]{2})*$/i.test(text)
-    ? Hex.toBytesResult(text).pipe(
-        Result.flatMap((bytes) => Result.try(() => FROM_UTF8.decode(bytes))),
-        Result.getOrElse(() => text),
-      )
-    : text;
+  Hex.isHex(text) ? Result.getOrElse(Hex.toUtf8Result(text), () => text) : text;
 
 const wrong = (message: string) => Effect.fail(new TestSafeError({ message }));
 

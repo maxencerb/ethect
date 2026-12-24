@@ -1,0 +1,374 @@
+/**
+ * A smart account as the signer of a program.
+ *
+ * ```text
+ * Tx.send(calls)     one operation of all the calls: they succeed or fail as one
+ *   in turn          the operation that puts the account on the chain goes alone  account/first.ts
+ *                    nobody can say whether the bundler has that one: a send that waits for it
+ *                    gives it the same bytes again first
+ *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
+ *   signed           by the account
+ *   sent             the hash of the operation is the handle Tx.wait is given
+ *     the chain says an operation of another program used its nonce,
+ *     or deployed the account                                       → once more, on another key
+ * Tx.wait(handle)    account/status.ts
+ * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
+ * ```
+ */
+import { Effect, type Layer, Predicate } from "effect";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { required } from "../../internal/capability.ts";
+import { set, setIn } from "../../internal/fields.ts";
+import type * as Hash from "../../primitives/Hash.ts";
+import type * as Hex from "../../primitives/Hex.ts";
+import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
+import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { irreplaceable } from "../../signer/irreplaceable.ts";
+import type { Reverted } from "../../signer/Estimate.ts";
+import { failed, holds } from "../../signer/local/signs.ts";
+import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
+import { unanswered } from "../../signer/unanswered.ts";
+import * as Transport from "../../transport/service.ts";
+import { TxUnsupported } from "../../tx/errors.ts";
+import type * as Tx from "../../tx/Tx.ts";
+import { settled } from "../../tx/wait.ts";
+import { ask } from "../../internal/ask.ts";
+import { callsOnChain, nodeOnChain } from "../bundler/onChain.ts";
+import { Bundler } from "../bundler/service.ts";
+import { deploys } from "../operation/forms.ts";
+import { arrivalOf, executions, prepared } from "../operation/prepare.ts";
+import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
+import { given as givenAgain, isSpent, sent } from "../operation/send.ts";
+import { sign } from "../operation/sign.ts";
+import { Paymaster } from "../Paymaster.ts";
+import type { Execution, Options, SmartAccount } from "../SmartAccount.ts";
+import type { Fees, UserOperation } from "../UserOperation.ts";
+import { wrapped } from "./erc6492.ts";
+import * as First from "./first.ts";
+import * as Lanes from "./lanes.ts";
+import { statusOf, type Unknown } from "./status.ts";
+
+/** How long a send waits for the first operation of its account. */
+const PATIENCE = "2 minutes";
+
+/** The kind of the handles it gives: the id of one is the hash of an operation. */
+const KIND = "erc4337";
+
+type Submission = Parameters<Sender["Service"]["submit"]>[0];
+
+/** All the calls of an operation succeed or fail as one, and somebody may be asked to sign it. */
+const capabilities: Capabilities = {
+  atomic: "supported",
+  unattended: false,
+  creates: false,
+  all: {},
+};
+
+const unsupported = (reason: TxUnsupported["reason"], message: string) =>
+  Effect.fail(new TxUnsupported({ reason, message }));
+
+/** What an operation fails with until it is on its way: nothing was sent. */
+type Failure =
+  | UserOperationRefused
+  | Reverted
+  | SignerRejected
+  | SignerError
+  | AbiError
+  | Transport.Error;
+
+/** The fields of a transaction that an operation has too: `gas` is the limit of its calls. */
+type Given = Pick<Tx.Fields, "gas" | "maxFeePerGas" | "maxPriorityFeePerGas">;
+
+const TAKEN: ReadonlyArray<string> = ["gas", "maxFeePerGas", "maxPriorityFeePerGas"];
+
+/** The field of a transaction that is nothing in an operation, if there is one. */
+const strayOf = (fields: Tx.Fields): string | undefined =>
+  setIn(fields).find((name) => !TAKEN.includes(name));
+
+/**
+ * What the fields of a transaction are in an operation. One it has no place for is refused first,
+ * whichever call it is for: calls that go one by one would leave without the one that has it.
+ */
+const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUnsupported> => {
+  const all = Array.isArray(fields) ? (fields as ReadonlyArray<Tx.Fields>) : [fields as Tx.Fields];
+  const stray = all.map(strayOf).find((name) => name !== undefined);
+  if (stray !== undefined) {
+    return unsupported(
+      "signing",
+      `A user operation has no place for the field ${stray}: gas, maxFeePerGas and maxPriorityFeePerGas are those it takes`,
+    );
+  }
+  const [one = {}, ...others] = all;
+  return others.length === 0
+    ? Effect.succeed(set(one))
+    : unsupported(
+        "atomic",
+        "The calls of a user operation are one: it has one set of fields, and not one per call",
+      );
+};
+
+/** The fees that were set, and those of the bundler for what was not. */
+const feesOf = ({
+  maxFeePerGas: cap,
+  maxPriorityFeePerGas: tip,
+}: Given): Effect.Effect<Fees, Transport.Error, Bundler | Transport.Transport> =>
+  cap !== undefined && tip !== undefined
+    ? Effect.succeed({ maxFeePerGas: cap, maxPriorityFeePerGas: tip })
+    : Effect.flatMap(Bundler, ({ fees }) =>
+        Effect.map(fees, (asked) => {
+          const maxFeePerGas =
+            cap ?? (tip === undefined || tip < asked.maxFeePerGas ? asked.maxFeePerGas : tip);
+          const suggested = tip ?? asked.maxPriorityFeePerGas;
+          return {
+            maxFeePerGas,
+            maxPriorityFeePerGas: suggested < maxFeePerGas ? suggested : maxFeePerGas,
+          };
+        }),
+      );
+
+/** The failures of an operation, as those of a signer. */
+const asSigner = <A, E, R>(
+  effect: Effect.Effect<A, E | UserOperationRefused | AbiError, R>,
+): Effect.Effect<A, Exclude<E, UserOperationRefused | AbiError> | SignerError, R> =>
+  Effect.mapError(effect, (error) => {
+    if (Predicate.isTagged(error, "UserOperationRefused")) return asSignerError(error);
+    if (Predicate.isTagged(error, "AbiError")) return failed("Unknown", error.message);
+    return error as Exclude<E, UserOperationRefused | AbiError>;
+  });
+
+const make = Effect.fnUntraced(function* (
+  account: SmartAccount,
+  paymaster: Paymaster["Service"] | undefined,
+  { firstNonceKey = 0n }: Options,
+) {
+  const { address, entryPoint, deployment } = account;
+  const bundler = yield* Bundler;
+  const transport = yield* Transport.Transport;
+  yield* nodeOnChain(bundler);
+  const held = holds(address);
+  const lanes = Lanes.make(account, firstNonceKey);
+  const unknown: Unknown = new Map();
+
+  const handleOf = (id: Hash.Hash): Tx.Handle => ({
+    _tag: "Handle",
+    kind: KIND,
+    id,
+    from: address,
+    chainId: bundler.chainId,
+  });
+
+  /** The first operation of the account, while nobody can say whether the bundler has it. */
+  let doubted: { readonly hash: Hash.Hash; readonly operation: UserOperation } | undefined;
+
+  /** Gives a first operation in doubt to the bundler again, before it is waited for. */
+  const givenFirst = Effect.fnUntraced(function* (hash: Hash.Hash) {
+    if (doubted?.hash !== hash) return;
+    if (yield* givenAgain(entryPoint, doubted.operation)) doubted = undefined;
+  });
+
+  /** Why a send that waited for the first operation was not sent. */
+  const waited = (hash: Hash.Hash, isLost = false) =>
+    new UserOperationRefused({
+      reason: "Deployment",
+      message:
+        isLost || doubted?.hash === hash
+          ? `The account ${address} is not there yet, and nobody can say whether its first operation, ${hash}, is on its way. This one waited two minutes for it, and was not sent`
+          : `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
+    });
+
+  const { arrival, inTurn, over } = First.make({
+    read: arrivalOf(account, bundler.chainId),
+    stays: deployment !== undefined,
+    refused: (error) => Predicate.isTagged(error, "UserOperationRefused"),
+    away: lanes.forget,
+    ended: (hash) =>
+      Effect.andThen(givenFirst(hash), settled(handleOf(hash), { errors: [] }, {})).pipe(
+        Effect.catchTags({
+          TxReverted: () => Effect.void,
+          TxDropped: () => Effect.void,
+          // nobody knows whether it runs: a second one that deploys the account could run too
+          TxLost: () => Effect.fail(waited(hash, true)),
+        }),
+        Effect.timeoutOrElse({
+          duration: PATIENCE,
+          orElse: () => Effect.fail(waited(hash)),
+        }),
+        Effect.provideService(Sender, sender),
+        Effect.provideService(Bundler, bundler),
+      ),
+  });
+
+  /** The calls as an operation on its way, by its hash. */
+  const operate = (
+    calls: ReadonlyArray<Execution>,
+    given: Given,
+    passing?: Lanes.Lane,
+  ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
+    let tried: Lanes.Lane | undefined;
+    return inTurn((arrival) =>
+      lanes.on(
+        Effect.fnUntraced(function* (lane) {
+          tried = lane;
+          const { operation: unsigned, since } = yield* Effect.all(
+            {
+              operation: prepared({
+                account,
+                calls,
+                nonce: lanes.nonce(lane),
+                arrival,
+                fees: feesOf(given),
+                gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
+                paymaster,
+              }),
+              since: ask(blockNumber()),
+            },
+            { concurrency: "unbounded" },
+          );
+          const operation = yield* sign(account, unsigned);
+          const { hash, doubt } = yield* sent(entryPoint, operation, Effect.succeed(since));
+          const first = deploys(operation);
+          if (first && doubt) doubted = { hash, operation };
+          lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
+          return hash;
+        }),
+        passing,
+      ),
+    ).pipe(
+      Effect.catchTag("UserOperationRefused", (refusal) => {
+        if (!isSpent(refusal) || tried === undefined) return Effect.fail(refusal);
+        lanes.refused(tried);
+        // The chain says that an operation of another program used the nonce, or deployed the
+        // account: this one can never run, and is prepared again, once, where that one is not.
+        return passing === undefined ? operate(calls, given, tried) : Effect.fail(refusal);
+      }),
+    );
+  };
+
+  /** A signature of the account, as `isValidSignature` takes it whether there is code or not. */
+  const signature = Effect.fnUntraced(function* <E>(signed: Effect.Effect<Hex.Hex, E>) {
+    const hex = yield* signed;
+    if (deployment === undefined) return hex;
+    const { factory } = yield* arrival.pipe(
+      asSigner,
+      Effect.catchTags({
+        RpcError: (error) => Effect.fail(unanswered(error)),
+        TransportError: (error) => Effect.fail(unanswered(error)),
+      }),
+      Effect.provideService(Transport.Transport, transport),
+    );
+    return factory === undefined ? hex : yield* asSigner(wrapped(deployment, hex));
+  });
+
+  const signer: Signer["Service"] = {
+    accounts: Effect.succeed([address]),
+    signMessage: (from, message) =>
+      Effect.andThen(held(from), signature(account.signMessage(message, bundler.chainId))),
+    signTypedData: (from, data) =>
+      Effect.andThen(held(from), signature(account.signTypedData(data, bundler.chainId))),
+  };
+
+  const sender: Sender["Service"] = {
+    accounts: Effect.succeed([address]),
+    capabilities: (from) => Effect.as(held(from), capabilities),
+    replace: irreplaceable(
+      "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
+    ),
+    submit: Effect.fnUntraced(function* ({
+      calls,
+      from,
+      chainId,
+      capabilities: asked,
+      delegate,
+      fields,
+    }) {
+      yield* held(from);
+      if (delegate !== undefined) {
+        return yield* unsupported(
+          "signing",
+          `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
+        );
+      }
+      const lacking = required(asked);
+      if (lacking !== undefined) {
+        return yield* unsupported(
+          "capability",
+          `A smart account has no capability "${lacking}": it is this program that makes its operations`,
+        );
+      }
+      const runs = yield* executions(calls);
+      const given = yield* fieldsOf(fields);
+      yield* callsOnChain(bundler, chainId);
+      const id = yield* operate(runs, given).pipe(
+        asSigner,
+        Effect.provideService(Bundler, bundler),
+      );
+      return handleOf(id);
+    }),
+    status: (handle) =>
+      handle.kind !== KIND
+        ? Effect.fail(
+            failed(
+              "UnknownBatch",
+              `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
+            ),
+          )
+        : statusOf(account, lanes, unknown, handle.id as Hash.Hash).pipe(
+            Effect.tap(({ _tag }) =>
+              Effect.sync(() => {
+                if (_tag !== "pending") over(handle.id as Hash.Hash, _tag !== "dropped");
+              }),
+            ),
+            Effect.provideService(Bundler, bundler),
+            Effect.mapError((error) => {
+              if (error._tag === "SignerError") return error;
+              return error._tag === "AbiError"
+                ? failed("Unknown", error.message)
+                : unanswered(error);
+            }),
+          ),
+    signTransaction: () =>
+      unsupported(
+        "signing",
+        "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
+      ),
+  };
+  return { signer, sender } satisfies Both;
+});
+
+/**
+ * A smart account as the signer of a program: `Tx.send` makes one user operation of its calls.
+ * The account pays for its gas, with ether it holds or that it left in the entry point.
+ *
+ * ```text
+ * service   gives Signer.Signer and Signer.Sender, from what the account needs, Bundler and
+ *           Transport
+ * RPC       none when it is built, beside those of the account
+ * ```
+ */
+export const signer = <E, R>(
+  account: Effect.Effect<SmartAccount, E, R>,
+  options: Options = {},
+): Layer.Layer<Signer | Sender, E | SignerError, R | Bundler | Transport.Transport> =>
+  both(Effect.flatMap(account, (account) => make(account, undefined, options))) as never;
+
+/**
+ * A smart account as the signer of a program, whose gas somebody else pays: each operation is
+ * shown to the `Paymaster` before it is signed. A program that forgets to give one does not
+ * compile.
+ *
+ * ```text
+ * service   gives Signer.Signer and Signer.Sender, from what the account needs, Bundler,
+ *           Paymaster and Transport
+ * RPC       none when it is built, beside those of the account
+ * ```
+ */
+export const sponsored = <E, R>(
+  account: Effect.Effect<SmartAccount, E, R>,
+  options: Options = {},
+): Layer.Layer<Signer | Sender, E | SignerError, R | Bundler | Paymaster | Transport.Transport> =>
+  both(
+    Effect.gen(function* () {
+      const paymaster = yield* Paymaster;
+      return yield* make(yield* account, paymaster, options);
+    }),
+  ) as never;

@@ -50,7 +50,8 @@ const MAX_TEXT = 200;
 
 /**
  * That text, as a message repeats it: cut when it is long, and with a space for each control
- * character, which a terminal would obey.
+ * character, which a terminal would obey. These are words to read, and no value that was refused:
+ * `quoted` of `internal/quoted.ts` would write their line breaks as codes.
  */
 const quoted = (text: string): string =>
   (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/\p{Cc}/gu, " ");
@@ -65,7 +66,9 @@ const said = (json: boolean, body: string): string => {
   return typeof message === "string" ? `: ${quoted(message)}` : "";
 };
 
-/** The bytes a gateway answered: `{ "data": "0x…" }`, or the hex alone when the body is not JSON. */
+/**
+ * The bytes a gateway answered: `{ "data": "0x…" }`, or the hex alone when the body is not JSON.
+ */
 const dataOf = (json: boolean, body: string): Hex.Hex | undefined => {
   const parsed = json ? jsonOf(body) : { data: body };
   const data = Predicate.hasProperty(parsed, "data") ? parsed.data : undefined;

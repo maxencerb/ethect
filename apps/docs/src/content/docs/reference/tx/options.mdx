@@ -111,12 +111,17 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
   );
 ```
 
+`dataSuffix` says which app sent the calls. A wallet that lacks it needs
+[`Call.suffix`](/reference/call/suffix/):
+[Say which app sent it](/guides/transactions/#say-which-app-sent-it) has both.
+
 ## fields
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
-nonce, gas, fees, authorizations. What is set is not estimated. A `gas` that is left out is the estimate and
+nonce, gas, fees, authorizations, blobs. What is set is not estimated. A `gas` that is left out is the estimate and
 [a fifth more](/reference/tx/gas-margin/) with a key, and the wallet's own choice with a wallet.
-One set for every transaction, or a list with one set per call. Also a key of `Tx.submit`, and of
+One set for every transaction, or a list with one set per call. Around a program, it holds for each
+send in it: give a nonce, authorizations or blobs to one send. Also a key of `Tx.submit`, and of
 [`Signer.signTransaction`](/reference/signer/sign-transaction/). A chain that prices a transaction
 its own way, as Linea does, has [an example](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own).
 
@@ -149,12 +154,20 @@ It can only be piped, because it needs a key: a
 [`Signer.Authorizer`](/reference/signer/#the-services), which a wallet does not provide. Of
 several transactions, the first one delegates.
 
+Pipe it after `Tx.send` or `Tx.submit`, after
+[`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it) to sign and
+send later, or after [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) to run the
+calls on an account that has the code.
+
 - **The code of the contract can move everything the account holds.** Read
   [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
 - **It replaces what the account delegates to**, and stays, also when the call reverts.
 - **The transaction takes [two nonces](/reference/signer/nonces/#an-account-that-delegates)**,
   and its gas is asked twice: with the authorization, and without it.
 - **A deployment cannot carry one.** It fails with `Tx.Unsupported` `"creation"`.
+- **Only the account of a key delegates.** Around a wallet, a Safe, a smart account or a
+  [frame transaction](/reference/experimental/frame-signer/), it fails with `Tx.Unsupported`
+  `"signing"`, and nothing is sent.
 - **No call, no transaction.** To delegate and do nothing else, use
   [`Delegation.set`](/reference/delegation/set/#set).
 
@@ -199,9 +212,11 @@ it had: a `Call.Write<A, E, "payable">`, or a `Call.Creation<E, "payable">`.
 
 ## Behavior
 
-- **Sends follow them.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
-  [`Tx.preview`](/reference/tx/preview/) take `Tx.from`, [`Tx.estimate`](/reference/tx/estimate/) takes `Tx.from` and `Tx.fields`. Reads have [their own options](/reference/call/options/),
-  and no send option reaches them.
+- **Sends follow them, and so does [`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it).**
+  [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
+  [`Tx.preview`](/reference/tx/preview/) take `Tx.from` and `Tx.delegate`,
+  [`Tx.estimate`](/reference/tx/estimate/) takes those and `Tx.fields`. Reads have
+  [their own options](/reference/call/options/), and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
 - **A key given as `undefined` is not set.** `Tx.send(call, { confirmations: undefined })` waits

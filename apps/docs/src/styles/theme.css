@@ -531,6 +531,25 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
   }
 }
 
+/* A table that compares four things or more: its columns share the width. Without this the last
+   one gets what is left, which is nothing. Where it scrolls, the first column stays in view. */
+.sl-markdown-content
+  table:has(th:nth-child(5)):not(:where(.not-content *))
+  :is(th, td):nth-child(n):nth-child(n) {
+  min-width: 8rem;
+  width: 20%;
+}
+
+@media (max-width: 49.99rem) {
+  .sl-markdown-content
+    table:has(th:nth-child(5)):not(:where(.not-content *))
+    :is(th, td):first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    background-color: var(--ethect-surface-2);
+  }
+}
+
 /* ── Callouts ────────────────────────────────────────────────────────────────────────── */
 
 .starlight-aside {

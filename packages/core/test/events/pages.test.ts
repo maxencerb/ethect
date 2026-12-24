@@ -105,13 +105,19 @@ describe("Ev.pages", () => {
           depths.map((page) => Option.getOrThrow(page).toBlock),
           [4n, 5n, 5n],
         );
+        // no block is ever that deep: it waits
+        yield* Effect.gen(function* () {
+          const { seen } = yield* noting(pages({ confirmations: Number.POSITIVE_INFINITY }));
+          for (let second = 0; second < 5; second++) yield* poll;
+          assert.deepStrictEqual(seen, []);
+        }).pipe(over(node));
       }),
   );
 
   it.effect("reads the past in pieces a node accepts: the pages follow each other", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 1 });
-      for (let block = 1; block < 20; block++) node.emit(block % 4 === 0 ? 2 : 0);
+      for (let block = 1; block < 28; block++) node.emit(block % 4 === 0 ? 2 : 0);
       node.limits.maxRange = 5;
       node.limits.refusal = "query exceeds max block range 5";
       yield* Effect.gen(function* () {
@@ -121,20 +127,20 @@ describe("Ev.pages", () => {
           "0..4 +1@4 +2@4",
           "5..9 +3@8 +4@8",
           "10..11",
-          "12..19 +5@12 +6@12 +7@16 +8@16",
+          "12..27 +5@12 +6@12 +7@16 +8@16 +9@20 +10@20 +11@24 +12@24",
         ]);
         // each page ends on the block whose hash it holds
         for (const page of seen) {
           assert.strictEqual(page.hash, node.chain.at(Number(page.toBlock)).hash);
         }
         // One refusal told the limit: every range after it is one the node reads. The last
-        // eight blocks are read by their hash.
+        // sixteen blocks are read by their hash.
         assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf), [
           "0..11",
           "0..4",
           "5..9",
           "10..11",
-          ...[12, 13, 14, 15, 16, 17, 18, 19].map((number) => node.chain.at(number).hash),
+          ...Array.from({ length: 16 }, (_, index) => node.chain.at(12 + index).hash),
         ]);
       }).pipe(over(node));
     }),
@@ -317,17 +323,17 @@ describe("Ev.pages", () => {
 
   it.effect("leaves the pages alone when a reorg is of blocks that are not deep enough", () =>
     Effect.gen(function* () {
-      const node = MockNode.make({ length: 10 });
+      const node = MockNode.make({ length: 18 });
       yield* Effect.gen(function* () {
         const { seen, has } = yield* noting(pages({ confirmations: 3 }));
         yield* has(2);
-        assert.deepStrictEqual(seen.map(shown), ["0..1", "2..6"]);
+        assert.deepStrictEqual(seen.map(shown), ["0..1", "2..14"]);
         node.reorg(2);
         node.emit();
         yield* poll;
         yield* has(3);
-        // block 7 was never replaced: the next page follows the one before
-        assert.deepStrictEqual(seen.map(shown), ["0..1", "2..6", "7..7"]);
+        // block 15 was never replaced: the next page follows the one before
+        assert.deepStrictEqual(seen.map(shown), ["0..1", "2..14", "15..15"]);
       }).pipe(over(node));
     }),
   );
@@ -344,12 +350,12 @@ describe("Ev.pages", () => {
         node.emit();
         yield* poll;
         yield* has(3);
-        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..296 +1@3", "297..304 +2@304"]);
+        assert.deepStrictEqual(seen.map(shown), ["0..2", "3..288 +1@3", "289..304 +2@304"]);
         // the end of the last page was asked for first, and it had not changed
         const asked = node.chain.calls.filter(
           ([method, block]) => method === "eth_getBlockByNumber" && block !== "latest",
         );
-        assert.deepStrictEqual(asked.map(([, block]) => Number(block)).slice(2, 4), [2, 296]);
+        assert.deepStrictEqual(asked.map(([, block]) => Number(block)).slice(2, 4), [2, 288]);
       }).pipe(over(node));
     }),
   );
@@ -371,9 +377,9 @@ describe("Ev.pages", () => {
           node.reorg(2);
           node.chain.mine(300);
           yield* poll;
-          yield* has(12);
-          // after a reorg, the last 64 blocks are read by their hash, eight at a time
-          assert.deepStrictEqual(seen.slice(4, 7).map(shown), ["4..241", "242..249", "250..257"]);
+          yield* has(9);
+          // after a reorg, the last 64 blocks are read by their hash, sixteen at a time
+          assert.deepStrictEqual(seen.slice(4, 7).map(shown), ["4..241", "242..257", "258..273"]);
           assert.strictEqual(seen.at(-1)!.hash, node.chain.at(305).hash);
         }).pipe(over(node));
       }),
@@ -445,10 +451,10 @@ describe("Ev.pages", () => {
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });
       node.emit();
-      node.chain.mine(8);
+      node.chain.mine(16);
       node.limits.maxRange = 0;
       yield* Effect.gen(function* () {
-        const { seen, has } = yield* noting(pages({ fromBlock: 2n, confirmations: 8 }));
+        const { seen, has } = yield* noting(pages({ fromBlock: 2n, confirmations: 16 }));
         yield* has(2);
         assert.deepStrictEqual(seen.map(shown), ["2..2", "3..3 +1@3"]);
       }).pipe(over(node));
@@ -467,8 +473,8 @@ describe("Ev.pages", () => {
         assert.deepStrictEqual(
           seen.map((page) => [page.toBlock, page.head]),
           [
-            [1n, 9n],
-            [5n, 9n],
+            [3n, 9n],
+            [7n, 9n],
             [9n, 9n],
             [10n, 10n],
           ],
@@ -501,12 +507,12 @@ describe("Ev.pages", () => {
           }
           assert.strictEqual(seen.length, 1);
           for (let second = 0; second < 15; second++) yield* poll;
-          assert.deepStrictEqual(seen, ["0..2", "3..44 +1@20 +2@40", "45..52"]);
+          assert.deepStrictEqual(seen, ["0..2", "3..36 +1@20", "37..52 +2@40"]);
           assert.deepStrictEqual(heads, [2n, 52n, 52n]);
-          // nine requests for fifty blocks, and then one for each block
-          const last = [45, 46, 47, 48, 49, 50, 51, 52].map((number) => node.chain.at(number).hash);
+          // seventeen requests for fifty blocks, and then one for each block
+          const last = Array.from({ length: 16 }, (_, index) => node.chain.at(37 + index).hash);
           assert.deepStrictEqual(node.called("eth_getLogs").map(blocksOf).slice(3), [
-            "3..44",
+            "3..36",
             ...last,
           ]);
           node.emit();
@@ -525,7 +531,7 @@ describe("Ev.pages", () => {
     "goes on to the head there is, and not to the one there was, while it reads the past",
     () =>
       Effect.gen(function* () {
-        const node = MockNode.make({ length: 10 });
+        const node = MockNode.make({ length: 18 });
         yield* Effect.gen(function* () {
           const seen: Array<Page> = [];
           yield* pages({ maxRange: 5 }).pipe(
@@ -540,15 +546,16 @@ describe("Ev.pages", () => {
           yield* until(() => seen.length === 1);
           node.chain.mine(5);
           for (let second = 0; second < 4; second++) yield* poll;
-          yield* until(() => seen.length === 4);
+          yield* until(() => seen.length === 5);
           assert.deepStrictEqual(
             seen.map((page) => [shown(page), page.head]),
             [
-              ["0..1", 9n],
+              ["0..1", 17n],
               // the head moved while the first page was saved
-              ["2..6", 14n],
-              ["7..11", 14n],
-              ["12..14", 14n],
+              ["2..6", 22n],
+              ["7..11", 22n],
+              ["12..16", 22n],
+              ["17..21", 22n],
             ],
           );
         }).pipe(over(node));

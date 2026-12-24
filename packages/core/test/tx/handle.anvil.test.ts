@@ -143,7 +143,7 @@ anvil("Tx.wait: a handle", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
-  it.effect("of a wallet, reverted: the reason is the wallet's, an index and then the error", () =>
+  it.effect("of a wallet, reverted: the reason is the error of the call that did", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
@@ -155,14 +155,11 @@ anvil("Tx.wait: a handle", (it) => {
       const pending = yield* Tx.submit(calls).pipe(signed);
       const error = yield* Tx.wait(pending, { errors: Err.of(calls) }).pipe(Effect.flip, signed);
       assert.instanceOf(error, Tx.Reverted);
-      // The error of the vault is declared, and the reason is not it: the code the wallet runs
-      // a batch with reverted, with the index of the call that failed and then with its error.
-      assert.instanceOf(error.reason, Revert.Unknown);
-      const { data } = error.reason;
-      assert.strictEqual(BigInt(data.slice(0, 66)), 1n);
-      const inner = Err.decode(Err.of(calls), `0x${data.slice(66)}`);
-      assert.instanceOf(inner, ExceededMaxDeposit);
-      assert.strictEqual(inner.max, CAP);
+      // The code the wallet runs a batch with reverts with what the call reverted with, as that
+      // of MetaMask and of Ambire do. Which call it was, nobody says.
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+      assert.strictEqual(error.reason.max, CAP);
+      assert.isUndefined(error.call);
     }).pipe(quickly),
   );
 
@@ -592,6 +589,44 @@ anvil("Tx.wait: a transaction of a handle that lost its nonce", (it) => {
         ["nonceTaken", first, taker],
       );
     }),
+  );
+});
+
+anvil("Tx.wait: calls that share their transaction with those of others", (it) => {
+  /** A transaction with two logs, of which the signer says the second is of these calls. */
+  const shared = Effect.gen(function* () {
+    const { alice, token, vault } = yield* setup;
+    yield* Tx.send({ to: token, data: Token.approve(vault, 40n) });
+    const receipt = yield* Tx.send({ to: vault, data: Vault.deposit(40n, alice) });
+    assert.isAtLeast(receipt.logs.length, 2);
+    return receipt;
+  }).pipe(Effect.provide(TestSigner.layer()));
+  const logs = { from: 1, to: 2 };
+
+  it.effect("the receipt has the logs of these calls, and all else is as the node gives it", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "included", hashes, logs }),
+      });
+      assert.deepStrictEqual(yield* Tx.wait(handle).pipe(signer.provide), [
+        { ...receipt, logs: [receipt.logs[1]!] },
+      ]);
+    }).pipe(quickly),
+  );
+
+  it.effect("so has the receipt of calls that reverted, in a transaction that did not", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "reverted", hashes, logs, call: 0, data: "0x" }),
+      });
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.deepStrictEqual(error.receipts, [{ ...receipt, logs: [receipt.logs[1]!] }]);
+    }).pipe(quickly),
   );
 });
 

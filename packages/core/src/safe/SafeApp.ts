@@ -55,7 +55,10 @@ export interface Options {
   readonly timeout?: Duration.Input;
 }
 
-/** Connects the page to the Safe{Wallet} page that shows it in a frame. On a server or in a page of its own, it does nothing. */
+/**
+ * Connects the page to the Safe{Wallet} page that shows it in a frame. On a server or in a page of
+ * its own, it does nothing.
+ */
 export const layer = (options?: Options): Layer.Layer<SafeApp> =>
   Layer.effect(SafeApp)(Effect.suspend(() => make(around(), options)));
 
@@ -123,8 +126,8 @@ export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppE
  *
  * It goes on when Safe{Wallet} cannot say, and asks less and less often, down to once a minute: an
  * outage of its service passes. It says the same of a transaction an owner deleted, which has no
- * last state. So it fails when the page is in no Safe, when another account sent it, or when an answer
- * cannot be read.
+ * last state. So it fails when the page is in no Safe, when another account sent it, or when an
+ * answer cannot be read.
  */
 export const changes = (
   pending: Tx.Pending,

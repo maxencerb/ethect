@@ -3,10 +3,12 @@
  * signatures the calls take, {@link submit} asks for one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
+ * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
 import type { Context, Effect, Schema } from "effect";
+import type { Sidecar } from "../blob/sidecar.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -54,6 +56,7 @@ export { batch, capabilities, confirmations, delegate, fields, from, value } fro
 export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
+export { cancel, speedUp } from "./replace.ts";
 export { send } from "./send.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
@@ -66,6 +69,10 @@ export { wait } from "./wait.ts";
  * its nonce: these fields are taken, and the call decides where it goes, its value and its data.
  */
 export interface Fields {
+  /**
+   * The nonce of one transaction. As `authorizationList`, `sidecar` and `blobVersionedHashes`, it
+   * is refused when it is given once for several: fields are then a list, one set per call.
+   */
   readonly nonce?: number | undefined;
   /**
    * The gas limit, sent as it is. Left out, a signer with a key asks for what the node
@@ -82,6 +89,16 @@ export interface Fields {
    * instead: it signs for another nonce.
    */
   readonly authorizationList?: Authorizations.List | undefined;
+  /**
+   * The blobs of the transaction, with what proves them (EIP-4844, `Blob.sidecar`). A signer with
+   * a key sends them. A pending does not hold them: they are given again to send another
+   * transaction in its place.
+   */
+  readonly sidecar?: Sidecar | undefined;
+  /** The names of the blobs. They come from the sidecar: what is given has to be the same. */
+  readonly blobVersionedHashes?: ReadonlyArray<Hash.Hash> | undefined;
+  /** What each unit of blob gas may cost. Default twice what the node says it costs now. */
+  readonly maxFeePerBlobGas?: bigint | undefined;
   /** The transaction type. Open: a chain may have its own. */
   readonly type?:
     | "legacy"
@@ -137,7 +154,10 @@ export interface SubmitOptions {
   readonly id?: string;
   /** EIP-5792 capabilities to ask of the wallet. */
   readonly capabilities?: WalletCapabilities.Request;
-  /** Fields for every transaction, or one set per call. What is set is not estimated. */
+  /**
+   * Fields for every transaction, or a list with one set per call. What is set is not estimated.
+   * A list of another length than the calls is a {@link Unsupported} `"signing"`.
+   */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
 
@@ -147,6 +167,17 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly confirmations?: number | "safe" | "finalized";
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
   readonly errors?: Errors;
+}
+
+/** What {@link speedUp} and {@link cancel} pay. */
+export interface ReplaceOptions {
+  /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
+  readonly limit?: bigint;
+  /**
+   * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
+   * what the node suggests when that is more.
+   */
+  readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
 }
 
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
@@ -188,38 +219,51 @@ export type Pending = Transactions | Handle;
 /** Transaction hashes: any node knows where they stand. */
 export interface Transactions {
   readonly _tag: "Transactions";
-  /** One per call, in order. One for all the calls when they are {@link atomic}. */
+  /**
+   * One per call, in order: the last transaction that was sent to make it. One for all the calls
+   * when they are {@link atomic}.
+   */
   readonly hashes: ReadonlyArray<Hash.Hash>;
+  /**
+   * The others that {@link speedUp} and {@link cancel} sent at the nonce of each, in its place: the
+   * same call with lower fees, or a cancellation. One of them all is mined.
+   */
+  readonly others?: ReadonlyArray<ReadonlyArray<Hash.Hash>>;
   /**
    * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
    * chain whose accounts have other nonces leaves it out.
    */
   readonly nonces?: ReadonlyArray<number>;
   /**
-   * What each transaction went out with, one per hash, in order: its nonce, its
-   * gas, its fees, its authorizations, and what else was set. Given back as the `fields` of a
-   * submit, with more fees, it sends another one in its place.
+   * What was sent last at each nonce went out with, in order: its nonce, its gas, its fees, its
+   * authorizations, and what else was set.
    *
    * Only a signer that signs in the program knows them. A wallet says the hash
    * and nothing else: what is not known is absent, never guessed.
    */
   readonly fields?: ReadonlyArray<Fields>;
   /**
-   * What each transaction does, as one hash, one per transaction, in order. It tells whether what
-   * took the nonce of one does the same, with other fees. Only a signer that signs in the program
-   * says it: a person can change a call in their wallet.
+   * What each call does, as one hash, one per call, in order. It tells whether what took the nonce
+   * of one does the same, with other fees. Only a signer that signs in the program says it: a
+   * person can change a call in their wallet.
    */
   readonly contents?: ReadonlyArray<Hash.Hash>;
+  /**
+   * What was sent last at each nonce, with the `fields` beside it: what {@link speedUp} sends
+   * again. After {@link cancel}, it is the cancellation. Only a signer that signs in the program
+   * says it.
+   */
+  readonly calls?: ReadonlyArray<Call.Encoded>;
   readonly from: Address.Address;
   readonly chainId: number;
   /** One transaction carries all the calls, all or nothing: the account runs them itself. */
   readonly atomic?: true;
 }
 
-/** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
+/** An id only the signer can resolve: a batch of a wallet, the operation of a smart account. */
 export interface Handle {
   readonly _tag: "Handle";
-  readonly kind: "eip5792" | (string & {});
+  readonly kind: "eip5792" | "erc4337" | (string & {});
   readonly id: string;
   /**
    * The transactions the calls went out in, when the signer said them as it took the calls. Some
@@ -238,7 +282,8 @@ export interface Handle {
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to give.
+   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
+   * give.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
@@ -249,15 +294,25 @@ export declare namespace Handle {
    * `"dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
    * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
+   *
+   * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
+   * a transaction with those of others, as in the bundle of a smart account: from the index
+   * `from` among the logs of that transaction, up to and without `to`. `Tx.wait` gives the
+   * receipt with those alone.
    */
   type Status =
     | { readonly _tag: "pending" }
-    | { readonly _tag: "included"; readonly hashes: ReadonlyArray<Hash.Hash> }
+    | {
+        readonly _tag: "included";
+        readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly logs?: { readonly from: number; readonly to: number };
+      }
     | {
         readonly _tag: "reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
+        readonly logs?: { readonly from: number; readonly to: number };
       }
     | { readonly _tag: "dropped" };
 }
@@ -273,9 +328,11 @@ export declare namespace pendingSchema {
     | {
         readonly _tag: "Transactions";
         readonly hashes: ReadonlyArray<string>;
+        readonly others?: ReadonlyArray<ReadonlyArray<string>> | undefined;
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
         readonly contents?: ReadonlyArray<string> | undefined;
+        readonly calls?: ReadonlyArray<EncodedCall> | undefined;
         readonly from: string;
         readonly chainId: number;
         readonly atomic?: true | undefined;
@@ -297,6 +354,12 @@ export declare namespace pendingSchema {
     readonly r: string;
     readonly s: string;
   }
+  /** A call as it was signed, as JSON data. `to` is `null` for one that deploys. */
+  interface EncodedCall {
+    readonly to: string | null;
+    readonly data: string;
+    readonly value: string;
+  }
   /** What one transaction went out with, as JSON data. */
   interface Fields {
     readonly nonce?: number | undefined;
@@ -308,6 +371,8 @@ export declare namespace pendingSchema {
       | ReadonlyArray<{ readonly address: string; readonly storageKeys: ReadonlyArray<string> }>
       | undefined;
     readonly authorizationList?: ReadonlyArray<Authorization> | undefined;
+    readonly blobVersionedHashes?: ReadonlyArray<string> | undefined;
+    readonly maxFeePerBlobGas?: string | undefined;
     readonly type?: string | undefined;
   }
 }
@@ -326,12 +391,18 @@ export declare namespace pendingSchema {
  */
 export const pendingSchema: pendingSchema = pending;
 
-/** The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or of a plain revert. */
+/**
+ * The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or
+ * of a plain revert.
+ */
 export interface ReasonEncoded {
   readonly _tag: string;
 }
 
-/** A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a decimal string. */
+/**
+ * A {@link Reverted} as its Schema encodes it. `Schema.toCodecJson` writes each `bigint` in it as a
+ * decimal string.
+ */
 export interface RevertedEncoded {
   readonly _tag: "TxReverted";
   readonly reason: ReasonEncoded;

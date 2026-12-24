@@ -29,6 +29,9 @@ dist-ssr
 *.sln
 *.sw?
 
+# The programs of a documentation page, while a test runs them
+packages/core/test/.pages
+
 # What `forge build` leaves: the bytecode it gives is written elsewhere
 packages/core/contracts/out
 packages/core/contracts/cache
@@ -40,3 +43,6 @@ packages/core/contracts/cache
 !.vscode/extensions.json
 examples/*/contracts/out
 examples/*/contracts/cache
+
+# What a failed run of the wallet tests leaves: traces, screenshots, logs
+packages/wallet-tests/artifacts

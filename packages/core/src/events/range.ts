@@ -2,6 +2,7 @@
 import { Context, Effect } from "effect";
 import type { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { smaller } from "../internal/bigint.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Log from "../rpc/shapes/chain/Log.ts";
 import { isServerError, isTransient, refusesAll } from "../transport/failures.ts";
@@ -29,7 +30,9 @@ export interface Pace {
 /** Nothing is known of the node: a range is asked for at once. */
 export const unknown: Pace = { width: undefined, most: undefined, learned: undefined };
 
-/** After how many pieces what was learned of a node is forgotten: one refusal in as many is cheap. */
+/**
+ * After how many pieces what was learned of a node is forgotten: one refusal in as many is cheap.
+ */
 const memory = 100;
 
 /** The most blocks one request asks for, when the program says so. */
@@ -51,9 +54,6 @@ export const starting = (most: bigint | undefined): Pace => ({
   learned: undefined,
 });
 
-/** The lower of two numbers, of which one may not be there. */
-export const least = (a: bigint, b: bigint | undefined) => (b === undefined || a < b ? a : b);
-
 /**
  * After a piece as wide as the pace allowed was read: the next one is an eighth wider. The node
  * refused a width not far above, and is asked for it again one step at a time. Never more than
@@ -64,7 +64,11 @@ const widened = (width: bigint, { most, learned }: Pace): Pace => {
     learned === undefined || learned.pieces >= memory
       ? undefined
       : { ...learned, pieces: learned.pieces + 1 };
-  return { width: least(least(width + (width / 8n || 1n), most), kept?.most), most, learned: kept };
+  return {
+    width: smaller(smaller(width + (width / 8n || 1n), most), kept?.most),
+    most,
+    learned: kept,
+  };
 };
 
 /**
@@ -130,7 +134,7 @@ export const piece = <A, R>(
   pace: Pace,
 ): Effect.Effect<Piece<A>, Error, R> => {
   const { width } = pace;
-  const end = width === undefined ? to : least(from + width - 1n, to);
+  const end = width === undefined ? to : smaller(from + width - 1n, to);
   // a piece the end of the range cut short says nothing of what the node reads
   const next = width !== undefined && end - from + 1n === width ? widened(width, pace) : pace;
   return (end > from ? several(read(from, end)) : read(from, end)).pipe(

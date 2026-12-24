@@ -76,6 +76,272 @@ export const walletconnect = {
       refused,
     ],
   },
+  "guides/walletconnect-wallet": {
+    question: "What does your wallet do between a scan and a hash?",
+    paths: [
+      {
+        label: "Connect",
+        summary: "The user scans the code of an app, and says yes.",
+        demo: {
+          app: "Wallet",
+          api: "Wallet.pair",
+          moves: [
+            ["decode", "wc:7f3a…", "App", "7f3a…"],
+            ["Relay", "7f3a…", "App", "Example"],
+            ["wait", "Connect?", "User", "Yes"],
+            ["store", "session", "Session", "Kept"],
+            ["Relay", "1 · 8453", "App", "Connected"],
+          ],
+        },
+        names: ["Scan", "Propose", "Ask", "Keep", "Approve"],
+        steps: [
+          ["Program", "Read the key in the code. Its hash names a mailbox.", "Wallet.pair"],
+          ["Service", "Give the proposal the app left there.", "wc_sessionPropose"],
+          ["Program", "Show the app, and ask.", "Wallet.proposals"],
+          ["Program", "Agree on a key, and write the session.", "proposal.approve"],
+          ["Service", "Tell the app its accounts, chains and methods.", "wc_sessionSettle"],
+        ],
+      },
+      {
+        label: "Send",
+        summary: "The app asks for a transaction. It is done once.",
+        demo: {
+          app: "Wallet",
+          api: "Wallet.answer(request)",
+          moves: [
+            ["Relay", "sealed", "Request", "transfer"],
+            ["wait", "transfer?", "Request", "Yes"],
+            ["store", "transfer", "Request", "Begun"],
+            ["Node", "signed bytes", "Hash", "0x9f…1a"],
+            ["store", "0x9f…1a", "Request", "Done"],
+            ["Relay", "0x9f…1a", "App", "Told"],
+          ],
+        },
+        names: ["Ask", "Confirm", "Begin", "Send", "Write", "Tell"],
+        steps: [
+          ["Service", "Bring what the app asks. It is checked and read.", "wc_sessionRequest"],
+          ["Program", "Show what gets signed, and ask.", "request.ask"],
+          ["Program", "Write that it begins.", "KeyValueStore"],
+          ["Node", "Take the transaction your signer signed.", "eth_sendRawTransaction"],
+          ["Program", "Write the hash, before anybody is told.", "KeyValueStore"],
+          ["Service", "Tell the app.", "irn_publish"],
+        ],
+      },
+      {
+        label: "Closed meanwhile",
+        summary:
+          "The phone closes the wallet as it sends. The app is told to look, and nothing is sent twice.",
+        demo: {
+          app: "Wallet",
+          api: "the next start",
+          moves: [
+            ["store", "transfer", "State", "Begun"],
+            ["wait", "closed", "Hash", "Unknown", true],
+            ["store", "transfer", "State", "Begun"],
+            ["Relay", "-32603", "App", "Look first", true],
+          ],
+        },
+        names: ["Begin", "Close", "Read", "Tell"],
+        steps: [
+          ["Program", "Write that it begins, then send.", "KeyValueStore"],
+          ["Program", "The phone closes the wallet. Nobody knows what was sent.", "Closed"],
+          ["Program", "At the next start, find a request that was begun.", "KeyValueStore"],
+          ["Service", "Tell the app that it may have been sent.", "Not sent again"],
+        ],
+      },
+    ],
+  },
+  "walletconnect/wallet": {
+    question: "What does a wallet find when it opens?",
+    paths: [
+      {
+        label: "A question",
+        summary: "An app asked while the wallet was closed.",
+        demo: {
+          app: "Wallet",
+          api: "Wallet.requests",
+          moves: [
+            ["store", "sessions", "Sessions", "1"],
+            ["Relay", "a81d…", "Mailbox", "1 message"],
+            ["decode", "sealed", "Ask", "Message"],
+          ],
+        },
+        names: ["Read", "Listen", "Show"],
+        steps: [
+          ["Program", "Read the sessions in the store.", "KeyValueStore"],
+          ["Service", "Give what came while the wallet was closed.", "irn_subscribe"],
+          ["Program", "Check it, read it, and show it.", "Wallet.requests"],
+        ],
+      },
+      {
+        label: "An answer to send",
+        summary: "The user said yes, and the network was gone.",
+        demo: {
+          app: "Wallet",
+          api: "Wallet.layer",
+          moves: [
+            ["store", "requests", "Done", "0x9f…1a"],
+            ["Relay", "0x9f…1a", "App", "Told"],
+          ],
+        },
+        names: ["Read", "Tell"],
+        steps: [
+          ["Program", "Find a request that is done, with its answer.", "KeyValueStore"],
+          ["Service", "Bring the answer to the app. Nothing is signed.", "irn_publish"],
+        ],
+      },
+    ],
+  },
+  "walletconnect/wallet/proposal": {
+    question: "What does an app get of what a wallet has?",
+    paths: [
+      {
+        label: "In common",
+        summary: "The session is the part of the offer that the app asked for.",
+        demo: {
+          app: "Wallet",
+          api: "proposal.approve",
+          moves: [
+            ["test", ["asked 1 · 10", "has 1 · 8453"], "Chains", "1"],
+            ["hash", "shared key", "Mailbox", "a81d…"],
+            ["Relay", "settle", "Mailbox", "a81d…"],
+            ["Relay", "public key", "App", "Connected"],
+          ],
+        },
+        names: ["Compare", "Agree", "Settle", "Answer"],
+        steps: [
+          ["Program", "Keep the chains and methods both sides have.", "Wallet.Offer"],
+          [
+            "Program",
+            "Make the key both sides share. Its hash names the mailbox of the session.",
+            "X25519",
+          ],
+          ["Service", "Leave what is approved in the new mailbox.", "wc_sessionSettle"],
+          ["Service", "Give the app the key that opens it.", "wc_sessionPropose"],
+        ],
+      },
+      {
+        label: "Nothing in common",
+        summary: "The app wants a chain the wallet does not have.",
+        demo: {
+          app: "Wallet",
+          api: "proposal.approve",
+          moves: [
+            ["test", ["asked 10", "has 1 · 8453"], "Chains", "None", true],
+            ["Relay", "5100", "App", "Refused", true],
+          ],
+        },
+        names: ["Compare", "Refuse"],
+        steps: [
+          ["Program", "Find no chain that both sides have.", "Unsupported"],
+          ["Service", "Tell the app why.", "5100"],
+        ],
+      },
+    ],
+  },
+  "walletconnect/wallet/request": {
+    question: "What stands between a question and a signature?",
+    paths: [
+      {
+        label: "Answered",
+        summary: "Checked, shown, begun, done, told.",
+        demo: {
+          app: "Wallet",
+          api: "request.answerWith(work)",
+          moves: [
+            ["test", ["account", "chain", "method"], "Request", "Allowed"],
+            ["store", "0x4869", "Request", "Begun"],
+            ["sign", "Hi", "Signature", "0x5c1e…1b"],
+            ["store", "0x5c1e…1b", "Request", "Done"],
+            ["Relay", "sealed", "App", "Told"],
+          ],
+        },
+        names: ["Check", "Begin", "Work", "Write", "Tell"],
+        steps: [
+          ["Program", "Look at the session again: the user may have changed it.", "Session"],
+          ["Program", "Write that the work begins.", "KeyValueStore"],
+          ["Signer", "Sign what was shown.", "Wallet.handle"],
+          ["Program", "Write the answer.", "KeyValueStore"],
+          ["Service", "Tell the app, again if the network is away.", "irn_publish"],
+        ],
+      },
+      {
+        label: "Not of the session",
+        summary: "An app asks for another account. Nobody sees the question.",
+        demo: {
+          app: "Wallet",
+          api: "wc_sessionRequest",
+          moves: [
+            ["test", "0x7099…79c8", "Allowed", "No", true],
+            ["Relay", "4100", "App", "Refused", true],
+          ],
+        },
+        names: ["Check", "Refuse"],
+        steps: [
+          ["Program", "Look for the account in the session.", "Session"],
+          ["Service", "Tell the app that it is not allowed.", "4100"],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "The user says yes after the app stopped waiting.",
+        demo: {
+          app: "Wallet",
+          api: "Wallet.answer(request)",
+          moves: [
+            ["wait", "time is over", "App", "Gone"],
+            ["test", "expiresAt", "In time", "No", true],
+          ],
+        },
+        names: ["Wait", "Check"],
+        steps: [
+          ["Program", "The question stays on the screen, and the time goes by.", "request.over"],
+          ["Program", "Sign nothing: the app may have asked again.", "Nothing is signed"],
+        ],
+      },
+    ],
+  },
+  "walletconnect/wallet/session": {
+    question: "How does an app follow the account the user picks?",
+    paths: [
+      {
+        label: "Another account",
+        summary: "The wallet changes the session, and the app hears it.",
+        demo: {
+          app: "Wallet",
+          api: "session.update",
+          moves: [
+            ["store", "0x7099…79c8", "Session", "Kept"],
+            ["Relay", "update", "App", "0x7099…79c8"],
+            ["Relay", "event", "Page", "accountsChanged"],
+          ],
+        },
+        names: ["Keep", "Update", "Tell"],
+        steps: [
+          ["Program", "Write the session. The wallet goes by it from now on.", "KeyValueStore"],
+          ["Service", "Bring the app all the accounts again.", "wc_sessionUpdate"],
+          ["Service", "Say that the account changed.", "wc_sessionEvent"],
+        ],
+      },
+      {
+        label: "Disconnected",
+        summary: "The user disconnects an app from the wallet.",
+        demo: {
+          app: "Wallet",
+          api: "session.disconnect",
+          moves: [
+            ["store", "session", "Session", "Forgotten"],
+            ["Relay", "delete", "App", "Disconnected"],
+          ],
+        },
+        names: ["Forget", "Tell"],
+        steps: [
+          ["Program", "Forget the session, and every request of that app.", "KeyValueStore"],
+          ["Service", "Tell the app, now or at the next start.", "wc_sessionDelete"],
+        ],
+      },
+    ],
+  },
   walletconnect: {
     question: "What does an app hear from a phone, and when?",
     paths: [
@@ -287,6 +553,67 @@ export const walletconnect = {
         steps: [
           ["Program", "Find the last session in the store.", "eth_accounts"],
           ["Program", "Connect with its accounts and its chain.", "Connected"],
+        ],
+      },
+    ],
+  },
+  "walletconnect/server": {
+    question: "What happens to a message whose reader is away?",
+    paths: [
+      {
+        label: "Kept",
+        summary: "The app publishes while the wallet is closed.",
+        demo: {
+          api: "RelayServer.layer",
+          moves: [
+            ["Relay", "irn_publish", "Waits", "1 message"],
+            ["Relay", "irn_subscribe", "Wallet", "Has it"],
+            ["Relay", "read", "Waits", "Nothing"],
+          ],
+        },
+        names: ["Keep", "Give", "Forget"],
+        steps: [
+          ["Service", "Keep the message for the time it asks for.", "irn_publish"],
+          ["Service", "Give it to the wallet that follows the topic.", "irn_subscription"],
+          ["Service", "Forget it once the wallet says that it read it.", "result: true"],
+        ],
+      },
+      {
+        label: "Not read",
+        summary: "The wallet is closed before it read what it was given.",
+        demo: {
+          api: "RelayServer.layer",
+          moves: [
+            ["Relay", "message", "Wallet", "Closed", true],
+            ["Relay", "irn_subscribe", "Wallet", "Has it"],
+            ["Relay", "read", "Waits", "Nothing"],
+          ],
+        },
+        names: ["Give", "Again", "Forget"],
+        steps: [
+          [
+            "Service",
+            "Give the message. The socket closes, so it waits again.",
+            "irn_subscription",
+          ],
+          ["Service", "Give it to the next socket of the same wallet.", "irn_subscription"],
+          ["Service", "Forget it once the wallet says that it read it.", "result: true"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "A client comes with a token for another relay.",
+        demo: {
+          api: "RelayServer.layer",
+          moves: [
+            ["sign", "wss://other…", "Token", "eyJ…"],
+            ["Relay", "eyJ…", "Socket", "3000", true],
+          ],
+        },
+        names: ["Sign", "Refuse"],
+        steps: [
+          ["Program", "A client signs a token for each relay it goes to.", "Ed25519"],
+          ["Service", "Read which relay it names. It is not this one.", "Invalid audience"],
         ],
       },
     ],

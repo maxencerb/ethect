@@ -22,6 +22,7 @@ import { Context, Effect, Layer, Option } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
+import { listed } from "../internal/fields.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
@@ -29,7 +30,7 @@ import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import * as Counter from "../signer/local/counter.ts";
 import { hashed } from "../signer/local/signs.ts";
-import { Authorizer, Sender, type Signer } from "../signer/service.ts";
+import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { opened, SUPPORTS, YES } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
@@ -40,11 +41,10 @@ type Request = Parameters<Sender["Service"]["submit"]>[0];
 
 const refused = (message: string) => new TxUnsupported({ reason: "atomic", message });
 
-/** Why calls cannot be one transaction of the account to itself, before the chain is asked anything. */
-const problemOf = ({ calls, delegate, fields }: Request, to: Delegate): string | undefined => {
-  if (Array.isArray(fields)) {
-    return "Several calls run as one are one transaction, and each call has transaction fields of its own: give one set for all of them";
-  }
+/**
+ * Why calls cannot be one transaction of the account to itself, before the chain is asked anything.
+ */
+const problemOf = ({ calls, delegate }: Request, to: Delegate): string | undefined => {
   if (calls.some((call) => call.to === undefined)) {
     return "A deployment cannot be one of several calls run as one: an account calls, and creates no contract";
   }
@@ -56,7 +56,10 @@ const problemOf = ({ calls, delegate, fields }: Request, to: Delegate): string |
     : undefined;
 };
 
-/** Whether the bytes of each call are what a transaction takes: nothing reads them again once encoded. */
+/**
+ * Whether the bytes of each call are what a transaction takes: nothing reads them again once
+ * encoded.
+ */
 const encodable = (calls: ReadonlyArray<Call.Encoded>, chainId: number) =>
   Effect.forEach(
     calls,
@@ -142,6 +145,8 @@ const through = (
   });
 
   const batch = Effect.fnUntraced(function* (request: Request) {
+    const listing = listed(request.fields);
+    if (listing !== undefined) return yield* listing;
     const problem = problemOf(request, delegate);
     if (problem !== undefined) return yield* refused(problem);
     const { calls } = request;
@@ -181,11 +186,16 @@ const through = (
   };
 };
 
+/** A signer that batches: what it was, with a sender of its own. */
+type Batching<L extends Layer.Layer<Signer | Sender | Authorizer, any, any>> = Layer.Layer<
+  Signer | Sender | Authorizer | Extract<Layer.Success<L>, Digests>,
+  Layer.Error<L>,
+  Layer.Services<L>
+>;
+
 export const batching =
   (delegate: Delegate) =>
-  <E, R>(
-    signer: Layer.Layer<Signer | Sender | Authorizer, E, R>,
-  ): Layer.Layer<Signer | Sender | Authorizer, E, R> =>
+  <L extends Layer.Layer<Signer | Sender | Authorizer, any, any>>(signer: L): Batching<L> =>
     Layer.effectContext(
       Effect.map(Layer.build(signer), (context) =>
         Context.add(
@@ -194,4 +204,4 @@ export const batching =
           through(delegate, Context.get(context, Sender), Context.get(context, Authorizer)),
         ),
       ),
-    );
+    ) as never;

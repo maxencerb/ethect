@@ -12,6 +12,7 @@
  * so its hash is computed again, and the signatures of keys are checked.
  */
 import { Effect, Option, Result, Schema } from "effect";
+import { asItIs, Count } from "../internal/json.ts";
 import { SafeError } from "../internal/safeError.ts";
 import { optional } from "../internal/schema.ts";
 import * as Address from "../primitives/Address.ts";
@@ -22,11 +23,6 @@ import { bytesOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 import { byKey } from "./signatures.ts";
 import { of } from "./transaction.ts";
-
-const Count = Schema.Number.check(
-  Schema.isInt(),
-  Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-);
 
 const Stored = Schema.Struct({
   safe: Address.wireSchema,
@@ -60,13 +56,10 @@ const Text = Schema.fromJsonString(Stored);
 const read = Schema.decodeUnknownEffect(Text);
 const write = Schema.encodeOption(Text);
 
-/** What the schema refuses as it is, written all the same, and refused when it is read. */
-const asItIs = (transaction: Safe.Transaction) =>
-  JSON.stringify(transaction, (_key, value: unknown) =>
-    typeof value === "bigint" ? `0x${value.toString(16)}` : value,
-  );
-
-/** A transaction as text, with its signatures. It cannot fail. */
+/**
+ * A transaction as text, with its signatures. It cannot fail: what the schema refuses is written
+ * as it is, and refused when it is read.
+ */
 export const toJson = (transaction: Safe.Transaction): string =>
   Option.getOrElse(write(transaction), () => asItIs(transaction));
 

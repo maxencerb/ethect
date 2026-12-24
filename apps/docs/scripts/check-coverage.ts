@@ -6,8 +6,8 @@
  *
  * What is public is read from the built packages, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./coinbase`, `./ens`, `./experimental`, `./mnemonic`, `./op-stack`, `./rpc`, `./safe`,
- *   `./siwe`, `./testing`), and those of the word lists (`./mnemonic/english`). Any other path is that of
+ *   `./chains`, `./coinbase`, `./ens`, `./erc4337`, `./experimental`, `./mnemonic`, `./op-stack`,
+ *   `./rpc`, `./safe`, `./siwe`, `./testing`), and those of the word lists (`./mnemonic/english`). Any other path is that of
  *   one module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a
  *   declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
@@ -24,7 +24,7 @@
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
  *   `@ethect/core/coinbase` under `reference/coinbase/`, `@ethect/core/ens` under
- *   `reference/ens/`, `@ethect/core/experimental` under `reference/experimental/`,
+ *   `reference/ens/`, `@ethect/core/erc4337` under `reference/erc4337/`, `@ethect/core/experimental` under `reference/experimental/`,
  *   `@ethect/core/mnemonic` and its word lists under `reference/mnemonic/`,
  *   `@ethect/core/op-stack` under `reference/op-stack/`, `@ethect/core/rpc` under `rpc/`,
  *   `@ethect/core/safe` under `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
@@ -112,6 +112,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
   "@ethect/core/chains": "reference/chains/",
   "@ethect/core/coinbase": "reference/coinbase/",
   "@ethect/core/ens": "reference/ens/",
+  "@ethect/core/erc4337": "reference/erc4337/",
   "@ethect/core/experimental": "reference/experimental/",
   "@ethect/core/mnemonic": "reference/mnemonic/",
   "@ethect/core/op-stack": "reference/op-stack/",
@@ -120,7 +121,9 @@ const HOME_OF_ENTRY: Record<string, string> = {
   "@ethect/core/siwe": "reference/siwe/",
   "@ethect/core/testing": "reference/testing/",
   "@ethect/walletconnect": "walletconnect/",
+  "@ethect/walletconnect/wallet": "walletconnect/wallet/",
   "@ethect/walletconnect/relay": "walletconnect/relay/",
+  "@ethect/walletconnect/server": "walletconnect/server/",
 };
 
 /** The path of a word list, `@ethect/core/mnemonic/english`, opens a file of this folder. */

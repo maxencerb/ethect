@@ -10,8 +10,9 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {13-16,19}
+```ts {14-17,20}
 import { Layer } from "effect";
+import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 
@@ -28,7 +29,7 @@ const MyRelay = Relay.webSocket({
   requestTimeout: "10 seconds",
 });
 
-const WalletConnectLive = WalletConnect.onRelay({ metadata }).pipe(
+const WalletConnectLive = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
   Layer.provide(Relay.acrossTabs(MyRelay)),
 );
 ```
@@ -62,6 +63,9 @@ name it only to change what is around it.
 | `projectId` | `string`, optional | Sent when the socket opens, for a relay that asks for one. |
 | `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. |
 
+Such a relay is one file away: [`RelayServer`](/walletconnect/server/), for tests, or for an app and a wallet that are
+both yours.
+
 - **The socket opens for the first topic**, and closes when there is nothing left to listen to.
 - **A lost socket is opened again**, for as long as it takes. In a browser, that is at once when the
   network is back, or when the page is in front again after a sleep.
@@ -74,7 +78,8 @@ name it only to change what is around it.
 
 - **Type:** `Layer<Relay>`
 
-A relay in this process, for a program that holds both sides. It opens no socket and keeps nothing on
+A relay in this process, for a program that holds both sides. For two programs, start
+[a relay server](/walletconnect/server/). It opens no socket and keeps nothing on
 a disk. It forgets a message when its time is over, as a real one does.
 
 ## acrossTabs
@@ -132,7 +137,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `Unconfirmed` | The message went out, and the relay never said that it has it. The other side may have it. |
 | `ProjectId` | The relay does not know the project id, or does not allow it on this site. |
 | `Refused` | The relay answered with an error, or refused the token. The message says why: often, the clock of the machine is wrong. |
-| `TooLong` | The message is longer than a relay takes. |
+| `TooLong` | The message is longer than the relay takes. Reown's takes 399,000 characters for a request, once sealed, and 106,496 for anything else, the answer to a request included. |
 | `Closed` | The layer of the relay is closed. |
 | `Storage` | The identity of this program could not be read or kept. |
 

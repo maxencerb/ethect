@@ -90,7 +90,6 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `erc721Abi` | [`Erc721`](/reference/standards/erc721/) | `safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
 | `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`Contract.extend`](/reference/contract/extend/) adds those of a token. `ApprovalForAll` has `owner` |
 | `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/) | The same items. `Deposit` has `owner`, as the EIP names it |
-| a permit written by hand: its ABI, its types, its nonce | [`Permit`](/reference/standards/permit/) | It reads the nonce and finds the domain of the token. [`Erc2612`](/reference/standards/erc2612/) is the contract. [Approve with a signature](/guides/signed-approvals/) is a whole program |
 | `getContract` | a [contract](/reference/contract/) called with an address: `Vault(address)` | It holds no client: the node comes from the layer |
 | `readContract` | [`yield* Erc20(usdc).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`Call.block`, `Call.from`, `Call.stateOverride`](/reference/call/options/), piped on the read | On a whole program, they hold for every read inside it |
@@ -128,6 +127,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
+| `sendTransactionSync`, `writeContractSync` | `Tx.send`, with a [`Tx.Broadcast`](/reference/tx/broadcast/#the-receipt-in-the-same-request) of your own | It saves requests over HTTP. Over a WebSocket, `Tx.send` alone is about as fast |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |
@@ -146,9 +146,10 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `verifySiweMessage`, `validateSiweMessage` | [`Siwe.verify`](/reference/siwe/verify/) | The `domain` is required, the nonce works once, and a refusal says which rule failed. viem gives `false` |
 | `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint` |
 | `signatureToCompactSignature`, `serializeCompactSignature`, `parseCompactSignature` | [`Signature.toCompact`](/reference/signature/to-compact/), [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) | One step: between the parts and the 64 bytes |
-| `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/) | `parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes that carry blobs are refused |
+| `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/) | `parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes with blobs beside them go through [`Blob.detach`](/reference/blob/attach/#detach) first |
 | `recoverTransactionAddress` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata) | Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
+| `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call | No client holds it. [A few lines](/guides/transactions/#say-which-app-sent-it) say it for all an app sends. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/) | The calls are encoded for you, and the first batch delegates. See [Batch from a key](/guides/batch-from-a-key/) |
 | `signAuthorization`, `prepareAuthorization` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) | For a transaction someone else sends |
@@ -157,6 +158,11 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `getDelegation` | [`Delegation.of(account)`](/reference/delegation/of/) | An `Option` |
 | `recoverAuthorizationAddress`, `verifyAuthorization` | [`Signature.recoverAuthorization`](/reference/signature/recover-authorization/), [`Delegation.check`](/reference/delegation/check/) | `check` also asks the node whether the chain would apply it |
 | `hashAuthorization` | [`Delegation.digest`](/reference/delegation/check/#digest) | |
+| `toBlobs`, `fromBlobs` | [`Blob.fromBytes`](/reference/blob/from-bytes/), [`Blob.toBytes`](/reference/blob/from-bytes/#tobytes) | The same blobs |
+| `setupKzg`, `defineKzg` | [`Blob.kzg(load)`](/reference/blob/kzg/) | A layer. It takes a library that gives cell proofs |
+| `toBlobSidecars`, `blobsToCommitments`, `blobsToProofs` | [`Blob.sidecar(blobs)`](/reference/blob/sidecar/) | 128 proofs for each blob, the form Ethereum takes since Osaka |
+| `commitmentToVersionedHash`, `sidecarsToVersionedHashes` | [`Blob.versionedHash`](/reference/blob/sidecar/#versionedhash), `sidecar.versionedHashes` | |
+| `sendTransaction({ blobs, kzg, maxFeePerBlobGas })` | `Tx.send(call, { fields: { sidecar, maxFeePerBlobGas } })` | The fee is twice the current one when you leave it out. See [Send blobs](/guides/blobs/) |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
 | `blockOverrides` of `call` and `simulateContract` | [`Call.blockOverride`](/reference/call/options/#blockoverride), and the `blockOverride` of [`Tx.simulate`](/reference/tx/simulate/#optionsblockoverride-optional) | `simulateCalls` takes none in viem |
@@ -195,6 +201,7 @@ this table.
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `baseAccount()`, and `coinbaseWallet()` for the passkey wallet | [`CoinbaseWallet.wallets`](/reference/coinbase/#wallets), from `@ethect/core/coinbase`: see [Coinbase Wallet with a passkey](/guides/coinbase-wallet/) |
 | wagmi `walletConnect({ projectId, metadata })` | [`WalletConnect.wallets`](/walletconnect/wallets/), of `@ethect/walletconnect`: see [Connect with WalletConnect](/guides/walletconnect/). There is no modal: your page draws the code that [`WalletConnect.code`](/walletconnect/wallets/#code) gives |
+| `WalletKit` of Reown: `pair`, `session_proposal`, `session_request` | [`Wallet`](/walletconnect/wallet/), of `@ethect/walletconnect/wallet`: `pair`, and [`run`](/walletconnect/wallet/#run) for the two events. See [Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/) |
 | `EthereumProvider` of WalletConnect, its `display_uri` event | [`WalletConnect.connect`](/walletconnect/connect/): `uri`, and a [session](/walletconnect/session/) that is a provider |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
 | wagmi `useConnection`, `watchConnection`, which were `useAccount` and `watchAccount` before wagmi 3 | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
@@ -212,6 +219,24 @@ this table.
 | viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
 | wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#the-setup) |
+
+## Smart accounts
+
+What `viem/account-abstraction` has is at [`@ethect/core/erc4337`](/reference/erc4337/). There
+is no second client: a smart account is a signer, so what sends is `Tx.send`. The
+[guide](/guides/smart-accounts/) builds an app with it.
+
+| viem | ethect |
+| --- | --- |
+| `createBundlerClient({ transport })` | [`Bundler.layer(chain)`](/reference/erc4337/bundler/#layer), with the URL of the bundler |
+| `createPaymasterClient({ transport })`, `paymaster: true` | [`Paymaster.layer(chain)`](/reference/erc4337/paymaster/#layer), with [`SmartAccount.sponsored`](/reference/erc4337/smart-account/signer/#sponsored) |
+| `toCoinbaseSmartAccount` | [`SmartAccount.coinbase()`](/reference/erc4337/smart-account/coinbase/), [`SmartAccount.coinbasePasskey(credential)`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) |
+| `toSimple7702SmartAccount` | [`SmartAccount.simple7702()`](/reference/erc4337/smart-account/simple7702/), which signs its authorization itself |
+| `toSmartAccount` | a [`SmartAccount`](/reference/erc4337/smart-account/custom/) you write |
+| `createWebAuthnCredential`, `toWebAuthnAccount` | [`Passkey.create`](/reference/erc4337/passkey/#create), with [`Passkey.browser`](/reference/erc4337/passkey/#browser) |
+| `sendUserOperation`, `waitForUserOperationReceipt` | `Tx.send`, or [`Tx.submit`](/reference/tx/submit/) and [`Tx.wait`](/reference/tx/wait/) |
+| `prepareUserOperation` | [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) |
+| `getUserOperationHash`, `getUserOperationTypedData`, `toPackedUserOperation` | [`UserOperation.hash`](/reference/erc4337/user-operation/hash/), [`UserOperation.typedData`](/reference/erc4337/user-operation/hash/#typeddata), [`UserOperation.pack`](/reference/erc4337/user-operation/hash/#pack) |
 
 ## Units, names and values
 
@@ -396,8 +421,7 @@ is written with [`Chain.make`](/reference/chain/#make).
 | the chains of `viem/chains` that are not in [`@ethect/core/chains`](/reference/chains/) | write them with [`Chain.make`](/reference/chain/#make) |
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
-| blob transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
-| ERC-4337 accounts, ZKsync extensions, and the interop actions of `viem/op-stack` | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
+| ZKsync extensions, and the interop actions of `viem/op-stack` | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps

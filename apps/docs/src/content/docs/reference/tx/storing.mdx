@@ -57,6 +57,7 @@ form, as every address ethect writes. The text is on one line. With line breaks 
     }
   ],
   "contents": ["0x9c…"],
+  "calls": [{ "to": "0xA0b8…", "data": "0xa905…", "value": "0x0" }],
   "from": "0xf39F…",
   "chainId": 1
 }
@@ -102,14 +103,18 @@ const received = (data: unknown) =>
 
 | What the pending holds | Encoded as |
 | --- | --- |
-| a `bigint`: `gas` and the fees | a hex quantity: `"0x5208"` |
-| an address: `from`, those of an access list | its EIP-55 form |
+| a `bigint`: `gas`, the fees, the `value` of a call | a hex quantity: `"0x5208"` |
+| an address: `from`, the `to` of a call, those of an access list | its EIP-55 form |
+| the `to` of a call that deploys: `undefined` | `null` |
 | a count: `chainId`, the nonces | a number |
-| a hash: `hashes`, `contents` | the same text |
+| a hash or bytes: `hashes`, `others`, `contents`, the `data` of a call | the same text |
 | a key set to `undefined` | nothing: the key is left out |
 
 - **Decoding reads what `Tx.fromJson` reads**: an address in any case, as the lowercase
   `Address`, and a pending stored before it held its fees. A key it does not know is left out.
+- **What a local key sent holds its calls**, for [`Tx.speedUp`](/reference/tx/speed-up/): the text is
+  as long as their data. To store less, leave `calls` out: a wait does not need them, and
+  `Tx.speedUp` and `Tx.cancel` then fail with `Tx.Unsupported`.
 - **Data that is no pending fails**, with a `SchemaError`, where `Tx.fromJson` gives none. So
   does encoding a pending no signer gives, such as one with a chain id that is no count.
 - **A pending is the data to keep, and a [step](/reference/tx/plan/#txstep) is not**: its calls

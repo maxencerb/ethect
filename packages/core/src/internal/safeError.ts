@@ -67,8 +67,8 @@ export class SafeQueueError extends Data.TaggedError("SafeQueueError")<{
     | "Unreadable";
   readonly message: string;
   /**
-   * It was given a transaction and may have it: its answer was lost. Without this, a failure of `put`
-   * says that it does not have it.
+   * It was given a transaction and may have it: its answer was lost. Without this, a failure of
+   * `put` says that it does not have it.
    */
   readonly mayHaveIt?: boolean;
   /** When a queue that had too many requests takes some again, if it said so. */

@@ -11,7 +11,10 @@ import { inLine, shown } from "./text.ts";
 export interface Fields {
   readonly names: ReadonlyArray<string>;
   readonly types: ReadonlyArray<Type<any, any>>;
-  /** Why they are not the fields of a definition, when they are not: every use of it fails with this. */
+  /**
+   * Why they are not the fields of a definition, when they are not: every use of it fails with
+   * this.
+   */
   readonly refused: AbiError | undefined;
 }
 

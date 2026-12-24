@@ -3,7 +3,7 @@ import { Effect, Exit, Fiber, Queue, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
-import { chains, connected, start, store } from "../harness/app.ts";
+import { connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
 import { tap } from "../harness/tap.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
@@ -102,6 +102,19 @@ describe("a session as a provider", () => {
     );
   }
 
+  it.effect("gives the data of an error as the wallet does", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* connected();
+      const sending = yield* Effect.forkChild(
+        Effect.flip(requested(session, { method: "eth_sendTransaction", params: [] })),
+      );
+      const request = yield* Queue.take(wallet.inbox);
+      const why = { code: 3, message: "execution reverted", data: "0x08c379a0" };
+      yield* wallet.answer(request, Result.fail(why));
+      assert.deepInclude(yield* Fiber.join(sending), why);
+    }),
+  );
+
   it.effect("does not send what the wallet did not approve", () =>
     Effect.gen(function* () {
       const { session, wallet } = yield* connected();
@@ -131,7 +144,7 @@ describe("a session as a provider", () => {
         "The wallet did not answer personal_sign in 15 minutes. The wallet may have it: look in it first",
       );
       assert.deepStrictEqual(error.data, { _tag: "WalletConnectError", reason: "NoAnswer" });
-      assert.instanceOf((error as { readonly cause?: unknown }).cause, WalletConnect.Error);
+      assert.instanceOf(error, Error);
     }),
   );
 
@@ -150,7 +163,7 @@ describe("a session as a provider", () => {
         },
         yield* store,
       );
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
       const session = yield* approval;
       const sending = yield* Effect.forkChild(
@@ -375,7 +388,7 @@ describe("a question that only reads", () => {
   const reading = Effect.gen(function* () {
     const tapped = tap(yield* memory);
     const service = yield* start(tapped.relay, yield* store);
-    const { approval, uri } = yield* service.connect({ chains });
+    const { approval, uri } = yield* service.connect();
     const proposal = yield* scan(tapped.relay, uri);
     const wallet = yield* proposal.approve({
       namespaces: approving([1, 8453], [alice], {
@@ -423,6 +436,26 @@ describe("a question that only reads", () => {
       const second = yield* both(session, status);
       yield* (yield* wallet.next).succeed({ status: 200 });
       assert.deepStrictEqual(yield* Fiber.join(second), [{ status: 200 }, { status: 200 }]);
+    }),
+  );
+
+  it.effect("is kept for the 100 batches asked for last", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* reading;
+      const read = (batch: number) =>
+        Effect.gen(function* () {
+          const asking = yield* Effect.forkChild(
+            Effect.orDie(requested(session, { ...status, params: [`0x${batch.toString(16)}`] })),
+          );
+          yield* (yield* wallet.next).succeed({ status: batch });
+          return yield* Fiber.join(asking);
+        });
+      yield* Effect.forEach(
+        Array.from({ length: 101 }, (_, batch) => batch),
+        read,
+      );
+      // nothing holds the first any more: the wallet is asked again
+      assert.deepStrictEqual(yield* read(0), { status: 0 });
     }),
   );
 
@@ -486,7 +519,11 @@ describe("the end of a session", () => {
       ]) {
         const late = yield* Effect.flip(requested(session, { method }));
         assert.deepStrictEqual([late.code, late.message.includes("connect again")], [4900, true]);
-        assert.deepStrictEqual(late.data, { _tag: "WalletConnectError", reason: "Ended" });
+        assert.deepStrictEqual(late.data, {
+          _tag: "WalletConnectError",
+          reason: "Ended",
+          sent: false,
+        });
       }
     }),
   );
@@ -501,6 +538,9 @@ describe("the end of a session", () => {
         events.map(([event]) => event),
         ["accountsChanged", "disconnect"],
       );
+      const [, why] = events[1]!;
+      assert.instanceOf(why, Error);
+      assert.strictEqual((why as Error & { readonly code?: number }).code, 4900);
       assert.deepStrictEqual((yield* session.get).accounts, []);
     }),
   );

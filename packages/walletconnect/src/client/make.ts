@@ -10,8 +10,9 @@
  *                   no account on a chain that was asked: refused, and `Unsupported`
  *                 the wallet refuses → `SignerRejected`
  *                 no answer in five minutes → `NoAnswer`
- * given up        interrupted, or closed by the person. The code is still listened to until its five
- *                 minutes are over: a wallet that approves it is told that nobody is there
+ * given up        what waited for the wallet is interrupted, or the person closed the code, which
+ *                 interrupts it. The code is still listened to until its five minutes are over: a
+ *                 wallet that approves it is told that nobody is there
  * the next start  a code of a page that was closed goes on: on a phone, the browser closes the page
  *                 while the person is in the wallet. The session that comes is one of `sessions`
  * the wallet      wc_sessionUpdate, wc_sessionEvent: see `record.ts`
@@ -35,7 +36,6 @@ import { WalletConnectError } from "../protocol/errors.ts";
 import { bytes32 } from "../protocol/hex.ts";
 import * as Keys from "../protocol/keys.ts";
 import * as Messages from "../protocol/messages.ts";
-import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import * as Sessions from "../protocol/sessions.ts";
@@ -46,7 +46,7 @@ import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import { Relay } from "../relay/service.ts";
 import * as Record from "./record.ts";
-import type { Code, ConnectOptions, Pairing, Session, WalletConnect } from "./service.ts";
+import type { Code, ConnectOptions, Options, Pairing, Session, WalletConnect } from "./service.ts";
 import * as Provider from "./session.ts";
 
 /** What `Signer.wallet` and `Connection` send to a wallet. */
@@ -75,7 +75,10 @@ const PROPOSING = "10 seconds";
 
 /** What a code that waits for a wallet is listened to with. */
 const Waiting = Schema.Struct({
-  /** The pairing's key, which the code has in it, and the secret this side answers the wallet's with. */
+  /**
+   * The pairing's key, which the code has in it, and the secret this side answers the wallet's
+   * with.
+   */
   key: Store.Key,
   secret: Store.Key,
   /** The identity at the relay it was made under. */
@@ -112,11 +115,9 @@ const refusal = ({ code, message }: Messages.Refusal): Failure =>
         `The wallet refused the connection: ${message === "" ? "it did not say why" : message}`,
       );
 
-export const make = ({
-  metadata,
-}: {
-  readonly metadata: Metadata;
-}): Effect.Effect<
+export const make = (
+  app: Options,
+): Effect.Effect<
   WalletConnect["Service"],
   never,
   KeyValueStore.KeyValueStore | Relay | Scope.Scope
@@ -202,19 +203,25 @@ export const make = ({
       changed: (session, before, after) => lives.get(session)?.changed(before, after),
     });
 
-    const seen = (session: Kept): Session => {
+    const seen = (session: Kept, { peer }: Record.Record): Effect.Effect<Session> => {
       const known = lives.get(session);
-      if (known !== undefined) return known.session;
-      const { peer } = SubscriptionRef.getUnsafe(session.record)!;
-      const live = Provider.make(sessions, session, peer, context);
-      lives.set(session, live);
-      return live.session;
+      if (known !== undefined) return Effect.succeed(known.session);
+      return Effect.map(Provider.make(sessions, session, peer, context), (made) => {
+        // another fiber may have made it meanwhile
+        const live = lives.get(session) ?? made;
+        lives.set(session, live);
+        return live.session;
+      });
     };
     const listed = (all: ReadonlyArray<Kept>) =>
-      all.flatMap((session) =>
-        SubscriptionRef.getUnsafe(session.record) === undefined ? [] : [seen(session)],
+      Effect.forEach(
+        all.flatMap((session) => {
+          const record = SubscriptionRef.getUnsafe(session.record);
+          return record === undefined ? [] : [[session, record] as const];
+        }),
+        ([session, record]) => seen(session, record),
       );
-    const list = Effect.map(sessions.all, listed);
+    const list = Effect.flatMap(sessions.all, listed);
 
     // --- the wallet's answer to a code --------------------------------------------------------
 
@@ -273,7 +280,7 @@ export const make = ({
           if (Deferred.isDoneUnsafe(outcome)) return yield* gone;
           yield* settled(session, request.params, waiting);
           yield* sessions.reply(session, request, Result.succeed(true));
-          return seen(session);
+          return yield* seen(session, SubscriptionRef.getUnsafe(session.record)!);
         }).pipe(
           Effect.exit,
           Effect.flatMap((exit) => Deferred.done(over, exit)),
@@ -308,8 +315,9 @@ export const make = ({
     });
 
     /**
-     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to the
-     * proposal: a code that was given up is waited for all the same, to tell a wallet that comes.
+     * Waits for the wallet that scans a code, until the code is over. `answer` is what it says to
+     * the proposal: a code that was given up is waited for all the same, to tell a wallet that
+     * comes.
      */
     const follow = (
       waiting: Waiting,
@@ -358,7 +366,7 @@ export const make = ({
           if (request.method !== "wc_pairingPing") return Effect.void;
           return Effect.ignore(channel.answer(room, request, Result.succeed(true)));
         },
-        waiting.proposal,
+        { expected: waiting.proposal },
       );
     };
 
@@ -367,10 +375,16 @@ export const make = ({
     // --- a code -------------------------------------------------------------------------------
 
     const connect = (
-      options: ConnectOptions,
+      options: ConnectOptions = {},
     ): Effect.Effect<Pairing, WalletConnectError | RelayError> =>
       Effect.gen(function* () {
         if (scope.state._tag === "Closed") return yield* Sessions.closed;
+        const {
+          chains = app.chains,
+          methods = app.methods ?? METHODS,
+          sessionProperties = app.sessionProperties,
+          scopedProperties = app.scopedProperties,
+        } = options;
         const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
         const secret = yield* Keys.random;
         const waiting: Waiting = {
@@ -379,7 +393,7 @@ export const make = ({
           relay: yield* relay.id,
           proposal: yield* channel.nextId,
           expiry: now + Messages.PROPOSAL_TTL,
-          chains: options.chains.map(({ id }) => id),
+          chains: chains.map(({ id }) => id),
         };
         const { key, expiry } = waiting;
         const room = pairedAt(waiting);
@@ -392,21 +406,13 @@ export const make = ({
             {
               // Deprecated, and always empty: a wallet says what it can do, and the app reads it.
               requiredNamespaces: {},
-              optionalNamespaces: Namespaces.proposed(
-                waiting.chains,
-                options.methods ?? METHODS,
-                EVENTS,
-              ),
+              optionalNamespaces: Namespaces.proposed(waiting.chains, methods, EVENTS),
               relays: [{ protocol: "irn" }],
-              proposer: { publicKey: Keys.pairOf(secret).public, metadata },
+              proposer: { publicKey: Keys.pairOf(secret).public, metadata: app.metadata },
               expiryTimestamp: expiry,
               pairingTopic: room.topic,
-              ...(options.sessionProperties === undefined
-                ? {}
-                : { sessionProperties: options.sessionProperties }),
-              ...(options.scopedProperties === undefined
-                ? {}
-                : { scopedProperties: options.scopedProperties }),
+              ...(sessionProperties === undefined ? {} : { sessionProperties }),
+              ...(scopedProperties === undefined ? {} : { scopedProperties }),
             },
             { id: waiting.proposal },
           );
@@ -436,15 +442,11 @@ export const make = ({
         const outcome: Outcome = yield* Deferred.make<Session, Failure>();
         const hidden = SubscriptionRef.update(shown, (now) => (now === current ? undefined : now));
         const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
-        const giveUp = (message: string) =>
-          Effect.flatMap(Deferred.fail(outcome, new Signer.Rejected({ message })), (first) =>
-            first ? ended : Effect.void,
-          );
+        const giveUp = Effect.flatMap(Deferred.interrupt(outcome), (first) =>
+          first ? ended : Effect.void,
+        );
         const uri = Uri.write({ topic: room.topic, key, expiry });
-        const current: Code = {
-          uri,
-          cancel: giveUp("The code was closed before a wallet approved"),
-        };
+        const current: Code = { uri, cancel: giveUp };
         yield* SubscriptionRef.set(shown, current);
         // its time is over, though the relay may still be asked for an answer that came before
         yield* Effect.sleep(Messages.PROPOSAL_TTL * 1000).pipe(
@@ -467,9 +469,7 @@ export const make = ({
         );
         // Several may wait for it. The code is given up once the last one of them is gone.
         const approval = yield* Effect.cached(
-          Effect.onInterrupt(Deferred.await(outcome), () =>
-            giveUp("The app gave up the connection"),
-          ),
+          Effect.onInterrupt(Deferred.await(outcome), () => giveUp),
         );
         return { uri, approval };
       });
@@ -507,11 +507,12 @@ export const make = ({
     );
 
     return {
+      chains: app.chains,
       connect,
       sessions: list,
       changes: Stream.mapEffect(sessions.changes, () =>
         Effect.catch(list, (error) =>
-          Effect.as(Effect.logWarning(error.message, error), listed(sessions.known())),
+          Effect.andThen(Effect.logWarning(error.message, error), listed(sessions.known())),
         ),
       ),
       code: Stream.changes(SubscriptionRef.changes(shown)),

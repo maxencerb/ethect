@@ -1,7 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Chain, Connection, Signer, Signing, Wallets } from "../../src/index.ts";
+import {
+  type Address,
+  Chain,
+  Connection,
+  type Eip1193,
+  Signer,
+  Signing,
+  Wallets,
+} from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
 import {
   alice,
@@ -16,6 +24,7 @@ import {
   wallet as scripted,
 } from "../signer/wallet/scripted.ts";
 import { announcing, app, EVENTS, interrupted, listed, turn, until, user, watched } from "./app.ts";
+import { extension, page } from "./page.ts";
 
 const carol = `0x${"c4".repeat(20)}` as Address.Address;
 
@@ -269,6 +278,102 @@ describe("Connection.connect", () => {
   );
 });
 
+describe("Connection: a user who changes account before the wallet said its chain", () => {
+  const attempts = { connect: Connection.connect, reconnect: () => Connection.reconnect };
+
+  it.effect.each(["connect", "reconnect"] as const)("is followed, by %s", (name) =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ accounts: [alice, bob], silent: ["eth_chainId"] });
+      yield* Effect.gen(function* () {
+        const states = yield* watched;
+        const connecting = yield* Effect.forkChild(attempts[name](wallet.wallet));
+        yield* turn;
+        yield* wallet.setAccounts([carol]);
+        yield* wallet.setAccounts([bob, alice]);
+        yield* wallet.unlock;
+        const state = connectedTo("test.wallet", [bob, alice]);
+        assert.deepStrictEqual(yield* Fiber.join(connecting), state);
+        assert.deepStrictEqual(yield* Connection.get, state);
+        yield* turn;
+        // the page is never told of the accounts before
+        assert.deepStrictEqual(states.slice(1), name === "connect" ? [states[1], state] : [state]);
+        assert.deepStrictEqual(yield* listening(wallet), [1, 1, 1]);
+        const accounts = name === "connect" ? "eth_requestAccounts" : "eth_accounts";
+        assert.deepStrictEqual(yield* requests(wallet), [accounts, "eth_chainId"]);
+      }).pipe(
+        app(name === "reconnect" ? { initial: stored } : undefined, Wallets.of([wallet.wallet])),
+      );
+    }).pipe(node()),
+  );
+
+  it.effect("has no connection when they take every account away", () =>
+    Effect.gen(function* () {
+      for (const name of ["connect", "reconnect"] as const) {
+        const wallet = yield* testWallet({ silent: ["eth_chainId"] });
+        yield* Effect.gen(function* () {
+          const connecting = yield* Effect.forkChild(Effect.result(attempts[name](wallet.wallet)));
+          yield* turn;
+          yield* wallet.setAccounts([]);
+          yield* wallet.unlock;
+          const ended = yield* Fiber.join(connecting);
+          if (name === "connect") {
+            assert.isTrue(Result.isFailure(ended));
+            assert.deepInclude(Result.isFailure(ended) && ended.failure, {
+              reason: "Unauthorized",
+              message: "The wallet gave no account",
+            });
+          } else {
+            assert.deepStrictEqual(ended, Result.succeed(disconnected));
+          }
+          assert.deepStrictEqual(yield* Connection.get, disconnected);
+          assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
+        }).pipe(
+          app(name === "reconnect" ? { initial: stored } : undefined, Wallets.of([wallet.wallet])),
+        );
+      }
+    }).pipe(node()),
+  );
+
+  it.effect("is followed up to the moment the connection listens itself", () =>
+    Effect.gen(function* () {
+      for (const accounts of [[bob], []]) {
+        const provider = scripted({
+          eth_requestAccounts: gives([alice]),
+          eth_chainId: gives("0x1"),
+        });
+        let listeners = 0;
+        const late: Eip1193.Provider = {
+          request: (args) => provider.request(args),
+          on: (event, listener) => {
+            // the last event before the listener of the connection is there
+            if (event === "accountsChanged" && ++listeners === 2) provider.emit(event, accounts);
+            provider.on(event, listener);
+          },
+          removeListener: (event, listener) => provider.removeListener(event, listener),
+        };
+        yield* Connection.connect(listed("late.wallet", late));
+        const state = yield* Connection.get;
+        assert.deepStrictEqual(
+          state,
+          accounts.length === 0 ? disconnected : connectedTo("late.wallet", [bob]),
+        );
+        assert.strictEqual(provider.listenerCount("accountsChanged"), accounts.length);
+      }
+    }).pipe(app()),
+  );
+
+  it.effect("is listened to no more once the attempt is given up", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ silent: ["eth_chainId"] });
+      const connecting = yield* Effect.forkChild(Connection.connect(wallet.wallet));
+      yield* turn;
+      assert.deepStrictEqual(yield* listening(wallet), [1, 0, 0]);
+      yield* Fiber.interrupt(connecting);
+      assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
+    }).pipe(app(), node()),
+  );
+});
+
 describe("Connection: what the connected wallet says", () => {
   it.effect("follows the user who changes account: the first is the active one", () =>
     Effect.gen(function* () {
@@ -343,6 +448,33 @@ describe("Connection: what the connected wallet says", () => {
       provider.emit("accountsChanged", [alice.toUpperCase().replace("0X", "0x")]);
       provider.emit("chainChanged", "0xA");
       assert.deepStrictEqual(yield* Connection.get, connectedTo("odd.wallet", [alice], 10));
+    }).pipe(app()),
+  );
+
+  it.effect("hears a wallet that goes deaf once it has lost its last listener, as Rainbow", () =>
+    Effect.gen(function* () {
+      const wallet = scripted({
+        eth_requestAccounts: gives([alice]),
+        eth_chainId: gives("0x1"),
+        wallet_switchEthereumChain: gives(null),
+      });
+      let held = 0;
+      let deaf = false;
+      const provider: Eip1193.Provider = {
+        request: (asked) => wallet.request(asked),
+        on: (event, listener) => {
+          held++;
+          if (!deaf) wallet.on(event, listener);
+        },
+        removeListener: (event, listener) => {
+          deaf ||= --held === 0;
+          wallet.removeListener(event, listener);
+        },
+      };
+      yield* Connection.connect(listed("deaf.wallet", provider));
+      yield* Connection.switchChain(1);
+      wallet.emit("accountsChanged", [carol]);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("deaf.wallet", [carol], 1));
     }).pipe(app()),
   );
 
@@ -512,6 +644,79 @@ describe("Connection.reconnect", () => {
     }).pipe(node()),
   );
 
+  describe("called while a click is asked", () => {
+    const no = { code: 4001, message: "No" };
+    const other = connectedTo("other.wallet", [bob]);
+
+    /** A wallet whose user answers when the test says so. */
+    const picked = Effect.map(
+      Deferred.make<ReadonlyArray<Address.Address>, typeof no>(),
+      (answer) => ({
+        answer,
+        wallet: listed(
+          "other.wallet",
+          scripted({
+            eth_requestAccounts: () => Deferred.await(answer),
+            eth_chainId: gives("0x1"),
+          }),
+        ),
+      }),
+    );
+
+    // how the click ends, and the state the reconnection then ends in
+    it.effect.each<
+      readonly [
+        name: string,
+        end: (
+          answer: Deferred.Deferred<ReadonlyArray<Address.Address>, typeof no>,
+        ) => Effect.Effect<unknown, never, Connection.Connection>,
+        state: Connection.State,
+        asked: ReadonlyArray<string>,
+      ]
+    >([
+      [
+        "is refused: the remembered wallet is confirmed",
+        (answer) => Deferred.fail(answer, no),
+        connectedTo("test.wallet", [alice]),
+        ["eth_accounts", "eth_chainId"],
+      ],
+      [
+        "is given up: the remembered wallet is confirmed",
+        () => Connection.cancel,
+        connectedTo("test.wallet", [alice]),
+        ["eth_accounts", "eth_chainId"],
+      ],
+      ["is approved: it is connected", (answer) => Deferred.succeed(answer, [bob]), other, []],
+      [
+        "is left: nothing is connected",
+        () => Connection.disconnect,
+        { ...disconnected, left: "other.wallet" },
+        [],
+      ],
+    ])("waits for its end, which %s", ([, end, ends, requested]) =>
+      Effect.gen(function* () {
+        const wallet = yield* testWallet();
+        yield* Effect.gen(function* () {
+          const { answer, wallet: clicked } = yield* picked;
+          const click = yield* Effect.forkChild(Effect.exit(Connection.connect(clicked)));
+          yield* turn;
+          const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+          yield* turn;
+          assert.strictEqual((yield* Connection.get).status, "connecting");
+          assert.deepStrictEqual(yield* requests(wallet), []);
+          // a signature is not held up by the prompt of the click
+          const session = Connection.Connection.use((connection) => connection.session);
+          assert.strictEqual(tagged(yield* Effect.flip(session)), "SignerError Disconnected");
+          yield* end(answer);
+          yield* Fiber.join(click);
+          assert.deepStrictEqual(yield* Fiber.join(reconnecting), ends);
+          assert.deepStrictEqual(yield* Connection.get, ends);
+          assert.deepStrictEqual(yield* requests(wallet), requested);
+        }).pipe(app({ initial: stored }, Wallets.of([wallet.wallet])));
+      }).pipe(node()),
+    );
+  });
+
   it.effect("waits for a wallet that announces itself after 500 ms", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();
@@ -549,6 +754,49 @@ describe("Connection.reconnect", () => {
       }).pipe(app({ initial: stored }, source.layer));
     }),
   );
+
+  describe("to the wallet of window.ethereum", () => {
+    const injected = { ...stored, wallet: "injected" };
+
+    it.effect("finds it, asked as soon as the page is there", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("injected", [alice]));
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    it.effect("gives it up after 2 seconds when another wallet has announced itself", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        window.install(extension("io.rabby", "Rabby"));
+        yield* Effect.gen(function* () {
+          const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+          yield* TestClock.adjust("2 seconds");
+          assert.deepStrictEqual(yield* Fiber.join(reconnecting), disconnected);
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    it.effect("finds it in a source of the app, beside the wallets that announce themselves", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        const provider = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        window.install(extension("io.rabby", "Rabby"));
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("injected", [alice]));
+        }).pipe(
+          app(
+            { initial: injected },
+            Wallets.all(Wallets.browser, Wallets.of([listed("injected", provider)])),
+          ),
+        );
+      }),
+    );
+  });
 
   it.effect("waits as long as reconnectTimeout says", () =>
     Effect.gen(function* () {
@@ -896,11 +1144,59 @@ describe("Connection.switchChain", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("reads that answer where Rabby puts it, inside an internal error", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ like: TestWallet.profiles.rabby });
+      yield* Connection.connect(wallet.wallet);
+      const unknown = yield* Effect.flip(Connection.switchChain(8453));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      yield* Connection.switchChain(base);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 8453));
+    }).pipe(app(), node()),
+  );
+
+  it.effect("reads the invalid request of Rainbow, and its refusal of a chain", () =>
+    Effect.gen(function* () {
+      let answer = false;
+      const wallet = yield* testWallet({
+        like: TestWallet.profiles.rainbow,
+        approve: ({ method }) => Effect.succeed(method !== "wallet_addEthereumChain" || answer),
+      });
+      yield* Connection.connect(wallet.wallet);
+      const unknown = yield* Effect.flip(Connection.switchChain(8453));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      const refused = yield* Effect.flip(Connection.switchChain(base));
+      assert.strictEqual(tagged(refused), "SignerRejected");
+      assert.strictEqual(refused.message, "The user refused to add chain 8453");
+      answer = true;
+      yield* Connection.switchChain(base);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 8453));
+    }).pipe(app(), node()),
+  );
+
+  it.effect("says what the wallet said of a chain it was offered", () =>
+    Effect.gen(function* () {
+      const provider = on(1, {
+        eth_requestAccounts: gives([alice]),
+        // read as an unknown chain, for Rainbow: another wallet may mean something else
+        wallet_switchEthereumChain: refuses(-32600, "Requests are paused"),
+        wallet_addEthereumChain: gives(null),
+      }).provider;
+      yield* Connection.connect(listed("odd.wallet", provider));
+      const error = yield* Effect.flip(Connection.switchChain(optimism));
+      assert.strictEqual(tagged(error), "SignerError UnknownChain");
+      assert.strictEqual(
+        error.message,
+        'The wallet does not know chain 10, after it was offered: "Requests are paused"',
+      );
+    }).pipe(app(), node()),
+  );
+
   it.effect("names the explorer of a chain it offers", () =>
     Effect.gen(function* () {
       const provider = on(1, {
         eth_requestAccounts: gives([alice]),
-        wallet_switchEthereumChain: refuses(4902),
+        wallet_switchEthereumChain: refuses(4902, ""),
         wallet_addEthereumChain: gives(null),
       }).provider;
       yield* Connection.connect(listed("odd.wallet", provider));

@@ -640,6 +640,13 @@ describe("a relay that refuses", () => {
       assert.include(unread.message, "Failed to deserialize request");
       const long = yield* Effect.flip(relay.publish(message("a".repeat(399_001))));
       assert.include(long.message, "399001 characters once sealed, and 399000 at most");
+      // shorter, and still too long for what is no request: the relay knows
+      const answer = { tag: 1109 };
+      const refused = yield* Effect.flip(relay.publish(message("a".repeat(106_497), answer)));
+      assert.strictEqual(refused.reason, "TooLong");
+      assert.include(refused.message, "PayloadSizeLimitExceeded(106496)");
+      yield* relay.publish(message("a".repeat(106_496), answer));
+      yield* relay.publish(message("a".repeat(106_497), { tag: 1108 }));
     }),
   );
 

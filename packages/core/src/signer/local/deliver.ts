@@ -20,6 +20,9 @@
  *   "in-flight transaction       the same bytes again, for 2 minutes, then the refusal: the node
  *   limit reached for              takes them once the one before is mined (EIP-7702). `Held` runs
  *   delegated accounts"            each time: the one before may be a nonce that was given back
+ *   "address already reserved"   the same: blobs wait for what has none, and the reverse (EIP-4844)
+ *   "nonce too high", of blobs   the same: the one before them is on its way to the node, which
+ *                                  holds no blobs past a gap
  *   "already known"              eth_getTransactionByHash. Not there: the same bytes again, for
  *                                15 seconds, then the hash
  *   "nonce too low"              eth_getTransactionByHash, for 3 seconds: it may be the one that
@@ -54,13 +57,13 @@ const pauses = Schedule.exponential("200 millis").pipe(
 );
 
 /** For a node that does not answer, or that says to wait. */
-const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
+export const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
 
 /** For a node that says it has what it does not show: longer than a block of Ethereum. */
 const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }));
 
 /**
- * What is done each time a node says that the account has something else to send first (EIP-7702).
+ * What is done each time a node says that the account has something else to send first.
  * A strategy of nonces fills what it was given back below: the bytes would wait for that in vain.
  */
 export const Held: Context.Reference<Effect.Effect<void, never, Transport.Transport>> =
@@ -97,11 +100,24 @@ const doubtFirst = <A, E extends Transport.Error | CodecError, R>(
   });
 
 /**
- * Whether the same bytes may be taken the next time: nobody answered, nobody was reached, the node
- * is over its rate, or it has one of the account to mine first.
+ * Whether the same bytes may be taken the next time: nobody answered, nobody was reached, or the
+ * node is over its rate.
  */
 const isPassing = (error: Transport.Error): boolean =>
-  isLost(error) || isRateLimited(error) || isGone(error) || Refusals.of(error) === "busy";
+  isLost(error) || isRateLimited(error) || isGone(error);
+
+/** The first byte of a transaction that carries blobs (EIP-4844). */
+const BLOBS = "0x03";
+
+/**
+ * Whether the node takes the same bytes once another one of the account is mined, or has arrived.
+ * Only blobs wait for one that is missing: of any other transaction, a nonce that is too high is a
+ * refusal for good.
+ */
+const isAfter = (raw: Hex.Hex, error: Transport.Error): boolean => {
+  const refusal = Refusals.of(error);
+  return refusal === "busy" || (refusal === "nonceTooHigh" && raw.startsWith(BLOBS));
+};
 
 /**
  * Whether the node has the transaction, pending or mined. Only that is read
@@ -135,7 +151,8 @@ export interface Delivered {
 
 /**
  * Sends signed bytes through `Tx.Broadcast`, and gives the hash of the transaction once a node has
- * it, or may have it. A broadcast that answers with no hash gave no answer: its `CodecError` is read as one.
+ * it, or may have it. A broadcast that answers with no hash gave no answer: its `CodecError` is
+ * read as one.
  *
  * "already known" is not believed at once. Nethermind says it, until the next block, of what it
  * has just refused. A private relay says it of what it hides, which is why the hash is given in
@@ -184,9 +201,9 @@ export const deliver: (signed: {
           else if (Refusals.isUnknown(error)) unknown = error;
         }),
       ),
-      Effect.tapError((error) => (Refusals.of(error) === "busy" ? held : Effect.void)),
+      Effect.tapError((error) => (isAfter(raw, error) ? held : Effect.void)),
       heardAgain,
-      Effect.retry({ while: isPassing, schedule: again }),
+      Effect.retry({ while: (error) => isPassing(error) || isAfter(raw, error), schedule: again }),
       Effect.catch(
         (error): Effect.Effect<Delivered, Transport.Error | Unseen, Transport.Transport> => {
           if (error._tag === "RpcError" && !isLost(error)) return refused(error);

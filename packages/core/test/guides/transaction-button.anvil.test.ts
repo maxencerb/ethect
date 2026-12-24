@@ -17,6 +17,7 @@ import {
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
+import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { CAP, setup } from "../tx/kit.ts";
@@ -155,15 +156,14 @@ const page = (localStorage: ReturnType<typeof storage>) => {
 
   /**
    * `useFlow`, without React. Its two states are two variables, and its effect is run when
-   * the component mounts and each time one of its dependencies changes: `calls` and `account`
-   * through `render`, `batch` through `setBatch`.
+   * the component mounts and each time one of its dependencies changes: `calls` and `account`,
+   * through `render`.
    */
   const useFlow = (
     { run, fork, runtime }: Ethect,
     calls: Calls,
     account: Address.Address | undefined,
   ) => {
-    let batch: "auto" | "never" = "auto";
     let rows: ReadonlyArray<Row> | undefined;
     let problem: string | undefined; // why there is nothing to sign
     const setProblem = (next: string | undefined) => {
@@ -196,7 +196,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
           setRows([row]);
           yield* check(left, [], updating(row));
         }
-        const steps = yield* Tx.plan(calls, { batch });
+        const steps = yield* Tx.plan(calls);
         const todo = steps.map((step) => rowOf({ step, status: "todo" }));
         setRows((rows) => [...(rows ?? []), ...todo]);
       }).pipe(
@@ -212,11 +212,6 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       const fiber = fork(planned);
       cleanup = () => void runtime.runFork(Fiber.interrupt(fiber));
     };
-    const setBatch = (next: "auto" | "never") => {
-      if (next === batch) return;
-      batch = next;
-      effect();
-    };
     effect();
 
     /** What a render reads of the rows. */
@@ -230,6 +225,14 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       return { row, unsure, busy, text, disabled };
     };
 
+    // The wallet will not take the calls as one after all: one row per call, in the place of theirs.
+    const split = (id: string, step: Tx.Step) => {
+      const each = step.calls.map((call) =>
+        rowOf({ step: { ...step, calls: [call], atomic: true }, status: "todo" }),
+      );
+      setRows((rows) => rows?.flatMap((row) => (row.id === id ? each : [row])));
+    };
+
     // One click waits for what was sent, or signs. Never both.
     const next = () => {
       const { row } = rendered();
@@ -238,10 +241,10 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       if (status === "unsure") return run(check(sent!, step?.calls ?? [], update));
       return run(
         sign(step!, (change) => {
-          // The wallet will not take the calls as one after all: plan again, one row per call.
           const { error } = change;
-          if (error instanceof Tx.Unsupported && APART.includes(error.reason)) setBatch("never");
-          update(change);
+          const apart = error instanceof Tx.Unsupported && APART.includes(error.reason);
+          if (apart && step!.calls.length > 1) split(row!.id, step!);
+          else update(change);
         }),
       );
     };
@@ -502,7 +505,7 @@ anvil("guide: a button with steps", (it) => {
     }),
   );
 
-  it.effect("a declined upgrade: planned again, one row per call", () =>
+  it.effect("a declined upgrade: one row per call in the place of the batch", () =>
     Effect.gen(function* () {
       const declining = user("upgrade");
       const { alice, vault, flow } = yield* depositing({
@@ -528,7 +531,7 @@ anvil("guide: a button with steps", (it) => {
     }),
   );
 
-  it.effect("a wallet that says it batches and refuses the batch: planned again as well", () =>
+  it.effect("a wallet that says it batches and refuses the batch: one row per call as well", () =>
     Effect.gen(function* () {
       const { alice, vault, flow } = yield* depositing({}, 40n, refusingBatches);
       assert.deepStrictEqual(flow.shown, ["approve + deposit: todo"]);
@@ -540,6 +543,26 @@ anvil("guide: a button with steps", (it) => {
       assert.strictEqual(flow.button, "Done, disabled");
       assert.strictEqual(yield* sharesOf(vault, alice), 40n);
     }),
+  );
+
+  it.effect(
+    "a batch refused after a row that is done: that one stays done, and goes out once",
+    () =>
+      Effect.gen(function* () {
+        const { alice, vault, flow, calls, wallet } = yield* depositing({}, 40n, refusingBatches);
+        flow.render([{ data: Probe.creation }, ...calls(alice)], alice);
+        yield* eventually(() => flow.rows !== undefined);
+        assert.deepStrictEqual(flow.shown, ["transfer: todo", "approve + deposit: todo"]);
+        yield* flow.click;
+        yield* flow.click;
+        assert.deepStrictEqual(flow.shown, ["transfer: done", "approve: todo", "deposit: todo"]);
+        yield* flow.click;
+        yield* flow.click;
+        assert.strictEqual(flow.button, "Done, disabled");
+        assert.strictEqual(yield* sharesOf(vault, alice), 40n);
+        const sent = (yield* asked(wallet)).filter((method) => method === "eth_sendTransaction");
+        assert.lengthOf(sent, 3);
+      }),
   );
 
   it.effect("a wallet that lacks what is asked: the refusal is shown, and nothing goes out", () =>
@@ -574,17 +597,18 @@ anvil("guide: a button with steps", (it) => {
     }),
   );
 
-  it.effect("a call that reverts in a batch: the reason is what the wallet's code gave", () =>
+  it.effect("a call that reverts in a batch: the reason is the error of the call", () =>
     Effect.gen(function* () {
       const { alice, vault, token, flow } = yield* depositing({}, CAP + 1n);
       yield* flow.click;
       assert.deepStrictEqual(flow.shown, ["approve + deposit: failed"]);
       const error = flow.rows![0]!.error!;
       assert.strictEqual(error._tag, "TxReverted");
-      // The page says so: in a batch the declared error is not read. The day it is, this
-      // fails, and the sentence of the page is to change.
-      assert.notInclude(error.message, "ERC4626ExceededMaxDeposit(");
-      assert.include(error.message, "0x");
+      // What the code of the wallet reverted with, which is the error as the vault gave it.
+      assert.include(
+        error.message,
+        `ERC4626ExceededMaxDeposit(receiver: ${alice}, assets: 101, max: 100)`,
+      );
       // All or nothing: the approval of the batch did not stay either.
       assert.strictEqual(yield* Erc20(token).allowance(alice, vault), 0n);
       assert.strictEqual(yield* sharesOf(vault, alice), 0n);

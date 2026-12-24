@@ -43,7 +43,9 @@ export interface Kept {
   readonly unanswered?: string | undefined;
 }
 
-/** `now`, once the reconnection that started `from` ended in `to`, unless something else ended it. */
+/**
+ * `now`, once the reconnection that started `from` ended in `to`, unless something else ended it.
+ */
 export const settle = (now: Kept, from: Kept["settled"], to: Disconnected | Reconnecting): Kept => {
   if (now.settled !== from) return now;
   const missed = from.status === "reconnecting" && to.status === "disconnected";

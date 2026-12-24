@@ -8,8 +8,8 @@
  * | for another chain than the transaction's   | both chains                                      |
  * | signed by nobody                           | what is wrong with the signature                 |
  * | at the nonce 2^64 - 1                      | that the chain takes none there                  |
- * | the second of an account at a nonce, in    | the account and the nonce, and that `fields` is  |
- * | all the transactions of a send             | a list with one set for each call                |
+ * | the second of an account at a nonce, in    | the account and the nonce                        |
+ * | all the transactions of a send             |                                                  |
  * | of the account that sends, at a nonce that | which nonce it has to be signed for, and that    |
  * | does not follow the transaction's          | `Tx.delegate` signs it for that one              |
  *
@@ -68,10 +68,7 @@ export const ownOf = (
     }
     const taken = `${authority.success} at the nonce ${authorization.nonce}`;
     if (seen.has(taken)) {
-      return refused(
-        index,
-        `is the second of ${taken} in this send, and the chain takes one. With several calls, give fields as a list, with one set for each call`,
-      );
+      return refused(index, `is the second of ${taken} in this send, and the chain takes one`);
     }
     seen.add(taken);
     if (authority.success !== account) continue;

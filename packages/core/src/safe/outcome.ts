@@ -16,8 +16,8 @@
  *                              that took this nonce is among them, 10 blocks deep
  * ```
  *
- * "Replaced" lets a program send again. A node whose logs are late, or a transaction that says it was
- * made at another block than it was, never has the count: nothing is said then, however long it
+ * "Replaced" lets a program send again. A node whose logs are late, or a transaction that says it
+ * was made at another block than it was, never has the count: nothing is said then, however long it
  * takes. The 10 blocks are for a reorg, which could put this transaction in the place of the other.
  *
  * One that its owner executed at once is first looked for in the receipt of that transaction. When
@@ -33,6 +33,7 @@
 import { Effect, Option } from "effect";
 import { between } from "../events/range.ts";
 import { ask } from "../internal/ask.ts";
+import { smaller } from "../internal/bigint.ts";
 import type { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -50,7 +51,10 @@ type Undone = { readonly _tag: "Failed" | "Reverted"; readonly hash: Hash.Hash }
 export type Outcome =
   | {
       readonly _tag: "Open";
-      /** What was sent at once, and came to nothing. Someone can still execute it with its signature. */
+      /**
+       * What was sent at once, and came to nothing. Someone can still execute it with its
+       * signature.
+       */
       readonly sent?: Undone;
     }
   | { readonly _tag: "Executed"; readonly hash: Hash.Hash }
@@ -69,8 +73,6 @@ const SETTLED = 10n;
  * one in an earlier block than the one it was first in.
  */
 const MARGIN = 50n;
-
-const least = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /** The hash an execution log is of: in a topic from 1.4.1, first in the data in 1.3.0. */
 const hashIn = ({ topics, data }: Log.Log): string => topics[1] ?? data.slice(0, 66);
@@ -104,7 +106,7 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
   const now = yield* nonceAt(safe, "latest");
   if (now.nonce <= nonce) return open;
   const topics = [[Contract.ExecutionSuccess.topic, Contract.ExecutionFailure.topic]];
-  const from = least(since.block, now.block);
+  const from = smaller(since.block, now.block);
   const logs = yield* between(
     { address: safe, topics },
     from > MARGIN ? from - MARGIN : 0n,
@@ -137,9 +139,9 @@ const undone = (of: Sent, sent: Outcome): Asked =>
 
 /**
  * What became of a transaction executed at once, in the transaction its owner sent. When sending it
- * was the approval, that one may run at a later nonce than the one it was made for, when another got
- * in before it: its receipt says it, and the hash does not. With no receipt, the owner may have sent
- * it again with more fees: the logs have it, or nothing is said of it.
+ * was the approval, that one may run at a later nonce than the one it was made for, when another
+ * got in before it: its receipt says it, and the hash does not. With no receipt, the owner may have
+ * sent it again with more fees: the logs have it, or nothing is said of it.
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
   const receipt = yield* ask(getTransactionReceipt(hash));

@@ -15,6 +15,7 @@ export { default as FrameList } from "./diagrams/FrameList.astro";
 export { default as HydratedCard } from "./diagrams/HydratedCard.astro";
 export { default as MergedReads } from "./diagrams/MergedReads.astro";
 export { default as OneSocket } from "./diagrams/OneSocket.astro";
+export { default as OperationPath } from "./diagrams/OperationPath.astro";
 export { default as ReaderLookup } from "./diagrams/ReaderLookup.astro";
 export { default as NonceLock } from "./diagrams/NonceLock.astro";
 export { default as SealedRelay } from "./diagrams/SealedRelay.astro";

@@ -12,6 +12,9 @@ export const fromCode = (code: Hex.Hex): Option.Option<Address.Address> => {
     : Option.some(`0x${digits.toLowerCase()}` as Address.Address);
 };
 
+/** Whether it is the code of a key, which still signs for itself: a contract has any other code. */
+export const isDelegated = (code: Hex.Hex): boolean => DELEGATED.test(code);
+
 /** An account that delegates to the zero address has no code again. */
 export const toCode = (delegate: Address.Address): Hex.Hex =>
   delegate === Address.zero ? "0x" : `0xef0100${delegate.slice(2).toLowerCase()}`;

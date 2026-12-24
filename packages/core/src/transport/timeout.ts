@@ -12,8 +12,8 @@ import type { Through } from "./through.ts";
 export const standard = Duration.seconds(30);
 
 /**
- * Reference: how long a node has to answer one request, its body included: 30 seconds by default, and
- * `"Infinity"` for no limit. It is read where the request is made, so one call may have more.
+ * Reference: how long a node has to answer one request, its body included: 30 seconds by default,
+ * and `"Infinity"` for no limit. It is read where the request is made, so one call may have more.
  *
  * ```ts
  * Debug.traceTransaction(hash).pipe(Effect.provideService(Transport.Timeout, "5 minutes"));

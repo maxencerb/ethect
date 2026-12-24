@@ -2,11 +2,13 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
 import { Address, Call, Delegation, Signer, Signing, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { ExceededMaxDeposit, Token } from "../contract/definitions.ts";
+import { ExceededMaxDeposit, Probe, Token } from "../contract/definitions.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { basic, simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { deploy } from "../harness/deploy.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, fees, more, quickly, setup } from "../tx/kit.ts";
@@ -62,6 +64,22 @@ anvil("a signer that batches", (it) => {
       assert.strictEqual(ordinary!.type, "eip1559");
       assert.strictEqual(yield* Token(kit.vault).balanceOf(kit.alice), 60n);
       assert.strictEqual(yield* Eth.getTransactionCount(kit.alice, "latest"), nonce + 3);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("a batch that waits is sped up as one, with its authorization", () =>
+    Effect.gen(function* () {
+      const kit = yield* chain;
+      yield* Chain.automine(false);
+      const pending = yield* submitted(Tx.submit(deposit(kit, 40n)));
+      const raised = yield* Tx.speedUp(pending);
+      assert.isTrue(raised.atomic);
+      assert.deepStrictEqual(raised.others, [pending.hashes]);
+      yield* Anvil.mine();
+      const [receipt] = yield* Tx.wait(pending);
+      assert.strictEqual(receipt!.transactionHash, raised.hashes[0]);
+      assert.strictEqual(yield* Token(kit.vault).balanceOf(kit.alice), 40n);
+      assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -203,6 +221,32 @@ anvil("a signer that batches", (it) => {
       );
       assert.strictEqual(yield* Eth.getTransactionCount(kit.alice, "latest"), nonce + taken);
       assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+});
+
+anvil("a batch that is refused once something was sent", (it) => {
+  it.effect("its calls go one by one, each with its own fields", () =>
+    Effect.gen(function* () {
+      const kit = yield* chain;
+      const code = yield* deploy(ProbeCode);
+      const authorization = yield* Signer.signAuthorization(code).pipe(
+        Effect.provide(Signing.privateKey(keyOf(bob))),
+      );
+      const before = yield* Eth.getBalance(carol.address, "latest");
+      // the account of bob has the code of the probe from the second transaction on
+      const receipts = yield* Tx.send(
+        [
+          { data: ProbeCode.creation },
+          { to: bob.address, data: Probe.set(1n) },
+          { to: carol.address, value: 1n },
+        ],
+        { fields: [{}, { authorizationList: [authorization] }, {}] },
+      );
+      assert.lengthOf(receipts, 3);
+      assert.strictEqual(yield* Probe(bob.address).value(), 1n);
+      assert.strictEqual((yield* Eth.getBalance(carol.address, "latest")) - before, 1n);
+      assert.strictEqual(yield* delegateOf(kit.alice), undefined);
     }).pipe(Effect.provide(Batching), quickly),
   );
 });

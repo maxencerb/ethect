@@ -1,6 +1,6 @@
 ---
 title: Signers that only sign (Signing)
-description: The signers of Signer, for a program that signs and sends nothing. Each is a Layer that provides Signer.Signer alone, and ships no nonce, gas, fee or submission.
+description: The signers of Signer, for a program that signs and sends nothing. Each is a Layer with no Signer.Sender, and ships no nonce, gas, fee or submission.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
@@ -88,15 +88,16 @@ rolldown.
 
 ## Returns
 
-`Layer<Signer.Signer, E, R>`, and `Layer<Signer.Signer | Signer.Authorizer, E, R>` for a key.
+`Layer<Signer.Signer, E, R>`, with `Signer.Authorizer` and `Signer.Digests` for a key.
 
 Every constructor gives a layer that provides the
 [services](/reference/signer/#the-services) that sign. A key also provides
-`Signer.Authorizer`, for [`Signer.signAuthorization`](/reference/signer/sign-authorization/).
-A wallet does not. `Signing.privateKey` fails
-with `SignerError` `"InvalidKey"` when the value is no key, and `Signing.connected` needs the
-[`Connection`](/reference/connection/layer/) it follows. The others need nothing and cannot
-fail.
+`Signer.Authorizer`, for [`Signer.signAuthorization`](/reference/signer/sign-authorization/), and
+[`Signer.Digests`](/reference/signer/#signerdigests). A wallet does not.
+
+`Signing.privateKey` fails with `SignerError` `"InvalidKey"` when the value is no key, and
+`Signing.connected` needs the [`Connection`](/reference/connection/layer/) it follows. The others
+need nothing and cannot fail.
 
 ## Under the hood
 

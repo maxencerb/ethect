@@ -66,6 +66,25 @@ describe("TestSigner: a node that does not take a transaction", () => {
       node(error, placed),
     );
 
+  it.effect("refuses fields for each of several calls as one, as a signer with a key does", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Tx.submit(
+          [
+            { to: bob, value: 1n },
+            { to: bob, value: 2n },
+          ],
+          { fields: [{ nonce: 5 }, { nonce: 9, maxFeePerGas: 1n }] },
+        ),
+      );
+      assert.deepInclude(error, { _tag: "TxUnsupported", reason: "atomic" });
+      assert.include(error.message, "fields of its own");
+    }).pipe(
+      Effect.provide(TestSigner.layer({ accounts: [alice], atomic: "supported" })),
+      node({ code: -32000, message: "it was sent" }),
+    ),
+  );
+
   it.effect("several calls as one: the same", () =>
     Effect.gen(function* () {
       for (const lie of [...lies, { code: -32603, message: "Internal error" }]) {
@@ -75,6 +94,49 @@ describe("TestSigner: a node that does not take a transaction", () => {
       }
       const refusal = yield* asOne({ code: -32000, message: "insufficient funds" });
       assert.strictEqual(refusal._tag, "SignerError");
+    }),
+  );
+
+  it.effect("of several, one that nobody answered for: the receipts of those before it", () =>
+    Effect.gen(function* () {
+      const hash = `0x${"c1".repeat(32)}`;
+      let sent = 0;
+      const answering = Transport.Transport.of({
+        request: (method) => {
+          if (method === "eth_chainId") return Effect.succeed("0x7a69");
+          if (method === "eth_estimateGas") return Effect.succeed("0x5208");
+          if (method === "eth_sendTransaction" && sent++ === 0) return Effect.succeed(hash);
+          if (method === "eth_getTransactionReceipt") {
+            return Effect.succeed({
+              transactionHash: hash,
+              transactionIndex: "0x0",
+              blockHash: `0x${"bb".repeat(32)}`,
+              blockNumber: "0x5",
+              from: alice,
+              to: bob,
+              cumulativeGasUsed: "0x5208",
+              gasUsed: "0x5208",
+              logs: [],
+              logsBloom: "0x",
+              status: "0x1",
+            });
+          }
+          return Effect.fail(RpcError.fromWire({ code: -32002, message: "request timed out" }));
+        },
+      });
+      const error = yield* Effect.flip(
+        Tx.send([1n, 2n, 3n].map((value) => ({ to: bob, value }))),
+      ).pipe(
+        Effect.provide(TestSigner.layer({ accounts: [alice], unattended: true })),
+        Effect.provideService(Transport.Transport, answering),
+      );
+      assert(error._tag === "TxLost");
+      assert.isUndefined(error.pending);
+      assert.deepStrictEqual(
+        error.receipts.map(({ transactionHash }) => transactionHash),
+        [hash],
+      );
+      assert.strictEqual(sent, 2);
     }),
   );
 

@@ -1,5 +1,6 @@
 /** Values a program stores as text: for local storage, a cookie, a row of a database. */
 import { Option, Schema } from "effect";
+import { toJson } from "./untyped.ts";
 
 /** A count that JSON holds as a number: a nonce, a chain id. */
 export const Count = Schema.Number.check(
@@ -7,11 +8,8 @@ export const Count = Schema.Number.check(
   Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
 );
 
-/** What a schema refuses as it is, written all the same: `JSON.stringify` with hex quantities. */
-const asItIs = (value: unknown) =>
-  JSON.stringify(value, (_key, part: unknown) =>
-    typeof part === "bigint" ? `0x${part.toString(16)}` : part,
-  );
+/** What a schema refuses as it is, written all the same, with hex quantities. */
+export const asItIs = (value: unknown): string => JSON.stringify(toJson(value));
 
 /**
  * A value as text and back. Writing cannot fail: what the schema refuses is written as it is,

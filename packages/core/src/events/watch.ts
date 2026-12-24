@@ -19,7 +19,8 @@ export const watch: <const E extends Ev.Events>(
   Transport.Transport
 > = (events, options = {}) => {
   // Events that are deep enough are the pages, one event after the other.
-  if ((options.confirmations ?? 0) > 0) {
+  const { confirmations = 0 } = options;
+  if (typeof confirmations === "string" || confirmations > 0) {
     return pages(events, options).pipe(
       Stream.map((page) => page.events),
       Stream.flattenIterable,

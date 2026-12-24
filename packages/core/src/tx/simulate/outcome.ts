@@ -11,7 +11,10 @@ import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 
-/** What is simulated: the calls as transactions carry them, their sender, and the state and the block they run on. */
+/**
+ * What is simulated: the calls as transactions carry them, their sender, and the state and the
+ * block they run on.
+ */
 export interface Simulated {
   readonly from: Address.Address;
   readonly calls: ReadonlyArray<Call.Encoded>;

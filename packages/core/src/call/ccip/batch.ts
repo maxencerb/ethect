@@ -8,6 +8,7 @@
 import { Effect, Result } from "effect";
 import * as Abi from "../../abi/Abi.ts";
 import * as Err from "../../contract/Err.ts";
+import { REASON } from "../../contract/internal/revert.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { ask, broken, isRefusal, type Query, unanswered, type Unanswered } from "./gateway.ts";
 import type { Http } from "../../internal/http.ts";
@@ -33,9 +34,6 @@ const Queries = Abi.array(
 /** What a batch gateway answers: for each query, whether it failed, and its answer or its error. */
 const Answers = [Abi.array(Abi.bool), Abi.array(Abi.bytes)] as const;
 
-/** `Error(string)`: what a query that failed is answered with, unless a gateway gave an HTTP error. */
-const ERROR = "0x08c379a0";
-
 /** How deep a batch may hold another. */
 const MAX_DEPTH = 4;
 
@@ -46,21 +44,26 @@ const MAX_DEPTH = 4;
  */
 const TOLD = "HTTP request failed.";
 
-/** A failure as the contract reads it: revert data. */
+/**
+ * A failure as the contract reads it, revert data: an `Error(string)`, unless a gateway gave an
+ * HTTP error.
+ */
 const errorData = ({ reason }: Unanswered): Effect.Effect<Hex.Hex> =>
   Effect.orElseSucceed(
     reason._tag !== "HttpStatus"
-      ? Effect.map(Abi.encode(Abi.string, TOLD), (body) => Hex.concat(ERROR, body))
+      ? Effect.map(Abi.encode(Abi.string, TOLD), (body) => Hex.concat(REASON, body))
       : Effect.map(Abi.encode([Abi.uint16, Abi.string], [reason.status, TOLD]), (body) =>
           Hex.concat(HttpError.selector, body),
         ),
-    (): Hex.Hex => ERROR,
+    (): Hex.Hex => REASON,
   );
 
 /** What a batch gateway would answer. */
 export interface Answered {
   readonly response: Hex.Hex;
-  /** Why each query got no answer from its gateways. A refusal is not among them: it is an answer. */
+  /**
+   * Why each query got no answer from its gateways. A refusal is not among them: it is an answer.
+   */
   readonly unanswered: ReadonlyArray<Unanswered>;
 }
 

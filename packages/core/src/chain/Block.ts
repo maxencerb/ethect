@@ -14,6 +14,7 @@ import {
   Tracer,
 } from "effect";
 import { chainOf } from "../internal/chain.ts";
+import { perTransport } from "../internal/perTransport.ts";
 import * as Pushed from "../internal/pushed.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { newHeads } from "../rpc/namespaces/eth/subscribe.ts";
@@ -28,7 +29,10 @@ export interface Head {
   readonly hash: Hash.Hash;
   readonly parentHash: Hash.Hash;
   readonly timestamp: bigint;
-  /** The base fee of the block, in wei per gas. Absent where a header has none: a chain before London. */
+  /**
+   * The base fee of the block, in wei per gas. Absent where a header has none: a chain before
+   * London.
+   */
   readonly baseFeePerGas?: bigint;
 }
 
@@ -58,7 +62,10 @@ const halfBlockTime = (
   return Duration.clamp(Duration.seconds(Number(last.timestamp - before.timestamp) / 2), pace);
 };
 
-/** The latest block, asked for again after each pause. The first pause is `first`'s, given the first block. */
+/**
+ * The latest block, asked for again after each pause. The first pause is `first`'s, given the first
+ * block.
+ */
 const polled = <E, R>(
   pause: Effect.Effect<void>,
   first: (tip: Head | undefined) => Effect.Effect<void, E, R>,
@@ -84,7 +91,10 @@ const heads = Stream.unwrap(
     let chain: Chain = [];
     /** The parent of the first block polled, when it was read. */
     let parent: Head | undefined;
-    /** The blocks the pace is read from: the chain, after the parent of its first block when it is known. */
+    /**
+     * The blocks the pace is read from: the chain, after the parent of its first block when it is
+     * known.
+     */
     const known = () =>
       parent !== undefined && chain[0]?.parentHash === parent.hash ? [parent, ...chain] : chain;
     const pause = Effect.suspend(() =>
@@ -161,7 +171,7 @@ interface Run {
 }
 
 /** The run of each transport, while one watches. Gone with the transport. */
-const runs = new WeakMap<Transport["Service"], { current: Run | undefined }>();
+const hubOf = perTransport((): { current: Run | undefined } => ({ current: undefined }));
 
 /**
  * Joins the run of the moment, or starts one. A run is the one stream of a transport, run once
@@ -239,8 +249,7 @@ const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
 export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
   Effect.gen(function* () {
     const transport = yield* Transport;
-    const hub = runs.get(transport) ?? { current: undefined };
-    runs.set(transport, hub);
+    const hub = hubOf(transport);
     const given = heads.pipe(
       Stream.provideService(Transport, transport),
       // Whoever starts it is inside a span that ends long before the stream does: its

@@ -16,6 +16,7 @@
  * the same connection asked twice at once is asked once: both get its answer
  * given up by the app, a connection or a signature of a message closes the popup. It stays for a
  * transaction that waits in it, whose hash is wanted
+ * a window that is over while a payment waits in it is -32603, and says that it may be sent
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
  * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
  * an answer is kept if the page did not give the request up, and if the store still has the keys
@@ -26,6 +27,7 @@ import { Deferred, Effect, Equal, Option, Predicate, Schema, type Scope, Semapho
 import * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Emitter } from "../internal/emitter.ts";
+import { passedOn } from "../internal/rejection.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Quantity from "../primitives/Quantity.ts";
@@ -78,6 +80,9 @@ const PERSON = new Set([
 ]);
 
 const CONNECTS = new Set(["eth_requestAccounts", "wallet_connect"]);
+
+/** What the wallet sends once the person approves, whether the page still hears it or not. */
+const PAYS = new Set(["eth_sendTransaction", "wallet_sendCalls"]);
 
 /** What is worth nothing once nobody waits for it. A transaction is not in it: it may be sent. */
 const PASSING = new Set([
@@ -273,7 +278,9 @@ export const make = Effect.fnUntraced(function* (options: {
     };
   });
 
-  /** The keys of the page, and the secret it shares with the wallet: asked of it when there is none. */
+  /**
+   * The keys of the page, and the secret it shares with the wallet: asked of it when there is none.
+   */
   const agreed = (then: number, window: Conversation, connects: boolean) =>
     oneHandshake(
       Effect.gen(function* () {
@@ -313,7 +320,7 @@ export const make = Effect.fnUntraced(function* (options: {
             ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
             : request;
         const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
-        const answer = yield* window.ask(keys.public, { encrypted });
+        const answer = yield* window.ask(keys.public, { encrypted }, PAYS.has(request.method));
         const { learn, said } = yield* read(asked, answer, secret);
         // Kept or not, the answer is the wallet's: a transaction it sent is sent.
         yield* keep(asked, learn);
@@ -375,7 +382,10 @@ export const make = Effect.fnUntraced(function* (options: {
     });
   };
 
-  /** Asks the node the wallet named for the chain. Its URL is a secret: no failure and no span has it. */
+  /**
+   * Asks the node the wallet named for the chain. Its URL is a secret: no failure and no span has
+   * it.
+   */
   const node = (session: Session, { method, params = [] }: Request) => {
     const url = nodeOf(session);
     if (url === undefined) {
@@ -384,11 +394,7 @@ export const make = Effect.fnUntraced(function* (options: {
     return Transport.use((transport) => transport.request(method, params as Params)).pipe(
       Effect.provide(http(url)),
       Effect.provideContext(context),
-      Effect.mapError((error): Failure =>
-        error._tag === "RpcError"
-          ? { code: error.code, message: error.message, data: error.data }
-          : internal(error.message),
-      ),
+      Effect.mapError(passedOn),
     );
   };
 

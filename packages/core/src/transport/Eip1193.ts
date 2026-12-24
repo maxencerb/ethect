@@ -35,12 +35,12 @@ export interface Provider {
  *
  * - The effect succeeds with the answer as JSON-RPC writes it: a chain id is `"0x1"`. Nothing is
  *   `null`. `params` is what the app sent, not checked, and `[]` when it sent none.
- * - It fails with the error of a wallet, `{ code, message, data? }`, and the app gets an `Error` that
- *   has them. An `RpcError` is one. A defect is code -32603, and says its kind alone, since its
+ * - It fails with the error of a wallet, `{ code, message, data? }`, and the app gets an `Error`
+ *   that has them. An `RpcError` is one. A defect is code -32603, and says its kind alone, since its
  *   message may hold a secret.
  * - What it needs comes from where `make` runs.
- * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener that
- *   throws keeps nothing from the others.
+ * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener
+ *   that throws keeps nothing from the others.
  * - Once the scope closes, the requests that wait are interrupted. They and all that come after are
  *   refused with 4900, and no effect runs.
  */

@@ -21,9 +21,10 @@
  * | any other error of the wallet                | as it is                                     |
  *
  * A request that was sent and has no answer may have been done: what it fails with says so. Every
- * other failure of ours is of a request nobody got.
+ * other failure of ours is of a request nobody got, and has `sent: false` in its `data`.
  */
 import {
+  Cache,
   Clock,
   type Context,
   DateTime,
@@ -41,7 +42,7 @@ import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import type * as Sessions from "../protocol/sessions.ts";
-import { answering, codes, failure, listeners, ProviderError } from "./provider.ts";
+import { codes, failure, make as provided, type Rejection } from "./provider.ts";
 import * as Record from "./record.ts";
 import type { Session } from "./service.ts";
 
@@ -55,8 +56,11 @@ export interface Live {
 
 const quantity = (value: number) => `0x${value.toString(16)}`;
 
+/** What the listeners of `disconnect` are given: an `Error`, as EIP-1193 has it. */
 const over = () =>
-  new ProviderError(codes.disconnected, "This WalletConnect session is over: connect again");
+  Object.assign(new Error("This WalletConnect session is over: connect again"), {
+    code: codes.disconnected,
+  });
 
 /** The code of the ecosystem that each code of WalletConnect stands for. */
 const meaning = (code: number | undefined): number => {
@@ -67,12 +71,13 @@ const meaning = (code: number | undefined): number => {
   return code === 6000 ? codes.disconnected : code;
 };
 
-const refused = (method: string) => (error: Messages.Refusal) =>
-  new ProviderError(
-    meaning(error.code),
-    error.message === "" ? `The wallet refused ${method}, and did not say why` : error.message,
-    { data: error.data },
-  );
+const refused =
+  (method: string) =>
+  ({ code, data, message }: Messages.Refusal): Rejection => ({
+    code: meaning(code),
+    message: message === "" ? `The wallet refused ${method}, and did not say why` : message,
+    data,
+  });
 
 /**
  * What only reads the wallet: nobody is asked, so the phone is not woken, and the relay keeps the
@@ -80,31 +85,25 @@ const refused = (method: string) => (error: Messages.Refusal) =>
  */
 const READS = new Set(["wallet_getCallsStatus", "wallet_getCapabilities"]);
 const READ_TTL = 5 * 60;
-
-/** A text of JSON, or a number of it. */
-const TOKENS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+/** How many answers of each of them are kept: those asked for last. */
+const KEPT = 100;
 
 /**
  * Typed data as every wallet can read it. The reader of the official SDK looks for integers of 17
  * digits or more in the whole message, inside its texts too, and a wallet never sees a message
- * where it finds one. Such an integer is written between quotes, which means the same.
+ * where it finds one.
  */
-const quoted = (json: string): string =>
-  json.replace(TOKENS, (found) => (/^-?\d{16,}$/.test(found) ? `"${found}"` : found));
-
 const readable = (method: string, params: unknown): unknown =>
   method.startsWith("eth_signTypedData") && Array.isArray(params)
-    ? params.map((param) => (typeof param === "string" ? quoted(param) : param))
+    ? params.map((param) => (typeof param === "string" ? Read.quoted(param) : param))
     : (params ?? []);
 
-export const make = (
+export const make = Effect.fnUntraced(function* (
   sessions: Sessions.Sessions<Record.Record>,
   live: Sessions.Session<Record.Record>,
   peer: Session["peer"],
   context: Context.Context<never>,
-): Live => {
-  const { emit, on, removeListener } = listeners();
-
+): Effect.fn.Return<Live> {
   const current = Effect.mapError(sessions.current(live), (error) => failure(error));
 
   /** The answer of a request that went out cannot come any more, or did not come in time. */
@@ -155,52 +154,48 @@ export const make = (
     Effect.gen(function* () {
       const { chainId, grants } = yield* current;
       if (!Namespaces.allows(grants, chainId, method)) {
-        return yield* Effect.fail(
-          new ProviderError(
-            codes.unsupported,
-            `The wallet did not approve ${method} on chain ${chainId}. An app asks for its methods in \`methods\` when it connects, and a node is asked through a transport`,
-          ),
-        );
+        return yield* Effect.fail({
+          code: codes.unsupported,
+          message: `The wallet did not approve ${method} on chain ${chainId}. An app asks for its methods in \`methods\` when it connects, and a node is asked through a transport`,
+        });
       }
       return yield* ask(method, params, chainId);
     });
 
-  /** The questions that read, by what they ask: several who ask the same wait for one answer. */
-  const questions = new Map<string, Effect.Effect<unknown, ProviderError>>();
-
-  /** Asks once for all who ask the same, and again once `lasts` is over. */
-  const once = Effect.fnUntraced(function* (
+  /**
+   * What a method that reads gave, by its params: several who ask the same wait for one answer,
+   * and it is asked again once `lasts` is over.
+   */
+  const kept = (
     method: string,
-    params: unknown,
-    lasts: (exit: Exit.Exit<unknown, ProviderError>) => Duration.Input,
-  ) {
-    const key = JSON.stringify([method, params]);
-    const asking = yield* Effect.cachedWithTTL(forward(method, params), lasts);
-    const question = questions.get(key) ?? asking;
-    questions.set(key, question);
-    return yield* question;
-  });
+    lasts: (exit: Exit.Exit<unknown, Rejection>) => Duration.Input,
+  ): Effect.Effect<Cache.Cache<string, unknown, Rejection>> =>
+    Cache.makeWith((params: string) => forward(method, JSON.parse(params)), {
+      capacity: KEPT,
+      requireServicesAt: "lookup",
+      timeToLive: lasts,
+    });
+  const statuses = yield* kept("wallet_getCallsStatus", () => "5 seconds");
+  const abilities = yield* kept("wallet_getCapabilities", (exit) =>
+    Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+  );
 
   const switchTo = Effect.fnUntraced(function* (params: unknown) {
     const [asked] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
     const chainId = Namespaces.chainOf(Read.fields(asked)["chainId"]);
     if (chainId === undefined) {
-      return yield* Effect.fail(
-        new ProviderError(
-          codes.invalidParams,
-          "wallet_switchEthereumChain needs a chainId, in hex",
-        ),
-      );
+      return yield* Effect.fail({
+        code: codes.invalidParams,
+        message: "wallet_switchEthereumChain needs a chainId, in hex",
+      });
     }
     // The wallet is not asked: many take it, show nothing, and approve no account there. Core reads
     // 4902 as a chain to offer to the wallet, and says so in place of these words: this is 4901.
     if (!Namespaces.chainsOf((yield* current).grants).includes(chainId)) {
-      return yield* Effect.fail(
-        new ProviderError(
-          codes.chainDisconnected,
-          `The wallet approved no account on chain ${chainId}. Connect again with this chain in \`chains\``,
-        ),
-      );
+      return yield* Effect.fail({
+        code: codes.chainDisconnected,
+        message: `The wallet approved no account on chain ${chainId}. Connect again with this chain in \`chains\``,
+      });
     }
     yield* sessions.change(live, Record.movedTo(chainId));
     return null;
@@ -216,13 +211,11 @@ export const make = (
       return said === undefined ? [] : [[quantity(chainId), said] as const];
     });
     return known.length === 0
-      ? yield* once("wallet_getCapabilities", params, (exit) =>
-          Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
-        )
+      ? yield* Cache.get(abilities, JSON.stringify(params ?? []))
       : Object.fromEntries(known);
   });
 
-  const answer = (method: string, params: unknown): Effect.Effect<unknown, ProviderError> => {
+  const answer = (method: string, params: unknown): Effect.Effect<unknown, Rejection> => {
     switch (method) {
       case "eth_accounts":
       case "eth_requestAccounts":
@@ -234,13 +227,13 @@ export const make = (
       case "wallet_getCapabilities":
         return capabilities(params);
       case "wallet_getCallsStatus":
-        return once(method, params, () => "5 seconds");
+        return Cache.get(statuses, JSON.stringify(params ?? []));
       default:
         return forward(method, params);
     }
   };
 
-  const provider = { request: answering(context, answer), on, removeListener };
+  const { emit, provider } = provided(context, answer);
 
   return {
     session: {
@@ -259,7 +252,11 @@ export const make = (
     emit,
     changed: (before, after) => {
       // what the wallet can do goes with what it approved
-      if (after?.grants !== before.grants) questions.clear();
+      if (after?.grants !== before.grants) {
+        Effect.runSync(
+          Effect.andThen(Cache.invalidateAll(statuses), Cache.invalidateAll(abilities)),
+        );
+      }
       if (after === undefined) {
         emit("accountsChanged", []);
         return emit("disconnect", over());
@@ -271,4 +268,4 @@ export const make = (
       }
     },
   };
-};
+});

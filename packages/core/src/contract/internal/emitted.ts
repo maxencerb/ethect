@@ -1,4 +1,7 @@
-/** The log of an event: what a contract writes when it emits it, `decode` of `event.ts` the other way. */
+/**
+ * The log of an event: what a contract writes when it emits it, `decode` of `event.ts` the other
+ * way.
+ */
 import { Predicate, Result } from "effect";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
 import { AbiError } from "../../errors/AbiError.ts";
@@ -6,7 +9,10 @@ import * as Hex from "../../primitives/Hex.ts";
 import { definitionOf } from "./event.ts";
 import * as Fields from "./fields.ts";
 
-/** What an event says in its log. Where the log is, its address and its block, is the chain's to say. */
+/**
+ * What an event says in its log. Where the log is, its address and its block, is the chain's to
+ * say.
+ */
 export interface Emitted {
   /** The hash of the signature, then one word for each indexed field. */
   readonly topics: ReadonlyArray<Hex.Hex>;

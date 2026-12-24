@@ -1,14 +1,27 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Duration, Effect, Fiber, Predicate, Queue, Result, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Predicate,
+  Queue,
+  Result,
+  Stream,
+} from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Wallet from "@ethect/core/rpc/Wallet";
 import { readdirSync, readFileSync } from "node:fs";
-import type { WalletConnect } from "../../src/index.ts";
+import { WalletConnect } from "../../src/index.ts";
 import * as Channel from "../../src/protocol/channel.ts";
 import { keyOf } from "../../src/protocol/hex.ts";
 import * as Keys from "../../src/protocol/keys.ts";
 import { Relay } from "../../src/relay.ts";
-import { app, chains, connected, start, store } from "../harness/app.ts";
+import { app, connected, optimism, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
 import { alice, approving, metadata, type Paired, scan } from "../harness/wallet.ts";
 
@@ -22,6 +35,10 @@ const shown = (service: WalletConnect.WalletConnect["Service"]) =>
     );
     return codes;
   });
+
+/** What waited was interrupted: it has no failure to show. */
+const isInterrupted = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
 
 const gaveUp = { code: 7000, message: "The app gave up this connection before it was approved" };
 
@@ -51,7 +68,7 @@ describe("connect", () => {
       const { relay, service } = yield* app;
       const codes = yield* shown(service);
       assert.isUndefined(yield* Queue.take(codes));
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       assert.match(
         uri,
         /^wc:[0-9a-f]{64}@2\?expiryTimestamp=300&relay-protocol=irn&symKey=[0-9a-f]{64}$/,
@@ -142,7 +159,7 @@ describe("connect", () => {
     () =>
       Effect.gen(function* () {
         const { relay, service } = yield* app;
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         const proposal = yield* scan(relay, uri);
         const wallet = yield* proposal.approve({ namespaces: approving([137]) });
         const error = yield* Effect.flip(approval);
@@ -167,7 +184,7 @@ describe("connect", () => {
         const { relay, service } = yield* app;
         const codes = yield* shown(service);
         yield* Queue.take(codes);
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         yield* Queue.take(codes);
         const proposal = yield* scan(relay, uri);
         yield* proposal.reject({ ...(code === undefined ? {} : { code }), message: "No." });
@@ -187,7 +204,7 @@ describe("connect", () => {
       const { service } = yield* app;
       const codes = yield* shown(service);
       yield* Queue.take(codes);
-      const { approval } = yield* service.connect({ chains });
+      const { approval } = yield* service.connect();
       yield* Queue.take(codes);
       const waiting = yield* Effect.forkChild(Effect.flip(approval));
       yield* TestClock.adjust("299 seconds");
@@ -207,7 +224,7 @@ describe("connect", () => {
   it.effect("fails with `NoAnswer` when a wallet approves and does not say what", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const codes = yield* shown(service);
       yield* Queue.take(codes);
       const proposal = yield* scan(relay, uri);
@@ -222,15 +239,63 @@ describe("connect", () => {
     }),
   );
 
-  it.effect("fails with `SignerRejected` when the person closes the code", () =>
+  it.effect("interrupts what waits when the person closes the code: nothing failed", () =>
     Effect.gen(function* () {
-      const { service } = yield* app;
-      const { approval } = yield* service.connect({ chains });
+      const { relay, service } = yield* app;
+      const { approval, uri } = yield* service.connect();
       const codes = yield* shown(service);
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      const proposal = yield* scan(relay, uri);
       yield* (yield* Queue.take(codes))!.cancel;
-      const error = yield* Effect.flip(approval);
-      assert.strictEqual(error._tag, "SignerRejected");
+      assert.isTrue(isInterrupted(yield* Fiber.await(waiting)));
       assert.isUndefined(yield* Queue.take(codes));
+      // whoever asks later is told the same, and so is the wallet
+      assert.isTrue(isInterrupted(yield* Effect.exit(approval)));
+      yield* told(yield* proposal.approve({ namespaces: approving([1]) }), gaveUp);
+    }),
+  );
+
+  it.effect("asks for what the layer says, or for something else this once", () =>
+    Effect.gen(function* () {
+      const { relay, service } = yield* app;
+      const asked = (options?: WalletConnect.ConnectOptions) =>
+        Effect.gen(function* () {
+          const { uri } = yield* service.connect(options);
+          const { optionalNamespaces } = (yield* scan(relay, uri)).params;
+          return optionalNamespaces.eip155 as { chains: Array<string>; methods: Array<string> };
+        });
+      const usual = yield* asked();
+      assert.deepStrictEqual(usual.chains, ["eip155:1", "eip155:8453"]);
+      const other = yield* asked({ chains: [optimism] });
+      assert.deepStrictEqual(other, { ...usual, chains: ["eip155:10"] });
+      assert.deepStrictEqual(yield* asked(), usual);
+      assert.deepStrictEqual((yield* asked({ methods: ["personal_sign"] })).methods, [
+        "personal_sign",
+      ]);
+    }),
+  );
+
+  it.effect("asks for the methods and the properties its layer has", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const context = yield* Layer.build(
+        WalletConnect.onRelay({
+          metadata,
+          chains: [optimism],
+          methods: ["personal_sign"],
+          sessionProperties: { expiry: "1 day" },
+          scopedProperties: { "eip155:10": { paymaster: true } },
+        }).pipe(
+          Layer.provide(Layer.succeed(Relay.Relay)(relay)),
+          Layer.provide(KeyValueStore.layerMemory),
+        ),
+      );
+      const { uri } = yield* Effect.provideContext(WalletConnect.connect(), context);
+      const { params } = yield* scan(relay, uri);
+      assert.deepStrictEqual(params["optionalNamespaces"].eip155.chains, ["eip155:10"]);
+      assert.deepStrictEqual(params["optionalNamespaces"].eip155.methods, ["personal_sign"]);
+      assert.deepStrictEqual(params["sessionProperties"], { expiry: "1 day" });
+      assert.deepStrictEqual(params["scopedProperties"], { "eip155:10": { paymaster: true } });
     }),
   );
 
@@ -239,7 +304,7 @@ describe("connect", () => {
     () =>
       Effect.gen(function* () {
         const { relay, service, store } = yield* app;
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
         const proposal = yield* scan(relay, uri);
         yield* Fiber.interrupt(waiting);
@@ -249,7 +314,7 @@ describe("connect", () => {
         yield* told(wallet, gaveUp);
         assert.deepStrictEqual(yield* service.sessions, []);
         assert.deepStrictEqual(yield* Effect.orDie(store.keys), []);
-        assert.strictEqual((yield* Effect.flip(approval))._tag, "SignerRejected");
+        assert.isTrue(isInterrupted(yield* Effect.exit(approval)));
       }),
   );
 
@@ -273,7 +338,7 @@ describe("connect", () => {
               ),
       };
       const service = yield* start(slow, yield* store);
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
       const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
       yield* Deferred.await(joining);
@@ -300,7 +365,7 @@ describe("connect", () => {
               )
             : kept.set(name, value),
       });
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
       const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
       yield* Deferred.await(writing);
@@ -328,7 +393,7 @@ describe("connect", () => {
         },
         yield* store,
       );
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
       assert.strictEqual(yield* Effect.flip(approval), refused);
       yield* told(wallet, { code: 6000, message: "User disconnected." });
@@ -338,7 +403,7 @@ describe("connect", () => {
   it.effect("may be waited for twice: the last one that leaves gives the code up", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const one = yield* Effect.forkChild(approval, { startImmediately: true });
       const other = yield* Effect.forkChild(approval, { startImmediately: true });
       yield* Fiber.interrupt(one);
@@ -346,13 +411,13 @@ describe("connect", () => {
       const session = yield* Fiber.join(other);
       assert.strictEqual(yield* approval, session);
 
-      const next = yield* service.connect({ chains });
+      const next = yield* service.connect();
       const both = yield* Effect.forkChild(
         Effect.all([next.approval, next.approval], { concurrency: "unbounded" }),
         { startImmediately: true },
       );
       yield* Fiber.interrupt(both);
-      assert.strictEqual((yield* Effect.flip(next.approval))._tag, "SignerRejected");
+      assert.isTrue(isInterrupted(yield* Effect.exit(next.approval)));
     }),
   );
 
@@ -361,7 +426,7 @@ describe("connect", () => {
       const relay = yield* memory;
       const kept = yield* store;
       const service = yield* start({ ...relay, publish: () => Effect.never }, kept);
-      const failing = yield* Effect.forkChild(Effect.flip(service.connect({ chains })));
+      const failing = yield* Effect.forkChild(Effect.flip(service.connect()));
       yield* Effect.yieldNow;
       yield* TestClock.adjust("10 seconds");
       const error = yield* Fiber.join(failing);
@@ -374,7 +439,7 @@ describe("connect", () => {
   it.effect("has no session with a wallet whose public key anybody can agree with", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const key = keyOf(/symKey=(\w+)/.exec(uri)![1]!)!;
       const room = { topic: Keys.topicOf(key), key };
       const wallet = yield* Channel.make(relay);
@@ -411,7 +476,7 @@ describe("connect", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(1_800_000_000_000);
       const { relay, service } = yield* app;
-      const { approval, uri } = yield* service.connect({ chains });
+      const { approval, uri } = yield* service.connect();
       const wallet = yield* (yield* scan(relay, uri)).approve({
         namespaces: approving([1]),
         expiry: 1_800_000_000 - 1,
@@ -429,7 +494,7 @@ describe("connect", () => {
       const asked: ReadonlyArray<string> = proposal.params["optionalNamespaces"].eip155.methods;
       const core = new URL("../../../core/src/", import.meta.url);
       const used = new Set<string>();
-      for (const folder of ["signer/wallet/", "signer/", "wallets/connection/"]) {
+      for (const folder of ["signer/wallet/", "signer/", "wallets/connection/", "siwe/"]) {
         for (const file of readdirSync(new URL(folder, core))) {
           if (!file.endsWith(".ts")) continue;
           const text = readFileSync(new URL(folder + file, core), "utf8");
@@ -442,10 +507,11 @@ describe("connect", () => {
         return Predicate.hasProperty(definition, "method") ? [String(definition.method)] : [];
       });
       assert.isAbove(methods.length, 8);
-      // the chain is the session's to say: no wallet is asked for it
+      // the chain is the session's to say: no wallet is asked for it. A sign-in begins with
+      // `wallet_connect`, which few wallets have, and does without it where there is none
       assert.deepStrictEqual(
         methods.filter((method) => !asked.includes(method)),
-        ["eth_chainId"],
+        ["eth_chainId", "wallet_connect"],
       );
     }),
   );
@@ -453,15 +519,15 @@ describe("connect", () => {
   it.effect("hides only its own code: a second one that is shown stays", () =>
     Effect.gen(function* () {
       const { service } = yield* app;
-      const first = yield* service.connect({ chains });
-      const second = yield* service.connect({ chains });
+      const first = yield* service.connect();
+      const second = yield* service.connect();
       const codes = yield* shown(service);
       const code = yield* Queue.take(codes);
       assert.strictEqual(code?.uri, second.uri);
       const waiting = yield* Effect.forkChild(first.approval, { startImmediately: true });
       yield* Fiber.interrupt(waiting);
       yield* code!.cancel;
-      yield* Effect.flip(second.approval);
+      assert.isTrue(isInterrupted(yield* Effect.exit(second.approval)));
       assert.isUndefined(yield* Queue.take(codes));
     }),
   );
@@ -470,7 +536,7 @@ describe("connect", () => {
     Effect.gen(function* () {
       const { relay, service } = yield* app;
       const made = yield* Effect.forkChild(until(service, (sessions) => sessions.length === 1));
-      const { uri } = yield* service.connect({ chains });
+      const { uri } = yield* service.connect();
       const proposal = yield* scan(relay, uri);
       yield* proposal.approve({ namespaces: approving([1]) });
       yield* Fiber.join(made);

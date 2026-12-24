@@ -73,7 +73,10 @@ export interface Reference<out T, out E = never> extends Type<T, E> {
  */
 export interface Indexed<out T, out E = never> extends Type<T, E> {
   readonly indexed: true;
-  /** The type Solidity declares, where the topic holds the hash of its value: the event's signature names it. */
+  /**
+   * The type Solidity declares, where the topic holds the hash of its value: the event's signature
+   * names it.
+   */
   readonly hashed?: Type<any, any>;
 }
 

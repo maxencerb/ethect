@@ -32,8 +32,6 @@ signer is decided where the program runs.
 - **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155` and `Erc4626` are
   built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
   other contract comes from its signatures, or from the ABI you already have.
-- **An approval can be a signature.** `Permit` asks a token what it wants signed, finds its
-  domain, and says so before the user is asked when the token has no permit.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
   calls are one prompt on a wallet that batches, and one transaction from a key that delegates.
@@ -95,19 +93,21 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | Import from                 | Holds                                                                                                 |
 | --------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `@ethect/core`              | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, `Deploy`, and `Erc20`, `Erc721`, `Erc1155`,          |
-|                             | `Erc4626`, `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed         |
-|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Block`            |
+|                             | `Erc4626`. `TypedData` declares what is signed                                                        |
+|                             | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Blob`, `Block`    |
 |                             | Keys and wallets: `Keystore`, `Wallets`, `Connection`, `Chain`                                        |
 |                             | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                     |
 | `@ethect/core/chains`       | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3       |
 | `@ethect/core/coinbase`     | `CoinbaseWallet`, `Popup`: the passkey wallet of Coinbase                                             |
 | `@ethect/core/ens`          | `Ens`: names                                                                                          |
 | `@ethect/core/mnemonic`     | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                               |
+| `@ethect/core/erc4337`      | `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`: smart accounts, and who pays for their gas         |
 | `@ethect/core/op-stack`     | `Deposit`, `Withdrawal`, `Fee`: Base, OP Mainnet, Unichain and other chains of the OP Stack           |
-| `@ethect/core/rpc`          | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give   |
+| `@ethect/core/rpc`          | 170 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give   |
 | `@ethect/core/safe`         | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet}   |
 | `@ethect/core/siwe`         | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants           |
-| `@ethect/core/testing`      | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`                   |
+| `@ethect/core/testing`      | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`,   |
+|                             | `TestPasskey`                                                                                         |
 | `@ethect/core/experimental` | `FrameSigner`, `FrameTx`, `Frame`, `Prover`: frame transactions (EIP-8141), which no mainnet runs yet |
 
 ## Documentation

@@ -16,8 +16,9 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import { isOpen } from "../wallets/connection/kept.ts";
 import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
 import { both, type Sender, Signer } from "./service.ts";
+import type { WalletOptions } from "./Signer.ts";
 import type { Told } from "./wallet/chain.ts";
-import { make, type Options, signer } from "./wallet/make.ts";
+import { make, signer } from "./wallet/make.ts";
 
 /**
  * What a signer that follows the connection is made of: its accounts, those of the state, and
@@ -31,7 +32,10 @@ const following = <A>(
 ) =>
   Effect.gen(function* () {
     const connection = yield* Connection;
-    /** What was built for each wallet that was signed with. It lasts as long as the wallet is connected. */
+    /**
+     * What was built for each wallet that was signed with. It lasts as long as the wallet is
+     * connected.
+     */
     const built = new WeakMap<Session, A>();
     const building = yield* Semaphore.make(1);
     const of = (session: Session): Effect.Effect<A> =>
@@ -60,7 +64,9 @@ const following = <A>(
  * Layer: the wallet the app is connected to, whichever it is at the time. It signs and sends. The
  * options are those of `Signer.wallet`, for the signer of each wallet.
  */
-export const connected = (options?: Options): Layer.Layer<Signer | Sender, never, Connection> =>
+export const connected = (
+  options?: WalletOptions,
+): Layer.Layer<Signer | Sender, never, Connection> =>
   both(
     Effect.map(
       following((provider, told) => make(provider, options, told)),
@@ -77,6 +83,7 @@ export const connected = (options?: Options): Layer.Layer<Signer | Sender, never
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
           submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+          replace: (request) => Effect.flatMap(current, ({ sender }) => sender.replace(request)),
           status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>
             Effect.flatMap(current, ({ sender }) => sender.signTransaction(account, call, fields)),
@@ -90,7 +97,7 @@ export const connected = (options?: Options): Layer.Layer<Signer | Sender, never
  * and sends nothing. `Signing.connected` is this.
  */
 export const signing = (
-  options?: Pick<Options, "onWrongChain">,
+  options?: Pick<WalletOptions, "onWrongChain">,
 ): Layer.Layer<Signer, never, Connection> =>
   Layer.effect(Signer)(
     Effect.map(

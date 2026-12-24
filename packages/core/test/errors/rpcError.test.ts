@@ -52,6 +52,16 @@ describe("RpcError", () => {
     [4, "TransactionNotMinedInTime"],
     [5, "TransactionNotReady"],
     [6, "NonceGap"],
+    // the methods of a bundler
+    [-32500, "EntryPointRejected"],
+    [-32501, "PaymasterRejected"],
+    [-32502, "ForbiddenOpcode"],
+    [-32503, "OperationExpired"],
+    [-32504, "Throttled"],
+    [-32505, "StakeTooLow"],
+    [-32506, "AggregatorNotSupported"],
+    [-32507, "OperationSignatureInvalid"],
+    [-32508, "PaymasterDepositTooLow"],
     [-39001, "Unknown"],
   ])("classifies code %i as %s", (code, tag) => {
     assert.strictEqual(reason(code)._tag, tag);
@@ -121,6 +131,13 @@ describe("RpcError", () => {
       "Internal JSON-RPC error.",
       { code: 3, message: "execution reverted", data },
     ],
+    ["the bundler Rundler", -32521, "execution reverted", { revertData: data }],
+    [
+      "the bundler Alto, at the end of its message",
+      -32521,
+      `UserOperation reverted during simulation with reason: ${data}`,
+      undefined,
+    ],
   ])("reads the revert data sent by %s", (_, code, message, payload) => {
     assert.deepStrictEqual(reason(code, message, payload), { _tag: "ExecutionReverted", data });
   });
@@ -130,6 +147,39 @@ describe("RpcError", () => {
       _tag: "ExecutionReverted",
       data: undefined,
     });
+  });
+
+  // zkSync refuses a transaction with the code of a revert, no data, and a sentence of its own
+  it("tells an account that cannot pay from a revert, under the code of one", () => {
+    const unfunded =
+      "failed to validate the transaction. reason: insufficient funds for gas + value";
+    assert.deepStrictEqual(reason(3, unfunded), { _tag: "InsufficientFunds" });
+    assert.deepStrictEqual(reason(3, unfunded, "0x"), { _tag: "InsufficientFunds" });
+    // as a wallet relays it
+    assert.deepStrictEqual(
+      reason(-32603, "Internal JSON-RPC error.", { code: 3, message: unfunded }),
+      {
+        _tag: "InsufficientFunds",
+      },
+    );
+    // what a contract said: it has data, the word, or a sentence of its own
+    assert.strictEqual(reason(3, unfunded, data)._tag, "ExecutionReverted");
+    assert.strictEqual(reason(3, `execution reverted: ${unfunded}`)._tag, "ExecutionReverted");
+    assert.strictEqual(reason(3, "insufficient funds")._tag, "ExecutionReverted");
+  });
+
+  it("finds the word in a sentence, and not in the address of an app", () => {
+    const rejected = "Request rejected for origin";
+    assert.strictEqual(reason(-32603, `${rejected} https://revert.finance`)._tag, "InternalError");
+    assert.strictEqual(
+      reason(-32000, `${rejected} https://app.revert.finance`)._tag,
+      "InvalidInput",
+    );
+    assert.strictEqual(
+      reason(-32000, `Transaction reverted, asked by https://revert.finance`)._tag,
+      "ExecutionReverted",
+    );
+    assert.strictEqual(reason(-32000, "Reverted")._tag, "ExecutionReverted");
   });
 
   it("does not take every server error for a revert", () => {
@@ -149,6 +199,37 @@ describe("RpcError", () => {
     const error = RpcError.fromWire(new ProviderRpcError("User rejected the request."));
     assert.strictEqual(error.message, "User rejected the request.");
     assert.strictEqual(error.reason._tag, "UserRejectedRequest");
+  });
+
+  it("reads the error a wallet wrapped in an internal one", () => {
+    // Rabby, for a chain it does not know
+    const message = 'Unrecognized chain ID "0xb39df".';
+    const originalError = { code: 4902, message };
+    assert.strictEqual(reason(-32603, message, { originalError })._tag, "UnrecognizedChain");
+    // the code that holds it says what kind of answer it is: only an internal error is opened
+    assert.strictEqual(reason(4001, "no", { originalError })._tag, "UserRejectedRequest");
+    assert.strictEqual(reason(-32603, message, { originalError: {} })._tag, "InternalError");
+  });
+
+  it("reads an error that throws while it is read as an internal one", () => {
+    const boom = () => {
+      throw new Error("boom");
+    };
+    const throwing = (key: string) => Object.defineProperty({}, key, { get: boom });
+    const wire = { code: -32603, message: "Internal error" };
+    for (const error of [
+      { ...wire, data: throwing("originalError") },
+      { ...wire, data: throwing("code") },
+      Object.defineProperty({ ...wire }, "data", { get: boom }),
+      Object.defineProperty({ ...wire }, "code", { get: boom }),
+    ]) {
+      const read = RpcError.fromWire(error);
+      assert.strictEqual(read.reason._tag, "InternalError");
+      assert.strictEqual(
+        read.message,
+        "The request was refused with an error that throws when it is read",
+      );
+    }
   });
 
   it("looks one level into a relayed error, however deep the data goes", () => {

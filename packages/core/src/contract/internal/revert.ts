@@ -1,4 +1,7 @@
-/** Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing reads. */
+/**
+ * Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing
+ * reads.
+ */
 import { Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";

@@ -4,6 +4,7 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 /** A request as a server sees it. */
 export interface Asked {
   readonly method: string;
+  /** The whole of it, with its query. */
   readonly url: string;
   /** The JSON it carries, when it carries one. */
   readonly body: unknown;
@@ -32,12 +33,12 @@ export const make = (
   respond: (request: Asked) => Response | Effect.Effect<Response, unknown>,
 ): FakeHttp => {
   const requests: Array<Asked> = [];
-  const client = HttpClient.make((request) => {
+  const client = HttpClient.make((request, url) => {
     const body =
       request.body._tag === "Uint8Array"
         ? JSON.parse(decoder.decode(request.body.body))
         : undefined;
-    const asked = { method: request.method, url: request.url, body, headers: request.headers };
+    const asked = { method: request.method, url: url.href, body, headers: request.headers };
     requests.push(asked);
     const response = respond(asked);
     return (Effect.isEffect(response) ? response : Effect.succeed(response)).pipe(

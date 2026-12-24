@@ -7,6 +7,7 @@ import * as Experimental from "@ethect/core/experimental";
 import * as Phrases from "@ethect/core/mnemonic";
 import * as English from "@ethect/core/mnemonic/english";
 import * as OpStack from "@ethect/core/op-stack";
+import * as Accounts from "@ethect/core/erc4337";
 import * as Rpc from "@ethect/core/rpc";
 import * as Safes from "@ethect/core/safe";
 import * as SignIn from "@ethect/core/siwe";
@@ -19,15 +20,16 @@ export type { Deep };
 
 type Values = "Amount" | "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call" | "Deploy";
-type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626" | "Erc2612";
+type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626";
 type Sending = "Tx" | "Signer" | "Signing" | "Keystore" | "Wallets" | "Connection";
-type Signed = "Signature" | "Transaction" | "Permit" | "TypedData" | "Delegation";
+type Signed = "Signature" | "Transaction" | "TypedData" | "Delegation" | "Blob";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
 type Names = Values | Contracts | Standards | Sending | Signed | Nodes | Errors;
 expectType<Same<keyof typeof Core, Names>>();
 
-type Namespaces = "Eth" | "Net" | "Web3" | "Txpool" | "Debug" | "Wallet" | "Anvil" | "Evm";
+type Served = "Eth" | "Net" | "Web3" | "Txpool" | "Debug" | "Wallet" | "Anvil" | "Evm";
+type Namespaces = Served | "BundlerRpc" | "PaymasterRpc";
 expectType<Same<Extract<keyof typeof Rpc, Namespaces>, Namespaces>>();
 expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" | "Subscription">>();
 // the values and the transports are the main entry's, and not also here. Two names are in both,
@@ -108,10 +110,17 @@ type Predeployed = "OptimismPortal" | "GasPriceOracle" | "MintableErc20";
 expectType<Same<keyof typeof OpStack, Crossing | Predeployed>>();
 expectType<Same<Extract<keyof typeof Core, keyof typeof OpStack>, never>>();
 
+// smart accounts are an entry of their own too, and so is what serves them
+type Paying = "Bundler" | "Paymaster" | "Passkey";
+expectType<Same<keyof typeof Accounts, "SmartAccount" | "UserOperation" | "EntryPoint" | Paying>>();
+expectType<Same<Extract<keyof typeof Core, keyof typeof Accounts>, never>>();
+
 type Doubles =
   | "AnvilNode"
   | "MockProvider"
+  | "TestBundler"
   | "TestCoinbase"
+  | "TestPasskey"
   | "TestSafe"
   | "TestSigner"
   | "TestWallet";

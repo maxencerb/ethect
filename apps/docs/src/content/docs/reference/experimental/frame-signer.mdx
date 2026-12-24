@@ -149,6 +149,9 @@ contract.
   sent at once, also while another send waits. That one then waits for the replacement.
 - **What the node loses is sent to it again**, with the same bytes, by the next send and by
   `Tx.wait`. Once you were told that a transaction is dropped, its bytes never go out again.
+- **What a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours took never goes to the node.** The next
+  transaction waits for it, and so does `Tx.wait`, until its nonce is used. Set `expiresIn`, or give
+  the wait a timeout: a relay can take a transaction and never have it mined.
 - **`fields` sets four things.** `nonce`, `maxFeePerGas` and `maxPriorityFeePerGas` are those of the
   transaction. When two calls set different ones, `Tx.send` sends the calls one by one, each with
   its own.
@@ -158,6 +161,10 @@ contract.
 - **A revert says which call failed.** `call` is its index among yours. The reason is found by
   running the calls again on the block before, when the node has `eth_simulateV1`.
 - **A transaction is dropped** once another one took its nonce, or its time is over.
+- **A transaction is lost** when nobody has it for two minutes: the node refuses its bytes, or does
+  not know a transaction another program sent. `Tx.wait` fails with
+  [`TxLost`](/reference/tx/failures/#txlost), and the message of its `cause` gives the nonce. Send
+  the calls again at that nonce, and only one of the two can be paid.
 
 ## Errors
 
@@ -167,12 +174,12 @@ contract.
 | `Tx.Unsupported` | `"creation"` | a call without `to`: a frame creates no contract. Call a factory |
 | `Tx.Unsupported` | `"atomic"` | more calls than one transaction takes: with one key that is 62, or 61 with `expiresIn`. Or more gas, or two different nonces or prices |
 | `Tx.Unsupported` | `"gas"` | one call, and the node cannot measure it: it has no `eth_simulateV1`. Set its `gas` in `fields` |
-| `Tx.Unsupported` | `"signing"` | the same, for several calls. Or a field with no place in a frame transaction: `gasPrice`, `accessList`, `type` |
+| `Tx.Unsupported` | `"signing"` | the same, for several calls. Or a field with no place in a frame transaction: `gasPrice`, `accessList`, `type`. Or `Tx.delegate`: it carries no authorization |
 | `Tx.Unsupported` | `"capability"` | a wallet capability that is not `optional`, such as a paymaster |
 | `Signer.Error` | `"InvalidKey"` | the value is no key, or `sign` gave the signature of another account |
 | `Signer.Error` | `"Unauthorized"` | `from` is another account |
 | `Signer.Error` | `"ChainMismatch"` | the calls are for another chain than the transport's |
-| `Signer.Error` | `"Unknown"` | the node does not know a transaction this signer did not send |
+| `TxLost` | `"unknownBatch"` | from `Tx.wait`: nobody has had the transaction for two minutes. It may still be mined |
 | `RpcError` | | the node refused the transaction. One that does not run EIP-8141 refuses its type |
 
 ## Under the hood

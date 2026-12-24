@@ -23,7 +23,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { chainOf } from "../internal/chain.ts";
 import { chargesLimit } from "../internal/chargesLimit.ts";
-import { set } from "../internal/fields.ts";
+import { ofEach, set } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
@@ -37,7 +37,10 @@ import { Options } from "./options.ts";
 import type { Cost, EstimateOptions, Fields } from "./Tx.ts";
 import { measured } from "./why.ts";
 
-/** What a node says of an account it would not run the calls for: a refusal, or a revert that says nothing. */
+/**
+ * What a node says of an account it would not run the calls for: a refusal, or a revert that says
+ * nothing.
+ */
 const mayBeFunds = (error: Estimate.Reverted | TxUnsupported | Transport.Error): boolean =>
   error._tag === "RpcError" || (error._tag === "EstimateReverted" && (error.data ?? "0x") === "0x");
 
@@ -118,7 +121,7 @@ export const estimate: <
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
     : [input];
-  const fields = calls.map((_, index) => set(Array.isArray(asked) ? asked[index] : asked));
+  const fields = ofEach(calls, asked).map(set);
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const chain = chainOf(yield* Transport.Transport)?.id;
   yield* Gas.measurable(chain, fields);

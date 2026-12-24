@@ -39,7 +39,10 @@ export interface TestCoinbase {
   readonly opened: Effect.Effect<number>;
   /** From now on the browser blocks a popup, or lets it open again. */
   readonly block: (blocked: boolean) => Effect.Effect<void>;
-  /** The person closes the popup that is open. */
+  /**
+   * The person closes the popup that is open. A payment that waits in it ends in `TxLost`, whether
+   * they approved it or not: `wallet.unlock` is the one who had.
+   */
   readonly close: Effect.Effect<void>;
   /** The wallet forgets the app: its next request is answered 4100. */
   readonly forget: Effect.Effect<void>;

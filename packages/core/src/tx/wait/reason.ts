@@ -18,6 +18,7 @@
  * - **The run after** is in its own block, at the price it paid. A sender that cannot pay twice is
  *   run at no price.
  * - Authorizations (EIP-7702) go along: without the code they give, the call does something else.
+ *   So do the names of its blobs (EIP-4844), which a contract can read.
  *   Each is good at one nonce, so the sender has the one it had before its block.
  * - One that passes both times ran out of gas when its receipt says that it used all it was given.
  *   On a chain that charges for the limit (Monad) every receipt says so, and this one says nothing.

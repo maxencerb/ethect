@@ -11,9 +11,12 @@
  *              nobody answers → TxLost "unanswered", with the pending
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
  *
- * One rule on top. Under batch "auto", a step of several calls that cannot go together
- * (TxUnsupported "atomic", "upgradeRejected" or "gas") is planned again with batch "never", and
- * the loop goes on with those steps. Any other refusal ends the send: nothing went out.
+ * Two rules on top. Under batch "auto", a step of several calls that cannot go together
+ * (TxUnsupported "atomic", "upgradeRejected" or "gas") becomes a step for each of its calls, from
+ * the same account and on the same chain, and the loop goes on with those. Nothing is planned again:
+ * a step before it may have gone out. Any other refusal ends the send: nothing of the step went out.
+ * And a nonce, blobs or authorizations given once, for calls that take several transactions, are
+ * refused (TxUnsupported) before the first of them.
  * ```
  */
 import { Effect } from "effect";
@@ -21,9 +24,11 @@ import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import { about } from "../contract/internal/error.ts";
 import type { Input } from "../internal/calls.ts";
+import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
+import { looked } from "./contract.ts";
 import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { lone } from "../internal/beside.ts";
 import { merge } from "../internal/merge.ts";
@@ -121,11 +126,25 @@ const sign = Effect.fnUntraced(function* (
 /** The reasons that mean "not together": each call may still go alone. */
 const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
 
+/**
+ * Each call of a step as a step of its own. The contract of the first was looked at for the step:
+ * it is not asked for again. Those of the others are, when their turn comes.
+ */
+const oneByOne = (step: Step<unknown, unknown>): ReadonlyArray<Step<unknown, unknown>> => {
+  const each = step.calls.map((call) => ({ ...step, calls: [call], atomic: true }));
+  if (each[0] !== undefined) looked(each[0]);
+  return each;
+};
+
 /** Each step in turn: one is signed once the one before it is in a block. */
 const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
+  const of = isCalls(input) ? input.length : 1;
+  const miscounts = miscounted(options.fields, of);
+  if (miscounts !== undefined) return yield* miscounts;
   const receipts: Array<Receipt.Receipt> = [];
   let steps: ReadonlyArray<Step<unknown, unknown>> = yield* plan(input, options);
-  const of = isCalls(input) ? input.length : 1;
+  const several = shared(options.fields, steps.length);
+  if (several !== undefined) return yield* several;
   let first = 0;
   // An argument that is no value of its type is found before anything is signed.
   if (steps.length > 1) {
@@ -133,20 +152,21 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
   }
   while (steps[0] !== undefined) {
     const [step, ...next] = steps;
-    // The one rule: calls that cannot go together are planned again, one each.
+    // The one rule: calls that cannot go together go one by one.
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
     const signed = yield* sign(options, step, first).pipe(
       Effect.catchIf(
         (error) => splits && error instanceof TxUnsupported && APART.has(error.reason),
-        () => Effect.undefined,
+        (error) => Effect.succeed(error as TxUnsupported),
       ),
       Effect.mapError(placed(step, { first, of }, receipts)),
     );
-    if (signed === undefined) {
-      steps = [
-        ...(yield* plan(step.calls, { ...options, batch: "never", from: step.from })),
-        ...next,
-      ];
+    if (signed instanceof TxUnsupported) {
+      const each = oneByOne(step);
+      // One set of fields that is of one transaction: refused above when there were other steps.
+      const several = shared(options.fields, each.length, signed.message);
+      if (several !== undefined) return yield* several;
+      steps = [...each, ...next];
     } else {
       receipts.push(...signed);
       first += step.calls.length;

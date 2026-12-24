@@ -1,0 +1,57 @@
+/**
+ * The programs of a documentation page, run as the page has them.
+ *
+ * A fence titled with a file name is a file: it is written beside the others of its page, in a
+ * folder of this process that is removed after, and imported. What it imports from
+ * `@ethect/core` is the source of the library. Nothing else changes in it: what a page only
+ * declares, `declare const`, is a global that the test gives.
+ */
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { Effect, type Scope } from "effect";
+
+const test = new URL("../", import.meta.url);
+const pages = new URL("../../../apps/docs/src/content/docs/", test);
+
+/** The fences of a page that are titled with the name of a `.ts` file, by that name. */
+const filesOf = async (page: string) => {
+  const source = await readFile(new URL(`${page}.mdx`, pages), "utf8");
+  const fences = source.matchAll(/^```ts title="([\w.-]+\.ts)".*\n([\s\S]*?)^```$/gm);
+  return new Map(Array.from(fences, ([, name, code]) => [name!, code!]));
+};
+
+/** How many times a page was written here: a module is loaded once per path. */
+let written = 0;
+
+/**
+ * What the files `names` of a page export, all of them together, for as long as the scope.
+ * `chains` is the module of the chains they import.
+ */
+export const programs = <Exports>(
+  page: string,
+  names: ReadonlyArray<string>,
+  chains = `export * from "../../../src/chains.ts";`,
+): Effect.Effect<Exports, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const files = yield* Effect.promise(() => filesOf(page));
+    const folder = new URL(`.pages/${process.pid}-${written++}/`, test);
+    yield* Effect.acquireRelease(
+      Effect.promise(() => mkdir(folder, { recursive: true })),
+      () => Effect.promise(() => rm(folder, { recursive: true })),
+    );
+    const write = (name: string, code: string) => writeFile(new URL(name, folder), code);
+    yield* Effect.promise(() => write("chains.ts", chains));
+    for (const name of names) {
+      const code = files.get(name);
+      if (code === undefined) return yield* Effect.die(new Error(`${page} shows no ${name}`));
+      const here = code
+        .replaceAll(`"@ethect/core/chains"`, `"./chains.ts"`)
+        .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
+        .replaceAll(/"@ethect\/core\/(\w+)"/g, `"../../../src/$1.ts"`)
+        .replaceAll(/from "(\.\/[\w-]+)"/g, `from "$1.ts"`);
+      yield* Effect.promise(() => write(name, here));
+    }
+    const modules = yield* Effect.promise(() =>
+      Promise.all(names.map((name) => import(new URL(name, folder).href))),
+    );
+    return Object.assign({}, ...modules) as Exports;
+  });

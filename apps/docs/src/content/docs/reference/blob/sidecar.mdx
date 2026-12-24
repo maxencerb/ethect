@@ -1,0 +1,141 @@
+---
+title: Blob.sidecar
+description: Proves blobs, so that a transaction can carry them. What it gives goes in the fields of a send. How to store it, and the form nodes take.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Proves blobs, so that a transaction can carry them. What it gives goes in the `fields` of a
+[send](/reference/tx/send/).
+
+## Usage
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Address, Blob, Tx } from "@ethect/core";
+
+const post = (inbox: Address.Address, data: Uint8Array) =>
+  Effect.gen(function* () {
+    const sidecar = yield* Blob.sidecar(Blob.fromBytes(data));
+    return yield* Tx.send({ to: inbox }, { fields: { sidecar } });
+  });
+```
+
+It needs a KZG library, which the program provides with [`Blob.kzg`](/reference/blob/kzg/).
+
+### Store one
+
+Proofs take up to seconds to compute. Keep a sidecar until its transaction is mined, to send it
+again without them. It is plain data, and `new Blob.Sidecar` makes one of the parts.
+
+```ts {3,6-7}
+import { Blob } from "@ethect/core";
+
+const write = (sidecar: Blob.Sidecar): string => JSON.stringify(sidecar);
+
+// your own text, read back: its parts are checked before anything is signed
+const read = (text: string): Blob.Sidecar =>
+  new Blob.Sidecar(JSON.parse(text));
+```
+
+## Returns
+
+`Effect<Blob.Sidecar, Blob.Error, Blob.Kzg>`
+
+## Parameters
+
+### blobs
+
+- **Type:** `ReadonlyArray<Hex.Hex>`, from 1 to 6
+
+What [`Blob.fromBytes`](/reference/blob/from-bytes/) gives, or blobs you wrote yourself.
+
+## Sidecar
+
+The blobs of one transaction, with what proves them.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `blobs` | `ReadonlyArray<Hex.Hex>` | the blobs, 131,072 bytes each |
+| `commitments` | `ReadonlyArray<Hex.Hex>` | one for each blob, 48 bytes |
+| `proofs` | `ReadonlyArray<Hex.Hex>` | 128 for each blob, 48 bytes, in order |
+| `versionedHashes` | `ReadonlyArray<Hash.Hash>` | the names of the blobs, computed from `commitments` |
+
+A `Signer.Sender` of your own can send blobs too. These methods are for it, and a program that only
+sends needs none of them:
+
+| Method | Gives it |
+| --- | --- |
+| `prepare(fields, request)` | the fields to sign, with the names of the blobs, or `Tx.Unsupported` |
+| `priced(fees, fields, asks)` | the fees, with `maxFeePerBlobGas` |
+| `attach(signed)` | the bytes for the node. It does not compare the names: [`Blob.attach`](/reference/blob/attach/) does |
+| `problem` | why no node takes the sidecar, or `undefined` |
+| `isOf(hashes)` | whether these are the names of its blobs |
+
+## versionedHash
+
+`Blob.versionedHash(commitment)` is the name of a blob on chain: the byte `0x01`, then the SHA-256
+hash of the commitment without its first byte.
+
+```ts {3}
+import { Blob } from "@ethect/core";
+
+const nameOf = (commitment: Uint8Array) => Blob.versionedHash(commitment);
+```
+
+- **Parameters:** `commitment`, a `Uint8Array` of 48 bytes.
+- **Returns:** `Hash.Hash`.
+
+## The form of the proofs
+
+A sidecar has 128 proofs for each blob, one for each part of it (EIP-7594). Ethereum takes this
+form since the Osaka fork, in December 2025. Before it, a blob had one proof (EIP-4844).
+
+ethect writes the first form, and no other. A node that wants the other one refuses the
+transaction with an [`RpcError`](/reference/errors/rpc-error/):
+
+| Node | On a chain before Osaka |
+| --- | --- |
+| reth | `unexpected eip-7594 sidecar before osaka` |
+| Nethermind | `Version of network wrapper is not supported` |
+
+These are the answers to one proof for each blob, which viem 2.58 makes:
+
+| Node | After Osaka |
+| --- | --- |
+| Geth | `unexpected sidecar version, want: 1, got: 0`. Versions 1.17 still convert it first, for a time |
+| reth | `unexpected eip-4844 sidecar after osaka` |
+| Nethermind | `Version of network wrapper is not supported` |
+
+## Behavior
+
+- **A blob takes time.** Two steps for each blob, a commitment and its proofs. Other fibers run
+  between two steps, and none runs during one.
+- **What the library gives is checked for its size**, and not computed again. The node checks the
+  proofs.
+- **A signer checks a sidecar before it signs**: the number and the size of its parts, and that
+  `blobVersionedHashes`, when you set it, holds the names of its blobs.
+- **A sidecar is for one transaction.** Give it to one send. With
+  [`Tx.fields`](/reference/tx/options/#fields) around a program, it goes with each send in it. In a
+  send of several transactions, given once for them all, it is refused.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| [`Blob.Error`](/reference/blob/#failures) | `"InvalidSidecar"` | there is no blob, or more than six |
+| `Blob.Error` | `"InvalidBlob"` | a blob is not 131,072 bytes of hex |
+| `Blob.Error` | `"Kzg"` | the library threw, or gave a commitment or proofs that no node takes |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="for each blob">
+    <Request to="program">`commitment(blob)` of the library, then `proofs(blob)`. No request</Request>
+  </Phase>
+  <Phase when="the transaction goes out">
+    <Request to="node" method="eth_sendRawTransaction(raw)">`0x03`, then `rlp([transaction, 1, blobs, commitments, proofs])`. The `1` is the form of the proofs</Request>
+  </Phase>
+</Requests>

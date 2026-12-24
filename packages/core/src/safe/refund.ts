@@ -13,8 +13,8 @@ export const ether = (wei: bigint): string => {
 };
 
 /**
- * More gas than it takes to make the call of a transaction, whatever that call does. It is a part of
- * what is paid back, and "at most" is a promise. The most expensive call there is, since the
+ * More gas than it takes to make the call of a transaction, whatever that call does. It is a part
+ * of what is paid back, and "at most" is a promise. The most expensive call there is, since the
  * Glamsterdam fork:
  *
  * ```text
@@ -55,7 +55,9 @@ export const refundOf = ({
   };
 };
 
-/** An approval is given to a transaction without a refund, or when the refund was said to be right. */
+/**
+ * An approval is given to a transaction without a refund, or when the refund was said to be right.
+ */
 export const agreed = (
   { fields, safeTxHash }: Pick<Safe.Transaction, "fields" | "safeTxHash">,
   allowed: boolean | undefined,

@@ -21,7 +21,8 @@ export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
 }> {}
 
 // What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it.
+// build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
+// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
 const DIGITS = (() => {
   const digits = new Uint8Array(128).fill(16);
   for (let digit = 0; digit < 16; digit++) {
@@ -232,7 +233,9 @@ export const concat = (...values: ReadonlyArray<Hex>): Hex => {
 /** The most bytes a text of hex holds: V8 has no string of more than 2^29 - 24 characters. */
 const MOST_BYTES = 2 ** 28 - 13;
 
-/** The digits a value is filled up to. A size that is none, or that no text holds, fills nothing. */
+/**
+ * The digits a value is filled up to. A size that is none, or that no text holds, fills nothing.
+ */
 const filled = (size: number): number => (size <= MOST_BYTES ? Math.trunc(size) * 2 : 0);
 
 /** Zero bytes before the value, up to `size` bytes. A value as long or longer is as it is. */

@@ -3,8 +3,8 @@
  * any transaction, whoever signed it, unless somebody vouches for it.
  *
  * ```text
- * the node has it                 eth_getTransactionByHash. Asked when the node says who sent it, or
- *                                 at the 2nd head when a pending said so, then every 2 minutes
+ * the node has it, or one that    eth_getTransactionByHash. Asked when the node says who sent it, or
+ * its signer sent in its place    at the 2nd head when a pending said so, then every 2 minutes
  * its signer vouches for it, in   it has just seen the node take the bytes, or count the nonce as
  * this program and on this        taken. Or a `Tx.Broadcast` of the program took it: this node is
  * transport                       not where it is, and nothing here ends the wait
@@ -17,7 +17,7 @@
 import { Effect } from "effect";
 import * as Lookout from "../../internal/lookout.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { knownOf } from "./known.ts";
+import { isKnown } from "./known.ts";
 import { FORGOTTEN, isSure, seen } from "./signs.ts";
 import type { Followed, Look } from "./standing.ts";
 
@@ -41,7 +41,9 @@ const unknown = (
   return { ...tx, forgotten, lost: word === undefined ? lost : { ...lost, cause: word } };
 };
 
-/** A transaction nobody said the sender of: the node was asked for it a moment ago, and has none. */
+/**
+ * A transaction nobody said the sender of: the node was asked for it a moment ago, and has none.
+ */
 export const unheard = (tx: Followed, look: Look): Effect.Effect<Followed, never, Transport> =>
   Effect.map(Lookout.word(tx.hash, tx.sent), (word) => unknown(tx, look, word));
 
@@ -58,7 +60,7 @@ export const unmined = Effect.fnUntraced(function* (
   if (isVouchedFor(word) || (word === undefined && isEarly)) {
     return { ...tx, forgotten: undefined };
   }
-  if ((yield* knownOf(hash)) !== undefined) {
+  if (yield* isKnown(tx)) {
     return { ...tx, forgotten: undefined, heard: look.waited };
   }
   return unknown(tx, look, word);

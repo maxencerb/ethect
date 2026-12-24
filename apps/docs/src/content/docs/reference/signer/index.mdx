@@ -7,12 +7,15 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A signer holds accounts and makes them sign: a local key, a wallet, or the wallet an app is
 connected to. Each one is a `Layer` that provides two services: `Signer`, which signs messages
-and typed data, and `Sender`, which [`Tx`](/reference/tx/) sends through. A key provides a
-third, `Authorizer`, which signs that an account [runs a contract](/reference/delegation/). A
-program that only reads needs none, and one that sends does not compile without a `Sender`.
+and typed data, and `Sender`, which [`Tx`](/reference/tx/) sends through. A program that only
+reads needs none, and one that sends does not compile without a `Sender`.
+
+A key provides two more. `Authorizer` signs that an account
+[runs a contract](/reference/delegation/), and `Digests` signs any 32 bytes, for a
+[smart account](/reference/erc4337/smart-account/).
 
 A program that only signs can use [`Signing`](/reference/signing/) instead: the same
-constructors, giving `Signer` alone. It ships none of the code that sends.
+constructors, without `Sender`. It ships none of the code that sends.
 
 ```ts
 import { Signer } from "@ethect/core";
@@ -38,6 +41,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.Signer`](#the-services) | service | What signs messages and typed data. |
 | [`Signer.Sender`](#the-services) | service | What sends: [`Tx`](/reference/tx/) asks for it. |
 | [`Signer.Authorizer`](#the-services) | service | What signs an authorization. Only a key provides it. |
+| [`Signer.Digests`](#signerdigests) | service | What signs any 32 bytes: a key, a KMS. No wallet does. |
 | [`Signer.Error`](#failures) | error | The signer cannot do what was asked. Its `_tag` is `"SignerError"`, and `reason` says why. |
 | [`Signer.Rejected`](#failures) | error | The user refused what the wallet asked: to connect, to sign, to switch chain. Its `_tag` is `"SignerRejected"`. |
 | `Signer.Estimate` | module | `Signer.Estimate.Reverted`: what a signer fails with when a call would revert, before anything is signed. |
@@ -49,12 +53,13 @@ import { Signer } from "@ethect/core";
 | [`Signer.AuthorizingAccount`](/reference/signer/make/#authorizingaccount) | type | An `Account` that signs authorizations too. |
 | [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization) | type | What is signed of an authorization: `chainId`, `address`, `nonce`. |
 | [`Signer.LocalOptions`](/reference/signer/nonces/#localoptions) | type | The options of a signer that signs here: `nonces`. |
+| [`Signer.DigestAccount`](/reference/signer/from-sign/#parameters) | type | What `Signer.fromSign` takes: an `address`, and the `sign` of a digest. |
+| [`Signer.WalletOptions`](/reference/signer/wallet/#parameters) | type | The options of `Signer.wallet` and `Signer.connected`: `onWrongChain`, `capabilitiesRequestTimeout`. |
 
 The accounts of a seed phrase are a signer too, with an import of its own:
 [`Mnemonic.signer`](/reference/mnemonic/signer/).
 
-Typed data is declared with [`TypedData`](/reference/signer/typed-data/), and an approval by
-signature with [`Permit`](/reference/standards/permit/).
+Typed data is declared with [`TypedData`](/reference/signer/typed-data/).
 
 ## The services
 
@@ -63,13 +68,15 @@ of [`Signing`](/reference/signing/) provide no `Signer.Sender`. A signer of your
 that provides the services it can. Calls arrive encoded: a signer never sees an ABI. It uses
 the `Transport` of whoever calls it, and keeps none of its own.
 
-| The signer | `Signer.Signer` | `Signer.Sender` | `Signer.Authorizer` |
-| --- | --- | --- | --- |
-| a key: `Signer.privateKey`, `Signer.fromSign` | yes | yes | yes |
-| [`Signer.make`](/reference/signer/make/) | yes | yes | when the account signs authorizations |
-| a wallet: `Signer.wallet`, `Signer.connected` | yes | yes | no |
-| [`Signer.all`](/reference/signer/all/) | yes | yes | when one of its signers does |
-| a key that only signs: `Signing.privateKey`, `Signing.fromSign` | yes | no | yes |
+| Service | Who gives it |
+| --- | --- |
+| `Signer.Signer` | Every signer, and every constructor of [`Signing`](/reference/signing/). |
+| `Signer.Sender` | Every signer, a [smart account](/reference/erc4337/smart-account/signer/) included. |
+| `Signer.Authorizer` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. An [account of your own](/reference/signer/make/#authorizingaccount) that signs authorizations. |
+| `Signer.Digests` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. |
+
+[`Signer.all`](/reference/signer/all/) gives one of the last two when one of its signers does. A
+wallet and a smart account give neither.
 
 | Service | Member | Does |
 | --- | --- | --- |
@@ -80,11 +87,41 @@ the `Transport` of whoever calls it, and keeps none of its own.
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
 | | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
+| | `replace(request)` | Sends another transaction [in the place of one that waits](#replace-a-transaction), or says that it cannot. |
 | | `signTransaction(account, call, fields)` | Signs a transaction, and sends nothing. |
 | `Signer.Authorizer` | `accounts` | The accounts it signs authorizations for. |
 | | `signAuthorization(account, authorization)` | Signs a [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization). |
 
-Which functions need which:
+### Signer.Digests
+
+What signs any 32 bytes, as they are. A contract that checks the signature of a hash needs it,
+such as a [smart account](/reference/erc4337/smart-account/).
+
+| Member | Does |
+| --- | --- |
+| `accounts` | The accounts it holds. |
+| `signDigest(account, digest)` | Signs 32 bytes, and gives `r ‖ s ‖ v` in 65 bytes. |
+
+**A wallet does not give it.** It shows its user what they sign, and a bare hash says nothing. A
+program that needs `Signer.Digests` does not compile with a wallet.
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Hash, Signer } from "@ethect/core";
+
+const signed = (digest: Hash.Hash) =>
+  Effect.gen(function* () {
+    const { accounts, signDigest } = yield* Signer.Digests;
+    const [owner] = yield* accounts;
+    return owner && (yield* signDigest(owner, digest));
+  });
+```
+
+:::caution[Sign only what you hashed yourself]
+The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses what is signed.
+:::
+
+### Which functions need which
 
 | Needs | Functions |
 | --- | --- |
@@ -92,6 +129,7 @@ Which functions need which:
 | `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
 | `Signer.Authorizer`, and a `Transport` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) |
 | `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/#set), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
+| `Signer.Digests` | [`SmartAccount.coinbase`](/reference/erc4337/smart-account/coinbase/) |
 | no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.receipt`](/reference/tx/receipt/), and every read |
 
 The two `accounts` are the same for every constructor here. A signer of your own may give
@@ -121,6 +159,7 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | `atomic: true` | the calls have to be one transaction | fails with `"atomic"` |
 | `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `"signing"` |
 | `fields.authorizationList` | the program gives signed authorizations | fails with `"signing"` |
+| `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `"signing"` |
 
 ### Where a handle stands
 
@@ -130,8 +169,8 @@ wait asks.
 | Status | The wait |
 | --- | --- |
 | `{ _tag: "pending" }` | goes on, and asks again |
-| `{ _tag: "included", hashes }` | asks the node for the receipts of the hashes, and waits for the depth |
-| `{ _tag: "reverted", hashes, call?, data? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
+| `{ _tag: "included", hashes, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
+| `{ _tag: "reverted", hashes, call?, data?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
 | `{ _tag: "dropped" }` | fails with `TxDropped` `"replaced"` |
 
 - **Say `"dropped"` only when a chain proves it**: something else took the nonce of a user
@@ -160,6 +199,43 @@ With neither, your word stands against the receipts. The wait fails with `TxLost
 looks before they sign again. With `call` alone, the reason is a `Revert.Unknown`.
 
 A wallet gives neither field: EIP-5792 has no place for them.
+
+`logs` is for calls that share a transaction with those of others, as user operations do. It is
+`{ from, to }`: where the logs of these calls start among those of the transaction, and where they
+end, `to` left out of them. The receipt then holds these logs alone.
+
+### Replace a transaction
+
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) ask a `Sender` for its `replace`. A signer
+that does not decide its nonces cannot do it: sent at another nonce, the call would be made twice. It
+says so, and where its user can do it.
+
+```ts {5-11}
+import { Effect } from "effect";
+import { type Signer, Tx } from "@ethect/core";
+
+// the `replace` of a signer whose service decides the nonces
+const replace: Signer.Sender["Service"]["replace"] = () =>
+  Effect.fail(
+    new Tx.Unsupported({
+      reason: "replacement",
+      message: "Speed it up or cancel it on the page of the service",
+    }),
+  );
+```
+
+One that decides them sends it:
+
+| It is given | |
+| --- | --- |
+| `call` | what to send: `to`, `data`, `value` |
+| `from`, `chainId` | the account, and the chain |
+| `fields` | the `nonce` to send it at, the `gas`, the fees, and the authorizations of the call, if it has some |
+| `replaces` | what may wait at that nonce, each as in the [`contents`](/reference/tx/wait/#txtransactions) of a pending. With something else there, send nothing |
+
+It gives the hash of what it sent, or `undefined` when it sent nothing, because the nonce is used.
+Fail with `Signer.Error` `"ReplacementUnderpriced"` when the node asks for more: without `fees`, you
+are asked once more with a higher tip.
 
 ## Failures
 

@@ -186,6 +186,7 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 | --- | --- |
 | `Tx.from` | yes: its sender. `options.from` wins |
 | `Call.block`, `Call.stateOverride`, `Call.blockOverride` | yes: `options.block`, `options.stateOverride` and `options.blockOverride` win |
+| `Tx.delegate` | yes: the sender runs the code of the contract from the first call on. It needs a signer with a key. Without one, give the sender that code: `stateOverride: { [user]: { code: Delegation.toCode(delegate) } }` |
 | `Call.from`, `Call.gas`, `Call.unbatched` | no: they speak of reads |
 | `method` | never piped: a key only |
 
@@ -213,7 +214,9 @@ For a list whose length is not known, `gas` is a `ReadonlyArray<bigint>`.
 
 ## Parameters
 
-`options` is a `Tx.SimulateOptions`. Every field of it is optional.
+`options` is a `Tx.SimulateOptions`. Every field of it is optional. The
+[`fields`](/reference/tx/submit/#txfields) of a send are not read: a contract that asks for a
+`blobhash` finds none.
 
 ### calls
 
@@ -291,7 +294,8 @@ How several calls are run. A method you name is the only one tried, also for one
 Named, `"override"` places the executor on a sender that has code too: a contract, or an
 account that delegates. A call that reaches back to such a sender reaches the executor, and
 can revert where the transaction would not. See
-[what the executor cannot do](#what-the-executor-cannot-do).
+[what the executor cannot do](#what-the-executor-cannot-do). With `Tx.delegate` around it, the
+named method fails with `Tx.Unsupported`: the executor would take the place of the new code.
 
 ```ts {10}
 import { type Address, Erc20, Tx } from "@ethect/core";

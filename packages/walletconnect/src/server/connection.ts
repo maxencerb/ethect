@@ -1,0 +1,276 @@
+/**
+ * One client on its socket: JSON-RPC, one object in each frame. What it may ask, and what it is
+ * answered, as Reown's relay does:
+ *
+ * | Method                                              | Does                                       |
+ * | --------------------------------------------------- | ------------------------------------------ |
+ * | `irn_publish`                                       | leaves a message in a topic                |
+ * | `irn_subscribe`, `irn_batchSubscribe`               | follows topics. The id of each comes back  |
+ * | `irn_unsubscribe`, `irn_batchUnsubscribe`           | leaves them. `true`, whatever the id       |
+ * | `irn_fetchMessages`, `irn_batchFetchMessages`       | nothing: what waits comes to who follows   |
+ * | `wc_proposeSession`                                 | `irn_subscribe`, and `irn_publish` of 1100 |
+ * | `wc_approveSession`                                 | the same, for 1101 and 1102                |
+ * | anything else, or a field that is missing           | an error under the id 0                    |
+ *
+ * A client that asks too fast is read more slowly, and nobody else waits for it. One that does not
+ * read what it is sent is let go.
+ */
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { Clock, Deferred, Effect, Queue, type Scope } from "effect";
+import * as Socket from "effect/socket/Socket";
+import * as Read from "../protocol/read.ts";
+import { BATCH, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
+import type { Exchange, Kept, Problem } from "./exchange.ts";
+import type { Wire } from "./wire.ts";
+
+/** The longest frame that is read, in characters. */
+const FRAME = 1_000_000;
+/** The shortest and the longest time a message may ask to be kept for, in seconds. */
+const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
+/**
+ * How often a quiet client hears something. The official SDK leaves after 35 seconds of silence.
+ */
+const BEAT = "30 seconds";
+/** The characters of a frame that count for a request more: a long one takes longer to read. */
+const WEIGHT = 20_000;
+/** How much may wait in the memory of a socket for a client to read it, in bytes. */
+const UNREAD = 8_000_000;
+
+const refuse = (code: number, message: string, data?: string): Problem => ({
+  code,
+  message,
+  ...(data === undefined ? {} : { data }),
+});
+
+const UNREADABLE = refuse(-32600, "Failed to deserialize request", "Serialization");
+
+const frame = (id: string, more: object) =>
+  `{"id":${id},"jsonrpc":"2.0",${JSON.stringify(more).slice(1)}`;
+
+/**
+ * The id of a request as its digits. The official SDK sends 19 of them, in a text, and reads the
+ * answer digit by digit: as a number of JavaScript, the last ones would be lost.
+ */
+const idOf = (id: unknown, text: string): string | undefined => {
+  // zeros before it would make an answer that is no JSON
+  if (typeof id === "string") return /^(?:0|[1-9]\d*)$/.test(id) ? id : undefined;
+  if (typeof id !== "number" || id < 0 || !Number.isInteger(id)) return undefined;
+  if (Number.isSafeInteger(id)) return String(id);
+  for (const [, digits] of text.matchAll(/"id"\s*:\s*(\d+)/g)) {
+    if (Number(digits) === id) return digits;
+  }
+  return undefined;
+};
+
+type Params = { readonly [name: string]: unknown };
+
+/** What a method does with the topics it names. */
+interface Method {
+  readonly topics: (params: Params) => unknown;
+  /** Its result, or why there is none. */
+  readonly run: (names: readonly [string, string], params: Params) => object;
+}
+
+/** The topics of a request, in lowercase, or why they are none. */
+const namesOf = (topics: unknown): ReadonlyArray<string> | Problem => {
+  if (!Array.isArray(topics) || topics.some((name) => typeof name !== "string")) return UNREADABLE;
+  if (topics.length === 0) return refuse(-32600, "The batch contains no items", "BatchEmpty");
+  if (topics.length > BATCH) {
+    return refuse(-32600, "The batch contains too many items", "BatchLimitExceeded");
+  }
+  return (topics as ReadonlyArray<string>).every((name) => /^[0-9a-f]{64}$/i.test(name))
+    ? (topics as ReadonlyArray<string>).map((name) => name.toLowerCase())
+    : refuse(-32600, "Topic decoding failed", "InvalidTopic");
+};
+
+/** The id of what a client follows: the same each time it asks for one topic. */
+const followed = (client: string, topic: string) => bytesToHex(sha256(utf8ToBytes(topic + client)));
+
+export const serve = ({
+  client,
+  exchange,
+  limits,
+  socket,
+  wire,
+}: {
+  readonly socket: Socket.Socket;
+  /** The id of the client. */
+  readonly client: string;
+  readonly exchange: Exchange;
+  readonly limits: { readonly message: number | undefined; readonly requestsPerSecond: number };
+  readonly wire: Wire;
+}): Effect.Effect<void, Socket.SocketError, Scope.Scope> =>
+  Effect.gen(function* () {
+    const clock = yield* Clock.clockWith(Effect.succeed);
+    const now = () => clock.currentTimeMillisUnsafe();
+    const pull = yield* Socket.readerString(socket);
+    const writer = yield* socket.writer;
+    const frames = yield* Queue.unbounded<string>();
+    const say = (text: string) => void Queue.offerUnsafe(frames, text);
+    /** Done with why the relay ends the connection. */
+    const ending = yield* Deferred.make<string>();
+
+    const peer = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        exchange.join(client, (number, { at, attestation, message, tag, topic }: Kept) =>
+          say(
+            frame(String(number), {
+              method: "irn_subscription",
+              params: {
+                id: followed(client, topic),
+                data: {
+                  topic,
+                  message,
+                  publishedAt: Math.floor(at / 1000),
+                  ...(tag === 0 ? {} : { tag }),
+                  ...(attestation === undefined ? {} : { attestation }),
+                },
+              },
+            }),
+          ),
+        ),
+      ),
+      (peer) => Effect.sync(() => exchange.close(peer, now())),
+    );
+
+    // --- what it asks ---------------------------------------------------------------------------
+
+    /** Leaves a message in a topic, or says why it does not. */
+    const publish = (
+      topic: string,
+      { attestation, message, ttl: asked }: Params,
+      tag: number | undefined,
+    ): Problem | undefined => {
+      const ttl = Read.count(asked);
+      if (typeof message !== "string" || ttl === undefined || tag === undefined) return UNREADABLE;
+      const most = limits.message ?? (tag === 1108 ? LONGEST : LONGEST_OTHER);
+      if (message.length > most) {
+        const why = `Message: PayloadSizeLimitExceeded(${most})`;
+        return refuse(-32600, why, "PayloadSizeExceeded");
+      }
+      if (ttl < SHORT) return refuse(-32000, "Message: TtlTooShort", "TtlTooShort");
+      if (ttl > LONG) return refuse(-32000, "Message: TtlTooLong", "TtlTooLong");
+      const proof = Read.text(attestation) === "" ? {} : { attestation: Read.text(attestation) };
+      return exchange.publish(peer, { topic, message, tag, ...proof }, ttl, now());
+    };
+
+    const done = { result: true };
+    const follow = (names: ReadonlyArray<string>) => exchange.follow(peer, names, now());
+    const leave = (names: ReadonlyArray<string>) => {
+      for (const name of names) exchange.leave(peer, name, now());
+      return done;
+    };
+    // what waits comes to who follows a topic, so there is nothing to fetch
+    const nothing = () => ({ result: { messages: [], hasMore: false } });
+    const one = ({ topic }: Params) => [topic];
+    const many = ({ topics }: Params) => topics;
+
+    const methods = new Map<unknown, Method>(
+      Object.entries<Method>({
+        irn_publish: {
+          topics: one,
+          run: ([name], params) => publish(name, params, Read.count(params["tag"])) ?? done,
+        },
+        irn_subscribe: {
+          topics: one,
+          run: ([name]) => follow([name]) ?? { result: followed(client, name) },
+        },
+        irn_batchSubscribe: {
+          topics: many,
+          run: (names) => follow(names) ?? { result: names.map((name) => followed(client, name)) },
+        },
+        irn_unsubscribe: { topics: one, run: ([name]) => leave([name]) },
+        irn_batchUnsubscribe: {
+          topics: ({ subscriptions }) =>
+            Read.items(subscriptions).map((it) => Read.fields(it)["topic"]),
+          run: leave,
+        },
+        irn_fetchMessages: { topics: one, run: nothing },
+        irn_batchFetchMessages: { topics: many, run: nothing },
+        wc_proposeSession: {
+          topics: ({ pairingTopic }) => [pairingTopic],
+          run: ([name], params) =>
+            follow([name]) ??
+            publish(name, { ...params, message: params["sessionProposal"] }, 1100) ??
+            done,
+        },
+        wc_approveSession: {
+          topics: ({ pairingTopic, sessionTopic }) => [sessionTopic, pairingTopic],
+          run: ([session, pairing], { sessionProposalResponse, sessionSettlementRequest, ttl }) =>
+            follow([session]) ??
+            publish(session, { ttl, message: sessionSettlementRequest }, 1102) ??
+            publish(pairing, { ttl, message: sessionProposalResponse }, 1101) ??
+            done,
+        },
+      }),
+    );
+
+    /** What a request comes to, and how many topics it names. */
+    const answer = (id: string, asked: unknown, params: Params): readonly [object, number] => {
+      const method = methods.get(asked);
+      const names = method === undefined ? UNREADABLE : namesOf(method.topics(params));
+      if (id.length < 16) return [refuse(-32600, "Invalid request ID", "InvalidRequestId"), 0];
+      if (method === undefined || "code" in names) return [names, 0];
+      // as many as the method names: `namesOf` read each of them
+      return [method.run(names as readonly [string, string], params), names.length];
+    };
+
+    /**
+     * Reads a frame, and says what it counts for: one, and more for a list of topics. To say that a
+     * message was read is free.
+     */
+    const hear = (text: string): number => {
+      const parsed = Read.fields(text.length > FRAME ? undefined : Read.json(text));
+      const { id: given, method, result } = parsed;
+      const id = idOf(given, text);
+      if (id !== undefined && method === undefined) {
+        return result !== undefined && exchange.read(peer, Number(id), now()) ? 0 : 1;
+      }
+      const [outcome, count] =
+        id === undefined ? [UNREADABLE, 0] : answer(id, method, Read.fields(parsed["params"]));
+      // what cannot be read is of no request: the id is lost
+      const under = id === undefined || outcome === UNREADABLE ? "0" : id;
+      say(frame(under, "code" in outcome ? { error: outcome } : outcome));
+      return 1 + count / 10;
+    };
+
+    // --- the connection -------------------------------------------------------------------------
+
+    yield* Queue.takeAll(frames).pipe(
+      Effect.flatMap((texts) => writer.writeAll(texts)),
+      Effect.forever,
+      Effect.ignore,
+      Effect.forkScoped,
+    );
+
+    yield* Effect.gen(function* () {
+      while (true) {
+        yield* Effect.sleep(BEAT);
+        // no client knows this method, and all of them pass over it: Effect's sockets send no ping
+        say(frame(String(now() * 100), { method: "irn_ping", params: {} }));
+      }
+    }).pipe(Effect.forkScoped);
+
+    const reading = Effect.gen(function* () {
+      let left = limits.requestsPerSecond;
+      let at = now();
+      while (true) {
+        for (const text of yield* pull) {
+          left -= hear(text) + text.length / WEIGHT;
+          if (wire.behind() > UNREAD) yield* Deferred.succeed(ending, "This client does not read");
+          left = Math.min(
+            limits.requestsPerSecond,
+            left + ((now() - at) / 1000) * limits.requestsPerSecond,
+          );
+          at = now();
+          // Not read meanwhile, the socket itself makes the client wait.
+          if (left < 0) yield* Effect.sleep((-left / limits.requestsPerSecond) * 1000);
+        }
+      }
+    });
+    const why = yield* Effect.raceFirst(Effect.ignore(reading), Deferred.await(ending));
+    if (why === undefined) return;
+    yield* Effect.ignore(writer.write(new Socket.CloseEvent(1008, why)));
+    yield* wire.hangUp;
+  });

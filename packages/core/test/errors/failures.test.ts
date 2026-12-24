@@ -3,8 +3,8 @@ import { Effect } from "effect";
 import {
   AbiError,
   Address,
+  Blob,
   Delegation,
-  Permit,
   Revert,
   RpcError,
   Signer,
@@ -16,7 +16,6 @@ import { SafeApp } from "../../src/safe.ts";
 
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
-const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const sent: Tx.Transactions = {
   _tag: "Transactions",
   hashes: [hash],
@@ -64,6 +63,11 @@ const failures = [
     new Signer.Rejected({ message: "The user refused to sign" }),
     "SignerRejected",
     "The user refused to sign",
+  ],
+  [
+    new Blob.Error({ reason: "InvalidBlob", message: "blobs[0] is not a blob" }),
+    "BlobError",
+    "blobs[0] is not a blob",
   ],
   [
     new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),
@@ -164,16 +168,6 @@ const failures = [
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     "EnsError",
     "A label is empty",
-  ],
-  [
-    new Permit.Unsupported({ reason: "none", token: usdc, message: "The token has no permit" }),
-    "PermitUnsupported",
-    "The token has no permit",
-  ],
-  [
-    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
-    "PermitDeadlineError",
-    "The deadline is past",
   ],
   [
     new SafeApp.Error({ reason: "Outside", message: "The page is not open in Safe{Wallet}" }),

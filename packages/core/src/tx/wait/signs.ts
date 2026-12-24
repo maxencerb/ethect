@@ -5,7 +5,10 @@
  * was seen so many times in a row, and for so long.
  */
 
-/** Something seen at every look since the first one: how many times, and since when, in milliseconds. */
+/**
+ * Something seen at every look since the first one: how many times, and since when, in
+ * milliseconds.
+ */
 export interface Sign {
   readonly times: number;
   readonly since: number;
@@ -32,7 +35,9 @@ export const TAKEN: Enough = { times: 2, lasting: 10_000 };
  */
 export const UNREAD: Enough = { times: 3, lasting: 60_000 };
 
-/** A signer could not say where a handle stands. A service that is restarted is away for that long. */
+/**
+ * A signer could not say where a handle stands. A service that is restarted is away for that long.
+ */
 export const UNSAID: Enough = { times: 3, lasting: 60_000 };
 
 /** A signer says that a handle is in a block, and names no transaction that is in one. */

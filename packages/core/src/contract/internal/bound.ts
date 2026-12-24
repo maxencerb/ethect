@@ -27,7 +27,13 @@ function toJSON(this: Bound) {
   const { to, data, value } = this;
   return typeof data === "string"
     ? { to, data }
-    : { to, function: data.fn.name, args: data.args, ...(value && { value }) };
+    : {
+        to,
+        function: data.fn.name,
+        args: data.args,
+        ...(value && { value }),
+        ...(data.suffix && { suffix: data.suffix }),
+      };
 }
 
 /** The reader, as `Context.getOrUndefined` looks a service up: by its key alone. */
@@ -100,7 +106,9 @@ interface Held {
   args: ReadonlyArray<unknown>;
 }
 
-/** The data of a function: the function and its arguments, and `at`, which puts it at an address. */
+/**
+ * The data of a function: the function and its arguments, and `at`, which puts it at an address.
+ */
 export const Data = function (this: Held, fn: Fn.Any, args: ReadonlyArray<unknown>) {
   this.fn = fn;
   this.args = args;

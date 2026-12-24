@@ -1,8 +1,9 @@
 /**
  * Signers that sign and send nothing: a local key, anything that signs a digest, an account,
  * a wallet, or the wallet an app is connected to. Each is a `Layer` that provides
- * `Signer.Signer`, and with a key `Signer.Authorizer` too. A program that only signs ships no nonce, gas, fee or submission
- * with one. A program that sends does not compile with one: it still needs `Signer.Sender`.
+ * `Signer.Signer`, and with a key `Signer.Authorizer` and `Signer.Digests` too. A program that
+ * only signs ships no nonce, gas, fee or submission with one. A program that sends does not
+ * compile with one: it still needs `Signer.Sender`.
  */
 import { Effect, Layer, type Redacted } from "effect";
 import type * as Address from "../primitives/Address.ts";
@@ -12,11 +13,12 @@ import type { Connection } from "../wallets/connection/service.ts";
 import { signing } from "./connected.ts";
 import type { SignerError, SignerRejected } from "./errors.ts";
 import { authorizations, authorizes, messages } from "./local/account.ts";
-import { type Digests, signatures as ofDigests } from "./local/fromSign.ts";
+import { signing as ofDigests } from "./local/digests.ts";
+import { signatures as ofSign } from "./local/fromSign.ts";
 import { signatures as ofKey } from "./local/privateKey.ts";
 import * as Local from "./local/signs.ts";
-import { type Authorizer, Signer } from "./service.ts";
-import type { AuthorizingAccount, TypedData } from "./Signer.ts";
+import { type Authorizer, type Digests, Signer } from "./service.ts";
+import type { AuthorizingAccount, DigestAccount, TypedData } from "./Signer.ts";
 import * as Wallet from "./wallet/make.ts";
 
 /**
@@ -36,14 +38,14 @@ export interface Account {
  */
 export const privateKey = (
   key: Redacted.Redacted<string>,
-): Layer.Layer<Signer | Authorizer, SignerError> => Local.signing(ofKey(key));
+): Layer.Layer<Signer | Authorizer | Digests, SignerError> => ofDigests(ofKey(key));
 
 /**
  * Anything that signs a digest, a KMS or an HSM, as a signer that sends nothing. Every
  * signature has to recover `address`.
  */
-export const fromSign = (signer: Digests): Layer.Layer<Signer | Authorizer> =>
-  Local.signing(Effect.succeed(ofDigests(signer)));
+export const fromSign = (signer: DigestAccount): Layer.Layer<Signer | Authorizer | Digests> =>
+  ofDigests(Effect.succeed(ofSign(signer)));
 
 /**
  * An account that signs messages and typed data itself, as a signer that sends nothing. One

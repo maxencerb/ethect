@@ -2,10 +2,10 @@
  * Signers: what holds accounts and makes them sign. A local key, a wallet, or
  * the wallet an app is connected to, each a `Layer` providing {@link Signer},
  * which signs, and {@link Sender}, which sends. A key provides {@link Authorizer} too, which
- * signs that an account runs the code of a contract (EIP-7702). The signers of the `Signing`
- * module send nothing.
+ * signs that an account runs the code of a contract (EIP-7702), and {@link Digests}, which signs
+ * any 32 bytes. The signers of the `Signing` module send nothing.
  */
-import type { Effect } from "effect";
+import type { Duration, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -27,7 +27,7 @@ export { generatePrivateKey } from "./local/generatePrivateKey.ts";
 export { privateKey } from "./local/privateKey.ts";
 export { address } from "./local/sender.ts";
 export { signAuthorization, signMessage, signTransaction, signTypedData } from "./local/signing.ts";
-export { Authorizer, Sender, Signer } from "./service.ts";
+export { Authorizer, Digests, Sender, Signer } from "./service.ts";
 export { wallet } from "./wallet/wallet.ts";
 
 /** What a signer can do for an account on a chain. */
@@ -129,6 +129,29 @@ export const Nonces: typeof nonces = nonces;
 /** What a signer that signs here can be told. */
 export interface LocalOptions {
   readonly nonces?: Nonces;
+}
+
+/** What signs a digest for an account: a KMS, an HSM, a key. */
+export interface DigestAccount {
+  readonly address: Address.Address;
+  /** The signature of 32 bytes: `r ‖ s ‖ v` in 65 bytes, or `r ‖ s` in 64. */
+  readonly sign: (digest: Hex.Hex) => Effect.Effect<Hex.Hex, SignerError>;
+}
+
+/** How a wallet signs: the options of `Signer.wallet` and `Signer.connected`. */
+export interface WalletOptions {
+  /**
+   * What happens when a signature is for another chain than the one the wallet
+   * is on: `"switch"` (the default) asks the wallet to change chain first,
+   * `"fail"` fails with `SignerError` `"ChainMismatch"`.
+   */
+  readonly onWrongChain?: "switch" | "fail";
+  /**
+   * How long a plan waits for `wallet_getCapabilities` before it plans with no capability: one
+   * signature per call. Default 3 seconds. The ask is not stopped: its answer is kept when it
+   * comes, and the next plan uses it.
+   */
+  readonly capabilitiesRequestTimeout?: Duration.Input;
 }
 
 /** Reads the accounts the signer holds. */

@@ -47,7 +47,10 @@ export const known = {
   TransferBatch: "0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb",
   /** `Transfer(address,address,address,uint256,uint256)`, of ERC-6909. */
   TransferOfId: "0x1b3d7edb2e9c0b0e7c525b20aaaef0f5940d2ed71663c7d39266ecafac728859",
-  /** `Deposit(address,uint256)` and `Withdrawal(address,uint256)`, of WETH9: it has no `Transfer` there. */
+  /**
+   * `Deposit(address,uint256)` and `Withdrawal(address,uint256)`, of WETH9: it has no `Transfer`
+   * there.
+   */
   Deposit: "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c",
   Withdrawal: "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65",
   Approval: "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
@@ -58,7 +61,9 @@ export const known = {
   OperatorSet: "0xceb576d9f15e4e200fdb5096d64d5dfd667e16def20c1eefd14256d8e3faa267",
 } as const;
 
-/** The most gas one read may use: a contract that burns what it is given leaves gas for some more. */
+/**
+ * The most gas one read may use: a contract that burns what it is given leaves gas for some more.
+ */
 const MOST = 1_000_000n;
 /** The most gas for a symbol, or for decimals, which are only read. */
 const LITTLE = 100_000n;
@@ -115,7 +120,10 @@ const addressOf = (word: string) => `0x${word.slice(24)}` as Address.Address;
 const isOther = (account: string, spender: string | undefined): spender is string =>
   spender !== undefined && spender !== account && spender !== "0".repeat(64);
 
-/** The ids of a `TransferBatch`: the first of its two arrays. One that is empty when they cannot be read. */
+/**
+ * The ids of a `TransferBatch`: the first of its two arrays. One that is empty when they cannot be
+ * read.
+ */
 const idsOf = (words: ReadonlyArray<string>): ReadonlyArray<string> => {
   const at = Number.parseInt(words[0] ?? "", 16) / 32;
   const count = Number.parseInt(words[at] ?? "", 16);
@@ -165,10 +173,15 @@ export const namedBy =
     }
   };
 
-/** Who has the id that is approved: what the owner before allowed is no right over the account's. */
+/**
+ * Who has the id that is approved: what the owner before allowed is no right over the account's.
+ */
 const held = ({ token, id }: Item): Item => ({ ...item("erc721", token, id), maybe: true });
 
-/** An approval of what may be an id: an ERC-404 takes one, and logs it, where an ERC-20 has an amount. */
+/**
+ * An approval of what may be an id: an ERC-404 takes one, and logs it, where an ERC-20 has an
+ * amount.
+ */
 const doubted = (approved: Item): ReadonlyArray<Item> => [
   { ...approved, maybe: true },
   held(approved),
@@ -262,7 +275,10 @@ export interface Reading {
 
 export const moved = (before: bigint, after: bigint) => ({ before, after, diff: after - before });
 
-/** What moved, or `undefined` when it is not known: one of the two could not be read, or neither found it. */
+/**
+ * What moved, or `undefined` when it is not known: one of the two could not be read, or neither
+ * found it.
+ */
 const movedIn = ({ before, after }: Reading) =>
   before === undefined || after === undefined || (before === null && after === null)
     ? undefined
@@ -275,7 +291,10 @@ export const unreadOf = ({ token, id, spender }: Item): Unread => ({
   ...(spender && { spender: addressOf(spender) }),
 });
 
-/** What the readings say: what changed, what somebody else may take and could not before, and the rest. */
+/**
+ * What the readings say: what changed, what somebody else may take and could not before, and the
+ * rest.
+ */
 export const tell = (
   readings: ReadonlyArray<Reading>,
   described: ReadonlyMap<Address.Address, ReturnType<typeof describedBy>>,

@@ -7,6 +7,7 @@
 import { Cause, Deferred, Effect, Exit, FiberSet, identity, type Scope } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
+import { passedOn } from "../internal/rejection.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -159,18 +160,14 @@ const disconnected: Failure = {
   message: "The wallet is disconnected from every chain",
 };
 
-/** What the node answered, as a wallet passes it on. A node that did not answer is the wallet's own failure. */
-const toWire = (error: Transport.Error | CodecError): Failure =>
-  error._tag === "RpcError"
-    ? { code: error.code, message: error.message, data: error.data }
-    : { code: -32603, message: error.message };
+const lacks = (method: string) => `The wallet does not have the method ${method}`;
 
 /** A method this wallet does not have: refused with `code`, 4200 or -32601 by the wallet. */
 const absent =
   (code: number) =>
   (method: string): MockProvider.Handler => ({
     method,
-    respond: () => refusal(code, `The wallet does not have the method ${method}`),
+    respond: () => refusal(code, lacks(method)),
   });
 
 /**
@@ -229,7 +226,7 @@ export const make = (
 
     /** Asks the node, and answers with its failure as a wallet passes it on. */
     const node = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
-      call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(toWire));
+      call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(passedOn));
 
     const margin = yield* GasMargin;
     /**
@@ -270,7 +267,9 @@ export const make = (
           ]
         : [];
 
-    /** The account a request is for: the one it names, which the page must be given, or the first. */
+    /**
+     * The account a request is for: the one it names, which the page must be given, or the first.
+     */
     const holding = (account: Address.Address | undefined = shown()[0]) =>
       account !== undefined && shown().includes(account)
         ? Effect.succeed(account)
@@ -483,19 +482,20 @@ export const make = (
         ),
       ),
       serve(Wallet.watchAsset, (asked) => Effect.as(asked(), true)),
-      ...(atomic === "none"
-        ? ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
-            absent(-32601),
-          )
-        : batching),
+      ...(atomic === "none" ? Quirks.without(-32601, lacks) : batching),
       // It pushes nothing: a subscription passed on to the node would never be heard of again.
       ...["eth_subscribe", "eth_unsubscribe", ...unasked].map(absent(4200)),
     ];
 
-    /** What the first of `among` for the method answers, or the node when none is. */
+    /**
+     * What the first of `among` for the method answers. When none is, the node does, and never for
+     * a method of wallets, which no node has.
+     */
     const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
       among.find((handler) => handler.method === method)?.respond(params) ??
-      node(transport.request(method, params as Params));
+      (method.startsWith("wallet_")
+        ? absent(Quirks.missing(options.like))(method).respond(params)
+        : node(transport.request(method, params as Params)));
 
     /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */
     const contracts = Effect.suspend(() =>
@@ -516,18 +516,19 @@ export const make = (
             chain,
             known,
             statusOf,
-            standing: (hash) => node(Batch.standing(hash)),
             follow: (hash, from) =>
               Effect.map(chain, (chainId) => void sent.set(hash, { hash, from, chainId })),
             ops: new Map([...sent.values()].map(({ hash, ...op }) => [hash, op])),
             standard: (method, params) => respond(handlers, method, params),
           });
 
-    /** The answer to a request: the wallet's own, or the node's for what the wallet leaves to it. */
+    /**
+     * The answer to a request: the wallet's own, or the node's for what the wallet leaves to it.
+     */
     const answer = ({ method, params = [] }: Request) => {
       if (!connected) return Effect.fail(disconnected);
       // Before anything else: an account whose batch is mined has its own code back.
-      return Effect.mapError(batches.settle, toWire).pipe(
+      return Effect.mapError(batches.settle, passedOn).pipe(
         Effect.andThen(contracts),
         Effect.andThen(Effect.suspend(() => respond([...own, ...handlers], method, params))),
       );
@@ -553,7 +554,8 @@ export const make = (
         const answered = new Promise<unknown>((resolve, reject) => {
           run(waiting(request)).addObserver((exit) => {
             if (Exit.isSuccess(exit)) return resolve(exit.value);
-            // Its scope closed, before the answer or before the request: a page is not left waiting.
+            // Its scope closed, before the answer or before the request: a page is not left
+            // waiting.
             reject(Cause.hasInterrupts(exit.cause) ? disconnected : Cause.squash(exit.cause));
           });
         });

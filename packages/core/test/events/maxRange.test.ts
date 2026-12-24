@@ -111,6 +111,7 @@ describe("maxRange", () => {
   it.effect("Ev.pages gives pages no wider, with no refusal to learn from", () =>
     Effect.gen(function* () {
       const node = withLogs();
+      node.chain.mine(8);
       const pages = yield* Ev.pages(Transfer, {
         address,
         fromBlock: 0n,
@@ -128,6 +129,7 @@ describe("maxRange", () => {
   it.effect("Ev.watch reads the past no wider", () =>
     Effect.gen(function* () {
       const node = withLogs();
+      node.chain.mine(18);
       yield* Effect.gen(function* () {
         const { seen, has } = yield* noting(
           Ev.watch(Transfer, { address, fromBlock: 0n, maxRange: 4 }),
@@ -136,8 +138,9 @@ describe("maxRange", () => {
         node.emit();
         yield* poll;
         yield* has(4);
-        assert.deepStrictEqual(seen.map(told), ["+1@3", "+2@6", "+3@9", "+4@10"]);
-        assert.deepStrictEqual(ranges(node), ["0..3", "4..7", "8..9"]);
+        assert.deepStrictEqual(seen.map(told), ["+1@3", "+2@6", "+3@9", "+4@28"]);
+        // the last sixteen blocks are read by their hash
+        assert.deepStrictEqual(ranges(node).slice(0, 4), ["0..3", "4..7", "8..11", "one block"]);
       }).pipe(over(node));
     }),
   );

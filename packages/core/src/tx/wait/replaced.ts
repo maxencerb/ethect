@@ -13,6 +13,7 @@ import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import { smaller } from "../../internal/bigint.ts";
 import { noBlock } from "../../internal/noBlock.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -23,10 +24,11 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { type Sent, sentBy } from "./known.ts";
 import { once } from "./shared.ts";
 
-/** How far behind the head the first look is. A full node keeps the state of 128 blocks: the third is 127. */
+/**
+ * How far behind the head the first look is. A full node keeps the state of 128 blocks: the third
+ * is 127.
+ */
 const NEAR = 7n;
-
-const least = (one: bigint, other: bigint) => (one < other ? one : other);
 
 /**
  * The block in which the count of an account passed a nonce that is taken at the head. The chain
@@ -39,7 +41,8 @@ const takenAt = Effect.fnUntraced(function* (
   since: bigint | undefined,
   head: Block.Head,
 ): Effect.fn.Return<bigint, Error, Transport> {
-  // Before the first block, every nonce is free. Several waits of an account ask for one block once.
+  // Before the first block, every nonce is free. Several waits of an account ask for one block
+  // once.
   const isFree = (block: bigint) =>
     block < 0n
       ? Effect.succeed(true)
@@ -48,7 +51,7 @@ const takenAt = Effect.fnUntraced(function* (
           (count) => count <= nonce,
         );
   const seen = since === undefined || since > head.number ? NEAR : head.number - since + 1n;
-  let back = least(seen, NEAR);
+  let back = smaller(seen, NEAR);
   let taken = head.number;
   let free = taken - back;
   while (!(yield* isFree(free))) {

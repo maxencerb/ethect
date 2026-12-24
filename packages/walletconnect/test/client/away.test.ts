@@ -7,7 +7,7 @@ import { Context, Effect, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
-import { chains, start, store } from "../harness/app.ts";
+import { start, store } from "../harness/app.ts";
 import { requested } from "../harness/ask.ts";
 import { drowsy } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
@@ -37,7 +37,7 @@ const paired = Effect.gen(function* () {
   const relay = yield* relayOf(live, kept);
   const service = yield* start(relay, kept);
   const phone = yield* relayOf(live, yield* store);
-  const { approval, uri } = yield* service.connect({ chains });
+  const { approval, uri } = yield* service.connect();
   const wallet = yield* (yield* scan(phone, uri)).approve({ namespaces: approving([1]) });
   const session = yield* approval;
   yield* Effect.orDie(wallet.settled);
@@ -127,7 +127,11 @@ describe("a payment", () => {
       }
       const error = yield* Fiber.join(failing);
       assert.strictEqual(error.code, 4900);
-      assert.deepStrictEqual(error.data, { _tag: "RelayError", reason: "Unreachable" });
+      assert.deepStrictEqual(error.data, {
+        _tag: "RelayError",
+        reason: "Unreachable",
+        sent: false,
+      });
       assert.include(error.message, "Nothing was sent");
       live.unreachable = false;
       yield* TestClock.adjust("1 minute");

@@ -139,7 +139,9 @@ export const isType = (u: unknown): u is Type<any, any> =>
 /** The codec of a type. */
 export const codecOf = <T, E>(type: Type<T, E>): Codec<T, E> => type[TypeId];
 
-/** Marks one of `Abi`'s own types as a reference type, for the type checker and when a program runs. */
+/**
+ * Marks one of `Abi`'s own types as a reference type, for the type checker and when a program runs.
+ */
 export const reference = <T, E>(type: Type<T, E>): Reference<T, E> =>
   Object.assign(type, { reference: true as const });
 
@@ -154,7 +156,10 @@ interface Laid {
   /** `"uint256"`, `"(address,uint256)[]"` */
   readonly signature: string;
   readonly dynamic: boolean;
-  /** The bytes a value takes among the heads: all of it when the type is static, its offset otherwise. */
+  /**
+   * The bytes a value takes among the heads: all of it when the type is static, its offset
+   * otherwise.
+   */
   readonly headSize: number;
   readonly components?: ReadonlyArray<Component>;
   /** `Abi.oneOf`: the layouts of its types, in the order they are tried. */

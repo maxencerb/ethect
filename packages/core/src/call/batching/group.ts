@@ -16,7 +16,8 @@ import { Effect, Exit } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as Transport from "../../transport/service.ts";
-import { baseFeeOf, blockAt, direct, execute } from "../direct.ts";
+import { baseFeeOf, direct, execute } from "../direct.ts";
+import { blockAt } from "../../internal/blockAt.ts";
 import type { Request } from "../Reader.ts";
 import { FEE, funding, readsFee } from "./aggregate.ts";
 import { cut, type Limits } from "./cut.ts";
@@ -49,7 +50,10 @@ export const groupOf = (
   piece: Piece,
   known: Known,
 ): Group => {
-  /** Several reads, as the calls that carry them inside one `eth_call`, on a chain that is ArbOS or is not. */
+  /**
+   * Several reads, as the calls that carry them inside one `eth_call`, on a chain that is ArbOS or
+   * is not.
+   */
   const inside = Effect.fnUntraced(function* (
     reads: ReadonlyArray<Request>,
     block: BlockId.BlockId,
@@ -72,7 +76,8 @@ export const groupOf = (
     );
     const pieces = cut(distinct(asked.flatMap(({ entries }) => entries)), limits);
     const at = hash === null ? block : { blockHash: hash };
-    // several requests at a tag whose block changes would read several blocks: its number is fixed first
+    // several requests at a tag whose block changes would read several blocks: its number is fixed
+    // first
     const fixed = pieces.length > 1 ? yield* pinned(at) : at;
     const outcomes = yield* Effect.forEach(pieces, (requests) => piece(requests, fixed), {
       concurrency: "unbounded",

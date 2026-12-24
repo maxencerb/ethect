@@ -7,10 +7,9 @@ import { HttpError } from "../call/ccip/batch.ts";
 import * as Err from "../contract/Err.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
-import type * as Address from "../primitives/Address.ts";
 
-/** The Universal Resolver on mainnet, created at block 23,085,558. */
-export const mainnet = "0xeeeeeeee14d718c2b47d9923deab1335e144eeee" as Address.Address;
+/** The Universal Resolver on mainnet. */
+export { ENS_UNIVERSAL_RESOLVER as mainnet } from "../internal/addresses.ts";
 
 /** The name has no resolver. */
 export class ResolverNotFound extends Err.make("ResolverNotFound", { name: Abi.bytes }) {}
@@ -86,7 +85,10 @@ export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("revers
 /** A resolver's address record, for Ethereum. */
 export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], output: Abi.address });
 
-/** A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain writes it. */
+/**
+ * A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain
+ * writes it.
+ */
 export const addrOf = Fn.view<[node: _, coinType: _]>()("addr", {
   inputs: [Abi.bytes32, Abi.uint256],
   output: Abi.bytes,

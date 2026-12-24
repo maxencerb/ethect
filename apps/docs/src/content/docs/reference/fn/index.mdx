@@ -121,6 +121,7 @@ or with `Address.make` when it comes from outside.
 | --- | --- | --- |
 | `fn` | `Fn.Fn<string, any, A, E, M>` | the function |
 | `args` | `ReadonlyArray<unknown>` | the arguments, as they were given |
+| `suffix` | `Hex.Hex \| undefined` | the bytes after its calldata, when [`Call.suffix`](/reference/call/suffix/) put some |
 | `at(to)` | `(to: Address.Address) => Call.Read<A, E> \| Call.Write<A, E, M>` | the call at an address: a read for a `view` or `pure` function, a write otherwise |
 
 | Type parameter | Is |

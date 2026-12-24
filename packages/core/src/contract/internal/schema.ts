@@ -4,6 +4,7 @@
  * ships none.
  */
 import { Predicate, Schema } from "effect";
+import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
@@ -15,7 +16,6 @@ import { ofClass, type Tagged } from "../../internal/errorSchema.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
-import { PermitDeadlineError, PermitUnsupported } from "../../standards/internal/unsupported.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import {
   TxDropped,
@@ -33,7 +33,9 @@ import { definitionOf } from "./error.ts";
 import * as Known from "./known.ts";
 import { written } from "./written.ts";
 
-/** An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's. */
+/**
+ * An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's.
+ */
 export type Schemable =
   | Err.Declared<any>
   | typeof AbiError
@@ -43,6 +45,7 @@ export type Schemable =
   | typeof SignerError
   | typeof SignerRejected
   | typeof DelegationSkipped
+  | typeof BlobError
   | typeof RpcError
   | typeof TransportError
   | typeof CodecError
@@ -55,8 +58,6 @@ export type Schemable =
   | typeof TxPartial
   | typeof TransportUnknownChain
   | typeof EnsError
-  | typeof PermitUnsupported
-  | typeof PermitDeadlineError
   | typeof SafeAppError
   | typeof SafeError
   | typeof SafeQueueError;
@@ -74,6 +75,7 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [SignerError, Known.signerError],
     [SignerRejected, Known.signerRejected],
     [DelegationSkipped, Known.delegationSkipped],
+    [BlobError, Known.blobError],
     [RpcError, Errors.rpcError],
     [TransportError, Errors.transportError],
     [CodecError, Errors.codecError],
@@ -86,9 +88,7 @@ const knownOf = (): Map<Function, () => Schema.Top> =>
     [TxPartial, Tx.txPartial],
     [TransportUnknownChain, Known.unknownChain],
     [EnsError, Known.ensError],
-    [PermitUnsupported, Known.permitUnsupported],
     [SafeAppError, Known.safeAppError],
-    [PermitDeadlineError, Known.permitDeadlineError],
     [SafeError, Known.safeError],
     [SafeQueueError, Known.safeQueueError],
   ]);

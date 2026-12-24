@@ -6,8 +6,8 @@
  * The first owner looks at the page, and says yes: with a threshold of 1 a transaction is executed
  * as soon as the app submits it. Above that, `waiting` has it until `confirm` and `execute`.
  *
- * The page has one window, as the real one. A prompt that comes while it is open discards the one in
- * it, and hears itself that it was rejected.
+ * The page has one window, as the real one. A prompt that comes while it is open discards the one
+ * in it, and hears itself that it was rejected.
  */
 import { Effect, Layer, type Scope } from "effect";
 import type * as Address from "../primitives/Address.ts";

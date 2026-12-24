@@ -5,7 +5,7 @@
  * ```text
  * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208",
  *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],
- *  "contents":["0x…"],"from":"0x…","chainId":1}
+ *  "contents":["0x…"],"calls":[{"to":"0x…","data":"0x","value":"0x1"}],"from":"0x…","chainId":1}
  * {"_tag":"Handle","kind":"eip5792","id":"0x…","hashes":["0x…"],"from":"0x…","chainId":1}
  * ```
  *
@@ -18,6 +18,7 @@ import { Option, Predicate, Schema, SchemaTransformation } from "effect";
 import { Count, textOf } from "../internal/json.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
+import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
@@ -47,16 +48,38 @@ const Fields = Schema.Struct({
   gasPrice: absent(Quantity.schema),
   accessList: absent(AccessList.schema),
   authorizationList: absent(Authorization.listSchema),
+  blobVersionedHashes: absent(Schema.Array(Hash.schema)),
+  maxFeePerBlobGas: absent(Quantity.schema),
   type: absent(Schema.String),
+});
+
+/**
+ * A call as it was signed. One that deploys has no target: `null`, as the target of its transaction
+ * is.
+ */
+const Signed = Schema.Struct({
+  to: Schema.NullOr(Address.wireSchema).pipe(
+    Schema.decodeTo(
+      Schema.UndefinedOr(Schema.toType(Address.wireSchema)),
+      SchemaTransformation.transform({
+        decode: (to) => to ?? undefined,
+        encode: (to) => to ?? null,
+      }),
+    ),
+  ),
+  data: Hex.schema,
+  value: Quantity.schema,
 });
 
 const Stored = Schema.Union([
   Schema.Struct({
     _tag: Schema.Literal("Transactions"),
     hashes: Schema.Array(Hash.schema),
+    others: absent(Schema.Array(Schema.Array(Hash.schema))),
     nonces: absent(Schema.Array(Count)),
     fields: absent(Schema.Array(Fields)),
     contents: absent(Schema.Array(Hash.schema)),
+    calls: absent(Schema.Array(Signed)),
     from: Address.wireSchema,
     chainId: Count,
     atomic: absent(Schema.Literal(true)),

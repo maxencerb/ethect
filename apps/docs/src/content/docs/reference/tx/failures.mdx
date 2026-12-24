@@ -10,9 +10,9 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 | --- | --- | --- | --- |
 | [`Tx.Reverted`](#txreverted) | is over: a call reverted | `receipts`. Empty when the revert was found before anything was sent | sign again if it is still wanted |
 | [`Tx.Dropped`](#txdropped) | is over: another transaction took its nonce | `receipts` | the same |
-| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on |
+| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on. After `Tx.speedUp` or `Tx.cancel` there are none |
 | [`Tx.Lost`](#txlost) | nobody can say | `pending`, `nonce`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. With a `nonce`: [send it again at it](#sent-again-at-its-nonce). Otherwise, **look in the wallet before you sign again** |
-| anything else | is nothing | | try again |
+| anything else | is nothing. From `Tx.speedUp` or `Tx.cancel`, what was sent before still stands | | try again. After those two, wait for the pending you have |
 
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
@@ -45,12 +45,12 @@ The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected
 | --- | --- | --- |
 | [`Tx.Reverted`](#txreverted) | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
 | [`Tx.Dropped`](#txdropped) | `wait`, `send` | another transaction took the nonce |
-| [`Tx.Partial`](#txpartial) | `submit`, `send` | a list was stopped half way |
+| [`Tx.Partial`](#txpartial) | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview` | the signer, or the node, cannot do this |
+| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
 | [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call |
-| [`Signer.Rejected`](/reference/signer/) | `submit`, `send` | the user refused |
-| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
+| [`Signer.Rejected`](/reference/signer/) | `submit`, `send`, `speedUp`, `cancel` | the user refused |
+| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
 | [`AbiError`](/reference/errors/abi-error/) | `submit`, `send` | an argument is no value of its type |
 | [`RpcError`](/reference/errors/rpc-error/) | all | the node refused a request |
 | [`TransportError`](/reference/errors/transport-error/) | all | the node did not answer |
@@ -153,12 +153,17 @@ the transactions of one signature: its `call` is an index among the calls of tha
 `Tx.send` is given every call: its `call` is an index in that list, whatever the steps were. A
 program that plans and waits step by step adds the calls of the steps before.
 
-A wallet runs a batch with code of its own, and a batch that reverts reverts with what that
-code gives. The accounts of [`Delegation.batching`](/reference/delegation/batching/), and those
-Rainbow and MetaMask upgrade, are understood: the `reason` is the error of the call. For
-another wallet it may be a [`Revert.Unknown`](/reference/revert/#what-is-unknown) even when that
-error is declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
-that failed, as 32 bytes, followed by what that call reverted with.
+The reason of a batch is the wallet's. A wallet runs several calls as one with code of its own,
+so the `reason` may be a [`Revert.Unknown`](/reference/revert/#what-is-unknown) even when the error
+of the contract is declared:
+
+| The batch ran in | `reason` |
+| --- | --- |
+| an account of [`Delegation.batching`](/reference/delegation/batching/), Rainbow, Ambire, [`TestWallet`](/reference/testing/test-wallet/) | the declared error |
+| MetaMask | none: it gives no receipt, and the wait ends with [`TxLost`](#txlost) |
+| another wallet | the declared error, or a `Revert.Unknown` when its code wraps it |
+
+[Simulate](/reference/tx/simulate/) before you send, and the reason does not depend on the wallet.
 
 A `cause` is what the node said when the call failed and did not revert: it ran out of gas, or
 met an invalid opcode. It comes from a [simulation](/reference/tx/simulate/#behavior) with
@@ -439,7 +444,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `"unanswered"` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` |
 | `"unknownTransaction"` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal |
 | `"nonceTaken"` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other |
-| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes |
+| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes |
 
 ```text wrap
 The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be
@@ -492,13 +497,14 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 
 | `reason` | Means | Then |
 | --- | --- | --- |
-| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | plan with `batch: "never"`, as [`Tx.send`](/reference/tx/send/#behavior) does under `"auto"` |
+| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | submit each call of the step alone, as [`Tx.send`](/reference/tx/send/#behavior) does under `"auto"` |
 | `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or gives the limit as what was used, on Monad, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | the same as `"atomic"`. Or set `fields.gas` |
-| `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, an authorization the chain would pass over, or transaction fields that the wallet decides itself, as one of a smart account does | read the message. Leave the fields out, use another signer, or sign the authorization again |
+| `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, an authorization the chain would pass over, [blobs](/reference/tx/submit/#blobs) that cannot go out, or transaction fields that the wallet decides itself, as one of a [smart account](/reference/erc4337/smart-account/) does. Or [`fields`](/reference/tx/submit/#txfields) do not match the calls | read the message. Leave the fields out, use another signer, sign the authorization again, or give one set of `fields` for each call |
 | `"simulation"` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
-| `"creation"` | a deployment, a call with no `to`, is asked to go in a batch, with a capability or with an authorization, or of a signer that creates no contract, such as a smart account | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
+| `"creation"` | a deployment, a call with no `to`, is asked to go in a batch, with a capability, an authorization or blobs, or of a signer that creates no contract, such as a [smart account](/reference/erc4337/smart-account/) | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
+| `"replacement"` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
 
 ## Tx.NoContract
 
@@ -525,8 +531,9 @@ Which calls are checked, and when, is in [`Tx.submit`](/reference/tx/submit/#is-
 
 ## Tx.Partial
 
-A list was stopped half way: the calls before `failedAt` went out, and that one did not. The
-user said no to the second signature, or the node refused the third transaction of a key.
+A list was stopped half way: some of it was sent, and one was not. The user said no to the second
+signature, or the node refused the third transaction of a key. From `Tx.submit` and `Tx.send`, the
+calls before `failedAt` went out.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -538,6 +545,10 @@ user said no to the second signature, or the node refused the third transaction 
 
 With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
 arrived: the wait for `sent` says so.
+
+After [`Tx.speedUp` or `Tx.cancel`](/reference/tx/speed-up/) of several transactions, some were
+replaced and one was not. Every call went out before: `sent` has them all, and `failedAt` is their
+number. The same handler then has no call left to send.
 
 A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its
 `receipts` have the others.

@@ -6,7 +6,8 @@
  * out   [success (1) | gas used (8) | length (4) | return data]*
  * ```
  *
- * The executor stops after the first failure. For the reader, `value` is the most gas a read may use.
+ * The executor stops after the first failure. For the reader, `value` is the most gas a read may
+ * use.
  */
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";

@@ -15,3 +15,6 @@ export class WalletConnectError extends Data.TaggedError("WalletConnectError")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
+
+export const unsupported = (message: string): WalletConnectError =>
+  new WalletConnectError({ reason: "Unsupported", message });

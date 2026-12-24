@@ -79,6 +79,29 @@ const offline = (call: Call.Call<unknown>, nonce: number) =>
   });
 ```
 
+### Options piped around it
+
+What is piped around it holds, as for a send, and its argument wins.
+
+```ts {5-8}
+import { type Address, type Call, Delegation, Signer, Tx } from "@ethect/core";
+
+// the account takes the code of the contract in the transaction that is signed
+const upgrading = (call: Call.Call<unknown>, me: Address.Address) =>
+  Signer.signTransaction(call).pipe(
+    Tx.from(me),
+    Tx.delegate(Delegation.simple7702.address),
+  );
+```
+
+| Piped | Reaches the transaction |
+| --- | --- |
+| [`Tx.from`](/reference/tx/options/#from) | yes: the account that signs. `options.from` wins |
+| [`Tx.fields`](/reference/tx/options/#fields) | yes: its fields. A list has one set, for the one call. `options.fields` wins |
+| [`Tx.delegate`](/reference/tx/options/#delegate) | yes: the account delegates in it, and it takes two nonces. Its gas is measured with the new code |
+| [`Tx.capabilities`](/reference/tx/options/#capabilities) | no: one that is not `optional` fails with `Tx.Unsupported` |
+| `Tx.confirmations`, `Tx.batch` | no: one transaction is signed, and nothing is sent |
+
 ### Several in a row
 
 Signing takes no nonce: two transactions signed one after the other carry the same one. Set
@@ -124,13 +147,14 @@ The call to sign: of a function, a raw one, or a deployment.
 ### options.from (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
-- **Default:** the signer's first account
+- **Default:** the account of `Tx.from` piped around it, else the signer's first account
 
 The account that signs.
 
 ### options.fields (optional)
 
 - **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields)
+- **Default:** the fields of `Tx.fields` piped around it, else none
 
 Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, `accessList`,
 `type`.
@@ -149,10 +173,10 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
   Set `gas` to sign it anyway.
 - **It asks for [a fifth more gas](/reference/tx/gas-margin/) than the estimate,** as a send does.
 - **The type follows the fees.** EIP-1559 where the chain has a base fee, unless `gasPrice` or
-  `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, and `eip7702` when
-  `fields` holds an `authorizationList`.
-- **With `Tx.delegate` piped after it, the account delegates in this transaction.** It then
-  takes two nonces.
+  `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, `eip7702` when
+  `fields` holds an `authorizationList`, and `eip4844` when it holds a `sidecar`.
+- **With a sidecar, `raw` holds the blobs too**, as a node takes them. `hash` is that of the
+  transaction alone, and [`Blob.detach`](/reference/blob/attach/#detach) gives its bytes.
 - **Most browser wallets cannot.** They sign only what they send, and fail with
   `Tx.Unsupported`, reason `"signing"`.
 
@@ -161,6 +185,8 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 | Error | Reason | When |
 | --- | --- | --- |
 | `Tx.Unsupported` | `"signing"` | the signer signs nothing it does not send, or the type is one a local signer does not send |
+| `Tx.Unsupported` | `"capability"` | a capability is asked with `Tx.capabilities`, and is not `optional` |
+| `Tx.Unsupported` | `"creation"` | a deployment, with `Tx.delegate` or an `authorizationList` |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `"Unauthorized"` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `"Unknown"` | a field cannot be serialised, such as a tip above its cap |
@@ -184,5 +210,9 @@ For a signer that signs here. Each line is skipped when `fields` sets what it is
   <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, when the signer has sent nothing yet</Request>
   <Request to="program">the transaction is signed, in the process: nothing is sent</Request>
 </Requests>
+
+With `Tx.delegate`, the nonce comes first, since the authorization is signed for the one after it.
+Then the gas is asked twice, with the authorization and without it. The authorization is signed
+next, and the transaction last.
 
 A wallet is asked `eth_signTransaction`.

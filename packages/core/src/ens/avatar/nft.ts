@@ -6,7 +6,9 @@ import { Effect, Option, Predicate, Result } from "effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Abi from "../../abi/Abi.ts";
 import * as Fn from "../../contract/Fn.ts";
+import { word } from "../../internal/integer.ts";
 import type { _ } from "../../internal/names.ts";
+import { readChainId } from "../../internal/readChainId.ts";
 import * as Address from "../../primitives/Address.ts";
 import { type Http, jsonOf, send } from "../../internal/http.ts";
 import type { Resolving } from "../resolving.ts";
@@ -33,8 +35,11 @@ interface Nft {
 
 const isStandard = (name: string): name is keyof typeof standards => name in standards;
 
-/** `eip155:<chain>/<erc721|erc1155>:<contract>/<token>` (CAIP-22 and CAIP-29), or the same as a `did:nft:`. */
-export const parse = (record: string): Option.Option<Nft> => {
+/**
+ * `eip155:<chain>/<erc721|erc1155>:<contract>/<token>` (CAIP-22 and CAIP-29), or the same as a
+ * `did:nft:`.
+ */
+const parse = (record: string): Option.Option<Nft> => {
   const caip = record.startsWith("did:nft:")
     ? record.replace("did:nft:", "").replaceAll("_", "/")
     : record;
@@ -45,12 +50,15 @@ export const parse = (record: string): Option.Option<Nft> => {
   if (namespace.toLowerCase() !== "eip155" || !isStandard(erc) || !/^\d+$/.test(tokenId)) {
     return Option.none();
   }
-  return Option.map(Result.getSuccess(Address.makeResult(contract)), (address) => ({
-    chainId: Number.parseInt(chainId, 10),
-    standard: erc,
-    contract: address,
-    tokenId: BigInt(tokenId),
-  }));
+  const address = Address.makeResult(contract);
+  return Result.isFailure(address)
+    ? Option.none()
+    : Option.map(readChainId(chainId), (chainId) => ({
+        chainId,
+        standard: erc,
+        contract: address.success,
+        tokenId: BigInt(tokenId),
+      }));
 };
 
 /**
@@ -58,10 +66,7 @@ export const parse = (record: string): Option.Option<Nft> => {
  * it as 64 hex digits, ERC-721 as the number.
  */
 const withId = (template: string, { standard, tokenId }: Nft): string =>
-  template.replace(
-    /(?:0x)?{id}/,
-    standard === "erc1155" ? tokenId.toString(16).padStart(64, "0") : tokenId.toString(),
-  );
+  template.replace(/(?:0x)?{id}/, standard === "erc1155" ? word(tokenId) : tokenId.toString());
 
 /** The image a token's metadata names: `image`, `image_url` or `image_data`. */
 const imageOf = (metadata: unknown): Option.Option<string> =>

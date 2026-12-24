@@ -84,7 +84,7 @@ describe("the pages are tied to each other", () => {
         yield* caughtUp(node, store);
         assert.deepStrictEqual(store.logs(), onChain(node));
         // the page after it does not follow it: it is read again, by the hash of its blocks
-        assert.deepStrictEqual(seen.slice(0, 4), ["0..9", "10..19", "10..17", "18..25"]);
+        assert.deepStrictEqual(seen.slice(0, 4), ["0..9", "10..19", "10..19", "20..29"]);
       }).pipe(over(node));
     }),
   );
@@ -185,12 +185,12 @@ describe("the pages are tied to each other", () => {
       });
       yield* Effect.gen(function* () {
         const { seen, has } = yield* noting(pages({ maxRange: 10, toBlock: 29n }));
-        yield* has(5);
+        yield* has(4);
         assert.deepStrictEqual(
           seen.map((page) => page.fromBlock),
-          [0n, 0n, 8n, 16n, 24n],
+          [0n, 0n, 10n, 20n],
         );
-        assert.strictEqual(seen[1]!.hash, node.chain.at(7).hash);
+        assert.strictEqual(seen[1]!.hash, node.chain.at(9).hash);
         assert.strictEqual(node.called("eth_getBlockByNumber").at(0)?.[0], "latest");
       }).pipe(through(split));
     }),
@@ -199,12 +199,12 @@ describe("the pages are tied to each other", () => {
   it.effect("a range holds no log of a node that is still on the chain of before", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 1 });
-      for (let block = 1; block <= 40; block++) node.emit();
+      for (let block = 1; block <= 48; block++) node.emit();
       const range = { address: MockNode.token, fromBlock: "0x14", toBlock: "0x1d" };
       const before = node.answer("eth_getLogs", [range]);
-      // blocks 25 to 40 are replaced, and one node behind the URL does not know
-      node.reorg(16, 0);
-      for (let block = 25; block <= 41; block++) node.emit();
+      // blocks 25 to 48 are replaced, and one node behind the URL does not know
+      node.reorg(24, 0);
+      for (let block = 25; block <= 49; block++) node.emit();
       let asked = 0;
       const split = Transport.Transport.of({
         request: (method, params) =>
@@ -332,17 +332,130 @@ describe("the pages are tied to each other", () => {
         yield* poll;
         yield* ended(101n);
         // 64 blocks before the end of the last page that was replaced, up to 64 before the head
-        assert.deepStrictEqual(ranges(), ["0..92", "28..37"]);
-        for (let block = 102; block <= 110; block++) {
+        assert.deepStrictEqual(ranges(), ["0..84", "20..37"]);
+        for (let block = 102; block <= 118; block++) {
           node.emit();
           yield* poll;
         }
-        // twenty blocks at once, nine blocks after the reorg
-        for (let block = 111; block <= 130; block++) node.emit();
+        // thirty blocks at once, seventeen blocks after the reorg
+        for (let block = 119; block <= 148; block++) node.emit();
         yield* poll;
-        yield* ended(130n);
-        assert.deepStrictEqual(ranges(), ["0..92", "28..37", "111..122"]);
+        yield* ended(148n);
+        assert.deepStrictEqual(ranges(), ["0..84", "20..37", "119..132"]);
       }).pipe(over(node));
+    }),
+  );
+
+  it.effect("a range that ends on a block with no log is held to the blocks the heads showed", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 101 });
+      const store = storing();
+      const logsTo114: Array<unknown> = [];
+      const transport = Transport.Transport.of({
+        request: (method, params) => {
+          const [filter] = params as ReadonlyArray<{ readonly toBlock?: string }>;
+          const isRange = method === "eth_getLogs" && filter?.toBlock === "0x72";
+          // the first time, by a node that has not seen the reorg
+          return isRange && logsTo114.length > 0
+            ? Effect.succeed(logsTo114.splice(0))
+            : node.transport.request(method, params);
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* noting(
+          pages({ fromBlock: 100n }).pipe(
+            Stream.tap((page) => Effect.sync(() => store.save(page))),
+            // the program takes the time of all the blocks below to save its first page
+            Stream.tap((page) => Effect.sleep(page.toBlock === 100n ? "4500 millis" : 0)),
+          ),
+        );
+        yield* until(() => store.ends().length === 1);
+        for (let block = 101; block <= 110; block++) node.emit();
+        yield* poll;
+        const range = { address: MockNode.token, fromBlock: "0x65", toBlock: "0x6e" };
+        logsTo114.push(...(node.answer("eth_getLogs", [range]) as ReadonlyArray<unknown>));
+        node.reorg(5, 0);
+        for (let block = 106; block <= 130; block++) node.emit(block === 114 ? 0 : 1);
+        for (let polls = 0; polls < 4; polls++) yield* poll;
+        assert.deepStrictEqual(logsTo114, []);
+        // the range was not given: it is read again with the next block
+        assert.strictEqual(store.ends().length, 1);
+        node.emit();
+        yield* caughtUp(node, store);
+        assert.deepStrictEqual(store.logs(), onChain(node));
+      }).pipe(through(transport));
+    }),
+  );
+
+  it.effect("heads that start over further ahead are read by hash as after a reorg", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 101 });
+      const store = storing();
+      // a node that is late does not have the block before the head
+      let missing: string | undefined;
+      const transport = Transport.Transport.of({
+        request: (method, params) => {
+          const [block] = params as ReadonlyArray<unknown>;
+          return missing !== undefined && (block === "0x74" || block === missing)
+            ? Effect.succeed(null)
+            : node.transport.request(method, params);
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* noting(
+          pages({ fromBlock: 100n }).pipe(
+            Stream.tap((page) => Effect.sync(() => store.save(page))),
+            Stream.tap((page) => Effect.sleep(page.toBlock === 100n ? "3500 millis" : 0)),
+          ),
+        );
+        yield* until(() => store.ends().length === 1);
+        for (let block = 101; block <= 117; block++) node.emit();
+        missing = node.chain.at(116).hash;
+        yield* poll;
+        missing = undefined;
+        for (let block = 118; block <= 130; block++) node.emit();
+        yield* poll;
+        yield* caughtUp(node, store);
+        const asked = node.called("eth_getLogs").map(([filter]) => filter as object);
+        assert.isTrue(asked.every((filter) => "blockHash" in filter));
+        assert.deepStrictEqual(store.logs(), onChain(node));
+      }).pipe(through(transport));
+    }),
+  );
+
+  it.effect("two reorgs in a row lose no log when a node is late to the first one", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 76 });
+      const store = storing();
+      // what a node says that is still on the chain of before the first reorg
+      const late = new Map<unknown, unknown>();
+      const transport = Transport.Transport.of({
+        request: (method, params) => {
+          const [block] = params as ReadonlyArray<unknown>;
+          return method !== "eth_getLogs" && late.has(block)
+            ? Effect.succeed(late.get(block))
+            : node.transport.request(method, params);
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* noting(pages({}).pipe(Stream.tap((page) => Effect.sync(() => store.save(page)))));
+        for (const transfers of [0, 1, 1, 0]) {
+          node.emit(transfers);
+          yield* poll;
+        }
+        yield* caughtUp(node, store);
+        const old = node.chain.wireAt(79);
+        node.reorg(3, 0);
+        for (const transfers of [1, 1, 0, 0, 0]) node.emit(transfers);
+        late.set("0x4f", old).set(node.chain.wireAt(77).hash, null);
+        yield* poll;
+        late.clear();
+        // from a block of the chain that no page is of
+        node.reorg(3, 0);
+        for (let block = 79; block <= 83; block++) node.emit(0);
+        yield* caughtUp(node, store);
+        assert.deepStrictEqual(store.logs(), onChain(node));
+      }).pipe(through(transport));
     }),
   );
 
@@ -387,16 +500,16 @@ describe("the pages are tied to each other", () => {
     }),
   );
 
-  it.effect("a range ends eight blocks before the head", () =>
+  it.effect("a range ends sixteen blocks before the head", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 101 });
       yield* pages({}).pipe(Stream.take(2), Stream.runDrain, over(node));
       const asked = node.called("eth_getLogs").map(([filter]) => filter as Record<string, string>);
       assert.deepStrictEqual(
         asked.flatMap(({ toBlock }) => (toBlock === undefined ? [] : [Number(toBlock)])),
-        [92],
+        [84],
       );
-      assert.strictEqual(asked.length, 9);
+      assert.strictEqual(asked.length, 17);
     }),
   );
 
@@ -578,6 +691,9 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
         for (; shown < 99; shown++) yield* poll;
         yield* poll;
         assert.deepStrictEqual(seen, []);
+        // once for the page, and not again with each block below it. Then once as the latest block
+        const asked = node.called("eth_getBlockByNumber").filter(([block]) => block === "0x63");
+        assert.strictEqual(asked.length, 2);
         node.emit();
         shown = 100;
         yield* poll;

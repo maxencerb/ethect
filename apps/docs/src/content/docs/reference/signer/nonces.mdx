@@ -51,6 +51,7 @@ becomes of that nonce.
 | said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
 | refused it in words that nobody knows | is kept | the same bytes are sent again, for 3 seconds. When it says the same to the end, and does not have the transaction, it refused it |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
+| answered HTTP 401 or 403 | is given back, and the count is read again | the node did nothing: the send fails at once with the `TransportError` |
 | still did not answer, or refused it after a lost answer | is kept | the send gives its hash, for a wait to say what became of it. The count is read again before the next nonce is handed out |
 
 - **A nonce is never used again on a guess.** Bytes that got no answer may have arrived.
@@ -82,7 +83,7 @@ still runs. The transaction may then be on its way.
 
 | The answer | Is | It costs |
 | --- | --- | --- |
-| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. HTTP 401 and 403 | a refusal | nothing |
+| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, of [`eth_sendRawTransactionSync`](/reference/tx/broadcast/#the-receipt-in-the-same-request). HTTP 401 and 403 | a refusal | nothing |
 | `-32000`, `-32003`, `-32010` or `3`, in other words | a refusal, once the same bytes are refused so again | 3 seconds |
 | the same four in the words of a lost connection: "timeout", "502 Bad Gateway", "EOF". Any other code. HTTP 502, or no connection | no answer | up to 2 minutes |
 
@@ -103,7 +104,7 @@ beside the fees of each send, and while a [`Tx.wait`](/reference/tx/wait/) runs.
 | --- | --- | --- |
 | a transaction it sent | sends the same bytes again | sees one line in the log, at the debug level |
 | a transaction it sent, which the node refuses now | sends nothing behind it | sees the send fail with [the refusal](#refused-now) |
-| a transaction that ended in a `Tx.Lost` | never sends it again | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
+| a transaction that ended in a `Tx.Lost` | never sends it again, nor a raise of it | sends it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) |
 | nothing it sent, below something it sent | sends nothing | sees the send fail with [`"MissingNonce"`](#a-missing-nonce) |
 
 The bytes are in memory, and what is mined is kept 64 nonces deep: a program that restarted has
@@ -328,32 +329,8 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   [beside the fees and the gas](#what-the-node-forgets).
 - **A nonce that is set does not go through the strategy.** `fields: { nonce }` is used
   as it is. Once the node accepted it, the counter is at least that nonce plus one.
-- **A stuck transaction is replaced by sending at its nonce.** The same nonce, the same gas
-  and twice both fees replace it. Nothing, sent to yourself, cancels it.
-  [How nonces are managed](/guides/nonces/) has both.
-
-```ts {12-18}
-import { type Call, Tx } from "@ethect/core";
-
-const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-/**
- * Sends `call` again at the nonce of a transaction that is stuck, with twice the fees. `sent`
- * is what the transaction went out with: `Tx.submit` gave it, in the `fields` of its pending.
- */
-const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-  Tx.submit(call, {
-    fields: {
-      // its nonce, and its gas too: a node may measure the call on top of the transaction it
-      // replaces
-      ...sent,
-      // most nodes replace a transaction only when both fees are at least a tenth higher
-      maxFeePerGas: twice(sent.maxFeePerGas),
-      maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
-      gasPrice: twice(sent.gasPrice), // a transaction priced the old way has this one alone
-    },
-  });
-```
+- **A stuck transaction is replaced at its nonce**, with [`Tx.speedUp` or
+  `Tx.cancel`](/reference/tx/speed-up/).
 
 ## Errors
 

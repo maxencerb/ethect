@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "vite-plus";
 import { effectByModule, pureDefinitions } from "../../core/vite.config.ts";
@@ -7,6 +7,9 @@ import { effectByModule, pureDefinitions } from "../../core/vite.config.ts";
 /** An entry point of the package, as a program imports it. */
 const entry = (name: string) =>
   JSON.stringify(fileURLToPath(new URL(`../src/${name}.ts`, import.meta.url)));
+
+/** The JSON of a file that has comments. */
+const parse = (text: string): unknown => JSON.parse(text.replace(/^\s*\/\/.*$/gm, ""));
 
 /** What a bundler keeps of a program, Effect, the core and the hashes left out. */
 const bundled = async (program: string): Promise<string> => {
@@ -43,7 +46,7 @@ const bundled = async (program: string): Promise<string> => {
 // A bundler runs in each test: it is given time, since the whole suite runs beside it.
 describe("bundle", { timeout: 60_000 }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
-    const entries = ["index", "relay"].map(entry);
+    const entries = ["index", "wallet", "relay", "server"].map(entry);
     assert.strictEqual(await bundled(entries.map((from) => `import ${from};`).join("\n")), "");
     const unused = entries.map((from, index) => `import * as Entry${index} from ${from};`);
     assert.strictEqual(await bundled(unused.join("\n")), "");
@@ -71,6 +74,41 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(other, "BroadcastChannel");
   });
 
+  it("an app ships nothing of a wallet, nor a wallet of an app", async () => {
+    const app = await bundled(
+      `import { WalletConnect } from ${entry("index")}; console.log(WalletConnect.layer);`,
+    );
+    assert.notInclude(app, '"walletconnect/wallet/');
+    const wallet = await bundled(
+      `import { Wallet } from ${entry("wallet")}; console.log(Wallet.layer);`,
+    );
+    assert.include(wallet, "walletconnect/wallet/request/");
+    assert.notInclude(wallet, '"walletconnect/app/');
+  });
+
+  it("each module of the core that is imported here is known to the type checker", () => {
+    const folder = new URL("../", import.meta.url);
+    const { paths } = (
+      parse(readFileSync(new URL("tsconfig.json", folder), "utf8")) as {
+        readonly compilerOptions: { readonly paths: Record<string, unknown> };
+      }
+    ).compilerOptions;
+    const imported = ["src", "test"]
+      .flatMap((name) =>
+        readdirSync(new URL(name, folder), { recursive: true, encoding: "utf8" })
+          .filter((file) => file.endsWith(".ts"))
+          .map((file) => readFileSync(new URL(`${name}/${file}`, folder), "utf8")),
+      )
+      .flatMap((code) =>
+        [...code.matchAll(/from "(@ethect\/core[^"]*)"/g)].map(([, path]) => path!),
+      );
+    // without its path here, a module is read from a build of the core that a fresh checkout lacks
+    assert.deepStrictEqual(
+      [...new Set(imported)].filter((path) => paths[path] === undefined),
+      [],
+    );
+  });
+
   it("the cipher is imported by one module", async () => {
     const code = await bundled(
       `import { WalletConnect } from ${entry("index")}; console.log(WalletConnect.layer);`,
@@ -91,9 +129,13 @@ describe("bundle", { timeout: 60_000 }, () => {
     }
     assert.deepStrictEqual(Object.keys(exports), [
       ".",
+      "./wallet",
       "./relay",
+      "./server",
       "./WalletConnect",
+      "./wallet/Wallet",
       "./relay/Relay",
+      "./server/RelayServer",
       "./package.json",
     ]);
   });

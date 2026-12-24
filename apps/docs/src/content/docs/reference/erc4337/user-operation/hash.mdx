@@ -1,0 +1,105 @@
+---
+title: UserOperation.hash
+description: The hash of a user operation, which its owner signs and a bundler answers with. The typed data and the packed form behind it, and the logs of one operation in a bundle.
+---
+
+The hash of a user operation: what its owner signs, and what a bundler calls it. The functions
+below are the other forms of an operation, and its logs. None of them sends a request.
+
+## Usage
+
+```ts {7}
+import type { SmartAccount } from "@ethect/core/erc4337";
+import { UserOperation } from "@ethect/core/erc4337";
+
+const idOf = (
+  operation: UserOperation.UserOperation,
+  { entryPoint }: SmartAccount.SmartAccount,
+) => UserOperation.hash(operation, { entryPoint, chainId: 8453 });
+```
+
+The signature is not in the hash. The gas, the fees and the paymaster are.
+
+### typedData
+
+`UserOperation.typedData(operation, on)` is the operation as EIP-712 typed data. From entry
+point 0.8 its digest is the hash, so a wallet can sign an operation and show what it is.
+
+```ts {7-8}
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+import { UserOperation } from "@ethect/core/erc4337";
+
+const signed = (operation: UserOperation.Unsigned, on: UserOperation.On) =>
+  Effect.gen(function* () {
+    const typedData = yield* UserOperation.typedData(operation, on);
+    return yield* Signer.signTypedData(typedData);
+  });
+```
+
+### pack
+
+`UserOperation.pack(operation)` gives a `UserOperation.Packed`: the `PackedUserOperation` of
+entry points 0.7 and later, for a contract you call yourself.
+[`EntryPoint.handleOps`](/reference/erc4337/entry-point/#handleops) does it for you.
+
+| Field | Packs |
+| --- | --- |
+| `initCode` | `factory`, then `factoryData`. `"0x"` for none |
+| `accountGasLimits` | `verificationGasLimit`, then `callGasLimit` |
+| `gasFees` | `maxPriorityFeePerGas`, then `maxFeePerGas` |
+| `paymasterAndData` | `paymaster`, its two gas limits, then `paymasterData`. `"0x"` for none |
+
+### unpack
+
+`UserOperation.unpack(packed)` is the way back, as for the data of a `handleOps` you read on
+the chain.
+
+### logs
+
+`UserOperation.logs(receipt, { entryPoint, hash })` gives the logs of one operation. A bundle
+holds the operations of several accounts in one transaction, and its receipt has all their logs.
+
+```ts {6}
+import type { Hash } from "@ethect/core";
+import { EntryPoint, UserOperation } from "@ethect/core/erc4337";
+import type { Receipt } from "@ethect/core/rpc";
+
+const mine = (receipt: Receipt.Receipt, hash: Hash.Hash) =>
+  UserOperation.logs(receipt, { entryPoint: EntryPoint.v06, hash });
+```
+
+The last one is the `UserOperationEvent` of the entry point. The result is `[]` when the
+operation is not in that transaction. The receipts of `Tx.send` are cut this way already.
+
+## Returns
+
+| Function | Gives |
+| --- | --- |
+| `hash` | `Effect<Hash, AbiError>` |
+| `typedData` | `Effect<Signer.TypedData, AbiError>` |
+| `pack` | `Effect<UserOperation.Packed, AbiError>` |
+| `unpack` | `Effect<UserOperation.UserOperation, AbiError>` |
+| `logs` | `ReadonlyArray<Log>` |
+
+## Parameters
+
+### operation
+
+- **Type:** `UserOperation.Unsigned`
+
+A signed one works too.
+
+### on
+
+- **Type:** `UserOperation.On`
+
+`{ entryPoint, chainId }`: where it runs. The same operation has another hash on another chain,
+or through another entry point.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `AbiError` | a value does not fit: a nonce over 256 bits, a gas limit over 128 |
+| `AbiError` | `typedData` for entry point 0.6 or 0.7. They hash no typed data: sign the hash |

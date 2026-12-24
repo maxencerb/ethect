@@ -34,6 +34,7 @@ import * as Socket from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf } from "./address.ts";
+import { BATCH, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
@@ -41,13 +42,6 @@ import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
 import * as Token from "./token.ts";
 import * as Waking from "./waking.ts";
-
-/** The longest message the relay of Reown takes, in characters. */
-const LONGEST = 399_000;
-/** The most topics of one `irn_batchSubscribe`. */
-const BATCH = 500;
-/** The code a relay closes with when it does not want this client. */
-const UNWANTED = 3000;
 
 const TICK = 5000;
 const SETTLED = 5000;
@@ -178,8 +172,8 @@ export const make = (
       });
 
     /**
-     * Asks the relay, on this connection and on the next ones, for as long as someone waits. `limit`
-     * ends the wait: it fails, and is given the call.
+     * Asks the relay, on this connection and on the next ones, for as long as someone waits.
+     * `limit` ends the wait: it fails, and is given the call.
      */
     const ask = (
       method: string,
@@ -228,7 +222,9 @@ export const make = (
         return yield* unconfirmed("it had until the message was no longer good");
       });
 
-    /** Tells whoever waits to be listened to. After a failure, the next ones wait for another try. */
+    /**
+     * Tells whoever waits to be listened to. After a failure, the next ones wait for another try.
+     */
     const heard = (names: ReadonlyArray<string>, exit: Exit.Exit<void, RelayError>) => {
       for (const name of names) {
         const topic = topics.get(name);
@@ -296,6 +292,13 @@ export const make = (
     const refused = (to: Link, { first, method }: Call, error: unknown) => {
       const { message, data } = Read.fields(error);
       const said = [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", ");
+      // refused each time it comes: it was never taken
+      if (/PayloadSize/.test(said)) {
+        return new RelayError({
+          reason: "TooLong",
+          message: `This message is too long for the relay ${name}, which says ${said}`,
+        });
+      }
       // The relay may have taken it on the connection that was lost, and refuse what comes twice.
       if (method === "irn_publish" && first !== to)
         return unconfirmed(`it was sent twice, and refused the second time, ${said}`);
@@ -403,7 +406,9 @@ export const make = (
         }
       });
 
-    /** One connection, from open to close. It succeeds when nothing is wanted of the relay any more. */
+    /**
+     * One connection, from open to close. It succeeds when nothing is wanted of the relay any more.
+     */
     const connection = Effect.gen(function* () {
       const url = yield* Effect.mapError(dial, (error): Ending => ({ error }));
       const socket = yield* Socket.makeWebSocket(url).pipe(
@@ -476,7 +481,9 @@ export const make = (
         heard([...topics.keys()], Exit.fail(error));
       });
 
-    /** Open when another connection is to take the place of the one there is, or of the wait for it. */
+    /**
+     * Open when another connection is to take the place of the one there is, or of the wait for it.
+     */
     const anew = Latch.makeUnsafe(false);
     yield* Waking.listen({
       online: () => anew.openUnsafe(),

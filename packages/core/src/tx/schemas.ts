@@ -63,7 +63,9 @@ const txUnexplainedOf = (errors: ReadonlyArray<Schema.Top>): Schema.Top =>
 
 export const txUnexplained = once<typeof TxUnexplained>(() => txUnexplainedOf([]));
 
-/** The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`. */
+/**
+ * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`.
+ */
 export const txRevertedOf = (errors: ReadonlyArray<Schema.Top>): Schema.Top =>
   ofClass(TxReverted, "TxReverted", {
     reason: revertOf(errors, [txUnexplainedOf(errors)]),
@@ -109,6 +111,7 @@ export const txUnsupported = once<typeof TxUnsupported>(() =>
       "signing",
       "simulation",
       "creation",
+      "replacement",
     ]),
     message: Schema.String,
   }),

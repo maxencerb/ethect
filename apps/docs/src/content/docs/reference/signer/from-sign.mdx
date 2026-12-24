@@ -71,9 +71,9 @@ const Team = Layer.unwrap(
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender | Signer.Authorizer>`
+`Layer<Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests>`
 
-A layer that provides the three [services](/reference/signer/#the-services), with one
+A layer that provides every [service](/reference/signer/#the-services) of a signer, with one
 account: `address`. Building it cannot fail: nothing is asked of what signs until something
 is signed.
 

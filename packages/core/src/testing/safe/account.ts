@@ -18,6 +18,7 @@ import { Effect, type Scope } from "effect";
 import * as Bytes from "../../crypto/bytes.ts";
 import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/TestSafe.ts";
+import { word } from "../../internal/integer.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -31,16 +32,15 @@ import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts"
 import type { Error, Transport } from "../../transport/service.ts";
 import { pack, type Packed } from "../../tx/simulate/pack.ts";
 
-/** `execute(bytes32,bytes,bool)`, and the event of calls that failed in a transaction that did not. */
+/**
+ * `execute(bytes32,bytes,bool)`, and the event of calls that failed in a transaction that did not.
+ */
 const EXECUTE = Hash.keccak256Utf8("execute(bytes32,bytes,bool)").slice(0, 10);
 const FAILURE = Hash.keccak256Utf8("ExecutionFailure(bytes32,uint256)");
 
 /** Enough for any calls of a test. An estimate would fail for calls that revert. */
 const GAS = 16_000_000n;
 const ETHER = 10n ** 18n;
-
-const word = (value: bigint | number | string): string =>
-  (typeof value === "string" ? value.slice(2) : value.toString(16)).padStart(64, "0");
 
 /** Puts the code of a Safe at an address, for as long as the scope. */
 export const place = (
@@ -97,14 +97,17 @@ export const execute = Effect.fnUntraced(function* (
   if ((yield* ask(getBalance(owner, "latest"))) < ETHER) yield* ask(setBalance(owner, ETHER));
   const packed = pack(calls);
   const bytes = packed.slice(2).padEnd(Math.ceil(Hex.size(packed) / 32) * 64, "0");
-  const head = [safeTxHash, 96, keep ? 1 : 0, Hex.size(packed)].map(word).join("");
+  const head = `${safeTxHash.slice(2)}${[96, keep ? 1 : 0, Hex.size(packed)].map(word).join("")}`;
   const data: Hex.Hex = `0x${EXECUTE.slice(2)}${head}${bytes}`;
   const hash = yield* ask(sendTransaction({ from: owner, to: safe, data, gas: GAS }));
   yield* mined(hash);
   return hash;
 });
 
-/** What became of the transaction of an execution. One that reverted, or is not mined, used nothing up. */
+/**
+ * What became of the transaction of an execution. One that reverted, or is not mined, used nothing
+ * up.
+ */
 export const standing = (
   hash: Hash.Hash,
 ): Effect.Effect<"executed" | "failed" | "none", Error, Transport> =>

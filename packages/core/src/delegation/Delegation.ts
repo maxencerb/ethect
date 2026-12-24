@@ -23,7 +23,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Authorizer, Sender, Signer } from "../signer/service.ts";
+import type { Authorizer, Digests, Sender, Signer } from "../signer/service.ts";
 import type { UnsignedAuthorization } from "../signer/Signer.ts";
 import type * as Transport from "../transport/service.ts";
 import { delegate as delegateIn } from "../tx/options.ts";
@@ -35,7 +35,9 @@ import { check as checkOf } from "./check.ts";
 import * as Code from "./code.ts";
 import type { DelegationSkipped } from "./errors.ts";
 
-/** What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`. */
+/**
+ * What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`.
+ */
 export { TransactionError as Error } from "../crypto/errors.ts";
 export { DelegationSkipped as Skipped } from "./errors.ts";
 
@@ -55,7 +57,9 @@ export const of = (
     Effect.map(ask(getCode(account, block)), Code.fromCode),
   );
 
-/** The contract that the code of an account names: `0xef0100 ‖ address`. Any other code names none. */
+/**
+ * The contract that the code of an account names: `0xef0100 ‖ address`. Any other code names none.
+ */
 export const fromCode = (code: Hex.Hex): Option.Option<Address.Address> => Code.fromCode(code);
 
 /**
@@ -178,6 +182,10 @@ export const calibur: Delegate = {
  */
 export const batching: (
   delegate: Delegate,
-) => <E, R>(
-  signer: Layer.Layer<Signer | Sender | Authorizer, E, R>,
-) => Layer.Layer<Signer | Sender | Authorizer, E, R> = batchingOf;
+) => <L extends Layer.Layer<Signer | Sender | Authorizer, any, any>>(
+  signer: L,
+) => Layer.Layer<
+  Signer | Sender | Authorizer | Extract<Layer.Success<L>, Digests>,
+  Layer.Error<L>,
+  Layer.Services<L>
+> = batchingOf;

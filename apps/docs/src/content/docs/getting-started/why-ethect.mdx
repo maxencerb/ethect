@@ -87,8 +87,8 @@ else is installed with it.
 
 | Part | Import from | Holds |
 | --- | --- | --- |
-| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), [`Deploy`](/reference/deploy/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/), [`Erc4626`](/reference/standards/erc4626/), [`Erc2612`](/reference/standards/erc2612/) and its [`Permit`](/reference/standards/permit/) |
-| Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Signature`](/reference/signature/), [`Transaction`](/reference/transaction/), [`Delegation`](/reference/delegation/), [`TypedData`](/reference/signer/typed-data/), [`Block`](/reference/block/) |
+| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), [`Deploy`](/reference/deploy/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and [`Erc4626`](/reference/standards/erc4626/) |
+| Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Signature`](/reference/signature/), [`Transaction`](/reference/transaction/), [`Delegation`](/reference/delegation/), [`Blob`](/reference/blob/), [`TypedData`](/reference/signer/typed-data/), [`Block`](/reference/block/) |
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Amount`](/reference/primitives/amount/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
 | Seed phrases | `@ethect/core/mnemonic` | [`Mnemonic`](/reference/mnemonic/), and [ten word lists](/reference/mnemonic/#the-word-lists), each an import of its own |
@@ -96,11 +96,12 @@ else is installed with it.
 | Passkey wallet | `@ethect/core/coinbase` | [`CoinbaseWallet`](/reference/coinbase/), [`Popup`](/reference/coinbase/popup/): Coinbase's passkey wallet, in a popup |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
 | OP Stack | `@ethect/core/op-stack` | [`Deposit`](/reference/op-stack/deposit/), [`Withdrawal`](/reference/op-stack/withdrawal/), [`Fee`](/reference/op-stack/fee/), for Base, OP Mainnet, Unichain and others |
+| Smart accounts | `@ethect/core/erc4337` | [`SmartAccount`](/reference/erc4337/smart-account/), [`Bundler`](/reference/erc4337/bundler/), [`Paymaster`](/reference/erc4337/paymaster/), [`Passkey`](/reference/erc4337/passkey/) |
 | Safe accounts | `@ethect/core/safe` | [`Safe`](/reference/safe/), to send from one, [`SafeQueue`](/reference/safe/queue/), where its owners find what waits, and [`SafeApp`](/reference/safe/app/), for an app opened inside Safe\{Wallet} |
 | Sign in with Ethereum | `@ethect/core/siwe` | [`Siwe`](/reference/siwe/), for the browser and for the server, and [`Recap`](/reference/siwe/recap/) |
-| JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
-| Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) and its [`Relay`](/walletconnect/relay/): a package of its own, with no part of the WalletConnect SDK |
-| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/) |
+| JSON-RPC | `@ethect/core/rpc` | 170 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
+| Phones | `@ethect/walletconnect` | [`WalletConnect`](/walletconnect/) for an app, [`Wallet`](/walletconnect/wallet/) for a wallet, and the [`Relay`](/walletconnect/relay/) between them: a package of its own, with no part of the WalletConnect SDK |
+| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestCoinbase`](/reference/testing/test-coinbase/), [`TestSigner`](/reference/testing/test-signer/), [`TestBundler`](/reference/testing/test-bundler/), [`TestPasskey`](/reference/testing/test-passkey/) |
 | Experimental | `@ethect/core/experimental` | [frame transactions](/guides/frame-transactions/), which no mainnet runs yet |
 
 Three things run in the tests:

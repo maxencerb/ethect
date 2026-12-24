@@ -1,6 +1,15 @@
 import { expect } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Result } from "effect";
-import { type Address, Hash, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
+import {
+  type Address,
+  Blob,
+  Delegation,
+  Hash,
+  type Hex,
+  Signature,
+  Signer,
+  Tx,
+} from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -528,6 +537,9 @@ anvil("Safe.signer", (it) => {
       // a field it never takes, alone or not
       for (const asked of [
         one.pipe(Tx.fields({ gas: 50_000n })),
+        one.pipe(
+          Tx.fields({ sidecar: new Blob.Sidecar({ blobs: [], commitments: [], proofs: [] }) }),
+        ),
         one.pipe(Tx.fields({ nonce: 0, maxFeePerGas: 1n })),
         two.pipe(Tx.fields([{ nonce: 0 }, { gas: 50_000n }])),
       ]) {
@@ -566,6 +578,25 @@ anvil("Safe.signer", (it) => {
       expect(yield* refused(signing)).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
       expect(owner.asked).toEqual([]);
       expect((yield* Safe.info(safe)).nonce).toBe(0);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("refuses Tx.delegate: neither the Safe nor its owner takes the code", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      // the key of the owner is the one that would sign the authorization
+      for (const make of [Safe.signer, Safe.proposer]) {
+        const refused = yield* Tx.submit([pay(1n)]).pipe(
+          Tx.delegate(Delegation.simple7702.address),
+          Effect.provide(make(safe).pipe(Layer.provideMerge(owner.layer))),
+          Effect.flip,
+        );
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+      }
+      expect(owner.asked).toEqual([]);
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+      expect(yield* Delegation.of(alice.address)).toEqual(Option.none());
     }).pipe(Effect.provide(SafeQueue.memory)),
   );
 

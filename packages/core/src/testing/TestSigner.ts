@@ -1,23 +1,28 @@
-/** A signer for tests of sending, over the accounts a node has unlocked: no key, no signing code. */
+/**
+ * A signer for tests of sending, over the accounts a node has unlocked: no key, no signing code.
+ */
 import { Effect, type Layer, Predicate } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
-import { beyond, set, uncreatable } from "../internal/fields.ts";
+import { blobbed, listed, ofEach, set, uncreatable } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
+import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
+import { irreplaceable } from "../signer/irreplaceable.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
+import { unanswered } from "../signer/unanswered.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { reverted } from "../tx/declared.ts";
-import { creation, TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
+import { changed, creation, TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 
@@ -64,12 +69,11 @@ export const accounts: readonly [
   "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
 ] satisfies ReadonlyArray<Hex.Hex> as never;
 
-/** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
+/**
+ * The kind of the handles it gives: the id of one is the hash of the transaction that ran the
+ * calls.
+ */
 const KIND = "batch";
-
-const isList = (
-  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
-): fields is ReadonlyArray<Tx.Fields> => Array.isArray(fields);
 
 /**
  * The gas to send a transaction with: what was set, or the node's estimate and
@@ -98,11 +102,14 @@ const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
       : new TxLost({ reason: "unanswered", receipts: [], cause }),
   );
 
-/** A node that did not answer is a signer that cannot be reached. */
-const unreachable = (error: Error) =>
-  error._tag === "RpcError"
-    ? new SignerError({ reason: "Unknown", message: error.message, cause: error })
-    : new SignerError({ reason: "Disconnected", message: error.message });
+/** The receipts of those that are in a block, as far as the node says. */
+const minedOf = (hashes: ReadonlyArray<Hash.Hash>) =>
+  Effect.map(
+    Effect.forEach(hashes, (hash) =>
+      Effect.orElseSucceed(ask(getTransactionReceipt(hash)), () => null),
+    ),
+    (receipts) => receipts.flatMap((receipt) => receipt ?? []),
+  );
 
 const noKey = (what: string) =>
   new SignerError({
@@ -135,15 +142,19 @@ const service = (
     from: Address.Address,
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
-    fields: (index: number) => Tx.Fields | undefined,
+    fields: ReadonlyArray<Tx.Fields>,
   ) =>
     Effect.gen(function* () {
       const hashes: Array<Hash.Hash> = [];
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
-        const hash = yield* one(from, call, fields(index), calls.length === 1).pipe(
+        const hash = yield* one(from, call, fields[index], calls.length === 1).pipe(
+          // nobody has the hash of this one, so it is no `TxPartial`: that says which calls are
+          // left
+          Effect.catchTag("TxLost", (lost) =>
+            Effect.flatMap(minedOf(hashes), (receipts) => Effect.fail(changed(lost, { receipts }))),
+          ),
           Effect.mapError((error) => {
-            // of one that nobody answered for, no `pending`: the calls before it are not the list
             if (index === 0 || error._tag === "TxLost") return error;
             const cause =
               error._tag === "EstimateReverted"
@@ -162,21 +173,24 @@ const service = (
     from: Address.Address,
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
-    fields?: Tx.Fields,
+    fields?: Tx.Fields | ReadonlyArray<Tx.Fields>,
   ) =>
     Effect.gen(function* () {
       if (atomic === "unsupported") {
         return yield* unsupported("atomic", "This TestSigner runs no several calls as one");
       }
+      const refused = listed(fields);
+      if (refused !== undefined) return yield* refused;
+      const shared = set(fields as Tx.Fields | undefined);
       const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
       if (batch.length < calls.length) return yield* creation();
-      const request = { ...Batch.request(from, batch), ...set(fields) };
+      const request = { ...Batch.request(from, batch), ...shared };
       const gas = yield* gasOf(
         request,
         (data) => new Reverted(Batch.failure(data)),
         Batch.override(from),
       );
-      const id = yield* batches.send(from, batch, { ...set(fields), gas }, sending);
+      const id = yield* batches.send(from, batch, { ...shared, gas }, sending);
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
     }).pipe(Effect.mapError(explained));
@@ -191,7 +205,7 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: set, delegate }) =>
+      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: given, delegate }) =>
         Effect.gen(function* () {
           if (delegate !== undefined) {
             return yield* unsupported(
@@ -203,21 +217,22 @@ const service = (
           if (lacking !== undefined) {
             return yield* unsupported("capability", `TestSigner has no capability "${lacking}"`);
           }
-          const fields = (index: number) => (isList(set) ? set[index] : set);
-          const type = calls
-            .map((_, index) => beyond(fields(index)))
-            .find(Predicate.isNotUndefined);
-          if (type !== undefined) {
-            return yield* unsupported("signing", `TestSigner sends no transaction of type ${type}`);
+          const fields = ofEach(calls, given);
+          if (fields.some(blobbed)) {
+            return yield* unsupported(
+              "signing",
+              "TestSigner sends no blobs: send them with Signer.privateKey",
+            );
           }
           const refused = calls
-            .map((call, index) => uncreatable(call, fields(index)))
+            .map((call, index) => uncreatable(call, fields[index]))
             .find(Predicate.isNotUndefined);
           if (refused !== undefined) return yield* refused;
           return calls.length > 1 && together
-            ? yield* asOne(from, chainId, calls, fields(0))
+            ? yield* asOne(from, chainId, calls, given)
             : yield* each(from, chainId, calls, fields);
         }),
+      replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),
       status: (handle) =>
         Effect.gen(function* () {
           if (handle.kind !== KIND) {
@@ -242,7 +257,7 @@ const service = (
             hashes,
           } as const;
         }).pipe(
-          Effect.mapError((error) => (error._tag === "SignerError" ? error : unreachable(error))),
+          Effect.mapError((error) => (error._tag === "SignerError" ? error : unanswered(error))),
         ),
       signTransaction: () =>
         Effect.fail(

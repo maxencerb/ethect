@@ -37,7 +37,10 @@ import {
 } from "./configuration.ts";
 import { isForever, keyOf as keyIn, memoryOf, ruled, ruleOf } from "./memory.ts";
 
-/** The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching` lists. */
+/**
+ * The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching`
+ * lists.
+ */
 export interface Rule {
   /** The function: its rules object says which memory the rule is for. */
   readonly fn: Fn.Any;
@@ -96,10 +99,10 @@ export const rule = <A, E, F>(
 const made = (said: Omit<Configuration, "registry" | "keep">) =>
   Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined });
 
-/** What a store's step gives when it failed or died: `orElse`, unless it was interrupted. */
-const survived = <A>(step: Effect.Effect<A, unknown>, orElse: A) =>
+/** A store's step, which gives nothing when it failed or died, unless it was interrupted. */
+const survived = <A>(step: Effect.Effect<A, unknown>) =>
   Effect.catchCause(step, (cause) =>
-    Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.succeed(orElse),
+    Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.undefined,
   );
 
 /**
@@ -121,27 +124,15 @@ const keeping =
         const time = Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
         return Duration.isZero(time)
           ? Effect.succeed(value)
-          : Effect.as(
-              survived(
-                Effect.suspend(() => store.set(where, bytes, time)),
-                undefined,
-              ),
-              value,
-            );
+          : Effect.as(survived(Effect.suspend(() => store.set(where, bytes, time))), value);
       }),
     );
     if (!stored) return asked;
-    return Effect.flatMap(
-      survived(
-        Effect.suspend(() => store.get(where)),
-        undefined,
-      ),
-      (bytes) => {
-        if (bytes === undefined) return asked;
-        const found = decode(bytes as Hex.Hex);
-        return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
-      },
-    );
+    return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (bytes) => {
+      if (bytes === undefined) return asked;
+      const found = decode(bytes as Hex.Hex);
+      return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
+    });
   };
 
 /**
@@ -236,7 +227,10 @@ export const cacheOf = <A, E, F>(
     return Effect.succeed(memory.cache as never);
   });
 
-/** The request a key stands for, with its function's weight: at the latest block for a key without one. */
+/**
+ * The request a key stands for, with its function's weight: at the latest block for a key without
+ * one.
+ */
 const requestOf = (blockless: boolean, key: string, weight: bigint | undefined): Request => {
   const parts = key.split(":");
   const block = blockless ? "latest" : parts.shift()!;

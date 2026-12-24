@@ -120,15 +120,21 @@ export interface Cursor {
 export interface Page<E extends Events> extends Cursor {
   /** The first block of the page. One that does not follow the page before means a reorg. */
   readonly fromBlock: bigint;
-  /** The latest block of the chain when the page was read. */
+  /**
+   * The latest block of the chain when the page was read, or the `"safe"` or `"finalized"` one with
+   * such `confirmations`.
+   */
   readonly head: bigint;
   readonly events: ReadonlyArray<Of<E>>;
 }
 
 /** Which events to watch, and how. */
 export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock"> {
-  /** Only events this deep. Default `0`: at once, and a reorg may take one back (`log.removed`). */
-  readonly confirmations?: number;
+  /**
+   * Only events this deep: under as many blocks, or in a block the node calls `"safe"` or
+   * `"finalized"`. Default `0`: at once, and a reorg may take one back (`log.removed`).
+   */
+  readonly confirmations?: number | "safe" | "finalized";
   /** How often to ask a transport that cannot push. Default: the block time. */
   readonly interval?: Duration.Input;
 }

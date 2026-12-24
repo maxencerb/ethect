@@ -44,17 +44,21 @@ export const request = (from: Address.Address, calls: ReadonlyArray<Packed>) => 
   data: pack(calls),
 });
 
+/** `ASKED` of `Batch.sol`: "which call failed?", in ASCII. */
+const ASKED: Hex.Hex = "0x77686963682063616c6c206661696c65643f0000000000000000000000000000";
+
 /**
  * The state a batch of `account` is estimated on: the account with the code
- * its transaction will find there.
+ * its transaction will find there, asked to say which call fails. The
+ * transaction itself does not say: no wallet does.
  */
 export const override = (account: Address.Address): StateOverride.StateOverride => ({
-  [account]: { code: runtime },
+  [account]: { code: runtime, stateDiff: { [ASKED]: `0x${"1".padStart(64, "0")}` } },
 });
 
 /**
- * What a batch that fails reverts with, taken apart: which call failed, and
- * what that call reverted with. `Batch.sol` writes the first before the second.
+ * What an estimate over {@link override} fails with, taken apart: which call
+ * failed, and what that call reverted with.
  */
 export const failure = (
   data: Hex.Hex | undefined,
@@ -140,7 +144,10 @@ export interface Batches {
    * stays until another one is.
    */
   readonly settle: Effect.Effect<void, Error>;
-  /** Makes an account of the transport in context a contract, which runs batches, until the scope closes. */
+  /**
+   * Makes an account of the transport in context a contract, which runs batches, until the scope
+   * closes.
+   */
   readonly hold: (account: Address.Address) => Effect.Effect<void, Error, Transport>;
   /** The accounts that have `Batch.sol`'s code now, with the code to put back. */
   readonly placed: Effect.Effect<ReadonlyArray<Lent>>;
@@ -169,7 +176,8 @@ export const resume = (
   );
 
 const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
-  // One change of code at a time: a second batch must not take the first one's code for the account's own.
+  // One change of code at a time: a second batch must not take the first one's code for the
+  // account's own.
   const lock = yield* Semaphore.make(1);
   const placed = new Set<Placed>(found);
 
@@ -183,7 +191,8 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
   const place = (transport: Transport["Service"], account: Address.Address) =>
     Effect.gen(function* () {
       const code = yield* ask(getCode(account, "latest"));
-      // Left there by a wallet that is gone, such as one of a page that was closed: no code of its own.
+      // Left there by a wallet that is gone, such as one of a page that was closed: no code of its
+      // own.
       const own = code === runtime ? "0x" : code;
       // Written down before the node is asked: whoever is stopped meanwhile knows what to put back.
       const entry: Placed = { transport, account, own, pending: new Set(), held: false };

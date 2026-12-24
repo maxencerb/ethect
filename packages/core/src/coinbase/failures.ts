@@ -2,14 +2,15 @@
  * What the provider rejects with: an error object of EIP-1193, by its code. The
  * wallet's own errors go through as it sent them.
  */
-import { Cause, Data, Option, Schema } from "effect";
+import { Data } from "effect";
+import { isWire } from "../internal/isWire.ts";
 import { codes } from "../internal/rpcCodes.ts";
-import * as RpcError from "../errors/RpcError.ts";
+import type * as RpcError from "../errors/RpcError.ts";
 import { notSent } from "../signer/refusals.ts";
 
 export type Failure = typeof RpcError.Wire.Type;
 
-/** The person said no, or closed the window. */
+/** The person said no, or closed the window before anything could be sent. */
 export const rejected = (message: string): Failure => ({
   code: codes.UserRejectedRequest,
   message,
@@ -31,21 +32,10 @@ export const internal = (message: string): Failure => ({ code: codes.InternalErr
 export const unopened = (message: string): Failure => ({ ...internal(message), data: notSent });
 
 /**
- * What ended a request, with a code whatever it is. A defect is told by its kind alone: what it
- * says may hold what was being read.
+ * What the wallet itself refused. Its window is its own to close: the page closes it for the rest.
  */
-export const ended = <E>(cause: Cause.Cause<E>): E | Failure =>
-  Option.getOrElse(Cause.findErrorOption(cause), () => {
-    const defect = Cause.squash(cause);
-    const kind = defect instanceof Error ? defect.name : typeof defect;
-    return internal(`The page failed while the wallet was asked: ${kind}`);
-  });
-
-/** What the wallet itself refused. Its window is its own to close: the page closes it for the rest. */
 export class Refused extends Data.TaggedError("Refused")<{ readonly failure: Failure }> {}
-
-const isFailure = Schema.is(RpcError.Wire);
 
 /** An error of the wallet, as it sent it. One without a code or a message gets them. */
 export const sent = (error: unknown): Failure =>
-  isFailure(error) ? error : internal("The wallet answered with an error that cannot be read");
+  isWire(error) ? error : internal("The wallet answered with an error that cannot be read");

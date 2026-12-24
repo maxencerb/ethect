@@ -18,13 +18,17 @@ import {
   token,
 } from "./support.ts";
 
-/** Asks `before` ahead of each `eth_getLogs` for a range: it fails in place of the node. */
+/**
+ * Asks `before` ahead of each `eth_getLogs`, with how many blocks it is for: it fails in place of
+ * the node. The blocks next to the head are asked for one by one, by their hash.
+ */
 const logs = (before: (blocks: number) => Effect.Effect<void, Transport.Error>) =>
   Transport.wrap({
     request: (request, next) => {
       const [filter] = (request.params ?? []) as [{ fromBlock?: string; toBlock?: string }?];
-      if (request.method !== "eth_getLogs" || filter?.fromBlock === undefined) return next(request);
-      const blocks = Number(filter.toBlock) - Number(filter.fromBlock) + 1;
+      if (request.method !== "eth_getLogs") return next(request);
+      const blocks =
+        filter?.fromBlock === undefined ? 1 : Number(filter.toBlock) - Number(filter.fromBlock) + 1;
       return Effect.andThen(before(blocks), next(request));
     },
   });
@@ -40,9 +44,10 @@ layer(Local.chain(first, { node }), { buildPerTest: true, excludeTestServices: t
     it.effect("reads a long past from a node that takes ten blocks at a time", () =>
       Effect.gen(function* () {
         const usdc = yield* token;
-        const values = Array.from({ length: 25 }, (_, i) => i + 1);
+        // the last 16 blocks are read one by one: two ranges of ten come before them
+        const values = Array.from({ length: 40 }, (_, i) => i + 1);
         for (const value of values) yield* mint(usdc, ALICE, BigInt(value));
-        const accepted = yield* Ref.make(0);
+        const ranges = yield* Ref.make(0);
         const Picky = through(
           logs((blocks) =>
             blocks > 10
@@ -52,13 +57,13 @@ layer(Local.chain(first, { node }), { buildPerTest: true, excludeTestServices: t
                     message: "query exceeds max block range of 10",
                   }),
                 )
-              : Ref.update(accepted, (count) => count + 1),
+              : Ref.update(ranges, (count) => (blocks > 1 ? count + 1 : count)),
           ),
         );
         yield* amountsBecome(...values).pipe(
           Effect.provide(indexing([usdc], yield* temporaryDatabase).pipe(Layer.provide(Picky))),
         );
-        assert.isAtLeast(yield* Ref.get(accepted), 3);
+        assert.isAtLeast(yield* Ref.get(ranges), 2);
       }),
     );
 

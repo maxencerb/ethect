@@ -12,7 +12,6 @@ import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
-import type * as Hex from "../../primitives/Hex.ts";
 import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
@@ -23,25 +22,25 @@ import { room } from "../../tx/simulate/room.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
 import type * as Fees from "./fees.ts";
-import * as Refusals from "../refusals.ts";
 import { added } from "./gasMargin.ts";
 
 type Request = TransactionRequest.TransactionRequest;
 
 /**
- * A call as a node runs it to measure it. Of the fields that were set, only two go with it: the
- * access list changes what the call costs, and the authorizations what code it runs.
+ * A call as a node runs it to measure it. Of the fields that were set, only three go with it: the
+ * access list changes what the call costs, the authorizations what code it runs, and a contract
+ * can read the names of the blobs.
  */
 const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
-  { accessList, authorizationList }: Tx.Fields,
+  { accessList, authorizationList, blobVersionedHashes }: Tx.Fields,
 ): Request => ({
   from,
   data,
   value,
   ...(to === undefined ? {} : { to }),
-  ...set({ accessList, authorizationList }),
+  ...set({ accessList, authorizationList, blobVersionedHashes }),
 });
 
 const unapplied = () =>
@@ -98,17 +97,6 @@ export const single = (
         (gas) => gas,
       );
 
-/**
- * The revert of a call, or the answer as it is when it is about the account
- * that sends: a node may say "insufficient funds" with the code of a revert.
- */
-const revertOf = (
-  call: number,
-  data: Hex.Hex | undefined,
-  error: RpcError.RpcError,
-): Reverted | RpcError.RpcError =>
-  Refusals.of(error) === undefined ? new Reverted({ call, data }) : error;
-
 /** What the gas of a call is: what it uses, and the limit it is sent with. */
 export interface Measured {
   readonly used: bigint;
@@ -157,12 +145,6 @@ export const measurable = (
     ? Effect.fail(unsupported("on this chain it gives the limit of a call as what the call used"))
     : Effect.void;
 
-/**
- * What a frame needs, from what it used: half as much again. A refund lowers what is used below
- * what had to be there, and a call passes on 63/64 of what it has at most.
- */
-export const enough = (used: bigint): bigint => (used * 3n) / 2n;
-
 /** What one simulated call used, or why it failed. */
 export const usedBy = (
   call: Simulate.Call,
@@ -174,7 +156,7 @@ export const usedBy = (
   const error = RpcError.fromWire(call.error);
   return Effect.fail(
     error.reason._tag === "ExecutionReverted"
-      ? revertOf(index, error.reason.data ?? returned, error)
+      ? new Reverted({ call: index, data: error.reason.data ?? returned })
       : // it failed without reverting: out of gas, or no funds for its value
         error,
   );
@@ -246,8 +228,8 @@ export const measure: (
     const [only] = calls;
     if (only !== undefined && calls.length === 1) {
       const gas = yield* alone(from, only, fields[0] ?? {}, blockGas, under).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }, error) =>
-          Effect.fail(lone(revertOf(0, data, error), true)),
+        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
+          Effect.fail(lone(new Reverted({ call: 0, data }), true)),
         ),
       );
       return [gas];

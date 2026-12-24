@@ -24,6 +24,7 @@ const senderOf = (accounts: ReadonlyArray<Address.Address>) =>
     accounts: Effect.succeed(accounts),
     capabilities: () => unused("capabilities"),
     submit: () => unused("submit"),
+    replace: () => unused("replace"),
     status: () => unused("status"),
     signTransaction: () => unused("signTransaction"),
   });
