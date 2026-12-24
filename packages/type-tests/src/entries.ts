@@ -13,17 +13,20 @@ export type { Deep };
 type Values = "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call";
 type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626";
-type Sending = "Tx" | "Signer" | "Signing" | "Signature" | "Wallets" | "Connection";
+type Sending = "Tx" | "Signer" | "Signing" | "Wallets" | "Connection";
+type Signed = "Signature" | "Transaction";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
-expectType<Same<keyof typeof Core, Values | Contracts | Standards | Sending | Nodes | Errors>>();
+type Names = Values | Contracts | Standards | Sending | Signed | Nodes | Errors;
+expectType<Same<keyof typeof Core, Names>>();
 
 type Namespaces = "Eth" | "Net" | "Web3" | "Txpool" | "Debug" | "Wallet" | "Anvil" | "Evm";
 expectType<Same<Extract<keyof typeof Rpc, Namespaces>, Namespaces>>();
 expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" | "Subscription">>();
-// the values and the transports are the main entry's, and not also here. One name is in both
-// for two things: the blocks a program watches, and the shape of a block on the wire
-expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, "Block">>();
+// the values and the transports are the main entry's, and not also here. Two names are in both,
+// each for two things: the blocks a program watches and the bytes of a transaction, and the shape
+// of a block and of a transaction on the wire
+expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, "Block" | "Transaction">>();
 
 // a few chains, each a constant of its own: a program ships the ones it names
 type Mainnets = "mainnet" | "base" | "optimism" | "arbitrum" | "polygon";

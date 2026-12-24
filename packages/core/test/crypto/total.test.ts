@@ -6,6 +6,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
 import * as Message from "../../src/crypto/Message.ts";
+import * as Rlp from "../../src/crypto/Rlp.ts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
 import { recoverable } from "../../src/crypto/signature/recoverable.ts";
@@ -50,6 +51,20 @@ const Garbage = Schema.Struct({
   maxPriorityFeePerGas: Schema.UndefinedOr(Schema.BigInt),
   accessList: Schema.UndefinedOr(
     Schema.Array(Schema.Struct({ address: Text, storageKeys: Schema.Array(Text) })),
+  ),
+  maxFeePerBlobGas: Schema.UndefinedOr(Schema.BigInt),
+  blobVersionedHashes: Schema.UndefinedOr(Schema.Array(Text)),
+  authorizationList: Schema.UndefinedOr(
+    Schema.Array(
+      Schema.Struct({
+        chainId: Schema.Number,
+        address: Text,
+        nonce: Schema.Number,
+        yParity: Schema.Number,
+        r: Text,
+        s: Text,
+      }),
+    ),
   ),
   type: Schema.UndefinedOr(Schema.String),
 });
@@ -101,14 +116,30 @@ describe("nothing throws", () => {
       ];
       areResults(
         transactions.flatMap((transaction) => [
-          Transaction.serialize(transaction),
-          Transaction.serialize(transaction, { r, s, yParity }),
-          Transaction.digest(transaction),
+          Transaction.serializeResult(transaction),
+          Transaction.serializeResult(transaction, { r, s, yParity }),
+          Transaction.digestResult(transaction),
         ]),
       );
-      areResults([Transaction.serialize(valid, { r, s, yParity }), Transaction.hash(text)]);
+      areResults([
+        Transaction.serializeResult(valid, { r, s, yParity }),
+        Transaction.hashResult(fields, { r, s, yParity }),
+        Transaction.parseResult(text),
+        Transaction.senderResult(text),
+      ]);
     },
   );
+
+  it.prop("Transaction, from any bytes after the byte of a type", [Schema.Uint8Array], ([rest]) => {
+    const digits = Hex.fromBytes(rest).slice(2);
+    areResults([Rlp.decode(rest), Transaction.parseResult(`0x${digits}`)]);
+    for (const type of ["01", "02", "03", "04", "c0", "f8", "ff"]) {
+      areResults([
+        Transaction.parseResult(`0x${type}${digits}`),
+        Transaction.senderResult(`0x${type}${digits}`),
+      ]);
+    }
+  });
 
   it.prop("Message", [Schema.String, Text], ([text, raw]) => {
     areResults([Message.digest(text), Message.digest({ raw })]);

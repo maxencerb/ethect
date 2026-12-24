@@ -305,7 +305,7 @@ anvil("a local signer signs a transaction", (it) => {
       const viem = { ...call, ...fields, chainId: ANVIL } as TransactionSerializable;
       assert.strictEqual(signed.raw, yield* Effect.promise(() => bob.viem.signTransaction(viem)));
       assert.deepStrictEqual(seen, [
-        ok(Transaction.digest({ ...call, ...fields, chainId: ANVIL })),
+        ok(Transaction.digestResult({ ...call, ...fields, chainId: ANVIL })),
       ]);
 
       // the address of one account, the key of another, through either way of signing elsewhere
@@ -313,7 +313,7 @@ anvil("a local signer signs a transaction", (it) => {
       const Device = Signer.make({
         address: bob.address,
         signTransaction: (transaction) =>
-          Effect.succeed(kms(carol)(ok(Transaction.digest(transaction)))),
+          Effect.succeed(kms(carol)(ok(Transaction.digestResult(transaction)))),
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),
       });
@@ -427,7 +427,9 @@ anvil("signers that sign elsewhere send", (it) => {
         address: bob.address,
         signTransaction: (transaction) =>
           Effect.succeed(
-            Signature.toHex(ok(Secp256k1.sign(ok(Transaction.digest(transaction)), carol.key))),
+            Signature.toHex(
+              ok(Secp256k1.sign(ok(Transaction.digestResult(transaction)), carol.key)),
+            ),
           ),
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),
@@ -448,7 +450,7 @@ anvil("signers that sign elsewhere send", (it) => {
         address: bob.address,
         signTransaction: (transaction) => {
           asked.push(transaction);
-          return Effect.succeed(kms(bob)(ok(Transaction.digest(transaction))));
+          return Effect.succeed(kms(bob)(ok(Transaction.digestResult(transaction))));
         },
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),
