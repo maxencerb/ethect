@@ -326,12 +326,12 @@ What a signer does not know is absent, and never guessed.
 
 ### Tx.Handle
 
-An id only its signer can resolve: a wallet batch today, a user operation tomorrow.
+An id only its signer can resolve, such as a wallet batch.
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Handle"` | |
-| `kind` | `"eip5792"`, or a signer's own | what the id is: a signer refuses a kind it did not give |
+| `kind` | `"eip5792"` for a wallet, `"eip8141"` for a [`FrameSigner`](/reference/experimental/frame-signer/), or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
 | `from` | `Address.Address` | the account that sent the calls |
 | `chainId` | `number` | the chain they are on |

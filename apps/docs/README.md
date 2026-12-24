@@ -8,11 +8,11 @@ coverage check fails when a public module or method has no page.
 
 The site follows the package, which has one entry point per part of the library.
 
-| Part of the sidebar                                                                                              | URL prefix                                    | Documents                                                                   |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
-| Introduction, Guides, Concepts                                                                                   | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do   |
-| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens` and `@ethect/core/testing` |
-| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                        |
+| Part of the sidebar                                                                                                            | URL prefix                                    | Documents                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Introduction, Guides, Concepts                                                                                                 | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                |
+| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing, Experimental | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `@ethect/core/testing` and `@ethect/core/experimental` |
+| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                                             | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                     |
 
 - **Two navigation trees** share one rail. Guides contains learning material. Reference
   contains the core API and JSON-RPC. Use the header or the mobile drawer to switch trees
@@ -142,7 +142,9 @@ what they need. Open the nearest existing page next to yours and match it.
   `Quantity`, `Transport`, `Eip1193` and the errors come from `@ethect/core`. `Ens` comes from
   `@ethect/core/ens`. The chains come from `@ethect/core/chains`. The namespaces, the wire
   types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
-  `@ethect/core/testing`. The gates refuse anything else.
+  `@ethect/core/testing`, and frame transactions from `@ethect/core/experimental`. The gates
+  refuse anything else.
+- **What is experimental says so** in the first sentence of its page, with what runs it today.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
 - **A guide ends with `## Under the hood`**: what is sent, in order, as a

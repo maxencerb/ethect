@@ -288,7 +288,7 @@ that request.
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
-| account abstraction, OP Stack and ZKsync extensions | none |
+| ERC-4337 accounts, OP Stack and ZKsync extensions | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps

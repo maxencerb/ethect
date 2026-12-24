@@ -1,0 +1,192 @@
+---
+title: Signers with frames (FrameSigner)
+description: Signers whose transactions are frame transactions. Tx.send then sends several calls as one transaction, all or nothing. Experimental, after EIP-8141.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Experimental: a signer whose transactions are [frame transactions](/guides/frame-transactions/),
+which only the test builds of geth, reth and ethrex run today. Put it where
+[`Signer.privateKey`](/reference/signer/private-key/) is, and `Tx.send` sends several calls as
+one transaction, all or nothing.
+
+```ts {13,21-24}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Chain, Transport, Tx } from "@ethect/core";
+import { FrameSigner } from "@ethect/core/experimental";
+
+const devnet = Chain.make({
+  id: 1337,
+  name: "Devnet",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: ["http://localhost:8545"] },
+});
+
+const Me = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)));
+
+const Node = Transport.layer(devnet).pipe(Layer.provide(FetchHttpClient.layer));
+
+const ALICE = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const BOB = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
+
+// One transaction, and one receipt.
+const receipts = await Tx.send([
+  { to: ALICE, value: 10n ** 15n },
+  { to: BOB, value: 10n ** 15n },
+]).pipe(Effect.provide([Me, Node]), Effect.runPromise);
+```
+
+```ts
+import { FrameSigner } from "@ethect/core/experimental";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`FrameSigner.privateKey(key, options?)`](#privatekey) | layer | An account with no code, over a private key. |
+| [`FrameSigner.fromSign(signer, options?)`](#fromsign) | layer | The same over anything that signs 32 bytes: a KMS, an HSM. |
+| [`FrameSigner.make(account, options?)`](#make) | layer | An account of any kind, with the keys it checks. |
+| [`FrameSigner.Options`](#framesigneroptions) | type | How long a transaction may wait. |
+| [`FrameSigner.Account`](#framesigneraccount) | type | What `make` takes. |
+
+## privateKey
+
+`(key: Redacted<string>, options?: FrameSigner.Options) => Layer<Signer | Sender, Signer.Error>`
+
+Both [services](/reference/signer/#the-services), for the account of a key. The key is always a
+`Redacted`, and is never written anywhere. A value that is no key fails the layer with
+`Signer.Error` `"InvalidKey"`.
+
+```ts {6}
+import { Config, Effect, Layer } from "effect";
+import { FrameSigner } from "@ethect/core/experimental";
+
+const Me = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    FrameSigner.privateKey(key, { expiresIn: "5 minutes" }),
+  ),
+);
+```
+
+`Signer.signMessage` and `Signer.signTypedData` sign as with `Signer.privateKey`. Only
+transactions differ.
+
+## fromSign
+
+`(signer: { address, sign }, options?: FrameSigner.Options) => Layer<Signer | Sender>`
+
+The key is held elsewhere. `sign` takes 32 bytes and gives `r ‖ s ‖ v` in 65 bytes, or `r ‖ s` in
+64. It is what [`Signer.fromSign`](/reference/signer/from-sign/) takes.
+
+```ts {7}
+import type { Effect } from "effect";
+import type { Address, Hex, Signer } from "@ethect/core";
+import { FrameSigner } from "@ethect/core/experimental";
+
+type Sign = (digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>;
+
+const kms = (address: Address.Address, sign: Sign) => FrameSigner.fromSign({ address, sign });
+```
+
+## make
+
+`(account: FrameSigner.Account, options?: FrameSigner.Options) => Layer<Sender>`
+
+An account whose own code says who may send. You give the [provers](/reference/experimental/prover/)
+of its keys, and what its contract is given to check.
+
+```ts {10-14}
+import { Effect, Layer, type Redacted } from "effect";
+import type { Address } from "@ethect/core";
+import { FrameSigner, Prover } from "@ethect/core/experimental";
+
+const twoKeys = (address: Address.Address, laptop: Redacted.Redacted<string>, phone: Redacted.Redacted<string>) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const first = yield* Prover.privateKey(laptop);
+      const second = yield* Prover.privateKey(phone);
+      return FrameSigner.make({
+        address,
+        proofs: [first, second],
+        verify: { data: "0x01", gas: { execution: 40_000n, state: 0n } },
+      });
+    }),
+  );
+```
+
+It gives a `Sender` and no `Signer`: how such an account signs a message is between it and its
+contract.
+
+## FrameSigner.Options
+
+| Field | Type | Default | Sets |
+| --- | --- | --- | --- |
+| `expiresIn` | `Duration.Input`, as `"5 minutes"` | none | how long a transaction may wait for its block. Later, no block takes it |
+
+## FrameSigner.Account
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `address` | `Address.Address` | the account that sends |
+| `proofs` | `ReadonlyArray<Prover.Prover>` | who proves that it accepts. Each one takes the place of a call |
+| `verify.data` | `Hex.Hex` (optional) | what the code of the account is given to check |
+| `verify.gas` | [`Frame.Gas`](/reference/experimental/frame/#framegas) (optional) | what that check may use. An account with code needs it: no node measures it |
+
+## Behavior
+
+- **Calls are sent together, or not at all.** `Tx.plan` gives one step, whatever `batch` says but
+  `"never"`.
+- **It gives a [handle](/reference/tx/wait/#txhandle)**, of the kind `"eip8141"`. Its `id` is the
+  hash of the transaction. `Tx.wait` needs a `FrameSigner` in context for it, also after a reload.
+- **The next transaction waits for the block of the one before.** A node takes no second one of an
+  account. Only what this signer sent is waited for. To replace a transaction that waits, set its
+  `nonce` and higher fees in `fields`: nothing is waited for then.
+- **`fields` sets four things.** `nonce`, `maxFeePerGas` and `maxPriorityFeePerGas` are those of the
+  transaction: the first call that sets one is read. `gas` is per call, and is used for both of its
+  [limits](/reference/experimental/frame/#framegas). With it, the call is not run first.
+- **A revert says which call failed.** `call` is its index among yours. The reason is found by
+  running the calls again on the block before, when the node has `eth_simulateV1`.
+- **A transaction is dropped** once another one took its nonce, or its time is over.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Tx.Reverted` | | a call would revert: nothing was sent |
+| `Tx.Unsupported` | `"creation"` | a call without `to`: a frame creates no contract. Call a factory |
+| `Tx.Unsupported` | `"atomic"` | more calls than one transaction takes. With one key that is 62, or 61 with `expiresIn` |
+| `Tx.Unsupported` | `"gas"` | the node cannot run the calls together. Set `gas` in the `fields` of each |
+| `Tx.Unsupported` | `"signing"` | a field with no place in a frame transaction: `gasPrice`, `accessList`, `type` |
+| `Tx.Unsupported` | `"capability"` | a wallet capability that is not `optional`, such as a paymaster |
+| `Signer.Error` | `"InvalidKey"` | the value is no key, or `sign` gave the signature of another account |
+| `Signer.Error` | `"Unauthorized"` | `from` is another account |
+| `Signer.Error` | `"ChainMismatch"` | the calls are for another chain than the transport's |
+| `Signer.Error` | `"Unknown"` | the node does not know a transaction this signer did not send |
+| `RpcError` | | the node refused the transaction. One that does not run EIP-8141 refuses its type |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`submit({ calls, fields })`">
+    <Case when="this signer sent one that waits">
+      <Request to="node" method="eth_getTransactionByHash, eth_getTransactionReceipt" repeat="at each new block">until it is in one, or never will be</Request>
+    </Case>
+    <Request to="node" method='eth_getTransactionCount(address, "pending")'>the nonce, unless set</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees, unless set</Request>
+    <Request to="node" method="eth_simulateV1">what each call uses, unless its gas is set</Request>
+    <Request to="signer" method="sign(hash)">each prover of the account: here, for a private key</Request>
+    <Request to="node" method="eth_sendRawTransaction(raw)" gives="a handle">through [`Tx.Broadcast`](/reference/tx/broadcast/)</Request>
+  </Phase>
+  <Phase when="`status(handle)`">
+    <Request to="node" method="eth_getTransactionByHash, eth_getTransactionReceipt" />
+    <Case when="a frame failed">
+      <Request to="node" method="eth_simulateV1">the calls again, on the block before: with what the call reverted</Request>
+    </Case>
+    <Case when="the node does not have it, and this signer sent it">
+      <Request to="node" method='eth_getTransactionCount(address, "latest")'>whether another one took its nonce</Request>
+      <Request to="node" method='eth_getBlockByNumber("latest")'>with `expiresIn`: whether its time is over</Request>
+    </Case>
+  </Phase>
+</Requests>

@@ -5,8 +5,9 @@
  *
  * What is public is read from the built package, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`,
- *   `./rpc/Log`): TypeScript names the types of the module through it in a declaration it emits;
+ *   `./chains`, `./ens`, `./experimental`, `./rpc`, `./testing`). Any other path is that of one
+ *   module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a
+ *   declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
@@ -17,9 +18,9 @@
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/rpc` under `rpc/`,
- *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
- *   `reference/chains/`;
+ *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/experimental` under
+ *   `reference/experimental/`, `@ethect/core/rpc` under `rpc/`, `@ethect/core/testing` under
+ *   `reference/testing/`, `@ethect/core/chains` under `reference/chains/`;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
  *   (`eth_getBalance`) in a code span or a fence;
@@ -92,6 +93,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
   ".": "reference/",
   "./chains": "reference/chains/",
   "./ens": "reference/ens/",
+  "./experimental": "reference/experimental/",
   "./rpc": "rpc/",
   "./testing": "reference/testing/",
 };
