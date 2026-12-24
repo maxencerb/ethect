@@ -284,6 +284,35 @@ describe("connect", () => {
     }),
   );
 
+  it.effect("ends the session when the app gave up as it was being written", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const gate = yield* Deferred.make<void>();
+      const writing = yield* Deferred.make<void>();
+      const service = yield* start(relay, {
+        ...kept,
+        set: (name: string, value: string | Uint8Array) =>
+          name.startsWith("walletconnect/app/session/")
+            ? Deferred.succeed(writing, undefined).pipe(
+                Effect.andThen(Deferred.await(gate)),
+                Effect.andThen(kept.set(name, value)),
+              )
+            : kept.set(name, value),
+      });
+      const { approval, uri } = yield* service.connect({ chains });
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      yield* Deferred.await(writing);
+      yield* Fiber.interrupt(waiting);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.orDie(wallet.settled);
+      assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
+      yield* until(service, (sessions) => sessions.length === 0);
+      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+    }),
+  );
+
   it.effect("tells it too when the relay does not let the app listen to the session", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
