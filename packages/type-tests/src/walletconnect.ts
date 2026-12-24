@@ -25,7 +25,8 @@ const metadata: WalletConnect.Metadata = {
 
 // --- the layers ----------------------------------------------------------------
 
-export const Live = WalletConnect.layer({ projectId: "abc", metadata });
+const chains = [mainnet, base] as const;
+export const Live = WalletConnect.layer({ projectId: "abc", metadata, chains });
 expectType<
   Same<
     typeof Live,
@@ -33,10 +34,14 @@ expectType<
   >
 >();
 // @ts-expect-error a wallet shows who asks: an app has to say it
-WalletConnect.layer({ projectId: "abc" });
+WalletConnect.layer({ projectId: "abc", chains });
+// @ts-expect-error a wallet is asked for the chains of the app
+WalletConnect.layer({ projectId: "abc", metadata });
+// @ts-expect-error a session is for one chain at least
+WalletConnect.layer({ projectId: "abc", metadata, chains: [] });
 
 // Another relay, whose URL may be a secret, with the same socket for every tab.
-export const Own = WalletConnect.onRelay({ metadata }).pipe(
+export const Own = WalletConnect.onRelay({ metadata, chains }).pipe(
   Layer.provide(Relay.acrossTabs(Relay.webSocket({ url: Redacted.make("wss://relay.example") }))),
 );
 expectType<
@@ -46,12 +51,17 @@ expectType<
   >
 >();
 expectType<Same<typeof Relay.memory, Layer.Layer<Relay.Relay>>>();
-export const Tested = WalletConnect.onRelay({ metadata }).pipe(Layer.provide(Relay.memory));
+export const Tested = WalletConnect.onRelay({ metadata, chains, methods: ["personal_sign"] }).pipe(
+  Layer.provide(Relay.memory),
+);
 expectType<Same<typeof Tested, Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore>>>();
 
 // --- a code, and the wallet that scans it --------------------------------------
 
-export const connect = WalletConnect.connect({ chains: [mainnet, base] });
+export const connect = WalletConnect.connect();
+// for another chain than those of the layer, this once
+expectType<Same<ReturnType<typeof WalletConnect.connect>, typeof connect>>();
+export const onBase = WalletConnect.connect({ chains: [base] });
 expectType<
   Same<
     typeof connect,
@@ -87,7 +97,7 @@ expectType<Same<WalletConnect.Approved["accounts"], ReadonlyArray<WalletConnect.
 export const outcome = connect.pipe(
   Effect.flatMap(({ approval }) => approval),
   Effect.catchTags({
-    SignerRejected: () => Effect.succeed("closed"),
+    SignerRejected: () => Effect.succeed("refused"),
     WalletConnectError: ({ reason }) => Effect.succeed(reason),
     RelayError: ({ reason }) => Effect.succeed(reason),
   }),
@@ -105,11 +115,15 @@ export const reason = WalletConnect.reasonOf(failed);
 
 // --- as a wallet of the list ---------------------------------------------------
 
+expectType<
+  Same<
+    typeof WalletConnect.wallets,
+    Layer.Layer<Wallets.Wallets, never, WalletConnect.WalletConnect>
+  >
+>();
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(
-    Wallets.all(Wallets.browser, WalletConnect.wallets({ chains: [mainnet, base] })),
-  ),
+  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
   Layer.provideMerge(Live),
   Layer.provideMerge(
     Transport.chains([

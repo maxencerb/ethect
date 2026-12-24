@@ -2,15 +2,24 @@
  * What is kept in the `KeyValueStore` of a program, as JSON, each record under a key of its own:
  *
  * ```text
- * walletconnect/relay                 the identity at the relay
- * walletconnect/app/session/<topic>   a session of an app
- * walletconnect/app/leaving/<topic>   a session that is over, whose wallet was not told yet
- * walletconnect/app/code/<topic>      a code that waits for a wallet, for the five minutes it lasts
+ * walletconnect/relay                          the identity at the relay
+ * walletconnect/app/session/<topic>            a session of an app
+ * walletconnect/app/leaving/<topic>            one that is over, whose wallet was not told yet
+ * walletconnect/app/code/<topic>               a code that waits for a wallet, for its five minutes
+ *
+ * walletconnect/wallet/relay                   the identity of a wallet at Reown's relay
+ * walletconnect/wallet/session/<topic>         a session of a wallet
+ * walletconnect/wallet/leaving/<topic>         one that is over, whose app was not told yet
+ * walletconnect/wallet/code/<topic>            a code that was read, until its person answers
+ * walletconnect/wallet/request/<topic>/<id>    what an app asks, until its time is over
+ * walletconnect/wallet/batch/<topic>/<hash>    the calls of an app, written before they are sent
  * ```
  *
  * One record is written at a time, so two tabs that share a store do not undo each other. A record
  * holds the key of its session, as text: whoever reads the store can use the session.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Effect, Option, Schema } from "effect";
 import { type KeyValueStore, KeyValueStoreError } from "effect/persistence/KeyValueStore";
 import { WalletConnectError } from "./errors.ts";
@@ -18,7 +27,13 @@ import { WalletConnectError } from "./errors.ts";
 /** A key: text in a store, and `Redacted` as soon as it is read. */
 export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
 
+/** The name of what an app gave an id, among the records of a session. It may be any text: its hash is the name. */
+export const nameIn = (topic: string, id: string): string =>
+  `${topic}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
+
 export interface Collection<A> {
+  /** The lock of a record: see `alone`. */
+  readonly lockOf: (name: string) => string;
   /** The names of the records there are. */
   readonly names: Effect.Effect<ReadonlyArray<string>, WalletConnectError>;
   readonly has: (name: string) => Effect.Effect<boolean, WalletConnectError>;
@@ -57,6 +72,7 @@ export const collection = <A>(
   const encode = Schema.encodeSync(json);
   const remove = (name: string) => Effect.mapError(store.remove(folder + name), failed("write"));
   return {
+    lockOf: (name) => folder + name,
     names: store.keys.pipe(
       Effect.map((keys) =>
         keys.flatMap((key) => (key.startsWith(folder) ? [key.slice(folder.length)] : [])),

@@ -14,6 +14,19 @@ const refusal = (error: unknown) => {
 };
 
 describe("messages", () => {
+  it("is kept by the relay for as long as the SDK has it kept", () => {
+    assert.deepStrictEqual(Messages.asking("wc_sessionRequest"), {
+      tag: 1108,
+      ttl: 900,
+      prompt: true,
+    });
+    assert.deepStrictEqual(Messages.answering("wc_sessionRequest"), {
+      tag: 1109,
+      ttl: 900,
+      prompt: false,
+    });
+  });
+
   it("reads a refusal with no code and no words: a wallet answers `{}`", () => {
     assert.deepStrictEqual(refusal({}), { code: undefined, data: undefined, said: "" });
     assert.deepStrictEqual(refusal("no"), { code: undefined, data: undefined, said: "" });

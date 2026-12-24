@@ -45,9 +45,7 @@ export const accountsOf = ({
   grants,
   selected,
 }: Record): ReadonlyArray<Address.Address> => {
-  const approved = Namespaces.accountsOf(grants).flatMap((account) =>
-    account.chainId === chainId ? [account.address] : [],
-  );
+  const approved = Namespaces.accountsOn(grants, chainId);
   return [...new Set([...selected.filter((address) => approved.includes(address)), ...approved])];
 };
 
