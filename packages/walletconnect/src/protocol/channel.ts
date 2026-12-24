@@ -37,11 +37,10 @@ export interface Room {
 export interface Channel {
   /** An id for a question, for whoever has to know it before it is asked. */
   readonly nextId: Effect.Effect<number>;
-  /** `expected` is the id of a question that was asked before: its answer may be the first to come. */
   readonly listen: (
     room: Room,
     receive: (request: Messages.Request) => Effect.Effect<void>,
-    expected?: number,
+    options?: Listening,
   ) => Effect.Effect<void, RelayError, Scope.Scope>;
   /**
    * Done once the relay has the question, or the other side answered it. What it gives waits for
@@ -72,6 +71,13 @@ export interface Channel {
     request: Messages.Request,
     outcome: Result.Result<unknown, Messages.Refusal>,
   ) => Effect.Effect<void, RelayError | Messages.Refusal>;
+}
+
+export interface Listening {
+  /** The id of a question that was asked before: its answer may be the first to come. */
+  readonly expected?: number;
+  /** Called with the id of an answer to a question nobody asked here: another tab of this side did it. */
+  readonly answered?: (id: Messages.Id) => Effect.Effect<void>;
 }
 
 export interface AskOptions extends Partial<Pick<Messages.Posting, "ttl" | "prompt">> {
@@ -173,8 +179,9 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
     return {
       nextId,
 
-      listen: (room, receive, expected) =>
+      listen: (room, receive, options) =>
         Effect.gen(function* () {
+          const expected = options?.expected;
           const heard: Heard = { marks: new Set(), asked: new Map() };
           if (expected !== undefined) heard.asked.set(String(expected), Deferred.makeUnsafe());
           yield* Effect.acquireRelease(
@@ -198,7 +205,7 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
               }
               const answer = heard.asked.get(String(read.id));
               return answer === undefined
-                ? Effect.void
+                ? (options?.answered?.(read.id) ?? Effect.void)
                 : Effect.asVoid(
                     Deferred.done(
                       answer,
@@ -250,7 +257,8 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
       answer: Effect.fnUntraced(function* (room, request, outcome) {
         const text = Messages.answer(request.id, outcome);
         if (text === undefined) return yield* unwritable(`The answer to ${request.method}`);
-        yield* publish(room, text, Messages.answering(request.method));
+        const refusal = Result.isFailure(outcome) ? outcome.failure : undefined;
+        yield* publish(room, text, Messages.answering(request.method, refusal));
         yield* logged("answered", room.topic, request.method);
       }),
     };

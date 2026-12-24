@@ -1,15 +1,19 @@
 /**
- * What a wallet approves, by chain. On the wire (CAIP-25) it is an object of namespaces:
+ * What an app asks for, and what a wallet approves, by chain. On the wire (CAIP-25) both are an object
+ * of namespaces:
  *
  * ```text
  * { "eip155": { accounts: ["eip155:1:0x…", "eip155:10:0x…"], methods: […], events: […] } }
  * { "eip155:1": { accounts: ["eip155:1:0x…"], methods: […], events: […] } }      also valid
  * ```
  *
- * The chains are read from the accounts: `chains` may be there or not, and a chain with no account
- * is of no use. A namespace that is not Ethereum's is left out.
+ * The chains approved are read from the accounts: `chains` may be there or not, and a chain with no
+ * account is of no use. A namespace that is not Ethereum's is left out.
+ *
+ * An app asks in two objects. What is `required` has to be approved whole, and what is `optional` in
+ * any part. Apps of today require nothing.
  */
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
 import * as Read from "./read.ts";
 
@@ -33,6 +37,9 @@ export const Grant: Schema.Codec<Grant, unknown> = Schema.Struct({
 });
 
 const NAMESPACE = "eip155";
+
+/** Whether a namespace is Ethereum's: `eip155`, or one chain of it. */
+const isOurs = (name: string) => name === NAMESPACE || name.startsWith(`${NAMESPACE}:`);
 
 /** The name of a chain on the wire (CAIP-2). */
 export const nameOf = (chainId: number): string => `${NAMESPACE}:${chainId}`;
@@ -74,7 +81,7 @@ const distinct = <A>(values: ReadonlyArray<A>, key: (value: A) => unknown): Read
 /** What the namespaces of a message approve on Ethereum's chains. */
 export const read = (namespaces: unknown): ReadonlyArray<Grant> =>
   Object.entries(Read.fields(namespaces))
-    .filter(([name]) => name === NAMESPACE || name.startsWith(`${NAMESPACE}:`))
+    .filter(([name]) => isOurs(name))
     .map(([, namespace]) => {
       const { accounts, methods, events } = Read.fields(namespace);
       return {
@@ -100,6 +107,13 @@ export const chainsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<number> =>
   ...new Set(accountsOf(grants).map(({ chainId }) => chainId)),
 ];
 
+/** The accounts approved on a chain. */
+export const accountsOn = (
+  grants: ReadonlyArray<Grant>,
+  chainId: number,
+): ReadonlyArray<Address.Address> =>
+  accountsOf(grants).flatMap((account) => (account.chainId === chainId ? [account.address] : []));
+
 /** The grants that hold on a chain. */
 const on = (grants: ReadonlyArray<Grant>, chainId: number) =>
   grants.filter(({ accounts }) => accounts.some((account) => account.chainId === chainId));
@@ -107,6 +121,14 @@ const on = (grants: ReadonlyArray<Grant>, chainId: number) =>
 /** Whether a method was approved for a chain. */
 export const allows = (grants: ReadonlyArray<Grant>, chainId: number, method: string): boolean =>
   on(grants, chainId).some(({ methods }) => methods.includes(method));
+
+/** Whether an event was approved for a chain. */
+export const tells = (grants: ReadonlyArray<Grant>, chainId: number, event: string): boolean =>
+  on(grants, chainId).some(({ events }) => events.includes(event));
+
+/** Addresses as they are written: in their EIP-55 form. */
+export const checksummed = (addresses: ReadonlyArray<Address.Address>): ReadonlyArray<string> =>
+  addresses.map(Address.checksum);
 
 /** What an app asks for: one namespace with all of it, none of which the wallet has to approve. */
 export const proposed = (
@@ -118,5 +140,156 @@ export const proposed = (
     chains: [...new Set(chainIds)].map(nameOf),
     methods: [...new Set(methods)],
     events: [...new Set(events)],
+  },
+});
+
+/** The chains, methods and events of one side, in its order. */
+interface Scope {
+  readonly chains: ReadonlyArray<number>;
+  readonly methods: ReadonlyArray<string>;
+  readonly events: ReadonlyArray<string>;
+}
+
+/** What an app asks for: all of it, what it requires included. */
+export interface Asked extends Scope {
+  /** What it does not go without. */
+  readonly required: Scope;
+  /** Whether it names nothing: then it takes what the wallet has. */
+  readonly anything: boolean;
+}
+
+/** Why there can be no session, with the code of the protocol. */
+export interface Problem {
+  readonly code: number;
+  readonly message: string;
+}
+
+const problem = (code: number, message: string) => Result.fail<Problem>({ code, message });
+
+/** `eip155`, or `eip155:1` (CAIP-2). */
+const NAME = /^([-a-z0-9]{3,8})(?::([-_a-zA-Z0-9]{1,32}))?$/;
+
+/** The chains of a namespace: those it lists, or the one it is named by. */
+const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
+  const { chains } = Read.fields(namespace);
+  return NAME.exec(name)?.[2] === undefined ? Read.items(chains) : [name, ...Read.items(chains)];
+};
+
+const scopeOf = (namespaces: unknown): Scope => {
+  const ours = Object.entries(Read.fields(namespaces)).filter(([name]) => isOurs(name));
+  const all = (key: "methods" | "events") => [
+    ...new Set(ours.flatMap(([, namespace]) => Read.texts(Read.fields(namespace)[key]))),
+  ];
+  const chains = ours.flatMap(([name, namespace]) =>
+    chainsIn(name, namespace).flatMap((chain) => chainOf(chain) ?? []),
+  );
+  return { chains: [...new Set(chains)], methods: all("methods"), events: all("events") };
+};
+
+/** What keeps a required namespace from being read, if anything. */
+const unreadable = (name: string, namespace: unknown): Problem | undefined => {
+  const [, kind] = NAME.exec(name) ?? [];
+  if (kind === undefined) {
+    return { code: 5104, message: `Namespace formatting must match CAIP-2: "${name}"` };
+  }
+  const chains = chainsIn(name, namespace);
+  if (chains.length === 0) return { code: 5100, message: "Chains must not be empty" };
+  const stray = chains.find((chain) => NAME.exec(Read.text(chain))?.[2] === undefined);
+  if (stray !== undefined) {
+    return { code: 5100, message: `Chains must be CAIP-2 compliant: ${JSON.stringify(stray)}` };
+  }
+  if (chains.some((chain) => NAME.exec(Read.text(chain))![1] !== kind)) {
+    return { code: 5100, message: "Chains must be defined in matching namespace" };
+  }
+  if (kind !== NAMESPACE) {
+    return {
+      code: 5104,
+      message: `The app needs an account of ${kind}, and this wallet has Ethereum's alone`,
+    };
+  }
+  return undefined;
+};
+
+/**
+ * What a proposal asks for. One whose requirements cannot be read is refused, since they cannot be
+ * met. What is optional and cannot be read is left out.
+ */
+export const asked = (required: unknown, optional: unknown): Result.Result<Asked, Problem> => {
+  for (const [name, namespace] of Object.entries(Read.fields(required))) {
+    const why = unreadable(name, namespace);
+    if (why !== undefined) return Result.fail(why);
+  }
+  const needed = scopeOf(required);
+  const wished = scopeOf(optional);
+  const both = <A>(key: (scope: Scope) => ReadonlyArray<A>) => [
+    ...new Set([...key(needed), ...key(wished)]),
+  ];
+  return Result.succeed({
+    required: needed,
+    chains: both(({ chains }) => chains),
+    methods: both(({ methods }) => methods),
+    events: both(({ events }) => events),
+    anything: [required, optional].every((all) => Object.keys(Read.fields(all)).length === 0),
+  });
+};
+
+/** The accounts on each of the chains. */
+export const across = (
+  chains: ReadonlyArray<number>,
+  addresses: ReadonlyArray<Address.Address>,
+): ReadonlyArray<Account> =>
+  [...new Set(chains)].flatMap((chainId) =>
+    [...new Set(addresses)].map((address) => ({ address, chainId })),
+  );
+
+/**
+ * What a wallet approves of what an app asks: the part of it the wallet has, and no more. There is
+ * none when they share no chain, or when the wallet lacks what the app requires.
+ *
+ * The chains are in the order of the app, which starts on the first one. Every event it asks for is
+ * approved: an event is for the wallet to send, or not.
+ */
+export const agreed = (
+  { anything, chains, events, methods, required }: Asked,
+  has: {
+    readonly chains: ReadonlyArray<number>;
+    readonly accounts: ReadonlyArray<Address.Address>;
+    readonly methods: ReadonlyArray<string>;
+  },
+): Result.Result<Grant, Problem> => {
+  const lacks = <A>(needed: ReadonlyArray<A>, had: ReadonlyArray<A>) =>
+    needed.filter((one) => !had.includes(one));
+  if (has.accounts.length === 0) return problem(5103, "The wallet offers no account");
+  const [chain] = lacks(required.chains, has.chains);
+  if (chain !== undefined) {
+    return problem(5100, `The app requires chain ${chain}, which the wallet does not offer`);
+  }
+  const [method] = lacks(required.methods, has.methods);
+  if (method !== undefined) {
+    return problem(5101, `The app requires ${method}, which the wallet does not offer`);
+  }
+  const shared = anything ? has.chains : chains.filter((id) => has.chains.includes(id));
+  if (shared.length === 0) {
+    return problem(
+      5100,
+      `The wallet offers no chain the app asked for: it asked for ${chains.join(", ")}, and the wallet has ${has.chains.join(", ")}`,
+    );
+  }
+  return Result.succeed({
+    accounts: across(shared, has.accounts),
+    methods: anything ? has.methods : methods.filter((name) => has.methods.includes(name)),
+    events: anything ? ["chainChanged", "accountsChanged"] : events,
+  });
+};
+
+/** A grant as it is sent, with each address in its EIP-55 form. */
+export const written = ({ accounts, events, methods }: Grant) => ({
+  [NAMESPACE]: {
+    chains: [...new Set(accounts.map(({ chainId }) => nameOf(chainId)))],
+    accounts: accounts.map(
+      ({ address, chainId }) => `${nameOf(chainId)}:${Address.checksum(address)}`,
+    ),
+    methods,
+    events,
   },
 });

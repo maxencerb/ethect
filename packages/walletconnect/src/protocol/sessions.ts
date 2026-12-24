@@ -9,6 +9,7 @@
  *                        five seconds, or else the next time this program starts
  * leave(room)            the same, for a room the other side has a session in, and this one has none
  *                        Both say why, when there is something to say
+ * forget(session)        forgotten, and nobody is told: the other side has none, or said so first
  *
  * at the start           every session that was kept is listened to again, for as long as it takes
  * at its expiry          a session ends by itself, on each side
@@ -60,7 +61,7 @@ export const fields = {
   applied: Schema.Record(Schema.String, Schema.Number),
 };
 
-const Kept = Schema.Struct(fields);
+export const Kept = Schema.Struct(fields);
 export type Kept = typeof Kept.Type;
 
 /** Whether a message comes after the last one of its kind, by the ids of both. */
@@ -88,12 +89,20 @@ export interface Sessions<A> {
   readonly known: () => ReadonlyArray<Session<A>>;
   /** What is kept of a session, or why nothing more can be asked of it. */
   readonly current: (session: Session<A>) => Effect.Effect<A, WalletConnectError>;
+  /** What the store has of a session: another tab may have changed it, or ended it. */
+  readonly stored: (session: Session<A>) => Effect.Effect<A | undefined, WalletConnectError>;
+  /**
+   * Takes what another tab wrote of a session, if it came after the last message of that kind this
+   * one knows of. Nothing is written: the store has it.
+   */
+  readonly adopt: (session: Session<A>, kind: string) => Effect.Effect<void>;
   /** Once at first, then each time one is made, changed or ended. */
   readonly changes: Stream.Stream<unknown>;
   readonly join: (room: Room) => Effect.Effect<Session<A>, RelayError>;
   readonly keep: (session: Session<A>, record: A) => Effect.Effect<void, WalletConnectError>;
   readonly change: (session: Session<A>, to: (now: A) => A) => Effect.Effect<void>;
   readonly end: (session: Session<A>, why?: Why) => Effect.Effect<void>;
+  readonly forget: (session: Session<A>) => Effect.Effect<void>;
   /** Tells the other side that nobody is there, within five seconds or at the next start. */
   readonly leave: (room: Room, why?: Why) => Effect.Effect<void>;
   /** Asks the other side. What it gives waits for the answer. */
@@ -106,6 +115,12 @@ export interface Sessions<A> {
     Effect.Effect<unknown, Messages.Refusal>,
     RelayError | WalletConnectError | Messages.Refusal
   >;
+  /** Says something nobody answers. */
+  readonly tell: (
+    session: Session<A>,
+    method: string,
+    params: object,
+  ) => Effect.Effect<void, RelayError | WalletConnectError | Messages.Refusal>;
   /** Answers a request of the other side. An answer that cannot be sent is logged. */
   readonly reply: (
     session: Session<A>,
@@ -137,6 +152,8 @@ export const make = <A extends Kept>(options: {
   readonly schema: Schema.Codec<A, unknown>;
   /** What the other side asks, beside what every session answers. */
   readonly receive: (session: Session<A>, request: Messages.Request) => Effect.Effect<void>;
+  /** Called with the id of an answer to what was asked in another tab of this side. */
+  readonly answered?: (session: Session<A>, id: Messages.Id) => Effect.Effect<void>;
   /** Called as soon as a record changed, and with nothing once the session is over. */
   readonly changed: (session: Session<A>, before: A, after: A | undefined) => void;
 }): Effect.Effect<Sessions<A>, never, Scope.Scope> =>
@@ -291,7 +308,9 @@ export const make = <A extends Kept>(options: {
       Effect.gen(function* () {
         const attempt = yield* Scope.fork(session.scope);
         const exit = yield* channel
-          .listen(session, receive(session))
+          .listen(session, receive(session), {
+            answered: (id) => options.answered?.(session, id) ?? Effect.void,
+          })
           .pipe(Scope.provide(attempt), Effect.exit);
         const { heard } = session;
         if (Exit.isFailure(exit)) {
@@ -394,28 +413,48 @@ export const make = <A extends Kept>(options: {
       );
     }).pipe(Effect.forkScoped);
 
+    /** The record of a session that can speak: one made under another identity hears nothing. */
+    const speaking = Effect.fnUntraced(function* (session: Session<A>) {
+      const record = yield* current(session);
+      if ((yield* relay.id) !== record.relay) {
+        return yield* new WalletConnectError({
+          reason: "Ended",
+          message:
+            "This WalletConnect session was made under another identity at the relay, and hears nothing under this one. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
+        });
+      }
+    });
+
     return {
       all,
       known: listed,
       current,
+      stored: ({ topic }) => records.get(topic),
+      adopt: Effect.fnUntraced(function* (session, kind) {
+        const there = yield* Effect.orElseSucceed(records.get(session.topic), () => undefined);
+        const here = recordOf(session);
+        if (there === undefined || here === undefined) return;
+        if (isLate(here, kind, there.applied[kind] ?? 0)) return;
+        yield* SubscriptionRef.set(session.record, there);
+        options.changed(session, here, there);
+        yield* told;
+      }),
       changes: SubscriptionRef.changes(version),
       join,
       keep,
       change,
       end,
+      forget,
       leave: (room, why) => leave(room, why),
       reply,
       ask: Effect.fnUntraced(function* (session, method, params, options) {
-        const record = yield* current(session);
-        if ((yield* relay.id) !== record.relay) {
-          return yield* new WalletConnectError({
-            reason: "Ended",
-            message:
-              "This WalletConnect session was made under another identity at the relay, and hears nothing under this one. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
-          });
-        }
+        yield* speaking(session);
         yield* Effect.suspend(() => Deferred.await(session.heard));
         return yield* channel.ask(session, method, params, options);
+      }),
+      tell: Effect.fnUntraced(function* (session, method, params) {
+        yield* speaking(session);
+        yield* channel.tell(session, method, params);
       }),
     };
   });

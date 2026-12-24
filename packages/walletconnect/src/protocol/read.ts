@@ -18,6 +18,10 @@ export const text = (value: unknown): string => (Predicate.isString(value) ? val
 export const texts = (value: unknown): ReadonlyArray<string> =>
   Array.isArray(value) ? value.filter(Predicate.isString) : [];
 
+/** The items of a list, and none for anything else. */
+export const items = (value: unknown): ReadonlyArray<unknown> =>
+  Array.isArray(value) ? (value as ReadonlyArray<unknown>) : [];
+
 /** Whole seconds, or anything counted. */
 export const count = (value: unknown): number | undefined =>
   Predicate.isNumber(value) && Number.isSafeInteger(value) ? value : undefined;
@@ -80,6 +84,16 @@ export const json = (value: string): unknown => {
     return undefined;
   }
 };
+
+/** A text of JSON, or a number of it. */
+const TOKENS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+/** JSON with its long integers between quotes, which means the same in typed data. */
+export const quoted = (text: string): string =>
+  text.replace(TOKENS, (found) => (/^-?\d{16,}$/.test(found) ? `"${found}"` : found));
+
+/** The same as {@link json}, with every digit of a long integer: as a number it would be rounded. */
+export const exactJson = (value: string): unknown => json(quoted(value));
 
 /**
  * What an answer says, or `undefined` when it is none. A result that is there goes first: an answer

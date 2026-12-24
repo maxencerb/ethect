@@ -81,20 +81,14 @@ const refused = (method: string) => (error: Messages.Refusal) =>
 const READS = new Set(["wallet_getCallsStatus", "wallet_getCapabilities"]);
 const READ_TTL = 5 * 60;
 
-/** A text of JSON, or a number of it. */
-const TOKENS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
-
 /**
  * Typed data as every wallet can read it. The reader of the official SDK looks for integers of 17
  * digits or more in the whole message, inside its texts too, and a wallet never sees a message
- * where it finds one. Such an integer is written between quotes, which means the same.
+ * where it finds one.
  */
-const quoted = (json: string): string =>
-  json.replace(TOKENS, (found) => (/^-?\d{16,}$/.test(found) ? `"${found}"` : found));
-
 const readable = (method: string, params: unknown): unknown =>
   method.startsWith("eth_signTypedData") && Array.isArray(params)
-    ? params.map((param) => (typeof param === "string" ? quoted(param) : param))
+    ? params.map((param) => (typeof param === "string" ? Read.quoted(param) : param))
     : (params ?? []);
 
 export const make = (

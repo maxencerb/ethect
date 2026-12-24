@@ -358,7 +358,7 @@ export const make = ({
           if (request.method !== "wc_pairingPing") return Effect.void;
           return Effect.ignore(channel.answer(room, request, Result.succeed(true)));
         },
-        waiting.proposal,
+        { expected: waiting.proposal },
       );
     };
 
