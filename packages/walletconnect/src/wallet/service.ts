@@ -25,7 +25,9 @@ export class Wallet extends Context.Service<
         session: Session,
         id: string,
       ) => Effect.Effect<Batch | undefined, WalletConnectError>;
-      readonly set: (session: Session, batch: Batch) => Effect.Effect<void, WalletConnectError>;
+      /** Kept in memory as well: a store that takes nothing is logged. */
+      readonly set: (session: Session, batch: Batch) => Effect.Effect<void>;
+      readonly remove: (session: Session, id: string) => Effect.Effect<void>;
     };
   }
 >()("@ethect/walletconnect/Wallet") {}

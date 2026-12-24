@@ -1,6 +1,7 @@
 /** What a request asks, done with the signer of the program, and what the app is told of it. */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { RpcError } from "@ethect/core/RpcError";
 import * as Signer from "@ethect/core/Signer";
@@ -8,6 +9,8 @@ import { TransportError } from "@ethect/core/TransportError";
 import * as Tx from "@ethect/core/Tx";
 import { optimism } from "@ethect/core/chains";
 import { Wallet } from "../../src/wallet.ts";
+import * as App from "../harness/app.ts";
+import { memory } from "../harness/ask.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { hash, receipt, scripted } from "../harness/signing.ts";
@@ -87,7 +90,7 @@ describe("what an app asks", () => {
   it.effect("is sent on the chain it names, and the app has the hash", () =>
     Effect.gen(function* () {
       const { ask, submitted } = yield* answering({ submit: () => sent("1") });
-      const transaction = { from: alice, to: bob, value: "0x5", nonce: "0x2" };
+      const transaction = { from: alice, to: bob, value: "0x5", gas: "0x2", nonce: "0x9" };
       assert.strictEqual(yield* ask("eth_sendTransaction", [transaction], 8453), hash("1"));
       assert.deepStrictEqual(submitted, [
         {
@@ -95,7 +98,7 @@ describe("what an app asks", () => {
           atomic: true,
           from: alice,
           chainId: 8453,
-          fields: { nonce: 2 },
+          fields: { gas: 2n },
         },
       ]);
     }),
@@ -166,6 +169,10 @@ describe("a signer that gives a handle", () => {
   );
 });
 
+/** What the node of the wallet answers, with a word nobody else is to read. */
+const ofNode = (code: number, message: string, _tag = "Unknown") =>
+  new RpcError({ code, message: `${message} (marker)`, reason: { _tag } as RpcError["reason"] });
+
 describe("a signer that does not do it", () => {
   const cases: ReadonlyArray<
     readonly [
@@ -173,6 +180,7 @@ describe("a signer that does not do it", () => {
       error: Effect.Error<ReturnType<Signer.Sender["Service"]["submit"]>>,
       code: number,
       isSure: boolean,
+      told?: string,
     ]
   > = [
     ["the person refused", new Signer.Rejected({ message: "No" }), 4001, true],
@@ -188,13 +196,29 @@ describe("a signer that does not do it", () => {
       5700,
       true,
     ],
-    ["the call reverts", new Signer.Estimate.Reverted({ call: 0, data: "0x08c379a0" }), 3, true],
     [
-      "the node refuses",
-      new RpcError({ code: -32000, message: "insufficient funds", reason: { _tag: "Unknown" } }),
+      "the call reverts",
+      new Signer.Estimate.Reverted({ call: 0, data: "0x08c379a0" }),
+      3,
+      true,
+      "the call would revert",
+    ],
+    [
+      "the account has not enough",
+      ofNode(-32000, "insufficient funds for gas * price + value: have 0 want 1"),
       -32000,
       true,
+      "insufficient funds: the account cannot pay",
     ],
+    [
+      "the account has not enough, by the code of a node",
+      ofNode(-38014, "no", "InsufficientFunds"),
+      -32000,
+      true,
+      "insufficient funds: the account cannot pay",
+    ],
+    ["it has too little gas", ofNode(-32000, "intrinsic gas too low: have 1"), -32000, true],
+    ["it has too much gas", ofNode(-32000, "exceeds block gas limit"), -32000, true],
     [
       "it has not this account",
       new Signer.Error({ reason: "Unauthorized", message: "Not mine" }),
@@ -214,6 +238,15 @@ describe("a signer that does not do it", () => {
       -32603,
       false,
     ],
+    // an answer that may come after a first one that was lost
+    ["the node is too busy", ofNode(-32005, "rate limit exceeded", "LimitExceeded"), -32603, false],
+    ["the node took too long", ofNode(-32002, "request timed out"), -32603, false],
+    ["the node broke", ofNode(-32603, "internal error", "InternalError"), -32603, false],
+    ["the node timed out", ofNode(-32000, "context deadline exceeded"), -32603, false],
+    ["the nonce is used, by this one maybe", ofNode(-32000, "nonce too low"), -32603, false],
+    // a node that says the word of a person
+    ["the node says 4001", ofNode(4001, "User rejected", "UserRejectedRequest"), -32603, false],
+    ["the node says 5000", ofNode(5000, "User rejected"), -32603, false],
     ["it says nothing clear", new Signer.Error({ reason: "Unknown", message: "?" }), -32603, false],
     [
       "the node is away",
@@ -225,7 +258,7 @@ describe("a signer that does not do it", () => {
       false,
     ],
   ];
-  for (const [what, error, code, isSure] of cases) {
+  for (const [what, error, code, isSure, told = ""] of cases) {
     it.effect(`since ${what}: ${code}${isSure ? "" : ", and it may be out"}`, () =>
       Effect.gen(function* () {
         const { ask } = yield* answering({ submit: () => Effect.fail(error) });
@@ -237,6 +270,7 @@ describe("a signer that does not do it", () => {
           assert.strictEqual(refusal.code, code);
           assert.strictEqual(refusal.message.includes("It may have been sent"), !isSure);
           assert.notInclude(refusal.message, "marker");
+          assert.include(refusal.message, told);
           assert.strictEqual(refusal.data, code === 3 ? "0x08c379a0" : undefined);
         }
       }),
@@ -256,7 +290,7 @@ describe("a signer that does not do it", () => {
       });
       const { code, message } = yield* Effect.flip(ask("personal_sign", ["0x00"]));
       assert.strictEqual(code, -32603);
-      assert.strictEqual(message, "no answer from (address)");
+      assert.strictEqual(message, "The wallet could not do this");
     }),
   );
 });
@@ -287,7 +321,8 @@ describe("several calls", () => {
       // the hashes are not known yet
       assert.deepStrictEqual(answer, { id: "mine" });
       assert.isTrue(submitted[0]!.atomic);
-      assert.strictEqual(submitted[0]!.id, "mine");
+      // the id of an app is between it and this wallet
+      assert.notProperty(submitted[0]!, "id");
       assert.deepStrictEqual(submitted[0]!.capabilities, { x: { optional: true } });
       const status = ask("wallet_getCallsStatus", ["mine"]);
       assert.deepStrictEqual(yield* status, {
@@ -412,6 +447,104 @@ describe("several calls", () => {
         (yield* store.keys).filter((key) => key.includes("/batch/")),
         [],
       );
+    }),
+  );
+});
+
+describe("the id of a batch", () => {
+  const batch = (to: string) => [{ id: "1", calls: [{ to }, { to }], atomicRequired: true }];
+
+  it.effect("is of one app: another one that takes it has its own calls sent", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const wallet = yield* Phone.open(relay, yield* App.store);
+      // a wallet of its own (EIP-5792), which knows a batch by its id
+      const held = new Map<string, unknown>();
+      const provider = {
+        request: ({ method, params }: { method: string; params?: any }) =>
+          Promise.resolve().then(() => {
+            if (method === "eth_accounts") return [alice];
+            if (method === "eth_chainId") return "0x1";
+            if (method === "wallet_getCapabilities") {
+              return { "0x1": { atomic: { status: "supported" } } };
+            }
+            if (method === "wallet_sendCalls") {
+              const [{ calls, id }] = params;
+              if (held.has(id)) throw Object.assign(new Error("Duplicate"), { code: 5720 });
+              held.set(id, calls);
+              return { id };
+            }
+            throw Object.assign(new Error(method), { code: 4200 });
+          }),
+      };
+      const nodes = scripted({}).layer;
+      const layer = Layer.merge(nodes, Signer.wallet(provider as never));
+      yield* Wallet.unattended({ chains: App.chains }).pipe(
+        Effect.provide(Layer.merge(layer, Layer.succeed(Wallet.Wallet)(wallet))),
+        Effect.forkScoped,
+      );
+      const joined = Effect.gen(function* () {
+        const { settle, uri } = yield* Dapp.show(relay, Dapp.wishing([1], Wallet.methods));
+        yield* wallet.pair(uri);
+        return yield* settle();
+      });
+      const [one, two] = [yield* joined, yield* joined];
+      const answers = [
+        yield* Effect.flatten(one.ask("wallet_sendCalls", batch(alice))),
+        yield* Effect.flatten(two.ask("wallet_sendCalls", batch(bob))),
+      ];
+      assert.deepStrictEqual(answers, [{ id: "1" }, { id: "1" }]);
+      assert.deepStrictEqual(
+        [...held.values()].map((calls: any) => calls[0].to.toLowerCase()),
+        [alice, bob],
+      );
+    }),
+  );
+
+  it.effect("is known before the calls go out, and after a store that takes nothing", () =>
+    Effect.gen(function* () {
+      const { ask, close, relay, store, submitted } = yield* answering({
+        submit: () => Effect.fail(new Signer.Error({ reason: "Disconnected", message: "Gone" })),
+      });
+      const { set } = store;
+      const full = new KeyValueStore.KeyValueStoreError({ method: "set", message: "full" });
+      Object.assign(store, {
+        set: (name: string, text: string) =>
+          name.includes("/batch/") ? Effect.fail(full) : set(name, text),
+      });
+      // nobody knows whether it is out: it is not sent again, and it is not denied
+      const unclear = yield* Effect.flip(ask("wallet_sendCalls", batch(bob)));
+      assert.strictEqual(unclear.code, -32603);
+      const status = yield* Effect.flip(ask("wallet_getCallsStatus", ["1"]));
+      assert.strictEqual(status.code, -32603);
+      assert.include(status.message, "It may have been sent");
+      assert.strictEqual((yield* Effect.flip(ask("wallet_sendCalls", batch(bob)))).code, 5720);
+      assert.lengthOf(submitted, 1);
+
+      Object.assign(store, { set });
+      yield* Effect.flip(ask("wallet_sendCalls", [{ ...batch(bob)[0]!, id: "2" }]));
+      yield* close;
+      const again = yield* Phone.open(relay, store);
+      const [session] = yield* again.sessions;
+      const known = yield* again.batches.get(session!, "2");
+      assert.deepStrictEqual(known, { id: "2", chainId: 1, atomic: true, whole: true });
+    }),
+  );
+
+  it.effect("is free again when nothing went out, for certain", () =>
+    Effect.gen(function* () {
+      let says: ReturnType<Signer.Sender["Service"]["submit"]> = Effect.fail(
+        new Signer.Rejected({ message: "No" }),
+      );
+      const { ask } = yield* answering({ submit: () => says });
+      assert.strictEqual((yield* Effect.flip(ask("wallet_sendCalls", batch(bob)))).code, 4001);
+      const { code, message } = yield* Effect.flip(ask("wallet_getCallsStatus", ["1"]));
+      assert.deepStrictEqual(
+        [code, message],
+        [5730, "The wallet does not know a batch of this id"],
+      );
+      says = sent("1");
+      assert.propertyVal(yield* ask("wallet_sendCalls", batch(bob)), "id", "1");
     }),
   );
 });

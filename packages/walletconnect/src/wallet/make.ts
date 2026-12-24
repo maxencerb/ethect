@@ -9,26 +9,27 @@
  * emit          wc_sessionEvent, for an event the app asked for
  * disconnect    wc_sessionDelete
  *
- * an app that updates a session   nothing: only the wallet decides what is in it. What another tab of
- *                                 this wallet changed is read from the store
+ * an app that updates a session   refused, 3003: only the wallet decides what is in it. What another
+ *                                 tab of this wallet changed is read from the store
  * ```
  */
 import {
-  Clock,
   DateTime,
   Deferred,
   Effect,
   Queue,
+  Result,
   type Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Channel from "../protocol/channel.ts";
-import { WalletConnectError } from "../protocol/errors.ts";
+import { unsupported, type WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { seconds } from "../protocol/seconds.ts";
 import * as Sessions from "../protocol/sessions.ts";
 import { Relay } from "../relay/service.ts";
 import * as Batches from "./batches.ts";
@@ -37,8 +38,6 @@ import * as Requests from "./requests.ts";
 import type { Session, Wallet } from "./service.ts";
 
 type Kept = Sessions.Session<Sessions.Kept>;
-
-const unsupported = (message: string) => new WalletConnectError({ reason: "Unsupported", message });
 
 /** All that a session allows, as one grant. */
 const grantOf = (grants: ReadonlyArray<Namespaces.Grant>): Namespaces.Grant => ({
@@ -80,7 +79,7 @@ export const make = ({
           case "wc_sessionRequest":
             return requested(({ receive }) => receive(session, request));
           case "wc_sessionUpdate":
-            return sessions.adopt(session, "update");
+            return updated(session, request);
           default:
             return Effect.void;
         }
@@ -92,6 +91,22 @@ export const make = ({
     });
 
     // --- a session ------------------------------------------------------------------------------
+
+    /**
+     * An update that came: another tab of this wallet wrote it to the store before it sent it. One that
+     * the store knows nothing of is the app's.
+     */
+    const updated = Effect.fnUntraced(function* (session: Kept, request: Messages.Request) {
+      const there = yield* Effect.orElseSucceed(sessions.stored(session), () => undefined);
+      const order = Messages.orderOf(request.id);
+      if (
+        there !== undefined &&
+        (order === undefined || !Sessions.isLate(there, "update", order))
+      ) {
+        return yield* sessions.reply(session, request, Result.fail(Messages.notYours));
+      }
+      yield* sessions.adopt(session, "update");
+    });
 
     /**
      * Says a change to the app, which was made here already. Done once the relay has it: the app may
@@ -185,8 +200,7 @@ export const make = ({
             }
           }).pipe(unwritable),
         extend: Effect.gen(function* () {
-          const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-          const expiry = now + Messages.SESSION_TTL;
+          const expiry = (yield* seconds) + Messages.SESSION_TTL;
           yield* change(session, "extend", { expiry }, (record) => ({ ...record, expiry }));
         }).pipe(unwritable),
         emit: (event) => unwritable(emit(session, event)),

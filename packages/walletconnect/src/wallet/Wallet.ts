@@ -28,8 +28,10 @@ export type { Account, Approved } from "../client/WalletConnect.ts";
 export { WalletConnectError as Error } from "../protocol/errors.ts";
 export { Refusal } from "../protocol/messages.ts";
 export type { Metadata } from "../protocol/metadata.ts";
+export { visible } from "../protocol/visible.ts";
 export { answer, handle } from "./handle.ts";
 export { methods } from "./methods.ts";
+export { run } from "./run.ts";
 export { Wallet } from "./service.ts";
 export { unattended } from "./unattended.ts";
 
@@ -96,20 +98,30 @@ export interface Session {
  * the session on the chain of the request.
  */
 export type Ask =
-  /** `text` is the message as text. There is none when it would not show as it is: show the hex. */
+  /**
+   * `text` is the message as text, with what hides in it written out: see {@link visible}. There is none
+   * when it is no text: show the hex.
+   */
   | {
       readonly _tag: "Message";
       readonly from: Address.Address;
       readonly message: Hex.Hex;
       readonly text?: string;
     }
-  /** EIP-712. A field that the types do not declare is not signed, and is not here. */
+  /**
+   * EIP-712. A field that the types do not declare is not signed, and is not here. Its strings are as
+   * the app wrote them: show them through {@link visible}.
+   */
   | {
       readonly _tag: "TypedData";
       readonly from: Address.Address;
       readonly data: Signer.TypedData;
     }
-  /** `fields` are those the app set. `sends` is `false` when the app only wants it signed. */
+  /**
+   * `sends` is `false` when the app only wants it signed, to send it itself: `fields` are then those it
+   * set. Of a transaction to send they are `gas` and `accessList`: the wallet decides the fee and the
+   * nonce.
+   */
   | {
       readonly _tag: "Transaction";
       readonly from: Address.Address;
@@ -143,14 +155,16 @@ export interface Request {
   readonly expiresAt: DateTime.Utc;
   /**
    * Does the work, once, and tells the app what came of it: the result, or the `Refusal`. A result
-   * is JSON.
+   * is JSON, and `null` when there is nothing to say.
    *
    * It is written down that the work began before it does. A wallet that stops in the middle does
    * not begin again: at its next start the app is told that it may have been done. Of two answers
    * to a request, the first one counts, and the work of the second is not done.
+   *
+   * A defect of the work is logged, and the app is told that it may have been done.
    */
   readonly answerWith: <R>(
-    work: Effect.Effect<unknown, Refusal, R>,
+    work: Effect.Effect<object | string | number | boolean | null, Refusal, R>,
   ) => Effect.Effect<void, never, R>;
   /** The person said no. */
   readonly reject: Effect.Effect<void>;
@@ -158,10 +172,12 @@ export interface Request {
   readonly over: Effect.Effect<void>;
 }
 
-/** Calls that were sent for an app (EIP-5792), under the id the app knows them by. */
+/** Calls of an app (EIP-5792), under the id the app knows them by. */
 export interface Batch {
   readonly id: string;
-  readonly pending: Tx.Pending;
+  readonly chainId: number;
+  /** What follows them. There is none until the signer gave it: they may be out, or not. */
+  readonly pending?: Tx.Pending;
   /** Whether they go as one. */
   readonly atomic: boolean;
   /** `false` when some of the calls were refused after others went out. */

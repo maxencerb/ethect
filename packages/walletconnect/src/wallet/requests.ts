@@ -5,7 +5,8 @@
  * it comes      expired             8000
  *               not of the session  4100: the method, the chain or the account
  *               not readable        -32602
- *               a second batch of one id   5720, and more than 20 that wait   -32005
+ *               a second batch of one id   5720
+ *               more than 20 that wait, or 400 kB of them   -32005
  *               any other           written down, then one of `requests`
  * it comes again                    nothing: it is there, or it was answered
  *
@@ -13,21 +14,23 @@
  *               the work            done once, whoever else answers
  *               "done"              written with the answer, until the relay has the answer
  *
+ * reject        4001, whatever the store does
+ *
  * the next start
- *               waiting             one of `requests` again
+ *               waiting             one of `requests` again, or refused when the session changed
  *               begun               not done again: the app is told that it may have been
  *               done                an answer the relay does not have yet is sent
  * ```
  *
- * The record of a request stays until its time is over, though it was answered: a relay may give a
- * message again, and what was paid once must not be asked for twice. What only reads the wallet is
- * not written down.
+ * What is kept of a request is in `records.ts`. What only reads the wallet is not written down.
+ *
+ * A store that takes no more is no reason to do a thing twice. What cannot be written down is not
+ * begun, and is forgotten: asked again at the next start, it would be done after its app was told that
+ * nothing was.
  *
  * Two tabs of a wallet both show a request. A lock keeps one out while the other does the work, and
  * the store says to the second one that it is done.
  */
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
   Cause,
   Clock,
@@ -39,7 +42,6 @@ import {
   Latch,
   Option,
   Result,
-  Schema,
   type Scope,
   type Stream,
 } from "effect";
@@ -47,37 +49,22 @@ import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Channel } from "../protocol/channel.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { noted } from "../protocol/noted.ts";
 import * as Read from "../protocol/read.ts";
+import { seconds } from "../protocol/seconds.ts";
 import type * as Sessions from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import * as Asks from "./asks.ts";
-import { codes } from "./codes.ts";
+import { codes, internal, refusal } from "./codes.ts";
 import { methods, reads } from "./methods.ts";
+import { answered, expiryOf, LATE, nameOf, Written } from "./records.ts";
 import type { Ask, Request, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
 
 type Kept = Sessions.Session<Sessions.Kept>;
 type Outcome = Result.Result<unknown, Messages.Refusal>;
-
-/** What is kept of a request. */
-const Written = Schema.Struct({
-  topic: Schema.String,
-  id: Schema.Union([Schema.Number, Schema.String]),
-  chainId: Schema.Int,
-  method: Schema.String,
-  /** Nothing once it is answered. */
-  params: Schema.Unknown,
-  /** Seconds since 1970. */
-  expiry: Schema.Int,
-  /** Milliseconds since 1970: the first to come is the first of `requests`. */
-  since: Schema.Int,
-  state: Schema.Literals(["waiting", "begun", "done"]),
-  /** The answer as it is sent, until the relay has it. */
-  answer: Schema.optionalKey(Schema.String),
-});
-type Written = typeof Written.Type;
 
 /** A request that waits for its answer in this program. */
 interface Live {
@@ -86,20 +73,19 @@ interface Live {
   readonly record: Written;
   readonly request: Request;
   readonly over: Deferred.Deferred<void>;
+  /** How long its text is. */
+  readonly size: number;
   /** Whether somebody here is at it. */
   taken: boolean;
 }
 
 /** How many requests of a session may wait: a person looks at one at a time. */
 const MOST = 20;
-/** How long a request that names no time is good for, in seconds. No request is for longer than a week. */
-const UNTIMED = 24 * 60 * 60;
-const LONGEST = 7 * UNTIMED;
-/** How long after its time an answer is still sent, in seconds: it may say what was paid. */
-const LATE = 60;
-
-const refusal = (code: number, message: string) => new Messages.Refusal({ code, message });
-const internal = (message: string) => refusal(codes.internal, message);
+/**
+ * How much of a session may wait, in characters: the store of a page has 5 MB, for all of its apps. The
+ * code of the largest contract is 256,000 of them.
+ */
+const ROOM = 400_000;
 
 const refused = refusal(codes.rejected, "The user refused the request");
 
@@ -107,22 +93,6 @@ const refused = refusal(codes.rejected, "The user refused the request");
 const interrupted = internal(
   "The wallet stopped while it answered this request. It may have signed and sent it: look in the wallet before you ask again",
 );
-
-/** The name of a request in the store. An id is a number, or any text the app likes. */
-const nameOf = (topic: string, id: Messages.Id): string =>
-  `${topic}/${typeof id === "number" ? id : bytesToHex(sha256(utf8ToBytes(id))).slice(0, 32)}`;
-
-/**
- * When a request is over, in seconds. One that names no time counts from its id, which holds the
- * milliseconds it was made at: counted from now, a relay that gives an old one again would have the
- * person asked twice.
- */
-const expiryOf = (request: { readonly [key: string]: unknown }, id: Messages.Id, now: number) => {
-  const named = Read.count(request["expiryTimestamp"]) ?? Read.count(request["expiry"]);
-  const made = typeof id === "number" ? Math.floor(id / 1_000_000) : 0;
-  const isTime = made > now - 52 * LONGEST && made <= now;
-  return Math.min(named ?? (isTime ? made : now) + UNTIMED, now + LONGEST);
-};
 
 /** Why a session does not allow a request, if it does not. */
 const outside = (
@@ -139,8 +109,11 @@ const outside = (
   if (Namespaces.allows(grants, chainId, method)) return undefined;
   return methods.includes(method)
     ? refusal(codes.unauthorized, `This session does not allow ${method} on chain ${chainId}`)
-    : refusal(codes.unsupported, `This wallet does not answer ${method}`);
+    : refusal(codes.unsupported, `This wallet does not answer ${Read.short(method)}`);
 };
+
+/** How long a request is as text. */
+const sizeOf = (params: unknown): number => JSON.stringify(params ?? null).length;
 
 export interface Requests {
   readonly all: Stream.Stream<Request>;
@@ -174,13 +147,8 @@ export const make = ({
     /** Open once what an earlier program left is read: until then nothing new is. */
     const ready = Latch.makeUnsafe(false);
 
-    const seconds = Effect.map(Clock.currentTimeMillis, (now) => Math.floor(now / 1000));
-    const lockOf = (name: string) => `walletconnect/wallet/request/${name}`;
+    const { lockOf } = records;
     const isKept = ({ method }: Written) => !reads.has(method);
-
-    /** Something that went wrong where nobody can be told: it is logged. */
-    const noted = <E extends { readonly message: string }>(work: Effect.Effect<void, E>) =>
-      Effect.catch(work, (error) => Effect.logWarning(error.message, error));
 
     /** Nobody is to answer it any more. */
     const close = Effect.fnUntraced(function* (live: Live) {
@@ -226,15 +194,38 @@ export const make = ({
       yield* Effect.timeoutOption(Fiber.await(yield* Effect.forkIn(sending, scope)), "5 seconds");
     });
 
-    /** Writes down that a request is done, with its answer. */
-    const done = Effect.fnUntraced(function* (name: string, record: Written, outcome: Outcome) {
-      const { id, method } = record;
-      const unwritable = `The wallet did what ${method} asks, and its result holds what JSON cannot write`;
-      const answer =
-        Messages.answer(id, outcome) ?? Messages.answer(id, Result.fail(internal(unwritable)))!;
-      const after: Written = { ...record, params: null, state: "done", answer };
-      if (isKept(record)) yield* noted(records.set(name, after));
-      return after;
+    /** Writes down what came of a request that was begun. If it cannot, its record still says that it was. */
+    const done = Effect.fnUntraced(function* (name: string, begun: Written, outcome: Outcome) {
+      const record = answered(begun, outcome);
+      if (isKept(record)) yield* noted(records.set(name, record));
+      return record;
+    });
+
+    /**
+     * Writes down the answer to a request of which nothing was done. A store that does not take it is to
+     * forget the request, or it would be asked again. `false` when it does not do that either.
+     */
+    const settled = (name: string, record: Written): Effect.Effect<boolean> =>
+      isKept(record)
+        ? records.set(name, record).pipe(
+            Effect.catch((error) =>
+              Effect.andThen(Effect.logWarning(error.message, error), records.remove(name)),
+            ),
+            Effect.as(true),
+            Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), false)),
+          )
+        : Effect.succeed(true);
+
+    /** The answer to a request the store could not take, of which nothing was done. */
+    const unwritten = Effect.fnUntraced(function* (name: string, record: Written) {
+      const nothing = answered(
+        record,
+        Result.fail(internal("The wallet could not write down this request, and did nothing")),
+      );
+      if (yield* settled(name, nothing)) return nothing;
+      const again =
+        "The wallet could not write down this request, and has not done it. It may ask its user again when it next starts";
+      return answered(record, Result.fail(internal(again)));
     });
 
     // --- an answer ------------------------------------------------------------------------------
@@ -263,6 +254,16 @@ export const make = ({
       return undefined;
     });
 
+    /** The answer to a request that is refused before anything was done. */
+    const refusing = Effect.fnUntraced(function* (
+      { name, record }: Pick<Live, "name" | "record">,
+      why: Messages.Refusal,
+    ) {
+      const after = answered(record, Result.fail(why));
+      yield* settled(name, after);
+      return after;
+    });
+
     /** What came of the work. One that ended with no word of its own may have been done. */
     const outcomeOf = (exit: Exit.Exit<unknown, Messages.Refusal>): Outcome =>
       Exit.match(exit, {
@@ -288,62 +289,82 @@ export const make = ({
         const { name, record } = live;
         const why = yield* stopped(live);
         if (why === "over") return undefined;
-        if (why !== undefined) return { record: yield* done(name, record, Result.fail(why)) };
-        if (isKept(record)) yield* records.set(name, { ...record, state: "begun" });
+        if (why !== undefined) return { record: yield* refusing(live, why) };
+        const begun: Written = { ...record, state: "begun" };
+        if (isKept(record)) yield* records.set(name, begun);
         const exit = yield* Effect.exit(restore(work));
-        const after = yield* done(name, record, outcomeOf(exit));
+        const after = yield* done(name, begun, outcomeOf(exit));
         return Exit.isFailure(exit) && !Cause.hasFails(exit.cause)
           ? { record: after, fault: exit.cause as Cause.Cause<never> }
           : { record: after };
       }).pipe(
         // Only what comes before the work fails so.
         Effect.catch((error) =>
-          Effect.gen(function* () {
-            yield* Effect.logWarning(error.message, error);
-            const why = internal("The wallet could not write down this request, and did nothing");
-            return { record: yield* done(live.name, live.record, Result.fail(why)) };
-          }),
+          Effect.andThen(
+            Effect.logWarning(error.message, error),
+            Effect.map(unwritten(live.name, live.record), (record) => ({ record })),
+          ),
         ),
       );
 
-    const answerWith =
-      (live: Live): Request["answerWith"] =>
-      (work) =>
-        Effect.suspend(() => {
-          if (live.taken || Deferred.isDoneUnsafe(live.over)) return Effect.void;
-          live.taken = true;
-          return Effect.uninterruptibleMask((restore) =>
-            Effect.gen(function* () {
-              const ended = yield* Effect.scoped(
-                // another tab may be at it, for as long as its person takes
-                Effect.andThen(restore(alone(lockOf(live.name))), perform(live, work, restore)),
+    /** A no, which is told whatever the store does with it. */
+    const refuse = (live: Live) =>
+      Effect.gen(function* () {
+        const why = yield* Effect.orElseSucceed(stopped(live), () => undefined);
+        return why === "over" ? undefined : { record: yield* refusing(live, refused) };
+      });
+
+    /** Answers a request once, whoever else is at it. `answering` runs under its lock. */
+    const once = <R>(
+      live: Live,
+      answering: (
+        restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+      ) => ReturnType<typeof perform<R>>,
+    ): Effect.Effect<void, never, R> =>
+      Effect.suspend(() => {
+        if (live.taken || Deferred.isDoneUnsafe(live.over)) return Effect.void;
+        live.taken = true;
+        return Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const ended = yield* Effect.scoped(
+              // another tab may be at it, for as long as its person takes
+              Effect.andThen(restore(alone(lockOf(live.name))), answering(restore)),
+            );
+            yield* close(live);
+            if (ended === undefined) return;
+            yield* deliver(live.session, live.name, ended.record);
+            // The app was told that it may have been done. Why is for the wallet, which goes on.
+            if (ended.fault !== undefined) {
+              yield* Effect.logError(
+                `The work of ${live.record.method} did not come to its end`,
+                ended.fault,
               );
-              yield* close(live);
-              if (ended === undefined) return;
-              yield* deliver(live.session, live.name, ended.record);
-              // The app was told: a fault of the wallet is still the wallet's to see.
-              if (ended.fault !== undefined) return yield* Effect.failCause(ended.fault);
-            }),
-          ).pipe(
-            // given up before it was begun: it still waits
-            Effect.onInterrupt(() => Effect.sync(() => void (live.taken = false))),
-          );
-        });
+            }
+          }),
+        ).pipe(
+          // given up before it was begun: it still waits
+          Effect.onInterrupt(() => Effect.sync(() => void (live.taken = false))),
+        );
+      });
 
     // --- a request ------------------------------------------------------------------------------
 
-    /**
-     * Forgets a request once its time is over: until then it is known, should the relay give it
-     * again. Nobody waits for one that is not answered by then.
-     */
-    const expiring = (session: Kept, name: string, record: Written, live?: Live) =>
+    const until = Effect.fnUntraced(function* (time: number) {
+      yield* Effect.sleep(Math.max(0, time * 1000 - (yield* Clock.currentTimeMillis)));
+    });
+
+    /** Closes a request at its time. One that somebody is at is answered, though late. */
+    const timing = (live: Live) =>
       Effect.gen(function* () {
-        yield* Effect.sleep(Math.max(0, record.expiry * 1000 - (yield* Clock.currentTimeMillis)));
-        // one that somebody is at is answered, though late
-        if (live !== undefined && !live.taken) yield* close(live);
-        yield* Effect.sleep(LATE * 1000);
-        if (isKept(record)) yield* noted(records.remove(name));
-      }).pipe(Effect.forkIn(session.scope));
+        yield* until(live.record.expiry);
+        if (!live.taken) yield* close(live);
+      }).pipe(Effect.raceFirst(Deferred.await(live.over)), Effect.forkIn(live.session.scope));
+
+    /** Forgets a request once its time is over: until then it is known, should the relay give it again. */
+    const forgetting = (session: Kept, name: string, expiry: number) =>
+      Effect.andThen(until(expiry + LATE), noted(records.remove(name))).pipe(
+        Effect.forkIn(session.scope),
+      );
 
     /** Has a request wait for its answer. */
     const open = Effect.fnUntraced(function* (
@@ -351,6 +372,7 @@ export const make = ({
       name: string,
       record: Written,
       ask: Ask,
+      size = sizeOf(record.params),
     ) {
       const over = Deferred.makeUnsafe<void>();
       const request: Request = {
@@ -360,14 +382,15 @@ export const make = ({
         params: record.params,
         ask,
         expiresAt: DateTime.makeUnsafe(record.expiry * 1000),
-        answerWith: (work) => answerWith(live)(work),
-        reject: Effect.suspend(() => answerWith(live)(refused)),
+        answerWith: (work) => once(live, (restore) => perform(live, work, restore)),
+        reject: Effect.suspend(() => once(live, () => refuse(live))),
         over: Deferred.await(over),
       };
-      const live: Live = { name, session, record, request, over, taken: false };
+      const live: Live = { name, session, record, request, over, size, taken: false };
       lives.set(name, live);
       yield* waiting.add(request);
-      yield* expiring(session, name, record, live);
+      yield* timing(live);
+      if (isKept(record)) yield* forgetting(session, name, record.expiry);
     });
 
     /** Reads what an app asks, for a session that allows it. */
@@ -387,10 +410,16 @@ export const make = ({
     };
 
     /** Why one more request of a session cannot wait beside the others. */
-    const crowded = (session: Kept, ask: Ask): Messages.Refusal | undefined => {
+    const crowded = (session: Kept, ask: Ask, size: number): Messages.Refusal | undefined => {
       const others = [...lives.values()].filter((live) => live.session === session);
       if (others.length >= MOST) {
         return refusal(codes.tooMany, `${MOST} requests of this app wait already`);
+      }
+      if (others.reduce((sum, live) => sum + live.size, size) > ROOM) {
+        return refusal(
+          codes.tooMany,
+          "This request does not fit beside those of this app that wait already",
+        );
       }
       const id = ask._tag === "Calls" ? ask.id : undefined;
       const isSame = ({ request: { ask } }: Live) => ask._tag === "Calls" && ask.id === id;
@@ -437,7 +466,8 @@ export const make = ({
         expiry <= now
           ? Result.fail(refusal(codes.expired, "Session request expired"))
           : reading(state.value.grants, Namespaces.chainOf(chain), method, params);
-      const why = Result.isFailure(read) ? read.failure : crowded(session, read.success.ask);
+      const size = sizeOf(params);
+      const why = Result.isFailure(read) ? read.failure : crowded(session, read.success.ask, size);
       if (Result.isFailure(read) || why !== undefined) {
         return yield* sessions.reply(session, message, Result.fail(why!));
       }
@@ -448,7 +478,7 @@ export const make = ({
         method === "wallet_getCallsStatus"
           ? yield* batches.get(seen(session), Read.text(Read.items(params)[0]))
           : undefined;
-      const chainId = batch?.pending.chainId ?? read.success.chainId;
+      const chainId = batch?.chainId ?? read.success.chainId;
       const record: Written = {
         topic,
         id,
@@ -460,21 +490,31 @@ export const make = ({
         state: "waiting",
       };
       if (!isKept(record) || (yield* isWaiting(name, record))) {
-        yield* open(session, name, record, ask);
+        yield* open(session, name, record, ask, size);
       }
     });
 
     // --- the next start -------------------------------------------------------------------------
 
-    /** Tells the app what came of a request that an earlier program began. */
-    const resume = Effect.fnUntraced(function* (session: Kept, name: string) {
+    /**
+     * Tells the app what came of a request that an earlier program began, or `why` one that waits
+     * cannot be answered any more.
+     */
+    const resume = Effect.fnUntraced(function* (
+      session: Kept,
+      name: string,
+      why?: Messages.Refusal,
+    ) {
       const record = yield* Effect.scoped(
         Effect.gen(function* () {
           // the tab that is at it has the lock for as long as it is there
           yield* alone(lockOf(name));
           const record = yield* records.get(name);
-          return record?.state === "begun"
-            ? yield* done(name, record, Result.fail(interrupted))
+          if (record?.state === "begun") {
+            return yield* done(name, record, Result.fail(interrupted));
+          }
+          return record?.state === "waiting" && why !== undefined
+            ? yield* refusing({ name, record }, why)
             : record;
         }),
       );
@@ -494,15 +534,25 @@ export const make = ({
       left.sort((one, other) => one.record.since - other.record.since);
       for (const { name, record } of left) {
         const session = byTopic.get(record.topic)!;
+        const goOn = (why?: Messages.Refusal) =>
+          Effect.andThen(
+            forgetting(session, name, record.expiry),
+            Effect.forkIn(noted(resume(session, name, why)), session.scope),
+          );
         if (record.state !== "waiting") {
-          yield* expiring(session, name, record);
-          yield* Effect.forkIn(noted(resume(session, name)), session.scope);
+          yield* goOn();
           continue;
         }
         const state = yield* Effect.option(sessions.current(session));
-        if (state._tag === "None" || record.expiry <= now) continue;
+        if (state._tag === "None") continue;
+        if (record.expiry <= now) {
+          yield* forgetting(session, name, record.expiry);
+          continue;
+        }
         const read = reading(state.value.grants, record.chainId, record.method, record.params);
-        if (Result.isSuccess(read)) yield* open(session, name, record, read.success.ask);
+        // The session may have changed while the wallet was closed.
+        if (Result.isFailure(read)) yield* goOn(read.failure);
+        else yield* open(session, name, record, read.success.ask);
       }
     });
 
@@ -511,7 +561,7 @@ export const make = ({
     return {
       all: waiting.all,
       receive: (session, message) => {
-        const refused = (error: unknown, why: Messages.Refusal) =>
+        const refuse = (error: unknown, why: Messages.Refusal) =>
           Effect.andThen(
             Effect.logWarning(why.message, error),
             sessions.reply(session, message, Result.fail(why)),
@@ -519,7 +569,7 @@ export const make = ({
         return receive(session, message).pipe(
           // It cannot be kept: shown, it might be answered twice.
           Effect.catch((error) =>
-            refused(
+            refuse(
               error,
               internal("The wallet could not write down this request, and did nothing"),
             ),
@@ -527,7 +577,7 @@ export const make = ({
           // Something that breaks what reads it, such as a list in a list ten thousand times: what this
           // app asks next is still heard.
           Effect.catchDefect((defect) =>
-            refused(defect, refusal(codes.invalidParams, "The wallet cannot read this request")),
+            refuse(defect, refusal(codes.invalidParams, "The wallet cannot read this request")),
           ),
         );
       },

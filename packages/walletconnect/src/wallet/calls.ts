@@ -7,6 +7,13 @@
  *                         it does not, and the app does not     one transaction for each
  *                         some went out, and one was refused    the id: what is out is followed
  *                         → { id }, with the hashes when they are known (CAIP-345)
+ *
+ * The id is between the app and this wallet: the signer never sees it. It may be a wallet that knows
+ * other apps, and an id that one of them took would be answered with the calls of that app.
+ *
+ * The batch is written down before it goes to the signer. One that may be out and that nobody can
+ * follow is not sent again under its id, and its app hears that this is so.
+ *
  * wallet_getCallsStatus   100   a transaction is not in a block yet
  *                         200   all of it succeeded
  *                         400   the signer gave up on them
@@ -21,17 +28,14 @@ import { Sender } from "@ethect/core/Signer";
 import type * as Tx from "@ethect/core/Tx";
 import * as Eth from "@ethect/core/rpc/Eth";
 import type * as Receipt from "@ethect/core/rpc/Receipt";
-import { Refusal } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
-import { codes } from "./codes.ts";
-import { refusalOf } from "./refusals.ts";
+import { codes, internal, refusal } from "./codes.ts";
+import { refusalOf, refusing } from "./refusals.ts";
 import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
 
 type Calls = Extract<Ask, { readonly _tag: "Calls" }>;
 
 export const quantity = (value: number | bigint): string => `0x${value.toString(16)}`;
-
-const internal = (message: string) => new Refusal({ code: codes.internal, message });
 
 /** A batch that was sent for this session, if there is one under this id. */
 const batchOf = Effect.fnUntraced(function* ({ session }: Request, id: string) {
@@ -45,7 +49,7 @@ const batchOf = Effect.fnUntraced(function* ({ session }: Request, id: string) {
 const answered = ({ id, pending, whole }: Batch) => ({
   id,
   // An app that has the hashes may ask a node, and would take a part for the whole.
-  ...(pending._tag === "Transactions" && whole
+  ...(pending?._tag === "Transactions" && whole
     ? {
         capabilities: {
           caip345: {
@@ -68,38 +72,36 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
     id = `0x${bytesToHex(randomBytes(32))}`,
   } = ask;
   const { chainId, session } = request;
+  const able = yield* Effect.catch(sender.capabilities(from, chainId), refusing(false));
   if ((yield* batchOf(request, id)) !== undefined) {
-    return yield* new Refusal({
-      code: codes.duplicateId,
-      message: "The wallet has sent a batch of this id already",
-    });
+    return yield* refusal(codes.duplicateId, "The wallet has a batch of this id already");
   }
-  const refused = (error: Parameters<typeof refusalOf>[0]) => refusalOf(error, true);
-  const able = yield* Effect.mapError(sender.capabilities(from, chainId), (error) =>
-    refusalOf(error, false),
-  );
   const atomic = atomicRequired || calls.length === 1 || able.atomic !== "unsupported";
-  const sending = sender.submit({ calls, atomic, from, chainId, id, capabilities }).pipe(
-    Effect.map((pending): Omit<Batch, "id"> => ({ pending, atomic, whole: true })),
+  const sending = sender.submit({ calls, atomic, from, chainId, capabilities }).pipe(
+    Effect.map((pending): Batch => ({ id, chainId, atomic, whole: true, pending })),
     Effect.catchTag("TxPartial", ({ sent }) =>
-      Effect.succeed<Omit<Batch, "id">>({ pending: sent, atomic: false, whole: false }),
+      Effect.succeed<Batch>({ id, chainId, atomic: false, whole: false, pending: sent }),
     ),
-    Effect.mapError(refused),
+    Effect.catch(refusing(true)),
   );
   // Once they are out, what is out is kept, whoever stops waiting for it.
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const batch: Batch = { id, ...(yield* restore(sending)) };
-      yield* Effect.catch(batches.set(session, batch), (error) =>
-        Effect.logWarning(error.message, error),
+      yield* batches.set(session, { id, chainId, atomic, whole: true });
+      const batch = yield* restore(sending).pipe(
+        // Nothing went out, for certain: the app may ask again under this id.
+        Effect.tapError(({ code }) =>
+          code === codes.internal ? Effect.void : batches.remove(session, id),
+        ),
       );
+      yield* batches.set(session, batch);
       return answered(batch);
     }),
   );
 });
 
 /** Where calls that are out stand, as the node has them. */
-const standing = Effect.fnUntraced(function* ({ pending, whole }: Batch) {
+const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolean) {
   const of = (hashes: Tx.Transactions["hashes"]) =>
     Effect.map(
       Effect.forEach(hashes, (hash) => Eth.getTransactionReceipt(hash), { concurrency: 10 }),
@@ -144,17 +146,17 @@ const written = (receipt: Receipt.Receipt) => ({
 export const status = Effect.fnUntraced(function* (request: Request, id: string) {
   const batch = yield* batchOf(request, id);
   if (batch === undefined) {
-    return yield* new Refusal({
-      code: codes.unknownId,
-      message: "The wallet has sent no batch of this id for this session",
-    });
+    return yield* refusal(codes.unknownId, "The wallet does not know a batch of this id");
   }
-  const { receipts, status } = yield* Effect.mapError(standing(batch), (error) =>
+  const { atomic, chainId, pending, whole } = batch;
+  if (pending === undefined) {
+    return yield* internal(
+      "The wallet began this batch, and cannot say what came of it. It may have been sent: look in the wallet before you ask again",
+    );
+  }
+  const { receipts, status } = yield* Effect.mapError(standing(pending, whole), (error) =>
     error._tag === "SignerError" && error.reason === "UnknownBatch"
-      ? new Refusal({
-          code: codes.unknownId,
-          message: "The wallet does not know this batch any more",
-        })
+      ? refusal(codes.unknownId, "The wallet does not know a batch of this id any more")
       : error._tag === "CodecError"
         ? internal("The node of the wallet answered a receipt that cannot be read")
         : refusalOf(error, false),
@@ -162,9 +164,9 @@ export const status = Effect.fnUntraced(function* (request: Request, id: string)
   return {
     version: "2.0.0",
     id,
-    chainId: quantity(batch.pending.chainId),
+    chainId: quantity(chainId),
     status,
-    atomic: batch.atomic,
+    atomic,
     receipts: receipts.map(written),
   };
 });

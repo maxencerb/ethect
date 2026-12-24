@@ -42,14 +42,17 @@ describe("a message", () => {
     assert.propertyVal(asked("personal_sign", "0x", alice), "text", "");
   });
 
-  it("has no text when it would show as another one", () => {
-    const marks = [0x202e, 0x2066, 0x00, 0x1b, 0x7f, 0x9b].map((code) =>
-      String.fromCodePoint(code),
-    );
-    for (const mark of marks) {
-      assert.notProperty(asked("personal_sign", hexOf(`pay 001${mark}`), alice), "text");
-    }
-    // bytes that are no text: a hash, half of a letter
+  it("hides nothing in its text: what is not seen is written out", () => {
+    const turned = `Pay ${String.fromCodePoint(0x200f)}1 : 5000`;
+    const { message, text } = asked("personal_sign", hexOf(turned), alice);
+    assert.strictEqual(text, "Pay ⟨U+200F⟩1 : 5000");
+    // and what is signed is what the app wrote
+    assert.strictEqual(message, hexOf(turned));
+    // the mark some files begin with is a character as another
+    assert.strictEqual(asked("personal_sign", "0xefbbbf4869", alice).text, "⟨U+FEFF⟩Hi");
+  });
+
+  it("has no text when it is none: a hash, half of a letter", () => {
     assert.notProperty(asked("personal_sign", `0x${"ff".repeat(32)}`, alice), "text");
     assert.notProperty(asked("personal_sign", "0xc3", alice), "text");
   });
@@ -109,6 +112,92 @@ describe("typed data", () => {
     assert.deepStrictEqual(data.domain, permit.domain);
     const alone = { ...permit, primaryType: "EIP712Domain", message: { name: "Not signed" } };
     assert.deepStrictEqual(asked("eth_signTypedData_v4", alice, alone).data.message, {});
+    // one that EIP-712 does not know, and that nobody declares, is not signed: it is no typed data
+    const domain = { ...permit.domain, note: "ONLY A TEST" };
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, { ...permit, types, domain }), -32602);
+  });
+
+  it("is refused when it is nested deeper than whoever signs it goes, or names things at length", () => {
+    const { EIP712Domain: _, ...types } = permit.types;
+    const nested = (depth: number) => ({
+      types: { ...types, Permit: [{ name: "next", type: "Permit" }] },
+      primaryType: "Permit",
+      domain: {},
+      message: Array.from({ length: depth }).reduce<object>((next) => ({ next }), {}),
+    });
+    assert.isUndefined(codeOf("eth_signTypedData_v4", alice, nested(63)));
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, nested(64)), -32602);
+    assert.strictEqual(
+      codeOf("eth_signTypedData_v4", alice, { ...permit, types, domain: nested(64).message }),
+      -32602,
+    );
+    const field = (name: string, type: string) => ({
+      types: { A: [{ name, type }], B: [] },
+      primaryType: "A",
+      domain: {},
+      message: {},
+    });
+    for (const [name, type] of [
+      ["a".repeat(257), "B"],
+      ["a", "B".repeat(257)],
+      ["a", `B${"[]".repeat(128)}`],
+      ["a", "[]"],
+      ["a", "B[x]"],
+      ["a", "B[2"],
+      ["a", "B]"],
+      ["a", "B[]x"],
+    ] as const) {
+      assert.strictEqual(codeOf("eth_signTypedData_v4", alice, field(name, type)), -32602, type);
+    }
+    for (const type of ["B", "B[]", "B[2][]", `B${"[]".repeat(127)}`]) {
+      assert.isUndefined(codeOf("eth_signTypedData_v4", alice, field("a", type)));
+    }
+  });
+
+  it("has each field once: of two of one name, both are signed and one is seen", () => {
+    const types = {
+      A: [
+        { name: "to", type: "B" },
+        { name: "to", type: "C" },
+      ],
+      B: [{ name: "one", type: "string" }],
+      C: [{ name: "two", type: "string" }],
+    };
+    const data = { types, primaryType: "A", domain: {}, message: { to: { one: "", two: "" } } };
+    assert.strictEqual(codeOf("eth_signTypedData_v4", alice, data), -32602);
+  });
+
+  it("shows its fields in the order they are signed in", () => {
+    const message = { path: [], value: "1", spender: bob };
+    assert.deepStrictEqual(
+      Object.keys(asked("eth_signTypedData_v4", alice, { ...permit, message }).data.message),
+      ["spender", "value", "path"],
+    );
+  });
+
+  it("is read in a time that goes with its length, whatever is in it", () => {
+    const wide = Array.from({ length: 8_000 }, (_, place) => ({ name: `a${place}`, type: "B" }));
+    const cases = [
+      { ...permit, types: { A: [{ name: "a", type: `${"[]".repeat(150_000)}x` }] } },
+      { ...permit, primaryType: `x${"[]".repeat(150_000)}` },
+      // many values of a type of many fields: a hundred thousand times eight thousand
+      {
+        types: { A: [{ name: "a", type: "B[]" }], B: wide },
+        primaryType: "A",
+        domain: {},
+        message: { a: Array.from({ length: 100_000 }, () => ({})) },
+      },
+    ];
+    for (const data of cases) {
+      const text = JSON.stringify(data);
+      // the best of three: other tests run beside this one
+      const times = [1, 2, 3].map(() => {
+        const before = performance.now();
+        read("eth_signTypedData_v4", alice, text);
+        return performance.now() - before;
+      });
+      assert.isBelow(Math.min(...times), 500, text.slice(0, 80));
+    }
   });
 
   it.effect("is signed as the same bytes with and without what was taken out", () =>
@@ -197,6 +286,10 @@ describe("a transaction", () => {
       type: "0x2",
       accessList: [{ address: USDC, storageKeys: [`0x${"00".repeat(32)}`] }],
     };
+    const accessList = [{ address: USDC.toLowerCase(), storageKeys: [`0x${"00".repeat(32)}`] }];
+    // sent by the wallet: the fee and the nonce are its own
+    const sent = asked("eth_sendTransaction", { ...set, gasPrice: "much", nonce: "next" });
+    assert.deepStrictEqual(sent.fields, { gas: 21_000n, accessList });
     const { call, fields, sends } = asked("eth_signTransaction", set);
     assert.deepStrictEqual(call, { to: alice, data: "0xabcd", value: 0n });
     assert.isFalse(sends);
@@ -206,7 +299,7 @@ describe("a transaction", () => {
       maxPriorityFeePerGas: 1n,
       nonce: 0,
       type: "eip1559",
-      accessList: [{ address: USDC.toLowerCase(), storageKeys: [`0x${"00".repeat(32)}`] }],
+      accessList,
     });
     // null is what some apps leave out
     const nothing = { to: alice, gas: null, nonce: null, type: null, data: null, value: null };
@@ -226,7 +319,6 @@ describe("a transaction", () => {
       { to: alice, value: -5 },
       { to: alice, value: "0xzz" },
       { to: alice, gas: "much" },
-      { to: alice, nonce: "0xffffffffffffffffff" },
       { to: alice, accessList: [{ address: "0x" }] },
       { to: alice, chainId: "0xa" },
     ];
@@ -238,6 +330,9 @@ describe("a transaction", () => {
       );
     }
     assert.strictEqual(codeOf("eth_sendTransaction", { from: USDC, to: alice }), 4100);
+    for (const wrong of [{ nonce: "0xffffffffffffffffff" }, { nonce: "1" }, { gasPrice: "5" }]) {
+      assert.strictEqual(codeOf("eth_signTransaction", { to: alice, ...wrong }), -32602);
+    }
   });
 
   it("with what this wallet would drop is refused", () => {
@@ -290,6 +385,15 @@ describe("several calls", () => {
       [-32602, {}],
       [-32602, { calls: [{ to: alice }, { to: "0x" }] }],
       [-32602, { calls, chainId: "0xa" }],
+      [
+        -32602,
+        {
+          calls: [
+            { to: alice, chainId: "0x1" },
+            { to: alice, chainId: "0xa" },
+          ],
+        },
+      ],
       [-32602, { calls, id: 5 }],
       [-32602, { calls, id: `0x${"00".repeat(4097)}` }],
       [5700, { calls: [{ to: alice, capabilities: { gasLimitOverride: {} } }] }],
