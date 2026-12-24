@@ -21,10 +21,10 @@ import { TransportUnknownChain } from "./chains.ts";
 import { type Connected, connect, nameOf, named } from "./connector.ts";
 import { heldBy } from "./held.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
-import type { Connector, Member, Needs, Provides, Request } from "./Transport.ts";
+import type { Connector, Member, Needs, ProvidesSome, Request } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
-export type { Connector, Member, Needs, Provides, Request } from "./Transport.ts";
+export type { Connector, Member, Needs, ProvidesSome, Request } from "./Transport.ts";
 
 /** The failures of members that are on another chain than the one they were given for. */
 const mismatches = new WeakSet<Error>();
@@ -179,7 +179,7 @@ export const merged =
     kind: string,
     members: Members,
     strategy: Strategy,
-  ): Connector<Needs<ReturnType<Members[number]>>, Provides<ReturnType<Members[number]>>> =>
+  ): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> =>
   (chain) => {
     const connected = members.map((member) => member(chain));
     const names = connected.map(nameOf);
@@ -193,6 +193,6 @@ export const merged =
         subscriptions: pushers.length === 0 ? undefined : heldBy(pushers),
       })),
     ) as unknown as ReturnType<
-      Connector<Needs<ReturnType<Members[number]>>, Provides<ReturnType<Members[number]>>>
+      Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>>
     >;
   };

@@ -168,9 +168,9 @@ of its class, with its message. A program that writes no failure ships no Schema
   A custom error the list does not name is written as a `RevertUnknown`, with its revert data.
 - **What a node sent is written as JSON:** the `data` of an `RpcError`, the `value` of a
   `CodecError`.
-- **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,
-  which holds the URL. The cause of a `CodecError` is written as its name and its message, and
-  that of a `SignerError` as its own class.
+- **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
+  client and the system, which can contain an internal address. The cause of a `CodecError` is
+  written as its name and its message, and that of a `SignerError` as its own class.
 - **A message holds no secret when the URL is `Redacted`.** A server whose failures cross a
   wire reads its URL with `Config.Redacted`.
 

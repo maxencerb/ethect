@@ -61,7 +61,7 @@ side.
 - **No data is no key.** A revert without data has no `data`, written or read, and reads back
   with `reason.data` `undefined`.
 - **`message` and `data` are what the node said.** The package adds nothing to them. Over a
-  [secret URL](/reference/transport/http/#url), the message is written without it.
+  [secret URL](/reference/transport/http/#url), both are written without it.
 - **`new` checks nothing.** With fields of their types, it never throws.
 
 [`Transport.Error`](/reference/transport/#types) is the Schema of an `RpcError` or a

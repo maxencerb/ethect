@@ -155,7 +155,7 @@ The chain, as it is or piped into a transport. A `Transport.Connected` is what
 | `Transport.Connector<R, Provided>` | the way to reach a node, for a chain to come: `(chain) => Transport.Connected<R, Provided>`. What `Transport.http(url)` and the others return |
 | `Transport.Connected<R, Provided>` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node |
 | `Transport.Needs<Chain>` | what the transport of a chain needs: `R`, or an `HttpClient` for a chain alone |
-| `Transport.Provides<Chain>` | what it provides: `Provided`, or `Transport` for a chain alone |
+| `Transport.Provides<Chain>` | what it provides: `Provided`, or `Transport` for a chain alone. Of a condition between two chains, what both provide |
 
 `connected.transport` is the layer of the node as it is, whatever its chain: nothing is
 checked, and nothing of the chain is known to what reads through it. Provide
@@ -201,7 +201,7 @@ time, as the [diagram](#under-the-hood) shows.
 
 | Error | When |
 | --- | --- |
-| `TransportUnknownChain` | the node answers `eth_chainId` with another chain, or the chain has no transport and no public URL |
+| `TransportUnknownChain` | the node answers `eth_chainId` with another chain, or the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
 
 The failure is in the type of the layer. A program that cannot go on without its node lets it
 fail there, and `Layer.orDie` removes it from the type.

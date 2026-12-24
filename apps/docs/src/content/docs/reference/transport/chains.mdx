@@ -319,6 +319,8 @@ in 0.1.0-alpha.0.
 | --- | --- |
 | `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has 1, 8453` |
 | the transport given for chain 1 answers `eth_chainId` with another chain | `The transport given for chain 1 is on chain 8453` |
+| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
+| `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://` |
 | a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
 
 ## Behavior

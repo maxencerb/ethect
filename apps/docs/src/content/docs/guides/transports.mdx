@@ -68,6 +68,31 @@ const Public = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer
 
 A public URL is rate limited. It is for trying something: an application gives its own.
 
+### A URL from the environment
+
+A page often has a URL in production and none on a new machine. When the URL is absent, leave
+the transport out: the chain is then read at its public URL.
+
+```ts {10}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// Vite:    import.meta.env.VITE_RPC_URL
+// Next.js: process.env.NEXT_PUBLIC_RPC_URL
+declare const url: string | undefined;
+
+const chain = url ? mainnet.pipe(Transport.http(url)) : mainnet;
+
+const Node = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+By default, Vite types its variables as `any`, so the code compiles without the condition. An
+absent URL then fails the layer with `TransportUnknownChain`, and the message says what to do.
+A URL in a page is public, with its key: restrict the key to your domain where the provider
+allows it.
+
 ## Choosing one
 
 | You have | Use | Subscriptions |
@@ -86,6 +111,9 @@ Start with HTTP. Move to a socket when you need events pushed, or a
 `FetchHttpClient.layer` uses the global `fetch`. Headers, retries and
 [batching](/rpc/guides/batching/) are on the [`Transport.http`](/reference/transport/http/)
 page.
+
+The same line works in a page. Public nodes accept requests from any site. Your own Geth node
+needs `--http.corsdomain`, and `--ws.origins` for a WebSocket.
 
 ### WebSocket
 

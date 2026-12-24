@@ -1,12 +1,13 @@
-import { Effect, Exit, flow, Layer, Redacted, Request, RequestResolver } from "effect";
+import { Clock, Effect, Exit, Layer, References, Request, RequestResolver, Tracer } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
-import { type Connector, fromLayer, named as namedTransport } from "./connector.ts";
+import { type Connector, located } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
-import { hostOf, named, reveal, sealing, type Url } from "./url.ts";
+import { attributesOf, named, reveal, sealing, type Url } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
@@ -16,6 +17,70 @@ interface Call extends Request.Request<unknown, Error> {
   readonly params: JsonRpc.Params;
 }
 const Call = Request.of<Call>();
+
+/** Sends a request, and says of its span what came back. */
+type Send = (
+  request: HttpClientRequest.HttpClientRequest,
+  answered: (status: number, failure: () => Error) => void,
+) => Effect.Effect<Answer, Error>;
+
+/** What came back, as JSON, and the failure of whatever in it is not a JSON-RPC answer. */
+interface Answer {
+  readonly json: unknown;
+  readonly unanswered: () => Error;
+}
+
+const untold = () => {};
+
+/**
+ * A request in a span of its own, `POST`. The one the client records is off: it holds the URL,
+ * with the key that is in it. This one says the host.
+ *
+ * The trace headers name this span, and go only where `traced` says so. The ones the client
+ * adds by default are not the node's business, and from a page the browser asks the node
+ * whether it takes them: many say no, and the request is not sent.
+ */
+const inSpan = (attributes: Record<string, string | number>, traced: boolean, send: Send) => {
+  const options = {
+    kind: "client",
+    attributes: { "http.request.method": "POST", ...attributes },
+  } as const;
+  return (request: HttpClientRequest.HttpClientRequest): Effect.Effect<Answer, Error> =>
+    Effect.withFiber((fiber) => {
+      if (
+        !fiber.getRef(References.TracerEnabled) ||
+        fiber.getRef(Tracer.DisablePropagation) ||
+        fiber.getRef(HttpClient.TracerDisabledWhen)(request)
+      ) {
+        return send(request, untold);
+      }
+      return Effect.useSpan("POST", options, (span) =>
+        Effect.withParentSpan(
+          send(
+            traced
+              ? HttpClientRequest.setHeaders(request, HttpTraceContext.toHeaders(span))
+              : request,
+            (status, failure) => {
+              span.attribute("http.response.status_code", status);
+              // an error status fails the span, as OpenTelemetry has it, whatever the body says
+              const failed = status >= 400;
+              if (failed) span.attribute("error.type", String(status));
+              // It ends here, and not with what the request gives: a span keeps what it ends
+              // with, and a node may repeat the URL in its answer.
+              span.end(
+                fiber.getRef(References.TracerTimingEnabled)
+                  ? fiber.getRef(Clock.Clock).currentTimeNanosUnsafe()
+                  : 0n,
+                failed ? Exit.fail(failure()) : Exit.void,
+              );
+            },
+          ),
+          span,
+          { captureStackTrace: false },
+        ),
+      );
+    });
+};
 
 /**
  * The layer of the HTTP transport: the node at `url`, whatever its chain. `http` gives it to
@@ -29,69 +94,76 @@ export const layer = (
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
       const seal = sealing(url);
-      // The client names a span by the URL it asks: for a secret one it records none.
-      const execute = Redacted.isRedacted(url)
-        ? flow(
-            client.execute,
-            Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          )
-        : client.execute;
+      const name = named(url);
       let nextId = 0;
 
-      // POSTs a body and returns what came back as JSON, with the failure of
-      // whatever in it is not a JSON-RPC answer: the HTTP status when it is an
-      // error status, the body itself otherwise. That failure is made when there
-      // is one, not for every answer.
-      const exchange = Effect.fnUntraced(function* (body: string) {
-        const [status, text] = yield* HttpClientRequest.post(reveal(url)).pipe(
-          HttpClientRequest.bodyText(body, "application/json"),
-          execute,
+      // Sends a request and returns what came back as JSON, with the failure of whatever in it
+      // is not a JSON-RPC answer: the HTTP status when it is an error status, the body itself
+      // otherwise. That failure is made once, when there is one: a batch shares it.
+      const send: Send = Effect.fnUntraced(function* (request, answered) {
+        const [status, text] = yield* client.execute(request).pipe(
+          Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
           Effect.flatMap((response) =>
             Effect.all([Effect.succeed(response.status), response.text]),
           ),
-          Effect.mapError(
-            (cause) =>
+          Effect.mapError((cause) =>
+            seal(
               new TransportError({
                 reason: { _tag: "Unreachable" },
-                message: `The HTTP request to ${named(url)} failed`,
+                message: `The HTTP request to ${name} failed`,
                 cause,
               }),
+            ),
           ),
         );
-        const unanswered = (): TransportError =>
-          status >= 200 && status < 300
-            ? JsonRpc.malformed(text)
-            : new TransportError({
-                reason: { _tag: "HttpStatus", status, body: text },
-                message: `${named(url)} answered with HTTP status ${status}`,
-              });
+        let failure: Error | undefined;
+        const unanswered = (): Error =>
+          (failure ??= seal(
+            status >= 200 && status < 300
+              ? JsonRpc.malformed(text)
+              : new TransportError({
+                  reason: { _tag: "HttpStatus", status, body: text },
+                  message: `${name} answered with HTTP status ${status}`,
+                }),
+          ));
+        answered(status, unanswered);
         const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
         return { json, unanswered };
       });
+      const post = inSpan(attributesOf(url), options.traceHeaders === true, send);
+
+      const exchange = (body: string) =>
+        Effect.suspend(() =>
+          post(
+            HttpClientRequest.post(reveal(url)).pipe(
+              HttpClientRequest.bodyText(body, "application/json"),
+            ),
+          ),
+        );
+
+      const written = (message: JsonRpc.Request) =>
+        Effect.mapError(JsonRpc.stringify(message), seal);
 
       const single: Transport["Service"]["request"] = (method, params) =>
-        JsonRpc.stringify(JsonRpc.request(nextId++, method, params)).pipe(
+        written(JsonRpc.request(nextId++, method, params)).pipe(
           Effect.flatMap(exchange),
           Effect.flatMap(({ json, unanswered }) => {
             const message = JsonRpc.read(json);
-            return message._tag === "Answer" ? message.outcome : Effect.fail(unanswered());
+            return message._tag === "Answer"
+              ? Effect.mapError(message.outcome, seal)
+              : Effect.fail(unanswered());
           }),
         );
-      // Every failure leaves through here: for a secret URL, without it.
-      const sealed = (request: Transport["Service"]["request"]) =>
-        Transport.of({
-          request: (method, params) => Effect.mapError(request(method, params), seal),
-        });
-      if (options.batch === undefined) return sealed(single);
+      if (options.batch === undefined) return Transport.of({ request: single });
 
       // The outcome of each call of a batch, by its id as text.
-      const outcomes = ({ json, unanswered }: Effect.Success<ReturnType<typeof exchange>>) => {
+      const outcomes = ({ json, unanswered }: Answer) => {
         if (!Array.isArray(json)) {
           // An error in place of the batch is the answer to every call in it.
           const message = JsonRpc.read(json);
           const refusal: JsonRpc.Outcome =
             message._tag === "Answer" && Exit.isFailure(message.outcome)
-              ? message.outcome
+              ? Exit.mapError(message.outcome, seal)
               : Exit.fail(unanswered());
           return () => refusal;
         }
@@ -100,9 +172,11 @@ export const layer = (
         const byId = new Map<string, JsonRpc.Outcome>();
         for (const element of json) {
           const message = JsonRpc.read(element);
-          if (message._tag === "Answer") byId.set(String(message.id), message.outcome);
+          if (message._tag === "Answer") {
+            byId.set(String(message.id), Exit.mapError(message.outcome, seal));
+          }
           if (message._tag === "Unreadable") {
-            byId.set(String(message.id), Exit.fail(JsonRpc.malformed(element)));
+            byId.set(String(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
           }
         }
         return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
@@ -120,7 +194,7 @@ export const layer = (
           for (const entry of entries) {
             const id = nextId++;
             const { method, params } = entry.request;
-            const text = yield* Effect.exit(JsonRpc.stringify(JsonRpc.request(id, method, params)));
+            const text = yield* Effect.exit(written(JsonRpc.request(id, method, params)));
             if (Exit.isFailure(text)) entry.completeUnsafe(text);
             else {
               calls.set(String(id), entry);
@@ -134,7 +208,9 @@ export const layer = (
           }
         }),
       });
-      return sealed((method, params) => Effect.request(Call({ method, params }), resolver));
+      return Transport.of({
+        request: (method, params) => Effect.request(Call({ method, params }), resolver),
+      });
     }),
   );
 
@@ -143,10 +219,22 @@ export const layer = (
  * `base.pipe(Transport.http(url))`.
  *
  * It uses the `HttpClient` in context, so the runtime's client (fetch, undici)
- * and everything set on it (headers, retries, a proxy) apply.
+ * and everything set on it (headers, retries, a proxy) apply. A request carries nothing that
+ * a browser asks the node about first: it has no trace headers, unless `traceHeaders` says
+ * otherwise.
  *
- * A `url` given as a `Redacted` is a secret: no failure holds it, and the
- * client records no span for its requests, since a span is named by its URL.
+ * Each request is a span, `POST`, with the host, the port and the HTTP status, and never the
+ * URL. A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
+ * holds it and no span does, host included.
  */
 export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
-  fromLayer(namedTransport(layer(url, options), hostOf(url)));
+  connector(url, layer(url, options));
+
+const connector = located({
+  verb: "Transport.http",
+  schemes: "https://, or http://",
+  instead: (chain) =>
+    chain.rpc.http.length === 0
+      ? undefined
+      : "leave Transport.http out: a chain with no transport is read at its public URL",
+});
