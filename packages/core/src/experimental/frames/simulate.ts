@@ -15,6 +15,7 @@
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
+import { larger } from "../../internal/bigint.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -44,8 +45,6 @@ const BURNER = `0x${"fe".repeat(20)}` as Address.Address;
 const BURNED = 500_000n;
 const burn: TransactionRequest.TransactionRequest = { from: BURNER, to: BURNER, gas: BURNED };
 const burning = { stateOverrides: { [BURNER]: { code: "0xfe" } } } as const;
-
-const larger = (a: bigint, b: bigint) => (a > b ? a : b);
 
 /**
  * What a call needs of each kind, from all it used and what the block with the burn says.
