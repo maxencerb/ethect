@@ -2,15 +2,15 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Console, Effect, FileSystem, Layer, Option } from "effect";
 import { Argument, CliError, Command, Flag, Prompt } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
-import { Amount, Delegation, Keystore, Signer, Transport } from "@ethect/core";
+import { Amount, Keystore, Signer, Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 import { parse, Wrong } from "./file.ts";
-import { finish, NotPaid, pay } from "./pay.ts";
+import { finish, NotPaid, sign } from "./pay.ts";
 import { type Payment, readPayments, whoIs } from "./payments.ts";
-import { BATCH, describe, makePlan } from "./plan.ts";
+import { describe, makePlan } from "./plan.ts";
 import { fileOf, read, type Record, rowsOf } from "./record.ts";
 
 const chains = { mainnet, anvil };
@@ -139,8 +139,8 @@ const payroll = Command.make(
         if (dryRun) return yield* Console.log("Nothing was signed or sent.");
         const answer = yield* Prompt.run(Prompt.String({ message: 'Type "yes" to pay' }));
         if (answer.trim() !== "yes") return yield* Console.log("Nothing was signed or sent.");
-        yield* report(recordFile, yield* pay(recordFile, rows, plan));
-      }).pipe(Effect.provide(Signer.privateKey(key).pipe(Delegation.batching(BATCH))));
+        yield* report(recordFile, yield* sign(recordFile, rows, plan));
+      }).pipe(Effect.provide(Signer.privateKey(key)));
     },
     (run, { chain }) =>
       run.pipe(

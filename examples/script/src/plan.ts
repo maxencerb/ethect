@@ -6,9 +6,6 @@ import { callOf, type Payment, whoIs } from "./payments.ts";
 /** The contract the account runs several payments through, as one transaction. */
 export const BATCH = Delegation.simple7702;
 
-/** What delegating adds to the gas of the first batch (EIP-7702). */
-const DELEGATING = 25_000n;
-
 interface Total {
   readonly symbol: string;
   readonly decimals: number;
@@ -47,25 +44,13 @@ const failuresOf = (payer: Address.Address, payments: ReadonlyArray<Payment>) =>
     { concurrency: "unbounded" },
   ).pipe(Effect.map((found) => found.flat()));
 
-/** The gas and the fees of the transaction, to sign it with: what is shown is the most it costs. */
-const priceOf = Effect.fnUntraced(function* (
+/** All the payments as one call: the only one there is, or the account that calls itself with them. */
+const callFor = Effect.fnUntraced(function* (
   payer: Address.Address,
   payments: ReadonlyArray<Payment>,
-  delegates: boolean,
 ) {
-  const [first, ...others] = payments.map(callOf);
-  if (others.length === 0) return yield* Tx.estimate(first!, { from: payer });
-  // Until `Tx.estimate` prices the batch of a key: it counts a transaction per call. The one that is
-  // sent is measured here: the account calls itself, with the code it is about to have.
-  const data = BATCH.encode(
-    yield* Effect.forEach([first!, ...others], (call) => Call.encode(call)),
-  );
-  const batch = { to: payer, data };
-  const measured = yield* Eth.estimateGas({ from: payer, ...batch }, "latest", {
-    [payer]: { code: Delegation.toCode(BATCH.address) },
-  });
-  const gas = measured + (delegates ? DELEGATING : 0n);
-  return yield* Tx.estimate(batch, { from: payer, fields: { gas: (gas * 6n) / 5n } });
+  const calls = yield* Effect.forEach(payments, (payment) => Call.encode(callOf(payment)));
+  return calls.length === 1 ? calls[0]! : { to: payer, data: BATCH.encode(calls) };
 });
 
 /** What the payments would do, and all that would stop them. Nothing is signed. */
@@ -121,13 +106,18 @@ export const makePlan = Effect.fnUntraced(function* (
   }
 
   // A payment that fails cannot be measured with the others.
-  const price = problems.length > 0 ? undefined : yield* priceOf(payer, payments, delegates);
+  const call = yield* callFor(payer, payments);
+  const estimate = Tx.estimate(call, { from: payer });
+  const price =
+    problems.length > 0
+      ? undefined
+      : yield* delegates ? estimate.pipe(Tx.delegate(BATCH.address)) : estimate;
   if (price !== undefined) {
     const paid = totals.find(({ token }) => token === undefined)?.units ?? 0n;
     const missing = paid + price.maxFee - ether;
     if (missing > 0n) problems.push(`${Amount.format(missing, 18)} ETH are missing for the gas`);
   }
-  return { payer, payments, totals, price, problems, notes };
+  return { payer, payments, call, delegates, totals, price, problems, notes };
 });
 export type Plan = Effect.Success<ReturnType<typeof makePlan>>;
 

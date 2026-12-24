@@ -1,10 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
-import { Anvil } from "@ethect/core/rpc";
-import { TestSigner } from "@ethect/core/testing";
+import { AnvilNode, TestSigner } from "@ethect/core/testing";
 import { deployNames, Devnet } from "@ethect/examples-devnet";
-import { code } from "./simple7702.ts";
 
 /**
  * The first account of anvil, that pays, in a file `cast wallet import` wrote. Its password is
@@ -15,7 +13,7 @@ export const KEY_FILE = fileURLToPath(new URL("./payer.json", import.meta.url));
 
 /** Two names, for the accounts of anvil after the first, and the contract that pays several at once. */
 const contracts = Effect.gen(function* () {
-  yield* Anvil.setCode(Delegation.simple7702.address, code);
+  yield* AnvilNode.placeDelegate(Delegation.simple7702);
   const [, alice, bob] = TestSigner.accounts;
   yield* deployNames({ "alice.eth": alice, "bob.eth": bob });
 });

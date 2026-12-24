@@ -105,13 +105,15 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
 
   /** Waits for the nonce of a note to be used, by whichever version of it. */
   const outcomeOf = (note: Note) =>
-    Tx.wait({
-      _tag: "Transactions",
-      hashes: note.hashes.slice(-1),
-      nonces: [note.nonce],
-      from: me,
-      chainId,
-    }).pipe(
+    Tx.wait(
+      Tx.fromSigned({
+        raw: note.raw,
+        hash: note.hashes.at(-1)!,
+        nonce: note.nonce,
+        from: me,
+        chainId,
+      }),
+    ).pipe(
       Effect.map(([receipt]): Outcome => ({ _tag: "Mined", receipt: receipt! })),
       Effect.catchTags({
         TxReverted: (error) => Effect.succeed(reverted(error)),

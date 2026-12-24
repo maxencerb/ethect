@@ -1,58 +1,25 @@
 import { Console, Data, Effect, Option, Schedule } from "effect";
-import { Call, Delegation, Erc20, Ev, Transaction, Tx } from "@ethect/core";
+import { Call, Delegation, Erc20, Ev, Signer, Tx } from "@ethect/core";
 import { Eth, type Receipt } from "@ethect/core/rpc";
 import type { Row } from "./file.ts";
-import { callOf } from "./payments.ts";
 import { BATCH, type Plan } from "./plan.ts";
-import { NotSaved, type Record, rowsOf, write } from "./record.ts";
+import { type Record, rowsOf, write } from "./record.ts";
 
 /** The payroll did not go through. The message says what to do about it. */
 export class NotPaid extends Data.TaggedError("NotPaid")<{ readonly message: string }> {}
 
-/**
- * Signs all the payments as one transaction, writes it down, and hands it to the node. In that order:
- * what left can always be found again.
- */
-export const pay = Effect.fnUntraced(function* (
+/** Signs all the payments as one transaction, and writes it down. Nothing is sent before that. */
+export const sign = Effect.fnUntraced(function* (
   file: string,
   rows: ReadonlyArray<Row>,
-  { payer, payments, price }: Plan,
+  { payments, call, delegates, price }: Plan,
 ) {
-  let saved: Record | undefined;
-  const save = Effect.fnUntraced(function* (raw: Record["raw"]) {
-    if (saved?.raw === raw) return; // sent again, as no answer came
-    const { transaction, signature } = yield* Transaction.parse(raw);
-    const record: Record = {
-      rows: rowsOf(rows),
-      chainId: transaction.chainId!,
-      from: payer,
-      payments,
-      nonce: transaction.nonce!,
-      hash: yield* Transaction.hash(transaction, signature!),
-      raw,
-    };
-    // A second transaction for the same payroll finds the file there, and does not leave.
-    yield* write(file, record, { isNew: true });
-    saved = record;
-  });
-
-  // Until a batch can be signed without being sent: the only place between the two is the broadcast.
-  yield* Tx.submit(payments.map(callOf), { fields: price!.fields[0]! }).pipe(
-    Tx.batch("atomic"),
-    Effect.provideService(Tx.Broadcast, {
-      // It can only fail as a node does. A full disk is something else: it dies, and is caught below.
-      send: (raw) => Effect.andThen(Effect.orDie(save(raw)), Eth.sendRawTransaction(raw)),
-    }),
-    Effect.catchDefect((defect) =>
-      defect instanceof NotSaved ? Effect.fail(defect) : Effect.die(defect),
-    ),
-    // Once it is on the disk, `finish` finds out what became of it, whatever went wrong here.
-    Effect.catchIf(
-      (error) => saved !== undefined && !(error instanceof NotSaved),
-      () => Effect.void,
-    ),
-  );
-  return saved!;
+  const signing = Signer.signTransaction(call, { fields: price!.fields[0] });
+  const signed = yield* delegates ? signing.pipe(Tx.delegate(BATCH.address)) : signing;
+  const record: Record = { rows: rowsOf(rows), payments, ...signed };
+  // A second run for the same payroll finds the file there, and sends nothing.
+  yield* write(file, record, { isNew: true });
+  return record;
 });
 
 /** The lines the chain has no trace of, by number. A token can say yes and move nothing. */
@@ -81,10 +48,8 @@ const doubtsOf = Effect.fnUntraced(function* (
 });
 
 /** Sends what was signed again, unless the chain has it, and waits for its block. It never signs. */
-const settle = Effect.fnUntraced(function* (
-  file: string,
-  { raw, hash, nonce, from, chainId }: Record,
-) {
+const settle = Effect.fnUntraced(function* (file: string, record: Record) {
+  const { raw, hash, nonce, from } = record;
   const receipt = yield* Tx.receipt(hash);
   if (Option.isSome(receipt)) return receipt.value;
 
@@ -104,20 +69,13 @@ const settle = Effect.fnUntraced(function* (
   yield* Console.log(
     `Sent as ${hash}\nWaiting for its block. You can stop: the same command goes on.`,
   );
-  const mined = Tx.wait({
-    _tag: "Transactions",
-    hashes: [hash],
-    nonces: [nonce],
-    from,
-    chainId,
-  });
   // A node can forget what waits. The same bytes again do no harm.
   const again = Eth.sendRawTransaction(raw).pipe(
     Effect.ignore,
     Effect.delay("15 seconds"),
     Effect.forever,
   );
-  return (yield* Effect.raceFirst(mined, again))[0]!;
+  return (yield* Effect.raceFirst(Tx.wait(Tx.fromSigned(record)), again))[0]!;
 });
 
 /** Follows a signed payroll to its end, whoever started it, and writes what became of it. */
