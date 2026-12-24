@@ -1,24 +1,18 @@
 ---
 title: Mnemonic.privateKey
-description: The private key at one path of a seed phrase, for a program that needs the key itself. With the seed it is derived from, and the usual paths.
+description: "The private key at one path of a seed phrase, for a program that needs the key itself. Also here: the seed it comes from, and the usual paths."
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-The private key at one path of a seed phrase, for a program that needs the key itself. With
-the seed it is derived from, and the usual paths.
-
-| Export | Kind | Description |
-| --- | --- | --- |
-| [`Mnemonic.privateKey(seed, path)`](#privatekey) | function | The private key at a path. |
-| [`Mnemonic.toSeed(mnemonic, options?)`](#toseed) | function | The seed of a phrase: 64 bytes, all its keys are derived from. |
-| [`Mnemonic.path(index)`](#path) | function | `m/44'/60'/0'/0/<index>`. |
+The private key at one path of a seed phrase, for a program that needs the key itself. Also
+here: the seed it comes from, and the usual paths.
 
 ## Usage
 
-[`Mnemonic.signer`](/reference/mnemonic/signer/) does these steps for a program that sends. One
-that only signs, a login or a permit, takes them one by one and gives the key to
-[`Signing.privateKey`](/reference/signing/private-key/): it ships none of the code that sends.
+To send, use [`Mnemonic.signer`](/reference/mnemonic/signer/). To only sign, as for a login or a
+permit, derive the key and give it to [`Signing.privateKey`](/reference/signing/private-key/):
+the code that sends is then not shipped.
 
 ```ts title="login.ts" {10-12}
 import { Config, Effect, Layer } from "effect";
@@ -38,6 +32,12 @@ const Third = Layer.unwrap(
 
 const signature = Signer.signMessage("Sign in to Example").pipe(Effect.provide(Third));
 ```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Mnemonic.privateKey(seed, path)`](#privatekey) | function | The private key at a path. |
+| [`Mnemonic.toSeed(mnemonic, options?)`](#toseed) | function | The seed of a phrase: 64 bytes, all its keys are derived from. |
+| [`Mnemonic.path(index)`](#path) | function | `m/44'/60'/0'/0/<index>`. |
 
 ## privateKey
 
@@ -76,7 +76,7 @@ const keys = Effect.gen(function* () {
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `mnemonic` | `Mnemonic.Mnemonic` | A phrase that was checked, or a new one. |
-| `options.passphrase` (optional) | `Redacted<string>` | The "25th word". Another one is another seed: nothing can say that it is wrong. |
+| `options.passphrase` (optional) | `Redacted<string>` | The "25th word". A wrong one does not fail: it gives another seed. One that holds no string is a defect. |
 
 ## path
 
@@ -91,7 +91,7 @@ It checks nothing: a negative index gives a string that is no path, and `private
 | Error | Reason | From | When |
 | --- | --- | --- | --- |
 | `Mnemonic.Error` | `"InvalidPath"` | `privateKey` | `path` is not one of BIP-32 |
-| `Mnemonic.Error` | `"InvalidSeed"` | `privateKey` | the seed is not 16 to 64 bytes. One of `toSeed` always is |
+| `Mnemonic.Error` | `"InvalidSeed"` | `privateKey` | the seed is not 16 to 64 bytes, or all of them are zero, as in one that was wiped |
 
 ## Under the hood
 

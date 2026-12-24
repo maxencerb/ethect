@@ -189,12 +189,12 @@ the gas, the fees and the submission that come with it.
 | `Signing.privateKey(key)` | 93.6 kB | 33.8 kB |
 | `Signer.privateKey(key)` | 190.5 kB | 66.2 kB |
 
-A [seed phrase](/guides/seed-phrases/) is asked for by its import, and no other program ships
-any of it. What it adds to one that sends with a key, `Signer.privateKey`:
+Only a program that imports [`@ethect/core/mnemonic`](/guides/seed-phrases/) ships any of it. What
+it adds to one that sends with a key, `Signer.privateKey`:
 
 | Added | Minified | Gzipped |
 | --- | --- | --- |
-| `Mnemonic.make` and `Mnemonic.signer` | 11.2 kB | 4.9 kB |
+| `Mnemonic.make` and `Mnemonic.signer` | 12.2 kB | 5.3 kB |
 | the word list, `english` | 13.2 kB | 6.7 kB |
 
 ## Next steps

@@ -117,7 +117,7 @@ to be above zero and below the order of secp256k1.
 How nonces are handed out, and how many transactions of the account may be on their way at
 once.
 
-## Signer.generatePrivateKey
+## generatePrivateKey
 
 `Effect<Redacted<string>>`
 
@@ -125,15 +125,18 @@ A new private key each time it is run, as `Signer.privateKey` and
 [`Signing.privateKey`](/reference/signing/private-key/) take it. Its random bytes are those of
 Effect's `WebCrypto`: `globalThis.crypto`, unless the program provides another one.
 
-```ts {5}
-import { Effect, Layer } from "effect";
+```ts {6}
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
-// An account for one job. The key is kept nowhere: what is sent to it is lost with it.
-const Burner = Layer.unwrap(Effect.map(Signer.generatePrivateKey, Signer.privateKey));
-
-const signature = Signer.signMessage("hello").pipe(Effect.provide(Burner));
+const program = Effect.gen(function* () {
+  // Taken once: each run of `generatePrivateKey` is another account.
+  const key = yield* Signer.generatePrivateKey;
+  return yield* Signer.signMessage("hello").pipe(Effect.provide(Signer.privateKey(key)));
+});
 ```
+
+The key is kept nowhere: what is sent to its account is lost when the program ends.
 
 A key that has to be written down is a [seed phrase](/guides/seed-phrases/):
 [`Mnemonic.generate`](/reference/mnemonic/generate/).

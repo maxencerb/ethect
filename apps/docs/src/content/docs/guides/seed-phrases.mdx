@@ -6,9 +6,9 @@ description: Send from the accounts of a seed phrase, or mnemonic. Make a new ph
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send from the accounts of a seed phrase, the mnemonic a wallet asks you to write down. One
-phrase holds as many accounts as you want, each at a path.
+phrase holds as many accounts as you want. A path, such as `m/44'/60'/0'/0/0`, says which one.
 
-```ts title="accounts.ts" {13-14,21,23}
+```ts title="accounts.ts" {12,14,23,25}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
@@ -20,10 +20,11 @@ import { english } from "@ethect/core/mnemonic/english";
 const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
-    const typed = yield* Config.Redacted("MNEMONIC");
-    const phrase = yield* Mnemonic.make(typed, english);
-    const Accounts = Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] });
-    return Layer.merge(Accounts, Transport.layer(mainnet.pipe(Transport.http(url))));
+    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
+    return Layer.merge(
+      Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] }),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -38,27 +39,33 @@ const program = Effect.gen(function* () {
 const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-- **`Mnemonic.make`** checks the words before any key is derived. A phrase with a mistake
-  stops there, and the failure says which word it is by its place.
-- **`Mnemonic.signer`** is a signer as [`Signer.privateKey`](/reference/signer/private-key/) is
-  one, with an account per path. Everything that sends or signs works with it.
+- **The phrase is every key.** Whoever reads it has all its accounts, for good. Keep it in a
+  secret store, or in a `.env` that git ignores, never in the code. On a local node use anvil's
+  own phrase, `test test test test test test test test test test test junk`. It is public: send
+  nothing real to it.
+- **`Mnemonic.make`** checks the words before any key is derived. A phrase with a mistake stops
+  there. The failure gives the position of the wrong word, never the word.
+- **`Mnemonic.signer`** works wherever [`Signer.privateKey`](/reference/signer/private-key/)
+  does. It has one account per path.
 - **The word list is an import.** A program ships the languages it names: `english` is
-  6.4 kB gzipped, and there are [nine others](/reference/mnemonic/#the-word-lists).
+  6.7 kB gzipped, and there are [nine others](/reference/mnemonic/#the-word-lists).
 
 ## Which account is at which path
 
-A wallet does not show paths, and they do not all use the same ones. When the address is not
-the one you expect, the path is the first thing to look at.
+Wallets do not all use the same paths, and most do not show them. When the address is not the
+one you expect, the path is the first thing to look at.
 
-| Accounts of | Path of the account `n`, from 0 | Here |
+| Accounts of | Path of the account `n`, from 0 | What to pass |
 | --- | --- | --- |
 | MetaMask, Foundry, Trezor, and viem's `addressIndex` | `m/44'/60'/0'/0/n` | `Mnemonic.path(n)` |
 | Ledger Live, and viem's `accountIndex` | `m/44'/60'/n'/0/0` | `` `m/44'/60'/${n}'/0/0` `` |
 | Ledger, the older way | `m/44'/60'/0'/n` | `` `m/44'/60'/0'/${n}` `` |
 
-The first two agree on the first account. A **passphrase**, the "25th word", changes every
-account: give it as [`passphrase`](/reference/mnemonic/signer/#with-a-passphrase), a secret as
-the phrase is. A wrong one opens other accounts, which are empty, and nothing fails.
+The first two rows give the same first account.
+
+A **passphrase**, the "25th word", changes every account. Pass it as
+[`passphrase`](/reference/mnemonic/signer/#with-a-passphrase), also a secret. A wrong one does
+not fail: it opens other accounts, which are empty.
 
 ## Make a new phrase
 
@@ -69,20 +76,29 @@ import { english } from "@ethect/core/mnemonic/english";
 
 const create = Effect.gen(function* () {
   const phrase = yield* Mnemonic.generate(english); // or { words: 24 }
-  // A phrase is a secret: logged as it is, it prints `<redacted>`. It is taken out here, once,
-  // for the person who writes it down.
+  // A phrase is a secret: logged as it is, it prints `<redacted:mnemonic>`. It is taken out
+  // here, once, for the person who writes it down.
   yield* Console.log(Redacted.value(phrase));
   return phrase;
 });
 ```
 
+Run this on your own machine. In CI or on a server, what is printed stays in the logs.
+
 An account for a test or for one job needs no phrase:
-[`Signer.generatePrivateKey`](/reference/signer/private-key/#signergenerateprivatekey) is a new
-key.
+[`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) is a new key.
 
 ## Check what a user types
 
-```ts title="import.ts" {8,10-13}
+Ask for a phrase only if your app is a wallet. Every script of the page and many browser
+extensions can read what is typed in it: `Redacted` keeps the phrase out of your logs, and
+protects nothing else. Any other app [lets the user pick a wallet](/guides/wallet-selection/) and
+never sees a key.
+
+In a wallet, set `autocomplete="off"` and `spellcheck="false"` on the field, and keep analytics
+and session replay off that page.
+
+```ts title="import.ts" {8,10-12}
 import { Effect, Redacted } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
@@ -94,20 +110,20 @@ export const read = (field: string) =>
       // "Word 3 of 12 is not in the English word list": it never repeats the word
       if (reason === "UnknownWord") return message;
       if (reason === "WordCount") return "A phrase has 12, 15, 18, 21 or 24 words.";
-      return "These words are not a phrase: look for a wrong one, or two that are swapped.";
+      return "Not a phrase: a word is wrong, or two are swapped.";
     }),
   );
 ```
 
-Capitals, line breaks and extra spaces are put right. A checksum lets one wrong phrase of 12
-words in 16 pass: show the address before the user goes on.
+Capitals, line breaks and extra spaces are put right. The check does not find every mistake:
+about 1 wrong phrase of 12 words in 16 passes. Show the address before the user goes on.
 
 ## Under the hood
 
 <Trace />
 
-Nothing about the phrase is sent anywhere. The keys are derived in the process, and what
-leaves is the signed bytes.
+Nothing about the phrase is sent anywhere. Keys are derived and used in your program. The node
+sees addresses and signed bytes.
 
 <Requests>
   <Phase when="building `Mnemonic.signer`">
@@ -119,6 +135,7 @@ leaves is the signed bytes.
     <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time for each account: then its own counter is the truth</Request>
     <Request to="program">the key of `from` signs, here</Request>
     <Request to="node" method="eth_sendRawTransaction" gives="a hash">the signed bytes</Request>
+    <Request to="node" method="eth_getTransactionReceipt">until the transaction is in a block</Request>
   </Phase>
 </Requests>
 

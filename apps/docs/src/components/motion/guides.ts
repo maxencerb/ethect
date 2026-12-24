@@ -1819,8 +1819,8 @@ export const guides = {
           api: "Mnemonic.signer → Tx.send",
           moves: [
             ["test", ["12 words", "checksum"], "Phrase", "Checked"],
-            ["hash", "2048 rounds", "Phrase", "64-byte seed"],
-            ["hash", ["path(0)", "path(1)"], "Keys", "0xf39f… · 0x7099…"],
+            ["hash", "2048 rounds", "Derived", "64-byte seed"],
+            ["hash", ["path(0)", "path(1)"], "Derived", "2 accounts"],
             ["Node", "0xf39f… sends", "Receipt", "Mined #105"],
             ["Node", "0x7099… sends", "Receipt", "Mined #106"],
           ],

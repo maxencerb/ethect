@@ -38,7 +38,7 @@ signer is decided where the program runs.
 - **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
   it: neither can end up in a log or in an error.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
-  and `@noble/hashes` for keccak-256. `effect` is its one peer dependency. Nothing else is
+  and `@noble/hashes` for the hashes. `effect` is its one peer dependency. Nothing else is
   installed with it.
 
 ## Install

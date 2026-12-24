@@ -17,8 +17,7 @@ const words = "test test test test test test test test test test test junk";
 
 const Accounts = Layer.unwrap(
   Effect.gen(function* () {
-    const typed = yield* Config.Redacted("MNEMONIC");
-    const phrase = yield* Mnemonic.make(typed, english);
+    const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
     return Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] });
   }),
 );
@@ -29,7 +28,7 @@ const read = (field: string) =>
     Effect.mapError(({ reason, message }) => {
       if (reason === "UnknownWord") return message;
       if (reason === "WordCount") return "A phrase has 12, 15, 18, 21 or 24 words.";
-      return "These words are not a phrase: look for a wrong one, or two that are swapped.";
+      return "Not a phrase: a word is wrong, or two are swapped.";
     }),
   );
 
@@ -71,7 +70,7 @@ anvil("guides/seed-phrases", (it) => {
       );
       assert.strictEqual(
         yield* Effect.flip(read(words.replace("junk", "test"))),
-        "These words are not a phrase: look for a wrong one, or two that are swapped.",
+        "Not a phrase: a word is wrong, or two are swapped.",
       );
       assert.strictEqual(
         yield* Effect.flip(read(words.replace("junk", "jnuk"))),

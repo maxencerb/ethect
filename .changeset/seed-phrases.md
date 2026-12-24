@@ -24,6 +24,6 @@ const Accounts = Layer.unwrap(
 - The ten word lists of BIP-39 are each an import of its own: `@ethect/core/mnemonic/english`, `czech`, `french`, `italian`, `japanese`, `korean`, `portuguese`, `simplifiedChinese`, `spanish`, `traditionalChinese`.
 - `Signer.generatePrivateKey` is an effect that gives a new key as a `Redacted`, as `Signer.privateKey` takes it.
 - A phrase, a passphrase, a seed and a key are always `Redacted`: none is in a failure, a log or a span. A plain string does not compile.
-- A program that imports none of it ships none of it. Beside `Signer.privateKey`, `Mnemonic.make` and `Mnemonic.signer` add 11.2 kB minified, 4.9 kB gzipped, and the English list 13.2 kB, 6.7 kB gzipped.
+- A program that imports none of it ships none of it. Beside `Signer.privateKey`, `Mnemonic.make` and `Mnemonic.signer` add 12.2 kB minified, 5.3 kB gzipped, and the English list 13.2 kB, 6.7 kB gzipped.
 
 BIP-39 and BIP-32 are ported from `@scure/bip39` and `@scure/bip32` (MIT), and checked against them and against the vectors of the two BIPs. There is no new dependency.

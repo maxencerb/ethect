@@ -1,31 +1,31 @@
 ---
 title: Mnemonic.make
-description: "Checks a seed phrase someone gives: how many words it has, that each is of the list, and that the checksum holds."
+description: "Checks a seed phrase: the number of words, each word against the list, and the checksum."
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
 
-Checks a seed phrase someone gives: how many words it has, that each is of the list, and that
-the checksum holds.
+Checks a seed phrase: the number of words, each word against the list, and the checksum.
 
 ## Usage
 
-```ts {7}
+```ts {6}
 import { Config, Effect } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
 const program = Effect.gen(function* () {
-  const typed = yield* Config.Redacted("MNEMONIC");
-  const phrase = yield* Mnemonic.make(typed, english);
+  const phrase = yield* Mnemonic.make(yield* Config.Redacted("MNEMONIC"), english);
   return Mnemonic.signer(phrase);
 });
 ```
 
 ### What was typed in a form
 
-Each reason has its own answer for the person who typed the words. `message` is written for
-them too: it says which word is wrong by its place, and never repeats it.
+Read [what a phrase typed in a page means](/guides/seed-phrases/#check-what-a-user-types) first.
+
+`message` gives the position of a wrong word and never repeats it. For a sentence of your own per
+reason, see [the guide](/guides/seed-phrases/#check-what-a-user-types).
 
 ```ts title="import.ts" {8,11}
 import { Effect, Redacted } from "effect";
@@ -71,7 +71,7 @@ The list the words are of: see [the word lists](/reference/mnemonic/#the-word-li
   a first letter in capitals: each is common in what is pasted. Accents may be written in
   either form of Unicode.
 - **Nothing else is.** A word that is not in the list is not replaced by one that looks like
-  it, and the four first letters of a word are not the word.
+  it, and the first four letters of a word are not accepted for it.
 - **A checksum finds most mistakes, not all.** For 12 words, one wrong phrase in 16 passes it.
   For 24 words, one in 256. Show the address before anything is sent to it.
 

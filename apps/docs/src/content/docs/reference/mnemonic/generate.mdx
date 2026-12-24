@@ -25,12 +25,14 @@ const program = Effect.gen(function* () {
 });
 ```
 
-It is an effect: each time it is run, it gives another phrase. What it gives was not checked
-by [`Mnemonic.make`](/reference/mnemonic/make/) and does not have to be.
+Run this on your own machine. In CI or on a server, what is printed stays in the logs.
 
-A program that needs an account and no phrase takes
-[`Signer.generatePrivateKey`](/reference/signer/private-key/#signergenerateprivatekey): it
-ships no word list.
+It is an effect: each time it is run, it gives another phrase. The phrase is ready to use: it
+does not need [`Mnemonic.make`](/reference/mnemonic/make/).
+
+If you need an account and no phrase, use
+[`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey): it ships no
+word list.
 
 ## Returns
 
