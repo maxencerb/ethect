@@ -1714,6 +1714,95 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/speed-up": {
+    question: "Two transactions at one nonce: which one is mined?",
+    paths: [
+      {
+        label: "Speed up",
+        summary: "Send the same call again with more fees. The wait gives its receipt.",
+        demo: {
+          api: "Tx.speedUp(pending)",
+          moves: [
+            ["Node", "fees", "Price", "10 gwei"],
+            ["sign", "nonce 7", "Hash", "0xc2…5d"],
+            ["Node", "0xc2…5d", "Hash", "Accepted"],
+            ["Node", "0xc2…5d", "Receipt", "#104"],
+          ],
+        },
+        names: ["Fees", "Sign", "Send", "Receipt"],
+        steps: [
+          [
+            "Node",
+            "Return the fees it suggests now. A raise is an eighth, or these when they are higher.",
+            "Fees of now",
+          ],
+          [
+            "Signer",
+            "Sign the same call at the same nonce, with the same gas and more fees.",
+            "Nonce 7 again",
+          ],
+          ["Node", "Put it in the place of the first transaction, in its pool.", "Replaced"],
+          ["Node", "Return its receipt. `Tx.wait` gives it.", "Mined receipt"],
+        ],
+      },
+      {
+        label: "Cancel in time",
+        summary: "Nothing takes the nonce of the payment, which can never be mined after that.",
+        demo: {
+          api: "Tx.cancel(pending)",
+          moves: [
+            ["sign", ["to: me", "value: 0"], "Cancel", "0xe7…30"],
+            ["Node", "0xe7…30", "Cancel", "Accepted"],
+            ["Node", "0xe7…30", "Mined", "#104"],
+            ["decode", "0xe7…30", "Payment", "Dropped"],
+          ],
+        },
+        names: ["Sign", "Send", "Mined", "Dropped"],
+        steps: [
+          [
+            "Signer",
+            "Sign an empty transaction to the account itself, at the nonce of the payment.",
+            "Empty transaction",
+          ],
+          ["Node", "Put it in the place of the payment, in its pool.", "Replaced"],
+          ["Node", "Say that this one is in a block. It took the nonce.", "Nonce taken"],
+          [
+            "Program",
+            '`Tx.wait` fails with `Tx.Dropped`, reason `"cancelled"`. Nothing was paid.',
+            "Cancelled",
+          ],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "A block took the payment first. The wait gives its receipt.",
+        demo: {
+          api: "Tx.wait(yield* Tx.cancel(pending))",
+          moves: [
+            ["Node", "0xe7…30", "Cancel", "Accepted"],
+            ["Node", "0xe7…30", "Mined", "No"],
+            ["Node", "0x9f…1a", "Mined", "#104"],
+            ["decode", "#104", "Payment", "Paid"],
+          ],
+        },
+        names: ["Send", "Lookup", "Mined", "Paid"],
+        steps: [
+          [
+            "Node",
+            "Accept the cancellation. Another node has put the payment in a block already.",
+            "Cancellation sent",
+          ],
+          ["Node", "Say that the cancellation is in no block.", "Not mined"],
+          ["Node", "Return the receipt of the payment.", "Mined receipt"],
+          [
+            "Program",
+            "`Tx.wait` gives that receipt: the payment was made, and the cancellation did nothing.",
+            "Paid",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/tx/wait": {
     question: "Does waiting always require a new block?",
     paths: [

@@ -200,7 +200,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  // --- `stuck.ts`, as the page has it --------------------------------------------------------
+  // --- a replacement by hand: a submit at the nonce of the first one --------------------------
 
   const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
 

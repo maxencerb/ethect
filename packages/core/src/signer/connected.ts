@@ -80,6 +80,7 @@ export const connected = (
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
           submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+          replace: (request) => Effect.flatMap(current, ({ sender }) => sender.replace(request)),
           status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>
             Effect.flatMap(current, ({ sender }) => sender.signTransaction(account, call, fields)),

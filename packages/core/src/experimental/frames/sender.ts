@@ -35,10 +35,11 @@ import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { SignerError } from "../../signer/errors.ts";
+import { irreplaceable } from "../../signer/irreplaceable.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { Broadcast } from "../../signer/local/broadcast.ts";
 import { deliver, heardAgain, isLost } from "../../signer/local/deliver.ts";
-import { onChain } from "../../signer/local/onChain.ts";
+import { onChain } from "../../signer/onChain.ts";
 import * as Refusals from "../../signer/refusals.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import type { Capabilities, Sender } from "../../signer/service.ts";
@@ -412,6 +413,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
+    replace: irreplaceable("submit it again at its nonce, with more fees in `fields`"),
     submit: Effect.fnUntraced(function* ({ calls, from, chainId, delegate, ...request }) {
       if (delegate !== undefined) {
         return yield* unsupported(

@@ -9,7 +9,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { alice, Alice, keyOf } from "../signer/local/kit.ts";
-import { afterwards, quickly } from "../tx/kit.ts";
+import { quickly } from "../tx/kit.ts";
 
 // The programs of `guides/nonces`, run as the page has them. Only the node and the key differ:
 // the node is the anvil of the test, and the key is the one anvil publishes for its first account.
@@ -106,70 +106,22 @@ anvil("guides/nonces", (it) => {
   it.effect("a stuck transaction: sent again at its nonce with more fees, or cancelled", () =>
     Effect.gen(function* () {
       const to = yield* recipient;
-      const me = alice.address;
-
-      const twice = (fee?: bigint) => (fee === undefined ? undefined : fee * 2n);
-
-      /** Twice the fees it went out with. */
-      const raised = ({ maxFeePerGas, maxPriorityFeePerGas, gasPrice }: Tx.Fields): Tx.Fields => ({
-        maxFeePerGas: twice(maxFeePerGas),
-        maxPriorityFeePerGas: twice(maxPriorityFeePerGas),
-        gasPrice: twice(gasPrice), // a transaction priced the old way has this one alone
-      });
-
-      /** The same call at the same nonce and gas, with twice the fees: it takes the place of the first. */
-      const bump = (call: Call.Call<unknown, unknown>, sent: Tx.Fields) =>
-        // `sent` has its gas with its nonce: see below
-        Tx.submit(call, { fields: { ...sent, ...raised(sent) } });
-
-      /** Nothing, sent to yourself at that nonce: the first transaction never runs. */
-      const cancel = (me: Address.Address, sent: Tx.Fields) =>
-        Tx.submit(
-          { to: me },
-          {
-            fields: { nonce: sent.nonce, ...raised(sent) },
-          },
-        );
-
-      /** What the first transaction of a pending went out with. A wallet does not say: undefined. */
-      const sentWith = (pending: Tx.Pending) =>
-        pending._tag === "Transactions" ? pending.fields?.[0] : undefined;
-
       yield* Chain.automine(false);
-      const transfer = { to, value: 1n };
-
-      // The first transfer is stuck, and is sent again: with what `Tx.submit` gave, and no more.
-      const first = yield* Tx.submit(transfer);
-      const stuck = sentWith(first)!;
-      const again = yield* bump(transfer, stuck);
-      assert.deepStrictEqual(sentWith(again), {
-        nonce: stuck.nonce,
-        gas: stuck.gas,
-        maxFeePerGas: stuck.maxFeePerGas! * 2n,
-        maxPriorityFeePerGas: stuck.maxPriorityFeePerGas! * 2n,
-      });
-
-      // The second is stuck too, and is cancelled.
-      const second = yield* Tx.submit(transfer);
-      const next = sentWith(second)!;
-      assert.strictEqual(next.nonce, stuck.nonce! + 1);
-      const cancelled = yield* cancel(me, next);
+      const first = yield* Tx.submit({ to, value: 1n });
+      const second = yield* Tx.submit({ to, value: 1n });
+      const raised = yield* Tx.speedUp(first);
+      const cancelled = yield* Tx.cancel(second);
+      assert.deepStrictEqual([raised.nonces, cancelled.nonces], [[0], [1]]);
 
       const balance = yield* Eth.getBalance(to, "latest");
       yield* Chain.mine(3);
-      const [bumped] = yield* Tx.wait(again);
-      const [nothing] = yield* Tx.wait(cancelled);
+      const [receipt] = yield* Tx.wait(raised);
+      assert.strictEqual(receipt?.transactionHash, raised.hashes[0]);
+      const gone = yield* Effect.flip(Tx.wait(cancelled));
+      assert.instanceOf(gone, Tx.Dropped);
+      assert.strictEqual(gone.reason, "cancelled");
       // one transfer went through, not two
       assert.strictEqual(yield* Eth.getBalance(to, "latest"), balance + 1n);
-      // a wait on the first gives the receipt of the same call, sent again
-      assert.deepStrictEqual(yield* afterwards(Tx.wait(first)), [bumped!]);
-      // a wait on what was cancelled fails, and names what took its place
-      const gone = yield* Effect.flip(afterwards(Tx.wait(second)));
-      assert.instanceOf(gone, Tx.Dropped);
-      assert.deepStrictEqual(
-        [gone.reason, gone.replacedBy],
-        ["cancelled", nothing!.transactionHash],
-      );
     }).pipe(Effect.provide(Alice), quickly),
   );
 

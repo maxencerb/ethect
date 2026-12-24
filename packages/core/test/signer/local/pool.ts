@@ -2,8 +2,13 @@
 import { Effect, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
-import { type Hex, RpcError, Transport, type Tx } from "../../../src/index.ts";
+import { type Hex, RpcError, Transport, TransportError, type Tx } from "../../../src/index.ts";
 import { alice, bob, pay, sent } from "./kit.ts";
+
+const unreachable = new TransportError.TransportError({
+  reason: { _tag: "Unreachable" },
+  message: "The node could not be reached",
+});
 
 const refusal = (message: string) => RpcError.fromWire({ code: -32000, message });
 
@@ -38,12 +43,15 @@ export const pool = () => {
     mined: 0,
     /** What it refuses, and with which words. */
     refuses: (_raw: Hex.Hex): string | Transport.Error | undefined => undefined,
-    /** How long it takes to count, and to answer a transaction: milliseconds. */
+    /** How long it takes to count, to measure gas, and to answer a transaction: milliseconds. */
     countsIn: 0,
+    measuresIn: 0,
     answersIn: 0,
     /** The gas it measures, whatever is asked, and its gas price: it has none unless it is set. */
     gas: "0x5208",
     price: undefined as Hex.Hex | undefined,
+    /** Whether what is sent gets no answer. The node may have it all the same. */
+    silent: false,
   };
   const count = () => {
     let next = 0;
@@ -64,6 +72,10 @@ export const pool = () => {
         refusing,
       );
     }
+    if (state.silent) {
+      has.set(nonceOf(raw), raw);
+      return Effect.fail(unreachable);
+    }
     if (has.get(nonceOf(raw)) === raw) return Effect.fail(refusal("already known"));
     has.set(nonceOf(raw), raw);
     return late(() => keccak256(raw), state.answersIn);
@@ -76,7 +88,7 @@ export const pool = () => {
           case "eth_chainId":
             return Effect.succeed("0x7a69");
           case "eth_estimateGas":
-            return Effect.succeed(state.gas);
+            return late(() => state.gas, state.measuresIn);
           case "eth_getTransactionByHash":
             return Effect.succeed(null);
           case "eth_getTransactionCount":

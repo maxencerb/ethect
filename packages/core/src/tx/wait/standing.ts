@@ -16,7 +16,9 @@
  *     at 2 heads, or after a reorg       the signer that sent it from this program sends again what
  *                                        the node forgot                 signer/local/look.ts
  *     nobody has it                      for 2 minutes                       silence.ts   → lost
- *   its nonce is taken                   at 2 heads in a row, and for 10 seconds: by what?
+ *   its nonce is taken
+ *     its signer sent others at it       eth_getTransactionByHash of each: the one in a block took it
+ *     none, or none of those             at 2 heads in a row, and for 10 seconds: by what?
  *                                                                                    replaced.ts
  *     the same call, other fees          it was sped up: the new hash is followed
  *     another call                       it is followed too. As deep as asked          → dropped
@@ -31,7 +33,7 @@ import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
-import { contentOf } from "../../internal/content.ts";
+import { contentOf, empty } from "../../internal/content.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -100,17 +102,15 @@ export interface Look {
 
 type Standing = Effect.fn.Return<Followed, Error, Transport>;
 
-/** What a cancellation carries: nothing, to the account itself. */
-const nothing = (from: Address.Address): Content => ({
-  hash: contentOf({ to: from, data: "0x", value: 0n }),
-  whole: true,
-});
-
 /** Whether two transactions of an account do the same. Not known when one may carry more than it says. */
 const compare = (one: Content, other: Content): "same" | "other" | "unknown" => {
   if (!(one.whole && other.whole)) return "unknown";
   return one.hash === other.hash ? "same" : "other";
 };
+
+/** Whether a transaction of an account is a cancellation. */
+const isCancellation = (content: Content, from: Address.Address) =>
+  compare(content, { hash: contentOf(empty(from)), whole: true }) === "same";
 
 /** One look at a transaction: where it stands at this head. */
 export const advance = Effect.fnUntraced(function* (
@@ -235,6 +235,18 @@ const outrun = Effect.fnUntraced(function* (
     ...absent,
     lost: { reason: "nonceTaken", transaction: hash, ...why },
   });
+  const passed = { ...absent, sent, unread: tx.unread };
+  // One that its signer sent at the same nonce: its hash says where it is, and nothing is searched.
+  for (const other of sent.others ?? []) {
+    const known = yield* knownOf(other);
+    if (known?.block === undefined) continue;
+    return yield* takenBy(
+      passed,
+      { hash: other, block: known.block, sent: known.sent },
+      look,
+      deep,
+    );
+  }
   // What took it was looked for, and says nothing sure: only its receipt says more.
   if (tx.lost?.reason === "nonceTaken") return { ...absent, lost: tx.lost };
   const isTaken = isSure(taken, waited, TAKEN);
@@ -249,27 +261,49 @@ const outrun = Effect.fnUntraced(function* (
   }
   const taker = found.success;
   if ("refused" in taker) return lost({ cause: taker.refused });
-  const by = taker.transaction;
-  if (by === undefined) return lost({});
-  if (by.hash === hash) return yield* withoutReceipt(tx, by.blockNumber ?? head.number, look);
+  const { transaction } = taker;
+  if (transaction === undefined) return lost({});
+  const block = transaction.blockNumber ?? head.number;
+  if (transaction.hash === hash) return yield* withoutReceipt(tx, block, look);
   const content = sent.content ?? told?.sent?.content;
-  const other = sentBy(by);
-  const is = content && other ? compare(content, other.content) : "unknown";
+  const by = { hash: transaction.hash, block, sent: sentBy(transaction) };
+  return yield* takenBy({ ...passed, sent: { ...sent, content } }, by, look, deep);
+});
+
+/** What took the nonce of a transaction, in a block. */
+interface By {
+  readonly hash: Hash.Hash;
+  readonly block: bigint;
+  readonly sent: Known["sent"];
+}
+
+/** Another transaction took its nonce: the same call with other fees, a cancellation, or another call. */
+const takenBy = Effect.fnUntraced(function* (
+  tx: Followed & { readonly sent: Sent },
+  by: By,
+  look: Look,
+  deep: Depth,
+): Standing {
+  const { hash, sent, since } = tx;
+  const is = sent.content && by.sent ? compare(sent.content, by.sent.content) : "unknown";
   // It may be the same call or not: nothing says what one of the two carries.
-  if (other === undefined || is === "unknown") return lost({ replacedBy: by.hash });
+  if (by.sent === undefined || is === "unknown") {
+    const lost = { reason: "nonceTaken", transaction: hash, replacedBy: by.hash } as const;
+    return { ...tx, unread: undefined, lost };
+  }
   // The same call with other fees: it was sped up, and it is in a block already.
-  if (is === "same") return yield* advance({ hash: by.hash, sent: other }, look, deep);
-  const cancelled = compare(other.content, nothing(sent.from)) === "same";
+  if (is === "same") {
+    const others = [hash, ...(sent.others ?? [])].filter((other) => other !== by.hash);
+    const followed = { ...by.sent, others };
+    return yield* advance({ hash: by.hash, sent: followed }, look, deep);
+  }
   const dropped = {
-    reason: cancelled ? "cancelled" : "replaced",
+    reason: isCancellation(by.sent.content, sent.from) ? "cancelled" : "replaced",
     transaction: hash,
     replacedBy: by.hash,
   } as const;
-  const instead = { of: { hash, sent, since, heard: waited }, dropped };
-  const followed = yield* advance({ hash: by.hash, sent: other, instead }, look, deep);
+  const instead = { of: { hash, sent, since, heard: look.waited }, dropped };
+  const followed = yield* advance({ hash: by.hash, sent: by.sent, instead }, look, deep);
   if (followed.instead !== undefined) return followed;
-  return yield* unread(tx, look, {
-    inBlock: false,
-    error: noReceipt(by.hash, by.blockNumber ?? head.number),
-  });
+  return yield* unread(tx, look, { inBlock: false, error: noReceipt(by.hash, by.block) });
 });

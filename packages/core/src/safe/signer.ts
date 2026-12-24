@@ -36,6 +36,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import { SignerError, type SignerRejected } from "../signer/errors.ts";
+import { irreplaceable } from "../signer/irreplaceable.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
 import { type Both, both, Sender, Signer } from "../signer/service.ts";
 import * as Transport from "../transport/service.ts";
@@ -376,6 +377,7 @@ const build = Effect.fnUntraced(function* (
           creates: false,
           all: {},
         } as const),
+      replace: irreplaceable("its owners reject it on the page of the Safe"),
       submit: (request) =>
         submit(request).pipe(
           Semaphore.withPermit(turn),

@@ -89,6 +89,27 @@ export class Sender extends Context.Service<
       | Transport.Error,
       Transport.Transport
     >;
+    /**
+     * Sends a call at the nonce of `fields`, in place of what was sent there, and gives its hash.
+     * `undefined`: nothing was sent, since the nonce is used. `replaces` is what may wait at that
+     * nonce, each as the `contents` of a pending. A signer that knows of something else there
+     * sends nothing either.
+     *
+     * `Tx.speedUp` and `Tx.cancel` ask for it. A signer that does not decide the nonce of its
+     * transactions, such as a wallet, fails with `Tx.Unsupported`, reason `"replacement"`: a call sent
+     * at another nonce would be made twice.
+     */
+    readonly replace: (request: {
+      readonly call: Call.Encoded;
+      readonly from: Address.Address;
+      readonly chainId: number;
+      readonly fields: Tx.Fields & { readonly nonce: number; readonly gas: bigint };
+      readonly replaces: ReadonlyArray<Hash.Hash>;
+    }) => Effect.Effect<
+      Hash.Hash | undefined,
+      SignerRejected | TxUnsupported | SignerError | Transport.Error,
+      Transport.Transport
+    >;
     /** Where a handle this signer gave stands. */
     readonly status: (
       handle: Tx.Handle,

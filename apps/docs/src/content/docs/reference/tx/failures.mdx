@@ -10,9 +10,9 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 | --- | --- | --- | --- |
 | [`Tx.Reverted`](#txreverted) | is over: a call reverted | `receipts`. Empty when the revert was found before anything was sent | sign again if it is still wanted |
 | [`Tx.Dropped`](#txdropped) | is over: another transaction took its nonce | `receipts` | the same |
-| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on |
+| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on. After `Tx.speedUp` or `Tx.cancel` there are none |
 | [`Tx.Lost`](#txlost) | nobody can say | `pending`, `nonce`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. With a `nonce`: [send it again at it](#sent-again-at-its-nonce). Otherwise, **look in the wallet before you sign again** |
-| anything else | is nothing | | try again |
+| anything else | is nothing. From `Tx.speedUp` or `Tx.cancel`, what was sent before still stands | | try again. After those two, wait for the pending you have |
 
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
@@ -42,12 +42,12 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | --- | --- | --- | --- |
 | [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
 | [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | another transaction took the nonce |
-| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | a list was stopped half way |
+| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `"TxLost"` | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview` | the signer, or the node, cannot do this |
+| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
 | [`Tx.NoContract`](#txnocontract) | `"TxNoContract"` | `plan`, `submit`, `send` | there is no contract at the address of the call |
-| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | the user refused |
-| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
+| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send`, `speedUp`, `cancel` | the user refused |
+| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
 | [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | an argument is no value of its type |
 | [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | the node refused a request |
 | [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | the node did not answer |
@@ -482,6 +482,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, an authorization the chain would pass over, [blobs](/reference/tx/submit/#blobs) that cannot go out, or transaction fields that the wallet decides itself, as one of a [smart account](/reference/erc4337/smart-account/) does. Or [`fields`](/reference/tx/submit/#txfields) do not match the calls | read the message. Leave the fields out, use another signer, sign the authorization again, or give one set of `fields` for each call |
 | `"simulation"` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `"creation"` | a deployment, a call with no `to`, is asked to go in a batch, with a capability, an authorization or blobs, or of a signer that creates no contract, such as a [smart account](/reference/erc4337/smart-account/) | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
+| `"replacement"` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
 
 ## Tx.NoContract
 
@@ -508,8 +509,9 @@ Which calls are checked, and when, is in [`Tx.submit`](/reference/tx/submit/#is-
 
 ## Tx.Partial
 
-A list was stopped half way: the calls before `failedAt` went out, and that one did not. The
-user said no to the second signature, or the node refused the third transaction of a key.
+A list was stopped half way: some of it was sent, and one was not. The user said no to the second
+signature, or the node refused the third transaction of a key. From `Tx.submit` and `Tx.send`, the
+calls before `failedAt` went out.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -521,6 +523,10 @@ user said no to the second signature, or the node refused the third transaction 
 
 With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
 arrived: the wait for `sent` says so.
+
+After [`Tx.speedUp` or `Tx.cancel`](/reference/tx/speed-up/) of several transactions, some were
+replaced and one was not. Every call went out before: `sent` has them all, and `failedAt` is their
+number. The same handler then has no call left to send.
 
 A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its
 `receipts` have the others.
