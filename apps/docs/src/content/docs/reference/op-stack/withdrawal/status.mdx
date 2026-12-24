@@ -181,7 +181,7 @@ request. A withdrawal that is over takes 1, and a proved one 4. While claims are
   <Request to="node" label="node of Ethereum" method="eth_call">the kind of game that is trusted, and who made the proofs, by a hundred</Request>
   <Case when="there are proofs">
     <Request to="node" label="node of Ethereum" method="eth_call">each proof</Request>
-    <Request to="node" label="node of Ethereum" method="eth_call">`checkWithdrawal`, and how its game goes</Request>
+    <Request to="node" label="node of Ethereum" method="eth_call">`checkWithdrawal`, whether it is finalised by now, and how its game goes</Request>
   </Case>
   <Case when="none of them holds">
     <Request to="node" label="node of Ethereum" method="eth_call" repeat="3 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
