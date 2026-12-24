@@ -121,7 +121,7 @@ type Fields = [
 /** What a node says when it takes no transaction. */
 const refusal = (message: string) => RpcError.fromWire({ code: -32000, message });
 
-const wireTransaction = (hash: string, raw: Hex.Hex) => {
+const wireFrames = (hash: string, raw: Hex.Hex) => {
   const fields = ok(Rlp.decode(ok(Hex.toBytesResult(raw)).slice(1))) as unknown as Fields;
   const [chainId, , nonce, sender, frames, [maxFee, tip], blobs] = fields;
   const number = (bytes: Bytes) => hex(BigInt(`0x0${Hex.fromBytes(bytes).slice(2)}`));
@@ -145,6 +145,9 @@ const wireTransaction = (hash: string, raw: Hex.Hex) => {
     blobVersionedHashes: blobs.map(Hex.fromBytes),
   };
 };
+
+const wireOf = (hash: string, raw: Hex.Hex) =>
+  raw.startsWith("0x06") ? wireFrames(hash, raw) : wireOrdinary(hash, raw);
 
 export interface Options {
   readonly does?: Script;
@@ -195,17 +198,58 @@ export const readOf = (raw: Hex.Hex): Read => {
   known.set(raw, read);
   return read;
 };
-/** A transaction another program sent: a node gives it in the shape of reth. */
-const wireOther = (nonce: number) => ({
+/** One that a key signed, as a node writes it. */
+const wireOrdinary = (hash: string, raw: Hex.Hex) => {
+  const { nonce = 0, to = null, value = 0n, data = "0x", gas = 0n } = parseTransaction(raw);
+  return {
+    type: "0x2",
+    hash,
+    chainId: hex(CHAIN),
+    nonce: hex(nonce),
+    from: alice.address,
+    to,
+    value: hex(value),
+    input: data,
+    gas: hex(gas),
+    maxFeePerGas: "0x1",
+    maxPriorityFeePerGas: "0x1",
+    accessList: [],
+    yParity: "0x0",
+    v: "0x0",
+    r: "0x1",
+    s: "0x1",
+  };
+};
+
+/** What another program sent: as a node writes it, but for what every transaction has. */
+export type Other = Readonly<Record<string, unknown>>;
+/** A frame transaction with one call. */
+export const framed = (to: Address.Address, value: bigint): Other => ({
   type: "0x6",
-  hash: `0x${nonce.toString(16).padStart(64, "f")}`,
-  chainId: hex(CHAIN),
-  nonce: hex(nonce),
-  from: alice.address,
-  frames: [],
+  frames: [
+    {
+      mode: "0x2",
+      flags: "0x0",
+      target: to,
+      executionGas: "0x1",
+      stateGas: "0x0",
+      value: hex(value),
+      data: "0x",
+    },
+  ],
   maxFee: "0x1",
   maxPriorityFeePerGas: "0x1",
   blobVersionedHashes: [],
+});
+const ANOTHER = framed(at("ee"), 77n);
+export const hashOfOther = (nonce: number) =>
+  `0x${nonce.toString(16).padStart(64, "f")}` as Hash.Hash;
+const wireOther = (nonce: number, other: Other) => ({
+  hash: hashOfOther(nonce),
+  chainId: hex(CHAIN),
+  nonce: hex(nonce),
+  from: alice.address,
+  ...other,
 });
 
 export const make = ({
@@ -237,7 +281,7 @@ export const make = ({
    * The nonces another program used. After a reorg, what it sent there is mined again. The code of
    * the account may use one too, and then no transaction has it.
    */
-  const others = new Map<number, "sent" | "code">();
+  const others = new Map<number, Other | "code">();
   /** The block in which each nonce was used, and when each block was mined. */
   const usedIn = new Map<number, bigint>();
   const minedAt = new Map<bigint, number>();
@@ -289,14 +333,46 @@ export const make = ({
       .filter(([nonce, at]) => at === block && nonce < count)
       .flatMap(([nonce]): ReadonlyArray<object> => {
         const other = others.get(nonce);
-        if (other !== undefined) return other === "sent" ? [wireOther(nonce)] : [];
+        if (other !== undefined) return other === "code" ? [] : [wireOther(nonce, other)];
         const own = [...mined].find(([, { raw }]) => nonceOf(raw) === nonce);
-        return own === undefined ? [] : [wireTransaction(own[0], own[1].raw)];
+        return own === undefined ? [] : [wireOf(own[0], own[1].raw)];
       })
       .map((transaction, index) => ({ ...transaction, ...placeOf(place, index) }));
   };
 
+  /** What a receipt has of a transaction whose frames ended so. */
+  const receiptWith = (hash: string, block: Block.Head, statuses?: ReadonlyArray<number>) => ({
+    type: statuses === undefined ? "0x2" : "0x6",
+    status: statuses?.includes(0) ? "0x0" : "0x1",
+    transactionHash: hash,
+    transactionIndex: "0x0",
+    blockHash: block.hash,
+    blockNumber: hex(block.number),
+    from: alice.address,
+    to: null,
+    contractAddress: null,
+    cumulativeGasUsed: "0xc68c",
+    gasUsed: "0xc68c",
+    effectiveGasPrice: "0x7",
+    logs: [],
+    logsBloom: `0x${"00".repeat(256)}`,
+    ...(statuses !== undefined && {
+      payer: alice.address,
+      frameReceipts: statuses.map((status) => ({
+        status: hex(status),
+        gasUsed: "0xbb8",
+        executionGasUsed: "0xbb8",
+        stateGasUsed: "0x0",
+        logs: [],
+      })),
+    }),
+  });
   const receiptOf = (hash: string, { raw, block }: { raw: Hex.Hex; block: Block.Head }) => {
+    if (!raw.startsWith("0x06")) {
+      const { to } = parseTransaction(raw);
+      const isReverted = "reverts" in does(Address.makeUnsafe(to!));
+      return { ...receiptWith(hash, block), ...(isReverted && { status: "0x0" }) };
+    }
     const { proofs, frames, sender } = ok(FrameTx.parseResult(raw));
     let broken = false;
     const statuses = frames.map((frame, index) => {
@@ -308,31 +384,15 @@ export const make = ({
       broken = joined;
       return 0;
     });
-    const each = [...proofs.map(() => 1), ...statuses];
-    return {
-      type: "0x6",
-      status: each.includes(0) ? "0x0" : "0x1",
-      transactionHash: hash,
-      transactionIndex: "0x0",
-      blockHash: block.hash,
-      blockNumber: hex(block.number),
-      from: sender,
-      to: null,
-      contractAddress: null,
-      cumulativeGasUsed: "0xc68c",
-      gasUsed: "0xc68c",
-      effectiveGasPrice: "0x7",
-      logs: [],
-      logsBloom: `0x${"00".repeat(256)}`,
-      payer: sender,
-      frameReceipts: each.map((status) => ({
-        status: hex(status),
-        gasUsed: "0xbb8",
-        executionGasUsed: "0xbb8",
-        stateGasUsed: "0x0",
-        logs: [],
-      })),
-    };
+    return { ...receiptWith(hash, block, [...proofs.map(() => 1), ...statuses]), from: sender };
+  };
+  /** What another program sent, by its hash, and the block it is in. */
+  const otherOf = (hash: string, head: bigint) => {
+    const [nonce, other] = [...others].find(([nonce]) => hashOfOther(nonce) === hash) ?? [0];
+    const at = usedIn.get(nonce);
+    if (other === undefined || other === "code") return undefined;
+    if (nonce >= count || at === undefined || at > head) return undefined;
+    return { nonce, other, block: chain.at(Number(at)) };
   };
 
   /** The last block the node that answers has, and whether it is the first one. */
@@ -385,13 +445,26 @@ export const make = ({
         const found = mined.get(params[0]);
         const isSeen = found !== undefined && found.block.number <= head;
         const raw = isSeen ? found.raw : hasPool ? pool.get(params[0]) : undefined;
+        const theirs = otherOf(params[0], head);
+        if (theirs !== undefined) {
+          return { ...wireOther(theirs.nonce, theirs.other), ...placeOf(theirs.block) };
+        }
         if (raw === undefined) return null;
-        const { maxFee, ...rest } = wireTransaction(params[0], raw);
+        const { maxFee, ...rest } = { maxFee: undefined, ...wireOf(params[0], raw) };
         const place = placeOf(isSeen ? found.block : undefined);
         return { ...rest, ...place, [later ? "maxCost" : "maxFee"]: maxFee };
       }
       case "eth_getTransactionReceipt": {
         const found = mined.get(params[0]);
+        const theirs = otherOf(params[0], head);
+        if (theirs !== undefined) {
+          const { frames } = theirs.other as { frames?: ReadonlyArray<unknown> };
+          return receiptWith(
+            params[0],
+            theirs.block,
+            frames?.map(() => 1),
+          );
+        }
         return found === undefined || found.block.number > head
           ? null
           : receiptOf(params[0], found);
@@ -403,6 +476,9 @@ export const make = ({
         if (isPast(raw)) return refusal("invalid frame execution: expiry deadline passed");
         if (nonce < count || others.has(nonce))
           return refusal(`nonce too low: next nonce ${count}, tx nonce ${nonce}`);
+        // each client takes a frame transaction at the next nonce of its account alone
+        if (raw.startsWith("0x06") && nonce > count)
+          return refusal(`nonce too high: address ${alice.address}, tx: ${nonce} state: ${count}`);
         // one at a nonce: the last one takes the place of the one before it
         const other = [...pool].find(([, each]) => nonceOf(each) === nonce);
         if (other !== undefined) {
@@ -471,9 +547,9 @@ export const make = ({
     },
     /**
      * One more block, in which another program used the next nonce of the account: with a
-     * transaction, or through the code of the account.
+     * transaction, which pays 77 to 0xee…, or through the code of the account.
      */
-    mineAnother: (now?: number, by: "sent" | "code" = "sent") => {
+    mineAnother: (now?: number, by: Other | "code" = ANOTHER) => {
       chain.mine();
       others.set(count, by);
       counted(count + 1, now);
@@ -482,6 +558,36 @@ export const make = ({
     reorganize: (depth = 1) => {
       count = Math.max(nonce, count - depth);
       for (const [hash, { raw }] of mined) if (nonceOf(raw) >= count) mined.delete(hash);
+    },
+    /**
+     * A fork: other blocks take the place of the last ones. What they use the nonces with that were
+     * used there is drawn for each: these bytes, what another program sent, or nothing, and then
+     * those above it are free too. What was left behind and is in no block waits again.
+     */
+    fork: (depth: number, drawn: (nonce: number) => Hex.Hex | "another" | undefined) => {
+      const end = chain.at().number;
+      const at = end - BigInt(depth);
+      const kept = countAt(at);
+      const until = count;
+      chain.reorg(depth);
+      const back = [...mined].filter(([, { raw }]) => nonceOf(raw) >= kept);
+      for (const [hash] of back) mined.delete(hash);
+      count = kept;
+      const place = chain.at(Number(at + 1n));
+      while (count < until) {
+        const found = drawn(count);
+        const had = others.get(count);
+        others.delete(count);
+        if (found === undefined) break;
+        if (found === "another") others.set(count, had ?? ANOTHER);
+        else mined.set(readOf(found).hash, { raw: found, block: place });
+        usedIn.set(count, place.number);
+        count += 1;
+      }
+      for (let nonce = count; nonce < until; nonce += 1) others.delete(nonce);
+      for (const [hash, { raw }] of back) if (!mined.has(hash)) pool.set(hash, raw);
+      clean();
+      for (const [hash] of pool) if (mined.has(hash)) pool.delete(hash);
     },
     /** The node has these bytes again. */
     restore: (raw: Hex.Hex) => void pool.set(readOf(raw).hash, raw),

@@ -4,21 +4,27 @@
  * ```text
  * submit   refused before anything is asked: `Tx.delegate`, a deployment, more calls than one
  *          transaction takes, a capability, a field a frame transaction has no place for
- *          what the signers of this account sent before is waited for: an account has one waiting.
+ *          a node takes one at the next nonce of its account alone, counted by what is mined. So
+ *          what was sent before is waited for, and a node that is behind what was seen mined.
  *          Its nonces are those of a signer with a key: `signer/local/counter.ts` says what is kept
  *          of each send, and `look.ts` what the node is sent again. A send fails, and sent nothing,
  *          when the node refuses the one before now, or does not say whether it has one that was cut
  *          [expiry, verify, the calls]                                        prepare.ts
  *          the proofs, then eth_sendRawTransaction
  *                             → a handle: { kind: "eip8141", id: the hash }
+ *            refused          something else used that nonce meanwhile, or the node says that it is
+ *                             not the next one: again, for two minutes at one nonce. In any other
+ *                             way: it fails
  * status   its receipt        → included, or reverted with the call that failed, and its data
  *          in no block        → pending while the node has it, or takes it again, and for as long
  *                               as a `Tx.Broadcast` of yours took it
  *          it never will be   → dropped, once that is proved. Two nodes at one address disagree: that
  *                               one of them does not have it proves nothing
- *            nonce taken      what a signer of this account sent at that nonce is in a block. Or
- *                               the nonce was taken at 2 looks, for ten seconds, and the block that
- *                               took it holds another transaction there: `tx/wait/replaced.ts`
+ *            nonce taken      another transaction is in a block there: one a signer of this account
+ *                               sent, or, at the second look, `tx/wait/replaced.ts`. It has a name in
+ *                               `replacedBy`, and `Tx.wait` waits until it is as deep as asked. One
+ *                               that makes the same calls is no other payment: its end is the end of
+ *                               this one                                                content.ts
  *            time over        24 seconds past its limit, a block after which its nonce is still
  *                               free: no later block takes it. A reorg may replace the last ones
  *          nobody has it      → pending, then `UnknownBatch`: at 3 looks in a row, and for two
@@ -26,12 +32,13 @@
  *            sent here        the node refuses its bytes, or does not say whether it takes them
  *            replaced here    the same of what was sent in its place
  *            nonce taken      nobody can say by what: the node has no such block any more, or the
- *                               code of the account used it without a transaction
+ *                               code of the account used it without a transaction. Or the node does
+ *                               not say what that one carries
  *            sent by another  the node does not know it: after a reload, for one
  *            program
  * ```
  */
-import { Clock, Data, DateTime, Effect, Predicate, Semaphore, Stream } from "effect";
+import { Clock, Data, DateTime, Effect, Predicate, Result, Semaphore, Stream } from "effect";
 import type * as Call from "../../call/Call.ts";
 import { latest } from "../../chain/heads.ts";
 import * as RpcError from "../../errors/RpcError.ts";
@@ -39,11 +46,16 @@ import { ask } from "../../internal/ask.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
+import { reworded } from "../../internal/reworded.ts";
 import { withoutSync } from "../../internal/synced.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import {
+  getTransactionByHash,
+  getTransactionReceipt,
+} from "../../rpc/namespaces/eth/transactions.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
 import { Reverted } from "../../signer/Estimate.ts";
@@ -51,6 +63,7 @@ import * as Counter from "../../signer/local/counter.ts";
 import { handed } from "../../signer/local/handing.ts";
 import * as Look from "../../signer/local/look.ts";
 import { Nonces } from "../../signer/local/nonces.ts";
+import * as Refusals from "../../signer/refusals.ts";
 import { onChain } from "../../signer/onChain.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import type { Capabilities, Sender } from "../../signer/service.ts";
@@ -59,11 +72,12 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { takerOf } from "../../tx/wait/replaced.ts";
-import { FORGOTTEN, isSure, seen, type Sign, TAKEN } from "../../tx/wait/signs.ts";
+import { FORGOTTEN, isSure, REPLACED, seen, type Sign } from "../../tx/wait/signs.ts";
 import { first, ticks } from "../../tx/wait/ticks.ts";
 import * as Frame from "../Frame.ts";
 import type { Account, Options } from "../FrameSigner.ts";
 import type { Unsigned } from "../FrameTx.ts";
+import * as Content from "./content.ts";
 import { type FrameTxInvalid, FrameTxTooLarge } from "./errors.ts";
 import { hashes } from "./hash.ts";
 import * as Known from "./known.ts";
@@ -101,6 +115,18 @@ const unsendable = (calls: number) => (error: FrameTxInvalid) =>
 /** The fields a transaction has one of, whatever its calls say. */
 const shared = ["nonce", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
 
+/**
+ * How long another transaction has the nonce of one before the bytes of that one are forgotten: a
+ * second less than a wait takes to believe "dropped". The program may send the calls again then, and
+ * those bytes do not go out any more.
+ */
+const OUTRUN = { ...REPLACED, lasting: REPLACED.lasting - 1_000 };
+
+/** What reth says of any frame transaction it does not take, in lowercase. */
+const UNEXPLAINED = "validation prefix execution failed";
+const unexplained = (nonce: number) => (said: string) =>
+  `The node refuses the frame transaction, and does not say why: ${said}. It takes one at the next nonce of its account, and this one has nonce ${nonce}. Its proofs have to hold, its time must not be over, and the account has to be able to pay for it`;
+
 /** How long a chain may give no block before the node is asked again all the same. */
 const QUIET = "4 seconds";
 
@@ -114,6 +140,9 @@ const SAID_EVERY = 60_000;
  */
 const SETTLED_AFTER = 24n;
 
+/** Where a transaction stands that is in a block, or another one that made its calls. */
+type Ended = Extract<Tx.Handle.Status, { readonly _tag: "included" | "reverted" }>;
+
 /** Why a status could not be read: the transaction that is known may not be one either. */
 const unreadable = (error: FrameTxInvalid | Error) =>
   error._tag === "FrameTxInvalid"
@@ -125,6 +154,14 @@ interface Sent {
   readonly nonce: number;
   /** The last second it may be in a block. */
   readonly until: bigint | undefined;
+  /** What its calls do, as one hash: `content.ts`. */
+  readonly content: Hash.Hash;
+}
+
+/** A transaction whose nonce is used by another one. */
+interface Taken extends Sign {
+  /** What used it, once that is known, and since when it is the same. */
+  readonly by: Hash.Hash | undefined;
 }
 
 /** What the signers of one account sent on one transport, beside its counter. */
@@ -135,8 +172,8 @@ interface Lane {
   readonly sent: Map<Hash.Hash, Sent>;
   /** Those that were absent at the last look, and since when. */
   readonly absent: Map<Hash.Hash, Sign>;
-  /** Those whose nonce was seen taken, and since when. */
-  readonly taken: Map<Hash.Hash, Sign>;
+  /** Those whose nonce was seen used, by what, and since when. */
+  readonly taken: Map<Hash.Hash, Taken>;
   /** The nonce that is waited for while the node has nothing at it, and since when. */
   stuck: { readonly nonce: number; readonly since: number } | undefined;
 }
@@ -169,12 +206,14 @@ interface Absent {
   readonly _tag: "absent";
   /** In which words the node refuses it now. */
   readonly refusal?: RpcError.RpcError | undefined;
-  /** Its nonce is taken, and by what is not known. */
+  /** Its nonce is used, and nobody can say whether that made its calls. */
   readonly isUsed?: boolean;
+  /** What used it, when the node has that and does not say what it carries. */
+  readonly by?: Hash.Hash;
 }
 
 /** Nobody can say what becomes of a transaction any more. */
-const lost = (hash: Hash.Hash, sent: Sent | undefined, { refusal, isUsed }: Absent) => {
+const lost = (hash: Hash.Hash, sent: Sent | undefined, { refusal, isUsed, by }: Absent) => {
   const refused =
     refusal === undefined ? "" : `, and refuses it now: ${refusal.message.replace(/\.+$/, "")}`;
   return new SignerError({
@@ -183,7 +222,7 @@ const lost = (hash: Hash.Hash, sent: Sent | undefined, { refusal, isUsed }: Abse
       sent === undefined
         ? `The node does not know the frame transaction ${hash}, and this signer did not send it`
         : isUsed
-          ? `The node does not have the frame transaction ${hash}. Its nonce, ${sent.nonce}, is used, and the node does not say by what: it may be this one. Look for what its calls do before you send them again`
+          ? `The node does not have the frame transaction ${hash}. Its nonce, ${sent.nonce}, is used, and the node does not say ${by === undefined ? "by what: it may be this one" : `what ${by} did there: it may have made the same calls`}. Look for what its calls do before you send them again`
           : `The node does not have the frame transaction ${hash}${refused}. To send its calls again and never pay twice, send them at its nonce: Tx.fields({ nonce: ${sent.nonce} })`,
     ...(refusal !== undefined && { cause: refusal }),
   });
@@ -212,14 +251,16 @@ const waitedFor = ({ account, chainId, sent, cut }: Counter.Counter, count: numb
     .filter(({ nonce }) => nonce >= count)
     .sort((a, b) => a.nonce - b.nonce);
   const { nonce = count, hash } = first ?? {};
-  return `A frame transaction of ${account} on chain ${chainId} waits to be sent: an account has one on its way at a time, and ${hash ?? "what your program sent"} (nonce ${nonce}) is in no block yet. To go on, send something with higher fees at that nonce, with fields: { nonce: ${nonce} }`;
+  const what = hash ?? `what ${first === undefined ? "another" : "your"} program sent`;
+  return `A frame transaction of ${account} on chain ${chainId} waits to be sent: an account has one on its way at a time, and ${what} (nonce ${nonce}) is in no block yet. To go on, send something with higher fees at that nonce, with fields: { nonce: ${nonce} }`;
 };
 
 /**
  * Returns once a transaction can be sent, with how many transactions of the account are mined: it
- * goes at that nonce, or above when nothing the signers of the account sent waits. What the node
- * forgot is sent to it again meanwhile. `waits.said` is when the program was last told that a send
- * waits.
+ * goes at that nonce, since a node takes a frame transaction at no other. That nonce is free then:
+ * nothing waits there, and the node is not behind what was seen mined, unless the nonce was given
+ * back. What the node forgot is sent to it again meanwhile. `waits.said` is when the program was
+ * last told that a send waits.
  *
  * It fails once the node has had nothing for two minutes at the nonce that is waited for. A key that
  * signs ordinary transactions sends behind it, and its waits warn.
@@ -227,19 +268,17 @@ const waitedFor = ({ account, chainId, sent, cut }: Counter.Counter, count: numb
 const settled = (lane: Lane, waits: { said: number }) => {
   const { counter } = lane;
   const ready = (count: number) => {
+    if (Counter.next(counter) !== count) return undefined;
     lane.stuck = undefined;
     return count;
   };
   const look = Effect.gen(function* () {
-    // nothing was ever sent here
-    if (!Counter.isWaiting(counter, 0)) return ready(0);
     const count = yield* Counter.minedBy(counter);
     yield* Look.expire(counter, count);
-    if (!Counter.isWaiting(counter, count)) return ready(count);
-    yield* Look.before(counter, [], false);
-    // What was cut, and never reached the node, is in the way of nothing. And what waits above a
-    // nonce that was given back waits for this one.
-    if (!Counter.isWaiting(counter, count) || counter.holes.includes(count)) return ready(count);
+    if (ready(count) !== undefined) return count;
+    yield* Look.before(counter, [], false, count);
+    // what was cut, and never reached the node, is in the way of nothing
+    if (ready(count) !== undefined) return count;
     const now = yield* Clock.currentTimeMillis;
     const missing = yield* missingAt(counter, count);
     if (missing === undefined) lane.stuck = undefined;
@@ -372,32 +411,43 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
 
   /** Hands a transaction to the node, at a nonce nothing else takes. */
   const send = Effect.fnUntraced(function* (
-    { counter, sent }: Lane,
+    { counter, sent, taken }: Lane,
     { transaction, until }: Effect.Success<ReturnType<typeof drafted>>,
     nonce: number,
     calls: number,
   ) {
     const signing = Effect.map(sign(transaction, nonce, calls), (signed) => {
       for (const [old, each] of sent) {
-        if (each.nonce < counter.floor - KEPT) sent.delete(old);
+        if (each.nonce >= counter.floor - KEPT) continue;
+        sent.delete(old);
+        taken.delete(old);
       }
-      sent.set(signed.hash, { nonce, until });
+      sent.set(signed.hash, { nonce, until, content: Content.ofFrames(transaction) });
       return { ...signed, until };
     });
     // a wait for it reads its receipt itself: the node is not to hold its answer for one
-    const { hash } = yield* withoutSync(handed<never>(Counter.at)(counter, nonce, signing));
+    const { hash } = yield* withoutSync(handed<never>(Counter.at)(counter, nonce, signing)).pipe(
+      Effect.mapError((error) =>
+        error._tag === "RpcError" && error.message.toLowerCase().includes(UNEXPLAINED)
+          ? reworded(error, unexplained(nonce))
+          : error,
+      ),
+    );
     return hash;
   });
 
   /** The first of what the signers of the account sent at a nonce, but for one, that `is` so. */
   const otherAt = Effect.fnUntraced(function* (
-    { counter, sent }: Lane,
+    { counter, sent, taken }: Lane,
     nonce: number,
     but: Hash.Hash,
     is: (hash: Hash.Hash) => Effect.Effect<boolean, Error, Transport>,
   ): Effect.fn.Return<Hash.Hash | undefined, Error, Transport> {
     const ours = [...sent].filter(([, each]) => each.nonce === nonce).map(([hash]) => hash);
-    for (const hash of new Set([...Counter.hashesAt(counter, nonce), ...ours])) {
+    // what another program sent there, once it was found
+    const theirs = taken.get(but)?.by;
+    const all = [...Counter.hashesAt(counter, nonce), ...ours, ...(theirs ? [theirs] : [])];
+    for (const hash of new Set(all)) {
       if (hash !== but && (yield* is(hash))) return hash;
     }
     return undefined;
@@ -435,6 +485,94 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     return true;
   });
 
+  /** How a transaction that is in a block ended. */
+  const endOf = Effect.fnUntraced(function* (
+    hash: Hash.Hash,
+    { transaction, receipt }: NonNullable<Effect.Success<ReturnType<typeof Known.mined>>>,
+  ): Effect.fn.Return<Ended, Error, Transport> {
+    if (receipt.status !== "reverted") return { _tag: "included", hashes: [hash] };
+    const at = receipt.frames.findIndex(({ outcome }) => outcome === "failed");
+    if (at === -1) return { _tag: "reverted", hashes: [hash] };
+    const data = yield* reason(
+      address,
+      transaction.frames.slice(0, at + 1),
+      receipt.blockNumber - 1n,
+    );
+    return {
+      _tag: "reverted",
+      hashes: [hash],
+      call: transaction.frames.slice(0, at).filter(({ mode }) => mode === "sender").length,
+      ...(data !== undefined && { data }),
+    };
+  });
+
+  /**
+   * What used the nonce of a transaction, and how that ended when it made the same `calls`: it is
+   * the same payment, with other fees. Nothing when the node does not have it in a block.
+   */
+  const usedBy = Effect.fnUntraced(function* (
+    by: Hash.Hash,
+    calls: Hash.Hash,
+  ): Effect.fn.Return<Ended | "another" | "unknown" | undefined, Error, Transport> {
+    // `null`: it is a transaction of another type, or one whose frames cannot be read
+    const found = yield* Effect.catchTag(
+      Effect.map(Known.mined(by), (mined) => mined ?? undefined),
+      "FrameTxInvalid",
+      () => Effect.succeed(null),
+    );
+    if (found === undefined) return undefined;
+    if (found !== null) {
+      return Content.ofFrames(found.transaction) === calls ? yield* endOf(by, found) : "another";
+    }
+    const { transaction, receipt } = yield* Effect.all(
+      { transaction: ask(getTransactionByHash(by)), receipt: ask(getTransactionReceipt(by)) },
+      { concurrency: "unbounded" },
+    );
+    if (transaction === null || receipt === null) return undefined;
+    const content = Content.ofOther(transaction);
+    if (content?.hash !== calls) return content?.whole ? "another" : "unknown";
+    // the wait runs it again, to read what it reverted with
+    return receipt.status === "reverted"
+      ? { _tag: "reverted", hashes: [by], call: 0 }
+      : { _tag: "included", hashes: [by] };
+  });
+
+  /** Where a transaction stands whose nonce is used, and that is in no block itself. */
+  const outrun = Effect.fnUntraced(function* (
+    lane: Lane,
+    hash: Hash.Hash,
+    { nonce, content }: Sent,
+  ): Effect.fn.Return<Tx.Handle.Status | Absent, Error, Transport> {
+    const { counter, taken } = lane;
+    const now = yield* Clock.currentTimeMillis;
+    const before = taken.get(hash);
+    const ours = yield* otherAt(lane, nonce, hash, Known.isMined);
+    // Most of the time its own block came in between, and its receipt is a moment late. To look for
+    // what is none of ours takes a few requests: at the next look.
+    const by = ours ?? (before === undefined ? hash : yield* takenBy(hash, nonce));
+    const sign = seen(before?.by === by ? before : undefined, now);
+    taken.set(hash, { ...sign, by });
+    if (by === hash) return { _tag: "pending" };
+    if (by === undefined) return { _tag: "absent", isUsed: true };
+    const found = yield* usedBy(by, content);
+    if (found === undefined || found === "unknown") return { _tag: "absent", isUsed: true, by };
+    if (found !== "another") {
+      const isOurs = Counter.hashesAt(counter, nonce).includes(by);
+      over(lane, isOurs ? by : hash, nonce, found);
+      return found;
+    }
+    // A reorg may give the nonce back until then, and the node is sent this one again. After that
+    // the program may have sent its calls again, and these bytes do not go out any more.
+    if (isSure(sign, now, OUTRUN)) Counter.over(counter, { hash, nonce, became: "outrun", by });
+    return { _tag: "dropped", replacedBy: by };
+  });
+
+  /** Tells the counter how what is in a block at a nonce ended. */
+  const over = ({ counter }: Lane, hash: Hash.Hash, nonce: number, { _tag }: Ended) => {
+    // the program is told that it reverted, and may sign it again: it does not go out any more
+    Counter.over(counter, { hash, nonce, became: _tag === "reverted" ? "outrun" : "mined" });
+  };
+
   /** Where a transaction that is in no block stands. `sent`: this signer sent it. */
   const waiting = Effect.fnUntraced(function* (
     lane: Lane,
@@ -446,18 +584,10 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     if (sent === undefined) return { _tag: isThere ? "pending" : "absent" };
     const { nonce } = sent;
     if (!isThere && (yield* Counter.minedBy(counter)) > nonce) {
-      const ours = yield* otherAt(lane, nonce, hash, Known.isMined);
-      const now = yield* Clock.currentTimeMillis;
-      const sign = seen(taken.get(hash), now);
-      taken.set(hash, sign);
-      if (ours === undefined && !isSure(sign, now, TAKEN)) return { _tag: "pending" };
-      const by = ours ?? (yield* takenBy(hash, nonce));
-      if (by === undefined) return { _tag: "absent", isUsed: true };
-      // its own block came in between, and its receipt comes too
-      if (by === hash) return { _tag: "pending" };
-      Counter.over(counter, { hash, nonce, became: "outrun", by });
-      return { _tag: "dropped" };
+      return yield* outrun(lane, hash, sent);
     }
+    // it is free, or a reorg made it so
+    taken.delete(hash);
     if (yield* isOver(lane, sent)) return { _tag: "dropped" };
     // what the node forgot goes back to it: this one, or one below it
     yield* Look.ofWaits(counter);
@@ -477,31 +607,13 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   ): Effect.fn.Return<Tx.Handle.Status | Absent, FrameTxInvalid | Error, Transport> {
     const found = yield* Known.mined(hash);
     if (found === null) return yield* waiting(lane, hash, sent);
-    const { transaction, receipt } = found;
+    const { transaction } = found;
     if (lane.stuck !== undefined && lane.stuck.nonce <= Number(transaction.nonce)) {
       lane.stuck = undefined;
     }
-    const isReverted = receipt.status === "reverted";
-    Counter.over(lane.counter, {
-      hash,
-      nonce: Number(transaction.nonce),
-      // the program is told that it is over, and may sign it again: it does not go out any more
-      became: isReverted ? "outrun" : "mined",
-    });
-    if (!isReverted) return { _tag: "included", hashes: [hash] };
-    const at = receipt.frames.findIndex(({ outcome }) => outcome === "failed");
-    if (at === -1) return { _tag: "reverted", hashes: [hash] };
-    const data = yield* reason(
-      address,
-      transaction.frames.slice(0, at + 1),
-      receipt.blockNumber - 1n,
-    );
-    return {
-      _tag: "reverted",
-      hashes: [hash],
-      call: transaction.frames.slice(0, at).filter(({ mode }) => mode === "sender").length,
-      ...(data !== undefined && { data }),
-    };
+    const ended = yield* endOf(hash, found);
+    over(lane, hash, Number(transaction.nonce), ended);
+    return ended;
   });
 
   return {
@@ -531,24 +643,41 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
       const set = fields.find(({ nonce }) => nonce !== undefined)?.nonce;
       const sending = Effect.gen(function* () {
         const waits = { said: yield* Clock.currentTimeMillis };
-        for (;;) {
-          const count = yield* settled(lane, waits);
+        /** At which nonce the node refused it last, and since when. */
+        let refused: { readonly nonce: number; readonly since: number } | undefined;
+        for (let isFirst = true; ; isFirst = false) {
+          // Nothing was ever sent here, nor seen mined: most of the time nothing waits, and the
+          // node says so when something does.
+          const isNew = isFirst && counter.floor === 0 && !Counter.isWaiting(counter, 0);
+          const count = isNew ? undefined : yield* settled(lane, waits);
           // what another program sent is in the count of the node
           const [draft] = yield* Effect.all([drafted(calls, fields), Counter.read(counter)], {
             concurrency: "unbounded",
           });
+          let at: number | undefined;
           const next = Effect.fnUntraced(function* (nonce: number) {
-            // at the first nonce that is not mined, it is what the others wait for
-            if (nonce !== count && Counter.isWaiting(counter, count)) return yield* new Overtaken();
+            at = nonce;
+            const isNext = count === undefined ? !Counter.isWaiting(counter, 0) : nonce === count;
+            if (!isNext) return yield* new Overtaken();
             return yield* send(lane, draft, nonce, calls.length);
           });
+          const sent = yield* Effect.result(Nonces.serial.use(address, chainId, next));
+          if (Result.isSuccess(sent)) return sent.success;
+          const { failure } = sent;
           // another one was sent in the meantime: that one is waited for
-          const hash = yield* Effect.catchTag(
-            Nonces.serial.use(address, chainId, next),
-            "Overtaken",
-            () => Effect.undefined,
-          );
-          if (hash !== undefined) return hash;
+          if (failure._tag === "Overtaken") continue;
+          if (at === undefined || failure._tag !== "RpcError") return yield* failure;
+          // The node took nothing. It may be behind another one, or something else was mined at that
+          // nonce, or waits there. Not every node says which: the count does.
+          const refusal = Refusals.of(failure);
+          if (refusal !== "nonceTooHigh" && refusal !== "nonceTooLow") {
+            const mined = yield* Effect.orElseSucceed(Counter.minedBy(counter), () => at);
+            if (mined === at) return yield* failure;
+          }
+          const now = yield* Clock.currentTimeMillis;
+          if (refused?.nonce !== at) refused = { nonce: at, since: now };
+          if (now - refused.since >= FORGOTTEN.lasting) return yield* failure;
+          yield* Effect.sleep(QUIET);
         }
       });
       // a nonce that is set is the one of a transaction to replace: nothing to wait for
@@ -566,12 +695,11 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         );
       }
       const lane = yield* laneOf(address, chainId);
-      const { counter, sent, absent, taken } = lane;
+      const { counter, sent, absent } = lane;
       const known = sent.get(hash);
       const status = yield* Effect.mapError(standing(lane, hash, known), unreadable);
       if (status._tag !== "absent") {
         absent.delete(hash);
-        if (status._tag !== "pending") taken.delete(hash);
         return status;
       }
       const now = yield* Clock.currentTimeMillis;
@@ -582,7 +710,6 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
       // the program is told, and may sign it again: these bytes do not go out any more
       const became = status.isUsed ? "outrun" : "lost";
       Counter.over(counter, { hash, nonce: known?.nonce, became });
-      taken.delete(hash);
       return yield* lost(hash, known, status);
     }),
     signTransaction: Effect.fnUntraced(function* (asked, call, fields) {

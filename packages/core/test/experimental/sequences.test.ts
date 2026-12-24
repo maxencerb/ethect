@@ -9,8 +9,9 @@ import * as Node from "./node.ts";
 // Whatever a program, its node and the chain do, in any order: a payment is paid once at most, and
 // no payment takes the place of one that waits, unless the program asked for its nonce. "Dropped" is
 // only said of one that never will be paid. On half of the seeds two nodes answer, one of them late
-// and without the pool, and some payments have a time limit. Each seed
-// is a sequence of steps. One that fails says its seed and its steps:
+// and without the pool, and some payments have a time limit. A fork puts anything that was sent at a
+// nonce in a block, what was replaced there too. A wait asks for one block or for three, and no fork
+// is deeper than what it asked for. Each seed is a sequence of steps. One that fails says its seed and its steps:
 // `SEED=17 vp test run test/experimental/sequences.test.ts` runs it alone.
 
 /** The first seed of each test, of ten. */
@@ -38,6 +39,7 @@ const steps = {
   mine: 6,
   another: 1,
   reorg: 2,
+  fork: 4,
   forget: 2,
   refuse: 1,
   slow: 2,
@@ -63,6 +65,8 @@ interface Payment {
   isGivenUp: boolean;
   /** Whether it has a time limit. */
   readonly isShort: boolean;
+  /** Whether a fork took the block of what was told back since. */
+  isUndone: boolean;
 }
 
 const known = new Map<Hex.Hex, { readonly nonce: number; readonly value: bigint }>();
@@ -89,6 +93,12 @@ const run = (seed: number, countsPool: boolean) =>
     const views = random(seed + 1_000_000);
     const late = seed % 2 === 0 ? LATE[views(LATE.length)]! : 0;
     let isWell = false;
+    const confirmations = views(2) === 0 ? 1 : 3;
+    /** When each block was mined. */
+    const blocks: Array<number> = [];
+    /** What a wait said is dropped, by its bytes, and whether a deeper reorg came since. */
+    const dropped = new Set<Hex.Hex>();
+    let wasDeep = false;
     const node = Node.make({ countsPool, behind: () => (isWell || views(2) === 0 ? 0 : late) });
     // the clock and the chain say the same time at first
     yield* TestClock.setTime(node.time() * 1000);
@@ -141,23 +151,28 @@ const run = (seed: number, countsPool: boolean) =>
         pending: undefined,
         isGivenUp: false,
         isShort: late > 0 && views(3) === 0,
+        isUndone: false,
       };
       payments.push(payment);
       return payment;
     };
     const wait = (payment: Payment) => {
       const { pending } = payment;
-      return Tx.wait(pending!).pipe(
+      return Tx.wait(pending!, { confirmations }).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
             if (payment.pending !== pending) return;
             const error: any = Exit.isSuccess(exit)
               ? undefined
               : exit.cause.reasons.find((each) => each._tag === "Fail")?.error;
-            if (Exit.isSuccess(exit)) payment.told = "included";
-            else if (error?._tag === "TxDropped") {
+            if (Exit.isSuccess(exit)) {
+              payment.told = "included";
+              payment.isUndone = false;
+            } else if (error?._tag === "TxDropped") {
               payment.told = "over";
-              const { nonce, until } = lastOf(payment)!;
+              const { nonce, until, hash } = lastOf(payment)!;
+              for (const { raw } of node.accepted)
+                if (Node.readOf(raw).hash === hash) dropped.add(raw);
               const isOver = until !== undefined && node.time() > until;
               const where = `seed ${seed}, countsPool ${countsPool}: ${said.join(" ")}`;
               if (!isOver && node.mines() <= nonce) wrong ??= `dropped too early: ${where}`;
@@ -238,9 +253,41 @@ const run = (seed: number, countsPool: boolean) =>
           ? Effect.void
           : Effect.map(start(wait(payment)), (fiber) => waits.push(fiber));
       },
-      mine: () => Effect.map(Clock.currentTimeMillis, node.mine),
-      another: () => Effect.map(Clock.currentTimeMillis, (now) => node.mineAnother(now)),
-      reorg: () => Effect.sync(() => node.reorganize(1 + draw(2))),
+      mine: () =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
+          blocks.push(now);
+          node.mine(now);
+        }),
+      another: () =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
+          blocks.push(now);
+          node.mineAnother(now);
+        }),
+      reorg: () =>
+        Effect.sync(() => {
+          wasDeep = true;
+          for (const payment of payments) payment.isUndone = true;
+          node.reorganize(1 + draw(2));
+        }),
+      // With one confirmation, the blocks of the last fifteen seconds alone.
+      fork: () =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
+          const young = blocks.filter((at) => now - at < 15_000).length;
+          const depth = Math.min(1 + draw(2), confirmations === 1 ? young : blocks.length);
+          if (depth === 0) return;
+          if (confirmations === 1) for (const payment of payments) payment.isUndone = true;
+          const time = node.time() - 12 * (depth - 1);
+          node.fork(depth, (nonce) => {
+            const all = node.accepted
+              .map(({ raw }) => raw)
+              .filter((raw) => {
+                const { until } = Node.readOf(raw);
+                const isLate = until !== undefined && until < time;
+                return read(raw).nonce === nonce && !isLate && !(wasDeep && dropped.has(raw));
+              });
+            return one([...all, ...all, "another", undefined]);
+          });
+        }),
       forget: () => Effect.sync(node.forget),
       refuse: () =>
         Effect.sync(() => node.refuse({ code: -32000, message: "txpool is full, try later" })),
@@ -305,11 +352,11 @@ const run = (seed: number, countsPool: boolean) =>
     check();
     const paid = new Set([...node.mined().values()].map((raw) => read(raw).value));
     for (const payment of payments) {
-      const { value, told, pending, isGivenUp } = payment;
+      const { value, told, pending, isGivenUp, isUndone } = payment;
       const isPaid = paid.has(value);
       if (told === "failed") assert.isFalse(isPaid, `${value} failed, and is paid: ${where}`);
       if (told === "over") assert.isFalse(isPaid, `${value} was dropped, and is paid: ${where}`);
-      if (told === "included" && !isGivenUp) {
+      if (told === "included" && !isGivenUp && !isUndone) {
         assert.isTrue(isPaid, `${value} was included, and is not: ${where}`);
       }
       if (pending !== undefined && told === "nothing") {
@@ -335,7 +382,7 @@ describe("a signer of frame transactions: whatever happens, in any order", () =>
           const runs = yield* Effect.forEach(seeds, (seed) => run(seed, countsPool));
           const sum = (of: "asked" | "paid") => runs.reduce((all, each) => all + each[of], 0);
           // the rules hold for a signer that sends nothing, too
-          if (only === undefined) assert.isAbove(sum("paid"), sum("asked") / 3);
+          if (only === undefined) assert.isAbove(sum("paid"), sum("asked") / 4);
         }),
       );
     }

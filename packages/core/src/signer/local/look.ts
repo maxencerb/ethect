@@ -82,8 +82,13 @@ const again = (
   nonce: number,
   raw: Hex.Hex,
 ): Effect.Effect<Found, Error, Transport> =>
-  heardAgain(ask(sendRawTransaction(raw))).pipe(
-    Effect.as("there" as const),
+  // in 3 seconds of words that nobody knows, the program may have sent something else there
+  Effect.suspend(() =>
+    counter.sent.get(nonce)?.raw === raw
+      ? Effect.as(ask(sendRawTransaction(raw)), "there" as const)
+      : Effect.succeed("taken" as const),
+  ).pipe(
+    heardAgain,
     Effect.catchTag("RpcError", (error): Effect.Effect<Found, RpcError> => {
       // too many requests, or no time: the node said nothing of the transaction
       const isSaid = Refusals.isRefusal(error, "eth_sendRawTransaction") && !isRateLimited(error);
@@ -250,15 +255,16 @@ const lasting = Effect.fnUntraced(function* (
  * for a nonce it sends something at itself, in `set` or given back. Nor for one that is known to
  * be used, when the node is only behind, or where the program sent something itself. A gap nothing
  * was sent at is no failure when the nonces are `elsewhere`, a strategy of the program: it is said
- * after the send.
+ * after the send. Nor for one above `last`, when the send waits for what is there first.
  */
 export const before = (
   counter: Counter.Counter,
   set: ReadonlyArray<number>,
   elsewhere: boolean,
+  last = Number.POSITIVE_INFINITY,
 ): Effect.Effect<void, SignerError | Error, Transport> =>
   lasting(counter, ({ nonce, refused, isTheirs }) => {
-    if (set.includes(nonce) || isTheirs) return false;
+    if (set.includes(nonce) || isTheirs || nonce > last) return false;
     if (refused !== undefined) return true;
     return !elsewhere && nonce >= counter.floor && !counter.holes.includes(nonce);
   }).pipe(

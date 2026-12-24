@@ -19,6 +19,8 @@ import * as Node from "./node.ts";
 
 const REVERTS: Hex.Hex = "0xdeadbeef";
 const Alice = FrameSigner.privateKey(key);
+/** The key of the same account, that signs ordinary transactions: a node takes several of those. */
+const Key = Signer.privateKey(key);
 
 const pay = (byte: string, value = 1n) => ({ to: at(byte), value });
 
@@ -125,7 +127,7 @@ describe("a signer of frame transactions: sending", () => {
 
   it.effect("the fields of the calls: one nonce, one price, and the limits of each", () =>
     Effect.gen(function* () {
-      const node = Node.make();
+      const node = Node.make({ nonce: 4 });
       const fields = [
         { nonce: 4, gas: 50_000n },
         { gas: 60_000n, maxFeePerGas: 10n ** 10n, maxPriorityFeePerGas: 7n },
@@ -408,17 +410,31 @@ describe("a signer of frame transactions: one waits at a time", () => {
     }),
   );
 
-  it.effect("what another program sent and is in no block counts: the nonce after it", () =>
-    Effect.gen(function* () {
-      const node = Node.make({ nonce: 4 });
-      yield* Tx.submit(pay("a1")).pipe(on(node));
-      yield* Tx.submit(pay("a2")).pipe(on(Node.anew(node)));
-      assert.deepStrictEqual(
-        node.taken().map(({ nonce }) => nonce),
-        [4n, 5n],
-      );
-    }),
-  );
+  for (const isKnown of [false, true]) {
+    const which = isKnown ? "one that sent before" : "the first one";
+    it.effect(`what another program sent and is in no block is waited for, by ${which}`, () =>
+      Effect.gen(function* () {
+        const node = Node.make({ nonce: 4 });
+        const said: Array<string> = [];
+        const logger = Logger.make(({ message }) => void said.push(String(message)));
+        yield* Effect.gen(function* () {
+          if (isKnown) yield* Tx.submit(pay("a0"));
+          node.mine();
+          yield* Tx.submit(pay("a1")).pipe(on(Node.anew(node)));
+          const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+          yield* TestClock.adjust("70 seconds");
+          assert.isUndefined(next.pollUnsafe());
+          assert.lengthOf(said, 1);
+          assert.include(said[0], "what another program sent (nonce");
+          node.mine();
+          yield* TestClock.adjust("5 seconds");
+          yield* Fiber.join(next);
+          assert.lengthOf(node.waiting(), 1);
+          assert.deepStrictEqual(targets(node).at(-1), [isKnown ? 6n : 5n, at("a2")]);
+        }).pipe(Effect.provide(Logger.layer([logger])), slowly, on(node));
+      }),
+    );
+  }
 
   it.effect("the one before is in a block, and yet another was sent since: that one first", () =>
     Effect.gen(function* () {
@@ -575,7 +591,8 @@ describe("a signer of frame transactions: a node that loses things", () => {
         node.refuseAll();
         yield* Tx.submit(pay("a2"), { fields: { nonce: 0 } });
         node.mine();
-        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped" });
+        const { hash } = node.sent().at(-1)!;
+        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped", replacedBy: hash });
         yield* Tx.submit(pay("a3"));
         assert.deepStrictEqual(targets(node).slice(-2), [
           [0n, at("a2")],
@@ -584,6 +601,44 @@ describe("a signer of frame transactions: a node that loses things", () => {
       }).pipe(slowly, on(node));
     }),
   );
+
+  for (const [name, signer] of [
+    ["a frame transaction", Alice],
+    ["one a key signed", Key],
+  ] as const) {
+    it.effect(`${name}, sent again in vain and replaced meanwhile: its bytes stay here`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        const fees = { maxFeePerGas: 10n ** 10n, maxPriorityFeePerGas: 1n };
+        const more = { maxFeePerGas: 10n ** 11n, maxPriorityFeePerGas: 10n ** 10n };
+        yield* Effect.gen(function* () {
+          yield* Tx.submit(pay("a1"), { fields: fees });
+          const [first] = node.sent();
+          node.forget();
+          yield* TestClock.adjust("12 seconds");
+          // words that nobody knows: the look tries for three seconds
+          node.refuseAll({ code: -32000, message: "come back later" });
+          const next = yield* Effect.forkChild(Tx.submit(pay("a3")), { startImmediately: true });
+          yield* TestClock.adjust("300 millis");
+          assert.isAbove(node.sent().length, 1);
+          node.refuseAll();
+          yield* Tx.submit(pay("a2"), { fields: { ...more, nonce: 0 } });
+          const { length } = node.sent();
+          // the node loses that one too: it would take the first one
+          node.forget();
+          yield* TestClock.adjust("5 seconds");
+          assert.notInclude(
+            node
+              .sent()
+              .slice(length)
+              .map(({ hash }) => hash),
+            first!.hash,
+          );
+          yield* Fiber.interrupt(next);
+        }).pipe(slowly, on(node, signer));
+      }),
+    );
+  }
 
   it.effect("a replacement the node refuses leaves the one before it as it was", () =>
     Effect.gen(function* () {
@@ -783,7 +838,7 @@ describe("a signer of frame transactions: its nonces are those of a signer with 
 
   it.effect("a reorg takes two back, and the node forgot them: both are sent again, in order", () =>
     Effect.gen(function* () {
-      const node = Node.make({ countsPool: false });
+      const node = Node.make();
       yield* Effect.gen(function* () {
         for (const byte of ["a1", "a2"]) {
           const pending = yield* Tx.submit(pay(byte));
@@ -795,12 +850,18 @@ describe("a signer of frame transactions: its nonces are those of a signer with 
         node.reorganize(2);
         const next = yield* start(Tx.submit(pay("a3")));
         yield* TestClock.adjust("5 seconds");
-        assert.deepStrictEqual(targets(node).slice(2), [
-          [0n, at("a1")],
-          [1n, at("a2")],
-        ]);
+        // a node takes the second one once the first is in a block
+        const isSecond = ([nonce]: (typeof all)[number]) => nonce === 1n;
+        const all = targets(node).slice(2);
+        assert.deepStrictEqual(all[0], [0n, at("a1")]);
+        assert.isTrue(all.slice(1).every(isSecond));
+        assert.lengthOf(node.waiting(), 1);
         node.mine();
-        yield* TestClock.adjust("2 seconds");
+        yield* TestClock.adjust("5 seconds");
+        assert.lengthOf(node.waiting(), 1);
+        assert.isUndefined(next.pollUnsafe());
+        node.mine();
+        yield* TestClock.adjust("5 seconds");
         yield* Fiber.join(next);
         assert.deepStrictEqual(targets(node).at(-1), [2n, at("a3")]);
       }).pipe(slowly, on(node));
@@ -893,14 +954,19 @@ describe("a signer of frame transactions: its nonces are those of a signer with 
     }),
   );
 
-  it.effect("what another program sent since is not replaced: the nonce after it", () =>
+  it.effect("what another program sent since is not replaced: it is waited for", () =>
     Effect.gen(function* () {
       const node = Node.make();
       yield* Effect.gen(function* () {
         yield* Tx.submit(pay("a1"));
         node.mine();
         yield* Tx.submit(pay("a2")).pipe(on(Node.anew(node)));
-        yield* Tx.submit(pay("a3"));
+        const next = yield* start(Tx.submit(pay("a3")));
+        yield* TestClock.adjust("20 seconds");
+        assert.lengthOf(node.taken(), 2);
+        node.mine();
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(next);
         assert.deepStrictEqual(targets(node), [
           [0n, at("a1")],
           [1n, at("a2")],
@@ -971,13 +1037,13 @@ describe("a signer of frame transactions: its nonces are those of a signer with 
     Effect.gen(function* () {
       const node = Node.make({ countsPool: false });
       yield* Effect.gen(function* () {
-        yield* Tx.submit(pay("a1"), { fields: { nonce: 2 } });
+        yield* Tx.submit(pay("a1"), { fields: { nonce: 2 } }).pipe(Effect.provide(Key));
         const next = yield* start(Effect.flip(Tx.submit(pay("a2"))));
         yield* TestClock.adjust("5 seconds");
         const error = yield* Fiber.join(next);
         assert.instanceOf(error, Signer.Error);
         assert.deepStrictEqual(error.reason, { _tag: "MissingNonce", nonce: 0 });
-        assert.lengthOf(node.taken(), 1);
+        assert.lengthOf(node.sent(), 1);
       }).pipe(slowly, on(node));
     }),
   );
@@ -1246,13 +1312,13 @@ describe("a signer of frame transactions: a nonce that is missing", () => {
       yield* onTime(node);
       yield* Effect.gen(function* () {
         const first = yield* Tx.submit(pay("a1")).pipe(Effect.provide(Short));
-        yield* Tx.submit(pay("a2"), { fields: { nonce: 1 } });
+        yield* Tx.submit(pay("a2"), { fields: { nonce: 1 } }).pipe(Effect.provide(Key));
         yield* passed(node, 8);
         assert.strictEqual((yield* status(first))._tag, "dropped");
         const next = yield* start(Tx.submit(pay("a3")));
         yield* TestClock.adjust("1 second");
-        assert.isDefined(next.pollUnsafe());
-        assert.deepStrictEqual(targets(node).at(-1), [0n, at("a3")]);
+        const { id } = (yield* Fiber.join(next)) as Tx.Handle;
+        assert.deepInclude(node.sent().at(-1), { nonce: 0, hash: id as Hex.Hex });
         // both are in the next block
         node.mine();
         assert.strictEqual(node.expects(), 2);
@@ -1489,7 +1555,8 @@ describe("a signer of frame transactions: what a broadcast of the program took",
         const pending = yield* mine.through(Tx.submit(pay("a1")));
         yield* Tx.submit(pay("a2"), { fields: { nonce: 0 } });
         node.mine();
-        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped" });
+        const { hash } = node.sent().at(-1)!;
+        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped", replacedBy: hash });
         assert.lengthOf(node.taken(), 1);
       }).pipe(on(node));
     }),
@@ -1618,12 +1685,13 @@ describe("a signer of frame transactions: where one stands", () => {
         yield* Tx.submit(pay("a2"), { fields: { nonce: 0, maxFeePerGas: 10n ** 11n } });
         assert.deepStrictEqual(yield* status(pending), { _tag: "pending" });
         node.mine();
-        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped" });
+        const { hash } = node.sent().at(-1)!;
+        assert.deepStrictEqual(yield* status(pending), { _tag: "dropped", replacedBy: hash });
       }).pipe(on(node));
     }),
   );
 
-  it.effect("dropped ten seconds after another program took its nonce: the block says so", () =>
+  it.effect("dropped once another program has had its nonce for a while, and which one it is", () =>
     Effect.gen(function* () {
       const node = Node.make();
       yield* Effect.gen(function* () {
@@ -1632,16 +1700,12 @@ describe("a signer of frame transactions: where one stands", () => {
         const wait = yield* Effect.forkChild(Effect.flip(Tx.wait(pending)), {
           startImmediately: true,
         });
-        yield* TestClock.adjust("9 seconds");
+        yield* TestClock.adjust("14 seconds");
         assert.isUndefined(wait.pollUnsafe());
-        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust("10 seconds");
         const error = yield* Fiber.join(wait);
         assert.instanceOf(error, Tx.Dropped);
-        const { id } = pending as Tx.Handle;
-        assert.strictEqual(
-          error.message,
-          `What was submitted (eip8141 ${id}) will not be mined: something else took its nonce, or its time is over`,
-        );
+        assert.strictEqual(error.replacedBy, Node.hashOfOther(0));
         // the program may sign another now: what is over does not go out again
         assert.lengthOf(node.taken(), 1);
         // not even when the chain gives the nonce back
@@ -1706,7 +1770,7 @@ describe("a signer of frame transactions: where one stands", () => {
 
   for (const [name, options, by] of [
     ["the code of the account used it", {}, "code"],
-    ["the node has no such block any more", { prunes: true }, "sent"],
+    ["the node has no such block any more", { prunes: true }, undefined],
   ] as const) {
     it.effect(`its nonce is used, and nobody can say by what, as ${name}: lost`, () =>
       Effect.gen(function* () {
@@ -1729,9 +1793,15 @@ describe("a signer of frame transactions: where one stands", () => {
           assert.include(error.message, "Its nonce, 0, is used, and the node does not say by what");
           // nothing can be sent there any more
           assert.notInclude(error.message, "Tx.fields");
-          // also when the node that is asked next has not seen that block
+          // the node that is asked next has not seen that block: it would refuse nonce 1
           late = 600_000;
-          yield* Tx.submit(pay("a2"));
+          const next = yield* start(Tx.submit(pay("a2")));
+          yield* TestClock.adjust("100 seconds");
+          assert.isUndefined(next.pollUnsafe());
+          assert.lengthOf(node.taken(), 1);
+          late = 0;
+          yield* TestClock.adjust("5 seconds");
+          yield* Fiber.join(next);
           assert.deepStrictEqual(targets(node).at(-1), [1n, at("a2")]);
           assert.lengthOf(node.taken(), 2);
         }).pipe(slowly, on(node));
@@ -1855,6 +1925,363 @@ describe("a signer of frame transactions: where one stands", () => {
       const other = { ...(pending as Tx.Handle), kind: "eip5792" };
       assert.instanceOf(yield* status(other).pipe(on(later), Effect.flip), Signer.Error);
     }),
+  );
+});
+
+describe("a signer of frame transactions: what took the nonce", () => {
+  const start = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.forkChild(effect, { startImmediately: true });
+  const dearer = { nonce: 0, maxFeePerGas: 10n ** 12n, maxPriorityFeePerGas: 10n ** 11n };
+  /** The first look says "pending" when nothing of this program is in the block. */
+  const twice = (pending: Tx.Pending) => Effect.andThen(status(pending), status(pending));
+  /** The key signed an ordinary transaction. */
+  const ordinary = (to: string, value: string, more = {}): Node.Other => ({
+    type: "0x2",
+    to: at(to),
+    value,
+    input: "0x",
+    gas: "0x5208",
+    maxFeePerGas: "0x1",
+    maxPriorityFeePerGas: "0x1",
+    accessList: [],
+    yParity: "0x0",
+    v: "0x0",
+    r: "0x1",
+    s: "0x1",
+    ...more,
+  });
+
+  it.effect("the same calls with other fees: they were made, and its receipt says so", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* onTime(node);
+      yield* Effect.gen(function* () {
+        const calls = [pay("a1"), pay("a2")] as const;
+        const first = yield* Tx.submit(calls);
+        yield* Tx.submit(calls, { fields: [dearer, {}] }).pipe(Effect.provide(Short));
+        node.mine();
+        const { hash } = node.sent().at(-1)!;
+        assert.deepStrictEqual(yield* status(first), { _tag: "included", hashes: [hash] });
+        const receipts = yield* Tx.wait(first);
+        assert.deepStrictEqual(
+          receipts.map(({ transactionHash }) => transactionHash),
+          [hash],
+        );
+      }).pipe(on(node));
+    }),
+  );
+
+  it.effect("the same calls with other fees, and one of them reverted: which one, with what", () =>
+    Effect.gen(function* () {
+      let sent = false;
+      const node = Node.make({
+        does: (to) => (sent && to === at("a2") ? { reverts: REVERTS } : { execution: 3_000n }),
+      });
+      yield* Effect.gen(function* () {
+        const calls = [pay("a1"), pay("a2")] as const;
+        const first = yield* Tx.submit(calls);
+        yield* Tx.submit(calls, { fields: [dearer, {}] });
+        sent = true;
+        node.mine();
+        const { hash } = node.sent().at(-1)!;
+        assert.deepStrictEqual(yield* status(first), {
+          _tag: "reverted",
+          hashes: [hash],
+          call: 1,
+          data: REVERTS,
+        });
+        // the program was told: it does not come back when a reorg takes it away
+        yield* TestClock.adjust("12 seconds");
+        node.reorganize();
+        yield* status(first);
+        assert.lengthOf(node.taken(), 2);
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  for (const [name, calls] of [
+    ["in another order", [pay("a2"), pay("a1")]],
+    ["with another value", [pay("a1"), pay("a2", 2n)]],
+    ["and one more", [pay("a1"), pay("a2"), pay("a3")]],
+    ["but for one", [pay("a1")]],
+  ] as const) {
+    it.effect(`the same calls ${name} are others: dropped, by which one`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          const first = yield* Tx.submit([pay("a1"), pay("a2")]);
+          yield* Tx.submit(calls, { fields: calls.map(() => dearer) });
+          node.mine();
+          const { hash } = node.sent().at(-1)!;
+          assert.deepStrictEqual(yield* status(first), { _tag: "dropped", replacedBy: hash });
+        }).pipe(on(node));
+      }),
+    );
+  }
+
+  for (const [name, other, ended] of [
+    ["another program made the same call", Node.framed(at("a1"), 1n), "included"],
+    ["another program made another call", Node.framed(at("a1"), 2n), "dropped"],
+    ["the key made the same call in an ordinary one", ordinary("a1", "0x1"), "included"],
+    ["the key made another call in an ordinary one", ordinary("a1", "0x2"), "dropped"],
+    [
+      "the key made the same call, and gave its account a code",
+      ordinary("a1", "0x1", { type: "0x4", authorizationList: [] }),
+      "included",
+    ],
+  ] as const) {
+    it.effect(`${name}: ${ended}`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          const pending = yield* Tx.submit(pay("a1"));
+          node.mineAnother(undefined, other);
+          const by = Node.hashOfOther(0);
+          assert.deepStrictEqual(
+            yield* twice(pending),
+            ended === "included"
+              ? { _tag: "included", hashes: [by] }
+              : { _tag: "dropped", replacedBy: by },
+          );
+        }).pipe(on(node));
+      }),
+    );
+  }
+
+  it.effect("the same call in an ordinary one that reverted: the first call did", () =>
+    Effect.gen(function* () {
+      let sent = false;
+      const does = () => (sent ? { reverts: REVERTS } : { execution: 3_000n });
+      const node = Node.make({ does });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        const fields = { ...dearer, gas: 21_000n };
+        yield* Tx.submit(pay("a1"), { fields }).pipe(Effect.provide(Key));
+        sent = true;
+        node.mine();
+        const { hash } = node.sent().at(-1)!;
+        assert.deepStrictEqual(yield* twice(pending), {
+          _tag: "reverted",
+          hashes: [hash],
+          call: 0,
+        });
+      }).pipe(on(node));
+    }),
+  );
+
+  it.effect("the node does not say what it carries: lost, and not dropped", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.mineAnother(undefined, { type: "0x7e" });
+        const wait = yield* start(Effect.flip(Tx.wait(pending)));
+        yield* TestClock.adjust("115 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        yield* TestClock.adjust("15 seconds");
+        const error = yield* Fiber.join(wait);
+        assert.instanceOf(error, Tx.Lost);
+        assert.include(error.message, `does not say what ${Node.hashOfOther(0)} did there`);
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  for (const confirmations of [1, 3]) {
+    const asked = `${confirmations} confirmation${confirmations === 1 ? "" : "s"}`;
+    it.effect(`a fork puts the first one back in a block: it is paid once, with ${asked}`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          const first = yield* Tx.submit(pay("a1"));
+          yield* Tx.submit(pay("a2"), { fields: dearer });
+          const [raw] = node.asked("eth_sendRawTransaction")[0]!;
+          const paying = yield* start(
+            Tx.wait(first, { confirmations }).pipe(
+              Effect.catchTag("TxDropped", () => Tx.send(pay("a1"))),
+            ),
+          );
+          node.mine();
+          yield* TestClock.adjust("11 seconds");
+          assert.isUndefined(paying.pollUnsafe());
+          node.fork(1, () => raw);
+          // what comes after it goes after the one that is back
+          const next = yield* start(Tx.submit(pay("a3")));
+          yield* passed(node, 4);
+          assert.isDefined(paying.pollUnsafe());
+          yield* Fiber.join(next);
+          assert.deepStrictEqual([...node.mined().keys()], [(first as Tx.Handle).id]);
+          assert.deepStrictEqual(targets(node).slice(2), [[1n, at("a3")]]);
+        }).pipe(slowly, on(node));
+      }),
+    );
+
+    it.effect(`it is as deep as ${asked}, and not before: dropped`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          const first = yield* Tx.submit(pay("a1"));
+          yield* Tx.submit(pay("a2"), { fields: dearer });
+          const wait = yield* start(Effect.flip(Tx.wait(first, { confirmations })));
+          node.mine();
+          yield* TestClock.adjust("1 minute");
+          assert.strictEqual(wait.pollUnsafe() !== undefined, confirmations === 1);
+          yield* passed(node, 2);
+          yield* TestClock.adjust("5 seconds");
+          const error = yield* Fiber.join(wait);
+          assert.instanceOf(error, Tx.Dropped);
+          assert.strictEqual(error.replacedBy, node.sent().at(-1)!.hash);
+        }).pipe(slowly, on(node));
+      }),
+    );
+  }
+
+  it.effect("a fork gives the nonce back, and the node forgot the first one: it goes there", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        const wait = yield* start(Tx.wait(pending));
+        node.mineAnother();
+        yield* TestClock.adjust("12 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        node.fork(1, () => undefined);
+        node.forget();
+        yield* TestClock.adjust("12 seconds");
+        assert.deepStrictEqual(targets(node), [
+          [0n, at("a1")],
+          [0n, at("a1")],
+        ]);
+        node.mine();
+        yield* TestClock.adjust("5 seconds");
+        assert.lengthOf(yield* Fiber.join(wait), 1);
+      }).pipe(slowly, on(node));
+    }),
+  );
+});
+
+describe("a signer of frame transactions: a node takes one at the next nonce alone", () => {
+  const start = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.forkChild(effect, { startImmediately: true });
+  const RETH = "EIP-8141 public mempool policy: validation prefix execution failed";
+
+  it.effect("a reorg took what another program sent, and nobody has it: no send goes above", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* onTime(node);
+      yield* Effect.gen(function* () {
+        const first = yield* Tx.submit(pay("a1"));
+        node.mineAnother();
+        yield* start(Effect.flip(Tx.wait(first)));
+        yield* passed(node, 3);
+        assert.strictEqual((yield* status(first))._tag, "dropped");
+        node.fork(4, () => undefined);
+        node.forget();
+        const all = yield* start(
+          Effect.forEach(["b1", "b2", "b3"], (byte) => Effect.flip(Tx.submit(pay(byte))), {
+            concurrency: "unbounded",
+          }),
+        );
+        yield* passed(node, 40);
+        for (const error of yield* Fiber.join(all)) {
+          assert.instanceOf(error, Signer.Error);
+          assert.deepStrictEqual(error.reason, { _tag: "MissingNonce", nonce: 0 });
+        }
+        assert.lengthOf(node.taken(), 1);
+        // as the failure says
+        yield* Tx.submit(pay("b4"), { fields: { nonce: 0 } });
+        assert.lengthOf(node.waiting(), 1);
+      }).pipe(slowly, on(node, Short));
+    }),
+  );
+
+  it.effect("something was mined at its nonce, and the node does not say why: the next one", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        node.next("eth_sendRawTransaction", () =>
+          Effect.suspend(() => {
+            node.mineAnother();
+            return Effect.fail(RpcError.fromWire({ code: -32000, message: RETH }));
+          }),
+        );
+        const sending = yield* start(Tx.submit(pay("a1")));
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(sending);
+        assert.deepStrictEqual(targets(node), [
+          [0n, at("a1")],
+          [1n, at("a1")],
+        ]);
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  for (const [name, fields] of [
+    ["at the next nonce", {}],
+    ["at a nonce that is set", { nonce: 0 }],
+  ] as const) {
+    it.effect(`refused ${name}, and the node does not say why: at once, with what to look at`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        node.refuse({ code: -32000, message: RETH });
+        yield* Effect.gen(function* () {
+          const error = yield* Effect.flip(Tx.submit(pay("a1"), { fields }));
+          assert.strictEqual(error._tag, "RpcError");
+          assert.include(error.message, `does not say why: ${RETH}`);
+          assert.include(error.message, "this one has nonce 0");
+          assert.lengthOf(node.taken(), 1);
+          // it left no nonce behind
+          yield* Tx.submit(pay("a2"));
+          assert.deepStrictEqual(targets(node).at(-1), [0n, at("a2")]);
+        }).pipe(on(node));
+      }),
+    );
+  }
+
+  for (const isLate of [true, false]) {
+    it.effect(`the node says "nonce too high" ${isLate ? "once" : "for two minutes"}`, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        const message = `nonce too high: address ${alice.address}, tx: 0 state: 0`;
+        if (isLate) node.refuse({ code: -32000, message });
+        else node.refuseAll({ code: -32000, message });
+        yield* Effect.gen(function* () {
+          const sending = yield* start(Effect.result(Tx.submit(pay("a1"))));
+          yield* TestClock.adjust(isLate ? "5 seconds" : "115 seconds");
+          assert.strictEqual(sending.pollUnsafe() !== undefined, isLate);
+          if (!isLate) yield* TestClock.adjust("15 seconds");
+          const sent = yield* Fiber.join(sending);
+          assert.strictEqual(sent._tag, isLate ? "Success" : "Failure");
+          assert.lengthOf(node.waiting(), isLate ? 1 : 0);
+        }).pipe(slowly, on(node));
+      }),
+    );
+  }
+
+  it.effect(
+    "what it forgot above is refused until the one below is mined: that is waited for",
+    () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* Effect.gen(function* () {
+          yield* Tx.submit(pay("a1"));
+          node.mine();
+          yield* Tx.submit(pay("a2"));
+          yield* TestClock.adjust("12 seconds");
+          node.fork(1, () => undefined);
+          node.forget();
+          const next = yield* start(Tx.submit(pay("a3")));
+          for (const nonce of [0, 1]) {
+            yield* TestClock.adjust("12 seconds");
+            assert.isUndefined(next.pollUnsafe());
+            assert.deepStrictEqual(node.waiting(), [node.sent()[nonce]!.hash]);
+            node.mine();
+          }
+          yield* TestClock.adjust("12 seconds");
+          yield* Fiber.join(next);
+          node.mine();
+          assert.strictEqual(node.expects(), 3);
+        }).pipe(slowly, on(node));
+      }),
   );
 });
 
@@ -1985,7 +2412,7 @@ describe("a signer of frame transactions: nobody has it any more", () => {
         assert.deepStrictEqual(node.taken(), []);
         node.restore(kept[0]!);
         node.mineAnother();
-        yield* TestClock.adjust("15 seconds");
+        yield* TestClock.adjust("25 seconds");
         assert.strictEqual((yield* Fiber.join(wait))._tag, "TxDropped");
       }).pipe(slowly, on(node));
     }),

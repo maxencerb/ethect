@@ -439,6 +439,9 @@ const free = (counter: Counter, count: number, from = counter): number => {
   return nonce;
 };
 
+/** The nonce {@link take} would give now, by what is known of the account. */
+export const next = (counter: Counter): number => free(counter, 1);
+
 /** Takes the next nonce, or as many as a transaction needs, and gives the first. */
 export const take = (counter: Counter, count = 1): number => {
   const nonce = free(counter, count);
