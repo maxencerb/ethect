@@ -550,6 +550,67 @@ export const walletconnect = {
       },
     ],
   },
+  "walletconnect/server": {
+    question: "What happens to a message whose reader is away?",
+    paths: [
+      {
+        label: "Kept",
+        summary: "The app publishes while the wallet is closed.",
+        demo: {
+          api: "RelayServer.layer",
+          moves: [
+            ["Relay", "irn_publish", "Waits", "1 message"],
+            ["Relay", "irn_subscribe", "Wallet", "Has it"],
+            ["Relay", "read", "Waits", "Nothing"],
+          ],
+        },
+        names: ["Keep", "Give", "Forget"],
+        steps: [
+          ["Service", "Keep the message for the time it asks for.", "irn_publish"],
+          ["Service", "Give it to the wallet that follows the topic.", "irn_subscription"],
+          ["Service", "Forget it once the wallet says that it read it.", "result: true"],
+        ],
+      },
+      {
+        label: "Not read",
+        summary: "The wallet is closed before it read what it was given.",
+        demo: {
+          api: "RelayServer.layer",
+          moves: [
+            ["Relay", "message", "Wallet", "Closed", true],
+            ["Relay", "irn_subscribe", "Wallet", "Has it"],
+            ["Relay", "read", "Waits", "Nothing"],
+          ],
+        },
+        names: ["Give", "Again", "Forget"],
+        steps: [
+          [
+            "Service",
+            "Give the message. The socket closes, so it waits again.",
+            "irn_subscription",
+          ],
+          ["Service", "Give it to the next socket of the same wallet.", "irn_subscription"],
+          ["Service", "Forget it once the wallet says that it read it.", "result: true"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "A client comes with a token for another relay.",
+        demo: {
+          api: "RelayServer.layer",
+          moves: [
+            ["sign", "wss://other…", "Token", "eyJ…"],
+            ["Relay", "eyJ…", "Socket", "3000", true],
+          ],
+        },
+        names: ["Sign", "Refuse"],
+        steps: [
+          ["Program", "A client signs a token for each relay it goes to.", "Ed25519"],
+          ["Service", "Read which relay it names. It is not this one.", "Invalid audience"],
+        ],
+      },
+    ],
+  },
   "walletconnect/relay": {
     question: "Which tab does the relay answer?",
     paths: [

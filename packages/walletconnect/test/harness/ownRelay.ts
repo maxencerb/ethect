@@ -12,12 +12,14 @@ import { RelayServer } from "../../src/server.ts";
 export const serve = (
   options: RelayServer.Options = {},
   port = 0,
+  around: Layer.Layer<never> = Layer.empty,
 ): Effect.Effect<string, never, Scope.Scope> =>
   Effect.gen(function* () {
     const server = createServer();
     yield* Layer.build(
       HttpRouter.serve(RelayServer.layer(options), { disableListenLog: true }).pipe(
         Layer.provide(NodeHttpServer.layer(() => server, { port, host: "127.0.0.1" })),
+        Layer.provide(around),
       ),
     ).pipe(Effect.orDie);
     return `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;

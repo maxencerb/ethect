@@ -121,6 +121,8 @@ const wallet = Wallet.run({ onProposal, onRequest });
   certain. Else the message says to look in the wallet first.
 - **The tabs of a site share one socket.** A request in one tab is answered in that tab.
 - **The relay is a service.** Reown's, which every wallet is on, or any other.
+  [`RelayServer`](https://ethect.dev/walletconnect/server/) is one to run yourself, for tests with no
+  network, or for an app and a wallet that are both yours.
 - **Every failure is typed**, with a message that says what to do. The keys are `Redacted` in memory,
   and in no failure, log or span.
 - **Three dependencies, all for cryptography:** `@noble/ciphers`, `@noble/curves` and
@@ -144,6 +146,7 @@ the current versions of the two. If one misbehaves,
 | `@ethect/walletconnect`        | `WalletConnect`: an app's side                           |
 | `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side                                |
 | `@ethect/walletconnect/relay`  | `Relay`: what carries the messages, and cannot read them |
+| `@ethect/walletconnect/server` | `RelayServer`: a relay to run yourself                   |
 
 ## Documentation
 

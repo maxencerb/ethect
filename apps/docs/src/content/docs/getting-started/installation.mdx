@@ -96,13 +96,14 @@ The package has five entry points, one per part of the library.
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
 | `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner` | [Testing](/reference/testing/) |
 
-`@ethect/walletconnect` is another package, with three:
+`@ethect/walletconnect` is another package, with four:
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
 | `@ethect/walletconnect` | `WalletConnect`: an app's side | [WalletConnect](/walletconnect/) |
 | `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side | [WalletConnect in a wallet](/walletconnect/wallet/) |
 | `@ethect/walletconnect/relay` | `Relay`: what carries the messages | [The relay](/walletconnect/relay/) |
+| `@ethect/walletconnect/server` | `RelayServer`: a relay to run yourself | [A relay server](/walletconnect/server/) |
 
 ```ts
 import { Address, Transport } from "@ethect/core";
@@ -141,6 +142,7 @@ built with `composite`, export a call, a read or a contract from a file that imp
 | `@ethect/walletconnect/<Module>` | `WalletConnect` |
 | `@ethect/walletconnect/wallet/<Module>` | `Wallet` |
 | `@ethect/walletconnect/relay/<Module>` | `Relay` |
+| `@ethect/walletconnect/server/<Module>` | `RelayServer` |
 
 - **The examples of these docs import from the entry points.** A path gives the same
   module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
