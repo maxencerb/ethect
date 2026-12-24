@@ -10,4 +10,6 @@ Effect.provideService(Tx.Broadcast, { send: inOneRequest })
 // after:  RpcError, reason `NonceGap` or `TransactionNotReady`: nothing was sent, and the nonce is free
 ```
 
+Under `Transport.fallback` and `Transport.weighted`, `eth_sendRawTransactionSync` follows the rule of `eth_sendRawTransaction`: a lost answer is never hidden by what another node refuses.
+
 "The receipt in the same request", on the page of `Tx.Broadcast`, has an `inOneRequest` to copy, and what it saves.
