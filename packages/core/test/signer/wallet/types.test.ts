@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Effect, Layer, type Scope } from "effect";
 import { type Call, Eip1193, Signer, Transport } from "../../../src/index.ts";
 import type { Both } from "../../../src/signer/service.ts";
-import { make, type Options, signer } from "../../../src/signer/wallet/make.ts";
+import { make, signer } from "../../../src/signer/wallet/make.ts";
 import { MockProvider } from "../../../src/testing.ts";
 
 const provider = MockProvider.make([]);
@@ -43,6 +43,8 @@ describe("types of the wallet signer", () => {
       Effect.Effect<Signer.Signer["Service"], never, Scope.Scope>
     >();
     expectTypeOf(make).toBeCallableWith(provider, { onWrongChain: "fail" });
-    expectTypeOf<Options>().toEqualTypeOf<NonNullable<Parameters<typeof Signer.wallet>[1]>>();
+    expectTypeOf<Signer.WalletOptions>().toEqualTypeOf<
+      NonNullable<Parameters<typeof Signer.wallet>[1]>
+    >();
   });
 });

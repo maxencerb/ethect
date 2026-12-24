@@ -350,6 +350,9 @@ export const sender = (
         shown &&
         chosen.length < calls.length &&
         (fields.some(isOpen) || Counter.inDoubt(counter) || counter.missing !== undefined);
+      // With a broadcast of the program, the node may never see what is sent: no gap is looked for.
+      // What another process sent is in its count all the same.
+      const reads = !shown && chosen.length < calls.length && fields.some(isOpen);
       const looking = looks
         ? Look.before(
             counter,
@@ -360,7 +363,9 @@ export const sender = (
             ),
             isElsewhere(nonces),
           ).pipe(Effect.mapError(explained))
-        : Effect.void;
+        : reads
+          ? Effect.asVoid(Effect.mapError(Counter.read(counter), explained))
+          : Effect.void;
       // A nonce that was set may leave a gap below it, which only the node can say.
       const ahead = chosen.some((nonce) => nonce > counter.next);
 

@@ -1271,7 +1271,7 @@ describe("a broadcast of the program", () => {
     }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Alice));
   });
 
-  it.effect("the node is asked nothing, and never sees the bytes", () => {
+  it.effect("the node is asked for its count beside the gas, and never sees the bytes", () => {
     const node = pool();
     const relayed: Array<Hex.Hex> = [];
     const relay = Tx.Broadcast.of({
@@ -1279,7 +1279,8 @@ describe("a broadcast of the program", () => {
     });
     return Effect.gen(function* () {
       yield* send(open);
-      assert.deepStrictEqual(yield* node.asks(send(open)), ["eth_estimateGas"]);
+      const second = yield* node.asks(send(open));
+      assert.deepStrictEqual(second.toSorted(), ["eth_estimateGas", "eth_getTransactionCount"]);
       yield* TestClock.adjust("1 minute");
       const third = yield* send(open);
       const toTheNode = Effect.provideService(Tx.Broadcast, Tx.Broadcast.defaultValue());
@@ -1295,6 +1296,66 @@ describe("a broadcast of the program", () => {
       assert.deepStrictEqual((yield* send(open).pipe(toTheNode)).nonces, [2]);
     }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Alice));
   });
+
+  it.effect("a send with every field set asks the node nothing, nor does one at its nonce", () => {
+    const node = pool();
+    const relay = Tx.Broadcast.of({ send: (raw) => Effect.sync(() => keccak256(raw)) });
+    return Effect.gen(function* () {
+      yield* send();
+      assert.deepStrictEqual(yield* node.asks(send()), []);
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* node.asks(send()), []);
+      const chosen = yield* node.asks(send({ ...open, nonce: 3 }));
+      assert.deepStrictEqual(chosen, ["eth_estimateGas"]);
+    }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("what it took keeps its nonce, and what another process sent is counted", () => {
+    const node = pool();
+    const relayed: Array<Hex.Hex> = [];
+    const relay = Tx.Broadcast.of({
+      send: (raw) => Effect.sync(() => (relayed.push(raw), keccak256(raw))),
+    });
+    return Effect.gen(function* () {
+      // the node counts none of them
+      for (let sends = 0; sends < 3; sends++) yield* send(open);
+      node.state.count = 1;
+      yield* send(open);
+      // the three it was shown since, and two of another process
+      node.state.count = 6;
+      yield* send(open);
+      assert.deepStrictEqual(relayed.map(nonceOf), [0, 1, 2, 3, 6]);
+      assert.deepStrictEqual(node.sends, []);
+      assert.deepStrictEqual(node.logs, []);
+    }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Alice));
+  });
+
+  it.effect(
+    "several at once: one that is on its way is not in the count, and keeps its nonce",
+    () => {
+      const node = pool();
+      const relayed: Array<Hex.Hex> = [];
+      const relay = Tx.Broadcast.of({
+        send: (raw) =>
+          Effect.delay(
+            Effect.sync(() => (relayed.push(raw), keccak256(raw))),
+            5_000,
+          ),
+      });
+      const Fast = Signer.privateKey(keyOf(alice), {
+        nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+      });
+      return Effect.gen(function* () {
+        const first = yield* Effect.forkChild(send(open));
+        yield* TestClock.adjust("1 second");
+        const second = yield* Effect.forkChild(send(open));
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        assert.deepStrictEqual(relayed.map(nonceOf), [0, 1]);
+      }).pipe(Effect.provideService(Tx.Broadcast, relay), node.provide, Effect.provide(Fast));
+    },
+  );
 
   it.effect("what is remembered of it does not grow", () => {
     const node = pool();

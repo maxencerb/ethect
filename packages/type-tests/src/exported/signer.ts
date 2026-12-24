@@ -14,4 +14,9 @@ export const capabilities = Signer.capabilities();
 export const localAlone = Signing.privateKey(key);
 export const walletAlone = Signing.wallet(provider, { onWrongChain: "fail" });
 export const connectedAlone = Signing.connected();
+// a signer passed on under a name of your own, with its options and all
+export const follows = Signer.connected;
+export const followsAlone = Signing.connected;
+export const ofDigests = Signer.fromSign;
+export const ofDigestsAlone = Signing.fromSign;
 export const kmsOf = (digests: Parameters<typeof Signing.fromSign>[0]) => Signing.fromSign(digests);

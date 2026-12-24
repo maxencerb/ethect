@@ -204,6 +204,9 @@ export const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
 before, and goes on after it. Two sends at the same moment take the same nonce, and so do sends
 with [every field set](/guides/fast-sending/#set-every-field), which ask nothing.
 
+What a [relay](/guides/fast-sending/#a-relay) has not shown to your node is not in its count: two
+processes that send through one still take the same nonce.
+
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
 | in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |

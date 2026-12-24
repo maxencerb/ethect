@@ -53,6 +53,8 @@ import { Signer } from "@ethect/core";
 | [`Signer.AuthorizingAccount`](/reference/signer/make/#authorizingaccount) | type | An `Account` that signs authorizations too. |
 | [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization) | type | What is signed of an authorization: `chainId`, `address`, `nonce`. |
 | [`Signer.LocalOptions`](/reference/signer/nonces/#localoptions) | type | The options of a signer that signs here: `nonces`. |
+| [`Signer.DigestAccount`](/reference/signer/from-sign/#parameters) | type | What `Signer.fromSign` takes: an `address`, and the `sign` of a digest. |
+| [`Signer.WalletOptions`](/reference/signer/wallet/#parameters) | type | The options of `Signer.wallet` and `Signer.connected`: `onWrongChain`, `capabilitiesRequestTimeout`. |
 
 The accounts of a seed phrase are a signer too, with an import of its own:
 [`Mnemonic.signer`](/reference/mnemonic/signer/).
