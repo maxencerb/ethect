@@ -19,6 +19,7 @@ import * as Fn from "../contract/Fn.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import { fromHex, toHex } from "../crypto/signature/hex.ts";
 import { digest } from "../crypto/TypedData.ts";
+import { isDelegated } from "../delegation/code.ts";
 import { ask } from "../internal/ask.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
@@ -95,9 +96,6 @@ const version = Fn.view()("version", { inputs: [], output: string });
 
 /** Not in the EIP: the salt of the domain, which the tokens of Curve have. */
 const salt = Fn.view()("salt", { inputs: [], output: bytes32 });
-
-/** The whole code of an account that is a key and delegates to a contract (EIP-7702). */
-const DELEGATED = /^0xef0100[0-9a-f]{40}$/i;
 
 /** The last second a `uint256` can say: a signature with no end. */
 const NO_END = 2n ** 256n - 1n;
@@ -295,7 +293,7 @@ export const prepare: (
     );
   }
 
-  if (code !== "0x" && !DELEGATED.test(code)) {
+  if (code !== "0x" && !isDelegated(code)) {
     return yield* unsupported(
       "signature",
       `The account ${owner} is a contract, and the token ${token} checks the signature of a key`,
