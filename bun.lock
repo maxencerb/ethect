@@ -129,6 +129,22 @@
         "vite-plus": "catalog:",
       },
     },
+    "examples/script": {
+      "name": "@ethect/example-script",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-node": "catalog:",
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/sign-in": {
       "name": "@ethect/example-sign-in",
       "version": "0.0.0",
@@ -575,6 +591,8 @@
     "@ethect/example-morpho-deposit": ["@ethect/example-morpho-deposit@workspace:examples/morpho-deposit"],
 
     "@ethect/example-portfolio": ["@ethect/example-portfolio@workspace:examples/portfolio"],
+
+    "@ethect/example-script": ["@ethect/example-script@workspace:examples/script"],
 
     "@ethect/example-sign-in": ["@ethect/example-sign-in@workspace:examples/sign-in"],
 
