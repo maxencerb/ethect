@@ -13,6 +13,7 @@ import type * as TransactionRequest from "../rpc/shapes/execution/TransactionReq
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
+import { isRefusal } from "../signer/refusals.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { reverted } from "../tx/declared.ts";
@@ -99,13 +100,9 @@ const service = (
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
       const gas = yield* gasOf(request, (data) => new Reverted({ call: 0, data }));
       return yield* ask(sendTransaction({ ...request, gas })).pipe(
-        // the node was asked to send it, and did not answer
-        Effect.catchTag("TransportError", (cause) =>
-          Effect.fail(
-            cause.reason._tag === "Unserializable"
-              ? cause
-              : new TxLost({ reason: "unanswered", receipts: [], cause }),
-          ),
+        // the node was asked to send it: what is no refusal is no answer
+        Effect.mapError((cause) =>
+          isRefusal(cause) ? cause : new TxLost({ reason: "unanswered", receipts: [], cause }),
         ),
       );
     }).pipe(Effect.mapError(explained));

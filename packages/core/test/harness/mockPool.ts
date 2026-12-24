@@ -24,9 +24,10 @@ export const refusal = (message: string) => RpcError.fromWire({ code: -32000, me
 
 /**
  * What a node does with signed bytes. `lost`: it takes them, and its answer is lost. `never`: they
- * do not arrive. A sentence: it refuses them with it. By default it takes them, and says so.
+ * do not arrive. A sentence: it refuses them with it. By default, and when it is `taken`, it takes
+ * them, and says so.
  */
-export type Fate = "lost" | "never" | (string & {});
+export type Fate = "taken" | "lost" | "never" | (string & {});
 
 const receiptOf = (hash: Hash.Hash, block: MockChain.WireBlock) => ({
   transactionHash: hash,
@@ -68,7 +69,7 @@ export const make = (chainId = 31337) => {
   const send = (raw: Hex.Hex): Effect.Effect<Hash.Hash, Transport.Error> => {
     sends.push(raw);
     const fate = state.fates.shift() ?? state.always;
-    if (fate === undefined) return take(raw);
+    if (fate === undefined || fate === "taken") return take(raw);
     if (fate === "never") return Effect.fail(unreachable);
     if (fate === "lost") return Effect.andThen(Effect.ignore(take(raw)), Effect.fail(unreachable));
     return Effect.fail(refusal(fate));

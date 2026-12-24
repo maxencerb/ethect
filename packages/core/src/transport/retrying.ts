@@ -13,10 +13,15 @@
  * a member on another      its failure is the result: no other member is asked
  * chain
  * ```
+ *
+ * One rule more for `eth_sendRawTransaction`. A member that gave no answer may have the bytes, and
+ * then what another one refuses says nothing of them: its failure stays the result, unless one
+ * after it takes the bytes. `isRefusal` tells a refusal from no answer, here and for the signer.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isMismatch, type Strategy } from "./merged.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { isRefusal } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";
 
@@ -44,16 +49,26 @@ export const retrying = (
     /** Until when each member that failed cools down, in milliseconds. */
     const until = new Map<number, number>();
 
-    const asked = (order: ReadonlyArray<Member>, at: number, request: Request) => {
+    /** `lost` is the failure of a member before, which may have the signed bytes it was sent. */
+    const asked = (
+      order: ReadonlyArray<Member>,
+      at: number,
+      request: Request,
+      lost?: Error,
+    ): Effect.Effect<unknown, Error> => {
       const member = order[at]!;
       return member.request(request).pipe(
         Effect.tap(() => Effect.sync(() => until.delete(member.index))),
         Effect.catch((error: Error): Effect.Effect<unknown, Error> => {
+          const isLost = request.method === "eth_sendRawTransaction" && !isRefusal(error);
+          const unsure = isLost ? error : lost;
           // A member on another chain is a mistake in the list, and no failure of a node.
-          if (isMismatch(error) || !when(error)) return Effect.fail(error);
+          if (isMismatch(error) || !when(error)) return Effect.fail(unsure ?? error);
           return Effect.flatMap(Clock.currentTimeMillis, (now) => {
             if (cooldown > 0) until.set(member.index, now + cooldown);
-            return at + 1 < order.length ? asked(order, at + 1, request) : Effect.fail(error);
+            return at + 1 < order.length
+              ? asked(order, at + 1, request, unsure)
+              : Effect.fail(unsure ?? error);
           });
         }),
       );

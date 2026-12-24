@@ -194,12 +194,14 @@ describe("a list, and a node that goes away half way", () => {
   it.effect("says what went out: the first call, that can be waited for", () =>
     on((node) =>
       Effect.gen(function* () {
-        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        const calls = [1n, 2n, 3n, 4n, 5n].map((value) => pay(bob.address, value));
         node.state.always = "never";
         const sending = yield* Effect.forkChild(Effect.flip(Tx.send(calls, { fields })));
         yield* node.until(sending, 5);
         node.state.down = true;
-        yield* node.until(sending);
+        // two minutes for the first one, and not two more for each of those behind it
+        yield* node.until(sending, 9);
+        assert.isDefined(sending.pollUnsafe(), "it goes on");
         const partial = yield* Fiber.join(sending);
         assert.instanceOf(partial, Tx.Partial);
         assert.deepStrictEqual([partial.failedAt, partial.receipts], [1, []]);
@@ -210,6 +212,36 @@ describe("a list, and a node that goes away half way", () => {
         node.state.always = undefined;
         assert.strictEqual((yield* over(node, Tx.wait(partial.sent)))._tag, "Success");
         assert.strictEqual(distinct(node.sends).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("goes on when the node is back in time", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.fates = ["never", "lost", "never"];
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        const ended = yield* over(node, Tx.send(calls, { fields }));
+        assert(ended._tag === "Success");
+        assert.strictEqual(ended.success.length, 2);
+        assert.strictEqual(distinct(node.sends).length, 2);
+      }),
+    ),
+  );
+
+  it.effect("a last call in doubt stops nothing: it is one to wait for", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        node.state.fates = ["taken"];
+        node.state.always = "never";
+        const ended = yield* over(node, Tx.submit(calls, { fields }));
+        assert(ended._tag === "Success" && ended.success._tag === "Transactions");
+        assert.deepStrictEqual(
+          ended.success.hashes,
+          distinct(node.sends).map((raw) => keccak256(raw)),
+        );
+        assert.strictEqual(ended.success.hashes.length, 2);
       }),
     ),
   );

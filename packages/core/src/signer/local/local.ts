@@ -156,12 +156,12 @@ export const sender = (
       const shown = yield* toTheNode;
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
-        const { hash, inDoubt } = yield* deliver(signed);
-        return { hash, raw: shown ? signed.raw : undefined, inDoubt };
+        const { hash, doubt } = yield* deliver(signed);
+        return { hash, raw: shown ? signed.raw : undefined, doubt };
       });
-      const { hash, inDoubt } = yield* Counter.at(counter, nonce, sending);
+      const { hash, doubt } = yield* Counter.at(counter, nonce, sending);
       // the next send looks first, and sends these bytes again if the node has not got them
-      if (inDoubt) Counter.doubt(counter);
+      if (doubt !== undefined) Counter.doubt(counter);
       if (shown) {
         yield* Lookout.leave({
           account: address,
@@ -171,7 +171,7 @@ export const sender = (
           over: (over) => Counter.over(counter, over),
         });
       }
-      return { hash, nonce };
+      return { hash, nonce, doubt };
     });
 
   /**
@@ -261,22 +261,17 @@ export const sender = (
         from,
         chainId,
       });
-      for (const [index, transaction] of prepared.entries()) {
-        const { hash, nonce } = yield* one(transaction).pipe(
+      const stopped = (cause: TxPartial["cause"]) =>
+        new TxPartial({ sent: sent(), failedAt: hashes.length, receipts: [], cause });
+      for (const transaction of prepared) {
+        const { hash, nonce, doubt } = yield* one(transaction).pipe(
           Effect.mapError(explained),
-          Effect.mapError((error) =>
-            index === 0
-              ? error
-              : new TxPartial({
-                  sent: sent(),
-                  failedAt: index,
-                  receipts: [],
-                  cause: error,
-                }),
-          ),
+          Effect.mapError((error) => (hashes.length === 0 ? error : stopped(error))),
         );
         hashes.push(hash);
         used.push(nonce);
+        // two minutes with no answer: the next one would wait as long, behind this one
+        if (doubt !== undefined && hashes.length < prepared.length) return yield* stopped(doubt);
       }
       if (shown && (ahead || (yield* Look.isDue(counter)))) {
         yield* Effect.forkDetach(Look.beside(counter));

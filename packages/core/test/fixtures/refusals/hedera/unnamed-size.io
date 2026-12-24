@@ -1,0 +1,4 @@
+// a transaction that is too long
+// not recorded: written from the source of Hedera's relay 684718ff: https://github.com/hiero-ledger/hiero-json-rpc-relay/blob/684718ff4b8b9de023d75c6df86f1996fecaf0ca/src/relay/lib/errors/JsonRpcError.ts#L403
+>> {"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x02f868827a69800184773594018252089470997970c51812dc3a010c7d01b50e0d17dc79c80180c001a076381209471c20a304c1cfd258119d5d725f8cf11ff5db32305da7efebede177a05c21960c1525a6bba00e722463ea40c3b806f13bdb75e90d7199f9e35e80cd53"]}
+<< {"jsonrpc":"2.0","id":1,"error":{"code":-32201,"message":"Oversized data: transaction size 140000, transaction limit 133120"}}

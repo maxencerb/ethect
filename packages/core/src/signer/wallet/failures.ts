@@ -5,7 +5,7 @@
  *
  * | The wallet answers                   | Failure                                          |
  * | ------------------------------------ | ------------------------------------------------ |
- * | 4001                                 | `SignerRejected`                                 |
+ * | 4001, 5000, or the words of a no     | `SignerRejected`                                 |
  * | 4100                                 | `SignerError` `"Unauthorized"`                   |
  * | 4900, 4901                           | `SignerError` `"Disconnected"`                   |
  * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
@@ -87,7 +87,7 @@ export const refusal =
   (what: string) =>
   (error: Method.Error): SignerRejected | SignerError => {
     if (error._tag !== "RpcError") return failure(what)(error);
-    if (error.reason._tag === "UserRejectedRequest") {
+    if (Refusals.isRejected(error)) {
       return new SignerRejected({ message: `The user refused to ${what}` });
     }
     // no node has a part in it: -32002 is about the request itself
@@ -108,6 +108,6 @@ export const refusedToSend = (
   error: Method.Error,
 ): SignerRejected | SignerError | undefined => {
   if (error._tag !== "RpcError") return undefined;
-  if (error.reason._tag === "UserRejectedRequest") return refusal(what)(error);
+  if (Refusals.isRejected(error)) return refusal(what)(error);
   return Refusals.isPending(error) ? pending(what, error) : unsent(error);
 };
