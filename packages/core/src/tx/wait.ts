@@ -18,6 +18,7 @@
  *     one is gone       asked again: what took it may have sent it in another transaction. The same
  *                       ones at 3 heads in a row, and for 10 seconds → TxLost
  *   dropped             → TxDropped: a signer says so when it proved it on the chain
+ * a handle with hashes  the node and the signer side by side, until one knows how it ended   ofNamed
  *
  * nothing is on its way any more, and every receipt is as deep as asked
  *   one is lost         → TxLost
@@ -29,10 +30,11 @@
  * each failure holds the receipts of all that is in a block
  * ```
  */
-import { Clock, Effect, Result, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
 import { onChain } from "../internal/onChain.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
@@ -110,16 +112,8 @@ interface Gone {
 const goneOf = (hashes: ReadonlyArray<Hash.Hash>, { lost, dropped }: Ended): Gone | undefined => {
   if (lost !== undefined) return { hashes, lost };
   if (dropped === undefined) return undefined;
-  const { transaction, replacedBy, receipts } = dropped;
-  return {
-    hashes,
-    lost: new TxLost({
-      reason: "nonceTaken",
-      receipts,
-      ...(transaction !== undefined && { transaction }),
-      ...(replacedBy !== undefined && { replacedBy }),
-    }),
-  };
+  const known = Struct.pick(dropped, ["transaction", "replacedBy", "receipts"]);
+  return { hashes, lost: new TxLost({ reason: "nonceTaken", sameCalls: false, ...known }) };
 };
 
 /** Whether a signer names the transactions that are gone, and no other. */
@@ -166,11 +160,15 @@ const heard = Effect.fnUntraced(function* (
   return yield* gone?.lost ?? notNamed(handle);
 });
 
-/** A handle: its signer says where it stands, then the node gives the receipts. */
-const ofHandle = Effect.fnUntraced(function* (
+/**
+ * A handle: its signer says where it stands, then the node gives the receipts. `onNamed` is told
+ * the transactions the signer names, before they are waited for.
+ */
+const bySigner = Effect.fnUntraced(function* (
   handle: Handle,
   source: Source,
   confirmations: Options["confirmations"],
+  onNamed: (hashes: ReadonlyArray<Hash.Hash>) => Effect.Effect<void> = () => Effect.void,
 ) {
   const signer = yield* Sender;
   // What the signer says, or why it could not. A wallet that does not know the batch never
@@ -208,6 +206,7 @@ const ofHandle = Effect.fnUntraced(function* (
   let mined: ReadonlyArray<Receipt.Receipt> = [];
   while (status._tag !== "dropped") {
     const { hashes } = status;
+    yield* onNamed(hashes);
     const ended = yield* follow(
       hashes.map((hash) => ({ hash })),
       confirmations,
@@ -243,13 +242,82 @@ const settledAs = Effect.fnUntraced(function* (
   // the account that ran them.
   const { call, data } = status._tag === "reverted" ? status : {};
   // A signer that says what it reverted with is believed, and nothing is run again.
-  if (data === undefined) yield* judged(ended, source, () => ({ call }), true);
-  const receipts = ended.receipts.flatMap((receipt) => receipt ?? []);
+  const receipts =
+    data === undefined
+      ? yield* succeeded(ended.receipts, source, () => ({ call }), true)
+      : ended.receipts.flatMap((receipt) => receipt ?? []);
   if (status._tag === "included") return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);
   return yield* reverted({ call, data }, source, receipts);
 });
+
+/** How long a signer has to name another transaction, once the nonce of one it named is taken. */
+const LAST_WORD = "10 seconds";
+
+/** Whether another account sent one of them: a bundler, a relayer. How it ended says nothing of the calls. */
+const isOthers = ({ receipts, sent = [] }: Ended, from: Address.Address): boolean =>
+  [...receipts, ...sent].some((one) => one !== undefined && one.from !== from);
+
+/**
+ * A handle whose signer named its transactions as it took the calls. The node looks for them, and
+ * the signer is asked as for any handle. The first to know how it ended says so.
+ *
+ * ```text
+ * the node finds              then
+ *   all of them in a block    their receipts, or the revert
+ *   one of another account    it knows nothing of the calls: the signer alone says how they ended
+ *   a nonce that is taken     the signer has 10 seconds to name another transaction, and the wait
+ *                             is for that one. It names none → TxLost
+ *   nothing                   it looks again. Once the signer gave up → TxLost
+ *
+ * a signer that cannot say, or gave up, leaves it to the node
+ * ```
+ */
+const ofNamed = Effect.fnUntraced(function* (
+  handle: Handle,
+  hashes: ReadonlyArray<Hash.Hash>,
+  source: Source,
+  confirmations: Options["confirmations"],
+) {
+  const elsewhere = yield* Deferred.make<void>();
+  const asked = yield* Effect.forkScoped(
+    bySigner(handle, source, confirmations, (named) =>
+      named.every((hash) => hashes.includes(hash))
+        ? Effect.void
+        : Effect.asVoid(Deferred.succeed(elsewhere, undefined)),
+    ),
+  );
+  const signer = Fiber.join(asked);
+  const looking = Effect.gen(function* () {
+    let sent: Ended["sent"];
+    while (true) {
+      const transactions = hashes.map((hash, index) => ({ hash, sent: sent?.[index] }));
+      const ended = yield* follow(transactions, confirmations);
+      if (isOthers(ended, handle.from)) return yield* signer;
+      const gone = goneOf(hashes, ended);
+      if (gone === undefined) return yield* settledAs({ _tag: "included", hashes }, ended, source);
+      if (gone.lost.reason === "nonceTaken") {
+        const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
+        return yield* Option.isSome(another) ? signer : gone.lost;
+      }
+      if (asked.pollUnsafe() !== undefined) return yield* gone.lost;
+      // the nonce that was read, if one was: the node may have forgotten it since
+      sent = ended.sent;
+    }
+  });
+  const node = Fiber.join(yield* Effect.forkScoped(looking));
+  return yield* Effect.raceFirst(
+    Effect.catchTags(signer, { SignerError: () => node, TxLost: () => node }),
+    node,
+  );
+}, Effect.scoped);
+
+/** A handle, up to its receipts or its revert. */
+const ofHandle = (handle: Handle, source: Source, confirmations: Options["confirmations"]) =>
+  handle.hashes === undefined || handle.hashes.length === 0
+    ? bySigner(handle, source, confirmations)
+    : ofNamed(handle, handle.hashes, source, confirmations);
 
 /**
  * What a signer answered, waited for on the transport in context, whichever chain it is on:

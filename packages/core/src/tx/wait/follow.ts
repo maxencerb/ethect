@@ -32,6 +32,7 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped, TxLost } from "../errors.ts";
 import { type Confirmations, deepEnough, type Depth, isDeep, reachOf } from "./depth.ts";
+import type { Sent } from "./known.ts";
 import { proven } from "./proof.ts";
 import * as Receipts from "./receipts.ts";
 import { shared } from "./shared.ts";
@@ -44,6 +45,8 @@ export type { Followed } from "./standing.ts";
 export interface Ended {
   /** The receipt of each, in their order. None for one that is lost or dropped. */
   readonly receipts: ReadonlyArray<Receipt.Receipt | undefined>;
+  /** Who sent each and at which nonce, as far as it was asked. A receipt says it too. */
+  readonly sent?: ReadonlyArray<Sent | undefined>;
   /** The first one nobody can say anything of. */
   readonly lost?: TxLost | undefined;
   /** The first one whose nonce another call took. */
@@ -63,6 +66,7 @@ const ended = (txs: ReadonlyArray<Followed>, nonces: ReadonlyArray<number | unde
   const dropped = txs.find((tx) => tx.instead !== undefined)?.instead?.dropped;
   return {
     receipts: places,
+    sent: txs.map((tx) => tx.sent),
     lost: lost && new TxLost({ ...lost, ...(nonce !== undefined && { nonce }), receipts }),
     dropped: dropped && new TxDropped({ ...dropped, receipts }),
   };

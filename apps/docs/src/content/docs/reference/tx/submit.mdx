@@ -194,7 +194,7 @@ signer can resolve. `E` is the errors the calls declare.
 | --- | --- | --- |
 | a local key | `Tx.Transactions`, with its nonce and [what it went out with](/reference/tx/wait/#txtransactions): its gas and its fees | `Tx.Transactions`: one hash per call, each with its nonce, its gas and its fees |
 | a local key with `Delegation.batching` | the same | `Tx.Transactions`: one hash, and `atomic: true` |
-| a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch |
+| a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch, and its `hashes` when the wallet names them |
 
 ## Parameters
 

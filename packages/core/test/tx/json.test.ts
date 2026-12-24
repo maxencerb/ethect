@@ -52,6 +52,16 @@ const handle: Tx.Handle = {
   chainId: 10,
 };
 
+/** The same, of a wallet that said which transactions the batch went out in. */
+const named: Tx.Handle = {
+  _tag: "Handle",
+  kind: "eip5792",
+  id: "0xb47c",
+  hashes: [hashOf("bb"), hashOf("aa")],
+  from: alice,
+  chainId: 10,
+};
+
 /** What a key gives for one call, with no access list. */
 const ofAKeyOnce: Tx.Transactions = {
   _tag: "Transactions",
@@ -141,6 +151,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     ["of a batch, with what its account authorized", ofABatch],
     ["with what each transaction does", withContents],
     ["that is a handle", handle],
+    ["that is a handle with its transactions", named],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {
       assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
@@ -152,6 +163,13 @@ describe("Tx.toJson and Tx.fromJson", () => {
       assert.strictEqual(Tx.toJson(pending), text);
     });
   }
+
+  it("the transactions of a handle are beside its id", () => {
+    assert.strictEqual(
+      Tx.toJson(named),
+      `{"_tag":"Handle","kind":"eip5792","id":"0xb47c","hashes":["${BB}","${AA}"],"from":"${ALICE}","chainId":10}`,
+    );
+  });
 
   it("the fees are written as the hex quantities a node writes", () => {
     const { fields } = JSON.parse(Tx.toJson(ofAKey));

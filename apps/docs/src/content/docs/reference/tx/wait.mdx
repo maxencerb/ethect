@@ -41,8 +41,8 @@ export const Token = Contract.extend(
 ```
 
 What [`Tx.submit`](/reference/tx/submit/) returned decides who is asked. Transaction hashes
-are followed on your node. A handle is followed on the signer that gave it, since only that
-signer knows its id.
+are followed on your node. A handle is an id that only its signer knows, so the signer is asked.
+When the wallet also named the transactions, your node follows them too.
 
 ### How a wait ends
 
@@ -67,7 +67,7 @@ over. A wait has no timeout: compose one,
 | --- | --- | --- | --- |
 | a hash | the node | `Transport` | one `Receipt` |
 | [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
-| [`Tx.Handle`](#txhandle) | the signer, then the node | `Signer` and `Transport` | the receipts of the transactions the signer names |
+| [`Tx.Handle`](#txhandle) | the signer, then the node. With `hashes`, both at once | `Signer` and `Transport` | the receipts of the transactions the signer names |
 
 To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/).
 
@@ -147,6 +147,9 @@ The type of the reason comes from the type of the calls given to `Err.of`. Calls
 
 A wallet lets its user speed a transaction up, or cancel it. Both send another transaction at
 the same nonce. The wait finds that one, also when it was mined before the wait began.
+
+This is for transactions. For a batch, only its signer can say that it was dropped: the wait
+[fails with `TxLost`](#a-batch).
 
 | What took the nonce | The wait |
 | --- | --- |
@@ -269,11 +272,15 @@ An id only its signer can resolve, such as a wallet batch.
 | `_tag` | `"Handle"` | |
 | `kind` | `"eip5792"` for a wallet, `"eip8141"` for a [`FrameSigner`](/reference/experimental/frame-signer/), or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
+| `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
 | `chainId` | `number` | the chain they are on |
 
 Its signer says where it stands, as a
 [`Tx.Handle.Status`](/reference/signer/#where-a-handle-stands).
+
+With `hashes`, your node looks for the transactions, and the wallet is asked too. The first to know
+ends the wait, so a wallet on a closed phone does not hold it up.
 
 ## Behavior
 
@@ -334,9 +341,9 @@ Its signer says where it stands, as a
   a batch is in a block a moment after the block.
 - **A wallet that could not say is asked again.** After three failures in a row, and a minute, the
   wait fails with its `SignerError`.
-- **A wallet that does not know the batch ends the wait at once**, with `TxLost`. So does one that
-  says it gave up: some wallets say so of a batch that is still on its way. See
-  [the status of a batch](/reference/signer/wallet/#the-status-of-a-batch).
+- **A wallet that does not know the batch ends the wait at once**, with `TxLost`, when it named no
+  transaction. So does one that says it gave up: some wallets say so of a batch that is still on its
+  way. See [the status of a batch](/reference/signer/wallet/#the-status-of-a-batch).
 - **A batch in a block with no transaction named is asked about again**: a wallet may list them
   a moment later. After three answers and 10 seconds the wait fails with `SignerError` `"Unknown"`.
 - **A transaction of a batch can lose its nonce.** Its signer may have sent the calls in another
@@ -351,6 +358,21 @@ Its signer says where it stands, as a
 - **The reason is read out of what the account reverted with.** It is the error of the call for the
   accounts of [`Delegation.batching`](/reference/delegation/batching/), and for those Rainbow and
   MetaMask upgrade. The code of another wallet may [hide it](/reference/tx/failures/#txreverted).
+
+### A batch with its transactions named
+
+- **Your node decides when the account sent them all.** Their receipts end the wait, whatever the
+  wallet says, or does not say.
+- **The signer decides when another account sent one**, such as a bundler. That transaction can
+  succeed while the calls failed, so the wait goes on as if none was named.
+- **A wallet that gave up, or does not know the batch, leaves it to your node.** When your node does
+  not know the transactions either, for two minutes, the wait fails with `TxLost`.
+- **A wallet that did not give up is waited for.** Your node may not know a transaction that went
+  through a private relay: it looks again at each block.
+- **When something else took the nonce**, the wallet has 10 seconds to name another transaction. The
+  wait is then for that one, as deep as asked. With none named, it fails with `TxLost`.
+- **A wait that begins after a speed-up may not end.** Your node forgot the first transaction, and
+  some wallets go on saying "pending". Give it a timeout.
 
 Waits on one transport share their requests: they follow the same blocks, and what one asks at a
 block the others do not ask again. With more than eight transactions waited for, one
@@ -456,10 +478,17 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
 </Requests>
 
-For a handle, the `Signer` is asked first.
+For a handle, the `Signer` is asked. With `hashes`, your node follows them at the same time.
 
 <Requests>
-  <Phase when="first">
+  <Phase when="the handle has `hashes`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)">then as above, beside the signer. The first to know ends the wait</Request>
+    <Case when="all in a block, sent by the account">judged, as above</Case>
+    <Case when="one was sent by another account">the signer alone decides</Case>
+    <Case when="something else took the nonce" fails="`TxLost`">unless the signer names another transaction within 10 s</Case>
+    <Case when="unknown to the node">it looks again. `TxLost` once the signer gave up</Case>
+  </Phase>
+  <Phase when="the signer: first without `hashes`, beside the node with them">
     <Request to="signer" method="status(handle)">a wallet: `wallet_getCallsStatus(id)`</Request>
     <Case when="included">its hashes are waited for on the node, as above: their receipts first</Case>
     <Case when="reverted" fails="`TxReverted`">the same, then the reason the signer gave, or the transaction run again</Case>

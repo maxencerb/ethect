@@ -283,6 +283,8 @@ expectType<
 >();
 export const nowWithErrors = Tx.receipt(hash, { errors: Err.of(calls) });
 expectType<Same<Effect.Error<typeof nowWithErrors>, Tx.Reverted<Declared> | Node>>();
+// the transactions of a batch, when the wallet said them: each is a hash to wait for or to show
+expectType<Same<Tx.Handle["hashes"], ReadonlyArray<Hash.Hash> | undefined>>();
 expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
 // what a signer knows of a revert, it says: a hash is enough
 export const reverted: ReadonlyArray<Tx.Handle.Status> = [

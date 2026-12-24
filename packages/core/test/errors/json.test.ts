@@ -206,6 +206,17 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     }),
   ],
   [
+    "Tx.Lost other calls",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: "nonceTaken",
+      transaction: hash,
+      replacedBy: other,
+      sameCalls: false,
+      receipts: [],
+    }),
+  ],
+  [
     "Tx.Lost batch",
     Err.schema(Tx.Lost),
     new Tx.Lost({
@@ -368,6 +379,10 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
   "Tx.Dropped empty": ['{"_tag":"TxDropped","reason":"cancelled","receipts":[]}', "same"],
   "Tx.Lost": [
     '{"_tag":"TxLost","reason":"nonceTaken","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[],"cause":{"_tag":"RpcError","code":-32000,"message":"missing trie node","reason":{"_tag":"InvalidInput"}}}',
+    "same",
+  ],
+  "Tx.Lost other calls": [
+    '{"_tag":"TxLost","reason":"nonceTaken","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","sameCalls":false,"receipts":[]}',
     "same",
   ],
   "Tx.Lost batch": [

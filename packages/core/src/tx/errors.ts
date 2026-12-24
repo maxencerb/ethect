@@ -199,7 +199,8 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 }
 
 /** Why what was sent was lost, as a sentence. */
-const lostBecause = ({ reason, transaction, replacedBy, nonce, cause }: TxLost): string => {
+const lostBecause = (lost: TxLost): string => {
+  const { reason, transaction, replacedBy, sameCalls, nonce, cause } = lost;
   const said = cause === undefined ? "" : `: ${cause.message}`;
   if (reason === "unknownBatch") return `The signer cannot say where the batch stands${said}`;
   if (reason === "unknownTransaction") {
@@ -209,6 +210,9 @@ const lostBecause = ({ reason, transaction, replacedBy, nonce, cause }: TxLost):
         ? ". A contract account, such as a Safe, can answer a hash that is no transaction's"
         : "";
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it${account}`;
+  }
+  if (sameCalls === false) {
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
   }
   if (replacedBy !== undefined) {
     return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that one does the same`;
@@ -237,27 +241,34 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   readonly reason: "unknownTransaction" | "nonceTaken" | "unknownBatch";
   /** Its hash. Absent for a batch, which has none. */
   readonly transaction?: Hash.Hash;
-  /** What took its nonce, when that was found and nothing says whether it does the same. */
+  /** What took its nonce, when that was found. */
   readonly replacedBy?: Hash.Hash;
   /**
    * Its nonce, when a local signer sent it through the same transport and the node forgot it.
    * Sending again at it, with `fields: { nonce }`, never pays twice.
    */
   readonly nonce?: number;
+  /**
+   * `false` when what took the nonce of a transaction of a batch does something else: the wallet
+   * may have sent the calls in another one. Absent when nothing says whether it does the same.
+   */
+  readonly sameCalls?: false;
   /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /** What the node answered instead of looking, or what the signer said of the batch. */
   readonly cause?: RpcError | SignerError;
 }> {
   override get message(): string {
+    const why = lostBecause(this);
     if (this.nonce !== undefined) {
-      return `${lostBecause(this)}. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: ${this.nonce} }`;
+      return `${why}. It may still be mined. To send it again and never pay twice, send it at its nonce: fields: { nonce: ${this.nonce} }`;
     }
+    if (this.sameCalls === false) return `${why}. Look in the wallet before you sign again`;
     const maybe =
       this.reason === "unknownBatch"
         ? "It may have gone through, or still do"
         : "It may still be mined, or have been sped up";
-    return `${lostBecause(this)}. ${maybe}: look in the wallet before you sign again`;
+    return `${why}. ${maybe}: look in the wallet before you sign again`;
   }
 }
 

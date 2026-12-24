@@ -389,6 +389,7 @@ their wallet, and sign again when they say so.
 | `reason` | `"unknownTransaction" \| "nonceTaken" \| "unknownBatch"` | what is not known: see below |
 | `transaction` | `Hash.Hash`, optional | the transaction. Absent for a batch the wallet does not know |
 | `replacedBy` | `Hash.Hash`, optional | what took its nonce, when it was found and nothing says whether it is the same call |
+| `sameCalls` | `false`, optional | what took the nonce of a transaction of a batch does something else. Absent when nothing says whether it is the same call |
 | `nonce` | `number`, optional | its nonce, when a local key sent it on this transport and the node forgot it: [send it again there](#sent-again-at-its-nonce) |
 | `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/) `\|` [`Signer.Error`](/reference/signer/#failures), optional | what the node answered instead of looking, or what the signer said of the batch |

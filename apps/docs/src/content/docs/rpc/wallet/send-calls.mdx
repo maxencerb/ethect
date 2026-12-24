@@ -203,6 +203,7 @@ const sent = Wallet.sendCalls({
 - **Your id comes back.** By the EIP, a wallet returns the `id` you gave, and rejects one it
   has already seen with the reason `DuplicateId`.
 - **A bare id is read too.** A wallet that answers the id alone, as a string, gives `{ id }`.
+- **What is beside the id never costs the id.** A capability that is no object is left out.
 
 ## Errors
 

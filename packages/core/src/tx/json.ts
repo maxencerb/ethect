@@ -6,7 +6,7 @@
  * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208",
  *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],
  *  "contents":["0x…"],"from":"0x…","chainId":1}
- * {"_tag":"Handle","kind":"eip5792","id":"0x…","from":"0x…","chainId":1}
+ * {"_tag":"Handle","kind":"eip5792","id":"0x…","hashes":["0x…"],"from":"0x…","chainId":1}
  * ```
  *
  * It is the pending as it is, each `bigint` written as the hex quantity a node writes
@@ -65,6 +65,7 @@ const Stored = Schema.Union([
     _tag: Schema.Literal("Handle"),
     kind: Schema.String,
     id: Schema.String,
+    hashes: absent(Schema.Array(Hash.schema)),
     from: Address.wireSchema,
     chainId: Count,
   }),

@@ -73,8 +73,8 @@ viem reads them.
   name, decoded from `"0x1"` and `"0x0"`.
 - **No receipts is an empty list.** A wallet that leaves `receipts` out, as most do while the
   batch is pending, answers `[]`.
-- **`version` and `atomic` are optional.** A wallet that leaves one out still says where its
-  batch stands: the `status` is read all the same.
+- **Only `status` is needed.** A wallet that leaves out `version`, `atomic` or `capabilities`, or
+  sends one in another shape, still says where its batch stands: that key is absent.
 - **What a wallet means is read.** Wallets do not all answer as EIP-5792 writes it, and an
   answer is read whenever its meaning is unambiguous:
 
@@ -88,8 +88,8 @@ viem reads them.
   | a key set to `undefined`, which only a provider in the page can send | an absent key |
 
   `id` and `chainId` are never needed to read an answer: whoever asked knows both.
-- **What it cannot read fails.** An answer without a `status`, or a receipt without a 32-byte
-  `transactionHash`, fails the call with a
+- **What it cannot read fails.** An answer without a `status`, or a receipt that lacks one of its
+  fields, fails the call with a
   [`CodecError`](/reference/errors/codec-error/) on the result. Its `value` is the answer as
   the wallet sent it.
 - **Encoded as EIP-5792 writes it.** A status encodes to a number, the numbers of a receipt
