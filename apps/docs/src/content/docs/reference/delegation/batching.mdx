@@ -132,7 +132,7 @@ The contract the account runs its batches through.
   delegation this signer sent is still waiting to be mined.
 - **It never replaces another contract.** An account that delegates elsewhere fails a batch
   with `Tx.Unsupported` `"atomic"`. That contract may hold owners and state. To replace it, say
-  so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/).
+  so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
 - **A delegation outlives the batch.** It stays when the batch reverts in its block.
 - **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
   all its calls. Any of these fails with `"atomic"`.

@@ -84,7 +84,7 @@ Which functions need which:
 | `Signer.Signer` | [`Signer.accounts`](/reference/signer/accounts/), [`Signer.address`](/reference/signer/accounts/#address), [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
 | `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
 | `Signer.Authorizer`, and a `Transport` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) |
-| `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
+| `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/#set), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
 | no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.receipt`](/reference/tx/receipt/), and every read |
 
 The two `accounts` are the same for every constructor here. A signer of your own may give

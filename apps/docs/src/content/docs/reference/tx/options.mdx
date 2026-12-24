@@ -154,7 +154,7 @@ several transactions, the first one delegates.
   and its gas is asked twice: with the authorization, and without it.
 - **A deployment cannot carry one.** It fails with `Tx.Unsupported` `"creation"`.
 - **No call, no transaction.** To delegate and do nothing else, use
-  [`Delegation.set`](/reference/delegation/set/).
+  [`Delegation.set`](/reference/delegation/set/#set).
 
 To send several calls as one, use [`Delegation.batching`](/reference/delegation/batching/): it
 delegates when it has to.
