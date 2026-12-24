@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult, decodeFunctionResult, encodeFunctionData } from "viem";
 import { type Address, type Call, type Hex, Signer, type Tx } from "../../src/index.ts";
-import { Eth, Txpool } from "../../src/rpc.ts";
+import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -273,6 +273,19 @@ anvil("TestSigner: several calls as one", (it) => {
         ["eth_estimateGas"],
       );
       assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }).pipe(Effect.provide(Batching)),
+  );
+
+  it.effect("says why the node refused them", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const calls = [call(probe, set(7n)), call(probe, set(8n))];
+      yield* Anvil.setBalance(alice, 1n);
+      for (const fields of [{}, { gas: 300_000n }]) {
+        const poor = yield* Effect.flip(submit(alice, calls, { fields }));
+        assert.strictEqual(poor._tag === "SignerError" && poor.reason, "InsufficientFunds");
+      }
     }).pipe(Effect.provide(Batching)),
   );
 

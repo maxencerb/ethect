@@ -38,109 +38,107 @@ const byCode: Partial<Record<Reason["_tag"], Refusal>> = {
   BaseFeeTooLow: "feeTooLow",
 };
 
-/** The clients whose words are known. */
-export type Client = "geth" | "reth" | "erigon" | "nethermind" | "besu" | "anvil" | "zksync";
-
 /**
- * What each client writes in the message of its error, in lowercase. A client adds to it: Geth
- * and reth the numbers, Erigon the name of its import result in front, Nethermind a detail
- * after a comma. A refusal a client is not listed with is one it does not make: Geth, Erigon
- * and Nethermind keep a transaction whose cap is below the base fee, and wait.
+ * What a client writes in the message of its error for each refusal, in lowercase. A client adds
+ * to it: Geth and reth the numbers, Erigon the name of its import result in front, Nethermind a
+ * detail after a comma. `test/fixtures/refusals` holds the answer of each client.
  */
-export const clients: Readonly<
-  Record<Client, Readonly<Partial<Record<Refusal, ReadonlyArray<string>>>>>
-> = {
-  geth: {
-    alreadyKnown: ["already known"],
-    nonceTooLow: ["nonce too low"],
-    replacementUnderpriced: ["replacement transaction underpriced"],
-    insufficientFunds: ["insufficient funds"],
-    gasTooLow: ["intrinsic gas too low", "insufficient gas for floor data gas cost"],
-    feeTooLow: ["transaction gas price below minimum"],
-  },
-  reth: {
-    alreadyKnown: ["already known"],
-    nonceTooLow: ["nonce too low"],
-    replacementUnderpriced: ["replacement transaction underpriced"],
-    insufficientFunds: ["insufficient funds", "outoffunds"],
-    gasTooLow: ["intrinsic gas too low"],
-    feeTooLow: ["transaction underpriced"],
-  },
-  erigon: {
-    alreadyKnown: ["already known", "existing txn with same hash"],
-    nonceTooLow: ["nonce too low"],
-    replacementUnderpriced: ["could not replace existing tx"],
-    insufficientFunds: ["insufficient funds"],
-    gasTooLow: ["intrinsicgas"],
-  },
-  // before it took Geth's words, Nethermind answered with the names of its own results
-  nethermind: {
-    alreadyKnown: ["already known", "alreadyknown"],
-    nonceTooLow: ["nonce too low", "oldnonce"],
-    replacementUnderpriced: ["replacement transaction underpriced"],
-    insufficientFunds: ["insufficient funds"],
-    gasTooLow: ["intrinsic gas too low"],
-  },
-  besu: {
-    alreadyKnown: ["known transaction"],
-    nonceTooLow: ["nonce too low"],
-    replacementUnderpriced: ["replacement transaction underpriced"],
-    insufficientFunds: ["insufficient funds", "upfront gas cost exceeds account balance"],
-    gasTooLow: ["intrinsic gas exceeds gas limit"],
-    feeTooLow: ["gas price below configured minimum gas price"],
-  },
-  anvil: {
-    alreadyKnown: ["transaction already imported"],
-    nonceTooLow: ["nonce too low"],
-    replacementUnderpriced: ["replacement transaction underpriced"],
-    insufficientFunds: ["insufficient funds"],
-    gasTooLow: ["intrinsic gas too low"],
-    feeTooLow: ["max fee per gas less than block base fee"],
-  },
-  zksync: { insufficientFunds: ["insufficient funds"] },
+export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
+  alreadyKnown: [
+    "already known", // Geth, reth, Erigon, Nethermind, Frontier
+    "alreadyknown", // Nethermind, before it took Geth's words
+    "known transaction", // Besu
+    "existing txn with same hash", // Erigon
+    "transaction already imported", // anvil
+  ],
+  nonceTooLow: [
+    "nonce too low", // all of them
+    "oldnonce", // Nethermind, before
+  ],
+  replacementUnderpriced: [
+    "replacement transaction underpriced", // all but Erigon, which says it of a blob transaction
+    "could not replace existing tx", // Erigon
+    "replacementnotallowed", // Nethermind, before
+  ],
+  insufficientFunds: [
+    "insufficient funds", // all of them
+    "insufficientfunds", // Nethermind, before
+    "outoffunds", // reth, from its EVM
+    "upfront gas cost exceeds account balance", // Besu
+  ],
+  gasTooLow: [
+    "intrinsic gas too low", // Geth, reth, Nethermind, anvil, Frontier
+    "insufficient gas for floor data gas cost", // Geth
+    "intrinsicgas", // Erigon
+    "intrinsic gas exceeds gas limit", // Besu
+  ],
+  feeTooLow: [
+    "transaction underpriced", // reth, Nethermind
+    "transaction gas price below minimum", // Geth
+    "max fee per gas less than block base fee", // reth, anvil
+    "underpriced", // Erigon
+    "fee too low", // Erigon
+    "feetoolow", // Nethermind, before
+    "feetoolowtocompete", // Nethermind, before
+    "gas price below configured minimum gas price", // Besu
+    "gas price below current base fee", // Besu
+    "gas price less than block base fee", // Frontier
+  ],
 };
 
-/** The wallets whose words for a request that is already open are known. */
-export type Wallet = "metamask" | "rabby" | "ambire";
-
 /**
- * What each wallet writes, in lowercase, when it asks its user nothing because it is asking
+ * What a wallet writes, in lowercase, when it asks its user nothing because it is asking
  * something already. MetaMask's code for it is -32002, which it also gives for a node of its
  * own that is down. The two others have codes that mean something else.
  */
-export const wallets: Readonly<Record<Wallet, ReadonlyArray<string>>> = {
-  metamask: ["already pending"],
-  rabby: ["already processing"],
-  ambire: ["until the previous transaction is fully processed"],
-};
-
-/** Any of the texts, as whole words: Besu's "Known transaction" is not in "unknown transaction type". */
-const words = (texts: ReadonlyArray<string>): RegExp =>
-  new RegExp(`\\b(?:${[...new Set(texts)].join("|")})\\b`, "i");
-
-const wording = (refusal: Refusal) =>
-  [refusal, words(Object.values(clients).flatMap((client) => client[refusal] ?? []))] as const;
-
-// In this order: reth's "transaction underpriced" is also in what is said of a replacement.
-const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
-  wording("alreadyKnown"),
-  wording("nonceTooLow"),
-  wording("replacementUnderpriced"),
-  wording("insufficientFunds"),
-  wording("gasTooLow"),
-  wording("feeTooLow"),
+export const pending: ReadonlyArray<string> = [
+  "already pending for origin", // MetaMask
+  "already processing", // Rabby
+  "until the previous transaction is fully processed", // Ambire
 ];
 
-const prompting = words(Object.values(wallets).flat());
+/** Any of the texts, as whole words: "known transaction" is not in "unknown transaction type". */
+const words = (texts: ReadonlyArray<string>, end = "\\b"): RegExp =>
+  new RegExp(`\\b(?:${texts.join("|")})${end}`, "i");
+
+// In this order: Erigon's "underpriced" is also in what is said of a replacement.
+const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
+  // Where the message ends: "known transaction type" and "already known on-chain" say another thing.
+  ["alreadyKnown", words(texts.alreadyKnown, "\\W*$")],
+  ["nonceTooLow", words(texts.nonceTooLow)],
+  ["replacementUnderpriced", words(texts.replacementUnderpriced)],
+  ["insufficientFunds", words(texts.insufficientFunds)],
+  ["gasTooLow", words(texts.gasTooLow)],
+  ["feeTooLow", words(texts.feeTooLow)],
+];
+
+const prompting = words(pending);
+
+/** The word in a sentence. An app may have it in its address, which MetaMask writes in some. */
+const REVERTED = /(?:^|[^/.])revert/i;
+
+/** The selectors of `Error(string)` and `Panic(uint256)`: no node writes them of its own. */
+const REVERT = /^0x(?:08c379a0|4e487b71)/i;
+
+/** Whether an error holds the data of a revert: as its `data`, or in the error a wallet wraps. */
+const holdsRevert = (data: unknown): boolean =>
+  Predicate.isString(data)
+    ? REVERT.test(data)
+    : Predicate.hasProperty(data, "data") && holdsRevert(data.data);
 
 /**
- * Whether an error is the revert of a contract: its words are the contract's, and say nothing
- * of the transaction. A node may refuse a transaction with the code of a revert, with no data
- * and without the word (zkSync).
+ * Whether an error is the revert of a contract, whatever its code: its words are the contract's
+ * then, and say nothing of the transaction. Moonbeam and Hardhat answer a revert with the code
+ * of an internal error.
+ *
+ * zkSync refuses a transaction with the code of a revert, with no data and without the word. Its
+ * own sentence is what tells the two apart.
  */
-const reverted = ({ reason, message }: RpcError): boolean =>
-  reason._tag === "ExecutionReverted" &&
-  ((reason.data ?? "0x") !== "0x" || /revert/i.test(message));
+const reverted = ({ reason, message, data }: RpcError): boolean =>
+  REVERTED.test(message) ||
+  holdsRevert(data) ||
+  (reason._tag === "ExecutionReverted" &&
+    ((reason.data ?? "0x") !== "0x" || !/\binsufficient funds for gas\b/i.test(message)));
 
 /**
  * What the answer of a node says of the transaction it refused: its code, or else its words. A
@@ -151,8 +149,9 @@ export const of = (failure: unknown): Refusal | undefined => {
   const error = failure as unknown as RpcError;
   if (!Predicate.isString(error.message) || error.reason === undefined) return undefined;
   if (reverted(error)) return undefined;
-  return byCode[error.reason._tag] ?? wordings.find(([, texts]) => texts.test(error.message))?.[0];
+  return byCode[error.reason._tag] ?? wordings.find(([, words]) => words.test(error.message))?.[0];
 };
 
 /** Whether a wallet says, in its words, that it already asks its user something. */
-export const isPending = ({ message }: RpcError): boolean => prompting.test(message);
+export const isPending = (error: RpcError): boolean =>
+  !reverted(error) && prompting.test(error.message);

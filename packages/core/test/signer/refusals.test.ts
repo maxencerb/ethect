@@ -75,32 +75,19 @@ describe("what a node means by refusing a transaction", () => {
     }
   });
 
-  it("the table and the answers say the same: every text has an answer, every answer a text", () => {
-    for (const [client, texts] of Object.entries(Refusals.clients)) {
-      for (const [refusal, words] of Object.entries(texts)) {
-        const messages = answers
-          .filter((answer) => answer.who === client && answer.refusal === refusal)
-          .map((answer) => answer.error.message.toLowerCase());
-        for (const text of words) {
-          assert.isTrue(
-            messages.some((message) => message.includes(text)),
-            `no answer of ${client} holds "${text}"`,
-          );
-        }
+  it("every text has an answer that holds it, and every answer a text", () => {
+    for (const { refusal } of answers) assert.isNotEmpty(Refusals.texts[refusal]);
+    for (const [refusal, texts] of Object.entries(Refusals.texts)) {
+      const messages = answers
+        .filter((answer) => answer.refusal === refusal)
+        .map((answer) => answer.error.message.toLowerCase());
+      for (const text of texts) {
+        assert.isTrue(
+          messages.some((message) => new RegExp(`\\b${text}\\b`).test(message)),
+          `no answer holds "${text}"`,
+        );
       }
     }
-    for (const { name, who, refusal, error } of answers) {
-      if (error.reason._tag === "InsufficientFunds") continue; // said by its code
-      const words = Refusals.clients[who as Refusals.Client][refusal] ?? [];
-      assert.isTrue(
-        words.some((text) => error.message.toLowerCase().includes(text)),
-        `the table has no words of ${who} for ${name}`,
-      );
-    }
-    assert.deepStrictEqual(
-      [...new Set(answers.map((answer) => answer.who))].sort(),
-      Object.keys(Refusals.clients).sort(),
-    );
   });
 
   it("reads the words whatever is around them, and whatever their case", () => {
@@ -109,6 +96,11 @@ describe("what a node means by refusing a transaction", () => {
     assert.strictEqual(refused("ALREADY KNOWN"), "alreadyKnown");
     assert.strictEqual(refused("Known transaction"), "alreadyKnown");
     assert.strictEqual(refused("err: insufficient funds for transfer"), "insufficientFunds");
+    // as a wallet writes the whole answer of its node into its own message
+    assert.strictEqual(
+      refused(`Error: {"value":{"code":-32603,"data":{"message":"already known"}}}`),
+      "alreadyKnown",
+    );
   });
 
   it("a code that says it needs no words", () => {
@@ -121,6 +113,9 @@ describe("what a node means by refusing a transaction", () => {
   it("guesses nothing from words it does not know", () => {
     for (const message of [
       "unknown transaction type",
+      // these name a transaction that is known where they do not end with it
+      "Known transaction type: 0x03 is not enabled",
+      "failed to validate the transaction. reason: already known on-chain, or duplicated",
       "nonce too high",
       "exceeds block gas limit",
       "sender not an eoa",
@@ -132,16 +127,56 @@ describe("what a node means by refusing a transaction", () => {
     }
   });
 
-  it("does not take the words of a contract for those of a node", () => {
-    const words = "insufficient funds";
+  /** `Error("insufficient funds")`, `Panic(0x11)` and an error of a contract's own. */
+  const reason =
+    "0x08c379a000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000012696e73756666696369656e742066756e64730000000000000000000000000000";
+  const panic = "0x4e487b710000000000000000000000000000000000000000000000000000000000000011";
+  const custom = "0x356680b7";
+
+  it.each([
+    ["the code and the word", said(3, "execution reverted: insufficient funds")],
+    ["the word, whatever the code", said(-32000, "reverted with reason 'insufficient funds'")],
+    [
+      "Moonbeam: the code of an internal error",
+      said(-32603, "VM Exception while processing transaction: revert Insufficient funds"),
+    ],
+    ["the code, with words of the contract alone", said(3, "insufficient funds")],
+    ["the code, with no data in it", said(3, "insufficient funds", "0x")],
+    ["the code and the data of any error", said(3, "insufficient funds for gas", custom)],
+    ["the data of Error(string), whatever the code", said(-32603, "insufficient funds", reason)],
+    ["the data of Panic(uint256)", said(-32000, "insufficient funds", panic)],
+    ["Parity's way to write the data", said(-32015, "insufficient funds", `Reverted ${reason}`)],
+    ["the data in an error", said(-32603, "insufficient funds", { code: 3, data: reason })],
+    [
+      "the data in the error a wallet wraps",
+      said(-32603, "insufficient funds", { originalError: 1, data: { code: 3, data: reason } }),
+    ],
+  ])("a revert is the contract's: %s", (_, error) => {
+    assert.isUndefined(Refusals.of(error));
+    assert.isUndefined(unsent(error));
+  });
+
+  it("a contract that says a request is pending is no open prompt", () => {
+    const words = "Request of type 'withdraw' already pending for origin";
+    assert.isTrue(Refusals.isPending(said(-32603, words)));
+    // the address of an app is no revert
+    assert.isTrue(Refusals.isPending(said(-32002, `${words} https://revert.example`)));
     for (const error of [
-      said(3, `execution reverted: ${words}`),
-      said(3, `execution reverted: ${words}`, "0x08c379a0"),
-      said(-32000, `VM Exception: reverted with reason string '${words}'`),
-      said(3, words, "0x08c379a0"),
+      said(3, words),
+      said(-32603, `execution reverted: ${words}`),
+      said(-32603, words, reason),
     ]) {
-      assert.isUndefined(Refusals.of(error), error.message);
+      assert.isFalse(Refusals.isPending(error), error.message);
+      assert.strictEqual(tagged(refusal("sign the message")(error)), "SignerError Unknown");
     }
+  });
+
+  it("the code of a revert is zkSync's for an account that cannot pay, in its own words only", () => {
+    const zksync = "failed to validate the transaction. reason: insufficient funds for gas + value";
+    assert.strictEqual(Refusals.of(said(3, zksync)), "insufficientFunds");
+    assert.strictEqual(Refusals.of(said(3, zksync, "0x")), "insufficientFunds");
+    assert.isUndefined(Refusals.of(said(3, "insufficient funds")));
+    assert.isUndefined(Refusals.of(said(3, "nonce too low")));
   });
 
   it("is about the answer of a node only", () => {
@@ -197,18 +232,35 @@ describe("what a wallet means by its answer", () => {
     }).pipe(node()),
   );
 
-  it("every wallet of the table has an answer that holds its words", () => {
-    for (const [name, texts] of Object.entries(Refusals.wallets)) {
-      const messages = answersOf("wallets")
-        .filter(({ who, file }) => who === name && file.startsWith("request-pending"))
-        .map(({ error }) => error.message.toLowerCase());
-      for (const text of texts) {
-        assert.isTrue(
-          messages.some((message) => message.includes(text)),
-          `no answer of ${name} holds "${text}"`,
-        );
-      }
+  it("every text has an answer of a wallet that holds it", () => {
+    const messages = answersOf("wallets")
+      .filter(({ file }) => file.startsWith("request-pending"))
+      .map(({ error }) => error.message.toLowerCase());
+    for (const text of Refusals.pending) {
+      assert.isTrue(
+        messages.some((message) => message.includes(text)),
+        `no answer holds "${text}"`,
+      );
     }
+  });
+
+  it("a request that is open is read before what a node refused", () => {
+    const open = "already pending for origin https://app.example";
+    for (const error of [said(-32000, `insufficient funds: ${open}`), said(-38014, open)]) {
+      assert.strictEqual(
+        tagged(refusedToSend("send the transaction", error)!),
+        "SignerError RequestPending",
+      );
+    }
+  });
+
+  it("-32601 may be the node's behind the wallet: the message names both", () => {
+    const failure = refusal("sign the message")(said(-32601, "the method does not exist"));
+    assert.strictEqual(tagged(failure), "SignerError Unsupported");
+    assert.strictEqual(
+      failure.message,
+      "The wallet, or the network it uses, cannot sign the message: the method does not exist",
+    );
   });
 
   it("-32002 says a request is open where no node has a part, and not of a transaction", () => {
