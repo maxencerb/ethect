@@ -1,22 +1,24 @@
 import { assert, layer } from "@effect/vitest";
-import { type Address, Tx } from "@ethect/core";
+import { Deferred, Effect, Layer, Logger, Option } from "effect";
+import { type Address, Transport, TransportError, Tx } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
-import { Effect, Option } from "effect";
+import { eventually } from "@ethect/examples-devnet";
 import { priceOf, type World } from "../contracts/deploy.ts";
 import { incentive } from "../src/health.ts";
 import { Morpho } from "../src/morpho.ts";
+import { node } from "../src/node.ts";
 import {
   ALICE,
   BOB,
   CAROL,
   debtOf,
-  eventually,
   isGone,
   KEEPER,
   keeping,
   LENDER,
-  Local,
+  local,
   makeAlerts,
   setUp,
 } from "./support.ts";
@@ -44,7 +46,7 @@ const holdBlocks = Effect.gen(function* () {
 const atRisk = (world: World, ...borrowers: ReadonlyArray<Address.Address>) =>
   Effect.forEach(borrowers, (borrower) => world.borrow(borrower, { ether: 1, dollars: 2_500 }));
 
-layer(Local, { buildPerTest: true, excludeTestServices: true })("sending", (it) => {
+layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it) => {
   it.effect("has several liquidations on their way at once", () =>
     Effect.gen(function* () {
       const world = yield* setUp;
@@ -133,6 +135,48 @@ layer(Local, { buildPerTest: true, excludeTestServices: true })("sending", (it) 
     }),
   );
 
+  it.effect("knows who borrowed in a reorg that came while the node was down", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp;
+      let isDown = false;
+      /** The last block whose events were read. */
+      let read: unknown;
+      const down = new TransportError.TransportError({
+        reason: { _tag: "ConnectionLost" },
+        message: "The node is down",
+      });
+      const { httpUrl } = yield* AnvilNode.AnvilNode;
+      const Unsteady = Transport.layer(
+        node(anvil, httpUrl).pipe(
+          Transport.wrap({
+            request: (request, next) =>
+              Effect.suspend(() => (isDown ? Effect.fail(down) : next(request))).pipe(
+                Effect.tap(() => {
+                  const [filter] = (request.params ?? []) as [{ blockHash?: string }?];
+                  if (request.method === "eth_getLogs") read = filter?.blockHash;
+                  return Effect.void;
+                }),
+              ),
+          }),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        yield* minedBy(KEEPER).pipe(eventually((count) => count === 1));
+        yield* Anvil.mine(10);
+        const head = yield* Eth.getBlockByNumber("latest", false);
+        yield* Effect.sync(() => read).pipe(eventually((hash) => hash === head?.hash));
+        isDown = true;
+        yield* Anvil.rollback(10);
+        yield* atRisk(world, ALICE);
+        yield* Anvil.mine(10);
+        isDown = false;
+        yield* world.setPrice(2_800);
+        // The keeper looks at each block: one has to come after it read who borrowed.
+        yield* Anvil.mine().pipe(Effect.andThen(debtOf(world, ALICE)), isGone);
+      }).pipe(Effect.provide(keeping(world).pipe(Layer.provide(Unsteady))));
+    }),
+  );
+
   it.effect("says so when someone else was faster, and counts the gas", () =>
     Effect.gen(function* () {
       const world = yield* setUp;
@@ -162,7 +206,7 @@ layer(Local, { buildPerTest: true, excludeTestServices: true })("sending", (it) 
   );
 });
 
-layer(Local, { buildPerTest: true, excludeTestServices: true })("the limits", (it) => {
+layer(local(), { buildPerTest: true, excludeTestServices: true })("the limits", (it) => {
   const quietly = Effect.fnUntraced(function* (
     settings: Parameters<typeof keeping>[1],
     expected: string,
@@ -196,18 +240,26 @@ layer(Local, { buildPerTest: true, excludeTestServices: true })("the limits", (i
   );
 });
 
-layer(Local, { buildPerTest: true, excludeTestServices: true })("a stop", (it) => {
+layer(local(), { buildPerTest: true, excludeTestServices: true })("a stop", (it) => {
   it.effect("waits for what is in flight", () =>
     Effect.gen(function* () {
       const world = yield* setUp;
+      const test = yield* Effect.scope;
+      const waits = yield* Deferred.make<void>();
+      const Waits = Logger.layer([
+        Logger.make(({ message }) => {
+          if (String(message).startsWith("Stopping")) Deferred.doneUnsafe(waits, Effect.void);
+        }),
+      ]);
       yield* atRisk(world, ALICE);
       yield* Effect.gen(function* () {
         yield* holdBlocks;
         yield* priceBecomes(world, 2_800);
         yield* Anvil.mine();
         yield* pooledBecome(1);
-        yield* Anvil.setIntervalMining(1);
-      }).pipe(Effect.provide(keeping(world)));
+        // The block that has it comes once the keeper was asked to stop.
+        yield* Deferred.await(waits).pipe(Effect.andThen(Anvil.mine()), Effect.forkIn(test));
+      }).pipe(Effect.provide(keeping(world, { stopWithin: "1 minute" })), Effect.provide(Waits));
       // the keeper is closed here: what it sent is mined
       assert.strictEqual(yield* debtOf(world, ALICE), 0n);
     }),

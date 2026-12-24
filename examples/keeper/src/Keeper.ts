@@ -1,6 +1,6 @@
+import { Data, type Duration, Effect, FiberMap, Layer, Schedule, Stream } from "effect";
 import { Address, Block, Call, Erc20, Ev, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-import { Data, type Duration, Effect, FiberMap, Layer, Schedule, Stream } from "effect";
 import { Alerts } from "./Alerts.ts";
 import { type DeliveryPolicy, follow } from "./deliver.ts";
 import { feesFor } from "./fees.ts";
@@ -20,6 +20,9 @@ export interface KeeperOptions {
 export class UnknownMarket extends Data.TaggedError("UnknownMarket")<{
   readonly message: string;
 }> {}
+
+/** How far back the events are read again after an outage: a reorg meanwhile is in no page. */
+const REORG = 64n;
 
 const outage = Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("10 seconds")]);
 
@@ -146,7 +149,7 @@ const make = Effect.fn("Keeper")(function* (options: KeeperOptions) {
     Stream.runForEach((page) =>
       Effect.sync(() => {
         for (const { onBehalf } of page.events) borrowers.add(onBehalf);
-        cursor = page.toBlock + 1n;
+        cursor = page.toBlock - REORG > market.fromBlock ? page.toBlock - REORG : market.fromBlock;
       }),
     ),
     Effect.forkScoped,

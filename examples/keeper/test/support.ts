@@ -1,12 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { Address, Block, type Chain, Signer, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { AnvilNode, TestSigner } from "@ethect/core/testing";
-import { type Duration, Effect, Layer, Redacted, Ref, Schedule } from "effect";
+import { type Duration, Effect, Layer, Redacted, Ref } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Address, Signer } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
 import { createMarket, usd, type World } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
@@ -25,20 +23,9 @@ const KEEPER_KEY = Redacted.make(
   "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6",
 );
 
-/** A fresh node given as `chain`, and a signer over its accounts. */
-export const local = (chain: Chain.Chain, args: ReadonlyArray<string> = []) =>
-  Effect.map(AnvilNode.make({ args, startTimeout: "30 seconds" }), ({ httpUrl }) =>
-    Transport.layer(node(chain, httpUrl)),
-  ).pipe(
-    Layer.unwrap,
-    Layer.merge(TestSigner.layer({ unattended: true })),
-    Layer.provide(FetchHttpClient.layer),
-    Layer.provideMerge(NodeServices.layer),
-    // The node is next door: a new block is seen at once.
-    Layer.provideMerge(Layer.succeed(Block.Interval)("20 millis")),
-  );
-
-export const Local = local(anvil);
+/** A fresh node, or a fork of mainnet. */
+export const local = (fork?: string) =>
+  Layer.mergeAll(Local.chain(anvil, { node, fork }), NodeServices.layer, FetchHttpClient.layer);
 
 /** A market with a keeper that has dollars, and the file it keeps its state in. */
 export const setUp = Effect.gen(function* () {
@@ -47,10 +34,7 @@ export const setUp = Effect.gen(function* () {
   return { ...world, file: yield* temporaryFile };
 });
 
-export const temporaryFile = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync(join(tmpdir(), "keeper-"))),
-  (folder) => Effect.sync(() => rmSync(folder, { recursive: true })),
-).pipe(Effect.map((folder) => join(folder, "state.json")));
+export const temporaryFile = Effect.map(temporaryFolder, (folder) => join(folder, "state.json"));
 
 /** The texts of the alerts that were sent. */
 export const makeAlerts = Effect.map(Ref.make<ReadonlyArray<string>>([]), (sent) => ({
@@ -97,11 +81,5 @@ export const debtOf = ({ market }: Pick<World, "market">, account: Address.Addre
     Morpho(market.morpho).position(market.id, account),
     ({ borrowShares }) => borrowShares,
   );
-
-/** Reads until the answer is as wanted. The timeout of the test says when to give up. */
-export const eventually =
-  <A>(wanted: (value: A) => boolean) =>
-  <E, R>(read: Effect.Effect<A, E, R>) =>
-    Effect.repeat(read, { until: wanted, schedule: Schedule.spaced("20 millis") });
 
 export const isGone = eventually((shares: bigint) => shares === 0n);

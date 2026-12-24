@@ -1,6 +1,6 @@
+import { Duration, Effect, Option, Schedule } from "effect";
 import { type Hash, Tx } from "@ethect/core";
 import { Eth, type Receipt } from "@ethect/core/rpc";
-import { Duration, Effect, Option, Schedule } from "effect";
 import { Alerts } from "./Alerts.ts";
 import { type FeePolicy, raise } from "./fees.ts";
 import { costAtMost, type InFlight, sentWith, State } from "./State.ts";

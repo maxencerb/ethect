@@ -1,4 +1,3 @@
-import { Address, Hex, Tx } from "@ethect/core";
 import {
   Context,
   DateTime,
@@ -10,6 +9,7 @@ import {
   Schema,
   SynchronizedRef,
 } from "effect";
+import { Address, Hex, Tx } from "@ethect/core";
 
 /** A transaction that was sent, and is in no block yet as far as we know. */
 export const InFlight = Schema.Struct({

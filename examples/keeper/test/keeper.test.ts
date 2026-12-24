@@ -1,10 +1,11 @@
 import { createServer } from "node:http";
 import { assert, describe, layer } from "@effect/vitest";
-import { Address, Erc20, Hash, Signer, Transport } from "@ethect/core";
-import { anvil, mainnet } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
 import { Effect, Layer, Logger, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { type Address, Erc20, Hash, Signer, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { Eth } from "@ethect/core/rpc";
+import { Addresses } from "@ethect/examples-devnet";
 import { createMarket, ether, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import { node } from "../src/node.ts";
@@ -16,7 +17,6 @@ import {
   keeping,
   KEEPER,
   LENDER,
-  Local,
   local,
   setUp,
   temporaryFile,
@@ -41,7 +41,7 @@ const liquidatesAliceAlone = Effect.fnUntraced(function* (existing?: Address.Add
   assert.isAbove(Number(collateral), Number(ether(2_500 / 2_800)));
 });
 
-layer(Local, { buildPerTest: true, excludeTestServices: true })("the keeper", (it) => {
+layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", (it) => {
   it.effect("liquidates a position when the price falls, and leaves the others", () =>
     liquidatesAliceAlone(),
   );
@@ -133,17 +133,15 @@ layer(Local, { buildPerTest: true, excludeTestServices: true })("the keeper", (i
   );
 });
 
-const forkUrl = process.env["MAINNET_RPC_URL"];
+const fork = process.env["MAINNET_RPC_URL"];
 
-describe.skipIf(!forkUrl)("on a fork of mainnet", () => {
-  layer(local(mainnet, ["--fork-url", forkUrl!]), {
+describe.skipIf(!fork)("on a fork of mainnet", () => {
+  layer(local(fork), {
     excludeTestServices: true,
     timeout: "60 seconds",
   })((it) => {
-    it.effect(
-      "liquidates on the real contract the same way",
-      () => liquidatesAliceAlone(Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb")),
-      120_000,
+    it.effect("liquidates on the real contract the same way", () =>
+      liquidatesAliceAlone(Addresses.MORPHO),
     );
   });
 });

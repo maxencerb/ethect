@@ -1,11 +1,11 @@
 import { rm } from "node:fs/promises";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { type Address, Erc20, Signer, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { Anvil, Eth } from "@ethect/core/rpc";
-import { AnvilNode, TestSigner } from "@ethect/core/testing";
 import { BigDecimal, Effect, Layer, Random, Redacted, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { type Address, Erc20, Signer } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { Local } from "@ethect/examples-devnet";
 import { createMarket, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
@@ -23,7 +23,7 @@ const show = (units: bigint, decimals: number) =>
   );
 
 /** A market with borrowers on it, and a price of ether that goes up and down. */
-const World = Effect.gen(function* () {
+const Dev = Effect.gen(function* () {
   yield* Effect.promise(() => rm(folder, { recursive: true, force: true }));
   const [lender, ...others] = yield* Eth.accounts();
   const borrowers = others.slice(0, 6);
@@ -75,13 +75,10 @@ const World = Effect.gen(function* () {
       Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 8 }) }),
     ]),
   );
-}).pipe(Layer.unwrap);
-
-const Dev = Effect.map(AnvilNode.make(), ({ httpUrl }) =>
-  World.pipe(
-    Layer.provide(TestSigner.layer({ unattended: true })),
-    Layer.provide(Transport.layer(node(anvil, httpUrl))),
-  ),
-).pipe(Layer.unwrap, Layer.provide([NodeServices.layer, FetchHttpClient.layer]));
+}).pipe(
+  Layer.unwrap,
+  Layer.provide(Local.chain(anvil, { node })),
+  Layer.provide([NodeServices.layer, FetchHttpClient.layer]),
+);
 
 NodeRuntime.runMain(Layer.launch(Dev));

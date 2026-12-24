@@ -1,8 +1,8 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Address, Hash, Signer, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
 import { BigDecimal, Config, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Address, Hash, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Alerts } from "./Alerts.ts";
 import * as Keeper from "./Keeper.ts";
 import { node } from "./node.ts";
