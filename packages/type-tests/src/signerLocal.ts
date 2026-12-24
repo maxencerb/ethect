@@ -1,5 +1,14 @@
 /** The signers that sign here, as a script or a bot writes them against the built package. */
-import { Address, type Call, type Hex, Signer, Signing, Transport, Tx } from "@ethect/core";
+import {
+  Address,
+  type Call,
+  Delegation,
+  type Hex,
+  Signer,
+  Signing,
+  Transport,
+  Tx,
+} from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { Config, Effect, Layer, type Redacted } from "effect";
@@ -15,15 +24,12 @@ declare const permit: Signer.TypedData;
 // a key is read as a secret and given as it is: the layer fails on a value that is no key
 const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
 expectType<Same<Layer.Error<typeof Script>, Signer.Error | Config.ConfigError>>();
-expectType<Same<Layer.Success<typeof Script>, Signer.Signer | Signer.Sender>>();
+// it signs messages, it sends, and it signs authorizations
+type Local = Signer.Signer | Signer.Sender | Signer.Authorizer;
+expectType<Same<Layer.Success<typeof Script>, Local>>();
 
 declare const key: Redacted.Redacted<string>;
-expectType<
-  Same<
-    ReturnType<typeof Signer.privateKey>,
-    Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>
-  >
->();
+expectType<Same<ReturnType<typeof Signer.privateKey>, Layer.Layer<Local, Signer.Error>>>();
 // @ts-expect-error a private key is never a plain string
 Signer.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 // @ts-expect-error nor an object that holds one
@@ -31,7 +37,7 @@ Signer.privateKey({ key });
 
 // --- a KMS, an account of its own, several as one ---------------------------------------------
 const Kms = Signer.fromSign({ address: treasury, sign: kmsSign });
-expectType<Same<typeof Kms, Layer.Layer<Signer.Signer | Signer.Sender>>>();
+expectType<Same<typeof Kms, Layer.Layer<Local>>>();
 
 const device: Signer.Account = {
   address: treasury,
@@ -49,12 +55,30 @@ const device: Signer.Account = {
 };
 expectType<Same<ReturnType<typeof Signer.make>, Layer.Layer<Signer.Signer | Signer.Sender>>>();
 
+// an account that signs authorizations too says so, and is an `Authorizer`
+const upgraded = Signer.make({ ...device, signAuthorization: () => Effect.succeed("0x") });
+expectType<Same<typeof upgraded, Layer.Layer<Local>>>();
+
 const Team = Signer.all(Signer.privateKey(key), Kms, Signer.make(device));
-expectType<Same<typeof Team, Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>>>();
+expectType<Same<typeof Team, Layer.Layer<Local, Signer.Error>>>();
+// of accounts that sign none, together, there is none
+const Devices = Signer.all(Signer.make(device), Signer.make(device));
+expectType<Same<typeof Devices, Layer.Layer<Signer.Signer | Signer.Sender>>>();
+
+// --- authorizations ---------------------------------------------------------------------------
+// the count of an account is a number, and what is signed is what a node answers
+const authorized = Signer.signAuthorization(treasury, { nonce: 0 });
+expectType<Same<Effect.Success<typeof authorized>["chainId"], bigint>>();
+expectType<Same<Effect.Success<typeof authorized>["nonce"], bigint>>();
+expectType<Same<Effect.Services<typeof authorized>, Signer.Authorizer | Transport.Transport>>();
+const batched = Kms.pipe(Delegation.batching(Delegation.simple7702));
+expectType<Same<typeof batched, Layer.Layer<Local>>>();
+// @ts-expect-error a device that signs no authorization does not delegate
+Signer.make(device).pipe(Delegation.batching(Delegation.simple7702));
 
 // --- nonces -----------------------------------------------------------------------------------
 const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) });
-expectType<Same<typeof Fast, Layer.Layer<Signer.Signer | Signer.Sender, Signer.Error>>>();
+expectType<Same<typeof Fast, Layer.Layer<Local, Signer.Error>>>();
 Signer.Nonces.pipelined({ inFlight: 16, gap: "leave" });
 // @ts-expect-error a hole is filled or left
 Signer.Nonces.pipelined({ inFlight: 16, gap: "retry" });
@@ -63,9 +87,11 @@ Signer.Nonces.pipelined({ inFlight: 16, gap: "retry" });
 declare const locked: <A, E, R>(
   key: string,
   use: (next: number) => Effect.Effect<A, E, R>,
+  /** How many the transaction takes: two when its account delegates in it. */
+  count: number,
 ) => Effect.Effect<A, E, R>;
 const shared: Signer.Nonces = {
-  use: (account, chainId, send) => locked(`${chainId}:${account}`, send),
+  use: (account, chainId, send, count = 1) => locked(`${chainId}:${account}`, send, count),
 };
 Signer.fromSign({ address: treasury, sign: kmsSign }, { nonces: shared });
 
@@ -92,7 +118,8 @@ Signer.signMessage({ raw: "hello" });
 // a login signed in a backend: nothing that sends is in the program
 const login = Signer.signMessage("Sign in").pipe(Effect.provide(Signing.privateKey(key)));
 expectType<Same<typeof login, Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never>>>();
-expectType<Same<ReturnType<typeof Signing.privateKey>, Layer.Layer<Signer.Signer, Signer.Error>>>();
+type Alone = Signer.Signer | Signer.Authorizer;
+expectType<Same<ReturnType<typeof Signing.privateKey>, Layer.Layer<Alone, Signer.Error>>>();
 const signsAlone: Signing.Account = {
   address: treasury,
   signMessage: kmsSign,
@@ -100,7 +127,7 @@ const signsAlone: Signing.Account = {
 };
 expectType<Same<ReturnType<typeof Signing.make>, Layer.Layer<Signer.Signer>>>();
 void Signing.make(signsAlone);
-expectType<Same<ReturnType<typeof Signing.fromSign>, Layer.Layer<Signer.Signer>>>();
+expectType<Same<ReturnType<typeof Signing.fromSign>, Layer.Layer<Alone>>>();
 // a signer that only signs does not send: the program says what is missing
 const unsent = Tx.send(call).pipe(
   Effect.provide(Signing.fromSign({ address: treasury, sign: kmsSign })),

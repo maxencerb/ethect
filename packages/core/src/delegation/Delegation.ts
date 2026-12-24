@@ -34,6 +34,8 @@ import { batching as batchingOf } from "./batching.ts";
 import { check as checkOf, type Skipped } from "./check.ts";
 import * as Code from "./code.ts";
 
+/** What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`. */
+export { TransactionError as Error } from "../crypto/errors.ts";
 export { Skipped } from "./check.ts";
 
 /**

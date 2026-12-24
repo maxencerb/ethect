@@ -17,7 +17,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
-import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
+import type * as Authorizations from "../rpc/shapes/chain/Authorization.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
@@ -61,7 +61,7 @@ export interface Fields {
    * (EIP-7702, `Signer.signAuthorization`). The account that sends goes with `Tx.delegate`
    * instead: it signs for another nonce.
    */
-  readonly authorizationList?: Authorization.List | undefined;
+  readonly authorizationList?: Authorizations.List | undefined;
   /** The transaction type. Open: a chain may have its own. */
   readonly type?:
     | "legacy"
@@ -310,7 +310,7 @@ export interface SimulateOptions {
    * Accounts that take the code of a contract before the calls run, as a transaction that
    * carries this list does (EIP-7702). Several calls are then run with `"simulateV1"`.
    */
-  readonly authorizationList?: Authorization.List;
+  readonly authorizationList?: Authorizations.List;
   /**
    * - `"override"`: one `eth_call`, the sender's code replaced by an executor for its duration.
    *   A sender with code (a contract, an account that delegates) loses it: a call that reaches
