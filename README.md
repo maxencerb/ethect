@@ -206,7 +206,7 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 
 ## Examples
 
-Seven [apps](examples) to run on a local chain, and to copy to start your own:
+Eight [apps](examples) to run on a local chain, and to copy to start your own:
 
 - [`weth`](examples/weth): wrap ether, in a page with no framework
 - [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
@@ -215,6 +215,7 @@ Seven [apps](examples) to run on a local chain, and to copy to start your own:
 - [`portfolio`](examples/portfolio): what accounts hold on three chains, rendered on a server
 - [`indexer`](examples/indexer): events of several chains in SQLite, with an HTTP API
 - [`keeper`](examples/keeper): a bot that liquidates positions of a Morpho market
+- [`script`](examples/script): a payroll paid from the terminal, in one transaction
 
 ## Packages
 
