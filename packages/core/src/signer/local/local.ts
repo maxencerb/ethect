@@ -157,9 +157,10 @@ export const sender = (
       const sending = Effect.gen(function* () {
         const signed = yield* sign({ ...transaction, nonce });
         const { hash, doubt } = yield* deliver(signed);
+        const isTaken = doubt === undefined;
         // in doubt, the next look sends these bytes again at once if the node has not got them
-        const at = doubt === undefined ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY;
-        const kept = shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined };
+        const at = isTaken ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY;
+        const kept = shown ? { hash, raw: signed.raw, at } : { hash, raw: undefined, isTaken };
         return { ...kept, doubt };
       });
       const { hash, doubt } = yield* Counter.at(counter, nonce, sending);
@@ -168,7 +169,7 @@ export const sender = (
         account: address,
         chainId: transaction.chainId,
         look: Look.ofWaits(counter),
-        refusal: (hash) => Counter.refusal(counter, hash),
+        word: (asked, now) => Counter.word(counter, asked, now),
         quiet: Look.quiet(counter),
         over: (over) => Counter.over(counter, over),
       });

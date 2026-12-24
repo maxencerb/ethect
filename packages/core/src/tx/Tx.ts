@@ -164,9 +164,6 @@ export interface Transactions {
   /**
    * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
    * chain whose accounts have other nonces leaves it out.
-   *
-   * A signer that says it, here or in `fields`, may have sent the transaction where the node does
-   * not see it, to a private relay: the silence of the node is then no sign that it was lost.
    */
   readonly nonces?: ReadonlyArray<number>;
   /**

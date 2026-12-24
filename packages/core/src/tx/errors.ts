@@ -159,8 +159,8 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   /** What took its nonce, when that was found and nothing says whether it does the same. */
   readonly replacedBy?: Hash.Hash;
   /**
-   * Its nonce, when a local signer sent it through the same transport and the node forgot it.
-   * Sending again at it, with `fields: { nonce }`, never pays twice.
+   * Its nonce, when a local signer sent it and the node has not got it: said by the `pending`, or by
+   * the signer when a hash was waited for on its transport. Sending again at it, with `fields: { nonce }`, never pays twice.
    */
   readonly nonce?: number;
   /** The receipts of the others, for a list: all that is in a block. */
