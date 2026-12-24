@@ -71,7 +71,7 @@ them over a restart, is a layer of two functions.
 
 This one is for your SQL database. Copy it: it is the same for Postgres and for SQLite.
 
-```ts title="NoncesInSql.ts" {29-31}
+```ts title="NoncesInSql.ts" {27-29}
 import { Clock, Duration, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { Siwe } from "@ethect/core/siwe";
@@ -85,8 +85,7 @@ export const NoncesInSql = Layer.effect(Siwe.Nonces)(
     )`;
     const lifetime = Duration.toMillis("10 minutes");
     const failed = Effect.mapError(
-      (cause: Error) =>
-        new Siwe.NoncesError({ message: "The database did not answer", cause }),
+      (cause: Error) => new Siwe.NoncesError({ message: "The database did not answer", cause }),
     );
     return {
       keep: (nonce) =>
