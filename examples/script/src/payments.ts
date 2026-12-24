@@ -34,6 +34,10 @@ const isOutage = ({ _tag }: { readonly _tag: string }) =>
 /** An address, or the one a name points to. */
 const readRecipient = Effect.fnUntraced(function* (typed: string) {
   if (/^0x/i.test(typed)) return yield* Address.make(typed);
+  // a name is sent to the node as it is written, and a private key without its 0x is no name
+  if (!typed.includes(".")) {
+    return yield* new Wrong({ problems: ["it is neither an address nor a name, such as ada.eth"] });
+  }
   const found = yield* Ens.address(typed);
   if (Option.isNone(found)) return yield* new Wrong({ problems: ["the name has no address"] });
   return found.value;
@@ -76,9 +80,9 @@ export const readPayments = Effect.fnUntraced(function* (rows: ReadonlyArray<Row
           (error) => !isOutage(error),
           (error) => {
             const { _tag, message } = error;
-            // of an amount too long to quote, only the length is said: it can be a private key
-            const named = _tag === "AmountError" || message.includes(typed);
-            problems.push(`line ${line}: ${named ? message : `${typed}: ${message}`}`);
+            // what is longer than an address, or no amount, can be a private key: it is not shown
+            const isKept = _tag === "AmountError" || typed.length > 42 || message.includes(typed);
+            problems.push(`line ${line}: ${isKept ? message : `${typed}: ${message}`}`);
             return Effect.undefined;
           },
         );

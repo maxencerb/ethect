@@ -41,9 +41,15 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
    * - `"Nonce"`: of {@link fromCreate} alone. The nonce is no whole number from 0
    */
   readonly reason: "Length" | "Characters" | "Checksum" | "Nonce";
-  /** The text that was given, as it is. */
+  /**
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake, such
+   * as a private key, so do not log it.
+   */
   readonly value: string;
-  /** What is wrong with it, for the person who typed it. */
+  /**
+   * What is wrong with it, for the person who typed it, and for a log: of a text longer than an
+   * address, which can be a private key, it says the length and quotes nothing.
+   */
   readonly message: string;
 }> {}
 
@@ -112,6 +118,9 @@ const named = (character: string): string => {
  */
 const DISGUISED = /^.{0,3}?([^ -~]).{0,2}[0-9a-fA-F]{8}/u;
 
+/** The characters of an address. A longer text can be a private key: a message quotes none of it. */
+const LENGTH = 42;
+
 /** Why a value {@link read} refused is no address. */
 const refusal = (value: unknown): InvalidAddressError => {
   const because = (reason: InvalidAddressError["reason"], message: string) =>
@@ -123,7 +132,8 @@ const refusal = (value: unknown): InvalidAddressError => {
   if (value === "") {
     return because("Length", "An address is 0x and 40 characters, and this is empty");
   }
-  const shown = quoted(value);
+  const isLong = value.length > LENGTH;
+  const shown = isLong ? `this text of ${value.length} characters` : quoted(value);
   if (!value.startsWith("0x")) {
     const [, other] = DISGUISED.exec(value) ?? [];
     const why = other === undefined ? "" : `: it has ${named(other)}`;
@@ -142,7 +152,10 @@ const refusal = (value: unknown): InvalidAddressError => {
         "Checksum",
         `A character of ${value} is wrong: its capital letters are not those of its checksum. Copy it again`,
       )
-    : because("Length", `An address has 40 characters after 0x, and ${shown} has ${digits.length}`);
+    : because(
+        "Length",
+        `An address has 40 characters after 0x, and ${isLong ? "this text" : shown} has ${digits.length}`,
+      );
 };
 
 /**

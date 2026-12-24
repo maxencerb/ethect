@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Result, Schema } from "effect";
+import { Cause, Config, ConfigProvider, Effect, Logger, Result, Schema } from "effect";
 import { Address, Hash, Hex, Quantity } from "../../src/index.ts";
 
 // EIP-55 test vectors.
@@ -9,6 +9,10 @@ const checksummed = [
   "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB",
   "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
 ] as const;
+
+// the first key of anvil, and the phrase it comes from
+const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const PHRASE = "test test test test test test test test test test test junk";
 
 describe("Address", () => {
   it.effect.each(checksummed)("normalizes %s to lowercase and checksums it back", (value) =>
@@ -55,18 +59,18 @@ describe("Address", () => {
         ["", "Length", "An address is 0x and 40 characters, and this is empty"],
         ["0x", "Length", "An address has 40 characters after 0x, and 0x has 0"],
         ["0x1234", "Length", "An address has 40 characters after 0x, and 0x1234 has 4"],
-        [`${right}0`, "Length", `An address has 40 characters after 0x, and ${right}0 has 41`],
+        [`${right}0`, "Length", "An address has 40 characters after 0x, and this text has 41"],
         ["ada.eth", "Characters", `${start} ada.eth does not`],
         [right.slice(2), "Characters", `${start} ${right.slice(2)} does not`],
         [`0X${right.slice(2)}`, "Characters", `${start} 0X${right.slice(2)} does not`],
-        [`eth:${right}`, "Characters", `${start} eth:${right} does not`],
-        [` ${right}`, "Characters", `${start}  ${right} does not`],
+        [`eth:${right}`, "Characters", `${start} this text of 46 characters does not`],
+        [` ${right}`, "Characters", `${start} this text of 43 characters does not`],
         // a letter O for a zero, and what a page or a file adds and does not show
         ["0x12O4", "Characters", `${letters} 0x12O4 has “O”`],
-        [`${right} `, "Characters", `${letters} ${right}  has a space`],
+        [`${right} `, "Characters", `${letters} this text of 43 characters has a space`],
         // one that is not of ASCII is named by its number, beside itself when it can be seen
-        [`${right}${hidden}`, "Characters", `${letters} ${right}<U+200B> has U+200B`],
-        [`${right}${nbsp}`, "Characters", `${letters} ${right}${nbsp} has U+00A0`],
+        [`${right}${hidden}`, "Characters", `${letters} this text of 43 characters has U+200B`],
+        [`${right}${nbsp}`, "Characters", `${letters} this text of 43 characters has U+00A0`],
         [`0x12${a}4`, "Characters", `${letters} 0x12${a}4 has “${a}” (U+0430)`],
         [`0x12a${accent}4`, "Characters", `${letters} 0x12a${accent}4 has U+0301`],
         ["0x12😀4", "Characters", `${letters} 0x12😀4 has “😀” (U+1F600)`],
@@ -75,10 +79,21 @@ describe("Address", () => {
           "Characters",
           `${start} 0${x}${right.slice(2)} does not: it has “${x}” (U+0445)`,
         ],
-        [`${nbsp}${right}`, "Characters", `${start} ${nbsp}${right} does not: it has U+00A0`],
+        [
+          `${nbsp}${right}`,
+          "Characters",
+          `${start} this text of 43 characters does not: it has U+00A0`,
+        ],
         // a name is no address in disguise
         [`${a}da.eth`, "Characters", `${start} ${a}da.eth does not`],
-        [`0x${"g".repeat(200)}`, "Characters", `${letters} 0x${"g".repeat(98)}… has “g”`],
+        [`0x${"g".repeat(40)}`, "Characters", `${letters} 0x${"g".repeat(40)} has “g”`],
+        [`0x${"g".repeat(41)}`, "Characters", `${letters} this text of 43 characters has “g”`],
+        // longer than an address, it can be a secret: none of it is quoted
+        [KEY, "Length", "An address has 40 characters after 0x, and this text has 64"],
+        [KEY.slice(2), "Characters", `${start} this text of 64 characters does not`],
+        [` ${KEY}`, "Characters", `${start} this text of 67 characters does not`],
+        [`${KEY} `, "Characters", `${letters} this text of 67 characters has a space`],
+        [PHRASE, "Characters", `${start} this text of ${PHRASE.length} characters does not`],
         [
           right.replace("B", "b"),
           "Checksum",
@@ -93,6 +108,36 @@ describe("Address", () => {
         );
         const read = yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)(value));
         assert.include(read.message, message);
+      }
+    }),
+  );
+
+  it.effect("a secret where an address goes is in no failure, and in no log", () =>
+    Effect.gen(function* () {
+      for (const secret of [KEY, KEY.slice(2), PHRASE]) {
+        const env = ConfigProvider.fromUnknown({ TREASURY: secret });
+        const readings: ReadonlyArray<Effect.Effect<unknown, Error>> = [
+          Address.make(secret),
+          Schema.decodeUnknownEffect(Address.schema)(secret),
+          Schema.decodeUnknownEffect(Address.checksumSchema)(secret),
+          Schema.decodeUnknownEffect(Address.wireSchema)(secret),
+          Config.schema(Address.schema, "TREASURY").parse(env),
+          Config.schema(Schema.RedactedFromValue(Address.schema), "TREASURY").parse(env),
+        ];
+        for (const reading of readings) {
+          const cause = yield* Effect.flip(Effect.sandbox(reading));
+          const written: Array<string> = [Cause.pretty(cause), String(Cause.squash(cause))];
+          const kept = Logger.make((entry) => {
+            written.push(Logger.formatLogFmt.log(entry));
+            written.push(JSON.stringify(Logger.formatStructured.log(entry)));
+          });
+          yield* Effect.logError("No address", cause).pipe(Effect.provide(Logger.layer([kept])));
+          assert.lengthOf(written, 4);
+          const all = written.join("\n");
+          assert.include(all, "address");
+          assert.notInclude(all, secret.slice(0, 9));
+          assert.notInclude(all, secret.slice(-9));
+        }
       }
     }),
   );
@@ -393,9 +438,10 @@ describe("Hex", () => {
           yield* Effect.flip(Address.fromCreate2({ from, salt: notText, initCodeHash: word })),
         ],
       ] as const;
-      for (const [given, { message, value }] of failures) {
+      for (const [given, { _tag, message, value }] of failures) {
         assert.isBelow(message.length, 200);
-        assert.include(message, "0x0000");
+        // hex shows how it starts. What is longer than an address is said by its length
+        assert.include(message, _tag === "InvalidHexError" ? "0x0000" : "this text");
         // the whole of it is on the failure, for a program that wants it
         assert.strictEqual(value, given);
       }
