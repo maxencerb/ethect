@@ -603,11 +603,14 @@ anvil("Safe.signer", (it) => {
 
   it.effect("says what is wrong with an address that is no Safe, as a signer does", () =>
     Effect.gen(function* () {
-      const refused = yield* Effect.flip(
-        Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(dan.address, alice))),
-      );
-      expect(refused).toMatchObject({ _tag: "SignerError" });
-      expect((refused as Error).message).toContain("is no Safe");
+      // a function of the Safe itself too: it may be deployed later
+      for (const call of [pay(1n), Safe.Contract(dan.address).changeThreshold(1n)]) {
+        const refused = yield* Effect.flip(
+          Tx.submit([call]).pipe(Effect.provide(safeOf(dan.address, alice))),
+        );
+        expect(refused).toMatchObject({ _tag: "SignerError" });
+        expect((refused as Error).message).toContain("is no Safe");
+      }
       expect(yield* Effect.flip(Safe.status(yield* other))).toMatchObject({
         _tag: "SafeError",
         reason: "Unreadable",

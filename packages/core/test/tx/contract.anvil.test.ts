@@ -1,9 +1,10 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { type Address, Signer, Tx } from "../../src/index.ts";
+import { type Address, Delegation, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { Probe, Token } from "../contract/definitions.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
@@ -73,6 +74,31 @@ anvil("a payment where there is no contract", (it) => {
       assert.include(error.message, "1 call went out, and the second did not: There is no");
       assert.strictEqual(yield* Token(token).balanceOf(alice), 5n);
       assert.strictEqual(yield* Eth.getBalance(NOWHERE, "latest"), 0n);
+    }).pipe(Effect.provide(Key), quickly),
+  );
+});
+
+anvil("a call to the account that sends", (it) => {
+  it.effect("is refused until the account runs a contract, and once it stopped", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const call = Probe(alice).set(5n);
+      const refused = Effect.gen(function* () {
+        const requests = Counting.make();
+        const error = yield* Effect.flip(Tx.send(call)).pipe(requests.provide);
+        assert.instanceOf(error, Tx.NoContract);
+        assert.strictEqual(error.to, alice);
+        assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
+      });
+      yield* refused;
+      const first = yield* Tx.send(call).pipe(Tx.delegate(probe));
+      assert.strictEqual(first.logs.length, 1);
+      const next = yield* Tx.send(call);
+      assert.strictEqual(next.logs.length, 1);
+      yield* Delegation.revoke;
+      yield* refused;
+      // a note to oneself
+      yield* Tx.send({ to: alice, data: "0x68656c6c6f" });
     }).pipe(Effect.provide(Key), quickly),
   );
 });

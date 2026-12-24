@@ -341,7 +341,7 @@ and nothing is signed.
 | the first call of a later signature | yes, when its turn comes |
 | the other calls of a signature | no: an earlier call may deploy their contract |
 | raw bytes, ether alone, a deployment | no |
-| a call to the account that sends | no: it loses nothing |
+| a function of the account that sends, wherever it is in the list | yes, unless [the send gives the account its contract](#the-account-that-sends) |
 | a function at the zero address | refused, and the node is not asked |
 | a function at any other address below 2^32, such as `0x…1000` | no: chains keep these for themselves, and some give them no code |
 
@@ -359,6 +359,21 @@ and nothing is signed.
   has no typed reason. A few chains, such as IoTeX, have functions of their own at high addresses
   with no code: call those this way.
 
+### The account that sends
+
+An account can call a function of itself once it runs a contract. Before that, the call would
+succeed and do nothing. So it is refused, in every place of the list: no call before it gives the
+account its contract. It is sent when the send itself does:
+
+- [`Tx.delegate`](/reference/tx/options/#delegate) is piped after it, or it has an
+  [`authorizationList`](#authorizations). Pipe it after `Tx.plan` too, when you plan first.
+- The signer runs calls as one, and equips the account in the same send:
+  [`Delegation.batching`](/reference/delegation/batching/), a smart account that is not deployed
+  yet. A wallet that would upgrade the account does it for several calls, and not for one.
+
+Raw bytes to oneself are sent: they are a note, and run nothing. An account can stop to run its
+contract, so it is asked about each time.
+
 ## Errors
 
 A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
@@ -372,7 +387,7 @@ A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
 | `Tx.Unsupported` | `"gas"` | a local key with no gas set: several calls on a node without `eth_simulateV1`, or on Monad, or [authorizations](#authorizations) the node ignored |
 | `Tx.Unsupported` | `"signing"` | a transaction type the signer cannot sign, an authorization the chain would pass over, or `fields` on a smart account |
 | `Tx.Unsupported` | `"creation"` | a deployment in a wallet's batch, among calls that take several signatures, with a capability, or with authorizations |
-| [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call. Nothing was sent |
+| [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call, or the account calls a function of itself and runs none. Nothing was sent |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out, `cause` why it stopped |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | `"unanswered"` | a wallet that was asked to send did not clearly refuse: look at its activity before you try again |
@@ -396,7 +411,7 @@ The `Signer` is asked. What it sends is its own: see
       <Request to="program" method="Tx.plan(calls, { batch, from })">one step, or `TxUnsupported` `"atomic"`. It checks the first call</Request>
     </Case>
     <Case when="a step that `Tx.plan` did not check">
-      <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract</Request>
+      <Request to="node" method='eth_getCode(to, "pending")'>is there a contract at the first call? Once per contract. The account that sends is asked about each time</Request>
     </Case>
     <Case when="a capability asked as optional">
       <Request to="signer" method="capabilities(from, chainId)" />

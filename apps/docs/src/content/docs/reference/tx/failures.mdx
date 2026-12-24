@@ -548,6 +548,14 @@ ago that the node does not have yet.
 There is no contract at 0x… on chain 1 (Ethereum), so the call was not sent. Check the address and the chain of the transport. If it was just deployed, the node may not have it yet.
 ```
 
+When `to` is the account that sends, the call was a function of the account itself, and the account
+runs no contract. Give it one in the same transaction, with
+[`Tx.delegate`](/reference/tx/options/#delegate):
+
+```text wrap
+0x… is the account that sends, and it runs no contract on chain 1 (Ethereum): the call would have succeeded and done nothing, so it was not sent. Tx.delegate(contract), piped after the send, gives the account a contract in the same transaction. It takes a signer with a key.
+```
+
 In a `Tx.send` of several signatures, the ones before it may be in a block. The send then fails
 with a [`Tx.Partial`](#txpartial): its `cause` is this failure, and its `receipts` are theirs.
 
