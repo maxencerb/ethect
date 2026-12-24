@@ -11,7 +11,7 @@
   "type": "module",
   "scripts": {
     "ready": "vp check && vp run --filter './packages/*' test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
-    "examples": "vp run @ethect/core#build && vp run --filter './examples/*' typecheck && vp run --filter './examples/*' test",
+    "examples": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vp run --filter './examples/*' typecheck && vp run --filter './examples/*' test",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "dev": "vp run @ethect/docs#dev",
     "prepare": "vp config && vp run @ethect/core#build",
@@ -90,6 +90,7 @@
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.4.0",
       "playwright": "1.66.1",
+      "qrcode.react": "^4.2.0",
       "react": "^19.3.1",
       "react-dom": "^19.3.1"
     },

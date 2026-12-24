@@ -13,8 +13,8 @@ import { ethect, eventually, last } from "./ethect.ts";
 // one of its `wallets.ts`, over the popup of a test and a store in memory. `PopupButton` is run
 // as what its hook gives it, and what its two buttons run.
 
-const Sources = (coinbase: TestCoinbase.TestCoinbase, list = CoinbaseWallet.wallets) =>
-  Wallets.all(Wallets.browser, list).pipe(
+const Sources = (coinbase: TestCoinbase.TestCoinbase) =>
+  Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
     Layer.provideMerge(
       CoinbaseWallet.onPopup({
         metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
@@ -35,7 +35,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
       const wallets = useWallets();
       yield* eventually(() => last(wallets.renders).length === 1);
       const [wallet] = last(wallets.renders);
-      assert.strictEqual(wallet!.name, "Coinbase Wallet");
+      assert.strictEqual(wallet!.name, "Coinbase Wallet (passkey)");
       assert.isTrue(Exit.isSuccess(yield* click(Connection.connect(wallet!))));
 
       const button = useStream(CoinbaseWallet.blocked, undefined);
@@ -72,18 +72,14 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
     }),
   );
 
-  it.effect("renamed, and an optional paymaster", () =>
+  it.effect("an optional paymaster", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const coinbase = yield* TestCoinbase.make({ accounts: [alice], chains: [local] });
-      const renamed = CoinbaseWallet.wallets.pipe(
-        Wallets.map((wallet) => ({ ...wallet, name: "Coinbase Wallet (passkey)" })),
-      );
-      const { click } = yield* ethect(Sources(coinbase, renamed));
+      const { click } = yield* ethect(Sources(coinbase));
       const exit = yield* click(
         Effect.gen(function* () {
           const [wallet] = yield* Wallets.get;
-          assert.strictEqual(wallet!.name, "Coinbase Wallet (passkey)");
           yield* Connection.connect(wallet!);
           return yield* Tx.send(
             { to: bob, value: 1n },

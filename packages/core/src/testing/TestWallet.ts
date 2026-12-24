@@ -60,8 +60,9 @@ export interface Options {
   /**
    * What the user answers to a prompt. Default: yes to everything. It is run where a real wallet
    * opens its window, once for each window, and never for a request that opens none: a page that
-   * may read the accounts already is given them again without one. An effect is a user who takes
-   * their time: the request waits for it.
+   * may read the accounts already is given them again without one, and one that asks for the chain
+   * the wallet is on has nothing to wait for. An effect is a user who takes their time: the request
+   * waits for it.
    */
   readonly approve?: (request: Request) => boolean | Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -281,6 +282,16 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       events.emit("chainChanged", `0x${id.toString(16)}`);
     };
 
+    /** The page goes to a chain the wallet knows, once `agreed`. There already, nobody is asked. */
+    const moving = (agreed: Effect.Effect<void, Failure>, id: number) =>
+      Effect.gen(function* () {
+        if (id === (yield* chain)) return;
+        yield* agreed;
+        // What the page asked for on the chain it leaves is refused, as MetaMask does.
+        if (id !== (yield* chain)) withdraw(rejected);
+        switchTo(id);
+      });
+
     /** The accounts the page may read. */
     const shown = () => (permitted ? accounts : []);
     /** What the page may do, as EIP-2255 writes it. */
@@ -361,10 +372,10 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.sendCalls, (asked, { calls, capabilities, chainId, from, id }) =>
         Effect.gen(function* () {
           const account = yield* holding(from);
-          if (chainId !== (yield* chain)) {
+          if (chainId !== (yield* chain) && !Quirks.batchesElsewhere(options.like)) {
             return yield* refusal(5710, `The wallet is not on the chain ${chainId}`);
           }
-          const node = yield* here;
+          const node = yield* nodes.of(chainId);
           if (statusOf(account) === "unsupported") {
             return yield* refusal(5760, "The wallet does not run several calls as one");
           }
@@ -504,17 +515,16 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           if (!(yield* known).includes(chainId)) {
             return yield* refusal(4902, `The wallet does not know the chain ${chainId}`);
           }
-          yield* asked();
-          // What the page asked for on the chain it leaves is refused, as MetaMask does.
-          if (chainId !== (yield* chain)) withdraw(rejected);
-          switchTo(chainId);
+          yield* moving(asked(), chainId);
         }),
       ),
       serve(Wallet.addEthereumChain, (asked, { chainId }) =>
-        Effect.andThen(
-          asked(),
-          Effect.sync(() => void added.add(chainId)),
-        ),
+        Effect.gen(function* () {
+          // Nothing to add: what is left to ask is whether the page goes there.
+          if ((yield* known).includes(chainId)) return yield* moving(asked(), chainId);
+          yield* asked();
+          added.add(chainId);
+        }),
       ),
       serve(Wallet.watchAsset, (asked) => Effect.as(asked(), true)),
       ...(atomic === "none" ? Quirks.without(-32601, lacks) : batching),
@@ -646,9 +656,9 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
   });
 
 /**
- * Over the node of the transport in context. It sends and reads on the chain of that node: on
- * another one, which a test or its user moved it to, it signs messages and refuses the rest
- * (4901). {@link onChains} gives it a node on each.
+ * Over the node of the transport in context. It sends and reads on the chain of that node. On
+ * another one, which a test or its user moved it to, it refuses to send and to read (4901).
+ * {@link onChains} gives it a node on each.
  *
  * It is on the clock of whoever makes it. Undone when the scope closes: a request that waits is
  * refused, as is any that comes after, and every account it ran a batch from has the code it had.

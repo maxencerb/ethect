@@ -191,6 +191,9 @@ signature is `"0x"`, once that transaction is executed.
 
 ## Behavior
 
+- **It plays the page around in the process of the test.** For a page in a real browser,
+  [`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) puts `TestSafe`
+  behind a real frame: copy its `stand-ins`.
 - **The calls run for real.** They come from the Safe, in one transaction that an owner pays for:
   all of them, or none.
 - **The signatures are not the owners'.** The contract at the address of the Safe says that they

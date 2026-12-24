@@ -189,9 +189,7 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
             ...call,
             capabilities: undefined,
           }));
-          const sent = yield* wallet.standard("wallet_sendCalls", [
-            { ...request, calls, chainId: hex(yield* wallet.chain) },
-          ]);
+          const sent = yield* wallet.standard("wallet_sendCalls", [{ ...request, calls }]);
           const hash = (sent as { readonly id: string }).id;
           ops.set(hash, { from, chainId });
           return { id: `Transaction:${hash}` };
@@ -679,6 +677,10 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
 
 /** The codes that are not -32601. Safe{Wallet} asks its node, and gives what that says no code. */
 const missingIn: Partial<Record<Profile["_tag"], number>> = { Rainbow: -32004, Safe: -32000 };
+
+/** Whether a batch runs on the chain it names while the page is on another one. */
+export const batchesElsewhere = (profile: Profile | undefined): boolean =>
+  profile?._tag === "Ambire";
 
 /** The code a method the wallet does not have is refused with. */
 export const missing = (profile: Profile | undefined): number =>

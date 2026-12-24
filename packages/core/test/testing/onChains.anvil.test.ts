@@ -103,6 +103,24 @@ layer(Chains, { timeout: "30 seconds" })("TestWallet.onChains", (it) => {
     }),
   );
 
+  it.effect("sends a batch on the chain it names, like Ambire, whichever the page is on", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const like = TestWallet.profiles.ambire;
+      const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453], like });
+      const before = yield* received(bob);
+      yield* Wallet.sendCalls({
+        version: "2.0.0",
+        from: alice,
+        chainId: 8453,
+        atomicRequired: true,
+        calls: [{ to: bob, value: 5n }],
+      }).pipe(through(wallet));
+      assert.strictEqual(yield* Wallet.chainId().pipe(through(wallet)), 1);
+      assert.deepStrictEqual(yield* received(bob), [before[0]!, before[1]! + 5n]);
+    }),
+  );
+
   it.effect("remembers over a reload which chain has the code of a batch, and puts it back", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;

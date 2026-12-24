@@ -99,11 +99,11 @@ in the cookie. Without the cookie, a reload forgets it, and `reconnect` prompts 
 [`Wallets.browser`](/reference/wallets/#browser) marks the host. It reads what the page and the
 wallet's provider say, and asks the wallet nothing.
 
-| The page has | So it is in |
-| --- | --- |
-| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Live |
-| a provider with `isCoinbaseBrowser`, or `CoinbaseWalletRN/` in the user agent | Coinbase Wallet |
-| a provider with `isTrust`, on a phone | Trust Wallet |
+| The page has | So it is in | A wallet that says no name is listed as |
+| --- | --- | --- |
+| a provider with `isCoinbaseBrowser`, or `CoinbaseWalletRN/` in the user agent | Coinbase Wallet | "Coinbase Wallet" |
+| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Live | "Browser wallet" |
+| a provider with `isTrust`, on a phone | Trust Wallet | "Trust Wallet" |
 
 A wallet that is not recognized is listed as usual, and costs its user one click. The rule is
 strict on purpose: a browser extension taken for a host would prompt as the page loads.

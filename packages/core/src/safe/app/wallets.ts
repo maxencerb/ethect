@@ -18,6 +18,9 @@ import { info } from "./answers.ts";
 import * as Provider from "./provider.ts";
 import { type Around, SafeApp } from "./service.ts";
 
+/** The `id` of the Safe in a list of wallets, and in the state of a connection. */
+export const id = "safe";
+
 /** The Safe the page is opened in, as a wallet with `host: true`. An empty list anywhere else. */
 export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallets)(
   Effect.gen(function* () {
@@ -29,7 +32,7 @@ export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallet
       (exit) => (Exit.isSuccess(exit) ? "Infinity" : 0),
     );
     const safe: Wallet = {
-      id: "safe",
+      id,
       name: "Safe",
       host: true,
       provider: Effect.mapError(

@@ -10,6 +10,7 @@ type Asking<A> = Effect.Effect<A, SafeApp.Error, SafeApp.SafeApp>;
 
 // --- the layers: one speaks to the page around, the other lists the Safe with the wallets ---
 expectType<Same<ReturnType<typeof SafeApp.layer>, Layer.Layer<SafeApp.SafeApp>>>();
+expectType<Same<typeof SafeApp.id, "safe">>();
 expectType<Same<typeof SafeApp.wallets, Layer.Layer<Wallets.Wallets, never, SafeApp.SafeApp>>>();
 
 const App = Signer.connected().pipe(

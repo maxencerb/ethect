@@ -156,7 +156,7 @@ const small = Amount.format(1_239n, 6, { digits: 2 }); // "0.0012"
 ### Thousands, and other languages
 
 `Intl.NumberFormat` is in every browser, and takes the text of `Amount.format`. Leave the choice
-of the digits to `digits`, and let it write all it is given.
+of the digits to `digits`, and let it write all it is given, up to 20 decimals.
 
 ```ts {3,6}
 import { Amount } from "@ethect/core";
@@ -167,8 +167,8 @@ const balance = 1_234_567_891_000n; // USDC
 const shown = english.format(Amount.format(balance, 6, { digits: 4 })); // "1,234,567.891"
 ```
 
-Keep `maximumFractionDigits: 20`: by default it keeps 3 digits, and rounds up as well as down.
-The types are those of `"lib": ["ES2023"]` in your `tsconfig.json`.
+Keep `maximumFractionDigits: 20`: by default it keeps 3 digits, and rounds up as well as down. It
+is enough for a token of up to 20 decimals. The types are those of `"lib": ["ES2023"]` in your `tsconfig.json`.
 
 ## In a Config, a form or an API
 

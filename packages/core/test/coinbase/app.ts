@@ -14,27 +14,29 @@ export const options = {
 export const SIGNATURE = `0x${"5a".repeat(65)}`;
 
 /** A node that signs and sends whatever it is asked, for a wallet no test looks behind. */
-const signing = Transport.Transport.of({
-  request: (method) => {
-    if (method === "eth_chainId") return Effect.succeed("0x2105"); // Base
-    if (method === "eth_blockNumber") return Effect.succeed("0x10");
-    if (method === "eth_estimateGas") return Effect.succeed("0x5208");
-    if (method === "eth_sendTransaction") return Effect.succeed(HASH);
-    if (method === "personal_sign" || method === "eth_signTypedData_v4") {
-      return Effect.succeed(SIGNATURE);
-    }
-    return Effect.die(new Error(`The node was asked ${method}`));
-  },
-});
+const signing = (chainId: number) =>
+  Transport.Transport.of({
+    request: (method) => {
+      if (method === "eth_chainId") return Effect.succeed(`0x${chainId.toString(16)}`);
+      if (method === "eth_blockNumber") return Effect.succeed("0x10");
+      if (method === "eth_estimateGas") return Effect.succeed("0x5208");
+      if (method === "eth_sendTransaction") return Effect.succeed(HASH);
+      if (method === "personal_sign" || method === "eth_signTypedData_v4") {
+        return Effect.succeed(SIGNATURE);
+      }
+      return Effect.die(new Error(`The node was asked ${method}`));
+    },
+  });
 
-/** A wallet of alice's, over a node that takes everything. */
+/** A wallet of alice's, over a node that takes everything, on Base unless it is said. */
 export const wallet = (
   more: Partial<TestCoinbase.Options> & { readonly accounts?: ReadonlyArray<Address.Address> } = {},
+  chainId: number = base.id,
 ) =>
   Effect.provideService(
     TestCoinbase.make({ accounts: [alice], chains: options.chains, ...more }),
     Transport.Transport,
-    signing,
+    signing(chainId),
   );
 
 /** One window of a wallet. */

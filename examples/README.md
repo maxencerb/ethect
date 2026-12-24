@@ -1,12 +1,13 @@
 # Examples
 
-Eight apps to read, run, and copy to start your own. Each is a folder with its own README.
+Nine apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`weth`](./weth)                     | Wrap and unwrap ether, with no framework             | the smallest setup, ether in a call, a balance that follows the chain                     |
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
+| [`connect`](./connect)               | Connect every kind of wallet, in React               | extensions, a phone, a passkey, the app around the page, one list and one dialog          |
 | [`sign-in`](./sign-in)               | Sign in with a wallet, in React, with its server     | one prompt or two, a session in a cookie, a key, a smart account and a Safe               |
 | [`portfolio`](./portfolio)           | What accounts hold on three chains, on a server      | one call per chain, ENS names, node URLs that stay on the server, a chain that is away    |
 | [`indexer`](./indexer)               | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again                                |
@@ -22,7 +23,7 @@ You need [Foundry](https://getfoundry.sh): the apps run on a local chain it star
 the variables of your shell from a script. The commands of the READMEs that take one do without it.
 
 `vp install` builds the library, which the apps read from its `dist`. After a change of it, or a pull,
-`vp run @ethect/core#build` builds it again. The script `dev` of an app does it for you.
+`vp run @ethect/core#build` builds it again, and `vp run @ethect/walletconnect#build` for `connect`. The script `dev` of an app does it for you.
 
 From the root, `vp run examples` builds the library, then type checks and tests all of them.
 

@@ -184,6 +184,23 @@ describe("the timeout of a transport", () => {
       assert.deepStrictEqual(yield* ended(reading, "2 seconds"), Exit.succeed(1n));
     }),
   );
+
+  it.effect("a member that says more than 30 seconds has them for the question of its chain", () =>
+    Effect.gen(function* () {
+      const slow = Transport.http("https://slow.test", { timeout: "2 minutes" });
+      const node = MockHttp.make((body) =>
+        Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1"))).pipe(
+          Effect.delay(body.method === "eth_chainId" ? "1 minute" : 0),
+        ),
+      );
+      const reading = Eth.blockNumber().pipe(
+        Effect.provide(Transport.bare(chain(1).pipe(Transport.fallback([slow])))),
+        Effect.provide(node.layer),
+      );
+      assert.strictEqual(yield* ended(reading, "59 seconds"), undefined);
+      assert.deepStrictEqual(yield* ended(reading, "1 minute"), Exit.succeed(1n));
+    }),
+  );
 });
 
 describe("Transport.Timeout", () => {

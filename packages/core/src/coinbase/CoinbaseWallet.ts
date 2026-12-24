@@ -129,7 +129,13 @@ export const layer = (
   Layer.provide(onPopup(options), Popup.browser);
 
 /**
- * A list of one wallet, `{ id: "com.coinbase.keys", name: "Coinbase Wallet" }`, for
+ * The `id` of this wallet in a list, and in the state of a connection. The one of the extension is
+ * `com.coinbase.wallet`: two wallets of one id are one in a list.
+ */
+export const id = "com.coinbase.keys";
+
+/**
+ * A list of one wallet, `{ id: "com.coinbase.keys", name: "Coinbase Wallet (passkey)" }`, for
  * `Wallets.all`. It is empty in the browser of Coinbase's own app, where `Wallets.browser` has the
  * wallet as the host of the page, and where the `Popup` opens nothing: on a server. A server has
  * no `localStorage` either: give it another store, or layers without this wallet.
@@ -140,9 +146,9 @@ export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Laye
       listed
         ? [
             {
-              // `com.coinbase.wallet` is the extension: two wallets of one id are one in a list
-              id: "com.coinbase.keys",
-              name: "Coinbase Wallet",
+              id,
+              // the extension is "Coinbase Wallet": a user who has both sees two names
+              name: "Coinbase Wallet (passkey)",
               provider: Effect.succeed(provider),
               disconnect,
               cancel,

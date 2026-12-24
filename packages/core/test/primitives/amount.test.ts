@@ -193,6 +193,7 @@ describe("Amount", () => {
       assert.strictEqual(yield* decode(" 1.50 "), 1_500_000n);
       assert.strictEqual(yield* decode("0"), 0n);
       assert.strictEqual(yield* Schema.encodeEffect(Usdc)(1_500_000n), "1.5");
+      assert.strictEqual(yield* Schema.encodeEffect(Usdc)(1_234_567n), "1.234567");
       for (const [text, decimals] of [
         ["1,5", 6],
         ["1.1234567", 6],
@@ -207,6 +208,11 @@ describe("Amount", () => {
       }
       // what could not be read back is not written
       assert.isTrue(yield* Effect.isFailure(Schema.encodeEffect(Usdc)(-1n)));
+      for (const decimals of [Number.NaN, -1, 1.5, 256]) {
+        const writing = Schema.encodeEffect(Amount.schema(decimals))(1n);
+        const { message } = yield* Effect.flip(writing);
+        assert.include(message, refused("1", decimals).message);
+      }
     }),
   );
 

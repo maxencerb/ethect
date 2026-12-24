@@ -41,6 +41,29 @@
         "viem": "catalog:",
       },
     },
+    "examples/connect": {
+      "name": "@ethect/example-connect",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "@ethect/walletconnect": "workspace:*",
+        "effect": "catalog:",
+        "qrcode.react": "catalog:examples",
+        "react": "catalog:examples",
+        "react-dom": "catalog:examples",
+      },
+      "devDependencies": {
+        "@effect/platform-node": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
+        "@types/react-dom": "catalog:examples",
+        "@vitejs/plugin-react": "catalog:examples",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/devnet": {
       "name": "@ethect/examples-devnet",
       "version": "0.0.0",
@@ -373,6 +396,7 @@
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.4.0",
       "playwright": "1.66.1",
+      "qrcode.react": "^4.2.0",
       "react": "^19.3.1",
       "react-dom": "^19.3.1",
     },
@@ -611,6 +635,8 @@
     "@ethect/core": ["@ethect/core@workspace:packages/core"],
 
     "@ethect/docs": ["@ethect/docs@workspace:apps/docs"],
+
+    "@ethect/example-connect": ["@ethect/example-connect@workspace:examples/connect"],
 
     "@ethect/example-indexer": ["@ethect/example-indexer@workspace:examples/indexer"],
 
@@ -1655,6 +1681,8 @@
     "process-ancestry": ["process-ancestry@0.1.0", "", {}, "sha512-tGqJW/UnclpYASFcM6Xh8D8l/BMtaQ9+CSG0vlJSJTcdMM4lDRv4c6H0Pdcsfted+bVczdYSfk2fdukg2gQkZg=="],
 
     "property-information": ["property-information@7.2.0", "", {}, "sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg=="],
+
+    "qrcode.react": ["qrcode.react@4.2.0", "", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA=="],
 
     "radix3": ["radix3@1.1.2", "", {}, "sha512-b484I/7b8rDEdSDKckSSBA8knMpcdsXudlE/LNL639wFoHKwLbEkQFZHWEYwDC0wa0FKUcCY+GAF73Z7wxNVFA=="],
 
