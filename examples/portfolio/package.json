@@ -8,7 +8,7 @@
     "predev": "vp run @ethect/core#build",
     "dev": "vp dev",
     "build": "vp build --outDir dist/client && vp build --ssr src/server.tsx --outDir dist/server",
-    "start": "vp node server.ts",
+    "start": "node server.ts",
     "test": "vp test",
     "typecheck": "tsc --paths null"
   },

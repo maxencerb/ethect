@@ -32,10 +32,30 @@ const names: Record<Id, string> = {
 
 const events = ["accountsChanged", "chainChanged", "connect", "disconnect"];
 
+interface Asked {
+  readonly method: string;
+  readonly params?: unknown;
+}
+
+// Until `TestWallet` gives gas a margin, as wallets do: on a fork, a swap that is mined a few seconds
+// after its estimate takes a little more.
+const withMargin = async (provider: Wallets[Id]["provider"], asked: Asked): Promise<Asked> => {
+  if (asked.method !== "eth_sendTransaction") return asked;
+  const [sent] = asked.params as [object];
+  if ("gas" in sent) return asked;
+  return provider.request({ method: "eth_estimateGas", params: [sent] }).then(
+    (gas) => {
+      const more = (BigInt(gas as string) * 3n) / 2n;
+      return { ...asked, params: [{ ...sent, gas: `0x${more.toString(16)}` }] };
+    },
+    () => asked, // it would revert: the wallet says so itself
+  );
+};
+
 const body = async (request: IncomingMessage) => {
   let text = "";
   for await (const chunk of request) text += chunk;
-  return JSON.parse(text) as { readonly method: string; readonly params?: unknown };
+  return JSON.parse(text) as Asked;
 };
 
 /**
@@ -70,7 +90,9 @@ export const handler = (wallets: Wallets) => {
     const id = ids.find((id) => id === path);
     if (id !== undefined && request.method === "POST") {
       try {
-        return json({ result: await wallets[id].provider.request(await body(request)) });
+        const { provider } = wallets[id];
+        const asked = await withMargin(provider, await body(request));
+        return json({ result: await provider.request(asked) });
       } catch (error) {
         const { code, message, data } = error as { code: number; message: string; data?: unknown };
         return json({ error: { code, message, data } });

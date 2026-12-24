@@ -49,6 +49,8 @@ contract MetaMorpho {
     ) external {
         (name, symbol, asset, MORPHO, fee, withdrawQueue) = (name_, symbol_, asset_, morpho, fee_, queue);
         cap = type(uint256).max;
+        // What it lends from the start is someone's: a share is worth one dollar.
+        totalSupply = totalAssets() * OFFSET;
     }
 
     function setCap(uint256 cap_) external {

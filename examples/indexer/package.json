@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "predev": "vp run @ethect/core#build",
-    "dev": "vp node scripts/dev.ts",
+    "dev": "node scripts/dev.ts",
     "test": "vp test",
     "typecheck": "tsc --paths null"
   },

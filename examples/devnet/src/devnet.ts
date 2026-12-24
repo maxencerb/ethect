@@ -76,6 +76,7 @@ const ours = Effect.gen(function* () {
   const morpho = Morpho(Addresses.MORPHO);
   for (const [index, vault] of vaults.entries()) {
     yield* Anvil.setCode(vault.address, Contracts.MetaMorpho.runtime);
+    yield* Anvil.dealERC20(vault.address, vault.asset, vault.assets);
     // One market per vault, told apart by its loan to value.
     const market = {
       loanToken: vault.asset,
@@ -97,7 +98,6 @@ const ours = Effect.gen(function* () {
       morpho.setSupplyShares(id, vault.address, vault.assets),
       Vault(vault.address).init(vault.name, vault.symbol, vault.asset, Addresses.MORPHO, FEE, [id]),
     ]);
-    yield* Anvil.dealERC20(vault.address, vault.asset, vault.assets);
   }
 });
 

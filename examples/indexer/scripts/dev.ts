@@ -25,6 +25,7 @@ const history = Effect.gen(function* () {
   yield* Devnet.setUp();
   const fromBlock = (yield* Eth.blockNumber()) + 1n;
   const [alice] = yield* Eth.accounts();
+  yield* Tx.send(Devnet.Dollar(USDC).mint(alice!, Devnet.DEAL));
   yield* Tx.send(usdc.approve(VAULT, Devnet.DEAL));
   for (let i = 1n; i <= 20n; i++) yield* Tx.send(vault.deposit(i * Devnet.DOLLAR, alice!));
   return fromBlock;

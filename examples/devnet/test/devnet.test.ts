@@ -12,16 +12,18 @@ layer(Devnet.layer(), { excludeTestServices: true })("the devnet", (it) => {
   it.effect("has the contracts of mainnet, and users with dollars", () =>
     Effect.gen(function* () {
       const [alice] = yield* Eth.accounts();
-      const { symbol, name, assets, usdc, usdt } = yield* Call.all({
+      const { symbol, name, assets, share, usdc, usdt } = yield* Call.all({
         symbol: Erc20(Addresses.WETH).symbol(),
         name: Erc4626(Addresses.STEAKHOUSE_USDC).name(),
         assets: Erc4626(Addresses.STEAKHOUSE_USDC).totalAssets(),
+        share: Erc4626(Addresses.STEAKHOUSE_USDC).convertToAssets(10n ** 18n),
         usdc: Erc20(Addresses.USDC).balanceOf(alice!),
         usdt: Erc20(Addresses.USDT).balanceOf(alice!),
       });
       assert.strictEqual(symbol, "WETH");
       assert.strictEqual(name, "Steakhouse USDC");
       assert.strictEqual(assets, 52_000_000n * Devnet.DOLLAR);
+      assert.strictEqual(share, Devnet.DOLLAR);
       assert.deepStrictEqual([usdc, usdt], [Devnet.DEAL, Devnet.DEAL]);
     }),
   );
