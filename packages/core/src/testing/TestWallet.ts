@@ -97,12 +97,14 @@ const toWire = (error: Transport.Error | CodecError): Failure =>
     ? { code: error.code, message: error.message, data: error.data }
     : { code: -32603, message: error.message };
 
+const lacks = (method: string) => `The wallet does not have the method ${method}`;
+
 /** A method this wallet does not have: refused with `code`, 4200 or -32601 by the wallet. */
 const absent =
   (code: number) =>
   (method: string): MockProvider.Handler => ({
     method,
-    respond: () => refusal(code, `The wallet does not have the method ${method}`),
+    respond: () => refusal(code, lacks(method)),
   });
 
 /**
@@ -310,11 +312,7 @@ export const make = (
           Effect.sync(() => void added.add(chainId)),
         ),
       ),
-      ...(atomic === "none"
-        ? ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
-            absent(-32601),
-          )
-        : batching),
+      ...(atomic === "none" ? Quirks.without(-32601, lacks) : batching),
       // It pushes nothing: a subscription passed on to the node would never be heard of again.
       ...["eth_subscribe", "eth_unsubscribe"].map(absent(4200)),
     ];
@@ -339,7 +337,6 @@ export const make = (
             chain,
             known,
             statusOf,
-            standing: (hash) => node(Batch.standing(hash)),
             standard: (method, params) => respond(handlers, method, params),
           });
 

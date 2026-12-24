@@ -8,8 +8,7 @@
  */
 import { Effect } from "effect";
 import * as Address from "../primitives/Address.ts";
-import type * as Hash from "../primitives/Hash.ts";
-import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import { chainOf } from "../signer/wallet/typedData.ts";
 import type * as MockProvider from "./MockProvider.ts";
 import type { Options, Profile } from "./TestWallet.ts";
 
@@ -28,16 +27,18 @@ export interface Wallet {
   readonly known: Effect.Effect<ReadonlyArray<number>, Failure>;
   /** What it says of batches for an account: one that agreed to an upgrade has it. */
   readonly statusOf: (account: Address.Address) => Atomic;
-  /** Where a transaction stands, on the node. */
-  readonly standing: (
-    hash: Hash.Hash,
-  ) => Effect.Effect<Receipt.Receipt | "pending" | "dropped", Failure>;
   /** What a wallet that answers as EIP-5792 writes it answers. */
   readonly standard: (method: string, params: unknown) => Effect.Effect<unknown, unknown>;
 }
 
 const refusal = (code: number, message: string, data?: unknown): Effect.Effect<never, Failure> =>
   Effect.fail({ code, message, ...(data === undefined ? {} : { data }) });
+
+/** Whether a request was refused with this code. */
+const refusedWith =
+  (code: number) =>
+  (error: unknown): boolean =>
+    (error as Partial<Failure>).code === code;
 
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
 
@@ -57,6 +58,12 @@ const sendCallsOf = (params: unknown): Readonly<Record<string, unknown>> => {
     ? (request as Record<string, unknown>)
     : {};
 };
+
+/** What the status of a batch has, as EIP-5792 writes it, of what a wallet writes its own way. */
+interface Status {
+  readonly status: number;
+  readonly receipts: ReadonlyArray<{ readonly gasUsed: string; readonly blockNumber: string }>;
+}
 
 /** The account a param names, read in any case, when the wallet holds it. */
 const held = (wallet: Wallet, address: unknown) =>
@@ -93,14 +100,10 @@ const givenChains = (wallet: Wallet) => {
 
 /** A user who refuses the upgrade of their account refuses the request: 4001, and not 5750. */
 const refusedUpgrade = <A>(sending: Effect.Effect<A, unknown>): Effect.Effect<A, unknown> =>
-  Effect.catchIf(
-    sending,
-    (error) => (error as Partial<Failure>).code === 5750,
-    () => refusal(4001, "User rejected the request."),
-  );
+  Effect.catchIf(sending, refusedWith(5750), () => refusal(4001, "User rejected the request."));
 
-/** The three methods of EIP-5792, each refused with `code`. */
-const without = (code: number, message: (method: string) => string) =>
+/** Refuses each method of EIP-5792 with `code`. */
+export const without = (code: number, message: (method: string) => string) =>
   ["wallet_getCapabilities", "wallet_sendCalls", "wallet_getCallsStatus"].map(
     (method): MockProvider.Handler => ({
       method,
@@ -214,10 +217,12 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
           ) {
             return yield* invalid;
           }
-          const standing = yield* wallet.standing(identifier as Hash.Hash);
+          const { status, receipts } = (yield* wallet.standard("wallet_getCallsStatus", [
+            identifier,
+          ])) as Status;
+          const [receipt] = receipts;
           // Pending, and failed off chain: the status alone.
-          if (standing === "pending") return { status: 100 };
-          if (standing === "dropped") return { status: 400 };
+          if (receipt === undefined) return { status };
           return {
             version: "2.0.0",
             id: { type, identifier, bundler },
@@ -226,13 +231,11 @@ const ambire = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
             status: 200,
             receipts: [
               {
+                ...receipt,
                 logs: [],
-                status: standing.status === "reverted" ? "0x0" : "0x1",
                 chainId: hex(chainId),
-                blockHash: standing.blockHash,
-                gasUsed: toBeHex(standing.gasUsed),
-                blockNumber: Number(standing.blockNumber),
-                transactionHash: standing.transactionHash,
+                gasUsed: toBeHex(BigInt(receipt.gasUsed)),
+                blockNumber: Number(receipt.blockNumber),
               },
             ],
           };
@@ -367,10 +370,8 @@ const rainbow = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
     {
       method: "wallet_addEthereumChain",
       respond: (params) =>
-        Effect.catchIf(
-          add.respond(params),
-          (error) => (error as Partial<Failure>).code === 4001,
-          () => refusal(-32003, "User rejected the request."),
+        Effect.catchIf(add.respond(params), refusedWith(4001), () =>
+          refusal(-32003, "User rejected the request."),
         ),
     },
     ...["wallet_getPermissions", "wallet_requestPermissions"].map((method) => ({
@@ -458,8 +459,36 @@ const rabby = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => [
   })),
 ];
 
-/** The handlers of a profile, to put before those of the wallet it changes. */
-export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
+/**
+ * How each refuses typed data for another chain than the one it is on. EIP-712 says to refuse it,
+ * and with no code.
+ */
+const mismatches: Readonly<
+  Record<Profile["_tag"], readonly [code: number, message: (asked: number, on: number) => string]>
+> = {
+  Ambire: [
+    -32600,
+    (asked, on) =>
+      `The domain chainId (${asked}) does not match the current network chainId (${on})`,
+  ],
+  MetaMask: [
+    -32603,
+    (asked, on) => `Provided chainId "${asked}" must match the active chainId "${on}"`,
+  ],
+  Rainbow: [-32600, () => "Chain Id mismatch"],
+  Rabby: [-32602, () => "chainId should be same as current chainId"],
+};
+
+/** The chain of the typed data in a request, when it can be read. */
+const typedFor = (params: unknown): number | undefined => {
+  try {
+    return chainOf(JSON.parse((params as ReadonlyArray<string>)[1]!));
+  } catch {
+    return undefined;
+  }
+};
+
+const handlers = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
   switch (profile._tag) {
     case "Ambire":
       // with `atomic: "none"`, a wallet with no EIP-5792 at all
@@ -471,6 +500,22 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
     case "Rabby":
       return rabby(wallet);
   }
+};
+
+/** The handlers of a profile, to put before those of the wallet it changes. */
+export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
+  const typedData = "eth_signTypedData_v4";
+  const sign = (params: unknown) =>
+    Effect.gen(function* () {
+      const [asked, on] = [typedFor(params), yield* wallet.chain];
+      const [code, message] = mismatches[profile._tag];
+      return yield* asked === undefined || asked === on
+        ? wallet.standard(typedData, params)
+        : refusal(code, message(asked, on));
+    });
+  const standard: Wallet["standard"] = (method, params) =>
+    method === typedData ? sign(params) : wallet.standard(method, params);
+  return [...handlers(profile, { ...wallet, standard }), { method: typedData, respond: sign }];
 };
 
 /** The code a method the wallet does not have is refused with. */

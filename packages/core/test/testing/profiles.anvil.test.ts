@@ -539,6 +539,33 @@ anvil("TestWallet like Rabby", (it) => {
   );
 });
 
+anvil("TestWallet like any of them", (it) => {
+  it.effect.each([
+    { like: ambire, code: -32600 },
+    { like: metamask, code: -32603 },
+    { like: rabby, code: -32602 },
+    { like: rainbow, code: -32600 },
+  ])("signs typed data for the chain it is on: $like._tag refuses another", ({ like, code }) =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], like });
+      const mail = (chainId: number) =>
+        JSON.stringify({
+          domain: { chainId },
+          primaryType: "Mail",
+          types: {
+            EIP712Domain: [{ name: "chainId", type: "uint256" }],
+            Mail: [{ name: "contents", type: "string" }],
+          },
+          message: { contents: "Hello" },
+        });
+      const elsewhere = refusal(wallet, "eth_signTypedData_v4", [alice, mail(8453)]);
+      assert.strictEqual((yield* elsewhere).code, code);
+      yield* ask(wallet, "eth_signTypedData_v4", [alice, mail(ANVIL)]);
+    }),
+  );
+});
+
 anvil("TestWallet: silent methods", (it) => {
   it.effect("takes them and answers none until unlocked, and everything else meanwhile", () =>
     Effect.gen(function* () {
