@@ -102,6 +102,23 @@ anvil("The account of a key that runs a contract of its own", (it) => {
     }),
   );
 
+  it.effect("sends nothing when `encode` of the contract names no function", () =>
+    Effect.gen(function* () {
+      const { token, delegate } = yield* deployed;
+      const { operations, provide } = recorded();
+      const short = { address: delegate.address, encode: () => Effect.succeed("0x12" as const) };
+      const error = yield* Effect.flip(Tx.send(giving(token, alice))).pipe(
+        Effect.provide(running(short)),
+        provide,
+        Effect.provide(TestBundler.layer()),
+      );
+      assert.strictEqual(error._tag, "SignerError");
+      assert.include(error.message, `${delegate.address} gave 0x12, which calls no function`);
+      assert.deepStrictEqual(operations, []);
+      assert.deepStrictEqual(yield* Delegation.of(alice), Option.none());
+    }),
+  );
+
   it.effect("is the account of the signer it is told", () =>
     Effect.gen(function* () {
       const { delegate } = yield* deployed;
