@@ -42,8 +42,10 @@ expectType<
 expectType<Same<typeof Amount.ether, bigint>>();
 export const tip: bigint = Amount.ether / 100n;
 const amount = Amount.parse("1.5", 6);
-expectType<Same<typeof amount, Effect.Effect<bigint, Amount.AmountError>>>();
-expectType<Same<Amount.Error, Amount.AmountError>>();
+expectType<Same<typeof amount, Effect.Effect<bigint, Amount.Error>>>();
+expectType<Same<Amount.Error["_tag"], "AmountError">>();
+// one class, one name
+expectType<Same<Extract<keyof typeof Amount, `${string}Error`>, "Error">>();
 // digits, a point and a sign: what `Intl.NumberFormat` takes with no cast
 expectType<Same<ReturnType<typeof Amount.format>, `${number}`>>();
 export const dollars = new Intl.NumberFormat("en").format(Amount.format(1_500_000n, 6));
