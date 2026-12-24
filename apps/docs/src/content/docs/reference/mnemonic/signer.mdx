@@ -59,7 +59,7 @@ const Accounts = Layer.unwrap(
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender, Mnemonic.Error>`
+`Layer<Signer.Signer | Signer.Sender | Signer.Authorizer, Mnemonic.Error>`
 
 A layer that provides what `Signer.privateKey` provides, with one account per path, in the
 order of `paths`.

@@ -51,7 +51,10 @@ const signsOnly = Effect.gen(function* () {
   return Signing.privateKey(yield* Mnemonic.privateKey(seed, Mnemonic.path(0)));
 });
 expectType<
-  Same<typeof signsOnly, Effect.Effect<Layer.Layer<Signer.Signer, Signer.Error>, Mnemonic.Error>>
+  Same<
+    typeof signsOnly,
+    Effect.Effect<Layer.Layer<Signer.Signer | Signer.Authorizer, Signer.Error>, Mnemonic.Error>
+  >
 >();
 
 // --- a new key, with no phrase ------------------------------------------------------------------
