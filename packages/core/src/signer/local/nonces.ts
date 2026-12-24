@@ -4,6 +4,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import type * as Signer from "../Signer.ts";
 import * as Counter from "./counter.ts";
+import { Held } from "./deliver.ts";
 import * as Refusals from "../refusals.ts";
 
 // Their types are declared in the file of their module, `Signer`, which gives the value
@@ -62,17 +63,21 @@ const attempt = <A, E, R>(
 
 /**
  * Sends an empty transaction at each nonce given back that accepted
- * transactions wait behind. A hole that cannot be filled stays one: that is
+ * transactions wait behind, or at each one below `held`, which a node takes nothing above. A hole that cannot be filled stays one: that is
  * logged, and is not the failure of the send that found it.
  */
 const fill = Effect.fnUntraced(
-  function* (counter: Counter.Counter, chainId: number) {
+  function* (counter: Counter.Counter, chainId: number, held?: number) {
     const filler = yield* Filler;
     if (filler === undefined) return;
-    for (const nonce of yield* Counter.gaps(counter)) {
+    const gaps =
+      held === undefined
+        ? yield* Counter.gaps(counter)
+        : counter.holes.filter((hole) => hole < held);
+    for (const nonce of gaps) {
       const filling = Effect.andThen(
         Effect.logWarning(
-          `The nonce ${nonce} of ${counter.account} on chain ${chainId} was given back, and transactions above it were accepted: an empty transaction is sent in its place`,
+          `The nonce ${nonce} of ${counter.account} on chain ${chainId} was given back, and transactions above it wait: an empty transaction is sent in its place`,
         ),
         filler(nonce),
       );
@@ -83,7 +88,7 @@ const fill = Effect.fnUntraced(
       );
     }
   },
-  (filled, counter, chainId) =>
+  (filled, counter, chainId, _held?: number) =>
     Effect.catch(filled, (error) =>
       Effect.logWarning(
         `A nonce of ${counter.account} on chain ${chainId} could not be filled`,
@@ -118,7 +123,11 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
     ) {
       const counter = yield* Counter.of(account, chainId);
       const flight = flightOf(counter);
-      const once = attempt(counter, count, send);
+      const once = attempt(counter, count, (nonce) =>
+        gap === "fill"
+          ? Effect.provideService(send(nonce), Held, fill(counter, chainId, nonce))
+          : send(nonce),
+      );
       const exit = yield* Effect.acquireUseRelease(
         Effect.sync(() => flight.asked++),
         () =>

@@ -10,8 +10,8 @@
  *   no answer                    the same bytes again, for 2 minutes, then that failure
  *   it is over its rate          the same: it did not take the bytes, so no answer is lost
  *   "in-flight transaction        the same bytes again, for 2 minutes, then the refusal: the node
- *   limit reached for              takes them once the one before is mined (EIP-7702)
- *   delegated accounts"
+ *   limit reached for              takes them once the one before is mined (EIP-7702). `Held` runs
+ *   delegated accounts"            each time: the one before may be a nonce that was given back
  *   "already known"              eth_getTransactionByHash. Not there: the same bytes again, for
  *                                15 seconds, then the hash
  *   "nonce too low"              eth_getTransactionByHash: it may be the one that used the nonce
@@ -24,7 +24,7 @@
  *                                  anything else   the failure of the lost answer
  * ```
  */
-import { Data, Duration, Effect, Schedule } from "effect";
+import { Context, Data, Duration, Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -59,6 +59,15 @@ export const unanswered = (error: Transport.Error): boolean =>
     error.reason._tag !== "Unserializable" &&
     error.reason._tag !== "Closed" &&
     !isMismatch(error));
+
+/**
+ * What is done each time a node says that the account has something else to send first (EIP-7702).
+ * A strategy of nonces fills what it was given back below: the bytes would wait for that in vain.
+ */
+export const Held: Context.Reference<Effect.Effect<void, never, Transport.Transport>> =
+  Context.Reference<Effect.Effect<void, never, Transport.Transport>>("@ethect/core/Signer/Held", {
+    defaultValue: () => Effect.void,
+  });
 
 /** An answer that was lost: the bytes may have arrived. */
 const isLost = (error: Transport.Error): error is TransportError =>
@@ -98,6 +107,7 @@ export const deliver: (signed: {
 }) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* ({ raw, hash }) {
     const { send } = yield* Broadcast;
+    const held = yield* Held;
     /** The first answer that was lost. */
     let lost: TransportError | undefined;
     /** Whether the node said once that it has the transaction. */
@@ -129,6 +139,7 @@ export const deliver: (signed: {
           if (isLost(error)) lost ??= error;
         }),
       ),
+      Effect.tapError((error) => (Refusals.of(error) === "busy" ? held : Effect.void)),
       Effect.retry({ while: passing, schedule: again }),
       Effect.catchTag("TransportError", (error) => Effect.fail(lost ?? error)),
       Effect.catchTag("RpcError", refused),

@@ -186,7 +186,8 @@ for the transaction, and `n + 1` for the authorization. Both built-in strategies
 `n + 2` next. When the transaction is refused, both are given back.
 
 From then on, most nodes hold one pending transaction of the account. The signer sends the same
-bytes again, for two minutes, until the node takes them. Leave such an account on `serial`, and
+bytes again, for two minutes, until the node takes them. With `pipelined`, a nonce given back below
+them is filled at once, since the node takes nothing above it. Leave such an account on `serial`, and
 use another key to send many at once.
 
 An authorization that went out is good until the account sends again, also after its transaction
