@@ -14,7 +14,8 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 /**
  * The storage of the page, for the wallets that keep something for the next visit. Where the
- * browser refuses it, it is memory: the wallets work, and are connected again on the next visit.
+ * browser refuses it, it is memory: the wallets work, and the user connects them again on the next
+ * visit.
  */
 export const storage: Layer.Layer<KeyValueStore.KeyValueStore> = Layer.unwrap(
   Effect.suspend(() =>

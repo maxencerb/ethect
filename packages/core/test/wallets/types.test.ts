@@ -108,6 +108,8 @@ describe("types of Connection", () => {
       expectTypeOf(state).toEqualTypeOf<Connection.Connecting>();
       // @ts-expect-error a wallet that is being asked has given no account yet
       void state.accounts;
+      // the account to go on showing, when it takes the place of a wallet
+      expectTypeOf(state.replaces?.accounts[0]).toEqualTypeOf<Address.Address | undefined>();
     }
   });
 
@@ -117,6 +119,9 @@ describe("types of Connection", () => {
     >();
     expectTypeOf(Connection.reconnect).toEqualTypeOf<
       Effect.Effect<Connection.State, never, Connection.Connection>
+    >();
+    expectTypeOf(Connection.cancel).toEqualTypeOf<
+      Effect.Effect<void, never, Connection.Connection>
     >();
     expectTypeOf(Connection.disconnect).toEqualTypeOf<
       Effect.Effect<void, never, Connection.Connection>
@@ -148,6 +153,9 @@ describe("types of Connection", () => {
 
   it("writes the state as a cookie, and reads it from the text of cookies or from none", () => {
     expectTypeOf(Connection.toCookie(state)).toEqualTypeOf<string>();
+    const options: Connection.CookieOptions = { name: "wallet", partitioned: true };
+    void Connection.toCookie(state, options);
+    void Connection.remembered({ ...options, reconnectTimeout: "5 seconds" });
     expectTypeOf(Connection.fromCookie("")).toEqualTypeOf<
       Connection.Disconnected | Connection.Reconnecting
     >();

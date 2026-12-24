@@ -1,5 +1,5 @@
 /**
- * The connection that the next visit finds again. Three things of this folder, and nothing else:
+ * The connection that the next visit finds again. Three things of this folder:
  *
  * ```text
  * fromCookie(document.cookie)                   the `initial` of `layer`
@@ -7,39 +7,57 @@
  * reconnect                                     once, when the layer is built
  * ```
  *
- * It has no state of its own. A page that is rendered on a server, or that keeps the connection in
- * another store, writes these three itself.
+ * A wallet that does not answer at a visit is not forgotten: it was late, or locked, or this browser
+ * has it no more. What the cookie has:
+ *
+ * ```text
+ * connected                                  that wallet
+ * connecting to B                            B as `asked`, beside the wallet that was connected, if one was
+ * connecting, given up or refused            the wallet that was connected, if one was
+ * disconnected by the user or by the wallet  nothing, and the wallet the user `left`
+ * disconnected since the wallet did not
+ * answer at this visit                       what it had before: it is asked again at the next one
+ * ```
+ *
+ * In a frame, a cookie that is not there once it was written is written again with `partitioned`,
+ * and so is each one after it. The site around is another one: Safe{Wallet}, for an app it opens.
  */
 import { type Duration, Effect, Layer, Option, Stream } from "effect";
+import type { CookieOptions, State } from "../Connection.ts";
 import type { Wallets } from "../service.ts";
 import { fromCookie, toCookie } from "./cookie.ts";
 import { layer } from "./layer.ts";
 import { Connection } from "./service.ts";
+import { disconnected } from "./state.ts";
+
+type Settled = Exclude<State, { readonly status: "connecting" }>;
+
+/** What is written of each state, from what the page started with. */
+const writing = (initial: Settled) => {
+  let known = initial;
+  return (state: State): State => {
+    const settled = state.status === "connecting" ? (state.replaces ?? disconnected) : state;
+    const unanswered =
+      known.status === "reconnecting" &&
+      settled.status === "disconnected" &&
+      settled.left === undefined;
+    if (!unanswered) known = settled;
+    if (state.status !== "connecting") return known;
+    return known.status === "disconnected" ? state : { ...state, replaces: known };
+  };
+};
 
 /**
- * `Connection.layer` for a page that only the browser renders: it starts from the connection its
- * cookie holds, keeps the cookie in step with the wallet, and runs `Connection.reconnect` once.
- * Where there is no `document`, it is `Connection.layer()`.
+ * `Connection.layer` for a page, whether a server renders it or not: it starts from the connection
+ * its cookie holds, keeps the cookie in step with the wallet, and runs `Connection.reconnect` once.
+ * Where there is no `document`, on a server, it is `Connection.layer()`.
  *
- * These are `fromCookie`, `toCookie` and `reconnect`. A page rendered on a server, or another
- * store, takes the three in its place.
+ * These are `fromCookie`, `toCookie` and `reconnect`. Another store takes the three in its place.
  */
 export const remembered = (
-  options: {
+  options: CookieOptions & {
     /** How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds. */
     readonly reconnectTimeout?: Duration.Input;
-    /** The name of the cookie. Default `"connection"`. */
-    readonly name?: string;
-    /** How long the browser keeps it. Default a year. */
-    readonly maxAge?: Duration.Input;
-    /** Default `"/"`: every page of the site reads it. */
-    readonly path?: string;
-    /** Left out by default: the cookie is for the host that set it, and not its subdomains. */
-    readonly domain?: string;
-    /** Only sent over HTTPS. Default `false`, and always `true` with `sameSite: "none"`. */
-    readonly secure?: boolean;
-    /** Default `"lax"`. */
-    readonly sameSite?: "strict" | "lax" | "none";
   } = {},
 ): Layer.Layer<Connection, never, Wallets> =>
   Layer.suspend(() => {
@@ -50,14 +68,39 @@ export const remembered = (
     const write = Option.liftThrowable((cookie: string) => {
       page.cookie = cookie;
     });
+    const initial = fromCookie(Option.getOrUndefined(read()), options);
+    const written = writing(initial);
+
+    const has = (cookie: string) =>
+      Option.exists(read(), (held) => held.split("; ").includes(cookie.split(";")[0]!));
+    const framed = typeof window !== "undefined" && window.parent !== window;
+    // An app that said which cookie it wants gets that one.
+    let mayChange =
+      framed && options.partitioned === undefined && (options.sameSite ?? "none") === "none";
+    let attributes: CookieOptions = options;
+    const keep = (state: State) => {
+      const cookie = toCookie(state, attributes);
+      write(cookie);
+      if (!mayChange || has(cookie)) return;
+      mayChange = false;
+      attributes = { ...options, partitioned: true };
+      write(toCookie(state, attributes));
+    };
+
     const kept = Connection.use(({ changes, reconnect }) =>
       Effect.andThen(
         Effect.forkScoped(
-          Stream.runForEach(changes, (state) => Effect.sync(() => write(toCookie(state, options)))),
+          changes.pipe(
+            Stream.map(written),
+            // The same again is not written: another tab may have changed the cookie since.
+            Stream.changes,
+            Stream.runForEach((state) => Effect.sync(() => keep(state))),
+          ),
+          { startImmediately: true },
         ),
-        Effect.forkScoped(reconnect),
+        // Whoever signs as the page opens waits for the reconnection: it has to run by then.
+        Effect.forkScoped(reconnect, { startImmediately: true }),
       ),
     );
-    const initial = fromCookie(Option.getOrUndefined(read()), options);
     return Layer.provideMerge(Layer.effectDiscard(kept), layer({ ...options, initial }));
   });
