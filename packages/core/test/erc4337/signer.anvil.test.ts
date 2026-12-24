@@ -1,7 +1,15 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { type Address, Revert, RpcError, Signer, TransportError, Tx } from "../../src/index.ts";
+import {
+  type Address,
+  Blob,
+  Revert,
+  RpcError,
+  Signer,
+  TransportError,
+  Tx,
+} from "../../src/index.ts";
 import { Anvil } from "../../src/rpc.ts";
 import type { StateOverride } from "../../src/rpc/shapes/execution/StateOverride.ts";
 import { TestBundler } from "../../src/testing.ts";
@@ -448,13 +456,18 @@ anvil("A smart account: what is refused", (it) => {
         yield* Effect.flip(Tx.send({ data: "0x00" })),
         yield* Effect.flip(Tx.send(one, { fields: { nonce: 4 } })),
         yield* Effect.flip(
+          Tx.send(one, {
+            fields: { sidecar: new Blob.Sidecar({ blobs: [], commitments: [], proofs: [] }) },
+          }),
+        ),
+        yield* Effect.flip(
           Tx.send(one, { capabilities: { paymasterService: { url: "https://example.com" } } }),
         ),
         yield* Effect.flip(Signer.signTransaction(one)),
       ];
       assert.deepStrictEqual(
         reasons.map((error) => error._tag === "TxUnsupported" && error.reason),
-        ["creation", "signing", "capability", "signing"],
+        ["creation", "signing", "signing", "capability", "signing"],
       );
     }).pipe(Effect.provide(Owned())),
   );

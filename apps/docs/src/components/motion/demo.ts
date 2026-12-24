@@ -14,6 +14,7 @@ export const devices = {
   Gateway: "Service",
   Bundler: "Service",
   Paymaster: "Service",
+  Beacon: "Service",
   KMS: "Service",
   Device: "Signer",
   Mock: "Service",

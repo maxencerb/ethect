@@ -6,8 +6,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Logger } from "effect";
 import { keccak256 } from "viem";
-import { type Hex, RpcError, Signer, Transaction, Transport, Tx } from "../../src/index.ts";
+import { Blob, type Hex, RpcError, Signer, Transaction, Transport, Tx } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
+import { first, sidecarOf } from "../fixtures/blobs.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { alice, ANVIL, bob, keyOf } from "../signer/local/kit.ts";
 
@@ -91,48 +92,61 @@ describe("pipelined nonces, with a transaction that delegates", () => {
     }).pipe(Effect.provide(Fast)),
   );
 
-  // Geth and others take nothing above a gap of an account that delegates
-  it.live("a nonce given back is filled at once for one the node holds behind it", () =>
-    Effect.gen(function* () {
-      const taken: Array<Transaction.Unsigned> = [];
-      let holds = 0;
-      const send = Effect.fnUntraced(function* (raw: Hex.Hex) {
-        const { transaction } = ok(Transaction.parseResult(raw));
-        if (transaction.nonce !== taken.length) {
-          holds += 1;
-          const message = "gapped-nonce tx from delegated accounts";
-          return yield* RpcError.fromWire({ code: -32000, message });
-        }
-        if (transaction.value === 1n) {
-          yield* Effect.repeat(Effect.sleep("1 millis"), { until: () => holds > 0 });
-          return yield* RpcError.fromWire({ code: -32000, message: "transaction underpriced" });
-        }
-        taken.push(transaction);
-        return keccak256(raw);
-      });
-      const provide = Effect.provideService(
-        Transport.Transport,
-        Transport.Transport.of({
-          request: (method, params) =>
-            method === "eth_sendRawTransaction"
-              ? send((params as ReadonlyArray<Hex.Hex>)[0]!)
-              : Effect.succeed(answers[method]),
-        }),
-      );
-      const outcomes = yield* Effect.all([pay(1n), pay(2n)].map(Effect.result), {
-        concurrency: "unbounded",
-      }).pipe(provide, Effect.provide(Logger.layer([])));
-      assert.deepStrictEqual(
-        outcomes.map(({ _tag }) => _tag),
-        ["Failure", "Success"],
-      );
-      assert.deepStrictEqual(
-        taken.map(({ nonce, value }) => [nonce, value]),
-        [
-          [0, 0n],
-          [1, 2n],
-        ],
-      );
-    }).pipe(Effect.provide(Fast)),
+  const blobs = Effect.flatMap(sidecarOf(first), (sidecar) =>
+    Tx.submit(
+      { to: bob.address, value: 2n },
+      { fields: { ...fields, maxFeePerBlobGas: 1n, sidecar } },
+    ),
+  );
+
+  it.live.each([
+    // Geth and others take nothing above a gap of an account that delegates, and no blobs
+    ["an account that delegates", "gapped-nonce tx from delegated accounts", pay(2n)],
+    ["blobs", "nonce too high: tx nonce 1, gapped nonce 0", blobs],
+  ] as const)(
+    "a nonce given back is filled at once for what waits behind it: %s",
+    ([, message, held]) =>
+      Effect.gen(function* () {
+        const taken: Array<Transaction.Unsigned> = [];
+        let holds = 0;
+        const send = Effect.fnUntraced(function* (raw: Hex.Hex) {
+          // the hash is that of the transaction without its blobs
+          const alone = raw.startsWith("0x03") ? ok(Blob.detachResult(raw)).raw : raw;
+          const { transaction } = ok(Transaction.parseResult(alone));
+          if (transaction.nonce !== taken.length) {
+            holds += 1;
+            return yield* RpcError.fromWire({ code: -32000, message });
+          }
+          if (transaction.value === 1n) {
+            yield* Effect.repeat(Effect.sleep("1 millis"), { until: () => holds > 0 });
+            return yield* RpcError.fromWire({ code: -32000, message: "transaction underpriced" });
+          }
+          taken.push(transaction);
+          return keccak256(alone);
+        });
+        const provide = Effect.provideService(
+          Transport.Transport,
+          Transport.Transport.of({
+            request: (method, params) =>
+              method === "eth_sendRawTransaction"
+                ? send((params as ReadonlyArray<Hex.Hex>)[0]!)
+                : Effect.succeed(answers[method]),
+          }),
+        );
+        const outcomes = yield* Effect.all([Effect.result(pay(1n)), Effect.result(held)], {
+          concurrency: "unbounded",
+        }).pipe(provide, Effect.provide(Logger.layer([])));
+        assert.deepStrictEqual(
+          outcomes.map(({ _tag }) => _tag),
+          ["Failure", "Success"],
+        );
+        assert.deepStrictEqual(
+          taken.map(({ nonce, value }) => [nonce, value]),
+          [
+            [0, 0n],
+            [1, 2n],
+          ],
+        );
+      }).pipe(Effect.provide(Fast)),
   );
 });

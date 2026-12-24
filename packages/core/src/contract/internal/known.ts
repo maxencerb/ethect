@@ -8,6 +8,7 @@
  * `instanceof`, its message and `catchTag` work on both sides.
  */
 import { Schema } from "effect";
+import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
@@ -79,6 +80,20 @@ export const delegationSkipped = once<typeof DelegationSkipped>(() =>
   ofClass(DelegationSkipped, "DelegationSkipped", {
     reason: Schema.Literals(["chain", "nonce", "code", "signature"]),
     authority: Schema.optionalKey(Address.wireSchema),
+    message: Schema.String,
+  }),
+);
+
+export const blobError = once<typeof BlobError>(() =>
+  ofClass(BlobError, "BlobError", {
+    reason: Schema.Literals([
+      "InvalidBlob",
+      "InvalidSidecar",
+      "InvalidBytes",
+      "Kzg",
+      "NotFound",
+      "Unreachable",
+    ]),
     message: Schema.String,
   }),
 );

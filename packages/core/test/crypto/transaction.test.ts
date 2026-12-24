@@ -716,7 +716,7 @@ describe("Transaction.parse", () => {
   it("refuses the blobs of a transaction, which no block has", () => {
     // on its way to a node, it is the list of the transaction, then its blobs and their proofs
     const body = [...capped, byte(1), [new Uint8Array(32).fill(1)], none, byte(1), byte(1)];
-    assert.include(refusal(of(3, [body, byte(1), [], [], []])), "a list of 5");
+    assert.include(refusal(of(3, [body, byte(1), [], [], []])), "Blob.detach takes them apart");
     assert.isTrue(Result.isSuccess(Transaction.parseResult(of(3, body))));
   });
 

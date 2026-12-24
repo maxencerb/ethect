@@ -66,5 +66,6 @@ const blobSizes = (hash: `0x${string}`) =>
   `getBlobsByTransactionHash` given a versioned hash both return `null`.
 - **Sending a blob transaction.** [`Eth.sendTransaction`](/rpc/eth/send-transaction/)
   takes the blobs with their commitments and proofs in the `blobs`, `commitments` and `proofs`
-  fields of the [request](/rpc/types/transaction-request/). ethect computes none of the
-  three: they come from a KZG library.
+  fields of the [request](/rpc/types/transaction-request/).
+  [`Blob.sidecar`](/reference/blob/sidecar/) computes the three, and
+  [`Tx.send`](/guides/blobs/) with a key sends them.

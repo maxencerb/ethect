@@ -104,6 +104,7 @@ The class.
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | its tag and its fields, with every custom error as a `Revert.Unknown`: [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) lists the errors to read |
 | [`Tx.Dropped`, `Tx.Lost`, `Tx.Unsupported`, `Tx.Partial`](/reference/tx/failures/) | its tag and its fields: the receipts as a node writes them, what was sent as `Tx.pendingSchema` writes it |
 | [`Delegation.Skipped`](/reference/delegation/check/#skipped) | its tag, its `reason` and its `message`, and its `authority` when it has one |
+| [`Blob.Error`](/reference/blob/#failures) | its tag, its `reason` and its `message` |
 | [`Transport.UnknownChain`](/reference/transport/chains/) | its tag, its `chainId` and its `message` |
 | [`Ens.Error`](/reference/ens/) | its tag, its `reason` and its `message` |
 | [`SafeApp.Error`](/reference/safe/app/#failures) | its tag, its `reason` and its `message`, and its `answer` and its `cause` when it has them |

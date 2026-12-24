@@ -2,8 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
-import { type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
+import { Blob, type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
+import { first, sidecarOf } from "../../fixtures/blobs.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
 
 const unreachable = new TransportError.TransportError({
@@ -424,6 +425,53 @@ describe("a node that does not answer", () => {
   );
 });
 
+describe("blobs", () => {
+  it.effect("go out again as the same bytes, theirs included, until the node answers", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first);
+      const fields = { ...transaction, maxFeePerBlobGas: 1n, sidecar };
+      const blobs = sent(alice.address, [pay(bob.address)], { fields });
+      const answers = [
+        // the answer is lost, and then a transaction without blobs is still on its way
+        unreachable,
+        refusal("address already reserved"),
+        refusal("pending transaction type conflict"),
+      ];
+      let known: Hex.Hex | undefined;
+      const down = node({
+        send: () => {
+          const answer = answers.shift();
+          return answer === undefined ? Effect.succeed(known) : Effect.fail(answer);
+        },
+      });
+      const fiber = yield* Effect.forkChild(blobs.pipe(down.provide));
+      yield* TestClock.adjust("199 millis");
+      const { raw } = down.sends[0]!;
+      const apart = yield* Blob.detach(raw);
+      assert.deepStrictEqual(apart.sidecar.blobs, sidecar.blobs);
+      assert.deepStrictEqual(apart.sidecar.proofs, sidecar.proofs);
+      // the hash is that of the transaction without them
+      known = keccak256(apart.raw);
+      yield* TestClock.adjust("30 seconds");
+      const pending = yield* Fiber.join(fiber);
+      assert.deepStrictEqual(pending.hashes, [known]);
+      assert.strictEqual(down.sends.length, 4);
+      assert.isTrue(down.sends.every((send) => send.raw === raw));
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("the node has already are accepted: the hash is that of the transaction alone", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first);
+      const fields = { ...transaction, maxFeePerBlobGas: 1n, sidecar };
+      const has = node({ send: () => Effect.fail(refusal("already known")), knows: () => true });
+      const pending = yield* sent(alice.address, [pay(bob.address)], { fields }).pipe(has.provide);
+      const { raw } = yield* Blob.detach(has.sends[0]!.raw);
+      assert.deepStrictEqual(pending.hashes, [keccak256(raw)]);
+    }).pipe(Effect.provide(Alice)),
+  );
+});
+
 describe("a node that answers", () => {
   it.effect("a broadcast of the JSON-RPC layer as it is: an answer that is no hash is none", () =>
     Effect.gen(function* () {
@@ -656,6 +704,41 @@ describe("a node that answers", () => {
       assert.match(error.message, /authority already reserved/);
       assert.isAbove(count, 20);
     }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect(
+    "one that holds no blobs past a gap is asked until the one before them has arrived",
+    () =>
+      Effect.gen(function* () {
+        const text = "nonce too high: tx nonce 7, gapped nonce 6";
+        const fields = { ...transaction, sidecar: yield* sidecarOf(first), maxFeePerBlobGas: 2n };
+        const blobs = sent(alice.address, [pay(bob.address)], { fields });
+        let gap = true;
+        const strict = node({
+          send: (raw) =>
+            gap
+              ? Effect.fail(refusal(text))
+              : Blob.detach(raw).pipe(
+                  Effect.orDie,
+                  Effect.map((apart) => keccak256(apart.raw)),
+                ),
+        });
+        const fiber = yield* Effect.forkChild(blobs.pipe(strict.provide));
+        yield* TestClock.adjust("2 seconds");
+        const waiting = strict.sends.length;
+        assert.isAbove(waiting, 2);
+        gap = false;
+        yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual((yield* Fiber.join(fiber)).nonces, [0]);
+        assert.strictEqual(strict.sends.length, waiting + 1);
+        assert.strictEqual(new Set(strict.sends.map(({ raw }) => raw)).size, 1);
+
+        // without blobs it is about the account, as on a chain that keeps no transaction: no wait
+        const other = node({ send: () => Effect.fail(refusal(text)) });
+        const error = yield* Effect.flip(send).pipe(other.provide);
+        assert.strictEqual(error._tag, "RpcError");
+        assert.strictEqual(other.sends.length, 1);
+      }).pipe(Effect.provide(Alice)),
   );
 
   it.effect("any other refusal is not tried again, and gives the nonce back", () =>

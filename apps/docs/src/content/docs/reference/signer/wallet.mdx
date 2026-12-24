@@ -390,7 +390,7 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"creation"` | a call without `to`, and the wallet answers `4200`: it may create no contract |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
-| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability |
+| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability. Blobs or authorizations, which no wallet takes from a program |
 | `TxUnsupported` | `"creation"` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
 
 **A wallet can fail after it sent.** Once it was asked to send, only a clear refusal is one of the

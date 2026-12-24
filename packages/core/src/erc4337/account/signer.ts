@@ -18,7 +18,7 @@
 import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { required } from "../../internal/capability.ts";
-import { beyond, set } from "../../internal/fields.ts";
+import { set, setIn } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -77,11 +77,11 @@ type Failure =
 /** The fields of a transaction that an operation has too: `gas` is the limit of its calls. */
 type Given = Pick<Tx.Fields, "gas" | "maxFeePerGas" | "maxPriorityFeePerGas">;
 
+const TAKEN: ReadonlyArray<string> = ["gas", "maxFeePerGas", "maxPriorityFeePerGas"];
+
 /** The field of a transaction that is nothing in an operation, if there is one. */
-const strayOf = (fields: Tx.Fields): string | undefined => {
-  const { gas: _, maxFeePerGas: __, maxPriorityFeePerGas: ___, ...rest } = set(fields);
-  return Object.keys(rest)[0] ?? (beyond(fields) === undefined ? undefined : "blobs");
-};
+const strayOf = (fields: Tx.Fields): string | undefined =>
+  setIn(fields).find((name) => !TAKEN.includes(name));
 
 /**
  * What the fields of a transaction are in an operation. One it has no place for is refused first,

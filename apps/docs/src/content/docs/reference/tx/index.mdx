@@ -59,7 +59,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.RevertedSchema<E>`](/reference/tx/failures/#txrevertedschema) | type | What `Tx.Reverted.schema` gives: the Schema of a `Tx.Reverted<E>`. |
 | [`Tx.RevertedEncoded`](/reference/tx/failures/#txrevertedschema) | type | A `Tx.Reverted` as its Schema encodes it. |
 | [`Tx.ReasonEncoded`](/reference/tx/failures/#txrevertedschema) | type | Its `reason` as the Schema encodes it: `{ _tag }` and the fields of the error. |
-| [`Tx.Fields`](/reference/tx/submit/#txfields) | type | Transaction fields to set instead of leaving them to the wallet or to an estimate: `nonce`, `gas`, the fees, `accessList`, `authorizationList`, `type`. |
+| [`Tx.Fields`](/reference/tx/submit/#txfields) | type | Transaction fields to set instead of leaving them to the wallet or to an estimate: `nonce`, `gas`, the fees, `accessList`, `authorizationList`, `sidecar`, `type`. |
 | [`Tx.Step`](/reference/tx/plan/#txstep) | type | One thing to sign, as `plan` decided it. Today a `Tx.Step.Calls`: `calls`, `atomic`, `from`, `chainId`. |
 | [`Tx.Pending`](/reference/tx/wait/#txpending) | type | What a signer answered, as plain data: `Tx.Transactions` or `Tx.Handle`. |
 | [`Tx.Receipt`](/reference/tx/send/#txreceipt) | type | The receipt of a transaction: what `send`, `wait` and `receipt` give. |

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import {
   AbiError,
   Address,
+  Blob,
   Delegation,
   Permit,
   Revert,
@@ -64,6 +65,11 @@ const failures = [
     new Signer.Rejected({ message: "The user refused to sign" }),
     "SignerRejected",
     "The user refused to sign",
+  ],
+  [
+    new Blob.Error({ reason: "InvalidBlob", message: "blobs[0] is not a blob" }),
+    "BlobError",
+    "blobs[0] is not a blob",
   ],
   [
     new Delegation.Skipped({ reason: "signature", message: "Nobody signed it" }),

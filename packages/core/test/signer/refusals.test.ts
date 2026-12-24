@@ -45,6 +45,7 @@ const refusals: Readonly<
   // the signer reads it itself, and what is left of it stays the answer of the node
   "nonce-too-low": ["nonceTooLow", undefined],
   busy: ["busy", undefined],
+  "nonce-too-high": ["nonceTooHigh", undefined],
   "replacement-underpriced": ["replacementUnderpriced", "ReplacementUnderpriced"],
   "insufficient-funds": ["insufficientFunds", "InsufficientFunds"],
   "gas-too-low": ["gasTooLow", "GasTooLow"],
@@ -112,6 +113,7 @@ describe("what a node means by refusing a transaction", () => {
     assert.strictEqual(refused("Known transaction"), "alreadyKnown");
     assert.strictEqual(refused("err: insufficient funds for transfer"), "insufficientFunds");
     assert.strictEqual(refused("rejected: Authority Already Reserved (0x12)"), "busy");
+    assert.strictEqual(refused("Nonce Too High: tx 9, state 5"), "nonceTooHigh");
     // as a wallet writes the whole answer of its node into its own message
     assert.strictEqual(
       refused(`Error: {"value":{"code":-32603,"data":{"message":"already known"}}}`),
@@ -132,7 +134,6 @@ describe("what a node means by refusing a transaction", () => {
       // these name a transaction that is known where they do not end with it
       "Known transaction type: 0x03 is not enabled",
       "failed to validate the transaction. reason: already known on-chain, or duplicated",
-      "nonce too high",
       "Transaction nonce is consumed by a pending code delegation of the sender, so it can never be executed",
       "exceeds block gas limit",
       "sender not an eoa",

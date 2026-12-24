@@ -116,8 +116,8 @@ const result = Eth.call({
   wallet chooses: the nonce of `from`, an estimate of the gas, the fees.
 - **No `to` creates a contract.** `data` is then the creation code.
 - **Nothing is built for you here.** A request goes out as you wrote it. `data` is calldata
-  you bring: [`Call.encode`](/reference/call/encode/) builds it from a call. `blobs`,
-  `commitments` and `proofs` are yours too, and nothing in the library builds them.
+  you bring: [`Call.encode`](/reference/call/encode/) builds it from a call.
+  [`Blob.sidecar`](/reference/blob/sidecar/) computes `blobs`, `commitments` and `proofs`.
   [`Signer.signAuthorization`](/reference/signer/sign-authorization/) signs what goes in
   `authorizationList`. To have the fields filled, signed and sent, use
   [`Tx.send`](/reference/tx/send/).

@@ -76,7 +76,7 @@ else is installed with it.
 | Part | Import from | Holds |
 | --- | --- | --- |
 | Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), [`Deploy`](/reference/deploy/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/), [`Erc4626`](/reference/standards/erc4626/), [`Erc2612`](/reference/standards/erc2612/) and its [`Permit`](/reference/standards/permit/) |
-| Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Signature`](/reference/signature/), [`Transaction`](/reference/transaction/), [`Delegation`](/reference/delegation/), [`TypedData`](/reference/signer/typed-data/), [`Block`](/reference/block/) |
+| Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Signature`](/reference/signature/), [`Transaction`](/reference/transaction/), [`Delegation`](/reference/delegation/), [`Blob`](/reference/blob/), [`TypedData`](/reference/signer/typed-data/), [`Block`](/reference/block/) |
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Amount`](/reference/primitives/amount/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
 | Seed phrases | `@ethect/core/mnemonic` | [`Mnemonic`](/reference/mnemonic/), and [ten word lists](/reference/mnemonic/#the-word-lists), each an import of its own |
@@ -104,7 +104,6 @@ test: wallets are tested with `TestWallet` and with providers that answer as the
 | a React package | the hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker |
 | connectors for the SDK of a wallet | [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 | every chain | [`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node |
-| blob transactions sent with a key | `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | ZKsync extensions, and messages between two chains of the OP Stack | none. The account abstraction of EIP-8141 is [experimental](/guides/frame-transactions/) |
 
 ## Compared to viem

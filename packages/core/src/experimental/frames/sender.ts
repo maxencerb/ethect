@@ -20,7 +20,7 @@ import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { beyond, set } from "../../internal/fields.ts";
+import { setIn } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -175,13 +175,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         `A frame transaction of this account takes ${room} calls, and these are ${calls.length}`,
       );
     }
-    const stray = fields
-      .flatMap((each) => {
-        const type = beyond(each);
-        const kind = type === undefined ? [] : [`what makes a transaction of type ${type}`];
-        return [...kind, ...Object.keys(set(each)).filter((key) => !placed.includes(key))];
-      })
-      .at(0);
+    const stray = fields.flatMap(setIn).find((key) => !placed.includes(key));
     if (stray !== undefined) {
       return unsupported("signing", `A frame transaction has no place for ${stray}`);
     }

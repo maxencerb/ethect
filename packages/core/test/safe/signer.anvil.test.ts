@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Result } from "effect";
-import { type Address, Hash, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
+import { type Address, Blob, Hash, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -528,6 +528,9 @@ anvil("Safe.signer", (it) => {
       // a field it never takes, alone or not
       for (const asked of [
         one.pipe(Tx.fields({ gas: 50_000n })),
+        one.pipe(
+          Tx.fields({ sidecar: new Blob.Sidecar({ blobs: [], commitments: [], proofs: [] }) }),
+        ),
         one.pipe(Tx.fields({ nonce: 0, maxFeePerGas: 1n })),
         two.pipe(Tx.fields([{ nonce: 0 }, { gas: 50_000n }])),
       ]) {
