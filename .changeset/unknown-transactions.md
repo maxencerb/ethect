@@ -35,6 +35,10 @@ const line = `${transaction.value ?? 0n} wei`;
 
 The types with a name are as strict as before: `Transaction.Eip1559` always has all five.
 
+`Txpool.content` reads a pool whatever is in it. Anyone can send a node a transaction whose nonce is
+2^60: it is never mined, it stays in the pool, and one of them made the whole answer fail to decode.
+Such a nonce reads as the nearest `number`.
+
 `Tx.wait` follows such a transaction by its receipt alone. It no longer compares a nonce that may
 not be the account's, and no longer takes two transactions that do not say what they carry for the
 same one with other fees. A nonce said by its signer does not change that.
