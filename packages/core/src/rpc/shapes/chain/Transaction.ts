@@ -153,7 +153,7 @@ export interface Eip7702 extends Schema.Schema.Type<typeof eip7702Schema> {}
  * Such a type only shares its `hash`, its sender and its place in the chain
  * with the others. What it does not have, a node leaves out:
  *
- * - a list of calls instead of one (Tempo's `0x76`, the frames of EIP-8141):
+ * - a list of calls instead of one (Tempo's `0x76`):
  *   no `to`, `value` or `input`, and with some clients no `gas`;
  * - what a sequencer adds to a block (the OP Stack's `0x7d`): no `nonce`, no
  *   `to`;

@@ -150,32 +150,6 @@ const sharesFor = (vault: Address.Address, assets: bigint, me: Address.Address) 
 
 A log that is none of the events you gave is left out, and decoding cannot fail.
 
-## Ether is a transfer too
-
-Since the Glamsterdam fork, ether that moves leaves a log: a `Transfer` like that of a token. Its
-address is [`Ev.ether`](/reference/ev/ether/), where the date of each chain is.
-
-```ts {8,14}
-import { Effect } from "effect";
-import { Erc20, Ev, type Address } from "@ethect/core";
-
-const { Transfer } = Erc20;
-
-// The ether an account received, also from a contract.
-const ether = (me: Address.Address, since: bigint) =>
-  Ev.logs(Transfer, { address: Ev.ether, args: { to: me }, fromBlock: since });
-
-// The tokens it received, of any contract. The same before and after the fork.
-const tokens = (me: Address.Address, since: bigint) =>
-  Effect.gen(function* () {
-    const transfers = yield* Ev.logs(Transfer, { args: { to: me }, fromBlock: since });
-    return transfers.filter(({ log }) => log.address !== Ev.ether);
-  });
-```
-
-Only a read with no `address` sees the difference. One that names its contracts gets what it
-always got.
-
 ## Live
 
 [`Ev.watch`](/reference/ev/watch/) gives a `Stream`: a value that produces events over time.

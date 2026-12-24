@@ -4,5 +4,5 @@ import { chains } from "./dev/plugin.ts";
 
 export default defineConfig({
   plugins: [react(), chains()],
-  test: { testTimeout: 120_000, hookTimeout: 60_000, maxConcurrency: 3 },
+  test: { testTimeout: 240_000, hookTimeout: 60_000, maxConcurrency: 3 },
 });

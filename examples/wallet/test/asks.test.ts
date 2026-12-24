@@ -73,7 +73,7 @@ describe.concurrent("what a person reads", () => {
 
     world.node("silent");
     void send(world, app, Erc20(Addresses.USDC).approve(THIEF, Amount.maxUint256));
-    await expect(title(world)).toHaveText("Nobody can say what this does", { timeout: 30_000 });
+    await expect(title(world)).toHaveText("Nobody can say what this does");
     await expect(question(world.wallet)).toContainText("Written by the app");
   });
 

@@ -13,7 +13,6 @@ const entries = [
   "coinbase",
   "ens",
   "erc4337",
-  "experimental",
   "mnemonic",
   "op-stack",
   "rpc",

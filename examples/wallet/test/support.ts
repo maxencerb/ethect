@@ -9,7 +9,7 @@ import { AnvilNode } from "@ethect/core/testing";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Devnet } from "@ethect/examples-devnet";
-import { expect, pageTest } from "@ethect/examples-devnet/browser";
+import { expect, newContext, pageTest, serve } from "@ethect/examples-devnet/browser";
 import { relay, shop } from "../dev.ts";
 
 export { expect };
@@ -58,16 +58,7 @@ export const unlock = async (page: Page, password = PASSWORD) => {
 
 export const test = pageTest(WALLET)
   // oxlint-disable-next-line no-empty-pattern
-  .extend("shopUrl", { scope: "file" }, async ({}, { onCleanup }) => {
-    const server = await shop({
-      mode: "test",
-      logLevel: "error",
-      server: { port: 0, host: "127.0.0.1", hmr: false },
-    });
-    await server.listen();
-    onCleanup(() => server.close());
-    return server.resolvedUrls!.local[0]!;
-  })
+  .extend("shopUrl", { scope: "file" }, ({}, { onCleanup }) => serve(shop, onCleanup))
   .extend("world", async ({ page, browser, shopUrl }, { onCleanup }): Promise<World> => {
     const runtime = ManagedRuntime.make(services);
     const opened: Array<() => Promise<void>> = [() => runtime.dispose()];
@@ -82,7 +73,6 @@ export const test = pageTest(WALLET)
     let node: Parameters<World["node"]>[0] = "up";
     let carrier: Parameters<World["relay"]>[0] = "up";
     const reach = async (context: BrowserContext) => {
-      context.setDefaultTimeout(15_000);
       await context.route(`${NODE}**`, async (route) => {
         if (node === "silent") return; // until the page goes
         const isSent = route.request().postData()?.includes("eth_sendRawTransaction");
@@ -124,7 +114,7 @@ export const test = pageTest(WALLET)
         return tab;
       },
       shop: async () => {
-        const context = await browser.newContext({ baseURL: shopUrl });
+        const context = await newContext(browser, { baseURL: shopUrl });
         opened.push(() => context.close());
         await reach(context);
         const page = await context.newPage();

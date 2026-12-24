@@ -23,6 +23,4 @@ const { changes, approvals, unread } = yield* Tx.preview(
 - **`account`** previews for someone else than the sender.
 - It gives `results` and `gas` as `Tx.simulate` does, and fails as it does when a call reverts. A node without `eth_simulateV1` fails with `Tx.Unsupported` `"simulation"`.
 
-`Ev.ether` is the address the logs of ether come from, since the Glamsterdam fork.
-
-Nothing changes for a program that uses neither.
+Nothing changes for a program that does not use it.

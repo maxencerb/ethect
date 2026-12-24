@@ -426,7 +426,6 @@ Several calls:
 <Requests>
   <Phase when="a local key">
     <Request to="node" method="eth_simulateV1">in place of `eth_estimateGas`</Request>
-    <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork: [why](/reference/tx/simulate/#under-the-hood)</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="one per call">then</Request>
     <Request to="node" method="eth_getTransactionReceipt" repeat="one per call" />
   </Phase>

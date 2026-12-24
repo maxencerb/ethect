@@ -13,6 +13,7 @@ import {
 import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
 import * as Token from "../fixtures/contracts/Token.ts";
 import { Token as Minting } from "../contract/definitions.ts";
+import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
 import { alice, answering, as, bob, CBETH, local, paired } from "./kit.ts";
 
@@ -28,7 +29,8 @@ const byViem = ({ logs }: Receipt.Receipt) =>
 
 /**
  * Does what the derivation of the L2 does: makes a transaction of each deposit of a receipt, by
- * the log alone, and hands its bytes to the node. The hash is the one the node gives it.
+ * the log alone, and hands its bytes to the node. The hash is the one the node gives it. Each is in
+ * its block before the next one goes: two of one sender that wait together have one nonce for anvil.
  */
 const derived = (receipt: Receipt.Receipt) =>
   Effect.forEach(Ev.decode(TransactionDeposited, receipt.logs), ({ from, to, opaqueData, log }) =>
@@ -48,7 +50,7 @@ const derived = (receipt: Receipt.Receipt) =>
         data: size(opaqueData) > 73 ? slice(opaqueData, 73) : "0x",
         ...(slice(opaqueData, 72, 73) === "0x00" && { to }),
       }),
-    ),
+    ).pipe(Effect.tap(Chain.mined)),
   ).pipe(Transport.on(base));
 
 const TO = "0x3d1f8c5b7a2e4960b8d7c6e5f4a39281706f5e4d" as Address.Address;

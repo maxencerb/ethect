@@ -56,6 +56,11 @@ A submit that fails has proposed nothing, and can be made again.
 Get an API key at [developer.safe.global](https://developer.safe.global). Without one, Safe's service
 takes few requests: enough to try, not for production.
 
+Safe's service is one choice of queue. The same program can use
+[a service at another address](/reference/safe/queue/#a-service-at-another-address), such as one that
+your company runs, or [a queue of your own](/reference/safe/queue/#a-queue-of-your-own), in your
+database.
+
 :::caution[Try it with a small amount first]
 The queue has not been tried with Safe's live service yet. The transactions were tested on Safe's own
 contracts.
@@ -480,6 +485,8 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 | `createAddOwnerTx`, `createSwapOwnerTx`, `createChangeThresholdTx`… | [`Safe.Contract(safe)`](/reference/safe/info/#contract), with `Safe.previous` |
 | `getAddress` of a Safe not deployed yet, `createSafeDeploymentTransaction` | [`Safe.predict`, `Safe.deploy`](/reference/safe/deploy/) |
 | `createMessage`, `signMessage` | [`Safe.messageTypedData`, `Safe.pack`](/reference/safe/message/) |
+| `queueServiceUrl` of `api-kit`, which ends with `/api` | [`url`](/reference/safe/queue/#a-service-at-another-address) of `SafeQueue.layer`, without the `/api` |
+| `txServiceUrl` of `api-kit` 5 | nothing: it names the Transaction Service, which `SafeQueue.layer` does not speak to. See [a queue of your own](/reference/safe/queue/#a-queue-of-your-own) |
 | `deleteTransaction`, delegates, `getSafesByOwner`, the history | not in ethect |
 
 ## Test it

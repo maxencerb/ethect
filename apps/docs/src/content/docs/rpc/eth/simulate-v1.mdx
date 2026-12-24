@@ -160,11 +160,6 @@ const transfers = Effect.gen(function* () {
 The log is emitted by the address `0xeeee…eeee`. Its topics are the event, the sender and the
 recipient, and its data is the amount.
 
-Since the Glamsterdam fork, ether has such logs in every block, from another address:
-[`Ev.ether`](/reference/ev/ether/). They come without `traceTransfers`. With it, geth and reth
-give only these. anvil and ethrex give each transfer twice, once from each address: count one of
-the two.
-
 ## Returns
 
 [`Effect<Simulate.Simulate, Method.Error, Transport>`](/rpc/method/#calling-a-method)

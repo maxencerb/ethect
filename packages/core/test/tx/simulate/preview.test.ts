@@ -6,7 +6,6 @@ import {
   Erc1155,
   Erc20,
   Erc721,
-  Ev,
   type Hex,
   RpcError,
   Transport,
@@ -431,16 +430,6 @@ describe("Tx.preview: what a node answers", () => {
       });
       const { approvals, unread } = yield* none.provide(Tx.preview(pay, { from: alice }));
       assert.deepStrictEqual([approvals, unread, none.requests.length], [[], [], 1]);
-    }),
-  );
-
-  it.effect("the logs of ether are no token, and cost no second request", () =>
-    Effect.gen(function* () {
-      const sent = node({ logs: () => [received(Ev.ether)], finds: still });
-      const { changes, unread } = yield* sent.provide(
-        Tx.preview(pay, { from: alice, metadata: true }),
-      );
-      assert.deepStrictEqual([changes, unread, sent.requests.length], [[], [], 1]);
     }),
   );
 
