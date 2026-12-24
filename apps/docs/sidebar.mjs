@@ -669,7 +669,10 @@ export const parts = [
       },
       {
         label: "WalletConnect relay",
-        items: [{ label: "The relay", badge: "Relay", slug: "walletconnect/relay" }],
+        items: [
+          { label: "The relay", badge: "Relay", slug: "walletconnect/relay" },
+          { label: "A relay server", badge: "RelayServer", slug: "walletconnect/server" },
+        ],
       },
     ],
   },

@@ -34,6 +34,7 @@ import * as Socket from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf } from "./address.ts";
+import { BATCH, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
@@ -41,16 +42,6 @@ import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
 import * as Token from "./token.ts";
 import * as Waking from "./waking.ts";
-
-/**
- * The longest message Reown's relay takes, in characters: a request. Any other kind, the answer to a
- * request included, stops at 106,496 there, and the relay says so itself.
- */
-const LONGEST = 399_000;
-/** The most topics of one `irn_batchSubscribe`. */
-const BATCH = 500;
-/** The code a relay closes with when it does not want this client. */
-const UNWANTED = 3000;
 
 const TICK = 5000;
 const SETTLED = 5000;
