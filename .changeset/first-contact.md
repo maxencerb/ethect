@@ -25,4 +25,6 @@ Invalid params for eth_getBlockByNumber: Missing key at [1]                     
 Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is missing     after
 ```
 
+In an editor, the list after `Tx.`, `Call.`, `Transport.`, `Signer.` or `Connection.` says what each name is: `Option: …`, `Layer: …`, `Error: …`, `Service: …`, or what it does.
+
 **Breaking.** A test that compares one of these messages compares the tag instead, or the new words.

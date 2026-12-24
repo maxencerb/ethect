@@ -100,6 +100,9 @@ released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
 | save and restore the chain | [`Anvil.snapshot`](/rpc/anvil/history/#snapshot), [`Anvil.revert`](/rpc/anvil/history/#revert) |
 | start from mainnet | `AnvilNode.layer({ args: ["--fork-url", url] })` |
 
+An impersonated account sends, and signs no message: anvil has no key for it. A test of a login
+or of a permit uses one of anvil's ten accounts, or a [`Signer.privateKey`](/reference/signer/private-key/).
+
 ## The user is the test
 
 `TestWallet` is a wallet over the node: what it signs and sends really happens there. The
