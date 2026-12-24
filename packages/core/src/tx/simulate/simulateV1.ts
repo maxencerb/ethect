@@ -11,7 +11,7 @@ import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
-import { limits } from "./room.ts";
+import { room } from "./room.ts";
 
 /**
  * What a simulated call did. One that failed says why in its `error`: some
@@ -49,5 +49,7 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
         lasting: true,
       });
     }
-    return { outcomes: simulated.calls.map(outcome), gas: yield* limits(asked, simulated, block) };
+    // as a signer with a key sends several
+    const found = yield* room(asked, simulated);
+    return { outcomes: found.calls.map(outcome), gas: found.limits };
   });

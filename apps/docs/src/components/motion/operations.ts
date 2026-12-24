@@ -956,6 +956,73 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/gas-margin": {
+    question: "Why ask for more gas than was measured?",
+    paths: [
+      {
+        label: "With the margin",
+        summary: "The call needs a little more in its own block, and has it.",
+        demo: {
+          api: "Vault.withdraw → Tx.send",
+          moves: [
+            ["Node", "estimateGas", "Estimate", "100_000"],
+            ["pack", ["100_000", "+ 20%"], "Limit", "120_000"],
+            ["Node", "108_000 used", "Receipt", "Success"],
+          ],
+        },
+        names: ["Estimate", "Limit", "Mined"],
+        steps: [
+          ["Node", "Measure the withdrawal on the last block.", "eth_estimateGas"],
+          ["Signer", "Add a fifth, and sign with that limit.", "Gas + 20%"],
+          [
+            "Node",
+            "A deposit came first: the call uses more than was measured, and goes through.",
+            "Mined receipt",
+          ],
+        ],
+      },
+      {
+        label: "Without it",
+        summary: "The same call with the estimate as its limit runs out of gas.",
+        demo: {
+          api: "Tx.GasMargin → 0",
+          moves: [
+            ["Node", "estimateGas", "Estimate", "100_000"],
+            ["store", "100_000", "Limit", "100_000"],
+            ["Node", "100_000 used", "Receipt", "Out of gas", true],
+          ],
+        },
+        names: ["Estimate", "Limit", "Failed"],
+        steps: [
+          ["Node", "Measure the withdrawal on the last block.", "eth_estimateGas"],
+          ["Signer", "Sign with the estimate as it is.", "Gas as measured"],
+          [
+            "Node",
+            "The call needs 108,000 and stops at 100,000. The fee is paid all the same.",
+            "TxReverted, outOfGas",
+          ],
+        ],
+      },
+      {
+        label: "Several calls",
+        summary: "What a call used says less than what it needs: a refund is added first.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "simulate × 2", "Gas used", "40k · 60k"],
+            ["pack", ["40k · 60k", "× 1.25"], "Needed", "50k · 75k"],
+            ["pack", ["50k · 75k", "+ 20%"], "Limits", "60k · 90k"],
+          ],
+        },
+        names: ["Simulate", "Refund", "Margin"],
+        steps: [
+          ["Node", "Run both calls in order with `eth_simulateV1`.", "eth_simulateV1"],
+          ["Signer", "Add a fourth: the most a refund can hide.", "Used + 25%"],
+          ["Signer", "Add the fifth of `Tx.GasMargin`: half as much again in all.", "Gas + 50%"],
+        ],
+      },
+    ],
+  },
   "reference/tx/plan": {
     question: "How many steps will the signer need?",
     paths: [
@@ -1141,6 +1208,93 @@ export const operations = {
             "Mined receipt",
           ],
           ["Program", "Return the successful receipt, not the hash.", "Return receipt"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/estimate": {
+    question: "How is the cost known before anything is sent?",
+    paths: [
+      {
+        label: "It can pay",
+        summary: "One measure of the gas, times the fees of the latest block.",
+        demo: {
+          api: "Tx.estimate(transfer, { from })",
+          moves: [
+            ["Node", "estimateGas", "Gas", "52_000"],
+            ["Node", "fees", "Price", "12 gwei"],
+            ["pack", ["52_000", "12 gwei"], "Fee", "0.0006"],
+          ],
+        },
+        names: ["Gas", "Fees", "Cost"],
+        steps: [
+          ["Node", "Measure the transfer from `from` with `eth_estimateGas`.", "eth_estimateGas"],
+          [
+            "Node",
+            "Read the base fee of the latest block, and the tip the node suggests.",
+            "Base fee and tip",
+          ],
+          [
+            "Program",
+            "`fee` is the gas at that price. `maxFee` is the gas at the cap in `fields`.",
+            "fee, maxFee, fields",
+          ],
+        ],
+      },
+      {
+        label: "It cannot pay",
+        summary: "Asked again with a pretended balance, the node still says the cost.",
+        demo: {
+          api: "Tx.estimate(transfer, { from })",
+          moves: [
+            ["Node", "estimateGas", "Gas", "No funds", true],
+            ["Node", "+ balance", "Gas", "52_000"],
+            ["pack", ["52_000", "12 gwei"], "Fee", "0.0006"],
+          ],
+        },
+        names: ["Refused", "Override", "Cost"],
+        steps: [
+          [
+            "Node",
+            "The account is short of ether, and the node refuses to measure.",
+            "insufficient funds",
+          ],
+          [
+            "Node",
+            "The same request once more, with a balance that pays anything as a state override.",
+            "State override",
+          ],
+          [
+            "Program",
+            "The cost, for a label that says what is missing. Nothing changed on chain.",
+            "fee, maxFee, fields",
+          ],
+        ],
+      },
+      {
+        label: "Several calls",
+        summary: "Each call is measured after the ones before it.",
+        demo: {
+          api: "Tx.estimate([approve, deposit])",
+          moves: [
+            ["queue", ["approve", "deposit"], "Calls", "2"],
+            ["Node", "simulate × 2", "Gas", "46k, 120k"],
+            ["pack", ["46k", "120k"], "Fee", "0.0020"],
+          ],
+        },
+        names: ["Calls", "Simulate", "Cost"],
+        steps: [
+          ["Program", "The deposit needs the approval, which no block holds.", "approve, deposit"],
+          [
+            "Node",
+            "`eth_simulateV1` runs both in order, each as its own transaction.",
+            "eth_simulateV1",
+          ],
+          [
+            "Program",
+            "The cost of both together, and one set of `fields` per call.",
+            "fee, maxFee, fields",
+          ],
         ],
       },
     ],

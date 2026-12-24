@@ -2,61 +2,106 @@
  * The gas limits of calls that `eth_simulateV1` ran, each as a transaction of its own.
  *
  * ```text
- * at first           what the call used, and half as much again
- * since Glamsterdam  eth_simulateV1 again, with those limits: the first call that they make fail
- *                    has twice as much, and they are tried again
+ * at first           from what each call used: `ofUsed`
+ * since Glamsterdam  eth_simulateV1 again on the same block, with those limits. A call that does
+ *                    not use what it used with no limit falls short: twice as much, and again,
+ *                    up to what the block has left for it
  * ```
  *
- * What a call used is less than what had to be there. A refund lowers it by a fifth at most, and
- * a call passes on 63/64 of what it has: half as much again is enough for both.
- *
- * Since Glamsterdam (EIP-8037) a slot that is filled costs about 98,000 gas, and one that is
- * emptied in the same transaction gives them all back. An approval that is used whole does that.
- * What had to be there is then many times what was used, and no field of the answer says it.
+ * Since Glamsterdam (EIP-8037) a filled slot costs about 98,000 gas, and gives them all back when
+ * the same transaction empties it, as an approval that is used whole does. What had to be there is
+ * then many times what was used, and no field of the answer says it. Nor does the status: a call
+ * that lets another one fail succeeds without it.
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
-import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
+import { GasMargin, highest, ofUsed, raised } from "../../signer/local/gasMargin.ts";
 import type { Transport } from "../../transport/service.ts";
 
 /** The least a limit is raised to: two filled slots. */
 const RAISED = 200_000n;
 
-/** How many times the limits are tried. The last one is past what a block holds. */
-const TRIES = 12;
+/** The calls that were simulated, with the state they ran on. */
+type Asked = Simulate.Payload["blockStateCalls"][number] & {
+  readonly calls: NonNullable<Simulate.Payload["blockStateCalls"][number]["calls"]>;
+};
 
-/** A block to simulate, with calls in it. */
-type Block = Simulate.Payload["blockStateCalls"][number];
-type Simulated = Block & Required<Pick<Block, "calls">>;
+/** What each call did, and the limit it goes out with. */
+export interface Room {
+  readonly calls: ReadonlyArray<Simulate.Call>;
+  readonly limits: ReadonlyArray<bigint>;
+}
 
 const larger = (a: bigint, b: bigint) => (a > b ? a : b);
+const smaller = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
- * The limit of each call, in order, from the block that was simulated and what the node answered.
- * A node that refuses to try them again leaves them as they are.
+ * The limit of each call, in order, from what was asked and the block the node answered. The first
+ * limits stay when the node refuses to try them.
+ *
+ * With all the gas there is, a call does what it did at first, and that says nothing. One that went
+ * through with less, and used less, looks at the gas it has: the first limits every call went
+ * through with are enough. One that hid a lack of gas used more. One that fails all the same fails.
  */
-export const limits: (
-  simulated: Simulated,
+export const room: (
+  asked: Asked,
   answered: Simulate.Simulate[number],
-  block?: BlockId.BlockId,
-) => Effect.Effect<ReadonlyArray<bigint>, never, Transport> = Effect.fnUntraced(
-  function* (simulated, answered, block) {
-    const limits = answered.calls.map(({ gasUsed }) => (gasUsed * 3n) / 2n);
-    // the field a block has since Glamsterdam: before it, there is nothing to try
-    if (answered.blockAccessListHash == null) return limits;
-    // nor when a call failed with no limit: the simulation ends with that failure
-    if (answered.calls.some(({ status }) => status === "failure")) return limits;
-    for (let left = TRIES; left > 0; left -= 1) {
-      const calls = simulated.calls.map((call, index) => ({ ...call, gas: limits[index]! }));
-      const [tried] = yield* ask(
-        simulateV1({ blockStateCalls: [{ ...simulated, calls }] }, block),
-      ).pipe(Effect.orElseSucceed(() => []));
-      const short = tried?.calls.findIndex(({ status }) => status === "failure") ?? -1;
-      if (short === -1) return limits;
-      limits[short] = larger(limits[short]! * 2n, RAISED);
+) => Effect.Effect<Room, never, Transport> = Effect.fnUntraced(function* (asked, answered) {
+  const { calls, gasLimit: block } = answered;
+  const margin = yield* GasMargin;
+  const first = { calls, limits: calls.map((call) => ofUsed(call, margin, block)) };
+  // the field a block has since Glamsterdam. And a call that failed with no limit is over
+  if (answered.blockAccessListHash == null) return first;
+  if (calls.some(({ status }) => status === "failure")) return first;
+
+  let before = 0n;
+  const most = calls.map(({ gasUsed }) => {
+    const left = block - before;
+    before += gasUsed;
+    return left;
+  });
+  const start = calls.map((call, index) => smaller(ofUsed(call, 0, block), most[index]!));
+  const found = (limits: ReadonlyArray<bigint>): Room => ({
+    calls,
+    limits: limits.map((limit, index) =>
+      limit === start[index] ? first.limits[index]! : raised(limit, margin, block),
+    ),
+  });
+
+  let limits: ReadonlyArray<bigint> = start;
+  let passed: Room | undefined;
+  while (true) {
+    const given = asked.calls.map((call, index) => ({ ...call, gas: limits[index]! }));
+    const [tried] = yield* ask(
+      // the same state: nothing but the gas is another
+      simulateV1(
+        { blockStateCalls: [{ ...asked, calls: given }] },
+        { blockHash: answered.parentHash },
+      ),
+    ).pipe(Effect.orElseSucceed(() => []));
+    if (tried?.calls.length !== calls.length) return first;
+    const short = tried.calls.map(
+      ({ status, gasUsed }, index) => status === "failure" || gasUsed !== calls[index]!.gasUsed,
+    );
+    const whole = limits.map((limit, index) => limit >= highest(most[index])!);
+    if (!short.includes(true)) {
+      return whole.includes(true) && passed !== undefined ? passed : found(limits);
     }
-    return limits;
-  },
-);
+    if (
+      tried.calls.every(
+        ({ status, gasUsed }, index) => status === "success" && gasUsed <= calls[index]!.gasUsed,
+      )
+    ) {
+      passed ??= found(limits);
+    }
+    if (short.every((is, index) => !is || limits[index] === most[index])) {
+      const failed = tried.calls.some(({ status }) => status === "failure");
+      return failed ? { ...first, calls: tried.calls } : (passed ?? first);
+    }
+    limits = limits.map((limit, index) =>
+      short[index] ? smaller(larger(limit * 2n, RAISED), most[index]!) : limit,
+    );
+  }
+});

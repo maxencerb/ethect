@@ -1,0 +1,132 @@
+---
+title: Tx.GasMargin
+description: How much more gas a transaction asks for than was measured. A fifth more by default, and one number changes it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+How much more gas a transaction asks for than was measured. A fifth more by default, and one
+number changes it.
+
+A node measures a call on the last block, and the transaction runs in a later one. A vault
+pays its interest out, someone else's deposit comes first, a pool crosses one more tick: the
+call needs a little more than it did. With the estimate as its limit it runs out of gas, fails,
+and is paid for all the same.
+
+## Usage
+
+```ts {9}
+import { Effect } from "effect";
+import { type Address, Erc4626, Tx } from "@ethect/core";
+
+const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Erc4626(vault).withdraw(amount, me, me).pipe(
+    Tx.send,
+    // half as much again as the node measured, and not a fifth.
+    // Around a whole program, it holds for every send in it.
+    Effect.provideService(Tx.GasMargin, 0.5),
+  );
+```
+
+`Tx.GasMargin` is a reference: it has a default, so a program needs to provide nothing.
+
+### No margin
+
+`0` sends the estimate as it is. Several calls keep the fourth for a refund.
+
+```ts {5}
+import { Effect } from "effect";
+import { type Signer, type Transport, Tx } from "@ethect/core";
+
+const exactly = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>) =>
+  program.pipe(Effect.provideService(Tx.GasMargin, 0));
+```
+
+### For one transaction
+
+Set its [`gas`](/reference/tx/submit/#txfields): it is used as it is, and nothing is added.
+
+```ts {5}
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+const pay = (usdc: Address.Address, to: Address.Address) =>
+  Erc20(usdc).transfer(to, 1_000_000n).pipe(
+    Tx.send, Tx.fields({ gas: 80_000n }),
+  );
+```
+
+## The limit
+
+| The gas | The limit |
+| --- | --- |
+| one call: what `eth_estimateGas` says | a fifth more |
+| one plain transfer to an account that exists, estimated at 21,000 | 21,000: it runs nothing. On Arbitrum it is estimated above that, and gets the margin |
+| several calls: what `eth_simulateV1` says each used | half as much again: a fourth for the refund a call may have had, then the fifth |
+| the limit would be above 16,777,216 (2^24), or above the limit of the block | that bound |
+| the gas measured is above 2^24 already | the margin, up to the limit of the block alone |
+| `gas` is set | that `gas` |
+
+2^24 is the most gas a transaction may have on Ethereum
+([EIP-7825](https://eips.ethereum.org/EIPS/eip-7825)). Arbitrum, Polygon and Monad have no such
+rule. A call measured above 2^24 is on one of them. For a call between 14 million and 2^24 nothing
+says which chain it is on: it gets 2^24 at most, which is less than a fifth more. Set its `gas` on
+such a chain.
+
+## What it costs
+
+- **Nothing on most chains.** You pay for the gas that is used, and what is left of the limit is
+  never taken.
+- **The account has to hold it.** A node refuses a transaction unless the account holds the
+  whole limit at its fee cap, beside the `value`: `Signer.Error` `"InsufficientFunds"`. To send
+  everything an account has, take the number of [`Tx.estimate`](/reference/tx/estimate/), which
+  counts the margin: see [Send everything](/guides/amounts/#send-everything).
+- **Monad charges for the limit.** There a fifth more gas is a fifth more to pay, used or not.
+  Set `gas` for the calls whose cost you know, or a lower margin. Several calls cannot be measured
+  together there: [`Tx.send`](/reference/tx/send/) sends them one by one, each estimated once the
+  one before it is in a block. The chain is known when the transport is given for it, with
+  [`Transport.layer`](/reference/transport/layer/) or under
+  [`Transport.on`](/reference/transport/chains/#on).
+
+## The reference
+
+- **Type:** `Context.Reference<number>`
+- **Default:** `0.2`
+
+A share of what was measured: `0.2` is a fifth more, `1` twice as much, `0` nothing. A negative
+number or `NaN` adds nothing.
+
+## Behavior
+
+- **Signers that sign here use it:** [`Signer.privateKey`](/reference/signer/private-key/),
+  [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/),
+  to send and to [sign without sending](/reference/signer/sign-transaction/).
+- **A wallet in a browser chooses its own gas.** Nothing here changes it.
+- **What says a cost counts it.** `maxFee` and the `fields` of
+  [`Tx.estimate`](/reference/tx/estimate/) are the limits a send would have. So is the `gas` of
+  [`Tx.simulate`](/reference/tx/simulate/#a-gas-limit-for-each-call) for several calls. For one
+  call it is half as much again as the call used.
+- **The signers of tests add it too.** [`TestSigner`](/reference/testing/test-signer/) as a key
+  does, and [`TestWallet`](/reference/testing/test-wallet/) with the margin in context where it
+  is made.
+- **It is no promise.** A call that needs more than the margin still runs out of gas.
+  [`Tx.Reverted`](/reference/tx/failures/#out-of-gas) then says so, in `outOfGas`, when the node can
+  tell.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="one call">
+    <Request to="node" method="eth_estimateGas(call)">the gas</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>the limit of a block. It is the request that gives the base fee: one for both</Request>
+    <Case when="21,000, or no margin">the block is not read for the gas</Case>
+  </Phase>
+  <Phase when="several calls">
+    <Request to="node" method="eth_simulateV1">what each call used, and the limit of the block</Request>
+    <Case when="on Monad" fails='`Tx.Unsupported` `"gas"`'>nothing is asked. `Tx.send` goes on one by one</Case>
+  </Phase>
+</Requests>
+
+With `gas` left out and `maxFeePerGas`, `gasPrice` or a legacy `type` set, the block is one request
+more than without a margin.

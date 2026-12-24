@@ -288,6 +288,8 @@ or it has forgotten it, and the batch may still be mined. See
   batch can be asked about later. The id of the handle is the one the wallet answers.
 - **The same id twice is the same batch.** A wallet that answers 5720 already has it: the
   handle of that id is returned, and nothing is sent again.
+- **The wallet chooses its own gas.** [`Tx.GasMargin`](/reference/tx/gas-margin/) is for signers
+  that sign here, and changes nothing of it.
 - **A batch has no transaction fields.** EIP-5792 has no place for a nonce, a gas limit or
   fees. With one of them set, several calls fail with `TxUnsupported` `"atomic"` before the
   wallet is asked.
@@ -327,6 +329,9 @@ What the wallet answers, by its error code.
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
 | `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
 | `SignerError` | `"UnknownBatch"` | `5730`: the wallet does not know the batch it is asked about |
+| `SignerError` | `"RequestPending"` | the wallet has a request open. It answers `-32002`, or says so in its message |
+| `SignerError` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"` | the node behind the wallet refused the transaction, and the wallet passed on why |
+| `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet, or the network it uses, does not have the method |
 | `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
 | `TxUnsupported` | `"atomic"` | a batch, and `wallet_sendCalls` is missing or answers `4200`, `5710`, `5740` (too large) or `5760` |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
@@ -339,6 +344,24 @@ capability.
 Every failure has a `message` that says what the wallet was asked and what it answered. An
 answer that cannot be read is named as the wallet's: `The wallet answered
 wallet_getCallsStatus in a shape EIP-5792 does not allow: Missing key at ["status"]`.
+
+### When the node refuses
+
+What each wallet does with a transaction its node refused, and with a second request. Seen in
+December 2026.
+
+| Wallet | The node refuses what was signed | Another request is already open |
+| --- | --- | --- |
+| MetaMask 13.61.1 | the page gets the reason | connect, switch chain: `"RequestPending"`. A send waits its turn |
+| Rabby 0.94.21 | shown in Rabby. The page waits, then gets `SignerRejected` when it is closed | connect: `"RequestPending"` |
+| Ambire 7.3.2 | shown in Ambire, then the same | connect: it waits. A send: `"RequestPending"` |
+| Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits |
+
+- **The reason is read in the answer.** By its code when it has one, else by the words of the
+  clients: Geth, reth, Erigon, Nethermind, Besu, anvil, Frontier and zkSync.
+- **What is not recognised is not guessed.** It is `"Unknown"`, with the words as they came.
+- **The words of a contract are never read as a refusal.** A revert that says "insufficient
+  funds" is not `"InsufficientFunds"`.
 
 ## Under the hood
 

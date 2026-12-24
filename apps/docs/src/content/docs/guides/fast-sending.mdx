@@ -79,6 +79,9 @@ set it is one.
 - **Leave the nonce to the signer.** It counts without asking: see
   [How nonces are managed](/guides/nonces/). With `Signer.Nonces.pipelined`, several sends of
   one block leave together.
+- **Leave room in a gas limit you set.** It is used as it is. One that is left out is the
+  estimate and [a fifth more](/reference/tx/gas-margin/), and reads the latest block for it when
+  the fees are set.
 - **A gas limit that is set is not checked.** A call that would revert is no longer found
   before it is sent: it is mined, reverts, and costs its gas.
 - **Leave room in a limit you write.** What is not used is not paid. Since the Glamsterdam fork,
@@ -129,6 +132,14 @@ export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
 to `Tx.send(calls)`, the same two calls take three requests more: the fees, and one
 `eth_simulateV1`. The two transactions are not atomic: the second can be mined when the first
 reverted.
+
+## A limit
+
+With every field set, the most one send costs is `gas * maxFeePerGas`: 0.003 ether for the bot
+above. Lower the cap to pay less. When you have time to ask first,
+[`Tx.estimate`](/reference/tx/estimate/#send-at-that-price) gives that number for any call.
+
+On Optimism, Base and similar rollups, a fee for writing to Ethereum comes on top.
 
 ## A relay
 

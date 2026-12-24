@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult, decodeFunctionResult, encodeFunctionData } from "viem";
 import { type Address, type Call, type Hex, Signer, type Tx } from "../../src/index.ts";
-import { Eth, Txpool } from "../../src/rpc.ts";
+import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -108,7 +108,7 @@ anvil("TestSigner: what it is", (it) => {
 });
 
 anvil("TestSigner: one transaction per call", (it) => {
-  it.effect("sends a call with the node's estimate of its gas", () =>
+  it.effect("sends a call with the node's estimate of its gas, and the margin", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
@@ -119,10 +119,13 @@ anvil("TestSigner: one transaction per call", (it) => {
       assert.deepStrictEqual(rest, { _tag: "Transactions", from: alice, chainId: ANVIL });
       assert.deepStrictEqual(
         counter.requests.map((request) => request.method),
-        ["eth_estimateGas", "eth_sendTransaction"],
+        // the block says the most a transaction may ask for
+        ["eth_estimateGas", "eth_getBlockByNumber", "eth_sendTransaction"],
       );
       const receipt = yield* Chain.mined(hashes[0]!);
       assert.strictEqual(receipt.status, "success");
+      const { gas } = (yield* Eth.getTransactionByHash(hashes[0]!))!;
+      assert.isTrue(gas > (receipt.gasUsed * 6n) / 5n - 2n);
       assert.strictEqual(yield* Eth.getBalance(probe, "latest"), 5n);
     }).pipe(Effect.provide(Plain)),
   );
@@ -273,6 +276,19 @@ anvil("TestSigner: several calls as one", (it) => {
         ["eth_estimateGas"],
       );
       assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+    }).pipe(Effect.provide(Batching)),
+  );
+
+  it.effect("says why the node refused them", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const probe = yield* deploy(Probe);
+      const calls = [call(probe, set(7n)), call(probe, set(8n))];
+      yield* Anvil.setBalance(alice, 1n);
+      for (const fields of [{}, { gas: 300_000n }]) {
+        const poor = yield* Effect.flip(submit(alice, calls, { fields }));
+        assert.strictEqual(poor._tag === "SignerError" && poor.reason, "InsufficientFunds");
+      }
     }).pipe(Effect.provide(Batching)),
   );
 

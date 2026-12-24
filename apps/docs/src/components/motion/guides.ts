@@ -1392,6 +1392,91 @@ export const guides = {
       },
     ],
   },
+  "guides/send-errors": {
+    question: "How does the button know why the send failed?",
+    paths: [
+      {
+        label: "Not enough ETH",
+        summary: "The wallet passes on the node’s words, and `reason` names what they mean.",
+        demo: {
+          api: "Tx.submit(deposit)",
+          moves: [
+            ["Wallet", "deposit 100", "Answer", "-32603", true],
+            ["test", ["no funds", "known text"], "Match", "true"],
+            ["decode", "-32603", "Reason", "Funds"],
+          ],
+        },
+        names: ["Send", "Match", "Reason"],
+        steps: [
+          [
+            "Wallet",
+            "MetaMask signs, the node refuses, and MetaMask answers `-32603` with the node’s words.",
+            "eth_sendTransaction",
+          ],
+          [
+            "Program",
+            "The code says nothing, so the words are compared with those of the known clients.",
+            "insufficient funds",
+          ],
+          [
+            "Program",
+            'Fail with `SignerError`, reason `"InsufficientFunds"`. `cause` keeps the answer.',
+            "InsufficientFunds",
+          ],
+        ],
+      },
+      {
+        label: "Already asking",
+        summary: "A window is open in the wallet, so a second request is not shown.",
+        demo: {
+          api: "Connection.connect(wallet)",
+          moves: [
+            ["Wallet", "accounts", "Answer", "-32002", true],
+            ["decode", "-32002", "Reason", "Pending"],
+          ],
+        },
+        names: ["Ask", "Reason"],
+        steps: [
+          [
+            "Wallet",
+            "MetaMask already shows a connection. It answers `-32002` to the second one.",
+            "eth_requestAccounts",
+          ],
+          [
+            "Program",
+            'Fail with `SignerError`, reason `"RequestPending"`: tell the person to open the wallet.',
+            "RequestPending",
+          ],
+        ],
+      },
+      {
+        label: "Before the click",
+        summary: "Measure the cost first, and compare it with what the account holds.",
+        demo: {
+          api: "Tx.estimate + Call.balance",
+          moves: [
+            ["Node", "estimate", "Max fee", "0.002"],
+            ["Node", "balance", "Balance", "0.001"],
+            ["test", ["0.001", "0.002"], "Enough", "false", true],
+          ],
+        },
+        names: ["Cost", "Balance", "Compare"],
+        steps: [
+          [
+            "Node",
+            "`Tx.estimate` gives the most the deposit can cost, also when the account cannot pay.",
+            "Tx.estimate",
+          ],
+          ["Node", "`Call.balance` reads the ether the account holds.", "Call.balance"],
+          [
+            "Program",
+            "The balance is too low: the page says so, and the wallet is never opened.",
+            "0.001 < 0.002",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/transaction-button": {
     question: "Why does the deposit button need one click or two?",
     paths: [

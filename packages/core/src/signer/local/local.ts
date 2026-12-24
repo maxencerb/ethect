@@ -15,11 +15,13 @@ import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Both, Capabilities, Sender } from "../service.ts";
+import { explained } from "../unsent.ts";
 import type { Unsigned } from "./account.ts";
 import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
+import { TRANSFER } from "./gasMargin.ts";
 import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
@@ -28,13 +30,6 @@ type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
-
-/**
- * What an empty transaction of an account to itself may cost: 21,000 before Glamsterdam, and
- * 12,000 since (EIP-2780), or 15,000 for an account that is delegated to a contract. What is not
- * used is not paid.
- */
-const TRANSFER_GAS = 21_000n;
 
 /** A transaction as bytes. A type this library does not serialise is one the signer cannot sign. */
 const serialised = <A>(result: Result.Result<A, Transaction.Error>) =>
@@ -99,15 +94,16 @@ export const sender = (
    * Every transaction with all but its nonce: what `fields` set, and the
    * node's suggestion for the rest.
    *
-   * What the fields make impossible to sign is found first, before the node is
-   * asked anything: a type this library does not serialise, a tip above its
-   * cap. Each transaction is tried with nothing for what is still to be asked.
+   * What is impossible is found first, before the node is asked anything: a
+   * type this library does not serialise, a tip above its cap, several calls on
+   * a chain that measures none together. Each transaction is tried with nothing
+   * for what is still to be asked.
    */
   const prepare = Effect.fnUntraced(function* <E, R>(
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
-    gas: Effect.Effect<ReadonlyArray<bigint>, E, R>,
+    measure: (blockGas: Fees.Market["blockGas"]) => Effect.Effect<ReadonlyArray<bigint>, E, R>,
   ) {
     const feesOn = (market: Fees.Market) =>
       Effect.forEach(fields, (fields) => Fees.of(fields, market));
@@ -122,6 +118,7 @@ export const sender = (
         chainId,
         gas: gas[index] ?? 0n,
       }));
+    yield* Gas.measurable(chainId, fields);
     const drafts = assemble(
       yield* feesOn(Fees.nothing),
       fields.map(({ gas }) => gas),
@@ -130,8 +127,9 @@ export const sender = (
     yield* Effect.forEach(drafts, (draft) =>
       serialised(Transaction.encode({ ...draft, nonce: draft.nonce ?? 0 })),
     );
+    const market = yield* Fees.market;
     const asked = yield* Effect.all(
-      { fees: feesOn(yield* Fees.market), gas },
+      { fees: feesOn(market), gas: measure(market.blockGas) },
       { concurrency: "unbounded" },
     );
     return assemble(asked.fees, asked.gas);
@@ -147,7 +145,7 @@ export const sender = (
   /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
     const fees = yield* Fees.of({}, yield* Fees.market);
-    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER_GAS } as const;
+    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER } as const;
     return yield* send({ ...empty, ...fees })(nonce);
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
@@ -196,7 +194,11 @@ export const sender = (
       }
       yield* onChain(chainId);
       const fields = calls.map((_, index) => (Array.isArray(set) ? set[index] : set) ?? {});
-      const prepared = yield* prepare(chainId, calls, fields, Gas.of(from, calls, fields));
+      // a node that measures the gas refuses for the account first: it cannot pay
+      const prepared = yield* Effect.mapError(
+        prepare(chainId, calls, fields, (blockGas) => Gas.of(from, calls, fields, blockGas)),
+        explained,
+      );
 
       const hashes: Array<Hash.Hash> = [];
       const used: Array<number> = [];
@@ -211,6 +213,7 @@ export const sender = (
       });
       for (const [index, transaction] of prepared.entries()) {
         const { hash, nonce } = yield* one(transaction).pipe(
+          Effect.mapError(explained),
           Effect.mapError((error) =>
             index === 0
               ? error
@@ -236,8 +239,12 @@ export const sender = (
     signTransaction: Effect.fnUntraced(function* (asked, call, fields) {
       yield* held(asked);
       const chainId = yield* transportChainId;
-      const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
-      const [transaction] = yield* prepare(chainId, [call], [fields], gas);
+      const [transaction] = yield* Effect.mapError(
+        prepare(chainId, [call], [fields], (blockGas) =>
+          Effect.map(Gas.alone(address, call, fields, blockGas), ({ limit }) => [limit]),
+        ),
+        explained,
+      );
       if (transaction === undefined) return yield* failed("Unknown", "No call was given");
       // The nonce the next send would take. It is not taken: nothing is sent.
       const nonce =

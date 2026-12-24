@@ -2,12 +2,31 @@
 import { assert } from "@effect/vitest";
 import { Effect, Logger } from "effect";
 import { parseTransaction } from "viem";
-import { RpcError, Signer, Transport, Tx } from "../../../src/index.ts";
+import {
+  type Address,
+  type Call,
+  type Hex,
+  RpcError,
+  Signer,
+  Transport,
+  Tx,
+} from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
-import { glamsterdam, TakesBack, unused } from "../../harness/glamsterdam.ts";
+import {
+  Burner,
+  burns,
+  creating,
+  glamsterdam,
+  swallows,
+  takesBack,
+  TakesBack,
+  TakesBackOnce,
+  TakesBackAndSays,
+  unused,
+} from "../../harness/glamsterdam.ts";
 import {
   Alice,
   alice,
@@ -25,6 +44,41 @@ const Fast = Signer.privateKey(keyOf(alice), {
   nonces: Signer.Nonces.pipelined({ inFlight: 3 }),
 });
 
+/** What eight slots filled and emptied go out with: the first limit doubled three times, and the margin. */
+const ROOM = 1_099_046n;
+
+/** The same, for the contract that looks at one more slot first. */
+const ROOM_ONCE = 1_119_830n;
+
+/** From the next block on, a contract that took slots back reverts. */
+const stop = Effect.fnUntraced(function* (to: Address.Address) {
+  const [from] = yield* Eth.accounts();
+  yield* Eth.sendTransactionSync({ from: from!, to, data: "0x01" });
+});
+
+const statusOf = ({ status }: { readonly status?: string }) => status;
+
+/** The gas each call was given, in each simulation. */
+const simulatedGas = (requests: ReadonlyArray<Counting.Request>) =>
+  requests
+    .filter(({ method }) => method === "eth_simulateV1")
+    .map(({ params }) =>
+      (params as any)[0].blockStateCalls[0].calls.map(({ gas }: { gas?: Hex.Hex }) =>
+        gas === undefined ? undefined : BigInt(gas),
+      ),
+    ) as ReadonlyArray<ReadonlyArray<bigint | undefined>>;
+
+/** Sends calls, and waits: their receipts, the limits they went out with, and what was simulated. */
+const going = Effect.fnUntraced(function* (...args: [ReadonlyArray<Call.Encoded>, object?]) {
+  const counter = Counting.make();
+  const pending = yield* sent(alice.address, ...args).pipe(counter.provide);
+  return {
+    all: yield* receipts(pending),
+    limits: (yield* transactions(pending)).map(({ gas }) => gas),
+    simulations: counter.count("eth_simulateV1"),
+  };
+});
+
 anvil(
   "a local signer, since Glamsterdam",
   (it) => {
@@ -32,37 +86,151 @@ anvil(
       Effect.gen(function* () {
         const contract = yield* deploy(TakesBack);
         const calls = [pay(bob.address), probe(contract, "0x"), probe(contract, "0x")];
-        const counter = Counting.make();
-        const pending = yield* sent(alice.address, calls).pipe(counter.provide);
-        const all = yield* receipts(pending);
-        assert.deepStrictEqual(
-          all.map(({ status }) => status),
-          ["success", "success", "success"],
-        );
-        const [ether, first] = yield* transactions(pending);
-        assert.strictEqual(ether!.gas, 31_500n);
+        const { all, limits, simulations } = yield* going(calls);
+        assert.deepStrictEqual(all.map(statusOf), ["success", "success", "success"]);
         // eight filled slots had to be there, and the receipt does not say it
-        assert.isAbove(Number(first!.gas), 8 * 97_920);
+        assert.deepStrictEqual(limits, [31_500n, ROOM, ROOM]);
         assert.isBelow(Number(all[1]!.gasUsed), 120_000);
-        assert.isAbove(counter.count("eth_simulateV1"), 2);
+        assert.strictEqual(simulations, 5);
       }).pipe(Effect.provide(Alice)),
     );
 
-    it.effect("Tx.simulate gives the same limits: each call goes through with its own", () =>
+    it.effect("one filled slot is found at once, and more calls ask for no more requests", () =>
+      Effect.gen(function* () {
+        const one = yield* deploy(creating(takesBack(1)));
+        const single = yield* going([probe(one, "0x"), pay(bob.address)]);
+        assert.deepStrictEqual(single.limits, [240_000n, 31_500n]);
+        assert.strictEqual(single.simulations, 3);
+        const eight = yield* deploy(TakesBack);
+        const { all, limits, simulations } = yield* going(
+          Array.from({ length: 8 }, () => probe(eight, "0x")),
+        );
+        assert.deepStrictEqual(new Set(all.map(statusOf)), new Set(["success"]));
+        assert.deepStrictEqual(new Set(limits), new Set([ROOM]));
+        assert.strictEqual(simulations, 5);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("a call that lets another one fail has the room that one needs", () =>
+      Effect.gen(function* () {
+        const inner = yield* deploy(TakesBackAndSays);
+        const outer = yield* deploy(swallows(inner));
+        const { all } = yield* going([pay(bob.address), probe(outer, "0x")]);
+        // it succeeds without that room too, and the log is not there
+        assert.deepStrictEqual(all.map(statusOf), ["success", "success"]);
+        assert.deepStrictEqual(
+          all[1]!.logs.map(({ address }) => address),
+          [inner],
+        );
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect(
+      "a call that looks at the gas it has keeps the first limit it went through with",
+      () =>
+        Effect.gen(function* () {
+          const contract = yield* deploy(burns(yield* deploy(Burner)));
+          const calls = [probe(contract, "0x"), pay(bob.address)];
+          const counter = Counting.make();
+          const { gas } = yield* Tx.simulate(calls, {
+            from: alice.address,
+            method: "simulateV1",
+          }).pipe(counter.provide);
+          const [first] = simulatedGas(counter.requests)[1]!;
+          // that limit, and the margin
+          assert.strictEqual(first, 232_057n);
+          assert.deepStrictEqual(gas, [278_469n, 31_500n]);
+          // doubled from there to the 30,000,000 of the block, and not once more
+          assert.isAtMost(counter.count("eth_simulateV1"), 10);
+        }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect(
+      "a call that needs more than 2^24 has it: since the fork, the block alone bounds it",
+      () =>
+        Effect.gen(function* () {
+          // 200 filled slots: what they cost is no execution, of which there is 2^24 at most
+          const contract = yield* deploy(creating(takesBack(200)));
+          const { all, limits } = yield* going([pay(bob.address), probe(contract, "0x")]);
+          assert.deepStrictEqual(all.map(statusOf), ["success", "success"]);
+          assert.isAbove(Number(limits[1]), 2 ** 24);
+          assert.isAtMost(Number(limits[1]), 30_000_000);
+        }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("a limit is never above what a block holds", () =>
+      Effect.gen(function* () {
+        // it uses more than two thirds of a block: half as much again is no limit a node takes
+        const { creation } = creating("5b".repeat(16_000));
+        const { all, limits } = yield* going([
+          { data: creation, value: 0n } as never,
+          pay(bob.address),
+        ]);
+        assert.deepStrictEqual(all.map(statusOf), ["success", "success"]);
+        assert.isAbove(Number(all[0]!.gasUsed), 20_000_000);
+        assert.strictEqual(limits[0], 30_000_000n);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("a limit that is set stays, and the others are found", () =>
+      Effect.gen(function* () {
+        const contract = yield* deploy(TakesBack);
+        const calls = [pay(bob.address), probe(contract, "0x")];
+        const { limits } = yield* going(calls, { fields: [{ gas: 50_000n }, {}] });
+        assert.deepStrictEqual(limits, [50_000n, ROOM]);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("Tx.simulate gives the same limits, on the block and the state it was given", () =>
       Effect.gen(function* () {
         const to = yield* deploy(TakesBack);
         const calls = [
           { to, data: "0x" },
           { to: bob.address, value: 1n },
         ] as const;
-        const { gas } = yield* Tx.simulate(calls, { from: alice.address, method: "simulateV1" });
-        assert.isAbove(Number(gas[0]), 8 * 97_920);
-        assert.strictEqual(gas[1], 31_500n);
-        const went = yield* Tx.send(calls, { fields: gas.map((limit) => ({ gas: limit })) });
-        assert.deepStrictEqual(
-          went.map(({ status }) => status),
-          ["success", "success"],
+        const options = { from: alice.address, method: "simulateV1" } as const;
+        assert.deepStrictEqual((yield* Tx.simulate(calls, options)).gas, [ROOM, 31_500n]);
+        const went = yield* Tx.send(calls, { fields: [{ gas: ROOM }, { gas: 31_500n }] });
+        assert.deepStrictEqual(went.map(statusOf), ["success", "success"]);
+
+        // the code is there for the simulation alone
+        const nowhere = [{ to: unused(9), data: "0x" }, calls[1]] as const;
+        const stateOverride = { [unused(9)]: { code: `0x${takesBack(8)}` } } as const;
+        const pretended = yield* Tx.simulate(nowhere, { ...options, stateOverride });
+        assert.deepStrictEqual(pretended.gas, [ROOM, 31_500n]);
+
+        // and it does something else since the block that is asked for
+        const once = yield* deploy(TakesBackOnce);
+        const block = yield* Eth.blockNumber();
+        yield* stop(once);
+        const old = [{ to: once, data: "0x" }, calls[1]] as const;
+        assert.instanceOf(yield* Effect.flip(Tx.simulate(old, options)), Tx.Reverted);
+        const before = yield* Tx.simulate(old, { ...options, block });
+        assert.deepStrictEqual(before.gas, [ROOM_ONCE, 31_500n]);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("a chain that moves in between changes nothing: every try is on the same block", () =>
+      Effect.gen(function* () {
+        const contract = yield* deploy(TakesBackOnce);
+        let asked = 0;
+        const moves = Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) =>
+              method === "eth_simulateV1" && ++asked === 2
+                ? stop(contract).pipe(
+                    Effect.orDie,
+                    Effect.andThen(inner.request(method, params)),
+                    Effect.provideService(Transport.Transport, inner),
+                  )
+                : inner.request(method, params),
+          }),
         );
+        const calls = [pay(bob.address), probe(contract, "0x")];
+        const options = { from: alice.address, method: "simulateV1" } as const;
+        const { gas } = yield* Tx.simulate(calls, options).pipe(moves);
+        assert.deepStrictEqual(gas, [31_500n, ROOM_ONCE]);
+        assert.strictEqual(asked, 5);
       }).pipe(Effect.provide(Alice)),
     );
 
@@ -82,6 +250,42 @@ anvil(
         assert.strictEqual(error.call, 1);
         assert.strictEqual(counter.count("eth_simulateV1"), 1);
       }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect(
+      "a call that fails with all the gas there is stops the send before anything is signed",
+      () =>
+        Effect.gen(function* () {
+          const counter = Counting.make();
+          let asked = 0;
+          // the second call goes through at first, and never again
+          const moody = Effect.updateService(Transport.Transport, (inner) =>
+            Transport.Transport.of({
+              request: (method, params) =>
+                method === "eth_simulateV1" && ++asked > 1
+                  ? Effect.map(inner.request(method, params), (answer) =>
+                      (answer as Array<{ calls: Array<object> }>).map((block) => ({
+                        ...block,
+                        calls: block.calls.map((call, index) =>
+                          index === 1 ? { ...call, status: "0x0", returnData: "0x08c379a0" } : call,
+                        ),
+                      })),
+                    )
+                  : inner.request(method, params),
+            }),
+          );
+          const error = yield* sent(alice.address, [pay(bob.address), pay(bob.address)]).pipe(
+            moody,
+            counter.provide,
+            Effect.flip,
+          );
+          assert.strictEqual(error._tag, "EstimateReverted");
+          if (error._tag === "EstimateReverted") {
+            assert.strictEqual(error.call, 1);
+            assert.strictEqual(error.data, "0x08c379a0");
+          }
+          assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+        }).pipe(Effect.provide(Alice)),
     );
 
     it.effect("a node that measures once and refuses to try the limits changes nothing", () =>
@@ -145,6 +349,7 @@ anvil(
         const block = (yield* Eth.getBlockByNumber("latest", true))!;
         const filler = block.transactions.find(({ nonce }) => nonce === 1)!;
         assert.strictEqual(filler.to, alice.address);
+        assert.strictEqual(filler.gas, 21_000n);
         const receipt = yield* Eth.getTransactionReceipt(filler.hash);
         assert.strictEqual(receipt!.status, "success");
         assert.strictEqual(receipt!.gasUsed, 12_000n);

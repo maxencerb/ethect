@@ -161,7 +161,7 @@ anvil("the key of a local signer stays secret", (it) => {
         assertSealed(seen);
       }
       assert.deepStrictEqual(tags, {
-        noFunds: "RpcError",
+        noFunds: "SignerError",
         revert: "EstimateReverted",
         reverts: "EstimateReverted",
         signedRevert: "RpcError",

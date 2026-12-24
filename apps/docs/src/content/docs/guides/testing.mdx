@@ -303,7 +303,7 @@ What a test sends goes to the anvil of the test, and nowhere else.
 
 <Requests>
   <Request to="program">`AnvilNode.layer()`: `anvil --port 0`, in a directory of its own. Stopped with the layer</Request>
-  <Request to="node" method="eth_sendTransaction">`TestWallet`: `approve(request)`, then the same request to the node</Request>
+  <Request to="node" method="eth_sendTransaction">`TestWallet`: `approve(request)`, then the same request to the node, with the `gas` it estimated</Request>
   <Request to="program">`TestWallet`, a refusal: error 4001, nothing reaches the node. Your code sees `SignerRejected`</Request>
   <Request to="program">`TestWallet` `like` a wallet: what that wallet answers differently, from the wallet itself</Request>
   <Request to="node">`TestWallet`, `wallet_sendCalls`: one transaction that runs the calls, all or nothing</Request>

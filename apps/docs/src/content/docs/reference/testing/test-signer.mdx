@@ -186,7 +186,8 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 - **No key.** The node signs what it is sent, with the key of an account it has unlocked.
   The signer signs nothing that is not sent: `signMessage`, `signTypedData` and
   `signTransaction` fail.
-- **Gas is the node's estimate, unless set.** The other `fields` are passed on
+- **Gas is the node's estimate and [a fifth more](/reference/tx/gas-margin/), unless set,** as
+  with a key. The other `fields` are passed on
   as they are. With one set of fields and several calls sent as one, the set is for that
   transaction. With a list, each call has its own.
 - **Several calls as one really are one transaction.** The signer puts a small contract at the
@@ -215,7 +216,8 @@ with [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount).
 | `Tx.Partial` | | several calls, not as one: a call after the first was refused. `sent` holds what went out |
 | `Signer.Error` | `"Unknown"` | `signMessage`, `signTypedData`, or `status` for a handle of another kind |
 | `Signer.Error` | `"Disconnected"` | `status` could not reach the node |
-| `RpcError`, `TransportError` | | the node refused a transaction, or did not answer |
+| `Signer.Error` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"ReplacementUnderpriced"` | the node refused a transaction, as with a key |
+| `RpcError`, `TransportError` | | the node refused for another reason, or did not answer |
 
 ## Under the hood
 
@@ -229,13 +231,15 @@ Every request goes to the node of the `Transport` in context, when `submit` or `
   </Phase>
   <Phase when="`submit`, one call">
     <Request to="node" method="eth_estimateGas(call)">unless `transaction.gas` is set</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>the most gas a transaction can ask for. Not for a plain transfer</Request>
     <Request to="node" method="eth_sendTransaction(call)" gives="its hash" />
   </Phase>
   <Phase when="`submit`, several, not as one">
-    <Request to="node" gives="one hash per call">the same two for each call, in order</Request>
+    <Request to="node" gives="one hash per call">the same for each call, in order</Request>
   </Phase>
   <Phase when="`submit`, several as one">
     <Request to="node" method="eth_estimateGas(batch)">the batch code on the account as a state override</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>as for one call</Request>
     <Request to="node" method="eth_getCode(account)">its own code, kept</Request>
     <Request to="node" method="anvil_setCode(account, batch)">the code that runs the calls</Request>
     <Request to="node" method="eth_sendTransaction({ from: account, to: account, data: calls })" gives="a handle: its id is that hash" />

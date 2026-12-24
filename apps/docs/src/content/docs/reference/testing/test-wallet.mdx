@@ -447,6 +447,8 @@ Every request is answered by the wallet or passed to the node of its transport.
   </Phase>
   <Phase when="`eth_sendTransaction`">
     <Request to="program" method="approve" />
+    <Request to="node" method="eth_estimateGas">unless `gas` is set. When it fails, the call is sent with the most gas a transaction can ask for</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>that most. Not for a plain transfer</Request>
     <Request to="node" method="eth_sendTransaction">then</Request>
   </Phase>
   <Phase when="`personal_sign`, `eth_signTypedData_v4`">
@@ -455,6 +457,8 @@ Every request is answered by the wallet or passed to the node of its transport.
   </Phase>
   <Phase when="`wallet_sendCalls`">
     <Request to="program" method="approve">then</Request>
+    <Request to="node" method="eth_estimateGas(batch)">the code that runs the calls on the account as a state override. When it fails, as for one call</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>the most gas a transaction can ask for</Request>
     <Request to="node" method="eth_getCode(account)">its own code, kept</Request>
     <Request to="node" method="anvil_setCode(account, batch)">the code that runs them</Request>
     <Request to="node" method="eth_sendTransaction({ from: account, to: account, data })" />

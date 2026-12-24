@@ -1,26 +1,49 @@
 /**
- * Handing a signed transaction to the network. A node accepts it, refuses it,
- * or does not answer. Only the last is tried again, and with the same bytes:
- * a nonce is never used twice on a guess.
+ * Handing a signed transaction to the network. A node accepts it, refuses it, or does not answer.
+ * An answer that was lost makes everything after it a guess: the send then ends with the hash, or
+ * with the failure of the lost answer. It never ends with a refusal, which would have the caller
+ * sign again a transaction that may be mined.
+ *
+ * ```text
+ * eth_sendRawTransaction
+ *   a hash                       the hash
+ *   no answer                    the same bytes again, for 2 minutes, then that failure
+ *   "already known"              eth_getTransactionByHash. Not there: the same bytes again, for
+ *                                15 seconds, then the hash
+ *   "nonce too low"              eth_getTransactionByHash: it may be the one that used the nonce
+ *                                  there           the hash
+ *                                  not there       the refusal: another transaction used it
+ *                                  not answered    a `TransportError`: it may have been mined
+ *   another refusal              the refusal
+ *   any refusal, after an        eth_getTransactionByHash
+ *   answer that was lost           there           the hash
+ *                                  anything else   the failure of the lost answer
+ * ```
  */
-import { Duration, Effect, Schedule } from "effect";
+import { Data, Duration, Effect, Schedule } from "effect";
+import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import * as Transport from "../../transport/service.ts";
 import { Broadcast } from "./broadcast.ts";
-import * as Refusals from "./refusals.ts";
+import * as Refusals from "../refusals.ts";
 
-/** 200 ms, then twice as long each time up to 5 s, for 2 minutes. */
-const again = Schedule.exponential("200 millis").pipe(
+/** 200 ms, then twice as long each time up to 5 s. */
+const pauses = Schedule.exponential("200 millis").pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.min(duration, Duration.seconds(5))),
   ),
-  Schedule.upTo({ duration: "2 minutes" }),
 );
 
+/** For a node that does not answer. */
+const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
+
+/** For a node that says it has what it does not show: longer than a block of Ethereum. */
+const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }));
+
 /** No answer at all: the bytes may have arrived or not. A request that could not be written never left. */
-const unanswered = (error: Transport.Error): boolean =>
+const unanswered = (error: Transport.Error): error is TransportError =>
   error._tag === "TransportError" && error.reason._tag !== "Unserializable";
 
 /**
@@ -35,34 +58,60 @@ const known = (hash: Hash.Hash) =>
     ),
   );
 
+/** The node says that it has the transaction, and does not show it. */
+class Unseen extends Data.TaggedError("Unseen") {}
+
 /**
- * Sends signed bytes through `Tx.Broadcast` until a node answers, and gives
- * the hash of the transaction once a node has it.
+ * Sends signed bytes through `Tx.Broadcast`, and gives the hash of the transaction once a node has
+ * it. A broadcast that answers with no hash gave no answer: its `CodecError` is read as one.
  *
- * - No answer: the same bytes again, for two minutes. An answer that is no
- *   hash is no answer: the `CodecError` of a broadcast is read as one.
- * - "already known": the node has it, which is what was asked.
- * - "nonce too low": after an answer that was lost, this very transaction may
- *   be the one that used the nonce. The node is asked for it by its hash, and
- *   the refusal stands only when it does not know it.
- * - Any other answer is the node's refusal.
+ * "already known" is not believed at once. Nethermind says it, until the next block, of what it
+ * has just refused. A private relay says it of what it hides, which is why the hash is given in
+ * the end. The refusal that comes after it is believed, unless the nonce is used by then: what
+ * the node had is mined.
  */
 export const deliver: (signed: {
   readonly raw: Hex.Hex;
   readonly hash: Hash.Hash;
 }) => Effect.Effect<Hash.Hash, Transport.Error, Transport.Transport> = Effect.fnUntraced(
-  function* (signed) {
+  function* ({ raw, hash }) {
     const { send } = yield* Broadcast;
-    return yield* ask(send(signed.raw)).pipe(
+    /** The first answer that was lost. */
+    let lost: TransportError | undefined;
+    /** Whether the node said once that it has the transaction. */
+    let had = false;
+
+    const refused = Effect.fnUntraced(function* (error: Exclude<Transport.Error, TransportError>) {
+      const refusal = Refusals.of(error);
+      had ||= refusal === "alreadyKnown";
+      if (refusal !== "alreadyKnown" && refusal !== "nonceTooLow" && !had && lost === undefined) {
+        return yield* error;
+      }
+      const there = yield* Effect.result(known(hash));
+      if (there._tag === "Success" && there.success) return hash;
+      if (refusal === "alreadyKnown") return yield* new Unseen();
+      // From here on, a node that does not have it proves nothing: it may be behind.
+      if (lost !== undefined) return yield* lost;
+      if (refusal === "nonceTooLow" && had) return hash;
+      if (there._tag === "Success") return yield* error;
+      return yield* new TransportError({
+        reason: { _tag: "MalformedResponse", body: undefined },
+        message: `The node refused the transaction, and did not say whether it has it already: ${error.message}`,
+        cause: there.failure,
+      });
+    });
+
+    return yield* ask(send(raw)).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (unanswered(error)) lost ??= error;
+        }),
+      ),
       Effect.retry({ while: unanswered, schedule: again }),
-      Effect.catchTag("RpcError", (refused) => {
-        const refusal = Refusals.of(refused);
-        if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);
-        if (refusal !== "nonceTooLow") return Effect.fail(refused);
-        return Effect.flatMap(known(signed.hash), (ours) =>
-          ours ? Effect.succeed(signed.hash) : Effect.fail(refused),
-        );
-      }),
+      Effect.catchTag("TransportError", (error) => Effect.fail(lost ?? error)),
+      Effect.catchTag("RpcError", refused),
+      Effect.retry({ while: (error) => error._tag === "Unseen", schedule: shortly }),
+      Effect.catchTag("Unseen", () => Effect.succeed(hash)),
     );
   },
 );

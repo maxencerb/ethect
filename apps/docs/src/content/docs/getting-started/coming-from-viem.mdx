@@ -118,6 +118,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |
 | `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
+| `estimateGas` or `estimateContractGas`, then `estimateFeesPerGas` | [`Tx.estimate(calls)`](/reference/tx/estimate/) | The cost in wei, and the `fields` to send with. It takes several calls, and works when the account cannot pay |
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |
 | `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | |
 | `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | |
@@ -182,6 +183,8 @@ a picker with the ethect side of this table.
 - **There are no unit helpers.** [Amounts and decimals](/guides/amounts/) shows both
   directions, and two traps.
 - **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
+- **A key asks for a fifth more gas than the estimate.** viem sends the estimate as it is.
+  [`Tx.GasMargin`](/reference/tx/gas-margin/) changes it, and `0` is what viem does.
 - **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and
   nonces are `number`. A receipt has `status: "success"`, a transaction `type: "eip1559"`.
 - **An ethect address is accepted wherever viem wants a `` `0x${string}` ``.** The other way,
@@ -228,6 +231,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | --- | --- |
 | `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields. `TxReverted` with a `reason` in a send |
 | `UserRejectedRequestError` | [`SignerRejected`](/reference/signer/) |
+| `InsufficientFundsError`, `FeeCapTooLowError`, `IntrinsicGasTooLowError`, in the `cause` of a send | [`Signer.Error`](/reference/signer/#failures), with the `reason` `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"` |
+| `ResourceUnavailableRpcError`, a request already open | `Signer.Error`, `"RequestPending"` |
 | `RpcRequestError`, and a class per code | [`RpcError`](/reference/errors/rpc-error/), with a `reason` per code |
 | `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
 | `BlockNotFoundError`, `TransactionNotFoundError` | not an error: `null` |

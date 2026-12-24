@@ -29,7 +29,7 @@ import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
 import type { Sender } from "../service.ts";
 import type { Chain } from "./chain.ts";
-import { type Code, refusal } from "./failures.ts";
+import { type Code, failure, refusedToSend } from "./failures.ts";
 import type { Link } from "./link.ts";
 import * as Request from "./request.ts";
 
@@ -58,12 +58,17 @@ const rows: Partial<Record<Code, keyof typeof explained>> = {
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
 
+const ONE = "send the transaction";
+const AS_ONE = "send the calls as one";
+
 /** What a wallet refused a batch with. */
 const refused = (error: Method.Error): Failure => {
+  const known = refusedToSend(AS_ONE, error);
+  if (known !== undefined) return known;
   const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
   const reason = unserved(error) ? "atomic" : row;
   return reason === undefined
-    ? refusal("send the calls as one")(error)
+    ? failure(AS_ONE)(error)
     : unsupported(reason, `${explained[reason]}: ${error.message}`);
 };
 
@@ -90,7 +95,7 @@ export const make = (wallet: Link, chain: Chain): Submit => {
       .on(
         chainId,
         wallet(Wallet.sendTransaction(transaction)).pipe(
-          Effect.mapError(refusal("send the transaction")),
+          Effect.mapError((error) => refusedToSend(ONE, error) ?? failure(ONE)(error)),
         ),
       )
       .pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));

@@ -162,14 +162,15 @@ bundler drops the ones a program does not call: see
 
 ## The parts you can replace
 
-Six decisions have a default and one place to change it. The reader comes with the layer of
-the transport. The other five have a default value: a program provides one only to replace it.
+Seven decisions have a default and one place to change it. The reader comes with the layer of
+the transport. The other six have a default value: a program provides one only to replace it.
 
 | Part | Decides | Default |
 | --- | --- | --- |
 | [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls, by the reader `Transport.layer` gives. `Transport.bare` gives none |
 | [`Call.caching`](/reference/call/caching/) | how long answers are kept, and where | what each definition says, one memory per chain for the process, no store |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
+| [`Tx.GasMargin`](/reference/tx/gas-margin/) | how much more gas than measured a key asks for | a fifth |
 | [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
 | [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |
 | [`Block.Interval`](/reference/block/#interval) | how often a transport that cannot push is asked | the pace of the blocks |

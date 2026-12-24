@@ -21,6 +21,8 @@ export interface Market {
   readonly price: Asked<bigint>;
   /** The base fee of the latest block. None on a chain without EIP-1559. */
   readonly base: Asked<bigint | undefined>;
+  /** The gas limit of that block, from the same request: no transaction can ask for more. */
+  readonly blockGas: Asked<bigint | undefined>;
   /**
    * `eth_maxPriorityFeePerGas`. A node that does not have the method is asked
    * its gas price instead: what it suggests above the base fee is the tip.
@@ -31,16 +33,16 @@ export interface Market {
 /** The suggestions of the node in context, none of them asked yet. */
 export const market: Effect.Effect<Market> = Effect.gen(function* () {
   const price = yield* Effect.cached(ask(gasPrice()));
-  const base = yield* Effect.cached(
-    Effect.map(ask(getBlockByNumber("latest", false)), (block) => block?.baseFeePerGas),
-  );
+  const latest = yield* Effect.cached(ask(getBlockByNumber("latest", false)));
+  const base = Effect.map(latest, (block) => block?.baseFeePerGas);
+  const blockGas = Effect.map(latest, (block) => block?.gasLimit);
   const aboveBase = Effect.zipWith(price, base, (price, base = 0n) =>
     price > base ? price - base : 0n,
   );
   const tip = yield* Effect.cached(
     Effect.catchIf(ask(maxPriorityFeePerGas()), unserved, () => aboveBase),
   );
-  return { price, base, tip };
+  return { price, base, blockGas, tip };
 });
 
 /**
@@ -50,6 +52,7 @@ export const market: Effect.Effect<Market> = Effect.gen(function* () {
 export const nothing: Market = {
   price: Effect.succeed(0n),
   base: Effect.succeed(0n),
+  blockGas: Effect.succeed(undefined),
   tip: Effect.succeed(0n),
 };
 

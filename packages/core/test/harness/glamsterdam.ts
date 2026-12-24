@@ -5,21 +5,45 @@ import type { AnvilNode } from "../../src/testing.ts";
 /** An anvil with the rules of Glamsterdam, which it knows by the name of their execution half. */
 export const glamsterdam: AnvilNode.Options = { args: ["--hardfork", "amsterdam"] };
 
-/** The creation of a contract whose code is under 256 bytes, as `deploy` takes it. */
-const creating = (code: string): { readonly creation: Hex.Hex } => {
-  const size = (code.length / 2).toString(16).padStart(2, "0");
-  return { creation: `0x60${size}600c60003960${size}6000f3${code}` };
+const hex = (value: number, bytes: number) => value.toString(16).padStart(2 * bytes, "0");
+
+/** The creation of a contract with this code, as `deploy` takes it. */
+export const creating = (code: string): { readonly creation: Hex.Hex } => {
+  const size = hex(code.length / 2, 2);
+  return { creation: `0x61${size}600e60003961${size}6000f3${code}` };
 };
 
-const slots = [0, 1, 2, 3, 4, 5, 6, 7];
-
 /**
- * Fills eight slots and empties them, as eight approvals used whole would. It needs the price of
- * eight filled slots, and is given it back.
+ * Code that fills some slots and empties them, as approvals used whole would. It needs the price
+ * of as many filled slots, and is given it back.
  */
-export const TakesBack = creating(
-  [1, 0].flatMap((value) => slots.map((slot) => `600${value}600${slot}55`)).join(""),
+export const takesBack = (slots: number): string =>
+  [1, 0]
+    .flatMap((value) =>
+      Array.from({ length: slots }, (_, slot) => `60${hex(value, 1)}61${hex(slot, 2)}55`),
+    )
+    .join("");
+
+/** The contract of {@link takesBack}, with eight slots. */
+export const TakesBack = creating(takesBack(8));
+
+/** {@link TakesBack} until it is called with data. From then on it reverts. */
+export const TakesBackOnce = creating(
+  `366070576103e854606c57${takesBack(8)}005b5f5ffd5b60016103e85500`,
 );
+
+/** {@link TakesBack}, and a log once the slots are empty. */
+export const TakesBackAndSays = creating(`${takesBack(8)}5f5fa0`);
+
+/** Calls a contract, and succeeds whether it did or not. */
+export const swallows = (target: Address.Address) =>
+  creating(`5f5f5f5f5f73${target.slice(2)}5af150`);
+
+/** Burns a hundredth of the gas it is given: what it uses is never what it used with more. */
+export const burns = (burner: Address.Address) =>
+  creating(`5f5f5f5f5f73${burner.slice(2)}60645a04f150`);
+/** What burns all it is given: an opcode that is none. */
+export const Burner = creating("fe");
 
 /** Emits the `Transfer` of a token, of 7, from the caller to itself. It takes ether. */
 export const Emits = creating(`60075f5230337f${Erc20.Transfer.topic.slice(2)}60205fa300`);

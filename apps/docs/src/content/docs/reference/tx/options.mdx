@@ -114,8 +114,9 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 ## fields
 
 `Tx.fields(set)`, the key `fields`. Transaction fields, [`Tx.Fields`](/reference/tx/submit/#txfields):
-nonce, gas, fees. What is set is not estimated. One set for every transaction, or a list with one
-set per call. Also a key of `Tx.submit`, and of
+nonce, gas, fees. What is set is not estimated. A `gas` that is left out is the estimate and
+[a fifth more](/reference/tx/gas-margin/) with a key, and the wallet's own choice with a wallet.
+One set for every transaction, or a list with one set per call. Also a key of `Tx.submit`, and of
 [`Signer.signTransaction`](/reference/signer/sign-transaction/).
 
 ```ts {5}
@@ -165,8 +166,8 @@ Each option is a function that takes an effect and gives it back, with its sends
 
 ## Behavior
 
-- **Sends follow them, and a simulation takes `Tx.from`.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it)
-  runs from the sender `Tx.from` says. Reads have [their own options](/reference/call/options/),
+- **Sends follow them.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) takes
+  `Tx.from`, [`Tx.estimate`](/reference/tx/estimate/) takes `Tx.from` and `Tx.fields`. Reads have [their own options](/reference/call/options/),
   and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
