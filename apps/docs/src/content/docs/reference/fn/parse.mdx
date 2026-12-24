@@ -60,15 +60,17 @@ const call = (exchange: Address.Address, maker: Address.Address, amount: bigint)
 
 It does not compile, and neither does a signature that is not one of a function.
 
-```ts {4,6,8}
+```ts {4,6-10}
 import { Fn } from "@ethect/core";
 
 // @ts-expect-error adress is not a type: it is no Solidity type, and no struct of that name is declared
 const transfer = Fn.parse("function transfer(adress to, uint256 amount)");
 // @ts-expect-error Order is not a type: it is no Solidity type, and no struct of that name is declared
 const fill = Fn.parse("function fill(Order order)");
-// @ts-expect-error Fn.parse takes the signature of a function
-const Transfer = Fn.parse("event Transfer(address indexed from, address indexed to, uint256 value)");
+const Transfer = Fn.parse(
+  // @ts-expect-error Fn.parse takes the signature of a function
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+);
 ```
 
 ## Returns

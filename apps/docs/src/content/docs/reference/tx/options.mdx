@@ -71,13 +71,15 @@ What changes the call goes before the verb: `Tx.value`. How it is sent goes in t
 after the verb. A call is no effect, so an option of a send piped before the verb does not
 compile.
 
-```ts {6}
+```ts {8}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 declare const USDC: Address.Address;
 declare const to: Address.Address;
-// @ts-expect-error: an option of a send goes after the verb
-const early = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.batch("atomic"), Tx.send);
+const early = Erc20(USDC)
+  .transfer(to, 1_000_000n)
+  // @ts-expect-error: an option of a send goes after the verb
+  .pipe(Tx.batch("atomic"), Tx.send);
 ```
 
 ## confirmations
