@@ -129,6 +129,23 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
     }),
   );
 
+  it.effect("a revert of the constructor at another address is not taken for its own", () =>
+    Effect.gen(function* () {
+      // it reverts with nothing where its address ends with 7, and with 32 bytes anywhere else
+      const fussy = Deploy.make()("0x30600f16600714600f5760206000fd5b60006000fd", { inputs: [] });
+      const reasonAt = (ends: boolean) =>
+        Effect.gen(function* () {
+          for (let index = 0; ; index++) {
+            const deployment = fussy().pipe(Deploy.deterministic(saltOf(index)));
+            if ((yield* Deploy.address(deployment)).endsWith("7") !== ends) continue;
+            return reasonOf(yield* Effect.flip(Tx.simulate(deployment)));
+          }
+        });
+      assert.propertyVal(yield* reasonAt(false), "data", `0x${"00".repeat(32)}`);
+      assert.propertyVal(yield* reasonAt(true), "data", "0x");
+    }),
+  );
+
   it.effect("a node that takes no state override leaves the reason unknown", () =>
     Effect.gen(function* () {
       const reason = yield* capped(0n, Address.zero).pipe(

@@ -441,7 +441,7 @@ const address20: Outputs = {
   ...nothing,
   decode: (data) =>
     data.length === 42
-      ? Result.succeed(data.toLowerCase())
+      ? Result.succeed(data)
       : Result.fail(
           new AbiError({
             message: `The factory of deterministic deployments gave no address: this chain may not have it at ${factory}`,
