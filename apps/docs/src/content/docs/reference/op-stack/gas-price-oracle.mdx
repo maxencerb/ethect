@@ -29,14 +29,14 @@ For what a call costs, use [`Fee.estimate`](/reference/op-stack/fee/#estimate): 
 transaction, writes its bytes and asks this contract. Use the contract itself for bytes of your
 own, or to read a price among other reads.
 
-| Export | Kind | Gives |
-| --- | --- | --- |
-| `GasPriceOracle.getL1Fee(transaction)` | `view` | `bigint`: what the chain charges to publish the transaction, in wei |
-| `GasPriceOracle.getL1FeeUpperBound(unsignedSize)` | `view` | `bigint`: the most it can be, for a transaction of that many bytes |
-| `GasPriceOracle.getOperatorFee(gasUsed)` | `view` | `bigint`: what the operator, whoever runs the chain, charges for that gas, in wei. It reverts on a chain older than this fee |
-| `GasPriceOracle.l1BaseFee()` | `view` | `bigint`: the base fee of Ethereum |
-| `GasPriceOracle.blobBaseFee()` | `view` | `bigint`: the blob base fee of Ethereum |
-| `GasPriceOracle.baseFeeScalar()`, `GasPriceOracle.blobBaseFeeScalar()` | `view` | `number`: the weight of each in the L1 fee |
+| Function | Gives |
+| --- | --- |
+| `GasPriceOracle.getL1Fee(transaction)` | `bigint`: what the chain charges to publish the transaction, in wei |
+| `GasPriceOracle.getL1FeeUpperBound(unsignedSize)` | `bigint`: the most it can be, for a transaction of that many bytes |
+| `GasPriceOracle.getOperatorFee(gasUsed)` | `bigint`: what the operator, whoever runs the chain, charges for that gas, in wei. It reverts on a chain older than this fee |
+| `GasPriceOracle.l1BaseFee()` | `bigint`: the base fee of Ethereum |
+| `GasPriceOracle.blobBaseFee()` | `bigint`: the blob base fee of Ethereum |
+| `GasPriceOracle.baseFeeScalar()`, `GasPriceOracle.blobBaseFeeScalar()` | `number`: the weight of each in the L1 fee |
 
 Each definition is also exported alone from `@ethect/core/op-stack/GasPriceOracle`, not bound to
 an address.

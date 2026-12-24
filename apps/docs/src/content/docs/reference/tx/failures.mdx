@@ -39,20 +39,22 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ## Every failure
 
-| Failure | `_tag` | From | Says |
-| --- | --- | --- | --- |
-| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
-| [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | another transaction took the nonce |
-| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | a list was stopped half way |
-| [`Tx.Lost`](#txlost) | `"TxLost"` | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview` | the signer, or the node, cannot do this |
-| [`Tx.NoContract`](#txnocontract) | `"TxNoContract"` | `plan`, `submit`, `send` | there is no contract at the address of the call |
-| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | the user refused |
-| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
-| [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | an argument is no value of its type |
-| [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | the node refused a request |
-| [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | the node did not answer |
-| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"TransportUnknownChain"` | `wait` | it is [on another chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on), and nothing was asked |
+The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected"`, `"RpcError"`.
+
+| Failure | From | Says |
+| --- | --- | --- |
+| [`Tx.Reverted`](#txreverted) | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
+| [`Tx.Dropped`](#txdropped) | `wait`, `send` | another transaction took the nonce |
+| [`Tx.Partial`](#txpartial) | `submit`, `send` | a list was stopped half way |
+| [`Tx.Lost`](#txlost) | `submit`, `wait`, `send` | nobody knows how it ended |
+| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview` | the signer, or the node, cannot do this |
+| [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call |
+| [`Signer.Rejected`](/reference/signer/) | `submit`, `send` | the user refused |
+| [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
+| [`AbiError`](/reference/errors/abi-error/) | `submit`, `send` | an argument is no value of its type |
+| [`RpcError`](/reference/errors/rpc-error/) | all | the node refused a request |
+| [`TransportError`](/reference/errors/transport-error/) | all | the node did not answer |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `wait` | it is [on another chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on), and nothing was asked |
 
 The `reason` of a `Tx.Reverted` says why. When it is not sure, it is
 [`Tx.Unexplained`](#txunexplained), with what is likely.
@@ -512,7 +514,7 @@ ago that the node does not have yet.
 | `chainId` | `number` | the chain the call was for |
 | `message` | `string` | both, with the name of the chain when the transport was given for one, and what to check |
 
-```text
+```text wrap
 There is no contract at 0x… on chain 1 (Ethereum), so the call was not sent. Check the address and the chain of the transport. If it was just deployed, the node may not have it yet.
 ```
 

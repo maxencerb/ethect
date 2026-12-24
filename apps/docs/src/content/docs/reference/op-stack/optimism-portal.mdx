@@ -53,9 +53,9 @@ one portal, as `OptimismPortal(address).paused()`. Each definition is also expor
 
 | Function | Made by |
 | --- | --- |
-| `OptimismPortal.depositTransaction(to, value, gasLimit, isCreation, data)` | [`Deposit.ether`](/reference/op-stack/deposit/#ether), which adds the ether |
-| `OptimismPortal.proveWithdrawalTransaction(withdrawal, disputeGameIndex, outputRootProof, withdrawalProof)` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) |
-| `OptimismPortal.finalizeWithdrawalTransactionExternalProof(withdrawal, proofSubmitter)` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize) |
+| `OptimismPortal.depositTransaction` | [`Deposit.ether`](/reference/op-stack/deposit/#ether), which adds the ether. It takes `to`, `value`, `gasLimit`, `isCreation` and `data` |
+| `OptimismPortal.proveWithdrawalTransaction` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/). It takes `withdrawal`, `disputeGameIndex`, `outputRootProof` and `withdrawalProof` |
+| `OptimismPortal.finalizeWithdrawalTransactionExternalProof` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize). It takes `withdrawal` and `proofSubmitter` |
 
 ### Events
 

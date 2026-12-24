@@ -31,14 +31,14 @@ const history = Eth.feeHistory(-1, "latest", []).pipe(
 
 The message of the example above, as it prints:
 
-```txt
+```txt wrap
 Invalid params for eth_feeHistory: Expected a value between 0 and 9007199254740991
   at the first of 3 parameters
 ```
 
 It says how many parameters the method takes when one is missing, or when there is one too many:
 
-```txt
+```txt wrap
 Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is missing
 ```
 
@@ -64,7 +64,7 @@ const status = (id: string) =>
 failure of a query or of a command, it is written as its tag and its fields, and read back as a
 `CodecError.CodecError`.
 
-```json
+```json wrap
 {
   "_tag": "CodecError",
   "method": "wallet_getCallsStatus",
