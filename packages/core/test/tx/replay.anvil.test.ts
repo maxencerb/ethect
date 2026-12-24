@@ -241,6 +241,38 @@ anvil("a reverted transaction the node cannot run in its block", (it) => {
     }),
   );
 
+  it.effect("a chain with a difficulty says its own recipient and randomness", () =>
+    Effect.gen(function* () {
+      const { hash } = yield* late;
+      const receipt = yield* Chain.mined(hash);
+      const block = yield* Eth.getBlockByHash(receipt.blockHash, false);
+      // as Polygon and BSC answer
+      const difficult = Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            Effect.map(inner.request(method, params), (answer) =>
+              method === "eth_getBlockByHash"
+                ? { ...(answer as object), difficulty: "0x2" }
+                : answer,
+            ),
+        }),
+      );
+      const { counting } = yield* whyOf(hash).pipe(difficult);
+      const params = counting.requests.at(-1)!.params as ReadonlyArray<unknown>;
+      const hex = (value: bigint) => `0x${value.toString(16)}`;
+      assert.deepStrictEqual(params.slice(1), [
+        hex(receipt.blockNumber - 1n),
+        {},
+        {
+          number: hex(block!.number!),
+          time: hex(block!.timestamp),
+          gasLimit: hex(block!.gasLimit),
+          baseFeePerGas: hex(block!.baseFeePerGas!),
+        },
+      ]);
+    }),
+  );
+
   it.effect("a block that cannot be read leaves its fields to the node", () =>
     Effect.gen(function* () {
       const { at, closedAt } = yield* window;

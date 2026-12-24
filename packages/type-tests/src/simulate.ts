@@ -99,7 +99,7 @@ expectType<Same<Effect.Success<typeof many>["results"], ReadonlyArray<boolean>>>
 export const max = Tx.simulate(calls, { from: user }).pipe(
   Effect.map(({ results }) => results[1]),
   Effect.catchTag("TxReverted", (error) => {
-    expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
+    expectType<Same<typeof error.reason, Declared | Revert.Revert | Tx.Unexplained>>();
     expectType<Same<typeof error.call, number | undefined>>();
     // the vault takes less: deposit what it takes
     return error.reason._tag === "ERC4626ExceededMaxDeposit"

@@ -96,7 +96,7 @@ expectType<
 export const handled = several.pipe(
   Effect.catchTag("SignerRejected", () => Effect.succeed([])),
   Effect.catchTag("TxReverted", (error) => {
-    expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
+    expectType<Same<typeof error.reason, Declared | Revert.Revert | Tx.Unexplained>>();
     expectType<Same<typeof error.call, number | undefined>>();
     return error.reason._tag === "ERC4626ExceededMaxDeposit"
       ? Effect.succeed(error.reason.max)
