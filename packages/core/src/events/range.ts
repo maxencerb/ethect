@@ -51,15 +51,15 @@ export const starting = (most: bigint | undefined): Pace => ({
   learned: undefined,
 });
 
-const least = (a: bigint, b: bigint | undefined) => (b === undefined || a < b ? a : b);
+/** The lower of two numbers, of which one may not be there. */
+export const least = (a: bigint, b: bigint | undefined) => (b === undefined || a < b ? a : b);
 
 /**
  * After a piece as wide as the pace allowed was read: the next one is an eighth wider. The node
  * refused a width not far above, and is asked for it again one step at a time. Never more than
  * the program said, nor, until it is forgotten, more than what was learned of the node.
  */
-const widened = ({ width, most, learned }: Pace): Pace => {
-  if (width === undefined) return unknown;
+const widened = (width: bigint, { most, learned }: Pace): Pace => {
   const kept =
     learned === undefined || learned.pieces >= memory
       ? undefined
@@ -129,11 +129,12 @@ export const piece = <A, R>(
   to: bigint,
   pace: Pace,
 ): Effect.Effect<Piece<A>, Error, R> => {
-  const end = pace.width === undefined ? to : least(from + pace.width - 1n, to);
+  const { width } = pace;
+  const end = width === undefined ? to : least(from + width - 1n, to);
   // a piece the end of the range cut short says nothing of what the node reads
-  const full = pace.width !== undefined && end - from + 1n === pace.width;
+  const next = width !== undefined && end - from + 1n === width ? widened(width, pace) : pace;
   return (end > from ? several(read(from, end)) : read(from, end)).pipe(
-    Effect.map((value) => ({ value, toBlock: end, pace: full ? widened(pace) : pace })),
+    Effect.map((value) => ({ value, toBlock: end, pace: next })),
     Effect.catchIf(isOfRange, (refusal) =>
       end > from
         ? piece(read, from, to, narrowed(pace, end - from + 1n, refusal))

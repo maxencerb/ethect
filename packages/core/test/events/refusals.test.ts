@@ -95,6 +95,19 @@ describe("what a node means by refusing a range of blocks", () => {
     });
   });
 
+  it("reads no limit from a number written in another way: a part of it is not the limit", () => {
+    for (const limit of ["10 000", "10.000", "1.5k", "1 000 000"]) {
+      assert.deepStrictEqual(refused(`exceed maximum block range: ${limit}`), {
+        limit: undefined,
+      });
+      assert.isUndefined(refused(`eth_getLogs is limited to a ${limit} range`));
+    }
+    // a dot that ends the sentence is no part of it
+    assert.deepStrictEqual(refused("block range exceeds limit of 1000. Use a smaller one"), {
+      limit: 1000n,
+    });
+  });
+
   it("reads the words whatever is around them, and whatever their case", () => {
     assert.deepStrictEqual(refused("Exceed Maximum Block Range 2000"), { limit: 2000n });
     assert.deepStrictEqual(refused("rpc error: query exceeds max block range 500 (tip 9)"), {
