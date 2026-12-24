@@ -289,14 +289,14 @@ live(
     // the node was asked its chain once, with the read: neither check asked anything
     assert.deepStrictEqual(sent, ["eth_chainId", "eth_call"]);
 
-    // Under `Transport.on`, the chain is the one of the entry: the check asks nothing.
+    // Under `Transport.on`, the chain is the one of the entry, once its node was checked.
     const onBase: Array<string> = [];
     const Chains = Transport.chains([base.pipe(counted(urls.base, onBase))]);
     yield* Effect.gen(function* () {
       yield* onlyOn(8453).pipe(Transport.on(8453));
-      assert.deepStrictEqual(onBase, []);
       const refused = yield* onlyOn(1).pipe(Transport.on(8453), Effect.flip);
       assert.deepStrictEqual(refused, new WrongChain({ expected: 1, actual: 8453 }));
+      assert.deepStrictEqual(onBase, ["eth_chainId"]);
     }).pipe(Effect.provide(Chains));
 
     // A node given for a chain it is not on gives no answer: what it said is not passed on.
