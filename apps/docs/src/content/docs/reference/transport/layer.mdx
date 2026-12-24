@@ -201,7 +201,7 @@ time, as the [diagram](#under-the-hood) shows.
 
 | Error | When |
 | --- | --- |
-| `TransportUnknownChain` | the node answers `eth_chainId` with another chain, or the chain has no transport and no public URL |
+| `TransportUnknownChain` | the node answers `eth_chainId` with another chain, or the chain has no transport and no public URL, or `Transport.http` was given a URL that is absent |
 
 The failure is in the type of the layer. A program that cannot go on without its node lets it
 fail there, and `Layer.orDie` removes it from the type.

@@ -239,6 +239,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | --- | --- | --- |
 | `createPublicClient({ chain, transport: http(url) })` | [`Transport.layer(chain.pipe(Transport.http(url)))`](/reference/transport/layer/) | A layer, and no client. A node on another chain fails it |
 | `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
+| `http(url)`, where `url` may be `undefined` | [`url ? chain.pipe(Transport.http(url)) : chain`](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | No timeout and no retry by default. viem times out after 10 seconds and retries |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |

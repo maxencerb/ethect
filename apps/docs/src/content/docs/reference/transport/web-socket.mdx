@@ -110,15 +110,15 @@ const WebSocket = Transport.layer(
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
-A plain string says the URL is not a secret. A `Redacted` one, such as a URL with an API key
-in it, is unwrapped only where the socket is opened, and nothing of it is written anywhere
-else.
+A `Redacted` URL, such as one with an API key in it, is a secret: it is unwrapped only where
+the socket is opened, and nothing of it is written anywhere else. A plain string is written by
+its host.
 
 | | A `string` | A `Redacted<string>` |
 | --- | --- | --- |
-| the `cause` of a failure | the socket's error, which holds the socket and its URL | a plain error: the tag of the socket's error, and its message without the URL |
-| the reason a node gave when it closed the connection | as it was sent | without the URL, where the node repeats it |
-| the message of the node's own error | as it was sent | without the URL, where the node repeats it |
+| the `cause` of a failure | a plain error: the tag of the socket's error, and its message with the host for the URL | the same, with `<redacted>` for the URL |
+| the reason a node gave when it closed the connection | with the host, where the node repeats the URL or its path | with `<redacted>`, where the node repeats the URL or a part of it |
+| the message of the node's own error | the same | the same |
 
 ```ts {7-10}
 import { Config, Effect, Layer } from "effect";
@@ -138,6 +138,10 @@ const WebSocket = Layer.unwrap(
 This holds for the failures of calls and of subscriptions, read with `subscribe` or with
 [`opened`](/reference/transport/#opened). The `message` of a socket failure never names the
 URL, secret or not.
+
+An absent URL is refused by the types. One typed `any`, as Vite types its variables, gives a
+chain with no node: its layer fails with `TransportUnknownChain`, and the message says what to
+write. See [a URL from the environment](/guides/transports/#a-url-from-the-environment).
 
 ### options (optional)
 
@@ -180,8 +184,8 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
   is not replayed: [`opened`](/reference/transport/#opened) says when to read it.
-- **A secret URL is never written.** With a `Redacted` URL, no failure of the transport holds
-  it: see [`url`](#url).
+- **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure
+  of the transport holds anything of it: see [`url`](#url).
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error
   included. No answer before the next one is due closes the connection and reconnects.
 - **A message that is JSON but not JSON-RPC fails the call it names** with
