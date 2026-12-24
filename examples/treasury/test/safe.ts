@@ -26,7 +26,7 @@ export interface Opened extends Seen {
 }
 
 const SAFE = "https://app.safe.global";
-const SERVICE = "https://api.safe.global/tx-service/eth";
+const SERVICE = "https://api.safe.global/queue";
 /** The node of the page: what the public URL of the chain `anvil` is. */
 const NODE = "http://127.0.0.1:8545/";
 
@@ -34,6 +34,8 @@ type Options = Omit<SafeWallet.Options, "app" | "owners"> & {
   readonly owners?: number;
   /** How long Safe{Wallet} takes to answer the app at all, in milliseconds. */
   readonly silentFor?: number;
+  /** How many times faster time goes in the page. */
+  readonly faster?: number;
   /** What Safe's service answers in the place of its queue. */
   readonly service?: () => { readonly status: number; readonly body?: string } | undefined;
 };
@@ -41,10 +43,22 @@ type Options = Omit<SafeWallet.Options, "app" | "owners"> & {
 /** Has a server here answer in the place of a site. Nobody waits for it once the test is over. */
 const pass = async (route: Route, site: string, local: string) => {
   const url = route.request().url().replace(site, local);
-  await route.fetch({ url }).then(
-    (response) => route.fulfill({ response }),
-    () => {},
-  );
+  await route
+    .fetch({ url })
+    .then((response) => route.fulfill({ response }))
+    .catch(() => {});
+};
+
+/** Time in a page, some times faster: Safe's service is asked every 15 seconds. */
+const hurried = (faster: number) => {
+  const wait = window.setTimeout.bind(window);
+  const sooner = (run: TimerHandler, ms = 0) => wait(run, ms / faster);
+  window.setTimeout = sooner as typeof window.setTimeout;
+  for (const clock of [Date, performance]) {
+    const now = clock.now.bind(clock);
+    const start = now();
+    clock.now = () => start + (now() - start) * faster;
+  }
 };
 
 /**
@@ -62,7 +76,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
   });
 
   return async (options: Options = {}): Promise<Opened> => {
-    const { owners = 3, service, silentFor = 0, ...rest } = options;
+    const { faster = 1, owners = 3, service, silentFor = 0, ...rest } = options;
     const url = new URL("/", app.page.url()).href;
     const { people, safe, local, node } = await app.run(
       Effect.gen(function* () {
@@ -80,6 +94,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
       const context = page.context();
       // Chromium asks its user before a public site shows a page of their own machine.
       await context.grantPermissions(["local-network-access"]);
+      await context.addInitScript(hurried, faster);
       let speaksAt: number | undefined;
       await context.route(`${SAFE}/**`, async (route) => {
         if (route.request().url().endsWith("/ask")) {

@@ -40,10 +40,8 @@ describe("a list", () => {
   it("says what is wrong with a line", () => {
     const wrong = (line: string) => problems(line)[0];
     expect(wrong("ada, 1")).toMatch("neither an address nor a name");
-    expect(wrong("0x15d3, 1")).toBe("An address has 40 characters after 0x, and this one has 4");
-    expect(wrong(`${ADA.replace("15d34A", "15d34a")}, 1`)).toBe(
-      "A letter of this address is wrong. Copy it again",
-    );
+    expect(wrong("0x15d3, 1")).toBe("An address has 40 characters after 0x, and 0x15d3 has 4");
+    expect(wrong(`${ADA.replace("15d34A", "15d34a")}, 1`)).toMatch("Copy it again");
     expect(wrong(`matic:${ADA}, 1`)).toBe("This is an address of another chain, matic");
     expect(wrong(`${ADA}, 1.0000001`)).toBe("USDC has 6 decimals at most");
     expect(wrong(`${ADA}, 1 DAI`)).toBe("This page pays in USDC and in ETH, not in DAI");
@@ -83,12 +81,12 @@ describe("a list", () => {
     ]);
   });
 
-  it("holds 200 payments", () => {
+  it("holds 80 payments", () => {
     const lines = (count: number) =>
       Array.from({ length: count }, (_, index) => `${ADA}, 1, ${index}`).join("\n");
-    expect(checked(lines(200)).isReady).toBe(true);
-    expect(checked(lines(201)).problems).toEqual([
-      "This list has 201 payments. 200 at most go in one",
+    expect(checked(lines(80)).isReady).toBe(true);
+    expect(checked(lines(81)).problems).toEqual([
+      "This list has 81 payments. 80 at most go in one",
     ]);
   });
 

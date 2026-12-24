@@ -2,13 +2,10 @@ import type { AddressInfo } from "node:net";
 import { Effect, Layer, ManagedRuntime, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { Plugin } from "vite";
-import { Address, Transport } from "@ethect/core";
+import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import * as SafeWallet from "./SafeWallet.ts";
-
-/** `TestSafe` puts every Safe at one address unless it is told another. */
-const SOLO = Address.makeUnsafe("0x5afe000000000000000000000000000000005010");
 
 const layerOf = (url: string) =>
   Transport.layer(anvil.pipe(Transport.http(url))).pipe(Layer.provide(FetchHttpClient.layer));
@@ -32,7 +29,7 @@ export const safes = (): Plugin => {
         const three = [olivia!, omar!, oscar!];
         return yield* SafeWallet.serve({
           company: yield* SafeWallet.make({ app, owners: three, threshold: 2 }),
-          solo: yield* SafeWallet.make({ app, address: SOLO, owners: [olivia!], threshold: 1 }),
+          solo: yield* SafeWallet.make({ app, owners: [olivia!], threshold: 1 }),
         });
       });
       site = await runtime.runPromise(

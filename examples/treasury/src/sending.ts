@@ -1,7 +1,7 @@
 import { Effect, Option, Schedule, Schema } from "effect";
 import { useEffect, useSyncExternalStore } from "react";
 import { type Address, Tx } from "@ethect/core";
-import { type Failure, inWords } from "./errors.ts";
+import { inWords } from "./errors.ts";
 import { chain, run, type Services } from "./ethect.ts";
 import { callsOf, Payment } from "./payments.ts";
 
@@ -69,19 +69,11 @@ const alone = <A, E, R>(account: Address.Address, effect: Effect.Effect<A, E, R>
     (release) => Effect.sync(() => release?.()),
   );
 
-/** Failures after which the wallet may have sent something: its user has to look. */
-const mayBeSent = (error: Failure) =>
-  error._tag === "SignerError" &&
-  (error.reason === "Unknown" ||
-    error.reason === "Disconnected" ||
-    error.reason === "AlreadyKnown");
-
-/** Waits until it is in a block, reverted or dropped. Any other failure says that nobody could tell. */
+/** Waits until it is in a block, reverted, dropped or lost. Any other failure is of the network. */
 const settle = (pending: Tx.Pending) =>
   Tx.wait(pending).pipe(
     Effect.retry({
-      while: (error) =>
-        !Tx.isOutcome(error) && !(error._tag === "SignerError" && error.reason === "UnknownBatch"),
+      while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
       schedule: Schedule.spaced("3 seconds"),
     }),
   );
@@ -100,11 +92,9 @@ const goOn = (account: Address.Address, maySign: boolean) =>
         yield* settle(asked.pending).pipe(
           Effect.tapError((error) =>
             Effect.sync(() => {
-              if (!Tx.isOutcome(error)) return;
-              // Until the library tells a transaction that was sped up from one that is gone: what
-              // took its place while the page was closed may be the same payment.
-              const isUnclear = error._tag === "TxDropped" && error.replacedBy === undefined;
-              keep(account, isUnclear ? { ...rest, asked: { count: asked.count } } : rest);
+              // Nothing of it was paid, unless nobody can say: then its user has to look.
+              if (Tx.isOutcome(error)) keep(account, rest);
+              else keep(account, { ...rest, asked: { count: asked.count } });
             }),
           ),
         );
@@ -122,7 +112,7 @@ const goOn = (account: Address.Address, maySign: boolean) =>
       const pending: Tx.Pending | undefined = yield* Tx.submit(step!).pipe(
         Effect.tapError((error) =>
           Effect.sync(() => {
-            if (!mayBeSent(error)) keep(account, rest);
+            if (error._tag !== "TxLost") keep(account, rest);
           }),
         ),
         // The wallet takes no batch after all, or its user declined it: one by one.

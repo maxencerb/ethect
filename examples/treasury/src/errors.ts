@@ -15,9 +15,9 @@ export const inWords = (error: Failure): string => {
     case "TxReverted":
       return `${which(error.call)} cannot be made: ${reverted(error.reason)}`;
     case "TxDropped":
-      return error.replacedBy === undefined
-        ? "The network does not know what your wallet sent"
-        : "You replaced this in your wallet, and nothing of it was paid";
+      return "You replaced this in your wallet, and nothing of it was paid";
+    case "TxLost":
+      return "Nobody can say what became of what your wallet sent";
     case "TxUnsupported":
       return "This wallet cannot make these payments. Try another wallet";
     case "SignerError":

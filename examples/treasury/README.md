@@ -32,7 +32,7 @@ grace.eth, 0.2 ETH, Travel
 | File                                 | Shows                                                                                |
 | ------------------------------------ | ------------------------------------------------------------------------------------ |
 | [`src/ethect.ts`](src/ethect.ts)     | the setup: the Safe around the page, connected with no click, then the other wallets |
-| [`src/runs.ts`](src/runs.ts)         | one transaction for the list, and the runs of a Safe read from its queue             |
+| [`src/runs.ts`](src/runs.ts)         | one transaction for the list, and what waits for the owners read from their queue    |
 | [`src/RunCard.tsx`](src/RunCard.tsx) | who signed, who still has to, and how a run ended, in words                          |
 | [`src/list.ts`](src/list.ts)         | a pasted list, and what is wrong with each line                                      |
 | [`src/payments.ts`](src/payments.ts) | the calls of a list, with its notes, and the list read back from them                |
@@ -41,8 +41,9 @@ grace.eth, 0.2 ETH, Travel
 ## Where the runs are kept
 
 In the queue of the Safe, and nowhere else. When an owner signs, Safe{Wallet} gives the transaction to
-Safe's service, which every owner reads. So the page finds its runs there, by the address of the app
-that asked for them. It has no server, a reload loses nothing, and the next owner sees the same.
+Safe's service, which every owner reads. So `Safe.waiting` finds the runs there, and the page shows
+those that have its own address as the app that asked. It has no server, a reload loses nothing that
+waits, and the next owner sees the same.
 
 | Instead                  | Why not                                                       |
 | ------------------------ | ------------------------------------------------------------- |
@@ -50,10 +51,14 @@ that asked for them. It has no server, a reload loses nothing, and the next owne
 | a server of your own     | one more thing to run, that can disagree with the Safe        |
 | the chain                | a transaction that waits for a signature is not on it         |
 
-- **The service is Safe's.** The page asks it when it opens, when you come back to it, and each
-  minute you look at it. It is free up to some thousands of questions a visitor. When it is away, the
-  page says so, and still follows what was proposed during the visit.
-- **Who signed is asked of Safe{Wallet}**, the page around, which has no such limit.
+- **What ended is not in the queue.** A run that is paid or refused while the page is open says so.
+  Once it is loaded again, that run is gone from it. The page says where it is: in Safe{Wallet}, under
+  Transactions.
+- **The service is Safe's.** A page needs no key. It is asked for the queue when the page opens, when
+  you come back to it, and each minute you look at it, and four times a minute for each run that
+  waits. On 24 December 2026 it took 5,000 questions of one visitor in five and a half days: some
+  twenty hours with one run on the screen. When it is away, the page says so.
+- **What you propose is followed through Safe{Wallet}**, the page around, which has no such limit.
 - **The notes are public.** They are in a last call of the transaction, to an address nobody has, as
   Safe has no field for them. It costs some gas, and anyone can read them for ever. Leave them empty
   and there is no such call.
@@ -62,8 +67,12 @@ that asked for them. It has no server, a reload loses nothing, and the next owne
 ## What it leaves out
 
 - It pays ether and USDC. A token more is a line of `src/payments.ts`.
-- 200 payments at most: a transaction takes 16.7 million gas at most.
-- It reads the last hundred transactions of the Safe. Runs before them are not shown.
+- 80 payments at most, which fit in the 16.7 million gas of a transaction whatever they are. Cut a
+  longer list, and propose its parts one after the other.
+- It does not say what the owners executed in the place of a run, nor whether that was a refusal. The
+  page of the owner who proposed it says that it is over at once, and the others ten blocks later.
+- A Safe has one window. When it closes without a word, which is what "Add to batch" does, the next
+  one opens a minute after it.
 - A page cannot know which owner looks at it, so it does not say "you".
 - In a tab, whether a wallet sent what it was asked for is lost if you leave while its window is open.
   The page asks you.

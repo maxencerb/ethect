@@ -1,6 +1,6 @@
 import { describe } from "vite-plus/test";
 import { Erc20 } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses, Devnet } from "@ethect/examples-devnet";
 import { expect } from "@ethect/examples-devnet/browser";
 import { type Frame, type Seen, test } from "./safe.ts";
@@ -51,7 +51,7 @@ describe.concurrent("in a Safe", () => {
     app: devnet,
     inSafe,
   }) => {
-    const olivia = await inSafe({ threshold: 2 });
+    const olivia = await inSafe({ threshold: 2, faster: 10 });
     await proposed(olivia);
     const run = runs(olivia.app);
     await expect(run).toHaveAccessibleName(TITLE);
@@ -73,8 +73,10 @@ describe.concurrent("in a Safe", () => {
     const ada = (await devnet.run(Eth.accounts()))[7]!;
     const usdc = await devnet.run(Erc20(Addresses.USDC).balanceOf(ada));
     expect(usdc).toBe(Devnet.DEAL + 1_250_500_000n);
+    // The queue has what waits. The page says where the rest is.
     await olivia.page.reload();
-    await expect(runs(olivia.app)).toContainText("Paid, in 0x");
+    await expect(olivia.app.getByText("None waits")).toBeVisible();
+    await expect(olivia.app.getByText("What ended before you opened this page")).toBeVisible();
   });
 
   test("is paid at once in a Safe of one owner", async ({ inSafe }) => {
@@ -108,51 +110,52 @@ describe.concurrent("in a Safe", () => {
     await expect(list(seen.app)).toHaveValue("");
   });
 
-  test("says why nothing opens after a window that was lost", async ({ inSafe }) => {
-    const seen = await inSafe({ threshold: 2 });
+  test("proposes again a minute after a window that closed without a word", async ({
+    app: devnet,
+    inSafe,
+  }) => {
+    const seen = await inSafe({ threshold: 2, faster: 20 });
+    await devnet.run(seen.safe.batchNext);
     await list(seen.app).fill(LIST);
     await propose(seen.app).click();
-    await seen.app.getByRole("button", { name: "The window is gone" }).dispatchEvent("click");
-    await propose(seen.app).dispatchEvent("click");
-    await expect(seen.app.getByRole("alert")).toContainText("try again in a minute");
-    await expect(propose(seen.app)).toBeEnabled();
+    await seen.app.getByRole("button", { name: "The window is gone" }).click();
+    await propose(seen.app).click();
+    await expect(seen.app.getByRole("status")).toContainText("opens within a minute");
+    await press(seen, "Sign");
+    await expect(runs(seen.app)).toHaveCount(1);
+    await expect(runs(seen.app)).toContainText("Signed by olivia.eth");
   });
 
-  test("connects a Safe that is slow to answer", async ({ inSafe }) => {
+  test("waits for a Safe that is slow to answer", async ({ inSafe }) => {
     const seen = await inSafe({ threshold: 2, silentFor: 4_000 });
-    await expect(seen.app.getByRole("alert")).toContainText("Safe is slow to answer");
+    await expect(seen.app.getByText("Looking for your Safe")).toBeVisible();
     await proposed(seen);
     await expect(runs(seen.app)).toContainText("Signed by olivia.eth");
   });
 
   for (const [button, says] of [
-    ["Refuse", "Refused by the owners, in 0x"],
-    ["Replace", "Replaced by another transaction of the owners, 0x"],
+    ["Refuse", "The owners refused it, or executed something else in its place"],
     ["Execute, and fail", "Failed, in 0x"],
   ] as const) {
-    test(`says it was not paid, and starts again: ${button}`, async ({ inSafe }) => {
-      const seen = await inSafe({ threshold: 2 });
-      await proposed(seen);
-      // It happens while nobody has the page open.
-      await expect(runs(seen.app)).toContainText("Signed by olivia.eth");
-      if (button === "Execute, and fail") await press(seen, /^Sign as 0x9965/);
-      await seen.page.locator("iframe").evaluate((frame) => frame.remove());
-      await press(seen, button);
-      await expect(seen.page.getByLabel("Queue").getByRole("article")).toHaveCount(0);
-      await seen.page.reload();
-      await expect(runs(seen.app)).toContainText(says);
-      await expect(runs(seen.app)).toContainText("Nobody was paid");
-      await runs(seen.app).getByRole("button", { name: "Start again" }).click();
-      await expect(propose(seen.app)).toHaveText(`Propose ${TITLE}`);
+    test(`says it was not paid, and starts again: ${button}`, async ({ app: devnet, inSafe }) => {
+      const olivia = await inSafe({ threshold: 2, faster: 10 });
+      await proposed(olivia);
+      await expect(runs(olivia.app)).toContainText("Signed by olivia.eth");
+      const omar = await olivia.another();
+      await expect(runs(omar.app)).toContainText("Signed by olivia.eth");
+      if (button === "Execute, and fail") await press(omar, /^Sign as 0x9965/);
+      await press(omar, button);
+      // What took the place of a run is believed ten blocks later.
+      await expect(omar.page.getByLabel("Queue").getByRole("article")).toHaveCount(0);
+      await devnet.run(Anvil.mine(11));
+      for (const { app } of [olivia, omar]) {
+        await expect(runs(app)).toContainText(says);
+        await expect(runs(app)).toContainText("Nobody was paid");
+      }
+      await runs(omar.app).getByRole("button", { name: "Start again" }).click();
+      await expect(propose(omar.app)).toHaveText(`Propose ${TITLE}`);
     });
   }
-
-  test("says what replaced a run while the page is open", async ({ inSafe }) => {
-    const seen = await inSafe({ threshold: 2 });
-    await proposed(seen);
-    await press(seen, "Refuse");
-    await expect(runs(seen.app)).toContainText("Refused by the owners, in 0x");
-  });
 
   test("asks nothing of who is no owner", async ({ inSafe }) => {
     const { app } = await inSafe({ threshold: 2, readOnly: true });
@@ -167,14 +170,14 @@ describe.concurrent("in a Safe", () => {
     await expect(runs(seen.app)).toContainText("Signed by olivia.eth");
   });
 
-  test("proposes 200 payments at once", async ({ inSafe }) => {
+  test("proposes 80 payments at once", async ({ inSafe }) => {
     const seen = await inSafe({ threshold: 2 });
-    const lines = Array.from({ length: 200 }, (_, index) => {
+    const lines = Array.from({ length: 80 }, (_, index) => {
       const to = `0x${(index + 1).toString(16).padStart(40, "a")}`;
       return `${to}, 1.5, Invoice ${index}`;
     });
     await proposed(seen, lines.join("\n"));
-    await expect(runs(seen.app)).toHaveAccessibleName("200 payments: 300 USDC");
+    await expect(runs(seen.app)).toHaveAccessibleName("80 payments: 120 USDC");
     await press(seen, /^Sign as 0x9965/);
     await press(seen, "Execute");
     await expect(runs(seen.app)).toContainText("Paid, in 0x");

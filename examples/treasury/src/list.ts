@@ -10,8 +10,11 @@ import {
   totals,
 } from "./payments.ts";
 
-/** A transaction takes 16.7 million gas at most: 200 payments in USDC are below it. */
-const MOST = 200;
+/**
+ * What fits in a transaction, 16.7 million gas, whatever the list pays: from the Glamsterdam fork on, in
+ * January 2027, 82 payments of ether to accounts that are new.
+ */
+const MOST = 80;
 
 /** What was found of a name of ENS. */
 export type Found =
@@ -65,13 +68,7 @@ const recipient = (who: string): Pick<Line, "address" | "name" | "problem"> => {
   }
   return Result.match(Address.makeResult(text), {
     onSuccess: (address) => ({ address }),
-    onFailure: () => ({
-      problem: /^0x[0-9a-f]{40}$/i.test(text)
-        ? "A letter of this address is wrong. Copy it again"
-        : /^0x[0-9a-f]*$/i.test(text)
-          ? `An address has 40 characters after 0x, and this one has ${text.length - 2}`
-          : "This address has a character that no address has",
-    }),
+    onFailure: ({ message }) => ({ problem: message }),
   });
 };
 

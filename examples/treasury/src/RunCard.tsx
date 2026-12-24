@@ -1,7 +1,7 @@
 import { Stream } from "effect";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Address, type Hash } from "@ethect/core";
-import { type Safe, SafeApp } from "@ethect/core/safe";
+import type { Safe } from "@ethect/core/safe";
 import { chain, useStream } from "./ethect.ts";
 import { countText } from "./ListForm.tsx";
 import { amountText, tokenOf, totalText } from "./payments.ts";
@@ -12,29 +12,17 @@ type Props = {
   /** The nonce the Safe executes next. */
   readonly next: number;
   readonly nameOf: (owner: Address.Address) => string;
-  /** It was replaced, and nobody has said by what yet. */
-  readonly onOver: () => void;
   readonly onAgain: (() => void) | undefined;
 };
 
-/** One run, and where it stands. Safe{Wallet} says it each time an owner signs. */
-export function RunCard({ run, next, nameOf, onOver, onAgain }: Props) {
-  const { pending, payments, askedAt, instead } = run;
-  const status = useStream<Safe.Status | "silent" | undefined>(
-    useMemo(
-      () => SafeApp.changes(pending).pipe(Stream.catch(() => Stream.make("silent" as const))),
-      // The run is read again each minute: what is followed is the same while its hash is.
-      // oxlint-disable-next-line react/exhaustive-deps
-      [pending.id],
-    ),
+/** One run, and where it stands. */
+export function RunCard({ run, next, nameOf, onAgain }: Props) {
+  const { changes, payments, askedAt } = run;
+  const status = useStream<Safe.Status | Safe.Missing | "silent" | undefined>(
+    useMemo(() => Stream.catch(changes, () => Stream.make("silent" as const)), [changes]),
     undefined,
   );
   const tag = typeof status === "object" ? status._tag : undefined;
-  const isUnexplained = tag === "Replaced" && instead === undefined;
-  useEffect(() => {
-    if (isUnexplained) onOver();
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [isUnexplained]);
 
   const title = `${countText(payments.length)}: ${totalText(payments)}`;
   return (
@@ -42,13 +30,13 @@ export function RunCard({ run, next, nameOf, onOver, onAgain }: Props) {
       <h3>{title}</h3>
       <p className={tag}>
         {typeof status === "object"
-          ? inWords(status, { instead, next, nameOf })
+          ? inWords(status, { next, nameOf })
           : status === "silent"
             ? "Safe does not say where this stands. Load the page again"
             : "Asking Safe…"}
       </p>
       <details>
-        <summary>Proposed {askedAt.toLocaleString()}</summary>
+        <summary>Proposed {askedAt?.toLocaleString()}</summary>
         <table>
           <tbody>
             {payments.map((payment, index) => (
@@ -70,11 +58,10 @@ export function RunCard({ run, next, nameOf, onOver, onAgain }: Props) {
   );
 }
 
-interface Around extends Pick<Props, "next" | "nameOf"> {
-  readonly instead: Run["instead"];
-}
-
-const inWords = (status: Safe.Status, { instead, next, nameOf }: Around): ReactNode => {
+const inWords = (
+  status: Safe.Status | Safe.Missing,
+  { next, nameOf }: Pick<Props, "next" | "nameOf">,
+): ReactNode => {
   const { confirmedBy, nonce, notYet, required } = status;
   const and = (owners: ReadonlyArray<Address.Address>) => listed("and", owners.map(nameOf));
   const missing = required - confirmedBy.length;
@@ -97,15 +84,9 @@ const inWords = (status: Safe.Status, { instead, next, nameOf }: Around): ReactN
     case "Failed":
       return <>Failed, in {<Link hash={status.hash} />}. Nobody was paid</>;
     case "Replaced":
-      if (instead === undefined) return "Replaced by another transaction. Nobody was paid";
-      return (
-        <>
-          {instead.isRefusal
-            ? "Refused by the owners, in "
-            : "Replaced by another transaction of the owners, "}
-          <Link hash={instead.hash} />. Nobody was paid
-        </>
-      );
+      return "The owners refused it, or executed something else in its place. Nobody was paid";
+    case "Missing":
+      return "The queue of the Safe does not have it. Look in Safe before you propose it again";
   }
 };
 

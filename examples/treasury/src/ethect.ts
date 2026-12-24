@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Block, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
-import { SafeApp } from "@ethect/core/safe";
+import { SafeApp, SafeQueue } from "@ethect/core/safe";
 
-const { VITE_RPC_URL, VITE_SAFE_ORIGIN, DEV } = import.meta.env;
+const { VITE_RPC_URL, VITE_SAFE_ORIGIN, VITE_SAFE_SERVICE, DEV } = import.meta.env;
 
 // `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node.
 export const chain = DEV ? anvil : mainnet;
@@ -17,19 +17,15 @@ const Network = Transport.layer(VITE_RPC_URL ? chain.pipe(Transport.http(VITE_RP
 /** The Safe around the page, when there is one. */
 const Around = SafeApp.layer(VITE_SAFE_ORIGIN ? { origins: [VITE_SAFE_ORIGIN] } : {});
 
-/** In a frame, the connection is the one of the Safe: there is nothing to remember. */
-const isFramed = window.self !== window.top;
-const remembered = (): Connection.State =>
-  isFramed ? { status: "disconnected" } : Connection.fromCookie(document.cookie);
-
-/** The Safe, then the wallets of the browser. */
-const Wallet = Connection.layer({ initial: remembered() }).pipe(
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
-);
+/** What waits for the owners of a Safe. */
+const Waiting = SafeQueue.layer(VITE_SAFE_SERVICE ? { url: VITE_SAFE_SERVICE } : {});
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Wallet),
+  // The Safe is connected with no click. In a tab, the wallet of the last visit is, with no prompt.
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(Around),
+  Layer.provideMerge(Waiting),
   Layer.provideMerge(Ens.layer()),
   Layer.provideMerge(Network),
   Layer.provideMerge(FetchHttpClient.layer),
@@ -58,8 +54,14 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
   return value;
 }
 
+const isFramed = window.self !== window.top;
+/** What the page shows first. In a frame there is nothing to remember: the Safe is asked. */
+const first: Connection.State = isFramed
+  ? { status: "disconnected" }
+  : Connection.fromCookie(document.cookie);
+
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = () => useStream<Connection.State>(Connection.changes, remembered());
+export const useConnection = () => useStream(Connection.changes, first);
 
 /** Where the page is open: in Safe{Wallet}, in a tab, or in the frame of another site. */
 export type Place = "asking" | "safe" | "tab" | "frame";
@@ -94,24 +96,4 @@ export function useLive<A, E>(read: Effect.Effect<A, E, Services>): Live<A> {
   );
   // What another read gave, for another account, is not this one's.
   return live.of === read ? live : { offline: live.offline };
-}
-
-// The Safe is connected with no click. In a tab, the wallet of the last visit is, with no prompt.
-run(
-  Effect.gen(function* () {
-    yield* Connection.reconnect;
-    // A Safe that answers late is connected too.
-    yield* Stream.runForEach(places, (place) =>
-      place === "safe" ? Effect.ignore(Connection.reconnect) : Effect.void,
-    );
-  }),
-);
-if (!isFramed) {
-  run(
-    Stream.runForEach(Connection.changes, (state) =>
-      Effect.sync(() => {
-        document.cookie = Connection.toCookie(state);
-      }),
-    ),
-  );
 }
