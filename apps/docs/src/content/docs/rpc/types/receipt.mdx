@@ -6,11 +6,12 @@ description: The receipt of a mined transaction. Whether it succeeded, the gas i
 The receipt of a mined transaction: whether it succeeded, the gas it used, the logs it emitted
 and the contract it created.
 
-```ts {7-8}
+```ts {8-9}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const hash = "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
+const hash =
+  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3";
 
 const outcome = Effect.gen(function* () {
   const receipt = yield* Eth.getTransactionReceipt(hash);
@@ -23,10 +24,10 @@ const outcome = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `Receipt.schema` | `Receipt.Receipt` | a receipt | [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/), [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/), [`Eth.sendTransactionSync`](/rpc/eth/send-transaction-sync/), [`Eth.sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/), [`Eth.subscribe.transactionReceipts`](/rpc/eth/subscribe/transaction-receipts/) |
-| `Receipt.statusSchema` | `Receipt.Status` | `"success"` or `"reverted"` | `status` of a receipt |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `Receipt.schema`, `Receipt.Receipt` | a receipt | [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/), [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/), [`Eth.sendTransactionSync`](/rpc/eth/send-transaction-sync/), [`Eth.sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/), [`Eth.subscribe.transactionReceipts`](/rpc/eth/subscribe/transaction-receipts/) |
+| `Receipt.statusSchema`, `Receipt.Status` | `"success"` or `"reverted"` | `status` of a receipt |
 
 Import a type to name it in your own signatures.
 
@@ -49,7 +50,7 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
 | `blockHash` | `Hash` | |
 | `blockNumber` | `bigint` | |
 | `from` | `Address` | the sender |
-| `to` | `Address \| null` | `null` when the transaction created a contract |
+| `to` | `Address \| null` | `null` when there is no single target, as for a contract creation. `contractAddress` says whether a contract was created |
 | `status` | `"success" \| "reverted"` (optional) | absent before Byzantium |
 | `root` | `Hash` (optional) | the state root after the transaction, before Byzantium only |
 | `type` | `Transaction.Type` or a `Hex` (optional) | the [type](/rpc/types/transaction/#types) of the transaction |
@@ -59,6 +60,9 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
 | `effectiveGasPrice` | `bigint` (optional) | the price paid per gas, in wei. Absent from a node that does not report it. |
 | `blobGasUsed` | `bigint` (optional) | on a transaction that carries blobs |
 | `blobGasPrice` | `bigint` (optional) | on a transaction that carries blobs |
+| `l1Fee` | `bigint` (optional) | OP Stack: what publishing the transaction on Ethereum cost, in wei |
+| `operatorFeeScalar`, `operatorFeeConstant` | `bigint` (optional) | OP Stack: what the fee of the operator is made of |
+| `daFootprintGasScalar` | `bigint` (optional) | OP Stack: the weight of the size of a transaction in its block |
 | `logs` | `ReadonlyArray<`[`Log`](/rpc/types/log/)`>` | the logs the transaction emitted |
 | `logsBloom` | `Hex` | |
 
@@ -68,6 +72,8 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
   `"reverted"`. The code is matched by value: `"0x01"` is `"success"` too.
 - **`effectiveGasPrice` can be absent.** A node that leaves it out or sends `null` gives a
   receipt without the key. anvil and current clients send it.
+- **The gas is not the whole cost on a chain of the OP Stack.**
+  [`Fee.paid(receipt)`](/reference/op-stack/fee/#paid) adds the parts up.
 - **A reverted transaction has a receipt.** It was mined and paid for its gas. Only `status`
   tells it from a successful one.
 - **`contractAddress` is absent, not `null`.** A node sends `null` when no contract was created,

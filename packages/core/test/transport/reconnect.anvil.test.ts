@@ -68,7 +68,7 @@ describe("a node that restarts", () => {
   it.live("is found again over WebSocket, and its subscriptions carry on", () =>
     survivesRestart(({ wsUrl }) =>
       // `Transport.webSocket`, with the URL asked for at each connection
-      SocketTransport.layer(Framing.messages, options).pipe(
+      SocketTransport.layer(Framing.messages, "the node", options).pipe(
         Layer.provide(Socket.layerWebSocket(wsUrl)),
         Layer.provide(Socket.layerWebSocketConstructorGlobal),
       ),

@@ -1,0 +1,552 @@
+---
+title: Gasless deposits and passkeys
+description: Let a person deposit with a finger or a face, with no wallet to install and no ether to hold. A smart account owned by a passkey, whose gas you pay (ERC-4337). From the page to the server route.
+---
+
+import { Files, OperationPath, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Let a person deposit with a finger or a face: no wallet to install, no ether to hold. Their
+account is a contract, a *smart account*. A passkey owns it, and you pay for its gas.
+
+<Files>
+```ts title="account.ts" {15-17}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler, Passkey } from "@ethect/core/erc4337";
+import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
+
+// What the page of one person runs with.
+export const accountOf = (passkey: Passkey.Credential) => {
+  // Your own server, which adds the key of the service: see `gas.ts`.
+  const service = base.pipe(Transport.http(`${location.origin}/api/gas`));
+
+  return SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
+    Layer.provideMerge([
+      Passkey.browser, // who signs
+      Paymaster.layer(service), // who pays
+      Bundler.layer(service), // who sends
+    ]),
+    Layer.provideMerge(Transport.layer(base)), // the node it reads from
+    Layer.provide(FetchHttpClient.layer),
+  );
+};
+```
+```ts title="page.ts" {16,31,34}
+import { Effect, ManagedRuntime } from "effect";
+import { Address } from "@ethect/core";
+import { Passkey, SmartAccount } from "@ethect/core/erc4337";
+import { accountOf } from "./account";
+import { deposit } from "./deposit";
+
+// Stores a passkey on your server, beside the user it is for.
+declare const save: (passkey: Passkey.Credential) => Effect.Effect<void>;
+
+const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+const VAULT = Address.makeUnsafe("0xc1256Ae5FF1cf2719D4937adb3bbCCab2E00A2Ca");
+
+// "Create my account". Run it from the click.
+export const signUp = (email: string) =>
+  Effect.gen(function* () {
+    const passkey = yield* Passkey.create({ name: email });
+    yield* save(passkey); // before anybody sees the address
+    return passkey;
+  }).pipe(Effect.provide(Passkey.browser), Effect.runPromise);
+
+// Where they send their USDC. It asks nobody.
+export const addressOf = (passkey: Passkey.Credential) =>
+  SmartAccount.coinbasePasskey(passkey).pipe(
+    Effect.map(({ address }) => address),
+    Effect.provide(Passkey.browser),
+    Effect.runPromise,
+  );
+
+// Once they are signed in. Keep what it gives until they sign out.
+export const open = (passkey: Passkey.Credential) => {
+  const app = ManagedRuntime.make(accountOf(passkey));
+  return {
+    // "Deposit"
+    deposit: (amount: bigint) => app.runPromise(deposit(USDC, VAULT, amount)),
+    signOut: () => app.dispose(),
+  };
+};
+```
+```ts title="deposit.ts" {12-15}
+import { Effect } from "effect";
+import { type Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
+
+export const deposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint,
+) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address; // the smart account
+    // both calls, or neither
+    return yield* Tx.send([
+      Erc20(usdc).approve(vault, amount),
+      Erc4626(vault).deposit(amount, me),
+    ]);
+  });
+```
+```ts title="gas.ts" {38-39,52-53}
+// On your server, at /api/gas.
+import { Address } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { EntryPoint } from "@ethect/core/erc4337";
+
+declare const SERVICE_URL: string; // the URL with your key
+
+// The account of who is signed in, from your session: `addressOf` the
+// passkey you saved for them. Nothing when nobody is signed in.
+declare const accountOfSession: (
+  request: Request,
+) => Promise<Address.Address | undefined>;
+
+// What you pay for. It is written here, whatever the page says.
+const entryPoint = EntryPoint.v06.address;
+const chain = `0x${base.id.toString(16)}`;
+const policy = { sponsorshipPolicyId: "sp_example" };
+
+// What a page may ask with an operation, and what follows the operation.
+const operations = new Map<unknown, ReadonlyArray<unknown>>([
+  ["eth_estimateUserOperationGas", [entryPoint]],
+  ["eth_sendUserOperation", [entryPoint]],
+  ["pm_getPaymasterStubData", [entryPoint, chain, policy]],
+  ["pm_getPaymasterData", [entryPoint, chain, policy]],
+]);
+// What it may ask without one.
+const questions = new Set<unknown>([
+  "eth_chainId",
+  "eth_getUserOperationReceipt",
+  "eth_getUserOperationByHash",
+  "pimlico_getUserOperationGasPrice",
+  "rundler_getUserOperationGasPrice",
+]);
+
+const refuse = (status: number) => new Response(null, { status });
+
+export const POST = async (request: Request) => {
+  const account = await accountOfSession(request);
+  if (!account) return refuse(401);
+
+  // One request per body: `Transport.http` sends no batch unless told to.
+  const body = await request.json().catch(() => null);
+  if (body === null || typeof body !== "object" || Array.isArray(body))
+    return refuse(400);
+
+  const { id, method } = body;
+  let params = Array.isArray(body.params) ? body.params : [];
+  const rest = operations.get(method);
+  if (rest) {
+    const [operation] = params;
+    // a page writes every address with its checksum
+    if (operation?.sender !== Address.checksum(account)) return refuse(403);
+    params = [operation, ...rest];
+  } else if (!questions.has(method)) return refuse(403);
+
+  const answer = await fetch(SERVICE_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: { "content-type": "application/json" },
+  });
+};
+```
+</Files>
+
+The person sends USDC to `addressOf(passkey)`. The account does not exist yet: the first deposit
+creates it, and you pay for that too.
+
+- **You need one URL from outside.** It is that of a service that sends and pays:
+  [which one](#what-to-choose).
+- **Keep the passkey on your server.** The browser gives its public key once, when it is made.
+  Nothing in it is secret. Without it, your app cannot find the address of the account again, and
+  `gas.ts` cannot know whose operation it pays for. `addressOf` runs on a server too:
+  `Passkey.browser` asks no browser for an address.
+- **Keep what `open` gives, and do not make another at each click.** It knows what it sent: a
+  second click waits until the first deposit has created the account.
+- **A passkey is for one domain.** One made on `example.com` signs nothing on another site. On your
+  machine, open `localhost` and not `127.0.0.1`.
+
+:::caution[You pay for whatever a signed-in person does]
+`gas.ts` pays for the account of who is signed in, and for no other. It does not look at what that
+account calls, at how much gas it takes, or at how often. Set limits on gas and on how often in the
+policy of your service: [Pimlico's](https://docs.pimlico.io/guides/how-to/sponsorship-policies) has
+one for each operation and one for each user.
+:::
+
+## What to choose
+
+| Choose | Take | Unless |
+| --- | --- | --- |
+| the account | `coinbasePasskey` for a person, `coinbase` for a server | a key has to keep its address: [`simple7702`](#keep-the-address-of-a-key) |
+| the service | one that sends **and** pays, on your chain, for *entry point* **0.6**. Pimlico, Alchemy, Coinbase and others sell one | the account is `simple7702`: entry point **0.8** |
+| who pays | you, with `sponsored` | the account holds ETH: `signer` |
+
+ethect is tested with Alto and Rundler, the open source programs behind Pimlico and Alchemy.
+
+Your service may ask which of your policies pays. For a page, `gas.ts` writes it. On a server, say it
+where you give the service:
+
+```ts {8}
+import type { Redacted } from "effect";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Paymaster } from "@ethect/core/erc4337";
+
+const payer = (url: Redacted.Redacted<string>) =>
+  Paymaster.layer(base.pipe(Transport.http(url)), {
+    context: { sponsorshipPolicyId: "sp_example" },
+  });
+```
+
+**An account that pays for itself** takes [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/)
+in place of `sponsored`, and no `Paymaster`. It needs ETH. Without enough, nothing is sent and
+the message says what is missing:
+
+```txt
+The account 0xd2c9… has 0 ETH on Base,
+and this operation needs up to 0.000616 ETH
+```
+
+## A lost passkey
+
+:::danger[A lost passkey is a lost account]
+With one passkey, nobody can open the account again once it is deleted: not you, not Coinbase.
+Before people hold real money there, give the account a second owner.
+
+- **At sign up:** pass both in [`owners`](/reference/erc4337/smart-account/coinbase/#several-owners).
+  The address depends on the whole list and its order. Store the list, and pass the same one each
+  time.
+- **Later:** never change `owners`: it gives another address.
+  [Add the owner to the contract](/reference/erc4337/smart-account/coinbase/#an-owner-added-later).
+:::
+
+The second owner is another passkey of theirs, or a key. Each owner can act alone, so whoever
+holds that key can take the money.
+
+## From a server
+
+A key owns the account, and you pay for its gas. Several calls in one `Tx.send` go as one: all of
+them, or none.
+
+```ts title="treasury.ts" {13-15}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
+
+export const Treasury = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("SERVICE_URL");
+    const service = base.pipe(Transport.http(url));
+    return SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
+      Layer.provide([
+        Signer.privateKey(yield* Config.Redacted("OWNER_KEY")), // who signs
+        Paymaster.layer(service), // who pays
+        Bundler.layer(service), // who sends
+      ]),
+      Layer.provideMerge(Transport.layer(base)),
+    );
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+`deposit(usdc, vault, amount).pipe(Effect.provide(Treasury))` is the deposit of the page, from the
+account of the server.
+
+- **The first send creates the account.** Sends made beside it wait for it, then go at once.
+- **Two sends started at once go in any order.** When the order matters, start the second one once
+  `Tx.submit` gave the first.
+- **Two servers on one account** each need their own
+  [`firstNonceKey`](/reference/erc4337/smart-account/signer/#optionsfirstnoncekey-optional). Send
+  once from one of them before the other starts.
+
+## Keep the address of a key
+
+An account with a key can become a smart account and keep its address
+([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Its first send does it. Until that one is in
+a block, send nothing else with the key.
+
+```ts {6-7}
+import { Layer, type Redacted } from "effect";
+import { Signer } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const upgraded = (key: Redacted.Redacted<string>) =>
+  SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
+    Layer.provide(Signer.privateKey(key)),
+  );
+```
+
+This needs a key. With a browser wallet, use [`Tx.send`](/reference/tx/send/) as it is: it
+batches when the wallet can. See
+[`SmartAccount.simple7702`](/reference/erc4337/smart-account/simple7702/).
+
+A key that pays for its own gas needs none of this to send both calls as one transaction: see
+[Batch from a key](/guides/batch-from-a-key/).
+
+## Show what it costs
+
+[`Tx.estimate`](/reference/tx/estimate/) prices a transaction from a key, which this is not. Take
+the three steps of `Tx.send` one at a time. What the person is shown is then what they sign.
+
+```ts title="review.ts" {15,29,35,44}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { EntryPoint, type Passkey } from "@ethect/core/erc4337";
+import { SmartAccount, UserOperation } from "@ethect/core/erc4337";
+
+// "Deposit": works out what it costs. Nobody signs yet.
+export const review = (
+  passkey: Passkey.Credential,
+  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+) =>
+  Effect.gen(function* () {
+    const account = yield* SmartAccount.coinbasePasskey(passkey);
+    // `prepare`, when the account pays for itself
+    const operation = yield* UserOperation.prepareSponsored(account, calls);
+    const { callGasLimit, verificationGasLimit } = operation;
+    const gas =
+      callGasLimit + verificationGasLimit + operation.preVerificationGas;
+    return { operation, most: gas * operation.maxFeePerGas }; // in wei
+  });
+
+// "Confirm": the passkey signs that very operation.
+export const sign = (
+  passkey: Passkey.Credential,
+  operation: UserOperation.Unsigned,
+) =>
+  Effect.gen(function* () {
+    const account = yield* SmartAccount.coinbasePasskey(passkey);
+    return yield* UserOperation.sign(account, operation);
+  });
+
+// Sends it, and waits for its block.
+export const settle = (signed: UserOperation.UserOperation) =>
+  Effect.gen(function* () {
+    const id = yield* UserOperation.send(EntryPoint.v06, signed);
+    // what `Tx.submit` gives for a smart account
+    const sent: Tx.Handle = {
+      _tag: "Handle",
+      kind: "erc4337",
+      id,
+      from: signed.sender,
+      chainId: base.id,
+    };
+    return yield* Tx.wait(sent);
+  });
+```
+
+Run each of them with `accountOf(passkey)`, as `deposit`.
+
+- **`most` is a limit.** The account pays for the gas that was used, which is less. When a
+  paymaster pays, what it runs after the calls comes on top.
+- **Prepare again after a minute or two.** The fees move, and what a paymaster signs expires.
+- **One at a time.** Two operations prepared together have the same nonce, and one of them is
+  refused. `Tx.send` has them follow each other.
+
+## What fails
+
+Send, then wait, to know what you can tell the person:
+
+```ts title="outcome.ts" {9,11}
+import { Effect } from "effect";
+import { type Call, Err, Tx } from "@ethect/core";
+
+const MAYBE = "This may still go through. Look at your balance first.";
+
+export const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    // it fails: nothing was sent
+    const pending = yield* Tx.submit(calls);
+    // it fails: it is over, or nobody knows
+    return yield* Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+      Effect.as("Done"),
+      Effect.catch((error) =>
+        Effect.succeed(Tx.isOutcome(error) ? error.message : MAYBE),
+      ),
+    );
+  }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
+```
+
+| What happened | Sent | You get |
+| --- | --- | --- |
+| a call would revert | nothing | `TxReverted`, with the error of the contract |
+| the person closed the dialog of their passkey | nothing | `SignerRejected` |
+| nobody can pay, the service refused, the owner is wrong | nothing | `SignerError`: its message says what is wrong |
+| a call reverted in the block | the calls, undone. Their gas is paid | `TxReverted`, with its receipt |
+| the calls ran, and the paymaster [could not take its due](/reference/tx/failures/#undone-by-a-paymaster) | the same | `TxReverted`: its message names the paymaster |
+| it can never run any more | nothing any more | `TxDropped` |
+| nobody could say what became of it | **maybe** | any other failure of the wait |
+
+**You can send again after each of them but the last.** After a "maybe", the same calls could run
+twice: look at the balance first. [`Tx.send`](/reference/tx/send/) does both steps, and fails with
+the same values.
+
+:::caution[When a service loses what it was given]
+The wait ends with `TxLost` once the service has not known the operation for two minutes. Say "this
+may still go through".
+
+When it was the first deposit of the person, the next ones wait for it. If nobody can say whether
+the service has it, each of them gives it to the service again first: it is the same operation, and
+runs once. After two minutes they are refused, and nothing of them was sent. If the balance shows
+that nothing moved, the person reloads the page and deposits again.
+:::
+
+To act on one refusal, as "add some ETH", read its reason with
+[`UserOperation.refused`](/reference/erc4337/user-operation/refused/).
+
+### A page that is reloaded
+
+The same steps keep a deposit through a reload: prepare, sign, **store**, send. When the person
+closes the page after they signed, the next visit goes on from there.
+
+```ts title="kept.ts" {20,34}
+import { Effect, Schema } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import type { Passkey, UserOperation } from "@ethect/core/erc4337";
+import { UserOperation as Shapes } from "@ethect/core/rpc";
+import { settle, sign } from "./review";
+
+const Text = Schema.fromJsonString(Schema.toCodecJson(Shapes.schema));
+
+// one place for each account
+const place = Effect.map(Signer.address, (address) => `signed:${address}`);
+
+// "Confirm", in place of `sign` and `settle`
+export const confirm = (
+  passkey: Passkey.Credential,
+  operation: UserOperation.Unsigned,
+) =>
+  Effect.gen(function* () {
+    const signed = yield* sign(passkey, operation);
+    // before it is sent
+    localStorage.setItem(yield* place, Schema.encodeSync(Text)(signed));
+    yield* follow;
+  });
+
+// Run it each time the page opens, too.
+export const follow = Effect.gen(function* () {
+  const key = yield* place;
+  const text = localStorage.getItem(key);
+  if (text === null) return;
+  const forget = Effect.sync(() => {
+    // another tab may have stored the next one
+    if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+  });
+  const signed = yield* Schema.decodeUnknownEffect(Text)(text);
+  yield* settle(signed).pipe(
+    // it is over, or it was refused: any other failure keeps it
+    Effect.tapError((error) =>
+      Tx.isOutcome(error) || error._tag === "UserOperationRefused"
+        ? forget
+        : Effect.void,
+    ),
+  );
+  yield* forget;
+});
+```
+
+**Sending it again is safe.** It is the same operation, and the chain runs it once. That is why it
+is stored once it is signed: the calls alone, prepared again, could run twice.
+
+After a reload there are no calls to read an error from. Give `Tx.wait` the errors of your
+contracts, as its [`errors`](/reference/tx/wait/).
+
+## Test it
+
+[`TestBundler`](/reference/testing/test-bundler/) takes the place of the service on the node of
+your test, and [`TestPasskey`](/reference/testing/test-passkey/) signs as a browser would. Neither
+needs a key. On a fork, the contracts of the account are already there.
+
+```ts title="deposit.test.ts" {23-25,30,31}
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Passkey, SmartAccount } from "@ethect/core/erc4337";
+import { Anvil } from "@ethect/core/rpc";
+import { AnvilNode, TestBundler, TestPasskey } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+// Base as it is now, on this machine.
+const Node = AnvilNode.layer({
+  args: ["--fork-url", "https://mainnet.base.org"],
+}).pipe(Layer.provide(NodeServices.layer));
+const Fork = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
+    Transport.layer(base.pipe(Transport.http(httpUrl))),
+  ),
+).pipe(Layer.provideMerge(Node), Layer.provide(FetchHttpClient.layer));
+const Chain = Layer.mergeAll(TestBundler.layer(), TestPasskey.layer()).pipe(
+  Layer.provideMerge(Fork),
+);
+
+layer(Chain, { excludeTestServices: true })("a passkey", (it) => {
+  it.effect("sends from its account", () =>
+    Effect.gen(function* () {
+      const passkey = yield* Passkey.create({ name: "Ada" });
+      const App = SmartAccount.signer(SmartAccount.coinbasePasskey(passkey));
+      const receipt = yield* Effect.gen(function* () {
+        yield* Anvil.setBalance(yield* Signer.address, 10n ** 18n);
+        return yield* Tx.send(Erc20(USDC).approve(BOB, 1n));
+      }).pipe(Effect.provide(App));
+      // the approval, and the operation itself
+      assert.strictEqual(receipt.logs.length, 2);
+    }),
+  );
+});
+```
+
+## How it works
+
+<OperationPath />
+
+| Word | Is | Its layer |
+| --- | --- | --- |
+| smart account | a contract that runs the calls its owner signed | [`SmartAccount.sponsored`](/reference/erc4337/smart-account/signer/#sponsored), [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) |
+| owner | who signs for it: a passkey, a key, or a key held by a cloud service (a KMS) | [`Passkey.browser`](/reference/erc4337/passkey/#browser), [`Signer.privateKey`](/reference/signer/private-key/), [`Signer.fromSign`](/reference/signer/from-sign/) |
+| user operation | the calls, the gas they may use and a signature. It takes the place of a transaction | |
+| bundler | the server that puts operations in blocks | [`Bundler.layer`](/reference/erc4337/bundler/#layer) |
+| paymaster | the contract that pays for the gas, and the service that signs for it ([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)) | [`Paymaster.layer`](/reference/erc4337/paymaster/#layer) |
+| entry point | the contract that checks each operation and has the account run it. An account is made for one version of it | |
+
+`Tx.send`, `Tx.plan`, `Signer.signMessage` and the rest work as they do with a wallet that
+batches. A receipt holds [the logs of your own calls](/reference/tx/wait/#txhandle) only.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.send(calls)`, before anybody signs">
+    <Request to="node" method="eth_getCode">is the account there? Until it is, the operation deploys it</Request>
+    <Request to="node" method="eth_call">the next nonce, from the entry point</Request>
+    <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">the fees it takes now. `rundler_getUserOperationGasPrice` on another, and those of your node when it has neither</Request>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">with `sponsored`</Request>
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`TxReverted`">a call that reverts is found here</Request>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterData">with `sponsored`: it signs that it pays</Request>
+  </Phase>
+  <Phase when="then">
+    <Request to="signer" label="the owner">signs the operation: the dialog of a passkey, or a key here</Request>
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="its hash">with no answer, the same bytes again for two minutes</Request>
+  </Phase>
+  <Phase when="then, at each new block">
+    <Request to="other" label="the bundler" method="eth_getUserOperationReceipt">which transaction is it in?</Request>
+    <Request to="node" method="eth_getTransactionReceipt">what it did is read from your node</Request>
+  </Phase>
+</Requests>
+
+See [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/#under-the-hood).

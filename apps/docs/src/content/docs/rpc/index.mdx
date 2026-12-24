@@ -6,12 +6,14 @@ description: The low-level layer of ethect. One typed definition per JSON-RPC me
 The low-level layer of ethect: one typed definition per JSON-RPC method and per subscription
 kind, in the namespaces nodes and wallets serve. It is the `@ethect/core/rpc` entry point.
 
-```ts {3,8-9}
+```ts {3,10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const account = Effect.gen(function* () {
   const balance = yield* Eth.getBalance(ADDRESS, "latest"); // bigint
@@ -48,17 +50,24 @@ decodes its answer. Nothing is added, combined or retried.
 | [`Anvil`](/rpc/anvil/), [`Evm`](/rpc/evm/) | the 51 `anvil_` and 11 `evm_` methods of a local test node | state, mining, time, forks |
 | [`Debug`](/rpc/debug/) | the 12 `debug_` methods | raw data and tracing |
 | [`Txpool`](/rpc/txpool/), [`Net`](/rpc/net/), [`Web3`](/rpc/web3/) | the 4 `txpool_`, 3 `net_` and 2 `web3_` methods | one page each |
+| [`BundlerRpc`](/rpc/bundlerrpc/), [`PaymasterRpc`](/rpc/paymasterrpc/) | the 7 methods of an ERC-4337 bundler and the 2 of a paymaster service | one page each |
 | [`Method`](/rpc/method/), [`Subscription`](/rpc/subscription/) | how a method and a subscription kind are defined | [defining your own](/rpc/guides/custom-methods/) |
-| [the wire types](/rpc/types/) | 38 modules, such as `Block`, `Transaction`, `Receipt` and `Log`: a schema and the type it decodes to | one page each |
+| [the wire types](/rpc/types/) | 40 modules, such as `Block`, `Transaction`, `Receipt` and `Log`: a schema and the type it decodes to | one page each |
 
-That is 161 methods. `Wallet` shares 11 of its 29 with `Eth`.
+That is 170 methods. `Wallet` shares 11 of its 29 with `Eth`.
 
 ```ts
-import { type Block, Eth, Method, type Receipt, Wallet } from "@ethect/core/rpc";
+import {
+  type Block,
+  Eth,
+  Method,
+  type Receipt,
+  Wallet,
+} from "@ethect/core/rpc";
 ```
 
 Everything on these pages is imported from `@ethect/core/rpc`. Rolldown keeps the methods a
-program calls and drops the rest: see [Installation](/getting-started/installation/#bundle-size).
+program calls and drops the rest: see [Bundle size](/getting-started/bundle-size/).
 
 ## What it needs
 

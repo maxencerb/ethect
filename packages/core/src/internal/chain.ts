@@ -16,6 +16,7 @@ import type { Transport } from "../transport/service.ts";
 
 const chains = new WeakMap<Transport["Service"], Chain.Any>();
 const wallets = new WeakSet<Transport["Service"]>();
+const mute = new WeakSet<Transport["Service"]>();
 
 /** Says that a transport sends to a wallet, whose chain its user changes. */
 export const mark = (transport: Transport["Service"]): void => {
@@ -26,7 +27,15 @@ export const mark = (transport: Transport["Service"]): void => {
 export const moving = (transport: Transport["Service"]): boolean =>
   wallets.has(transport) && !chains.has(transport);
 
-/** Says which chain a transport is on, once its node was checked against it. */
+/** Says that a transport has no `Subscriptions`: those around it are of another transport. */
+export const silence = (transport: Transport["Service"]): void => {
+  mute.add(transport);
+};
+
+/** Whether a transport is known to push nothing. */
+export const pushesNothing = (transport: Transport["Service"]): boolean => mute.has(transport);
+
+/** Says which chain a transport is given for: a node on another one answers nothing through it. */
 export const register = (transport: Transport["Service"], chain: Chain.Any): void => {
   chains.set(transport, chain);
 };

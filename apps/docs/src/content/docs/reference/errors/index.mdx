@@ -1,5 +1,5 @@
 ---
-title: Errors
+title: Error types
 description: The three tagged errors a call can fail with. RpcError when the node answered with an error, TransportError when no answer came back, CodecError when a value does not match its schema.
 ---
 
@@ -7,7 +7,7 @@ A call fails with one of three tagged errors: `RpcError` when the node answered 
 `TransportError` when no answer came back, `CodecError` when a value does not match its schema.
 They are values in the error channel of the `Effect`. No effect throws.
 
-```ts {6-10}
+```ts {6-11}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -15,7 +15,8 @@ const head = Eth.blockNumber().pipe(
   Effect.map((number) => `block ${number}`),
   Effect.catchTags({
     RpcError: (error) => Effect.succeed(`the node refused: ${error.code}`),
-    TransportError: (error) => Effect.succeed(`no answer: ${error.reason._tag}`),
+    TransportError: (error) =>
+      Effect.succeed(`no answer: ${error.reason._tag}`),
     CodecError: (error) => Effect.succeed(`unexpected ${error.on}`),
   }),
 );
@@ -27,7 +28,7 @@ const head = Eth.blockNumber().pipe(
 | Error | Raised when | Tells you |
 | --- | --- | --- |
 | [`RpcError`](/reference/errors/rpc-error/) | the node or wallet answered with a JSON-RPC error | `code`, `message`, `data`, and a `reason` such as `ExecutionReverted` or `UserRejectedRequest` |
-| [`TransportError`](/reference/errors/transport-error/) | no JSON-RPC answer came back | a `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`, `MalformedResponse` or `Unserializable` |
+| [`TransportError`](/reference/errors/transport-error/) | no JSON-RPC answer came back | a `reason`, such as `Unreachable`, `Timeout`, `WrongChain` or `HttpStatus` |
 | [`CodecError`](/reference/errors/codec-error/) | the params could not be encoded, or the result has another shape | the `method`, whether it failed `on` the `"params"` or the `"result"`, and the schema error |
 
 Their union is [`Method.Error`](/rpc/method/#types), the error type of every method and
@@ -48,8 +49,10 @@ written as JSON. The `cause` of a `TransportError` is never written, and the `ca
 | a call or an estimate reverted | `RpcError` | `ExecutionReverted` | read `reason.data` |
 | the user closed the wallet prompt | `RpcError` | `UserRejectedRequest` | carry on without the result |
 | the node does not serve the method | `RpcError` | `MethodNotFound`, `MethodNotSupported` or `UnsupportedMethod` | fall back to another method |
-| the node rate-limits | `RpcError` | `LimitExceeded` | wait and retry |
-| the node is down or the URL is wrong | `TransportError` | `Unreachable` | retry, or use another endpoint |
+| the node is over its rate | `RpcError` | `RateLimited` | a read was [asked again](/guides/transports/#when-a-node-fails) already. Ask for less, or use another node |
+| the node is down | `TransportError` | `Unreachable` | a read was asked again already. Use another node with [`Transport.fallback`](/reference/transport/fallback/) |
+| the node is on another chain | `TransportError` | `WrongChain`, with the ids `expected` and `actual` | fix the URL |
+| the node said nothing in time | `TransportError` | `Timeout` | give it [more time](/reference/transport/retries/#timeout), or ask for less |
 | a proxy answered with an error page | `TransportError` | `HttpStatus` | read `reason.status` |
 | the socket closed mid-call | `TransportError` | `ConnectionLost` | repeat the call if it is safe to |
 | an argument is out of range | `CodecError` | `on: "params"` | fix the argument: nothing was sent |
@@ -61,7 +64,9 @@ Each situation has an example on the page it belongs to.
 | --- | --- |
 | a revert | [`RpcError`, Reverts](/reference/errors/rpc-error/#reverts) |
 | a refusal | [Talk to a wallet directly](/guides/wallets/) |
-| a method that is not served, a rate limit | [`RpcError`, Reasons](/reference/errors/rpc-error/#reasons) |
+| a method that is not served | [`RpcError`, Reasons](/reference/errors/rpc-error/#reasons) |
+| a rate limit | [`RpcError`, Rate limits](/reference/errors/rpc-error/#rate-limits) |
+| a node on another chain | [`TransportError`, A wrong URL](/reference/errors/transport-error/#a-wrong-url) |
 | a node that is down, an error page, a socket that closed | [`TransportError`, Reasons](/reference/errors/transport-error/#reasons), and [when to retry](/reference/errors/transport-error/#retrying) |
 | an argument out of range | [`CodecError`](/reference/errors/codec-error/) |
 | a chain that answers in another shape | [Custom methods](/rpc/guides/custom-methods/) |
@@ -80,7 +85,7 @@ type.
 | `Effect.catchTag("RpcError", handler)` | one of the three errors |
 | `Effect.catchTags({ RpcError, TransportError, CodecError })` | several of them, one handler each |
 | `Effect.catchReason("RpcError", "ExecutionReverted", handler)` | one reason of an error. The handler receives the reason. |
-| `Effect.catchReasons("RpcError", { MethodNotFound, LimitExceeded })` | several reasons of an error |
+| `Effect.catchReasons("RpcError", { MethodNotFound, RateLimited })` | several reasons of an error |
 
 ```ts {7-9}
 import { Effect } from "effect";
@@ -96,24 +101,105 @@ const result = Eth.call({ to: TO }, "latest").pipe(
 );
 ```
 
+## A reason has a tag too
+
+A failure has a tag. Many also have a `reason`, which says why, and the reason has a tag of its own:
+`{ _tag: "InsufficientFunds" }`. It is so in the whole library, above the JSON-RPC layer too.
+`Effect.catchTag` handles a failure whatever its reason. `Effect.catchReason` handles one reason, and
+lets the others through.
+
+```ts {7-15}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const pay = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
+    Effect.map((receipt) => `Paid in block ${receipt.blockNumber}`),
+    Effect.catchReasons("SignerError", {
+      InsufficientFunds: () => Effect.succeed("Not enough ETH for the fee"),
+      // a reason may carry a field: this one has the nonce that is missing
+      MissingNonce: ({ nonce }) =>
+        Effect.succeed(`Nothing was sent at nonce ${nonce} yet`),
+    }),
+    Effect.catchTag("SignerRejected", () =>
+      Effect.succeed("You refused to sign"),
+    ),
+  );
+// the other reasons of a SignerError are still to handle
+```
+
+These failures have one:
+
+| Failure | Some of its reasons | Fields of a reason |
+| --- | --- | --- |
+| [`RpcError`](/reference/errors/rpc-error/#reasons) | `ExecutionReverted`, `RateLimited`, `MethodNotFound` | `data` of `ExecutionReverted` |
+| [`TransportError`](/reference/errors/transport-error/#reasons) | `Unreachable`, `Timeout`, `WrongChain` | `expected` and `actual` of `WrongChain`, `status` of `HttpStatus`, and more |
+| [`SignerError`](/reference/signer/#failures) | `InsufficientFunds`, `FeeTooLow`, `ChainMismatch` | `nonce` of `MissingNonce` |
+| [`TxReverted`](/reference/tx/failures/#txreverted) | the error of the contract, or what stands for it | its own |
+| [`TxDropped`](/reference/tx/failures/#txdropped) | `Replaced`, `Cancelled` | |
+| [`TxLost`](/reference/tx/failures/#txlost) | `Unanswered`, `UnknownTransaction` | `nonce` of `UnknownTransaction`, `replacedBy` and `sameCalls` of `NonceTaken` |
+| [`TxUnsupported`](/reference/tx/failures/#txunsupported) | `Atomic`, `Capability`, `Creation` | |
+| [`DelegationSkipped`](/reference/delegation/check/#skipped) | `Chain`, `Nonce`, `Code` | |
+| [`UserOperationRefused`](/reference/erc4337/user-operation/refused/#reasons) | `CannotPay`, `Signature`, `Paymaster` | |
+| [`BlobError`](/reference/blob/#failures) | `InvalidBlob`, `Kzg`, `NotFound` | |
+| [`EnsError`](/reference/ens/#failures) | `InvalidName`, `Gateway`, `Resolver` | |
+| [`TransactionError`](/reference/transaction/#failures) | `UnsupportedType`, `InvalidField`, `InvalidBytes` | |
+| [`MnemonicError`](/reference/mnemonic/#failures) | `WordCount`, `UnknownWord`, `Checksum` | |
+| [`KeystoreError`](/reference/keystore/#errors) | `WrongPassword`, `InvalidFile` | |
+| [`InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | `Length`, `Characters`, `Checksum` | |
+| [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
+| [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
+| [`SafeError`](/reference/safe/#failures) | `NotAnOwner`, `NotEnough`, `Nonce` | |
+| [`SafeQueueError`](/reference/safe/queue/#failures) | `Unauthorized`, `RateLimited`, `NotFound` | `retryAt` of `RateLimited` |
+| [`SafeAppError`](/reference/safe/app/#failures) | `Outside`, `NoAnswer`, `Refused` | `answer` of `Refused` |
+| [`WalletConnectError`](/walletconnect/#errors) | `NoAnswer`, `InvalidUri`, `Ended` | |
+| [`RelayError`](/walletconnect/relay/#errors) | `Unreachable`, `ProjectId`, `Closed` | |
+
+- **For a sentence per reason, `switch` on `error.reason._tag`.** The compiler says which reasons you
+  left out. [When a send fails](/guides/send-errors/) does it for a send.
+- **In a text, write `error.reason._tag`.** The reason itself is an object, and a template gives
+  `[object Object]`. For words to show, there is `error.message`.
+- **Four failures say where, and not why.** The `on` of a `CodecError`, the `field` of a
+  `SiweMalformed`, the `part` of a `ProofInvalid` and the `replay` of a `TxUnexplained` are strings.
+
+### In a function that takes any errors
+
+A helper of yours may take an effect that also fails with errors the caller chooses, `E` here.
+`Effect.catchReason` does not compile in a `pipe` then. Give it the effect first:
+
+```ts {5-7}
+import { Effect } from "effect";
+import type { Signer } from "@ethect/core";
+
+const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
+  Effect.catchReason(work, "SignerError", "FeeTooLow", () =>
+    Effect.succeed("Fees are high now, try later"),
+  );
+```
+
+`Effect.catchReasons` works in a `pipe` there too. In a condition, such as the `while` of
+`Effect.retry`, test `error instanceof Signer.Error` before you read `error.reason._tag`.
+
 ## Other tagged errors
 
 Other errors exist outside the call path. They never come out of a method of the JSON-RPC
-layer. These four belong to the base. The main APIs have their own, such as `TxReverted` and
-`SignerRejected`: the [Errors guide](/guides/errors/#every-failure) lists them all.
+layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
+[Errors guide](/guides/errors/#every-failure) lists them all.
 
 | Error | Raised by | When |
 | --- | --- | --- |
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
-| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make) | the string is not an address, or its checksum is wrong |
-| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
+| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
+| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
+| [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
+| [`Deploy.NotDeployed`](/reference/deploy/#notdeployed) | [`Deploy.deployed`](/reference/deploy/#deployed), [`Deploy.find`](/reference/deploy/#find) | there is no contract to give the address of |
 | [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
 `AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
-message. `Address.InvalidAddressError` and
-`Hex.InvalidHexError` are not: they are what parsing a person's input fails with, and a program
-that only parses ships nothing of Schema. `AnvilError` is not either: it is for tests, and what
+message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.Error` are not:
+they are what parsing a person's input fails with, and a program that only parses ships nothing
+of Schema. `AnvilError` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
 The one function that throws is

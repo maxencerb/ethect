@@ -1,0 +1,133 @@
+---
+title: Transaction.parse
+description: Reads the bytes of a transaction, signed or not. It gives every field, the type, and the signature. No node is asked.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Reads the bytes of a transaction, signed or not. It gives every field, the type, and the
+signature.
+
+## Usage
+
+```ts {13}
+import { Effect } from "effect";
+import { Transaction } from "@ethect/core";
+
+// a deposit of 2.9 ETH in WETH, as a node gives its bytes
+const raw = `0x${[
+  "02f87801823d218423c346008429acf20082bc9c94c02aaa39b223fe8d0a0e5c4f",
+  "27ead9083c756cc288283edea298a2000084d0e30db0c001a0a6ea6acfad915e36",
+  "bc4539d9af90ebe2ad585c685589979ca4b84868c36e20aaa00556f47e8225a4a3",
+  "877cc2938fb39375a369b31cc6725cb2933b06acd7523425",
+].join("")}` as const;
+
+const program = Effect.gen(function* () {
+  const { signature, transaction } = yield* Transaction.parse(raw);
+  return { ...transaction, signed: signature !== undefined };
+});
+
+const read = await Effect.runPromise(program);
+// {
+//   type: "eip1559", chainId: 1, nonce: 15649,
+//   maxPriorityFeePerGas: 600000000n, maxFeePerGas: 699200000n, gas: 48284n,
+//   to: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+//   value: 2900000000000000000n, data: "0xd0e30db0", accessList: [],
+//   signed: true,
+// }
+```
+
+The bytes do not say who sent them. [`Transaction.sender`](/reference/transaction/sender/) finds
+it in the signature.
+
+### Check what a signer gave back
+
+A wallet can change the fees before it signs. Read the bytes to know what was signed.
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Call, Signer, Transaction } from "@ethect/core";
+
+const signed = (call: Call.Call<unknown>) =>
+  Effect.gen(function* () {
+    const { raw } = yield* Signer.signTransaction(call);
+    const { transaction } = yield* Transaction.parse(raw);
+    const { gas = 0n, gasPrice, maxFeePerGas = 0n, value } = transaction;
+    return { raw, costsAtMost: value + gas * (gasPrice ?? maxFeePerGas) };
+  });
+```
+
+## Returns
+
+`Effect<Transaction.Parsed, Transaction.Error>`
+
+The transaction, and its signature. Pass both to
+[`Transaction.serialize`](/reference/transaction/serialize/) and you get the same bytes back.
+
+## Parameters
+
+### raw
+
+- **Type:** [`Hex.Hex`](/reference/primitives/hex/)
+
+The bytes of one transaction, and nothing after them. Two hex digits for each byte.
+
+## Parsed
+
+- **Type:** `{ readonly transaction: Transaction.Unsigned; readonly signature: Signature.Signature | undefined }`
+
+| Field | Is |
+| --- | --- |
+| `transaction` | the transaction, with its `type` and every field of that type. See [`Transaction.Unsigned`](/reference/transaction/serialize/#unsigned) |
+| `signature` | its [signature](/reference/signature/from-hex/#signature), or `undefined` when the bytes are not signed |
+
+## parseResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {4-5}
+import { Result } from "effect";
+import { type Hex, Transaction } from "@ethect/core";
+
+const isTransaction = (raw: Hex.Hex) =>
+  Result.isSuccess(Transaction.parseResult(raw));
+```
+
+- **Parameters:** `raw`, as above.
+- **Returns:** `Result<Transaction.Parsed, Transaction.Error>`. `parse` is this function lifted
+  into an `Effect`.
+
+## Behavior
+
+- **A transaction has one encoding, and only that one is read.** A number that starts with a
+  zero byte, a length written in too many bytes, or bytes after the end are refused, as a node
+  refuses them.
+- **The signature is read, not checked.** [`sender`](/reference/transaction/sender/) fails when
+  no key gives it. The signatures of an
+  [`authorizationList`](/rpc/types/authorization/) are not checked either.
+- **`to` is `undefined` when the transaction creates a contract.** Addresses are lowercase.
+- **`chainId` is `undefined` in the oldest transactions.** Until EIP-155, in 2016, a signature
+  did not name its chain, and was good on every one.
+- **Blobs are not read.** Bytes with blobs beside them, as sent to a node, fail with
+  `InvalidBytes`: [`Blob.detach`](/reference/blob/attach/#detach) gives the transaction alone.
+  An `eip4844` transaction from a block has only the names of its blobs, and is read.
+- **A nonce or a chain id of 2^53 or more is refused.** Both are a `number`, which is exact up
+  to there. Those of an [`Authorization`](/rpc/types/authorization/) are `bigint`, and read
+  whatever they hold.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Transaction.Error` | `InvalidBytes` | the bytes are not hex, are cut, are followed by others, or are not written as a transaction is |
+| `Transaction.Error` | `UnsupportedType` | the first byte is a type that is none of [the five](/reference/transaction/#types) |
+
+`error.message` says at which byte, or in which field.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the bytes are read as RLP, the encoding Ethereum uses for lists of bytes, then each item as its field</Request>
+</Requests>

@@ -8,6 +8,7 @@ import {
   Call,
   Eip1193,
   Erc20,
+  Err,
   Fn,
   Revert,
   TransportError,
@@ -205,6 +206,63 @@ describe("Fn.firstOf", () => {
       const undecoded = FakeNode.make({ contract: () => `0x${"ff".repeat(32)}` });
       const decoded = yield* Effect.flip(Fn.firstOf(four)().at(NOBODY)).pipe(undecoded.provide);
       assert.include(decoded.message, "token");
+    }),
+  );
+
+  it.effect("when none answers, names the function whose failure it is", () =>
+    Effect.gen(function* () {
+      const NOBODY = "0x00000000000000000000000000000000000000aa" as Address.Address;
+      const Paused = Err.make("Paused", {});
+      const owned = Fn.view<[owner: Address.Address]>();
+      const held = owned("held", { inputs: [Abi.address], output: Abi.uint256 });
+      const kept = owned("kept", { inputs: [Abi.address], output: Abi.uint256, errors: [Paused] });
+      const either = Fn.firstOf([held, kept]);
+      const asks = [
+        either,
+        Fn.firstOf([held, kept], { ask: "inTurn" }),
+        Fn.firstOf([held, kept], { cache: { timeToLive: "1 minute" } }),
+        // one among another's
+        Fn.firstOf([held, either]),
+      ];
+      const failing = (answer: Hex.Hex | { readonly revert: Hex.Hex }) =>
+        FakeNode.make({
+          contract: ({ data }) => (data.startsWith(kept.selector) ? answer : { revert: "0x" }),
+        });
+      const call = { to: NOBODY, function: "kept", args: [USDC] };
+      for (const fn of asks) {
+        for (const read of [fn(USDC).at(NOBODY), fn(USDC).at(NOBODY).pipe(Call.uncached)]) {
+          const paused = yield* Effect.flip(read).pipe(
+            failing({ revert: Paused.selector }).provide,
+          );
+          assert.strictEqual(paused.message, `kept(${USDC}) at ${NOBODY} reverted: Paused()`);
+          assert.deepStrictEqual(Call.callOf(paused), Option.some(call));
+          // it answers, with nothing in it
+          const silent = yield* Effect.flip(read).pipe(failing("0x").provide);
+          assert.match(silent.message, /^kept: it returned no data/);
+          assert.deepStrictEqual(Call.callOf(silent), Option.some(call));
+        }
+      }
+    }),
+  );
+
+  it.effect("a type of your own that refuses the arguments of the next fails with its error", () =>
+    Effect.gen(function* () {
+      const mine = { _tag: "NotListed" as const };
+      const Listed = Abi.address.pipe(
+        Abi.mapOrFail({
+          decode: (address: Address.Address) => Result.succeed(address),
+          encode: (_address: Address.Address): Result.Result<Address.Address, typeof mine> =>
+            Result.fail(mine),
+        }),
+      );
+      const owned = Fn.view<[owner: Address.Address]>();
+      const held = owned("held", { inputs: [Abi.address], output: Abi.uint256 });
+      const listed = owned("listed", { inputs: [Listed], output: Abi.uint256 });
+      const { node } = wrappers();
+      const error = yield* Effect.flip(Fn.firstOf([held, listed])(USDC).at(C_USDC)).pipe(
+        node.provide,
+      );
+      assert.strictEqual<unknown>(error, mine);
     }),
   );
 

@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseTransaction } from "viem";
-import { Address, Hex, Signer, type Tx } from "../../../src/index.ts";
+import { Address, type Eip1193, Hex, Signer, type Tx } from "../../../src/index.ts";
 import { Eth, Txpool } from "../../../src/rpc.ts";
 import { TestWallet } from "../../../src/testing.ts";
 import { accounts } from "../../crypto/keys.ts";
@@ -11,6 +11,7 @@ import { anvil, everyPushTransport } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as WalletProvider from "../../harness/walletProvider.ts";
+import { fields, parsed } from "../parsed.ts";
 import { over, tagged } from "./scripted.ts";
 
 const ANVIL = 31337;
@@ -29,10 +30,11 @@ const user = (...refused: ReadonlyArray<string>) => {
   const prompts: Array<string> = [];
   return {
     prompts,
-    approve: ({ method }: { readonly method: string }) => {
-      prompts.push(method);
-      return !refused.includes(method);
-    },
+    approve: ({ method }: { readonly method: string }) =>
+      Effect.sync(() => {
+        prompts.push(method);
+        return !refused.includes(method);
+      }),
   };
 };
 
@@ -94,9 +96,39 @@ anvil("Signer.wallet: one call", (it) => {
         { method: "eth_chainId", params: [] },
         {
           method: "eth_sendTransaction",
-          params: [{ from: wire(alice), to: wire(probe), data: data.set(7n), value: "0x0" }],
+          params: [
+            {
+              from: wire(alice),
+              chainId: "0x7a69",
+              to: wire(probe),
+              data: data.set(7n),
+              value: "0x0",
+            },
+          ],
         },
       ]);
+    }),
+  );
+
+  it.effect("is the call, with the fees of a transaction that was read and given whole", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const signer = yield* over(wallet.provider);
+      const pending = yield* signer.submit({
+        calls: [{ to: bob, data: "0x", value: 5n }],
+        atomic: false,
+        from: alice,
+        chainId: ANVIL,
+        fields: parsed,
+      });
+      const { transactionHash } = yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
+      const mined = (yield* Eth.getTransactionByHash(transactionHash))!;
+      assert.deepStrictEqual([mined.to, mined.value, mined.input], [bob, 5n, "0x"]);
+      assert.strictEqual(mined.type === "eip1559" && mined.chainId, ANVIL);
+      assert.deepStrictEqual(
+        mined.type === "eip1559" && [mined.gas, mined.maxFeePerGas, mined.maxPriorityFeePerGas],
+        [fields.gas, fields.maxFeePerGas, fields.maxPriorityFeePerGas],
+      );
     }),
   );
 
@@ -138,7 +170,7 @@ anvil("Signer.wallet: one call", (it) => {
       assert.strictEqual(tagged(yield* transfer(bob)), "SignerError Unauthorized");
       yield* wallet.disconnect;
       assert.strictEqual(tagged(yield* transfer(alice)), "SignerError Disconnected");
-      assert.strictEqual((yield* Effect.flip(signer.accounts)).reason, "Disconnected");
+      assert.strictEqual((yield* Effect.flip(signer.accounts)).reason._tag, "Disconnected");
     }),
   );
 });
@@ -224,7 +256,7 @@ anvil("Signer.wallet: several calls", (it) => {
     }),
   );
 
-  it.effect("say dropped when the transaction left the pool", () =>
+  it.effect("say nothing sure when the transaction left the pool", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
       const wallet = yield* TestWallet.make({ accounts: [alice] });
@@ -240,8 +272,11 @@ anvil("Signer.wallet: several calls", (it) => {
       if (pending._tag !== "Handle") return;
       const queued = yield* Eth.getBlockByNumber("pending", false);
       yield* Chain.drop(queued!.transactions[0]!);
-      assert.deepStrictEqual(yield* signer.status(pending), { _tag: "dropped" });
-      // a batch the wallet never had is not one it dropped: it cannot say where that one stands
+      // the wallet gave up on it, which proves nothing: it may still be mined
+      const gaveUp = yield* Effect.flip(signer.status(pending));
+      assert.strictEqual(tagged(gaveUp), "SignerError UnknownBatch");
+      assert.include(gaveUp.message, "gave up on the batch");
+      // nor can it say where a batch it never had stands
       const unknown = yield* Effect.flip(signer.status({ ...pending, id: "0x00" }));
       assert.strictEqual(tagged(unknown), "SignerError UnknownBatch");
     }),
@@ -283,7 +318,7 @@ anvil("Signer.wallet: several calls", (it) => {
       const error = yield* Effect.flip(
         signer.submit({ calls: twoCalls(probe), atomic: true, from: alice, chainId: ANVIL }),
       );
-      assert.strictEqual(tagged(error), "TxUnsupported upgradeRejected");
+      assert.strictEqual(tagged(error), "TxUnsupported UpgradeRejected");
       assert.deepStrictEqual(declining.prompts, ["upgrade"]);
       assert.strictEqual((yield* Txpool.status()).pending, 0);
     }),
@@ -300,7 +335,7 @@ anvil("Signer.wallet: several calls", (it) => {
         const error = yield* Effect.flip(
           signer.submit({ calls: twoCalls(probe), atomic: true, from: alice, chainId: ANVIL }),
         );
-        assert.strictEqual(tagged(error), "TxUnsupported atomic");
+        assert.strictEqual(tagged(error), "TxUnsupported Atomic");
         // the wallet was asked, and said no
         assert.deepStrictEqual(yield* asked(wallet), [
           "wallet_getCapabilities",
@@ -324,7 +359,7 @@ anvil("Signer.wallet: several calls", (it) => {
           chainId: ANVIL,
           capabilities: { paymasterService: { url: "https://paymaster.example", optional } },
         });
-      assert.strictEqual(tagged(yield* Effect.flip(sponsored(false))), "TxUnsupported capability");
+      assert.strictEqual(tagged(yield* Effect.flip(sponsored(false))), "TxUnsupported Capability");
       const pending = yield* sponsored(true);
       assert.strictEqual(pending._tag, "Handle");
     }),
@@ -389,6 +424,30 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
     }),
   );
 
+  it.effect("that its user moves as it is asked refuses the transaction: nothing is sent", () =>
+    Effect.gen(function* () {
+      const asking = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        chains: [ANVIL, 1],
+        approve: asking.approve,
+      });
+      // the user picks another chain in the wallet, after ethect asked which one it is on
+      const moving: Eip1193.Provider = {
+        ...wallet.provider,
+        request: async (request) => {
+          if (request.method === "eth_sendTransaction") await Effect.runPromise(wallet.setChain(1));
+          return wallet.provider.request(request);
+        },
+      };
+      const signer = yield* over(moving);
+      const error = yield* Effect.flip(signer.submit(transfer));
+      assert.strictEqual(tagged(error), "SignerError ChainMismatch");
+      assert.deepStrictEqual(asking.prompts, []);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+    }),
+  );
+
   it.effect('fails with ChainMismatch under "fail", and is not asked to switch', () =>
     Effect.gen(function* () {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
@@ -417,6 +476,10 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
       const signer = yield* over(wallet.provider);
       const error = yield* Effect.flip(signer.submit(transfer));
       assert.strictEqual(tagged(error), "SignerError UnknownChain");
+      assert.strictEqual(
+        error.message,
+        `The wallet does not know chain ${ANVIL}: Connection.switchChain(chain) offers to add it`,
+      );
       assert.notInclude(yield* asked(wallet), "eth_sendTransaction");
     }),
   );
@@ -472,7 +535,8 @@ anvil("Signer.wallet: capabilities and listeners", (it) => {
       const during = yield* Effect.andThen(Signer.accounts, listeners).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );
-      assert.isTrue(during.every((count) => count > 0));
+      // nothing is subscribed to: it hears of accounts, and of no message
+      assert.deepStrictEqual(during, [1, 0]);
       assert.deepStrictEqual(yield* listeners, [0, 0]);
     }),
   );
@@ -549,11 +613,13 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.notInclude(yield* asked(elsewhere), "eth_signTypedData_v4");
     }),
   );
+});
 
+everyPushTransport("Signer.wallet over a provider that relays to a node", (it) => {
   it.effect("signs a transaction that the node then takes, with the nonce it has", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const signer = yield* over(wallet.provider);
+      // most wallets have no `eth_signTransaction`, `TestWallet` included: the node signs here
+      const signer = yield* over(yield* WalletProvider.make);
       yield* Chain.transfer;
       const signed = yield* signer.signTransaction(
         alice,
@@ -576,9 +642,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.strictEqual((yield* Chain.mined(signed.hash)).from, alice);
     }),
   );
-});
 
-everyPushTransport("Signer.wallet over a provider that relays to a node", (it) => {
   it.effect("sends a transaction that is mined, and signs a message", () =>
     Effect.gen(function* () {
       const signer = yield* over(yield* WalletProvider.make);

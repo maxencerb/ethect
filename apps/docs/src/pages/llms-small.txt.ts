@@ -12,5 +12,6 @@ export const GET: APIRoute = ({ site }) =>
     "The ethect introduction, guides and concepts, with the guides of the JSON-RPC layer. The reference is left out: it is in /llms-full.txt.",
     (slug) =>
       !slug.startsWith("reference/") &&
+      slug.split("/")[0] !== "walletconnect" &&
       (!slug.startsWith("rpc/") || slug.startsWith("rpc/guides/")),
   );

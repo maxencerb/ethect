@@ -58,6 +58,10 @@ export const program = Effect.gen(function* () {
   return { balance, reserve0, call: Vault(VAULT).deposit(balance, user) };
 });
 export const both = Call.all([vaultRead, Call.blockNumber, { to: VAULT, data }]);
+export const grouped = Call.all({
+  block: Call.blockNumber,
+  many: [vaultRead, { to: VAULT, data }],
+});
 export const sent = Tx.send(write);
 export const sentPaid = Tx.send(paid);
 export const sentRaw = Tx.send(raw);

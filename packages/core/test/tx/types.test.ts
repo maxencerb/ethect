@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, type Option } from "effect";
+import { Effect, type Option, pipe } from "effect";
 import {
   type AbiError,
   type Address,
@@ -142,7 +142,9 @@ describe("types of Tx.send", () => {
       | Signer.Rejected
       | Tx.Reverted<OfToken>
       | Tx.Dropped
+      | Tx.Lost
       | Tx.Unsupported
+      | Tx.NoContract
       | Tx.Partial
       | AbiError.AbiError
       | Signer.Error
@@ -152,7 +154,9 @@ describe("types of Tx.send", () => {
       | "SignerRejected"
       | "TxReverted"
       | "TxDropped"
+      | "TxLost"
       | "TxUnsupported"
+      | "TxNoContract"
       | "TxPartial"
       | "AbiError"
       | "SignerError"
@@ -164,7 +168,7 @@ describe("types of Tx.send", () => {
   it("the reason of a revert is one of the errors of the calls, or a plain revert", () => {
     const handled = Tx.send([approve, deposit]).pipe(
       Effect.catchTag("TxReverted", (error) => {
-        expectTypeOf(error.reason).toEqualTypeOf<OfVault | Revert.Revert>();
+        expectTypeOf(error.reason).toEqualTypeOf<OfVault | Revert.Revert | Tx.Unexplained>();
         if (error.reason._tag === "ERC4626ExceededMaxDeposit") {
           expectTypeOf(error.reason.max).toEqualTypeOf<bigint>();
         }
@@ -211,15 +215,16 @@ describe("types of Tx.send", () => {
 });
 
 describe("types of Tx.estimate", () => {
-  type Estimated<E, F = never> = Effect.Effect<
-    Tx.Cost,
-    Tx.Reverted<E> | F | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
+  type One = readonly [Tx.EstimatedFields];
+  type Estimated<E, C = Tx.Cost<One>> = Effect.Effect<
+    C,
+    Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
     Transport.Transport
   >;
 
   it("needs a node and no signer, and fails with the errors of every call", () => {
     expectTypeOf(Tx.estimate([approve, paid, raw, pay, deployment])).toEqualTypeOf<
-      Estimated<OfToken | Failed>
+      Estimated<OfToken | Failed, Tx.Cost>
     >();
     expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
     expectTypeOf(Tx.estimate(pay)).toEqualTypeOf<Estimated<never>>();
@@ -229,7 +234,12 @@ describe("types of Tx.estimate", () => {
   });
 
   it("gives the fields a send takes, and takes the sender and the fields", () => {
-    expectTypeOf<Tx.Cost["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.Fields>>();
+    expectTypeOf<Tx.Cost["fields"]>().toEqualTypeOf<ReadonlyArray<Tx.EstimatedFields>>();
+    expectTypeOf<Tx.Cost<One>>().toExtend<Tx.Cost>();
+    expectTypeOf(Tx.send).toBeCallableWith(deposit, { fields: [] as unknown as One });
+    expectTypeOf(Tx.send).toBeCallableWith([approve, deposit], {
+      fields: [] as ReadonlyArray<Tx.EstimatedFields>,
+    });
     expectTypeOf(Tx.estimate).toBeCallableWith(deposit, { from: me, fields: { gas: 1n } });
     expectTypeOf(Tx.estimate).toBeCallableWith([approve, deposit], { fields: [{}, { gas: 1n }] });
     // @ts-expect-error it sends nothing: there is nothing to group
@@ -240,17 +250,33 @@ describe("types of Tx.estimate", () => {
 describe("types of Tx.plan and Tx.submit", () => {
   it("a plan is steps that hold the errors of their calls", () => {
     expectTypeOf(Tx.plan([approve, deposit])).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<OfVault>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<OfVault>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     expectTypeOf(Tx.plan(approve)).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<OfToken>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<OfToken>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     // every shape of call: those that declare no error add none
     expectTypeOf(Tx.plan([paid, raw, pay, deployment])).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<Failed>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<Failed>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     expectTypeOf(Tx.plan(raw)).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<Tx.Step<never>>, Tx.Unsupported | Signer.Error | Node, Env>
+      Effect.Effect<
+        ReadonlyArray<Tx.Step<never>>,
+        Tx.Unsupported | Tx.NoContract | Signer.Error | Node,
+        Env
+      >
     >();
     // a step of calls whose errors are not known is still a step
     expectTypeOf<Tx.Step<OfToken>>().toExtend<Tx.Step>();
@@ -261,7 +287,9 @@ describe("types of Tx.plan and Tx.submit", () => {
       Tx.Pending,
       | Signer.Rejected
       | Tx.Unsupported
+      | Tx.NoContract
       | Tx.Partial
+      | Tx.Lost
       | Tx.Reverted<E>
       | AbiError.AbiError
       | Signer.Error
@@ -277,6 +305,12 @@ describe("types of Tx.plan and Tx.submit", () => {
     expectTypeOf(step).toEqualTypeOf<Tx.Step<OfVault>>();
     expectTypeOf(Tx.submit(step)).toEqualTypeOf<Submitted<OfVault>>();
     expectTypeOf(Tx.submit).toBeCallableWith(step, { id: "0x01", fields: { nonce: 1 } });
+    // calls are grouped by the submit, and a step was by Tx.plan
+    expectTypeOf(Tx.submit).toBeCallableWith([approve, pay], { batch: "atomic", id: "0x01" });
+    // @ts-expect-error a step has no batch
+    void Tx.submit(step, { batch: "atomic" });
+    // read whole where it is given as a value
+    expectTypeOf(pipe(deposit, Tx.submit)).toEqualTypeOf<Submitted<OfVault>>();
     expectTypeOf<
       Extract<Of<Submitted<never>>["e"], { _tag: "TxDropped" }>
     >().toEqualTypeOf<never>();
@@ -289,13 +323,17 @@ describe("types of Tx.wait", () => {
   /** What a wait on what a signer answered gives: it may be for another chain than the transport's. */
   type Waited<E, More = never, R = Transport.Transport> = Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Node | More,
+    Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node | More,
     R
   >;
 
   it("a hash needs no signer, and gives one receipt", () => {
     expectTypeOf(Tx.wait(hash)).toEqualTypeOf<
-      Effect.Effect<Receipt.Receipt, Tx.Reverted<never> | Tx.Dropped | Node, Transport.Transport>
+      Effect.Effect<
+        Receipt.Receipt,
+        Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+        Transport.Transport
+      >
     >();
     expectTypeOf(Tx.wait).toBeCallableWith(hash, { confirmations: 3 });
     expectTypeOf(Tx.wait).toBeCallableWith(hash, { confirmations: "safe" });
@@ -397,5 +435,36 @@ describe("types of what is pending", () => {
     const [sent] = transactions.fields ?? [];
     // given back as it is: no cast, nothing to rebuild
     if (sent !== undefined) expectTypeOf(Tx.submit).toBeCallableWith(pay, { fields: sent });
+  });
+});
+
+describe("Tx.isOutcome", () => {
+  class TooMuch extends Err.make("TooMuch", {}) {}
+  const waiting: Effect.Effect<
+    void,
+    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Transport.Error,
+    Transport.Transport
+  > = Effect.never;
+
+  it("narrows in Effect.catchIf, and takes both ends out of the failures", () => {
+    const left = waiting.pipe(
+      Effect.catchIf(Tx.isOutcome, (error) => {
+        expectTypeOf(error._tag).toEqualTypeOf<"TxReverted" | "TxDropped">();
+        if (error._tag === "TxReverted") {
+          expectTypeOf(error.reason).toEqualTypeOf<TooMuch | Revert.Revert | Tx.Unexplained>();
+        }
+        return Effect.void;
+      }),
+    );
+    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<Tx.Lost | Transport.Error>();
+  });
+
+  it("narrows in an if, a value of any type included", () => {
+    const said = (error: unknown) => (Tx.isOutcome(error) ? error._tag : undefined);
+    expectTypeOf(said).returns.toEqualTypeOf<
+      "TxReverted" | "TxDropped" | "DepositMissing" | "DepositUndelivered" | undefined
+    >();
+    const other = (error: Tx.Dropped | Tx.Lost) => (Tx.isOutcome(error) ? undefined : error);
+    expectTypeOf(other).returns.toEqualTypeOf<Tx.Lost | undefined>();
   });
 });

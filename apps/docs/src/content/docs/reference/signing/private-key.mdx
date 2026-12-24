@@ -10,18 +10,20 @@ A local key that signs messages and typed data, and sends nothing. The key is al
 
 ## Usage
 
-```ts title="sign.ts" {7,10-11}
+```ts title="sign.ts" {7-9,12-13}
 import { Config, Effect, Layer } from "effect";
 import { Signer, Signing } from "@ethect/core";
 
-declare const permit: Signer.TypedData;
+declare const order: Signer.TypedData;
 
 // The key is read from the environment as a secret, and given as it is.
-const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey));
+const Key = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+);
 
 const program = Effect.gen(function* () {
   const message = yield* Signer.signMessage("hello"); // under EIP-191
-  const typed = yield* Signer.signTypedData(permit); // under EIP-712
+  const typed = yield* Signer.signTypedData(order); // under EIP-712
   return { message, typed };
 });
 
@@ -44,19 +46,30 @@ import { Signing } from "@ethect/core";
 Signing.privateKey(process.env["PRIVATE_KEY"] ?? "");
 ```
 
+### A key in an encrypted file
+
+[`Keystore.decrypt`](/reference/keystore/) gives the key of a file of Foundry, geth or ethers, as
+this function takes it.
+
 ### A key that sends as well
 
 A program that signs and sends builds its signer with
-[`Signer.privateKey`](/reference/signer/private-key/): one layer provides both services. Two
+[`Signer.privateKey`](/reference/signer/private-key/): one layer provides every service. Two
 layers over the same key are not needed.
+
+### A key of a seed phrase
+
+[`Mnemonic.privateKey`](/reference/mnemonic/private-key/) gives the key at a path of a phrase,
+as this function takes it. A new key is
+[`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey).
 
 ## Returns
 
-`Layer<Signer.Signer, Signer.Error>`
+`Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>`
 
-A layer that provides the [`Signer.Signer`](/reference/signer/#the-services) service alone,
+A layer that provides every [service](/reference/signer/#the-services) but the one that sends,
 with one account: the address of the key. Building it fails with `SignerError`
-`"InvalidKey"` when the value is no key.
+`InvalidKey` when the value is no key.
 
 ## Parameters
 
@@ -78,16 +91,16 @@ to be above zero and below the order of secp256k1.
 - **A signature is not recovered.** The key its address was derived from makes it: checking it
   again would only cost time.
 - **It holds one account.** A `from` that is not the address of the key fails with
-  `"Unauthorized"`.
+  `Unauthorized`.
 - **Nothing is asked of a node.** Typed data is hashed here, whatever chain its domain names.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Signer.Error` | `"InvalidKey"` | the value is no key: the layer is not built |
-| `Signer.Error` | `"Unauthorized"` | `from` is not the address of the key |
-| `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: `message` says which type or field |
+| `Signer.Error` | `InvalidKey` | the value is no key: the layer is not built |
+| `Signer.Error` | `Unauthorized` | `from` is not the address of the key |
+| `Signer.Error` | `Unknown` | the typed data cannot be hashed: `message` says which type or field |
 
 ## Under the hood
 

@@ -1,16 +1,16 @@
 ---
 title: Tx.wait
-description: Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails if a transaction reverted or was dropped.
+description: Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. A failure says whether it is safe to sign again.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. Fails
-if a transaction reverted or was dropped.
+Waits for what was submitted to be in a block, as deep as asked, and gives the receipts. A failure
+says [whether it is safe to sign again](#how-a-wait-ends).
 
 ## Usage
 
-```ts title="pay.ts" {8,11}
+```ts title="pay.ts" {9,12}
 import { Effect } from "effect";
 import { type Address, type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
@@ -18,7 +18,8 @@ import { Token } from "./token";
 const pay = (usdc: Address.Address, to: Address.Address) =>
   Effect.gen(function* () {
     const pending = yield* Token(usdc).transfer(to, 1_000_000n).pipe(Tx.submit);
-    const receipts = yield* Tx.wait(pending); // one receipt per transaction, in order
+    // one receipt per transaction, in order
+    const receipts = yield* Tx.wait(pending);
     yield* Effect.log(`Paid in block ${receipts[0]?.blockNumber}`);
     // deeper: the same transaction, once five blocks are on top of its own
     return yield* Tx.wait(pending, { confirmations: 6 });
@@ -32,16 +33,36 @@ const receipt = Tx.wait(hash);
 ```ts title="token.ts"
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
-// ERC-20 is built in, and declares no error. This adds the one the token reverts with.
+// ERC-20 is built in, and declares no error. This adds the one of the token.
 export const Token = Contract.extend(
   Erc20,
-  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+  Abi.parse([
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
 );
 ```
 
 What [`Tx.submit`](/reference/tx/submit/) returned decides who is asked. Transaction hashes
-are followed on your node. A handle is followed on the signer that gave it, since only that
-signer knows its id.
+are followed on your node. A handle is an id that only its signer knows, so the signer is asked.
+When the wallet also named the transactions, your node follows them too.
+
+### How a wait ends
+
+A transaction signed twice pays twice. The wait says that one is over only when the chain proves
+it.
+
+| The wait | What became of it, and what to do |
+| --- | --- |
+| gives the receipts | In a block, as deep as asked, and none reverted. Go on |
+| fails with [`TxReverted`](/reference/tx/failures/#txreverted) | In a block, and it reverted. It is over: sign again only what `receipts` does not show as a success |
+| fails with [`TxDropped`](/reference/tx/failures/#txdropped) | It will never be in a block: another transaction took its nonce. It is over too, and `receipts` says the same |
+| fails with [`TxLost`](/reference/tx/failures/#txlost) | Nobody knows how it ended. **Look in the wallet before you sign again**. With a local key, [send it again at its nonce](/reference/tx/failures/#sent-again-at-its-nonce). Its `pending` is what you gave the wait |
+| fails with `RpcError`, `TransportError` or `SignerError` | Nobody answered. Wait again |
+
+[`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for the two failures that are
+over. A wait has no timeout: compose one,
+`Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`. What a [`Tx.Broadcast`](/reference/tx/broadcast/)
+of yours took needs one: [that wait has no other end](#who-keeps-a-wait-going).
 
 ### What is waited for
 
@@ -49,24 +70,9 @@ signer knows its id.
 | --- | --- | --- | --- |
 | a hash | the node | `Transport` | one `Receipt` |
 | [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
-| [`Tx.Handle`](#txhandle) | the signer, then the node | `Signer` and `Transport` | the receipts of the transactions the signer names |
+| [`Tx.Handle`](#txhandle) | the signer, then the node. With `hashes`, both at once | `Signer` and `Transport` | the receipts of the transactions the signer names |
 
-### It asks first
-
-Whoever knows where things stand is asked first. Blocks are watched only when the answer says
-it is not over: a transaction mined long ago costs its one request.
-
-| Given | Sent |
-| --- | --- |
-| a hash, in a block | `eth_getTransactionReceipt`, and that is all |
-| the same, with `confirmations: 3` or `"finalized"` | one more request, for how deep it is |
-| the same, and it reverted | the receipt, then [what finds the reason](#under-the-hood) |
-| a hash, in no block yet | the receipt, then the heads of [`Block.watch`](/reference/block/): pushed over a transport that pushes, polled otherwise |
-| several hashes | their receipts first, together. The heads only if one is missing, or not deep enough |
-| a handle | the signer first, once. The heads only if it says the batch is pending, or could not say |
-
-To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/): it gives none for
-a transaction that is in no block yet.
+To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/).
 
 ### On the chain it was submitted on
 
@@ -75,16 +81,21 @@ another one, the wait fails with `TransportUnknownChain` and asks nothing: a nod
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
-```ts {5,9}
+```ts {5-6,10-14}
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 
 // With several chains: the pending says which one it is on.
-const resume = (pending: Tx.Pending) => Tx.wait(pending).pipe(Transport.on(pending.chainId));
+const resume = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(Transport.on(pending.chainId));
 
-// With one transport: a pending of another chain is a failure to show, not a wait.
+// With one transport, a pending of another chain is a failure to show.
 const onThisChain = (pending: Tx.Pending) =>
-  Tx.wait(pending).pipe(Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)));
+  Tx.wait(pending).pipe(
+    Effect.catchTag("TransportUnknownChain", (error) =>
+      Effect.succeed(error.message),
+    ),
+  );
 ```
 
 ### How deep
@@ -92,17 +103,23 @@ const onThisChain = (pending: Tx.Pending) =>
 `confirmations` is a number of blocks, the one of the transaction included, or a tag of the
 chain.
 
-```ts {4,6,8}
+```ts {5,7,9}
 import { type Hash, Tx } from "@ethect/core";
 
 const depths = (hash: Hash.Hash) => [
-  Tx.wait(hash), // 1, the default: in a block
+  // 1, the default: in a block
+  Tx.wait(hash),
   // two blocks on top of its own
   Tx.wait(hash, { confirmations: 3 }),
   // the chain's finalized block has reached its block
   Tx.wait(hash, { confirmations: "finalized" }),
 ];
 ```
+
+A URL that answers from several nodes can give the head of one and the receipt of another. A
+depth counted that way is off by what separates the two: ask for a few more blocks there. Before
+the wait says that something is over, it checks that
+[the chain has the block of each receipt](#in-a-block).
 
 ### What a revert may be
 
@@ -134,44 +151,60 @@ The type of the reason comes from the type of the calls given to `Err.of`. Calls
 `ReadonlyArray<Call.Call<unknown, unknown>>` still decode the revert, and type its reason
 `unknown`: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
 
-### A transaction that is replaced
+### When another transaction takes the nonce
 
-A wallet lets its user speed a transaction up, or cancel it. Both send another transaction at
-the same nonce.
+A wallet lets its user speed a transaction up, or cancel it, and so do
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/). All send another transaction at the same
+nonce. The wait finds that one, also when it was mined before the wait began.
+
+This is for transactions. For a batch, only its signer can say that it was dropped: the wait
+[fails with `TxLost`](#a-batch).
 
 | What took the nonce | The wait |
 | --- | --- |
-| the same call with other fees: same `to`, data and value | follows the new hash, and gives its receipt |
-| anything else: a cancellation, another call | fails with `TxDropped`, with `replacedBy` |
-| a transaction mined before the wait began | fails with `TxDropped`, without `replacedBy` |
+| the same call with other fees | gives its receipt |
+| nothing, sent to the account itself | fails with `TxDropped` `Cancelled`, with `replacedBy` |
+| another call | fails with `TxDropped` `Replaced`, with `replacedBy` |
+| it was not found, or nothing says what one of the two carries | fails with `TxLost` `NonceTaken` |
 
-```ts {7-9}
+```ts {7-11,13-15}
 import { Effect } from "effect";
-import { type Hash, Tx } from "@ethect/core";
+import { Tx } from "@ethect/core";
 
-const followed = (hash: Hash.Hash) =>
-  Tx.wait(hash).pipe(
-    // the hash of the receipt is the new one when the wallet sped the transaction up
-    Effect.map((receipt) => receipt.transactionHash),
-    Effect.catchTag("TxDropped", (error) =>
-      Effect.succeed(error.replacedBy ?? "gone, and nothing says what took its place"),
+const outcome = (pending: Tx.Pending) =>
+  Tx.wait(pending).pipe(
+    // sped up in the wallet: the hash of the receipt is the new one
+    Effect.map(([receipt]) => `Mined: ${receipt?.transactionHash}`),
+    Effect.catchReasons("TxDropped", {
+      Cancelled: () => Effect.succeed("You cancelled it"),
+      Replaced: () => Effect.succeed("Another one took its place"),
+    }),
+    // it may be in a block under a hash nobody told us
+    Effect.catchTag("TxLost", () =>
+      Effect.succeed("Look in your wallet before you sign again"),
     ),
   );
 ```
 
-A fee bump is told from a cancellation by what the first transaction carried, which the node
-is asked once. A [`Tx.Transactions`](#txtransactions) that says the nonce of each transaction,
-as a local signer gives, saves that request: any replacement then drops it, and `replacedBy` is
-what to wait for instead.
+- **The same call** is the same target, data and value, and the same blobs and authorizations.
+  Two payments of the same amount to the same person are the same call. When the second one took
+  the nonce of the first, the wait gives its receipt. `receipt.transactionHash` is then not
+  `pending.hashes[0]`: compare the two where that matters.
+- **Keep the pending, and not its hash.** To find what took a nonce, the wait needs the nonce and
+  what the transaction carries. A local key says both in its
+  [`Tx.Transactions`](#txtransactions). For any other hash the node is asked, and a node forgets
+  a transaction once another took its nonce: a wait that begins after that fails with `TxLost`.
+- **What took the nonce is waited for too.** `TxDropped` comes once that one is as deep as
+  `confirmations`. A reorg before that puts the first transaction back in the wait.
 
 ## Returns
 
-`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Transport.Error, Transport>` for a hash.
+`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.Error, Transport>` for a hash.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Transport.Error, Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Transport.Error, Transport>`
 for a `Tx.Transactions`.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
@@ -210,96 +243,8 @@ the `reason` of a `TxReverted`. This type and the one above are `Tx.WaitOptions`
 
 - **Type:** `Tx.Transactions | Tx.Handle`
 
-What a signer answered. Plain data, told apart by `_tag`: it can be stored and waited for
-later.
-
-### Storing a pending
-
-[`Tx.toJson`](#txtojson) writes a pending as text, and [`Tx.fromJson`](#txfromjson) reads it
-back: for local storage, a cookie, a row of a database. For a pending in data of your own, the
-arguments of a command or a message, use [`Tx.pendingSchema`](#txpendingschema).
-
-```ts {4,8}
-import { Effect, Option } from "effect";
-import { Tx } from "@ethect/core";
-
-const remember = (pending: Tx.Pending) => localStorage.setItem("transfer", Tx.toJson(pending));
-
-// After a reload. None when nothing was stored, or when what is there is no pending.
-const resume = Effect.gen(function* () {
-  const pending = Tx.fromJson(localStorage.getItem("transfer"));
-  return Option.isSome(pending) ? yield* Tx.wait(pending.value) : [];
-});
-```
-
-### Tx.toJson
-
-- **Type:** `(pending: Tx.Pending) => string`
-
-A pending as text: `JSON.stringify` of the data [`Tx.pendingSchema`](#txpendingschema) encodes it
-to. It is the pending as it is, with each `bigint` written as the hex quantity a node writes,
-and each address in its EIP-55 form, as every address ethect writes:
-
-```json
-{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"from":"0xf39F…","chainId":1}
-```
-
-`JSON.stringify(pending)` throws on a pending of a local signer, whose fees are `bigint`s. Use
-`Tx.toJson`.
-
-It cannot fail. A pending no signer gives, such as one with a chain id that is no count, which
-the schema refuses, is written all the same, and `Tx.fromJson` reads none from it.
-
-### Tx.fromJson
-
-- **Type:** `(text: string | null | undefined) => Option<Tx.Pending>`
-
-The pending a text holds. It never throws: nothing stored, text that is not JSON and JSON that
-is no pending all give none. A field it does not know is left out.
-
-It reads what `Tx.toJson` wrote. It also reads what `JSON.stringify` wrote of a pending before
-a pending held its fees, and what `Tx.toJson` wrote before addresses were checksummed, in
-lowercase: what an app has stored is still read. An address is read in any case, as the
-lowercase `Address`.
-
-### Tx.pendingSchema
-
-The schema of a pending, for a pending in data of your own: the arguments of a command, a
-message, the state of a store. A framework that keeps all of it as encoded data, such as
-`effect/ui`, takes it as any other field. It decodes JSON data to a [`Tx.Pending`](#txpending),
-and encodes one to the data `Tx.toJson` writes as text.
-
-```ts {5}
-import { Effect, Schema } from "effect";
-import { Tx } from "@ethect/core";
-
-// The message that says a deposit went out.
-const Submitted = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.pendingSchema });
-
-// { amount: "100", pending: { _tag: "Transactions", hashes: ["0x5e…"], from: "0xf39F…", chainId: 1 } }
-const message = (amount: bigint, pending: Tx.Pending) =>
-  Schema.encodeEffect(Submitted)({ amount, pending });
-
-// After a reload, or on another side of the app.
-const received = (data: unknown) =>
-  Effect.map(Schema.decodeUnknownEffect(Submitted)(data), ({ pending }) => pending);
-```
-
-- **Type:** `Tx.Pending`. **Encoded:** `Tx.pendingSchema.Encoded`, plain JSON data.
-
-| What the pending holds | Encoded as |
-| --- | --- |
-| a `bigint`: `gas`, the fees | a hex quantity: `"0x5208"` |
-| an address: `from`, those of an access list | its EIP-55 form |
-| a count: `chainId`, the nonces | a number |
-| a key set to `undefined` | nothing: the key is left out |
-
-- **Decoding reads what `Tx.fromJson` reads**: an address in any case, as the lowercase
-  `Address`, and a pending stored before it held its fees. A key it does not know is left out.
-- **Data that is no pending fails**, with a `SchemaError`, where `Tx.fromJson` gives none. So
-  does encoding a pending no signer gives, such as one with a chain id that is no count.
-- **A pending is the data to keep, and a [step](/reference/tx/plan/#txstep) is not**: its calls
-  hold their functions. See [Keep the action as data](/guides/transaction-button/#keep-the-action-as-data).
+What a signer answered. Plain data, told apart by `_tag`. It can be
+[stored](/reference/tx/storing/) and waited for later.
 
 ### Tx.Transactions
 
@@ -308,123 +253,167 @@ Transaction hashes: any node knows where they stand.
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Transactions"` | |
-| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order |
-| `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, when the signer knows them: a local key does |
-| `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what each transaction went out with, one per hash, when the signer knows it |
+| `hashes` | `ReadonlyArray<Hash.Hash>` | one per call, in order: the last transaction sent to make it. One for all when they are `atomic` |
+| `others` | `ReadonlyArray<ReadonlyArray<Hash.Hash>>`, optional | for each call, the hashes of the others that [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) sent at its nonce |
+| `nonces` | `ReadonlyArray<number>`, optional | the nonce of each, as `eth_getTransactionCount` counts it, when it is known |
+| `fields` | `ReadonlyArray<`[`Tx.Fields`](/reference/tx/submit/#txfields)`>`, optional | what was sent last at each nonce went out with, when the signer knows it |
+| `contents` | `ReadonlyArray<Hash.Hash>`, optional | what each call does, as one hash: its target, data, value, blobs and authorizations. Only a signer that signs in the program says it |
+| `calls` | `ReadonlyArray<Call.Encoded>`, optional | what was sent last at each nonce: its `to`, its `data`, its `value`. It is what `Tx.speedUp` sends again |
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that sent them |
 | `chainId` | `number` | the chain they are on |
+| `atomic` | `true`, optional | one transaction carries all the calls: [`Delegation.batching`](/reference/delegation/batching/). `hashes` then has one |
 
-`fields` is what [replaces a stuck transaction](/reference/tx/submit/#a-stuck-transaction):
-given back as the `transaction` of a submit, with more fees, nothing has to be kept aside.
-What a signer does not know is absent, and never guessed.
+`calls` and `fields` are what [replaces a stuck transaction](/reference/tx/speed-up/): nothing has
+to be kept aside. What a signer does not know is absent, and never guessed.
 
-| The signer | `nonces` | `fields`, per transaction |
+`nonces` and `contents` are what finds
+[what took a nonce](#when-another-transaction-takes-the-nonce), after a reload too.
+
+| The signer | `nonces`, `contents` and `calls` | `fields`, per transaction |
 | --- | --- | --- |
-| a local key | its nonce | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set |
-| a wallet, one call | absent | absent. A wallet answers the hash, and decides the rest itself, also when `transaction` set some |
-| [`TestSigner`](/reference/testing/test-signer/) | absent | absent: the node signs |
+| a local key | as it signed them | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set. The names of its [blobs](/guides/blobs/#when-it-is-stuck) and `maxFeePerBlobGas`, without the blobs |
+| a wallet, one call | absent. A wallet answers the hash alone, and its user may change the call. The wait asks your node for the transaction | absent. The wallet decides them, also when `fields` set some |
+| [`TestSigner`](/reference/testing/test-signer/) | absent: the node signs | absent |
 
 ### Tx.Handle
 
-An id only its signer can resolve: a wallet batch today, a user operation tomorrow.
+An id only its signer can resolve: a wallet batch, or the user operation of a
+[smart account](/guides/smart-accounts/).
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"Handle"` | |
-| `kind` | `"eip5792"`, or a signer's own | what the id is: a signer refuses a kind it did not give |
+| `kind` | `"eip5792"` for a wallet, `"erc4337"` for a smart account, or a signer's own | what the id is: a signer refuses a kind it did not give |
 | `id` | `string` | the id |
+| `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
 | `chainId` | `number` | the chain they are on |
 
-`Tx.Handle.Status` is where a handle stands, as its signer says.
+Its signer says where it stands, as a
+[`Tx.Handle.Status`](/reference/signer/#where-a-handle-stands).
 
-| Status | The wait |
-| --- | --- |
-| `{ _tag: "pending" }` | goes on, and asks again at each head |
-| `{ _tag: "included", hashes }` | asks the node for the receipts of the hashes, and waits for the depth. With no hash, it asks the signer again at the next head |
-| `{ _tag: "reverted", hashes }` | reads the receipts, and fails with `TxReverted` |
-| `{ _tag: "dropped" }` | fails with `TxDropped` |
-
-A signer that could not say gives no status. That may pass, so it is asked again at the next
-head: an answer that did not read, a wallet that did not answer, or no wallet connected yet.
-At the third failure in a row, the first answer included, the wait fails with it.
-
-A signer that does not know the handle never will: the wait fails at once. A wallet answers
-so, with the error 5730, when it is not the wallet that took the batch or when it has
-forgotten it. The wait fails with `SignerError` `"UnknownBatch"`, and the batch may still be
-mined.
+With `hashes`, your node looks for the transactions, and the wallet is asked too. The first to know
+ends the wait, so a wallet on a closed phone does not hold it up.
 
 ## Behavior
 
-- **It asks before it watches.** The receipts, or the signer of a handle, are asked before any
-  block is read. When every transaction is in a block, as deep as asked, that is the whole
-  wait: nothing is subscribed to and no head is read.
-- **Then it looks once per block.** What is left follows [`Block.watch`](/reference/block/):
-  pushed over a WebSocket, polled over HTTP. Nothing else is polled.
-- **The first head asks for no receipt again.** What was read a moment before stands. A block
-  may have come in between: the node is asked whether the transaction is in one, or its nonce
-  taken, and its receipt is asked for at that head when it says so.
-- **A wait that is slower than the blocks looks at the latest one.** It never queues behind
-  blocks it has not looked at.
-- **A receipt that is deep enough is asked for once more.** Gone, or in another block: a reorg
-  took it. The wait goes on with what the node says now.
-- **A reorg is seen at once.** A head that does not follow the one before it makes the wait
-  ask again for every receipt it holds. That covers a stream that started over, after more
-  than 256 blocks were missed.
-- **A transaction with no receipt is still looked after.** The nonce of its sender is read at
-  each head. Taken at two heads in a row, with no receipt, it went to another transaction,
-  which is looked for in the blocks since the nonce was last free.
-- **A hash the node has never heard of is given three heads in a row and two minutes.** A
-  wallet sends through a node of its own, and yours may not know the transaction until it is
-  in a block: on a chain whose blocks come four a second, three heads are under a second. Past
-  both, the wait fails with `TxDropped`. To give up sooner, use `Effect.timeout`.
-- **A transaction whose nonce is known is waited for until that nonce is used.**
-- **What a signer answered is waited for on its chain.** A `Tx.Transactions` or a `Tx.Handle`
-  whose `chainId` is not the transport's fails with `TransportUnknownChain`, before anything is asked.
-- **A handle that is included and names no transaction is asked again.** A wallet may list the
-  receipts of a batch a moment after it says the batch is in. With none named at three heads
-  in a row, the wait fails with `SignerError` `"Unknown"`: there is no receipt to give. The
-  answer before any head is not one of the three.
-- **A signer that could not say is asked again at the next head.** Three failures in a row,
-  the first answer included, fail the wait with the last one. A status in between starts them
-  over. `"UnknownBatch"` fails at once. Once a status names the transactions, only the node is
-  asked.
-- **Every transaction is waited for before the wait judges.** When all are as deep as asked,
-  one that reverted fails the wait, with all the receipts.
-- **The reason of a revert is found by running the transaction again**, with `eth_call` on the
-  block before its own. A run that does not revert again, or a node that no longer has that
-  state, leaves a `Revert.Unknown` with no data.
-- **A handle names no call.** The transactions of a wallet batch are not one per call: its
-  `TxReverted` has no `call`. A hash from anywhere has none either.
-- **`call` counts among what was waited for.** For a `Tx.Transactions`, it is the index of the
-  transaction among its hashes: among the calls of one step, not of a whole plan.
-- **The reason of a batch is what the wallet's code reverted with.** A wallet runs a batch with
-  code of its own, so the reason may be a `Revert.Unknown` even when the error of the contract
-  is in `errors`. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of
-  the call that failed, as 32 bytes, followed by what that call reverted with.
-- **A wallet that does not know a batch has not dropped it.** `TxDropped` is for a wallet that
-  says so, with a status from 400 to 499. One that answers 5730 fails the wait with
-  `SignerError` `"UnknownBatch"`: wait again with the wallet that took the batch.
-- **Many waits share their requests.** Waits on one transport follow the same heads. What one
-  asks at a head, the others do not ask again: the nonce of a sender, the block of a tag. What
-  each asks first, before any head, is its own. With
-  more than eight transactions waited for, the receipts of each new block are asked for in one
-  request, `eth_getBlockReceipts`, in place of one request per transaction.
-- **It has no timeout.** Compose one: `Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`.
+### No receipt yet
+
+- **The nonce says when to stop.** At each block, the wait reads how many transactions the
+  sender has in blocks. When the nonce is taken at two heads in a row, and for 10 seconds, it
+  looks for [what took it](#when-another-transaction-takes-the-nonce).
+- **To find it, the node needs the state of that block.** Most nodes keep the last 128. Past
+  them the wait fails with `TxLost`, and its message says so. When the node could not be reached,
+  the wait looks again for a minute, then fails with what the node answered.
+- **A transaction nobody has is given two minutes, and three blocks at least.** Then the wait fails
+  with `TxLost`, whoever signed it. A wallet sends through a node of its own, and yours may hear of
+  it later. [Who keeps a wait going](#who-keeps-a-wait-going) says who can have it.
+- **A hash can be no transaction's.** A Safe answers the hash its owners sign, which no node has
+  heard of. What [`Tx.submit`](/reference/tx/submit/) gives is safe to wait for: for such an account, it
+  is a handle, and the wallet says which transaction ran the calls. A hash taken from a Safe by
+  other means is not, and ends as `TxLost`.
+- **What the node forgot of a local key is sent again**, by its signer, when it runs in the same
+  program and on the same transport. In another program, or after a restart, the bytes are gone
+  and the wait only watches. See
+  [What the node forgets](/reference/signer/nonces/#what-the-node-forgets).
+- **How a wait ends is told to that signer.** What reverted, was dropped or is lost may be signed
+  again by your program, so the signer never sends it again.
+- **Before it says `TxLost`, the wait asks for the transaction once more.** Its signer may be sending
+  it again at that moment: the wait lets it finish first.
+- **A type that does not say what it carries**, such as [Tempo's `0x76`](/rpc/types/transaction/#a-type-ethect-does-not-know),
+  is never said to be replaced: `TxLost` says that its nonce was taken.
+- **A block the node has, without the receipt**, is asked about for a minute. Then the wait fails
+  with a `TransportError` that names the block: another node may have it.
+- **No block is needed to look again.** After 15 seconds without one, the wait looks once more.
+  Some test nodes make a block only when a transaction comes.
+
+### Who keeps a wait going
+
+| Who has the transaction | The wait |
+| --- | --- |
+| the node, or it has another one at that nonce, sent by [`Tx.speedUp`, by `Tx.cancel`](/reference/tx/speed-up/) or in a wallet | goes on. The node is asked again every two minutes |
+| the [local key](/reference/signer/private-key/) that sent it: it has just seen the node take the bytes, or count the nonce as taken | goes on |
+| the same key, which is sending something at that nonce, such as more fees | goes on. The two minutes start after that send |
+| the same key, which sees the node refuse the bytes | fails with `TxLost` after two minutes. `cause` is the refusal |
+| a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours that took it | goes on until the nonce is used. **It has no other end: give it a timeout** |
+| nobody | fails with `TxLost` after two minutes |
+
+The two minutes start when the node first says that it does not have it. The key and the broadcast
+count in the program that sent, on the transport it sent through. After a reload, or on another
+transport, only the node can say.
+
+### In a block
+
+- **A reorg puts a transaction back in the wait.** Each receipt is asked for once more when it
+  is deep enough, and again when the chain moved.
+- **A wait judges once every transaction is over or lost, with all the receipts.** One that is
+  lost comes first, then one that reverted, then one that was dropped. So `TxReverted` and
+  `TxDropped` mean that nothing of this pending is still on its way.
+- **What is over is checked once more.** Before `TxReverted` or `TxDropped`, the wait reads the
+  block of each receipt again, by its number. When a reorg took that block, or the node that gave
+  the receipt is behind, the wait goes on. After a minute of that, it fails with a `TransportError`.
+  A success asks for nothing more.
+- **The reason of a revert is found by running the transaction again**, with `eth_call`, on the
+  state before its block and on the state after it. When the two do not revert alike, the reason is
+  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained), with what is likely.
+- **`call` is an index among the hashes of this pending**: among the calls of one step, and not
+  of a whole plan.
+
+### A batch
+
+- **The signer is asked at each block, and after 4 seconds without one.** A wallet may say that
+  a batch is in a block a moment after the block.
+- **A wallet that could not say is asked again.** After three failures in a row, and a minute, the
+  wait fails with its `SignerError`.
+- **A wallet that does not know the batch ends the wait at once**, with `TxLost`, when it named no
+  transaction. So does one that says it gave up: some wallets say so of a batch that is still on its
+  way. See [the status of a batch](/reference/signer/wallet/#the-status-of-a-batch).
+- **A batch in a block with no transaction named is asked about again**: a wallet may list them
+  a moment later. After three answers and 10 seconds the wait fails with `SignerError` `Unknown`.
+- **A transaction of a batch can lose its nonce.** Its signer may have sent the calls in another
+  one, so it is asked again. When it names the same one after three answers and 10 seconds, the
+  wait fails with `TxLost`.
+- **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
+  a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
+  [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
+  on the chain: that is a `TxReverted`.
+- **Which call reverted is not always known.** The `TxReverted` has a `call` when the signer or the
+  code that ran the batch says it, as `Delegation.simple7702` does. A hash from anywhere has none.
+- **The reason is read out of what the account reverted with.** It is the error of the call for the
+  accounts of [`Delegation.batching`](/reference/delegation/batching/), and for those Rainbow
+  upgrades. MetaMask gives no receipt for a batch that reverted, so that wait ends with `TxLost`.
+  The code of another wallet may hide the error:
+  [which wallet gives what](/reference/tx/failures/#txreverted).
+
+### A batch with its transactions named
+
+- **Your node decides when the account sent them all.** Their receipts end the wait, whatever the
+  wallet says, or does not say.
+- **The signer decides when another account sent one**, such as a bundler. That transaction can
+  succeed while the calls failed, so the wait goes on as if none was named.
+- **A wallet that gave up, or does not know the batch, leaves it to your node.** When your node does
+  not know the transactions either, for two minutes, the wait fails with `TxLost`.
+- **A wallet that did not give up is waited for.** Your node may not know a transaction that went
+  through a private relay: it looks again at each block.
+- **When something else took the nonce**, the wallet has 10 seconds to name another transaction. The
+  wait is then for that one, as deep as asked. With none named, it fails with `TxLost`.
+- **A wait that begins after a speed-up may not end.** Your node forgot the first transaction, and
+  some wallets go on saying "pending". Give it a timeout.
+
+Waits on one transport share their requests: they follow the same blocks, and what one asks at a
+block the others do not ask again. With more than eight transactions waited for, one
+`eth_getBlockReceipts` per block replaces a request per transaction.
 
 ## Errors
 
 | Error | When |
 | --- | --- |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
-| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, the node never heard of it, or the signer gave up on the batch |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
+| [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
-| [`Signer.Error`](/reference/signer/#failures) | a handle, and the signer could not say where it stands, three times in a row. `"UnknownBatch"`: the wallet does not know the id, at once. Or it says included and names no transaction, three heads in a row |
+| [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
-
-`TxReverted` and `TxDropped` are over, which [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome)
-says. The others mean that nobody could say, and what was submitted may still be mined: wait
-again, and do not sign again. See [after a failure](/reference/tx/failures/#after-a-failure).
 
 ## Under the hood
 
@@ -460,18 +449,32 @@ For transaction hashes, only the `Transport` is asked.
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>is past its nonce</Request>
     </Case>
   </Phase>
-  <Phase when="at each head after it, for a transaction with no receipt">
+  <Phase when="at each head after it, or after 15 s without one, for a transaction with no receipt">
     <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
-    <Case when="none, and nobody said who sent it">
+    <Case when="none, and nobody said its nonce, as for what a wallet sent">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
-      <Case when="unknown to the node at three heads in a row, two minutes into the wait" fails="`TxDropped`" />
+      <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`">unless a local key of this program knows better, as below</Case>
+      <Case when="known, and it does not say its nonce">asked for again at the next head</Case>
     </Case>
-    <Case when="none, and its sender is known">
+    <Case when="none, and its nonce is known">
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>once per sender and head</Request>
-      <Case when="past its nonce at two heads in a row">
-        <Request to="node" method="eth_getBlockByNumber(n, true)">the blocks since the nonce was last free, 256 at most</Request>
+      <Case when="its nonce is free, and no local key of this program says that it is on its way">
+        <Request to="node" method="eth_getTransactionByHash(hash)">at the second head, then every two minutes while the node has it. Unknown: the others sent at its nonce too, one by one, those of the pending and what a local key of this program has there</Request>
+        <Request to="node" method='eth_getTransactionCount(sender, "pending")'>none of them known: above its nonce, something waits there, and the wait goes on</Request>
+        <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`" />
+      </Case>
+      <Case when="a local key of this program sent it, and it has no receipt at a second head, or a reorg came">
+        <Request to="node" method='eth_getTransactionCount(sender, "pending")'>every ten seconds at most, a reorg included. What the node forgot is sent again, beside the wait</Request>
+      </Case>
+      <Case when="past its nonce, and `Tx.speedUp` or `Tx.cancel` sent others there">
+        <Request to="node" method="eth_getTransactionByHash(other)">one per hash: the one that is in a block took it. Nothing else is searched</Request>
+      </Case>
+      <Case when="past its nonce at two heads in a row, and for 10 s">
+        <Request to="node" method="eth_getTransactionCount(sender, block)">7 blocks back, then 31, then 127, until its nonce was free. Then half way between, until the block that took it</Request>
+        <Request to="node" method="eth_getBlockByNumber(block, true)">what took it</Request>
         <Case when="the same call under another hash">the new hash is followed</Case>
-        <Case when="anything else, or nothing" fails="`TxDropped { transaction, replacedBy }`" />
+        <Case when="another call" fails="`TxDropped { transaction, replacedBy }`">once that one is deep enough</Case>
+        <Case when="not found, or nothing says what it carries" fails="`TxLost`" />
       </Case>
     </Case>
   </Phase>
@@ -487,30 +490,52 @@ For transaction hashes, only the `Transport` is asked.
       <Request to="node" method="eth_getTransactionReceipt(hash)">a reorg</Request>
     </Case>
   </Phase>
-  <Phase when="every transaction is deep enough">
-    <Case when="one reverted" fails="`TxReverted`">
-      <Request to="node" method="eth_getTransactionByHash(hash)" />
-      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1)" />
+  <Phase when="every transaction is over or lost">
+    <Case when="the node does not know one">
+      <Request to="node" method="eth_getTransactionByHash(hash)">once more, after a local key of this program is done sending it again. Then what is pending at its nonce, as above. Known: the wait goes on</Request>
     </Case>
+    <Case when="one is lost" fails="`TxLost`" />
+    <Case when="one reverted, or was dropped: does the chain have the block of each receipt?">
+      <Request to="node" method="eth_getBlockByNumber(number)">another block, or none: the wait goes on</Request>
+    </Case>
+    <Case when="one reverted" fails="`TxReverted`">
+      <Request to="node" method="eth_getTransactionByHash(hash)">with the next, together</Request>
+      <Request to="node" method="eth_getBlockByHash(blockHash)">the time of its block</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1, {}, { number, time })">with the next, together. Asked again without the fields of the block when the node refuses them</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas, gasPrice }, block)">asked again with no price when the sender can no longer pay it</Request>
+    </Case>
+    <Case when="one was dropped" fails="`TxDropped`" />
     <Case when="otherwise" gives="the receipts" />
   </Phase>
 </Requests>
 
-For a handle, the `Signer` is asked first.
+For a handle, the `Signer` is asked. With `hashes`, your node follows them at the same time.
 
 <Requests>
-  <Phase when="first">
+  <Phase when="the handle has `hashes`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)">then as above, beside the signer. The first to know ends the wait</Request>
+    <Case when="all in a block, sent by the account">judged, as above</Case>
+    <Case when="one was sent by another account">the signer alone decides</Case>
+    <Case when="something else took the nonce" fails="`TxLost`">unless the signer names another transaction within 10 s</Case>
+    <Case when="unknown to the node">it looks again. `TxLost` once the signer gave up</Case>
+  </Phase>
+  <Phase when="the signer: first without `hashes`, beside the node with them">
     <Request to="signer" method="status(handle)">a wallet: `wallet_getCallsStatus(id)`</Request>
     <Case when="included">its hashes are waited for on the node, as above: their receipts first</Case>
-    <Case when="reverted" fails="`TxReverted`">the same, then</Case>
-    <Case when="dropped" fails="`TxDropped`" />
-    <Case when="the signer does not know the handle, as a wallet that answers 5730" fails='`SignerError` `"UnknownBatch"`'>not dropped, it may still be mined</Case>
-    <Case when="pending, included with no transaction named, or it could not say">
+    <Case when="reverted" fails="`TxReverted`">the same, then the reason the signer gave, or the transaction run again</Case>
+    <Case when="reverted, every receipt is a success, and the signer gives no reason" fails="`TxLost`">with the receipts</Case>
+    <Case when="dropped: another transaction took its nonce, as the signer proved" fails="`TxDropped`" />
+    <Case when="the signer does not know the handle, or gave up on it" fails="`TxLost`">it may still be mined</Case>
+    <Case when="pending, with no transaction named, or it could not say">
       <Request to="program" method="Block.watch" />
-      <Request to="signer" method="status(handle)" repeat="at each head, the first one too">as above</Request>
+      <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="pending">the wait goes on</Case>
-      <Case when="none named" fails="`SignerError`">asked again. At three heads in a row</Case>
-      <Case when="it could not say" fails="`SignerError`">asked again. At three in a row, the first answer included</Case>
+      <Case when="none named" fails="`SignerError`">asked again. Three times in a row, and for 10 s</Case>
+      <Case when="it could not say" fails="`SignerError`">asked again. Three times in a row, the first answer included, and for a minute</Case>
+    </Case>
+    <Case when="one of its transactions lost its nonce, or is lost">
+      <Request to="signer" method="status(handle)" repeat="the same">the calls may be in another transaction</Request>
+      <Case when="the same one named" fails="`TxLost`">three times in a row, and for 10 s</Case>
     </Case>
   </Phase>
 </Requests>

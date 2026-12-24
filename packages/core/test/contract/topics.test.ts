@@ -105,7 +105,7 @@ describe("topicsOf", () => {
   it("fails where no log can be the answer, and says which", () => {
     assert.strictEqual(
       reason(Transfer, { from: "0xF39FD6E51AAD88F6F4CE6AB8827279CFFFB92266" }),
-      "from: Cannot encode address: Expected an address, 20 bytes of lowercase hex",
+      "from: Cannot encode address: Expected an address made by `Address.make` or `Address.makeUnsafe`",
     );
     assert.match(reason(NftTransfer, { tokenId: -1n }), /^tokenId: Cannot encode uint256/);
     assert.match(reason(Transfer, { from: [alice, "0x12" as Hex.Hex] }), /^from: Cannot encode/);

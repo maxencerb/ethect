@@ -1,0 +1,2 @@
+[profile.default]
+extends = "../../foundry.toml"

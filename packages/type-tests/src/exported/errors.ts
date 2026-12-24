@@ -4,6 +4,7 @@
  * errors it lists. Every class is declared in a file of the package it cannot import.
  */
 import {
+  Abi,
   AbiError,
   Call,
   CodecError,
@@ -32,7 +33,10 @@ export const SendFailure = Schema.Union([
   Err.schema(Signer.Rejected),
   Err.schema(Tx.Unsupported),
   Err.schema(Tx.Dropped),
+  Err.schema(Tx.Unexplained),
 ]);
+// what a transaction most likely reverted with, for a function of one's own
+export const likelyOf = ({ likely }: Tx.Unexplained) => likely;
 export const NameFailure = Schema.Union([Err.schema(Ens.Error)]);
 // the errors of a node or a wallet, and the Schemas of the types of the same name
 export const NodeFailure = Schema.Union([
@@ -80,6 +84,7 @@ export const DepositFailure = Schema.Union([
   ]),
   Err.schema(Tx.Dropped),
   Err.schema(Tx.Unsupported),
+  Err.schema(Tx.NoContract),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
   Err.schema(Signer.Error),
@@ -95,3 +100,24 @@ export const revertedOf = <const Errors extends ReadonlyArray<Schema.Top>>(error
 export const revertedOfCalls = <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
   calls: C,
 ) => Tx.Reverted.schema(Err.of(calls).map(Err.schema));
+
+// an error whose field `message` is bytes, as a router wraps another: made, parsed, and read
+export class ExecutionFailed extends Err.make("ExecutionFailed", {
+  commandIndex: Abi.uint256,
+  message: Abi.bytes,
+}) {}
+export const Wrapping = Abi.parse(["error ExecutionFailed(uint256 commandIndex, bytes message)"]);
+export const wrapped = new Wrapping.ExecutionFailed({ commandIndex: 1n, message_: "0x" }).message_;
+export const innerOf = (error: ExecutionFailed) => Err.decode([Unauthorized], error.message_);
+// beside a field named `message_`, it takes the next name
+export class Both extends Err.make("Both", { message: Abi.bytes, message_: Abi.uint256 }) {}
+export const BothParsed = Abi.parse(["error Both(bytes message, uint256 message_)"]);
+export const both = new Both({ message__: "0x", message_: 1n });
+export const bothParsed = new BothParsed.Both({ message__: "0x", message_: 1n }).message__;
+export const encodeWrapped = Schema.encodeUnknownSync(Err.schema(ExecutionFailed));
+
+// what a failure is of, and the failures of a contract left out
+export const asked = Call.callOf;
+export const orNothing = <A, E, R>(read: Effect.Effect<A, E | Call.Error, R>) =>
+  read.pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)));
+export const tags = [...Call.contractTags, "ExecutionFailed"] as const;

@@ -1,0 +1,19 @@
+{
+  "name": "handlers",
+  "private": true,
+  "description": "The code real wallets answer requests with. Not a workspace: it is installed when the tests run, outside the repository.",
+  "type": "module",
+  "dependencies": {
+    "@metamask/eip-5792-middleware": "5.0.3",
+    "@metamask/eth-json-rpc-middleware": "26.1.0",
+    "@metamask/json-rpc-engine": "11.1.0",
+    "@metamask/keyring-controller": "file:./stand-ins/keyring-controller",
+    "@rainbow-me/provider": "0.2.0"
+  },
+  "overrides": {
+    "@metamask/bridge-controller": "file:./stand-ins/bridge-controller",
+    "@metamask/preferences-controller": "file:./stand-ins/preferences-controller",
+    "@metamask/sentinel-api-service": "file:./stand-ins/sentinel-api-service",
+    "@metamask/transaction-controller": "file:./stand-ins/transaction-controller"
+  }
+}

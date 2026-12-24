@@ -5,7 +5,7 @@ import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
-import { collector } from "./batching/collect.ts";
+import { type Answer, collector } from "./batching/collect.ts";
 import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
 import { ofNode, type Sink } from "./cache/memory.ts";
 import { aroundOf, moves, plan, run } from "./read.ts";
@@ -21,7 +21,7 @@ type Reads = ReadonlyArray<Internal.Any>;
 const sinkOf = (reader: ReaderOf): Sink => {
   const many = reader.callMany;
   if (many === undefined) return reader.call;
-  const wait = collector((requests) =>
+  const answered: Answer = (requests) =>
     Effect.map(Effect.exit(many(requests)), (exit) => {
       if (Exit.isFailure(exit))
         return requests.map(() => exit as Exit.Exit<never, Transport.Error>);
@@ -36,8 +36,9 @@ const sinkOf = (reader: ReaderOf): Sink => {
       return answers.map((answer) =>
         Result.isSuccess(answer) ? Exit.succeed(answer.success) : Exit.fail(answer.failure),
       );
-    }),
-  );
+    });
+  // given up, a `Call.all` stops what it asked: a lookup can hold a server for long
+  const wait = collector(answered, true);
   return (request) =>
     Effect.withFiber((fiber) =>
       wait(request, fiber.context as Context.Context<Transport.Transport>),
@@ -70,7 +71,7 @@ const outcomesOf = (
       const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
       const reads = calls.map((call) => {
         const planned = plan(around, call, undefined, sink, fresh);
-        return Effect.exit("memory" in planned ? run(planned) : planned);
+        return Effect.exit("memory" in planned ? run(planned, call) : planned);
       });
       const read = Effect.all(reads, { concurrency: "unbounded" }) as Effect.Effect<
         ReadonlyArray<Exit.Exit<unknown, unknown>>,
@@ -97,8 +98,9 @@ const outcomesOf = (
 /**
  * Reads several calls together: a tuple or a record of them. Each is a call that reads,
  * `Erc20(USDC).balanceOf(owner)`, raw bytes (`Call.raw`), or a state read (`Call.blockNumber`).
- * Its options are those of a read, as a second argument or piped (`Call.block(n)`); its key
- * wins.
+ * A value of a record may be a list of them, which gives a list, one level deep: a `Call.all`,
+ * or an effect that is not a call, does not compile in it. Its options are those of a read, as a
+ * second argument or piped (`Call.block(n)`); its key wins.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
@@ -149,24 +151,52 @@ export const all: {
     | ReadError,
     Transport.Transport | Reader
   >;
-  <const C extends Readonly<Record<string, View<any, any, any> | Raw>>>(
+  <
+    const C extends Readonly<
+      Record<string, View<any, any, any> | Raw | ReadonlyArray<View<any, any, any> | Raw>>
+    >,
+  >(
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<
-    { readonly [K in keyof C]: C[K] extends View<infer A, any, any> ? A : Hex.Hex },
-    | { readonly [K in keyof C]: C[K] extends View<any, infer E, infer F> ? E | F : never }[keyof C]
+    {
+      // over each member of a union: a value may be a call or a list, as `user ? call : []` is
+      readonly [K in keyof C]: C[K] extends infer V
+        ? V extends ReadonlyArray<unknown>
+          ? { readonly [I in keyof V]: V[I] extends View<infer A, any, any> ? A : Hex.Hex }
+          : V extends View<infer A, any, any>
+            ? A
+            : Hex.Hex
+        : never;
+    },
+    | {
+        readonly [K in keyof C]: (C[K] extends ReadonlyArray<infer U> ? U : C[K]) extends infer V
+          ? V extends View<any, infer E, infer F>
+            ? E | F
+            : never
+          : never;
+      }[keyof C]
     | ReadError,
     Transport.Transport | Reader
   >;
 } = Effect.fnUntraced(function* (
-  calls: Reads | Readonly<Record<string, Internal.Any>>,
+  calls: Reads | Readonly<Record<string, Internal.Any | Reads>>,
   options?: ReadOptions & { readonly mode?: "result" },
 ): Effect.fn.Return<any, any, Transport.Transport | Reader> {
   const { mode, ...read } = options ?? {};
-  const outcomes = yield* outcomesOf(Object.values(calls), read);
+  // the values of a record, one level deep: a list among them is read with the rest
+  const flat = Array.isArray(calls) ? calls : Object.values(calls).flat();
+  const outcomes = yield* outcomesOf(flat, read);
   if (mode === "result") return outcomes;
   // in order: the first call that failed is the failure of the whole
   const values = yield* Effect.forEach(outcomes, Effect.fromResult);
   if (Array.isArray(calls)) return values;
-  return Object.fromEntries(Object.keys(calls).map((key, index) => [key, values[index]]));
+  let index = 0;
+  const next = () => values[index++];
+  return Object.fromEntries(
+    Object.entries(calls).map(([key, call]) => [
+      key,
+      Array.isArray(call) ? call.map(next) : next(),
+    ]),
+  );
 });

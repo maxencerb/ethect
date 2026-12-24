@@ -91,6 +91,6 @@ export const answerOf = (lookup: Lookup): Effect.Effect<Answer, never, Ens.Ens> 
     onSuccess: (found): Answer => Option.getOrNull(found),
     onFailure: (failure): Answer =>
       failure._tag === "EnsError"
-        ? { failed: failure._tag, reason: failure.reason }
+        ? { failed: failure._tag, reason: failure.reason._tag }
         : { failed: failure._tag },
   });

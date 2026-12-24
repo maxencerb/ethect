@@ -35,6 +35,40 @@ describe("Call.all", () => {
     }),
   );
 
+  it.effect("reads a list in a record with the rest, in one eth_call", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const { data } = yield* Call.encode(echoed(5n));
+      const read = yield* Call.all({
+        many: [1n, 2n, 3n].map(echoed),
+        one: echoed(4n),
+        none: [],
+        pair: [{ to: TOKEN, data }, echoed(6n)],
+      }).pipe(node.provide);
+      expectTypeOf(read).toEqualTypeOf<{
+        readonly many: ReadonlyArray<bigint>;
+        readonly one: bigint;
+        readonly none: readonly [];
+        readonly pair: readonly [Hex.Hex, bigint];
+      }>();
+      assert.deepStrictEqual(read, {
+        many: [1n, 2n, 3n],
+        one: 4n,
+        none: [],
+        pair: [FakeNode.word(5n), 6n],
+      });
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [6],
+      );
+      // a call of a list that fails is the failure of the whole
+      const failure = yield* Effect.flip(
+        Call.all({ one: echoed(1n), many: [echoed(2n), echoed(-1n)] }).pipe(node.provide),
+      );
+      assert.strictEqual(failure._tag, "AbiError");
+    }),
+  );
+
   it.effect("gives the bytes of a raw entry, in a tuple and in a record, in one eth_call", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
@@ -69,10 +103,9 @@ describe("Call.all", () => {
       expectTypeOf(fine).toEqualTypeOf<Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>>();
       assert.deepStrictEqual(fine, Result.succeed(FakeNode.word(1n)));
       // bytes declare no error: what they revert with is a revert of its own
-      assert.deepStrictEqual(
-        reverted,
-        Result.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
-      );
+      const failure = Result.isFailure(reverted) ? reverted.failure : undefined;
+      assert.instanceOf(failure, Revert.Unknown);
+      assert.deepInclude(failure, { selector: "0xdeadbeef", data: "0xdeadbeef" });
     }),
   );
 
@@ -170,6 +203,10 @@ describe("Call.all", () => {
       Effect.gen(function* () {
         for (const reader of [undefined, Call.direct]) {
           const node = FakeNode.make();
+          // @ts-expect-error a Call.all is no call: it has no address and no data
+          void (() => Call.all({ one: echoed(1n), many: Call.all([echoed(2n)]) }));
+          // @ts-expect-error one level: a list holds calls, not lists
+          void (() => Call.all({ many: [[echoed(1n)]] }));
           // @ts-expect-error a Call.all is no call: it has no address and no data
           const read = Call.all([echoed(1n), Call.all([echoed(2n)])]);
           const exit = yield* Effect.exit(

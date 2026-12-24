@@ -11,9 +11,19 @@ tag and its fields, and read back on the other side as an instance of its class.
 `Effect.catchTag`, `Effect.catchReason` and `Match` work as they do where it failed.
 
 <Files>
-```ts title="vault.ts" {12,14,18,21}
+```ts title="vault.ts" {22-25,28,33,37}
 import { Schema } from "effect";
-import { Abi, AbiError, Call, Contract, Erc4626, Err, Signer, Transport, Tx } from "@ethect/core";
+import {
+  Abi,
+  AbiError,
+  Call,
+  Contract,
+  Erc4626,
+  Err,
+  Signer,
+  Transport,
+  Tx,
+} from "@ethect/core";
 
 export class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   receiver: Abi.address,
@@ -23,19 +33,27 @@ export class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
 export class EnforcedPause extends Err.make("EnforcedPause", {}) {}
 
 // ERC-4626, with the two errors this vault reverts with.
-export const Vault = Contract.extend(Erc4626, Contract.make({ ExceededMaxDeposit, EnforcedPause }));
-// A custom error is no Schema: `Err.schema` gives its own, when a program asks for it.
+export const Vault = Contract.extend(
+  Erc4626,
+  Contract.make({ ExceededMaxDeposit, EnforcedPause }),
+);
+// A custom error is no Schema: `Err.schema`
+// gives its own, when a program asks for it.
 export const VaultErrors = [ExceededMaxDeposit, EnforcedPause].map(Err.schema);
 
-// What a read of the vault fails with: one of its errors, a plain revert, an `AbiError`, or a
-// failure of the node. `previewDeposit` reverts where a deposit would.
+// What a read of the vault fails with: one of its errors,
+// a plain revert, an `AbiError`, or a failure of the node.
+// `previewDeposit` reverts where a deposit would.
 export const ReadFailure = Schema.Union([...VaultErrors, Call.Error]);
 
-// What a deposit fails with, `Tx.Failure`. The reason of a revert is read with the errors listed.
+// What a deposit fails with, `Tx.Failure`.
+// The reason of a revert is read with the errors listed.
 export const DepositFailure = Schema.Union([
   Tx.Reverted.schema(VaultErrors),
   Err.schema(Tx.Dropped),
+  Err.schema(Tx.Lost),
   Err.schema(Tx.Unsupported),
+  Err.schema(Tx.NoContract),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
   Err.schema(Signer.Error),
@@ -43,7 +61,7 @@ export const DepositFailure = Schema.Union([
   Transport.Error,
 ]);
 ```
-```ts title="server.ts" {6,11-13}
+```ts title="server.ts" {6,14-22}
 import { Effect, Schema } from "effect";
 import type { Address } from "@ethect/core";
 import { ReadFailure, Vault } from "./vault";
@@ -51,16 +69,25 @@ import { ReadFailure, Vault } from "./vault";
 // The JSON form: each `bigint` is a decimal string, each address is in EIP-55.
 const Failure = Schema.toCodecJson(ReadFailure);
 
-// The body of a response: the shares a deposit gives, or the failure as JSON data.
+// The body of a response: the shares a
+// deposit gives, or the failure as JSON data.
 export const previewDeposit = (vault: Address.Address, assets: bigint) =>
-  Vault(vault).previewDeposit(assets).pipe(
-    Effect.map((shares) => ({ ok: true as const, shares: shares.toString() })),
-    Effect.catch((failure) =>
-      Effect.map(Schema.encodeEffect(Failure)(failure), (error) => ({ ok: false as const, error })),
-    ),
-  );
+  Vault(vault)
+    .previewDeposit(assets)
+    .pipe(
+      Effect.map((shares) => ({
+        ok: true as const,
+        shares: shares.toString(),
+      })),
+      Effect.catch((failure) =>
+        Effect.map(Schema.encodeEffect(Failure)(failure), (error) => ({
+          ok: false as const,
+          error,
+        })),
+      ),
+    );
 ```
-```ts title="browser.ts" {8,11,13,15}
+```ts title="browser.ts" {8,11-13,15-17,20}
 import { Effect, Schema } from "effect";
 import { ReadFailure } from "./vault";
 
@@ -71,10 +98,15 @@ export const messageOf = (error: unknown) =>
   Schema.decodeUnknownEffect(Failure)(error).pipe(
     Effect.flatMap((failure) => Effect.fail(failure)),
     // by its tag
-    Effect.catchTag("EnforcedPause", () => Effect.succeed("The vault is paused")),
+    Effect.catchTag("EnforcedPause", () =>
+      Effect.succeed("The vault is paused"),
+    ),
     // by the reason of a failure that has several
-    Effect.catchReason("RpcError", "LimitExceeded", () => Effect.succeed("The node is busy")),
-    // every failure has a message, and data that is no failure is a `SchemaError`
+    Effect.catchReason("RpcError", "RateLimited", () =>
+      Effect.succeed("The node is busy"),
+    ),
+    // every failure has a message, and data
+    // that is no failure is a `SchemaError`
     Effect.catch((failure) => Effect.succeed(failure.message)),
   );
 ```
@@ -98,42 +130,65 @@ A query and a command of `effect/ui` take a Schema as their `error`: the Schemas
 below takes are those of `vault.ts`. `effect/ui` is in `effect` since 4.2. Effect marks it
 experimental: it can change in a patch release.
 
-```ts {10,21,32-35}
+```ts {12,29,53-58}
 import { Effect, Schema } from "effect";
 import { Command, Query, UiSchema } from "effect/ui";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { Receipt } from "@ethect/core/rpc";
 import { DepositFailure, ReadFailure, Vault } from "./vault";
 
-class PreviewDeposit extends Query.Service<PreviewDeposit>()("vault/PreviewDeposit", {
-  args: { vault: Address.schema, assets: Schema.BigInt },
-  success: Schema.BigInt,
-  error: ReadFailure, // rendered on the server, read in the browser
-  staleTime: "12 seconds",
-}) {
+class PreviewDeposit extends Query.Service<PreviewDeposit>()(
+  "vault/PreviewDeposit",
+  {
+    args: { vault: Address.schema, assets: Schema.BigInt },
+    success: Schema.BigInt,
+    error: ReadFailure, // rendered on the server, read in the browser
+    staleTime: "12 seconds",
+  },
+) {
   static readonly layer = this.toLayer(({ vault, assets }) =>
     Vault(vault).previewDeposit(assets),
   );
 }
 
 class Deposit extends Command.Service<Deposit>()("vault/Deposit", {
-  args: { vault: Address.schema, assets: Schema.BigInt, receiver: Address.schema },
+  args: {
+    vault: Address.schema,
+    assets: Schema.BigInt,
+    receiver: Address.schema,
+  },
   success: Receipt.schema,
-  error: DepositFailure, // signed in the browser: the Schema types the failure, and prints it
+  // signed in the browser: the Schema types the failure, and prints it
+  error: DepositFailure,
 }) {
-  static readonly layer = this.toLayer(Effect.gen(function* () {
-    const context = yield* Effect.context<Signer.Sender | Transport.Transport>();
-    return ({ vault, assets, receiver }) =>
-      Vault(vault).deposit(assets, receiver).pipe(Tx.send, Effect.provide(context));
-  }));
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const context = yield* Effect.context<
+        Signer.Sender | Transport.Transport
+      >();
+      return ({ vault, assets, receiver }) =>
+        Vault(vault)
+          .deposit(assets, receiver)
+          .pipe(Tx.send, Effect.provide(context));
+    }),
+  );
 }
 
-const Message = UiSchema.TaggedEnum({ Deposited: {}, DepositFailed: { text: Schema.String } });
-const deposit = (vault: Address.Address, assets: bigint, receiver: Address.Address) =>
-  Deposit.make({ vault, assets, receiver }).pipe(Command.match({
-    onSuccess: () => Message.Deposited(),
-    onFailure: (failure) => Message.DepositFailed({ text: failure.message }),
-  }));
+const Message = UiSchema.TaggedEnum({
+  Deposited: {},
+  DepositFailed: { text: Schema.String },
+});
+const deposit = (
+  vault: Address.Address,
+  assets: bigint,
+  receiver: Address.Address,
+) =>
+  Deposit.make({ vault, assets, receiver }).pipe(
+    Command.match({
+      onSuccess: () => Message.Deposited(),
+      onFailure: (failure) => Message.DepositFailed({ text: failure.message }),
+    }),
+  );
 ```
 
 - **A query** is fetched where the page is rendered. Its failure is written into the page with
@@ -155,33 +210,45 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
   Match.valueTags(failure, {
     TxReverted: ({ reason }) =>
       Match.valueTags(reason, {
-        ERC4626ExceededMaxDeposit: ({ max }) => `At most ${max} can be deposited now`,
+        ERC4626ExceededMaxDeposit: ({ max }) =>
+          `At most ${max} can be deposited now`,
         EnforcedPause: () => "The vault is paused",
         RevertReason: ({ message }) => message,
         RevertPanic: ({ code }) => `The vault failed (panic ${code})`,
-        // an error that `Tx.Reverted.schema` did not list crosses as this, with its data
+        // an error that `Tx.Reverted.schema` did
+        // not list crosses as this, with its data
         RevertUnknown: ({ selector }) => `The vault reverted with ${selector}`,
+        // it reverted in its block, and it is not sure why
+        TxUnexplained: ({ likely }) =>
+          likely
+            ? `Most likely: ${likely.message}`
+            : "The vault refused. Try again",
       }),
-    TxDropped: ({ replacedBy }) => (replacedBy ? "Replaced in your wallet" : "Dropped by the network"),
+    TxDropped: ({ reason }) =>
+      reason._tag === "Cancelled" ? "You cancelled it" : "It will not be mined",
+    TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
-    TxPartial: ({ failedAt }) => `Only the calls before ${failedAt} were sent`,
+    TxNoContract: ({ to, chainId }) =>
+      `No contract at ${to} on chain ${chainId}`,
+    TxPartial: () => "Not all of it went out",
     SignerRejected: () => "You declined in your wallet",
     SignerError: ({ reason, cause }) =>
-      reason === "InsufficientFunds"
+      reason._tag === "InsufficientFunds"
         ? "You do not have enough ETH for this and its network fee"
         : cause?._tag === "RpcError" // the wallet's answer crosses whole
           ? `Your wallet said: ${cause.message}`
           : "Your wallet could not do it",
     AbiError: ({ message }) => message,
     RpcError: ({ reason }) => `The node refused: ${reason._tag}`,
-    TransportError: ({ reason }) => (reason._tag === "Unreachable" ? "No node answered" : "The node failed"),
+    TransportError: ({ reason }) =>
+      reason._tag === "Unreachable" ? "No node answered" : "The node failed",
   });
 ```
 
 | Function | Matches |
 | --- | --- |
 | `Effect.catchTag("EnforcedPause", handler)` | one failure, by its tag |
-| `Effect.catchReason("TxReverted", "EnforcedPause", handler)` | one `reason` of a failure that has several: a revert, an `RpcError`, a `TransportError` |
+| `Effect.catchReason("TxReverted", "EnforcedPause", handler)` | one `reason` of a failure that has several: a revert, a `SignerError`, an `RpcError`, and [others](/reference/errors/#a-reason-has-a-tag-too) |
 | `Match.valueTags(failure, { … })` | every tag, one handler each. A tag left out does not compile |
 | `failure instanceof EnforcedPause` | the class. It holds on the other side too |
 
@@ -192,7 +259,7 @@ may be: [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema)
 a function builds, [`Err.of(calls)`](/reference/err/of/#the-schema-of-a-revert) gives the
 classes, and `Err.schema` the Schema of each.
 
-```ts {10,14}
+```ts {11-13,19}
 import { Schema } from "effect";
 import { Err, Tx, type Address } from "@ethect/core";
 import { EnforcedPause, Vault } from "./vault";
@@ -201,18 +268,25 @@ declare const vault: Address.Address;
 declare const me: Address.Address;
 const calls = [Vault(vault).deposit(100n, me)];
 
-// Tx.RevertedSchema<ExceededMaxDeposit | EnforcedPause>: the errors the calls declare
-const Reverted = Schema.toCodecJson(Tx.Reverted.schema(Err.of(calls).map(Err.schema)));
+// Tx.RevertedSchema<ExceededMaxDeposit |
+//   EnforcedPause>: the errors the calls declare
+const Reverted = Schema.toCodecJson(
+  Tx.Reverted.schema(Err.of(calls).map(Err.schema)),
+);
 
-const written = Schema.encodeSync(Reverted)(new Tx.Reverted({ reason: new EnforcedPause({}), receipts: [] }));
+const written = Schema.encodeSync(Reverted)(
+  new Tx.Reverted({ reason: new EnforcedPause({}), receipts: [] }),
+);
 // { _tag: "TxReverted", reason: { _tag: "EnforcedPause" }, receipts: [] }
-Schema.decodeUnknownSync(Reverted)(written).reason instanceof EnforcedPause; // true
+Schema.decodeUnknownSync(Reverted)(written).reason instanceof EnforcedPause;
+// true
 ```
 
 | The reason | Read back as |
 | --- | --- |
 | an error the list names | an instance of its class, its fields read by their [Solidity types](/reference/err/schema/#how-a-field-is-written) |
 | `RevertReason`, `RevertPanic`, `RevertUnknown` | the same |
+| `TxUnexplained` | the same, and its `likely` as a reason is |
 | a custom error the list does not name | a `RevertUnknown`, with the revert data it was read from: [`Err.decode`](/reference/err/decode/) reads it as the error later |
 
 `Err.schema(Tx.Reverted)` lists no error: every custom error crosses as a
@@ -224,13 +298,13 @@ A failure that holds another crosses with what can be written of it.
 
 | Field | Where it was made | After a trip |
 | --- | --- | --- |
-| `TransportError.cause` | the HTTP client's or the socket's own error, which holds the URL | absent: it is never written |
+| `TransportError.cause` | the messages of the HTTP client, the socket and the system, without the URL | absent: it is never written |
 | `SignerError.cause` | an `RpcError` or a `CodecError` | the same class, with its fields |
 | `TxReverted.cause` | an `RpcError` | the same class |
 | `CodecError.cause` | the `SchemaError` of an answer that does not decode | an `Error` with the same name and message, and no `issue` |
 | `CodecError.value` | what the node or the wallet sent | the JSON written: a `bigint` as hex, an `Error` as `{ name, message }` |
 | `RpcError.data` | what the node sent | the same JSON |
-| `message` | made from the fields, or given | the same text: a message made from the fields is made again |
+| `message` | made from the fields, or given | the same text when it was given. Made again from the fields, without the read: `symbol() at 0x… reverted: Paused()` comes back as `Paused()` |
 
 What cannot be written as it is, is left out or written as JSON, and the failure still
 crosses with its tag. A failure fails to write only when a field is not of its type, such as a
@@ -241,13 +315,14 @@ value out of range given to `new`. Data that is no failure of the union fails to
 A failure that crosses is written in clear: into a page, a message log, a log of your server.
 What it holds, and what it never does:
 
-```ts title="node.ts" {8-10}
+```ts title="node.ts" {9-11}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// A URL with a key in it is a `Redacted`: no failure writes it, in its message or anywhere else.
+// A URL with a key in it is a `Redacted`:
+// no failure writes it, in its message or anywhere else.
 export const Node = Layer.unwrap(
   Effect.map(Config.Redacted("RPC_URL"), (url) =>
     Transport.layer(mainnet.pipe(Transport.http(url))),
@@ -256,10 +331,10 @@ export const Node = Layer.unwrap(
 ```
 
 - **Read the URL with `Config.Redacted`.** A failure of a `Redacted` URL names it
-  `<redacted>`: its message, the body of an `HttpStatus`, nothing holds it. A plain string URL
-  is written in the message as it is.
-- **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,
-  which holds the URL.
+  `<redacted>`: its message, the body of an `HttpStatus`, nothing holds it. The host of a plain
+  string URL is in the message.
+- **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
+  client and the system, which can contain an internal address.
 - **What a node sent is passed on.** The `data` of an `RpcError` and the `value` of a
   `CodecError` are what the node answered, as JSON. A node that echoes a secret in its answer
   puts it there: point a server at a node you trust.
@@ -293,5 +368,5 @@ class reads the rest.
 
 - [Errors](/guides/errors/#every-failure) lists every failure, and which have a Schema.
 - [`Err.schema`](/reference/err/schema/#how-a-field-is-written) says how each Solidity type is written.
-- [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) is the Schema of what was sent, for
+- [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) is the Schema of what was sent, for
   the arguments of a command or a message.

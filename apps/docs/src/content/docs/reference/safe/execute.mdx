@@ -1,0 +1,132 @@
+---
+title: Safe.execute
+description: Runs a transaction of a Safe that enough owners signed. Any account may send it, and pays for it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Runs a transaction that enough owners signed. Any account may send it, an owner or not, and that
+account pays the gas.
+
+## Usage
+
+```ts {11,13}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// Executes the first transaction that waits,
+// once its owners signed it. The signer in context pays.
+const next = (safe: Address.Address) =>
+  Effect.gen(function* () {
+    const [first] = yield* Safe.waiting(safe);
+    if (first === undefined) return undefined;
+    yield* Tx.wait(yield* Safe.execute(first));
+    // the transaction is in a block: were its calls made?
+    return yield* Safe.status(first); // Executed, or Failed
+  });
+```
+
+A transaction made elsewhere may have a `safeTxGas`. Its calls can then fail while the transaction that
+runs them succeeds: `Tx.wait` gives its receipt, and `Safe.status` says `Failed`.
+
+### With gas and fees of your own
+
+It sends through [`Tx.submit`](/reference/tx/submit/), so the [options](/reference/tx/options/) piped
+after it are for the transaction that is sent.
+
+```ts {5-7}
+import { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const urgent = (transaction: Safe.Transaction) =>
+  Safe.execute(transaction).pipe(
+    Tx.fields({ maxPriorityFeePerGas: 2_000_000_000n }),
+  );
+```
+
+## Returns
+
+`Effect<Tx.Pending, …, Sender | Call.Reader | Transport>`
+
+What the sender answered, for [`Tx.wait`](/reference/tx/wait/). It is of the account that sends, and
+not of the Safe.
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Safe.Transaction`](/reference/safe/#safetransaction)
+
+With the signatures it has: of `Safe.waiting`, `Safe.sign` or `Safe.fromJson`.
+
+### options (optional)
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `from` | `Address.Address` | which account of the sender sends it. The default is its first one |
+| `approve` | `boolean` | sending it is the approval of that account, when it is an owner and a signature is missing |
+| `refund` | `boolean` | with `approve`: that owner expects the [refund](/reference/safe/waiting/#saferefund) of the transaction |
+
+## Who counts
+
+An owner has approved when one of these is true. They are looked at in this order, until there are
+enough.
+
+| The owner | Known from |
+| --- | --- |
+| signed | the `confirmations`, each one checked, of the owners the Safe has now |
+| approved the hash on chain, with [`approveHash`](/reference/safe/info/#approve-on-chain) | the node |
+| sends the transaction | the account `from`, with `approve: true` |
+
+**An owner who sends it does not approve it, unless you say so.** A program that pays for the
+transactions of others would approve them unseen. Without `approve: true`, a transaction that lacks a
+signature is not sent, and the message says how many it has.
+
+```ts {5}
+import { Safe } from "@ethect/core/safe";
+
+// This owner read it, and gives the last signature by sending it.
+const agreeAndPay = (transaction: Safe.Transaction) =>
+  Safe.execute(transaction, { approve: true });
+```
+
+## Behavior
+
+- **The fields are hashed again** before anything is sent.
+- **A revert names the call that fails inside.** `call` is its place among the `calls`, and `reason`
+  what it reverted with. The errors of the contracts are not known here, so a custom error is a
+  `RevertUnknown`: read its `data` with [`Err.decode`](/reference/err/decode/).
+- **An execution that reverts uses nothing up.** The nonce is still free, and it can be tried again.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeError` | `NotEnough` | owners still have to sign. The message says which have not, and when `approve: true` would do |
+| `SafeError` | `Refund` | with `approve: true`: the Safe would also pay whoever executes it, and nobody said that this is expected |
+| `SafeError` | `NoMultiSend` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
+| `SafeError` | `Nonce` | the nonce is used, or a transaction before this one has to run first |
+| `SafeError` | `Mismatch` | the hash, or the calls, are not those of the fields |
+| `TxReverted` | | a call inside reverts |
+| `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
+| `TxLost` | `Unanswered` | the wallet of who pays did not say whether it sent it. `Safe.status(transaction)` says whether the Safe ran it |
+| `SignerRejected`, `SignerError` | | as for [any submit](/reference/tx/submit/) |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Safe.execute(transaction)`">
+    <Request to="program">hashes the fields, and recovers each owner from its signature</Request>
+    <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe, now</Request>
+    <Case when="there are fewer signatures than the threshold">
+      <Request to="node" method="eth_call">`approvedHashes`, for each owner who did not sign</Request>
+    </Case>
+    <Request to="signer" label="who pays" method="Sender.submit" gives="a `Tx.Pending`">`execTransaction(…)`, with the signatures sorted by owner</Request>
+    <Case when="it would revert">
+      <Request to="node" method="eth_simulateV1" fails="`TxReverted`">the calls, from the Safe, to say which one reverts and why</Request>
+    </Case>
+  </Phase>
+</Requests>

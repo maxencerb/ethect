@@ -19,8 +19,8 @@ const Token = Contract.rules(Erc20, {
   allowance: { cache: { timeToLive: "1 minute" } },
 });
 
-// Read at each render of the pay button: the first read asks the node, the next ones
-// within the minute come from memory.
+// Read at each render of the pay button: the first read asks
+// the node, the next ones within the minute come from memory.
 const needsApproval = (
   token: Address.Address,
   owner: Address.Address,
@@ -73,7 +73,7 @@ Uniswap's QuoterV2 is nonpayable in its ABI: it runs the swap, undoes it with a 
 catches, and returns the amounts. With
 `sideEffects: false`, its call is a read: an effect, batched, merged and kept like a view's.
 
-```ts {7-12,23-29}
+```ts {7-12,24-30}
 import { Effect } from "effect";
 import { Abi, Address, Contract } from "@ethect/core";
 
@@ -91,7 +91,8 @@ const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-// Said so, its call is a read: an effect, batched, merged and kept like a view's.
+// Said so, its call is a read: an effect,
+// batched, merged and kept like a view's.
 export const quotes = (amounts: ReadonlyArray<bigint>) =>
   Effect.forEach(
     amounts,
@@ -117,7 +118,7 @@ counts: [`gas` on a definition](/reference/fn/view/#definitiongas-optional).
 The type of a shared name is the type of all its functions. When one of them is said to have no
 side effects, the name is still a write: the function reads under its signature.
 
-```ts {8,12,14}
+```ts {8-10,14,16}
 import { Abi, Address, Contract } from "@ethect/core";
 
 const Overloaded = Abi.parse([
@@ -125,7 +126,9 @@ const Overloaded = Abi.parse([
   "function quote(uint256 amountIn, uint256 fee) returns (uint256 amountOut)",
 ]);
 
-export const Quoter = Contract.rules(Overloaded, { "quote(uint256)": { sideEffects: false } });
+export const Quoter = Contract.rules(Overloaded, {
+  "quote(uint256)": { sideEffects: false },
+});
 
 const QUOTER = Address.makeUnsafe("0x61fFE014bA17989E743c5F6cB21bF9697530B21e");
 
@@ -164,7 +167,7 @@ export const Prices = Contract.rules(Oracle, {
 Contract.rules(Oracle, { price: { cache: { timeToLive: "1 minute" } } });
 ```
 
-`Prices(oracle).price()` follows the rule, and `Prices(oracle).price(asset)` is read as before.
+`Prices(oracle).price()` follows the rule, and `Prices(oracle).price(asset)` has none.
 
 ### Another staleness, another contract
 

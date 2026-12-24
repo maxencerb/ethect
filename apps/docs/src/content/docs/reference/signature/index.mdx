@@ -5,15 +5,13 @@ description: Checks a signature. Signature.recover gives the address whose key s
 
 Checks a signature: who signed a message, typed data or a digest, and whether an account did.
 
-```ts {23-27}
+```ts {21-25}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Hex, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.bare(mainnet).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Node = Transport.bare(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
 
 // the multisig that runs the app: a contract, with no key of its own
 const ADMIN = Address.makeUnsafe("0x849D52316331967b6fF1198e5E32A0eB168D039d");
@@ -38,10 +36,6 @@ const signIn = (
 ```
 
 A sign-in on a server: a message, a signature, the address that claims it, and a boolean.
-
-```ts
-import { Signature } from "@ethect/core";
-```
 
 ## Two questions
 
@@ -72,11 +66,17 @@ that signature is its own.
 | [`Signature.recoverTypedData(data, signature)`](/reference/signature/recover-typed-data/) | function | The address whose key signed typed data. |
 | [`Signature.recover(digest, signature)`](/reference/signature/recover/) | function | The address whose key signed a digest. |
 | [`Signature.recoverMessageResult`](/reference/signature/recover-message/#recovermessageresult), [`Signature.recoverTypedDataResult`](/reference/signature/recover-typed-data/#recovertypeddataresult), [`Signature.recoverResult`](/reference/signature/recover/#recoverresult) | function | The same three, as a `Result`. |
+| [`Signature.recoverAuthorization(authorization)`](/reference/signature/recover-authorization/) | function | The account that signed an EIP-7702 authorization. |
+| [`Signature.recoverAuthorizationResult`](/reference/signature/recover-authorization/#recoverauthorizationresult) | function | The same, as a `Result`. |
 | [`Signature.fromHex(signature)`](/reference/signature/from-hex/) | function | Reads the 65 bytes of a signature as `r`, `s` and `yParity`. |
 | [`Signature.fromHexResult(signature)`](/reference/signature/from-hex/#fromhexresult) | function | The same, as a `Result`. |
 | [`Signature.toHex(signature)`](/reference/signature/from-hex/#tohex) | function | Writes `r`, `s` and `yParity` as 65 bytes. |
+| [`Signature.toCompact(signature)`](/reference/signature/to-compact/) | function | Writes them as 64 bytes (EIP-2098). |
+| [`Signature.fromCompact(compact)`](/reference/signature/to-compact/#fromcompact), [`Signature.fromCompactResult`](/reference/signature/to-compact/#fromcompactresult) | function | Reads those 64 bytes, as an `Effect` or as a `Result`. |
+| [`Signature.hashMessage(message)`](/reference/signature/hash-message/) | function | The digest a signer signs for a message (EIP-191). |
+| [`Signature.hashTypedData(data)`](/reference/signature/hash-message/#hashtypeddata) | function | The digest a signer signs for typed data (EIP-712). |
 | [`Signature.Signature`](/reference/signature/from-hex/#signature) | type | `r`, `s` and `yParity`. |
-| [`Signature.Error`](#failures) | error | What `recover*` and `fromHex` fail with. Its `_tag` is `"SignatureError"`. |
+| [`Signature.Error`](#failures) | error | What `recover*`, `hash*`, `fromHex` and `fromCompact` fail with. Its `_tag` is `"SignatureError"`. |
 
 ## A signature
 
@@ -107,12 +107,13 @@ signed.
 
 It is not read as an EIP-2098 compact signature, which packs the parity in the first bit of
 `s`. Read that way, the 64 bytes of a KMS would recover the wrong address half the time, with
-no failure. Unpack a compact signature to 65 bytes before you pass it.
+no failure. Read a compact signature with
+[`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact), and pass what it gives.
 
 ## Failures
 
-`recover*` and `fromHex` fail with `Signature.Error`. It has a `message`, which says what was
-wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
+`recover*`, `hash*`, `fromHex` and `fromCompact` fail with `Signature.Error`. It has a
+`message`, which says what was wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
 
 ```ts {6-8}
 import { Effect } from "effect";

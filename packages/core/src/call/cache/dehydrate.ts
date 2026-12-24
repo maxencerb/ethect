@@ -81,11 +81,11 @@ const put = (
 };
 
 /**
- * Everything the memories of the program hold by a rule, on every chain, as one value that
+ * Collects everything the memories of the program hold by a rule, on every chain, as one value that
  * `Call.hydrate` takes in a browser: an answer kept by the standard's rules, as `Erc20.decimals`,
- * or by the program's. It walks the memories of the `Call.caching` in context, else of the
- * process: on a server, what every request read. Send it for what every visitor may see, the
- * tokens' metadata or what a build read, and `Call.recorded` for one visitor's render.
+ * or by the program's. It walks the memories of the `Call.caching` in context, else of the process:
+ * on a server, what every request read. Send it for what every visitor may see, the tokens'
+ * metadata or what a build read, and `Call.recorded` for one visitor's render.
  *
  * Each entry holds its answer encoded back to bytes, as hex, so a bigint never travels: the
  * bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its

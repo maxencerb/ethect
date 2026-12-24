@@ -1,0 +1,134 @@
+---
+title: The portal (OptimismPortal)
+description: OptimismPortal, the contract on Ethereum where the deposits of an OP Stack chain go in and its withdrawals come out. Its functions, its events and its errors.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The contract on Ethereum where the deposits of an OP Stack chain go in and its withdrawals come
+out. Each chain has its own, at `chain.opStack.portal`.
+
+```ts {9-13}
+import { Effect } from "effect";
+import { Call, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { OptimismPortal } from "@ethect/core/op-stack";
+
+export const bridge = Effect.gen(function* () {
+  const portal = OptimismPortal(base.opStack.portal);
+  // two reads, one request
+  const { paused, seconds } = yield* Call.all({
+    paused: portal.paused(),
+    // how old a proof has to be
+    seconds: portal.proofMaturityDelaySeconds(),
+  });
+  return paused
+    ? "The bridge is paused"
+    : `A proof waits ${seconds / 3_600n} hours at least`;
+}).pipe(Transport.on(mainnet));
+```
+
+[`Deposit`](/reference/op-stack/deposit/) and [`Withdrawal`](/reference/op-stack/withdrawal/)
+make the calls it takes. Use the contract itself to read a setting, an event or an error.
+
+It is a [contract](/reference/contract/): `OptimismPortal(address)` gives its functions bound to
+one portal, as `OptimismPortal(address).paused()`. Each definition is also exported alone from
+`@ethect/core/op-stack/OptimismPortal`.
+
+### Reads
+
+| Function | Gives |
+| --- | --- |
+| `OptimismPortal.checkWithdrawal(withdrawalHash, proofSubmitter)` | nothing. It reverts unless the withdrawal can be finalised now |
+| `OptimismPortal.finalizedWithdrawals(withdrawalHash)` | `boolean` |
+| `OptimismPortal.numProofSubmitters(withdrawalHash)` | `bigint` |
+| `OptimismPortal.proofSubmitters(withdrawalHash, index)` | `Address` |
+| `OptimismPortal.provenWithdrawals(withdrawalHash, proofSubmitter)` | `{ disputeGameProxy, timestamp }`. Zeros when that account made no proof |
+| `OptimismPortal.proofMaturityDelaySeconds()` | `bigint`: how old a proof has to be |
+| `OptimismPortal.disputeGameFinalityDelaySeconds()` | `bigint`: how long ago its game has to be settled |
+| `OptimismPortal.paused()` | `boolean` |
+| `OptimismPortal.disputeGameFactory()` | `Address` |
+| `OptimismPortal.anchorStateRegistry()` | `Address` |
+| `OptimismPortal.systemConfig()` | `Address` |
+
+### Writes
+
+| Function | Made by |
+| --- | --- |
+| `OptimismPortal.depositTransaction` | [`Deposit.ether`](/reference/op-stack/deposit/#ether), which adds the ether. It takes `to`, `value`, `gasLimit`, `isCreation` and `data` |
+| `OptimismPortal.proveWithdrawalTransaction` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/). It takes `withdrawal`, `disputeGameIndex`, `outputRootProof` and `withdrawalProof` |
+| `OptimismPortal.finalizeWithdrawalTransactionExternalProof` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize). It takes `withdrawal` and `proofSubmitter` |
+
+### Events
+
+| Event | Holds |
+| --- | --- |
+| `OptimismPortal.TransactionDeposited` | `from`, `to`, `version`, `opaqueData` |
+| `OptimismPortal.WithdrawalProven` | `withdrawalHash`, `from`, `to` |
+| `OptimismPortal.WithdrawalFinalized` | `withdrawalHash`, `success`: [whether the call to the target succeeded](/reference/op-stack/withdrawal/#whether-it-arrived) |
+
+What is declared is what the portals of version 4 and later share.
+
+## Errors
+
+A send that the portal refuses fails with `TxReverted`, whose `reason` is one of these. Its
+`_tag` is the name the contract gives it, as `OptimismPortal_GasLimitTooLow` or `OutOfGas`.
+
+| Class | From | When |
+| --- | --- | --- |
+| `OptimismPortal.GasLimitTooLow` | a deposit | the gas bought is less than 21,000 and 40 per byte of data |
+| `OptimismPortal.CalldataTooLarge` | a deposit | the data is past 120,000 bytes |
+| `OptimismPortal.BadTarget` | any of them | the address called is one the portal refuses: its own, or the one of its ether |
+| `OptimismPortal.NotAllowedOnCGTMode` | any of them | the gas token of the chain is not ether |
+| `OptimismPortal.OutOfGas` | a deposit | the deposits of this block of Ethereum buy more gas than the portal sells in one, 20,000,000 on most chains. A later block may take it, if it asks for less than that alone |
+| `OptimismPortal.CallPaused` | `prove`, `finalize` | the portal is paused |
+| `OptimismPortal.InvalidDisputeGame` | `prove` | the game is not of a trusted type, or its claim was proved false |
+| `OptimismPortal.ImproperDisputeGame` | `prove` | the game is blacklisted, retired, or of another factory |
+| `OptimismPortal.InvalidOutputRootProof` | `prove` | the state given is not the one the game claims |
+| `OptimismPortal.InvalidMerkleProof` | `prove` | the withdrawal is not in that state |
+| `OptimismPortal.InvalidProofTimestamp` | `prove`, `finalize` | the proof is not later than its game |
+| `OptimismPortal.Unproven` | `finalize` | that account did not prove the withdrawal |
+| `OptimismPortal.ProofNotOldEnough` | `finalize` | the proof is too recent |
+| `OptimismPortal.InvalidRootClaim` | `finalize` | the game is not settled, or its claim was proved false |
+| `OptimismPortal.AlreadyFinalized` | `finalize` | the withdrawal was finalised before |
+| `OptimismPortal.L1CDMCallFailed` | `finalize` | the messenger of Ethereum refused the message. It can be finalised again |
+| `OptimismPortal.DelegatedTargetCallFailed` | `finalize` | the target is an account with delegated code that refused the call. It can be finalised again |
+
+A revert that is not in this table is a plain [`Revert`](/reference/revert/), with its data: one of
+an older portal, for instance.
+
+| Type | Is |
+| --- | --- |
+| `OptimismPortal.DepositError` | what a deposit can revert with |
+| `OptimismPortal.ProveError` | what a proof can revert with |
+| `OptimismPortal.FinalizeError` | what the end of a withdrawal can revert with |
+
+The classes and the types are in the module of the contract:
+`import * as OptimismPortal from "@ethect/core/op-stack/OptimismPortal"`.
+
+```ts {8-10}
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const deposit = (to: Address.Address, value: bigint, gas: bigint) =>
+  Tx.send(Deposit.ether(base, { to, value, gas })).pipe(
+    Effect.catchReason("TxReverted", "OptimismPortal_GasLimitTooLow", () =>
+      Effect.succeed("Buy more gas for the L2"),
+    ),
+  );
+```
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Call.all({ paused, seconds })`">
+    <Request to="node" label="node of Ethereum" method="eth_call">the reads issued together, in one request</Request>
+  </Phase>
+  <Phase when="`Tx.send` of a call that would revert">
+    <Request to="node" label="node of Ethereum" method="eth_estimateGas">with a key: it reverts, and the data is read as one of the errors above</Request>
+  </Phase>
+</Requests>

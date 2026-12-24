@@ -14,7 +14,9 @@ import type { Hash } from "@ethect/core";
 const busiest = (hash: Hash.Hash) =>
   Debug.traceTransaction(hash, { tracer: "4byteTracer" }).pipe(
     // counts: Trace.FourByte
-    Effect.map((counts) => Object.entries(counts).sort(([, a], [, b]) => b - a)[0]),
+    Effect.map(
+      (counts) => Object.entries(counts).sort(([, a], [, b]) => b - a)[0],
+    ),
     // ["0x00000000-28", 1]
   );
 ```
@@ -25,11 +27,11 @@ from.
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Trace.fourByteSchema` | `Trace.FourByte` | the result of the `4byteTracer`: a count per selector | a `Debug.trace*` call with `tracer: "4byteTracer"` |
-| `Trace.blockSchema(result)` | an array of entries | what tracing a block returns, for a tracer whose result has the schema `result` | [the methods that trace a block](/rpc/debug/trace-block/) |
-| `Trace.tracers` | a tuple of `Trace.Tracer` | every tracer the library defines, in the order a call is matched against them | the five `Debug.trace*` methods |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Trace.fourByteSchema`, `Trace.FourByte` | the result of the `4byteTracer`: a count per selector | a `Debug.trace*` call with `tracer: "4byteTracer"` |
+| `Trace.blockSchema(result)` | what tracing a block returns, an array of entries, for a tracer whose result has the schema `result` | [the methods that trace a block](/rpc/debug/trace-block/) |
+| `Trace.tracers` | a tuple of every `Trace.Tracer` the library defines, in the order a call is matched against them | the five `Debug.trace*` methods |
 
 `Trace.Tracer` is an interface, not a schema: the description of one tracer.
 
@@ -54,7 +56,7 @@ array with one entry per transaction.
 
 Use it to give a type to a tracer of your own when it runs on a block.
 
-```ts {13-17}
+```ts {14-21}
 import { Schema } from "effect";
 import { BlockId, Method, Trace } from "@ethect/core/rpc";
 
@@ -66,10 +68,14 @@ const tracer = [
   "result() { return this.ops } }",
 ].join(" ");
 
-// per transaction: { txHash, result: ReadonlyArray<string> } or { txHash, error }
+// per transaction: { txHash, result:
+// ReadonlyArray<string> } or { txHash, error }
 const opcodesOfBlock = Method.make<[block: unknown, options: unknown]>()(
   "debug_traceBlockByNumber",
-  [BlockId.numberOrTagSchema, Schema.Struct({ tracer: Schema.Literal(tracer) })],
+  [
+    BlockId.numberOrTagSchema,
+    Schema.Struct({ tracer: Schema.Literal(tracer) }),
+  ],
   Trace.blockSchema(Schema.Array(Schema.String)),
 );
 

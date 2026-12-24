@@ -8,7 +8,7 @@ signature, 65 bytes of hex.
 
 ## Usage
 
-```ts {25}
+```ts {30}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -28,10 +28,15 @@ const typedData = {
   },
   primaryType: "Mail",
   domain: { name: "ethect", chainId: 31337 },
-  message: { to: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", contents: "hello" },
+  message: {
+    to: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    contents: "hello",
+  },
 };
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const program = Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 
@@ -55,12 +60,14 @@ The examples below leave the transport out.
 
 `JSON.stringify` throws on a `bigint`. Write a `uint256` as a decimal string.
 
-```ts {16}
+```ts {18}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const signature = Effect.gen(function* () {
   const amount = 10n ** 18n;
@@ -91,13 +98,15 @@ The signature as [`Hex`](/reference/primitives/hex/): 65 bytes, `r` then `s` the
 
 The account whose key signs. The node or wallet must hold that key.
 
-```ts {8}
+```ts {10}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 declare const typedData: string;
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const signature = Eth.signTypedDataV4(ADDRESS, typedData);
 ```
@@ -115,13 +124,16 @@ The typed data, as JSON text. The object has four keys, defined by EIP-712:
 | `domain` | what the signature is bound to: a name, a version, a chain id, a contract |
 | `message` | the data to sign |
 
-```ts {6}
+```ts {8-9}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
-const sign = (typedData: object) => Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
+const sign = (typedData: object) =>
+  Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 ```
 
 ## Behavior

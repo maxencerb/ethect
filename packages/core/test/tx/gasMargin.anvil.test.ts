@@ -7,7 +7,7 @@ import { register } from "../../src/internal/chain.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
-import * as Savings from "../fixtures/contracts/Savings.ts";
+import * as Settler from "../fixtures/contracts/Settler.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
@@ -20,8 +20,8 @@ const Alice = Signer.privateKey(Redacted.make(first.hex));
 const alice = first.address;
 const bob = second.address;
 
-const deposit = encodeFunctionData({ abi: Savings.abi, functionName: "deposit" });
-const withdraw = encodeFunctionData({ abi: Savings.abi, functionName: "withdraw" });
+const deposit = encodeFunctionData({ abi: Settler.abi, functionName: "deposit" });
+const withdraw = encodeFunctionData({ abi: Settler.abi, functionName: "withdraw" });
 
 /** No margin: the estimate as it is. */
 const bare = Effect.provideService(Tx.GasMargin, 0);
@@ -31,7 +31,7 @@ const gasOf = (hash: Address.Address | `0x${string}`) =>
 
 /** A vault that has settled a deposit before: settling the next ones costs the same each time. */
 const savings = Effect.gen(function* () {
-  const vault = yield* deploy(Savings);
+  const vault = yield* deploy(Settler);
   yield* sendNow(alice, { to: vault, data: deposit });
   yield* sendNow(alice, { to: vault, data: withdraw });
   return { vault, call: { to: vault, data: withdraw } };
@@ -69,7 +69,7 @@ anvil("Tx.GasMargin", (it) => {
       assert.strictEqual(short.failure.outOfGas, true);
       assert.strictEqual(
         short.failure.message,
-        "The call at index 0 reverted: it ran out of gas. Send it with more: its `gas`, or `Tx.GasMargin`",
+        "The call reverted: it ran out of gas. Send it with more: its `gas`, or `Tx.GasMargin`",
       );
       const [receipt] = short.failure.receipts;
       assert.strictEqual(yield* gasOf(receipt!.transactionHash), receipt!.gasUsed);
@@ -79,7 +79,7 @@ anvil("Tx.GasMargin", (it) => {
       const [mined] = enough.success;
       // the estimate alone was short: a sixth of the limit is the margin
       const limit = yield* gasOf(mined!.transactionHash);
-      assert.isTrue(mined!.gasUsed > (limit * 5n) / 6n + 1n);
+      assert.isTrue(mined!.gasUsed > (limit! * 5n) / 6n + 1n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -87,7 +87,7 @@ anvil("Tx.GasMargin", (it) => {
     Effect.gen(function* () {
       const { call } = yield* savings;
       const { fee, maxFee, fields } = yield* Tx.estimate(call, { from: alice });
-      const { gas, maxFeePerGas } = fields[0]!;
+      const { gas, maxFeePerGas } = fields[0];
       const estimate = yield* Eth.estimateGas({ from: alice, ...call });
       assert.strictEqual(gas, (estimate * 6n) / 5n);
       // the most is for the limit, and the likely cost for what was measured
@@ -99,7 +99,7 @@ anvil("Tx.GasMargin", (it) => {
       yield* Chain.mined(hash);
 
       const none = yield* bare(Tx.estimate(call, { from: alice }));
-      assert.strictEqual(none.fields[0]?.gas, yield* Eth.estimateGas({ from: alice, ...call }));
+      assert.strictEqual(none.fields[0].gas, yield* Eth.estimateGas({ from: alice, ...call }));
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -172,7 +172,7 @@ anvil("Tx.GasMargin", (it) => {
         const together = yield* Effect.flip(
           Effect.flatMap(Tx.plan([call, call]), ([step]) => Tx.submit(step!)),
         );
-        assert.strictEqual(together._tag === "TxUnsupported" && together.reason, "gas");
+        assert.strictEqual(together._tag === "TxUnsupported" && together.reason._tag, "Gas");
       }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -225,7 +225,7 @@ anvil("Tx.GasMargin", (it) => {
       yield* Anvil.setBlockGasLimit(block);
       yield* Chain.mine();
       const { fields } = yield* Tx.estimate(call, { from: alice });
-      assert.strictEqual(fields[0]?.gas, block);
+      assert.strictEqual(fields[0].gas, block);
       const calls = [call, { to: bob, value: 1n }];
       const several = yield* Tx.estimate(calls, { from: alice });
       const simulated = yield* Tx.simulate(calls, { from: alice, method: "simulateV1" });
@@ -257,7 +257,7 @@ anvil("Tx.GasMargin", (it) => {
 
   it.effect("everything an account has goes to a contract, with nothing short", () =>
     Effect.gen(function* () {
-      const vault = yield* deploy(Savings);
+      const vault = yield* deploy(Settler);
       const me = yield* Signer.address;
       const { maxFee, fields } = yield* Tx.estimate({ to: vault, value: 1n }, { from: me });
       assert.isTrue(fields[0]!.gas! > 21_000n);
@@ -272,7 +272,7 @@ anvil("Tx.GasMargin", (it) => {
         Tx.send({ to: vault, value: over }, { fields: again.fields }),
       );
       assert(refused._tag === "SignerError");
-      assert.strictEqual(refused.reason, "InsufficientFunds");
+      assert.strictEqual(refused.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

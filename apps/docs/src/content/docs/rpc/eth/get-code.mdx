@@ -7,14 +7,16 @@ Returns the code of a contract as hex, or `0x` for an account without code.
 
 ## Usage
 
-```ts {11}
+```ts {13}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const program = Effect.gen(function* () {
   // a contract deployed on the local node
@@ -36,12 +38,14 @@ transport out.
 
 An account without code answers `0x`.
 
-```ts {8-9}
+```ts {10-11}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const isContract = Effect.gen(function* () {
   const code = yield* Eth.getCode(ADDRESS, "latest");
@@ -53,12 +57,14 @@ const isContract = Effect.gen(function* () {
 
 `Hex.size` counts the bytes of a hex string.
 
-```ts {9}
+```ts {11}
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const size = Effect.gen(function* () {
   const code = yield* Eth.getCode(ADDRESS, "latest");
@@ -70,11 +76,13 @@ const size = Effect.gen(function* () {
 
 At a block before the deployment the same address has no code.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const ADDRESS = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
 
 const before = Eth.getCode(ADDRESS, 0n); // "0x"
 ```
@@ -96,11 +104,13 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {6}
+```ts {8}
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const code = Eth.getCode(ADDRESS, "latest");
 ```
@@ -112,12 +122,14 @@ const code = Eth.getCode(ADDRESS, "latest");
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {8-10}
+```ts {10-12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const codes = Effect.all([
   Eth.getCode(ADDRESS, "finalized"),
@@ -133,7 +145,8 @@ const codes = Effect.all([
 - **`0x` means no code.** It is the answer for a plain account and for an address that was
   never used. It is never `null`.
 - **A delegated account has code.** An account that delegates with EIP-7702 answers `0xef0100`
-  followed by the address it delegates to.
+  followed by the address it delegates to. [`Delegation.of`](/reference/delegation/of/) gives
+  that address.
 
 ## Errors
 

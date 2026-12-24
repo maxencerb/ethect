@@ -14,17 +14,21 @@ const schedule = Effect.gen(function* () {
   const config = yield* Eth.config();
   // config: ChainConfig.ChainConfig
   const blobs = config.current?.blobSchedule;
-  return { target: blobs?.target, max: blobs?.max, scheduled: config.next !== null };
+  return {
+    target: blobs?.target,
+    max: blobs?.max,
+    scheduled: config.next !== null,
+  };
 });
 // { target: 10, max: 15, scheduled: false } on anvil 1.9
 ```
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `ChainConfig.schema` | `ChainConfig.ChainConfig` | the current, next and last fork | [`Eth.config`](/rpc/eth/node/#config) |
-| `ChainConfig.forkSchema` | `ChainConfig.Fork` | the configuration of one fork | `current`, `next` and `last` of a `ChainConfig.ChainConfig` |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `ChainConfig.schema`, `ChainConfig.ChainConfig` | the current, next and last fork | [`Eth.config`](/rpc/eth/node/#config) |
+| `ChainConfig.forkSchema`, `ChainConfig.Fork` | the configuration of one fork | `current`, `next` and `last` of a `ChainConfig.ChainConfig` |
 
 ## Fields
 

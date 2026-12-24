@@ -6,14 +6,14 @@ description: The six methods that install a filter on the node, poll it and remo
 The six methods that install a filter on the node, poll it and remove it. A filter collects
 logs, block hashes or pending transaction hashes between two polls.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`newFilter`](#newfilter) | `eth_newFilter` | `Hex` | Installs a log filter. |
-| [`newBlockFilter`](#newblockfilter) | `eth_newBlockFilter` | `Hex` | Installs a filter that collects the hashes of new blocks. |
-| [`newPendingTransactionFilter`](#newpendingtransactionfilter) | `eth_newPendingTransactionFilter` | `Hex` | Installs a filter that collects the hashes of new pending transactions. |
-| [`getFilterChanges`](#getfilterchanges) | `eth_getFilterChanges` | `Hash[]` or `Log[]` | What a filter collected since it was last polled. |
-| [`getFilterLogs`](#getfilterlogs) | `eth_getFilterLogs` | `Log[]` | Every log matching a log filter. |
-| [`uninstallFilter`](#uninstallfilter) | `eth_uninstallFilter` | `boolean` | Removes a filter. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`newFilter`](#newfilter) | `Hex` | Installs a log filter. |
+| [`newBlockFilter`](#newblockfilter) | `Hex` | Installs a filter that collects the hashes of new blocks. |
+| [`newPendingTransactionFilter`](#newpendingtransactionfilter) | `Hex` | Installs a filter that collects the hashes of new pending transactions. |
+| [`getFilterChanges`](#getfilterchanges) | `Hash[]` or `Log[]` | What a filter collected since it was last polled. |
+| [`getFilterLogs`](#getfilterlogs) | `Log[]` | Every log matching a log filter. |
+| [`uninstallFilter`](#uninstallfilter) | `boolean` | Removes a filter. |
 
 The three `new…` methods return the id of the filter, and the three others take it. Each
 returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).
@@ -86,7 +86,7 @@ const pending = Effect.gen(function* () {
 Returns what a filter collected since it was last polled: logs for a log filter, hashes for a
 block filter or a pending transaction filter.
 
-```ts {9-15}
+```ts {9-17}
 import { Effect, Schedule } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -99,7 +99,9 @@ const watch = Effect.gen(function* () {
     Effect.tap((changes) =>
       Effect.forEach(changes, (change) =>
         // a log filter collects logs, the two others collect hashes
-        typeof change === "string" ? Effect.void : Effect.log(change.transactionHash),
+        typeof change === "string"
+          ? Effect.void
+          : Effect.log(change.transactionHash),
       ),
     ),
     Effect.repeat(Schedule.spaced("2 seconds")),

@@ -16,14 +16,17 @@ an account on a chain.
 
 ## Usage
 
-```ts {6}
+```ts {8}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
-const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Script = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
+);
 
 const held = Signer.accounts.pipe(Effect.provide(Script));
-// Effect<ReadonlyArray<Address.Address>, Signer.Error | ConfigError>: the address of the key
+// Effect<ReadonlyArray<Address.Address>,
+//   Signer.Error | ConfigError>: the address of the key
 ```
 
 The three work with every signer: a key, a wallet, several as one.
@@ -52,7 +55,7 @@ const greeting = Effect.gen(function* () {
 });
 ```
 
-It fails with `"Unauthorized"` when the signer holds no account, as a wallet nobody connected
+It fails with `Unauthorized` when the signer holds no account, as a wallet nobody connected
 does.
 
 ## capabilities
@@ -60,14 +63,18 @@ does.
 `Signer.capabilities(options?)` says what the signer can do for an account on a chain.
 [`Tx.plan`](/reference/tx/plan/) reads it to decide how many signatures calls take.
 
-```ts {5,7}
+```ts {5}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
 const describe = Effect.gen(function* () {
   const { atomic, unattended } = yield* Signer.capabilities({ chainId: 8453 });
-  // a local key: "unsupported" and true. A wallet that batches: "supported" and false.
-  return atomic === "unsupported" && unattended ? "one transaction per call" : "asks a person";
+  // a local key: "unsupported" and true.
+  // A wallet that batches: "supported" and false.
+  if (!unattended) return "asks a person";
+  return atomic === "unsupported"
+    ? "one transaction per call"
+    : "one transaction";
 });
 ```
 
@@ -77,7 +84,7 @@ A signer answers for a chain. Say it, and nothing but a signer is needed. Leave 
 the chain is the one of the [`Transport`](/reference/transport/chains/#chainid) in context,
 which the effect then needs: with no chain and no transport, the program does not compile.
 
-```ts {6,8,12-13}
+```ts {6,8,12-14}
 import { Effect } from "effect";
 import { Signer, Transport } from "@ethect/core";
 
@@ -89,7 +96,8 @@ const both = Effect.gen(function* () {
   return { onBase, here };
 });
 
-// Effect<Signer.Capabilities, Signer.Error, Signer.Sender | Transport.Transport>
+// Effect<Signer.Capabilities, Signer.Error,
+//   Signer.Sender | Transport.Transport>
 const needsItsChain = Signer.capabilities();
 ```
 
@@ -104,10 +112,12 @@ const needsItsChain = Signer.capabilities();
 | --- | --- | --- |
 | `atomic` | `"supported" \| "ready" \| "unsupported"` | whether several calls can be one transaction, all or nothing. `"ready"`: after an upgrade the user has to accept |
 | `unattended` | `boolean` | whether it signs without asking anyone, so that several transactions can go out at once |
+| `creates` | `false`, optional | that it sends calls to contracts, and no deployment. A list with one is refused before any of it goes out. A signer that takes deployments leaves it out |
 | `all` | `Record<string, unknown>` | every capability a wallet reports for the chain, as it reports them |
 
 A signer that signs here answers `{ atomic: "unsupported", unattended: true, all: {} }`, on
-every chain.
+every chain. With [`Delegation.batching`](/reference/delegation/batching/), `atomic` is
+`"supported"`.
 
 A wallet is asked once per account and chain, and its answer kept until it changes account.
 One that does not answer within `capabilitiesRequestTimeout`, 3 seconds by default, has no
@@ -125,9 +135,9 @@ kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapab
 
 | Error | Reason | From | When |
 | --- | --- | --- | --- |
-| `Signer.Error` | `"Unauthorized"` | `address`, `capabilities` | the signer holds no account, or not the one asked for |
-| `Signer.Error` | `"Disconnected"` | all three | a wallet could not be asked. For `capabilities` with no `chainId`: the transport did not answer when asked its chain |
-| `Signer.Error` | `"Unknown"` | all three | a wallet answered with an error, or with what cannot be read: `cause` holds its `RpcError` or the `CodecError`. For `capabilities`, a wallet's error other than 4100, 4900 and 4901 is no capability, and not a failure. With no `chainId`: the node did, and `cause` holds its `RpcError` |
+| `Signer.Error` | `Unauthorized` | `address`, `capabilities` | the signer holds no account, or not the one asked for |
+| `Signer.Error` | `Disconnected` | all three | a wallet could not be asked. For `capabilities` with no `chainId`: the transport did not answer when asked its chain |
+| `Signer.Error` | `Unknown` | all three | a wallet answered with an error, or with what cannot be read: `cause` holds its `RpcError` or the `CodecError`. For `capabilities`, a wallet's error other than 4100, 4900 and 4901 is no capability, and not a failure. With no `chainId`: the node did, and `cause` holds its `RpcError` |
 
 ## Under the hood
 

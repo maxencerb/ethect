@@ -113,6 +113,16 @@ export const swapped = () => Abi.encode([Abi.uint256, Abi.string], ["one", 1n]);
 // @ts-expect-error hex starts with 0x, in a list too
 export const unprefixedInList = () => Abi.encode([Abi.bytes], ["1234"]);
 
+// the same as a `Result`
+const now = Abi.encodeResult([Abi.uint256, Abi.string], [1n, "one"]);
+expectType<Same<typeof now, Result.Result<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<ReturnType<typeof oneNow>, Result.Result<Hex.Hex, AbiError.AbiError>>>();
+const oneNow = () => Abi.encodeResult(Abi.uint256, 1n);
+// @ts-expect-error a number is not a uint256
+export const narrowNow = () => Abi.encodeResult(Abi.uint256, 1);
+// @ts-expect-error one value is missing
+export const tooFewNow = () => Abi.encodeResult([Abi.uint256, Abi.string], [1n]);
+
 // --- a type of one's own ------------------------------------------------------
 type Usdc = bigint & Brand.Brand<"Usdc">;
 const Usdc = Schema.BigInt.pipe(Schema.brand("Usdc"));
@@ -170,3 +180,11 @@ expectType<
 expectType<Same<ReturnType<typeof Abi.schema<number, never>>, Schema.Codec<number, Abi.Value>>>();
 const fromSchema = Abi.fromSchema(Abi.schema(Abi.uint8).check(Schema.isLessThanOrEqualTo(100)));
 expectType<Same<typeof fromSchema, Abi.Type<number>>>();
+
+// --- packed: abi.encodePacked(a, b) ------------------------------------------------
+const packed = Abi.encodePacked([Abi.uint256, Abi.string], [1n, "one"]);
+expectType<Same<typeof packed, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+// @ts-expect-error a value for each type
+export const packedTooFew = () => Abi.encodePacked([Abi.uint256, Abi.string], [1n]);
+// @ts-expect-error in the order of the types
+export const packedSwapped = () => Abi.encodePacked([Abi.uint256, Abi.string], ["one", 1n]);

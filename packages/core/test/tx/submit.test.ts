@@ -1,13 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import {
   Abi,
   type Address,
+  Blob,
   Call,
   Err,
   Fn,
   type Hex,
-  type Signer,
+  Signer,
   Tx,
   type _,
 } from "../../src/index.ts";
@@ -33,9 +34,9 @@ const hashes: Tx.Pending = {
 const none: Signer.Capabilities = { atomic: "unsupported", unattended: false, all: {} };
 
 /** A signer that takes everything, and says it has the capabilities given. */
-const taking = (all: Signer.Capabilities["all"] = {}) =>
+const taking = (all: Signer.Capabilities["all"] = {}, unattended = false) =>
   scripted({
-    capabilities: () => Effect.succeed({ ...none, all }),
+    capabilities: () => Effect.succeed({ ...none, unattended, all }),
     submit: () => Effect.succeed(hashes),
   });
 
@@ -94,7 +95,7 @@ describe("Tx.submit: what the signer is asked", () => {
     }),
   );
 
-  it.effect("a step is submitted without planning: the node and the signer say nothing first", () =>
+  it.effect("a step is submitted without planning: the signer says nothing first", () =>
     Effect.gen(function* () {
       const signer = taking();
       const step: Tx.Step = {
@@ -104,7 +105,6 @@ describe("Tx.submit: what the signer is asked", () => {
         from: bob,
         chainId: 10,
       };
-      // `onChain` would die on any request but eth_chainId, and that one is not needed either
       yield* Tx.submit(step).pipe(signer.provide, onChain(1));
       const [request] = signer.asked.submits;
       assert.deepStrictEqual(
@@ -112,6 +112,46 @@ describe("Tx.submit: what the signer is asked", () => {
         [2, false, bob, 10],
       );
       assert.deepStrictEqual(signer.asked.capabilities, []);
+    }),
+  );
+
+  it.effect("the calls as batch says, when the signer could do otherwise", () =>
+    Effect.gen(function* () {
+      const calls = [transfer, deposit] as const;
+      const each = taking({}, true);
+      const refused = yield* Effect.flip(Tx.submit(calls, { batch: "atomic" })).pipe(
+        each.provide,
+        onChain(1),
+      );
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason._tag, "Atomic");
+      assert.deepStrictEqual(each.asked.submits, []);
+
+      const together = scripted({
+        capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+        submit: () => Effect.succeed(hashes),
+      });
+      const alone = yield* Effect.flip(Tx.submit(calls, { batch: "never" })).pipe(
+        together.provide,
+        onChain(1),
+      );
+      assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason._tag, "Atomic");
+      assert.include(alone.message, '"never"');
+      assert.deepStrictEqual(together.asked.submits, []);
+
+      // the key wins over what is piped, and one call is one signature either way
+      yield* Tx.submit(calls, { batch: "atomic" }).pipe(
+        Tx.batch("never"),
+        together.provide,
+        onChain(1),
+      );
+      yield* Tx.submit(transfer, { batch: "never" }).pipe(together.provide, onChain(1));
+      assert.deepStrictEqual(
+        together.asked.submits.map(({ calls, atomic }) => [calls.length, atomic]),
+        [
+          [2, true],
+          [1, true],
+        ],
+      );
     }),
   );
 
@@ -125,6 +165,95 @@ describe("Tx.submit: what the signer is asked", () => {
         onChain(1),
       );
       assert.strictEqual(error._tag, "AbiError");
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+});
+
+describe("Tx.submit and Tx.send: the fields of several calls", () => {
+  const calls = [transfer, deposit, transfer] as const;
+  const sidecar = new Blob.Sidecar({ blobs: [], commitments: [], proofs: [] });
+  /** What a signer that takes several calls answers both verbs, which ask it for nothing. */
+  const refused = Effect.fnUntraced(function* (
+    list: ReadonlyArray<(typeof calls)[number]>,
+    fields: Tx.Fields | ReadonlyArray<Tx.Fields>,
+  ) {
+    const signer = taking({}, true);
+    const step = { _tag: "Calls", calls: list, atomic: false, from: bob, chainId: 1 } as const;
+    const errors = yield* Effect.all([
+      Effect.flip(Effect.asVoid(Tx.submit(list, { fields }))),
+      Effect.flip(Effect.asVoid(Tx.submit(step, { fields }))),
+      Effect.flip(Effect.asVoid(Tx.send(list, { fields }))),
+    ]).pipe(signer.provide, onChain(1));
+    for (const error of errors) {
+      assert.strictEqual(
+        error._tag === "TxUnsupported" && error.reason._tag,
+        "Signing",
+        error.message,
+      );
+    }
+    assert.deepStrictEqual(signer.asked.submits, []);
+    const [message, ...others] = new Set(errors.map((error) => error.message));
+    assert.deepStrictEqual(others, []);
+    return message!;
+  });
+
+  it.effect("a list is as long as the calls", () =>
+    Effect.gen(function* () {
+      const long = (given: number, sent: number) =>
+        `fields is a list of ${given}, and the calls are ${sent}: give one set for each call, {} for a call with none`;
+      assert.strictEqual(yield* refused(calls, [{}, { gas: 1n }]), long(2, 3));
+      assert.strictEqual(yield* refused(calls, [{}, {}, {}, {}]), long(4, 3));
+      assert.strictEqual(yield* refused(calls, []), long(0, 3));
+      assert.strictEqual(yield* refused([], [{}]), long(1, 0));
+      // one call that is no list is one call too
+      const signer = taking({}, true);
+      const error = yield* Effect.flip(Tx.send(transfer, { fields: [{}, {}] })).pipe(
+        signer.provide,
+        onChain(1),
+      );
+      assert.strictEqual(error.message, long(2, 1));
+    }),
+  );
+
+  it.effect("what is of one transaction is given at the place of its call", () =>
+    Effect.gen(function* () {
+      const cases = {
+        nonce: { nonce: 7, gas: 1n },
+        sidecar: { sidecar },
+        blobVersionedHashes: { blobVersionedHashes: [`0x01${"00".repeat(31)}`] },
+        authorizationList: { authorizationList: [] },
+      } satisfies Record<string, Tx.Fields>;
+      for (const [name, fields] of Object.entries(cases)) {
+        assert.strictEqual(
+          yield* refused(calls, fields),
+          `${name} is of one transaction, and these calls take 3: give fields as a list, with it at the place of its call`,
+        );
+      }
+      // calls that go as one take one transaction, and what is not of one goes with each
+      const signer = taking({}, true);
+      const step = { _tag: "Calls", calls, atomic: true, from: bob, chainId: 1 } as const;
+      yield* Tx.submit(step, { fields: cases.nonce }).pipe(signer.provide, onChain(1));
+      yield* Tx.submit(calls, { fields: { gas: 1n } }).pipe(signer.provide, onChain(1));
+      yield* Tx.submit([transfer], { fields: cases.nonce }).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(
+        signer.asked.submits.map(({ fields }) => fields),
+        [cases.nonce, { gas: 1n }, cases.nonce],
+      );
+    }),
+  );
+
+  it.effect("no call is nothing to send, unless there are blobs", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* refused([], { sidecar }),
+        "There are blobs and no call: a transaction carries them, such as { to: inbox }",
+      );
+      const signer = taking({}, true);
+      const none = Effect.forEach([{ gas: 1n }, { nonce: 7 }, []], (fields) =>
+        Tx.send([], { fields }),
+      ).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(yield* none, [[], [], []]);
       assert.deepStrictEqual(signer.asked.submits, []);
     }),
   );
@@ -271,10 +400,90 @@ describe("Tx.submit: what the signer answers", () => {
             submit: () => Effect.fail(new Reverted({ call, data: paused })),
           }).provide,
           onChain(1),
-          Effect.map((error) => (error._tag === "TxReverted" ? error.reason : error)),
+          Effect.map((error) => {
+            assert.instanceOf(error, Tx.Reverted);
+            const to = [TOKEN, VAULT][call];
+            assert.strictEqual(
+              error.message,
+              `The ${["first", "second"][call]} call, poke() at ${to}, reverted: Paused()`,
+            );
+            assert.strictEqual(Option.getOrUndefined(Call.callOf(error))?.to, to);
+            return error.reason;
+          }),
         );
       assert.instanceOf(yield* failingAt(0), PausedHere);
       assert.instanceOf(yield* failingAt(1), PausedThere);
+    }),
+  );
+
+  it.effect("one call is the one that would revert, and an index of no call says nothing", () =>
+    Effect.gen(function* () {
+      const refusing = <const Calls extends ReadonlyArray<typeof transfer | typeof deposit>>(
+        calls: Calls,
+        call?: number,
+      ) =>
+        Tx.submit(calls).pipe(
+          Effect.flip,
+          scripted({
+            capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+            submit: () =>
+              Effect.fail(new Reverted({ data: overTheCap, ...(call !== undefined && { call }) })),
+          }).provide,
+          onChain(1),
+          Effect.map((error) => {
+            assert.instanceOf(error, Tx.Reverted);
+            assert.instanceOf(error.reason, ExceededMaxDeposit);
+            return "call" in error ? error.call : "none";
+          }),
+        );
+      assert.strictEqual(yield* refusing([deposit]), 0);
+      assert.strictEqual(yield* refusing([deposit], 3), 0);
+      assert.strictEqual(yield* refusing([transfer, deposit], 1), 1);
+      assert.strictEqual(yield* refusing([transfer, deposit], 2), "none");
+      assert.strictEqual(yield* refusing([transfer, deposit], -1), "none");
+    }),
+  );
+
+  it.effect("a signer that cannot say which call names none: the errors of all are read", () =>
+    Effect.gen(function* () {
+      const signer = scripted({
+        capabilities: () => Effect.succeed({ ...none, atomic: "supported" }),
+        submit: () => Effect.fail(new Reverted({ data: overTheCap })),
+      });
+      const error = yield* Tx.submit([transfer, deposit]).pipe(
+        Effect.flip,
+        signer.provide,
+        onChain(1),
+      );
+      assert.instanceOf(error, Tx.Reverted);
+      assert.isFalse("call" in error);
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
+      assert.match(error.message, /^A call reverted: ERC4626ExceededMaxDeposit/);
+      assert.isTrue(Option.isNone(Call.callOf(error)));
+    }),
+  );
+
+  it.effect("two errors of one selector, with other fields: those of the call that failed", () =>
+    Effect.gen(function* () {
+      class TakenBy extends Err.make("Taken", { owner: Abi.address }) {}
+      class TakenAt extends Err.make("Taken", { place: Abi.address }) {}
+      const take = (error: typeof TakenBy | typeof TakenAt) => ({
+        to: TOKEN,
+        data: Fn.nonpayable()("take", { inputs: [], errors: [error] })(),
+      });
+      const data = `${TakenBy.selector}${bob.slice(2).padStart(64, "0")}` as Hex.Hex;
+      const failingAt = (call: number) =>
+        Tx.submit([take(TakenBy), take(TakenAt)]).pipe(
+          Effect.flip,
+          scripted({
+            capabilities: () => Effect.succeed({ ...none, unattended: true }),
+            submit: () => Effect.fail(new Reverted({ call, data })),
+          }).provide,
+          onChain(1),
+          Effect.map((error) => (error._tag === "TxReverted" ? error.reason : error)),
+        );
+      assert.propertyVal(yield* failingAt(0), "owner", bob);
+      assert.propertyVal(yield* failingAt(1), "place", bob);
     }),
   );
 
@@ -296,8 +505,9 @@ describe("Tx.submit: what the signer answers", () => {
     Effect.gen(function* () {
       const partial = new Tx.Partial({
         sent: { _tag: "Transactions", hashes: [], from: bob, chainId: 1 },
+        receipts: [],
         failedAt: 1,
-        message: "The call at index 1 was refused",
+        cause: new Signer.Rejected({ message: "The user said no" }),
       });
       const signer = scripted({
         capabilities: () => Effect.succeed({ ...none, unattended: true }),

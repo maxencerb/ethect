@@ -1,0 +1,138 @@
+---
+// A withdrawal on two chains, over the same days. A lane has a first cell, not to scale, for the
+// hour or so before a claim covers the withdrawal, then one column per day. A tick is a
+// transaction to sign, in the colour of what signs: the bars are what is waited for between two.
+// The days of Base start with the claim, before the proof, so its bar passes behind that tick.
+import DiagramFrame from './DiagramFrame.astro';
+
+const lanes = [
+  { chain: 'Base', claim: '40 to 60 min', days: 5, from: 'claim' },
+  { chain: 'OP Mainnet, Unichain', claim: '25 to 90 min', days: 7, from: 'proof' },
+];
+---
+
+<DiagramFrame name="WithdrawalDays">
+  <div class="ethect-wd">
+    {
+      lanes.map(({ chain, claim, days, from }) => (
+        <div class="ethect-wd-lane">
+          <span class="ethect-dg-title ethect-wd-chain">{chain}</span>
+          <span class="ethect-wd-step" style="grid-column: 1">1</span>
+          <span class="ethect-wd-bar is-claim" style="grid-column: 2">{claim}</span>
+          <span
+            class:list={['ethect-wd-bar is-days', from === 'claim' && 'is-behind']}
+            style={`grid-column: ${from === 'claim' ? 3 : 4} / ${4 + days}`}
+          >
+            {days} days from the {from}
+          </span>
+          <span class="ethect-wd-step" style="grid-column: 3">2</span>
+          <span class="ethect-wd-step" style={`grid-column: ${4 + days}`}>3</span>
+        </div>
+      ))
+    }
+    <ol class="ethect-wd-legend">
+      <li><i class="ethect-wd-step">1</i>start, on the L2</li>
+      <li><i class="ethect-wd-step">2</i>prove, on Ethereum</li>
+      <li><i class="ethect-wd-step">3</i>finalise, on Ethereum</li>
+      <li><i class="ethect-wd-bar is-claim"></i>no claim covers it yet</li>
+      <li><i class="ethect-wd-bar is-days"></i>the claim can be disputed</li>
+    </ol>
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-wd {
+    display: grid;
+    gap: 14px;
+  }
+
+  /* The three transactions, the wait for a claim between the first two, then seven days. */
+  .ethect-wd-lane {
+    display: grid;
+    grid-template-columns: 22px minmax(88px, 1.4fr) 22px repeat(7, minmax(0, 1fr)) 22px;
+    gap: 6px 3px;
+    align-items: center;
+  }
+
+  /* Everything after the name is on one row, where a bar can pass behind a tick. */
+  .ethect-wd-lane > :not(.ethect-wd-chain) {
+    grid-row: 2;
+  }
+
+  .ethect-wd-chain {
+    grid-column: 1 / -1;
+  }
+
+  /* A transaction to sign: the colour of the wallet. */
+  .ethect-wd-step {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--ethect-dg-wallet);
+    border-radius: 50%;
+    background-color: color-mix(in oklch, var(--ethect-dg-wallet) 16%, var(--ethect-surface));
+    color: var(--ethect-heading);
+    font-size: 11px;
+  }
+
+  .ethect-wd-bar {
+    overflow: hidden;
+    height: 26px;
+    border: 1px solid var(--ethect-dg-stroke);
+    border-radius: var(--ethect-radius-sm);
+    padding: 4px 2px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .ethect-wd-bar.is-claim {
+    border-style: dashed;
+    font-size: 11px;
+  }
+
+  /* What the contracts of Ethereum decide: the colour of the node. */
+  .ethect-wd-bar.is-days {
+    border-color: color-mix(in oklch, var(--ethect-dg-node) 55%, transparent);
+    background-color: color-mix(in oklch, var(--ethect-dg-node) 10%, var(--ethect-surface));
+  }
+
+  /* On a narrow screen its label takes two lines. */
+  .ethect-wd-lane .is-days {
+    height: auto;
+    min-height: 26px;
+    white-space: normal;
+  }
+
+  /* From the claim: it starts before the tick of the proof, which is drawn over it. */
+  .ethect-wd-lane .is-behind {
+    margin-left: -3px;
+    padding-left: 26px;
+  }
+
+  .ethect-wd-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 0;
+    padding: 0;
+    color: var(--ethect-text-2);
+    font-family: var(--ethect-font-sans);
+    list-style: none;
+  }
+
+  .ethect-wd-legend li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ethect-wd-legend .ethect-wd-bar {
+    flex: none;
+    width: 22px;
+    height: 12px;
+    padding: 0;
+  }
+</style>

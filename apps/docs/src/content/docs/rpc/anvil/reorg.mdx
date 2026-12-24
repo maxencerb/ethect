@@ -23,7 +23,10 @@ const program = Effect.gen(function* () {
   // replace blocks 3 and 4, with one transfer in the new block 3
   yield* Anvil.reorg(2, [[{ from: FROM, to: TO, value: 1n }, 0]]);
   const block = yield* Eth.getBlockByNumber(3n, false);
-  return { head: yield* Eth.blockNumber(), transactions: block?.transactions.length };
+  return {
+    head: yield* Eth.blockNumber(),
+    transactions: block?.transactions.length,
+  };
 });
 
 const result = await program.pipe(

@@ -131,6 +131,13 @@ const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.laye
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
+Two calls from a key are one transaction too, once its account runs a contract you choose
+([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). The program is the same.
+
+```ts
+const Batching = Key.pipe(Delegation.batching(Delegation.simple7702));
+```
+
 ### Connect a wallet
 
 The injected provider in one line, or every installed wallet as it announces itself
@@ -143,7 +150,7 @@ const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
 );
 
 const Browser = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Mainnet),
   Layer.provide(FetchHttpClient.layer),
@@ -155,6 +162,20 @@ runtime.runFork(
 );
 const onPick = (wallet: Wallets.Wallet) => runtime.runPromise(Connection.connect(wallet));
 const onDeposit = () => runtime.runPromise(deposit);
+```
+
+A phone, a passkey and the Safe around the page are in the same list. Put this in the place of
+`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#every-kind-of-wallet-in-one-list)
+below it:
+
+```ts
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { SafeApp } from "@ethect/core/safe";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const Phone = WalletConnect.wallets;
+const Passkey = CoinbaseWallet.wallets;
+const Every = Wallets.all(SafeApp.wallets, Wallets.browser, Passkey, Phone);
 ```
 
 ### Test against anvil
@@ -183,7 +204,10 @@ layer(Fork)("deposit", (it) =>
   it.effect("is cancelled when the user refuses", () =>
     Effect.gen(function* () {
       const [alice] = yield* Eth.accounts();
-      const wallet = yield* TestWallet.make({ accounts: [alice!], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice!],
+        approve: () => Effect.succeed(false),
+      });
       const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));
       assert.strictEqual(outcome, "cancelled");
     }),
@@ -194,13 +218,33 @@ layer(Fork)("deposit", (it) =>
 The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by step, and
 [ethect.dev](https://ethect.dev) has a guide for each of these.
 
+## Examples
+
+Thirteen [apps](examples) to run on a local chain, and to copy to start your own:
+
+- [`weth`](examples/weth): wrap ether, in a page with no framework
+- [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
+- [`swap`](examples/swap): swap tokens on Uniswap, in React
+- [`connect`](examples/connect): connect every kind of wallet, in React
+- [`bridge`](examples/bridge): move ether and tokens to an L2 and back, in React
+- [`sign-in`](examples/sign-in): sign in with a wallet, with its server
+- [`treasury`](examples/treasury): pay a list of people from a Safe, in React
+- [`gasless`](examples/gasless): deposit with a passkey, no wallet and no ether, in React with its server
+- [`wallet`](examples/wallet): a wallet that apps connect to over WalletConnect, in React
+- [`portfolio`](examples/portfolio): what accounts hold on three chains, rendered on a server
+- [`indexer`](examples/indexer): events of several chains in SQLite, with an HTTP API
+- [`keeper`](examples/keeper): a bot that liquidates positions of a Morpho market
+- [`script`](examples/script): a payroll paid from the terminal, in one transaction
+
 ## Packages
 
-| Package                                      | What it is                                                                                                                                      |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@ethect/core`](packages/core)              | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
-| [`apps/docs`](apps/docs)                     | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`packages/type-tests`](packages/type-tests) | Fixtures that use the built package as an application does, checked under three type checkers                                                   |
+| Package                                           | What it is                                                                                                                                      |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@ethect/core`](packages/core)                   | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
+| [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
+| [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
+| [`examples`](examples)                            | The apps above, and the local chain they run on                                                                                                 |
+| [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
 
 ## Development
 
@@ -208,12 +252,13 @@ This is a [Vite+](https://viteplus.dev) monorepo on bun workspaces. The tests st
 [anvil](https://getfoundry.sh) nodes, so Foundry must be installed.
 
 ```bash
-vp install       # install dependencies
-vp check         # format, lint and type check
-vp run -r test   # every package's tests: anvil and recorded exchanges, never the network
-vp run -r build  # build every package, then the documentation site
-vp run ready     # all of the above, then the type checkers and the documentation's gates
-vp run dev       # serve the documentation site
+vp install                            # install dependencies
+vp check                              # format, lint and type check
+vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
+vp run -r build                       # build every package, then the documentation site
+vp run ready                          # all of the above, then the type checkers and the documentation's gates
+vp run examples                       # the example apps, on local chains and in a browser
+vp run dev                            # serve the documentation site
 ```
 
 Two checks are run apart:
@@ -230,24 +275,27 @@ Two checks are run apart:
 ## Continuous integration
 
 [`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs on every pull request and
-on every push to `main`, in three jobs side by side: the tests in two halves, against the anvil
-they are written for, and the check, the build, the type checkers and the docs gates.
+on every push to `main`: the tests in two halves, against the anvil they are written for, and the
+check, the build, the type checkers and the docs gates. One more job tests the example
+apps, as `vp run examples` does. It needs Chromium: `bunx playwright install chromium`.
 
 ## Releasing
 
 Versions and the changelog come from [changesets](https://github.com/changesets/changesets),
 and [`release.yml`](.github/workflows/release.yml) publishes.
 
-1. A pull request that changes what a user of `@ethect/core` gets adds a changeset:
+1. A pull request that changes what a user of a package gets adds a changeset:
    `vp run changeset`.
 2. On `main`, the workflow opens or updates the pull request "chore(release): version
    packages", which holds the new version and the changelog.
-3. Merging that pull request publishes: the checks of CI again, `bun pm pack`, `npm publish`
-   of the tarball, then the tag and the GitHub release.
+3. Merging that pull request publishes each package whose version is new, the core first: the
+   checks of CI again, `bun pm pack`, `npm publish` of the tarball, then the tag and the GitHub
+   release.
 
 Publishing uses npm's trusted publishing, so no token is stored anywhere. It needs the trusted
-publisher of `@ethect/core` to be set once on npmjs.com: the repository `maxencerb/ethect` and
-the workflow `release.yml`. Nothing is published while the version is `0.0.0`.
+publisher of each package to be set once on npmjs.com: the repository `maxencerb/ethect` and
+the workflow `release.yml`. npm takes one for a package it already has, so the first version of a
+package is published by hand. Nothing is published while a version is `0.0.0`.
 
 The versions are alphas for now, such as `0.1.0-alpha.0`, published under the `alpha` tag of
 npm: `.changeset/pre.json` holds that mode, and `vp exec changeset pre exit` ends it.

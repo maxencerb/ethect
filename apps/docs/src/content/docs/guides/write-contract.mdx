@@ -13,7 +13,7 @@ return a receipt.
 and `RECIPIENT` in the environment. Check the recipient and amount before running it.
 For a local transaction with test funds, start with [Quick start](/getting-started/quick-start/).
 
-```ts title="transfer.ts" {9-14,22}
+```ts title="transfer.ts" {9-14,22-25}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
@@ -35,7 +35,10 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -65,14 +68,15 @@ transaction. The receipt tells you which block included it, and
 
 <Requests>
   <Phase when="Read the balance">
-    <Request to="node" method="eth_chainId">once when checking the chain</Request>
+    <Request to="node" method="eth_chainId">once, with the first read</Request>
     <Request to="node" method='eth_call({ to, data }, "latest")' />
   </Phase>
   <Phase when="Prepare and submit the transfer">
+    <Request to="node" method='eth_getCode(USDC, "pending")'>is there a contract? Once per contract</Request>
     <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
     <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
     <Request to="node" method="eth_estimateGas" />
-    <Request to="node" method='eth_getTransactionCount(me, "pending")'>the first nonce</Request>
+    <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce</Request>
     <Request to="program">sign the transaction with the local key</Request>
     <Request to="node" method="eth_sendRawTransaction" />
   </Phase>
@@ -93,25 +97,29 @@ A token can reject the transfer even after you read the balance. For example, an
 payment may have spent some of it. If the token declares `ERC20InsufficientBalance`, add
 that error to the standard so the handler can read its fields.
 
-```ts {5-8,11,15-17}
+```ts {5-10,13-15,19-21}
 import { Effect } from "effect";
 import { Abi, Contract, Erc20, Tx, type Address } from "@ethect/core";
 
 // The standard declares no error. This adds the one the token reverts with.
 const Token = Contract.extend(
   Erc20,
-  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+  Abi.parse([
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+  ]),
 );
 
 const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Token(token).transfer(to, amount).pipe(
-    Tx.send,
-    Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
-    // The token reverted with its own error: the reason, with typed fields.
-    Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
-      Effect.succeed(`You hold ${reason.balance} and need ${reason.needed}`),
-    ),
-  );
+  Token(token)
+    .transfer(to, amount)
+    .pipe(
+      Tx.send,
+      Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
+      // The token reverted with its own error: the reason, with typed fields.
+      Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
+        Effect.succeed(`You hold ${reason.balance} and need ${reason.needed}`),
+      ),
+    );
 ```
 
 `Tx.send` returns a receipt on success and fails with `TxReverted` if the transfer

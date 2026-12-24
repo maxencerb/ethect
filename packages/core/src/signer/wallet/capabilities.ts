@@ -9,7 +9,7 @@
  *   no answer within capabilitiesRequestTimeout (3 s by default)
  *                                               no capability, not kept. The ask goes on in the
  *                                               signer's scope: its answer is kept for the next one
- *   4100, 4900, 4901                            SignerError "Unauthorized", "Disconnected"
+ *   4100, 4900, 4901                            SignerError Unauthorized, Disconnected
  *   the method is missing                       a wallet with no capability: kept
  *   any other failure                           no capability, not kept, logged at the Debug level
  * accountsChanged                               everything kept is forgotten. The chain is in the
@@ -64,7 +64,7 @@ const byChainOf = (
  * 4901). Any other failure says nothing of what the wallet can do.
  */
 const isOut = (error: SignerError) =>
-  error.reason === "Unauthorized" || error.reason === "Disconnected";
+  error.reason._tag === "Unauthorized" || error.reason._tag === "Disconnected";
 
 export const make = (
   provider: Eip1193.Provider,

@@ -10,11 +10,13 @@ sent.
 
 ## Usage
 
-```ts {7}
+```ts {9}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
-const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Script = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
+);
 
 // 65 bytes of hex: r, s, then v as 27 or 28
 const signature = await Signer.signMessage("I agree to the terms").pipe(
@@ -86,9 +88,9 @@ The account that signs.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
-| `Signer.Error` | `"Unauthorized"` | the signer does not hold `from`, or holds no account |
-| `Signer.Error` | `"InvalidKey"` | what signed for a local signer is not the key of its address |
-| `Signer.Error` | `"Unknown"` | `raw` is not hex |
+| `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
+| `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
+| `Signer.Error` | `Unknown` | `raw` is not hex |
 
 ## Under the hood
 

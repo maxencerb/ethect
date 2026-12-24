@@ -3,7 +3,8 @@ import { Effect, Redacted } from "effect";
 import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner } from "../../src/testing.ts";
-import { InsufficientBalance, Token, Vault } from "../contract/definitions.ts";
+import { Failed, InsufficientBalance, Probe, Token, Vault } from "../contract/definitions.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
@@ -52,15 +53,15 @@ anvil("Tx.estimate: what calls cost", (it) => {
       const ether = yield* requests.provide(
         Tx.estimate({ to: bob, value: 10n ** 18n }, { from: poor }),
       );
-      assert.strictEqual(ether.fields[0]?.gas, 21_000n);
+      assert.strictEqual(ether.fields[0].gas, 21_000n);
       assert.isTrue(ether.fee > 0n && ether.fee <= ether.maxFee);
       assert.strictEqual(requests.count("eth_estimateGas"), 2);
 
       const cost = yield* Tx.estimate(call, { from: poor });
       yield* Anvil.setBalance(poor, 10n ** 18n);
       assert.strictEqual(
-        (yield* Tx.estimate(call, { from: poor })).fields[0]?.gas,
-        cost.fields[0]?.gas,
+        (yield* Tx.estimate(call, { from: poor })).fields[0].gas,
+        cost.fields[0].gas,
       );
     }),
   );
@@ -147,14 +148,14 @@ anvil("Tx.estimate: the fields of a send", (it) => {
     Effect.gen(function* () {
       const { maxFee, fields } = yield* Tx.estimate({ to: poor, value: 1n }, { from: alice });
       const value = (yield* Call.balance(alice)) - maxFee;
-      yield* Anvil.setNextBlockBaseFeePerGas(fields[0]!.maxFeePerGas! - GWEI);
+      yield* Anvil.setNextBlockBaseFeePerGas(fields[0].maxFeePerGas! - GWEI);
       yield* Tx.send({ to: poor, value }, { fields });
       assert.strictEqual(yield* Call.balance(poor), value);
 
       // one wei more is one too many, and the node is not what says it to the program
       yield* Anvil.setBalance(alice, value + maxFee);
       const error = yield* Effect.flip(Tx.send({ to: poor, value: value + 1n }, { fields }));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -185,7 +186,7 @@ anvil("a send the node refuses", (it) => {
         Effect.map(Effect.flip(Tx.send({ to: bob, value }, { fields })), (error) => {
           assert(error._tag === "SignerError", error._tag);
           assert.strictEqual(error.cause?._tag, "RpcError");
-          return error.reason;
+          return error.reason._tag;
         });
       const more = 10n ** 30n;
       // refused while its gas is measured, and refused once it is signed
@@ -206,7 +207,34 @@ anvil("a send the node refuses", (it) => {
   it.effect("is the same Signer.Error for the wallet of the tests", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Tx.send({ to: bob, value: 10n ** 30n }));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "InsufficientFunds");
     }).pipe(Effect.provide(TestSigner.layer())),
+  );
+
+  it.effect("is on the state that Call.stateOverride says", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const call = { to: token, data: Token.transfer(bob, 10n) } as const;
+      // it holds nothing: the transfer reverts, and works once the token is one that takes all
+      const failure = yield* Effect.flip(Tx.estimate(call, { from: poor }));
+      assert.isTrue(failure._tag === "TxReverted" && failure.reason instanceof InsufficientBalance);
+      const { fields } = yield* Tx.estimate(call, { from: poor }).pipe(
+        // it returns true, whatever it is sent
+        Call.stateOverride({ [token]: { code: "0x600160005260206000f3" } }),
+      );
+      assert.isTrue(fields[0]!.gas! > 21_000n && fields[0]!.gas! < 40_000n);
+      // an account that cannot pay is measured on that state too, with a balance beside it
+      const place = `0x${"cc".repeat(20)}` as Address.Address;
+      const error = yield* Tx.estimate(
+        [
+          { to: bob, value: 10n ** 18n },
+          { to: place, data: Probe.fail() },
+        ],
+        { from: poor },
+      ).pipe(Call.stateOverride({ [place]: { code: ProbeCode.runtime } }), Effect.flip);
+      assert.isTrue(error._tag === "TxReverted" && error.reason instanceof Failed);
+      const [listed] = [yield* Effect.flip(Tx.estimate(call, { from: poor, fields: [{}, {}] }))];
+      assert.strictEqual(listed._tag === "TxUnsupported" && listed.reason._tag, "Signing");
+    }),
   );
 });

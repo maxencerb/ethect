@@ -13,6 +13,7 @@ import {
   type Hex,
   type Revert,
   type Transport,
+  Tx,
   type _,
 } from "../../src/index.ts";
 import { NonexistentToken } from "../contract/definitions.ts";
@@ -288,6 +289,24 @@ describe("the types of the state of the chain", () => {
       Effect.Effect<bigint, ReadError, Needs>
     >();
   });
+
+  it("gives each shape of a value that is a call or a list, or a call or raw bytes", () => {
+    const some = (known: boolean) => {
+      const read = { to: TOKEN, data: balanceOf(user) };
+      return Call.all({
+        list: known ? read : [],
+        bytes: known ? read : Call.raw({ to: TOKEN, data: "0x70a08231" }),
+      });
+    };
+    type Read = Effect.Success<ReturnType<typeof some>>;
+    expectTypeOf<Read["list"]>().toEqualTypeOf<bigint | ReadonlyArray<unknown>>();
+    expectTypeOf<Read["bytes"]>().toEqualTypeOf<bigint | Hex.Hex>();
+    const calls = (known: boolean) =>
+      Call.all({ list: known ? Call.balance(user) : [user].map((of) => Call.balance(of)) });
+    expectTypeOf<Effect.Success<ReturnType<typeof calls>>["list"]>().toEqualTypeOf<
+      bigint | ReadonlyArray<bigint>
+    >();
+  });
 });
 
 describe("the types of Call.batching", () => {
@@ -307,5 +326,36 @@ describe("the types of Call.batching", () => {
     void (() => Call.batching(true));
     // @ts-expect-error the aggregator is an address, or "deployless"
     void (() => Call.batching({ multicall: "0xca11" }));
+  });
+});
+
+describe("the types of Call.suffix", () => {
+  const code: Hex.Hex = "0x01";
+
+  it("a call keeps its type: what it gives, what it reverts with, whether it takes ether", () => {
+    const token = Contract.make({ symbol, ownerOf, transfer, deposit })(TOKEN);
+    const read = token.ownerOf(1n);
+    expectTypeOf(read.pipe(Call.suffix(code))).toEqualTypeOf(read);
+    const sent = token.transfer(user, 1n);
+    expectTypeOf(sent.pipe(Call.suffix(code))).toEqualTypeOf(sent);
+    const paid = token.deposit();
+    expectTypeOf(paid.pipe(Call.suffix(code), Tx.value(1n))).toEqualTypeOf(paid);
+    // @ts-expect-error a call that takes no ether still takes none
+    void (() => sent.pipe(Call.suffix(code), Tx.value(1n)));
+    const plain = { to: TOKEN, data: ownerOf(1n) };
+    expectTypeOf(Call.suffix(code)(plain)).toEqualTypeOf(plain);
+  });
+
+  it("maps over a list of calls", () => {
+    const calls: ReadonlyArray<Call.Call> = [];
+    expectTypeOf(calls.map(Call.suffix(code))).toEqualTypeOf<Array<Call.Call>>();
+  });
+
+  it("codes can be refused, and the suffix is bytes", () => {
+    expectTypeOf(Call.attribution(["my-app"])).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, AbiError.AbiError>
+    >();
+    // @ts-expect-error a code is no suffix: `Call.attribution` writes it as one
+    void (() => Call.suffix("my-app"));
   });
 });

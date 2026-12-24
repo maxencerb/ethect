@@ -1,0 +1,121 @@
+---
+title: Fn.decodeCall
+description: Reads calldata back, as the function it calls and its arguments. To show a transaction before it is signed, or to read one that was sent.
+---
+
+Reads calldata back: which function it calls, and with what. To show a transaction before it is
+signed, or to read one that was sent.
+
+## Usage
+
+```ts {10-13}
+import { Effect } from "effect";
+import { Erc20, Fn, type Hash } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const describe = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const transaction = yield* Eth.getTransactionByHash(hash);
+    // no such transaction, or one that is a list of calls and has no `input`
+    if (transaction?.input === undefined) return "No calldata to read";
+    const call = yield* Fn.decodeCall(
+      [Erc20.transfer, Erc20.approve],
+      transaction.input,
+    );
+    return `${call.name}: ${call.args[0]}`; // "transfer: 0x7099…"
+  });
+```
+
+Give it the functions you know: those of a [standard](/reference/standards/erc20/), or those of
+a contract of your own.
+
+### One case per function
+
+`name` tells the functions apart, and the arguments have the types of that function.
+
+```ts {10,14}
+import { Effect } from "effect";
+import { Amount, Erc20, Fn, type Hex } from "@ethect/core";
+
+const sentence = (data: Hex.Hex, decimals: number) =>
+  Effect.gen(function* () {
+    const call = yield* Fn.decodeCall(
+      [Erc20.transfer, Erc20.transferFrom],
+      data,
+    );
+    if (call.name === "transfer") {
+      const [to, value] = call.args; // [to: Address, value: bigint]
+      return `Send ${Amount.format(value, decimals)} to ${to}`;
+    }
+    const [from, to, value] = call.args;
+    // [from: Address, to: Address, value: bigint]
+
+    return `Move ${Amount.format(value, decimals)} from ${from} to ${to}`;
+  });
+```
+
+### A function you do not know
+
+Calldata of any other function is an `AbiError`. Catch it to fall back to the raw bytes.
+
+```ts {7}
+import { Effect } from "effect";
+import { Erc20, Fn, type Hex } from "@ethect/core";
+
+const nameOf = (data: Hex.Hex) =>
+  Fn.decodeCall([Erc20.transfer, Erc20.approve], data).pipe(
+    Effect.map((call) => call.name),
+    Effect.catchTag("AbiError", () => Effect.succeed(data)),
+  );
+```
+
+## Returns
+
+`Effect<Fn.Called<F>, AbiError | E>`
+
+The call. It needs no service: no node is asked. `E` is what the
+[types of your own](/reference/abi/#abimaporfail) of the inputs fail with, `never` when there is
+none.
+
+## Parameters
+
+### functions
+
+- **Type:** `ReadonlyArray<Fn.Any>`
+
+The functions the calldata may call. Each is found by its selector, the first four bytes.
+
+### data
+
+- **Type:** [`Hex.Hex`](/reference/primitives/hex/)
+
+The calldata: a selector, then the encoded arguments. It is the `input` of a transaction, and
+what [`Fn.encode`](/reference/fn/encode/) gives.
+
+## Called
+
+The type of what is returned: one of these for each function given.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | `string`, as a literal | the name of the function |
+| `fn` | the function | the one you gave. `call.fn(...call.args)` makes the same call again |
+| `args` | its arguments, in order | addresses in lowercase, integers as the types of `Abi` read them |
+
+## Behavior
+
+- **A selector is no proof.** Four bytes are few: another function can have the same ones. The
+  name says what the calldata means to a contract that has this function.
+- **The first function wins** when two of those you give have the same selector.
+- **Bytes after the last argument are ignored**, as Solidity ignores them.
+- **A name that several functions share is not taken.** Give the one under its signature,
+  `Erc721["safeTransferFrom(address,address,uint256)"]`.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AbiError`](/reference/errors/abi-error/) | none of the functions has this selector. The message has the selector and their signatures |
+| `AbiError` | the data is shorter than a selector, or is no hex |
+| `AbiError` | the arguments are not the encoding of what the function takes |
+| `E` | a [type of your own](/reference/abi/#abimaporfail) refuses an argument, with its error |

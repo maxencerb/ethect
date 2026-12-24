@@ -36,14 +36,16 @@ transport out.
 Put the calldata in `data`, as hex. [`Fn.encode`](/reference/fn/encode/) builds it from a
 function and its arguments.
 
-```ts {11-12}
+```ts {13-14}
 import { Effect } from "effect";
 import { Address, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-const RECIPIENT = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const RECIPIENT = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
 
 const gas = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument

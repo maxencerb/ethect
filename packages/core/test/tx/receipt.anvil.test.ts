@@ -83,6 +83,8 @@ anvil("Tx.receipt", (it) => {
       assert.deepStrictEqual(methods(requests), [
         "eth_getTransactionReceipt",
         "eth_getTransactionByHash",
+        "eth_getBlockByHash",
+        "eth_call",
         "eth_call",
       ]);
     }),

@@ -25,10 +25,10 @@ export const GasMargin: Context.Reference<number> = Context.Reference<number>(
 );
 
 /** The gas of a plain transfer to an account that exists and has no code. */
-export const TRANSFER = 21_000n;
+const TRANSFER = 21_000n;
 
 /** The most gas one transaction may ask for on Ethereum, since Osaka (EIP-7825). */
-const TRANSACTION = 2n ** 24n;
+export const TRANSACTION = 2n ** 24n;
 
 /** A margin is counted in parts of ten thousand. */
 const WHOLE = 10_000n;
@@ -36,7 +36,10 @@ const WHOLE = 10_000n;
 /** The highest margin there is, a thousand times what was measured: `Infinity` is that. */
 const HIGHEST = 1000;
 
-/** The margin in those parts. What is no share of anything, a negative number or `NaN`, adds nothing. */
+/**
+ * The margin in those parts. What is no share of anything, a negative number or `NaN`, adds
+ * nothing.
+ */
 const parts = (margin: number): bigint =>
   margin > 0 ? BigInt(Math.round(Math.min(margin, HIGHEST) * Number(WHOLE))) : 0n;
 

@@ -1,0 +1,91 @@
+---
+title: Accounts that run code (Delegation)
+description: An account with a key can take the code of a contract as its own (EIP-7702), and send several calls as one transaction. Batch, delegate, read, check and revoke.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+An account with a key can take the code of a contract as its own (EIP-7702). It then does what
+that contract does, such as several calls in one transaction.
+
+```ts {6}
+import { Config, Effect, Layer } from "effect";
+import { Delegation, Signer } from "@ethect/core";
+
+const Script = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Signer.privateKey(key).pipe(Delegation.batching(Delegation.simple7702)),
+  ),
+);
+```
+
+[`Tx.send`](/reference/tx/send/) of a list is now one transaction. Add `batch: "atomic"` to
+refuse anything else. The guide [Batch from a key](/guides/batch-from-a-key/) has the whole
+program, and what to know before you choose a contract.
+
+With a browser wallet you need none of this: `Tx.send` batches through the wallet.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Delegation.batching(delegate)`](/reference/delegation/batching/) | layer | A signer with a key that sends several calls as one transaction. |
+| [`Delegation.simple7702`](/reference/delegation/batching/#the-contracts) | delegate | The contract of eth-infinitism. |
+| [`Delegation.metaMask`](/reference/delegation/batching/#the-contracts) | delegate | The contract MetaMask upgrades an account to. |
+| [`Delegation.calibur`](/reference/delegation/batching/#the-contracts) | delegate | The contract Uniswap's wallet upgrades an account to. |
+| [`Delegation.erc7821(address)`](/reference/delegation/batching/#erc7821) | function | A contract of your own, with the batch function of ERC-7821. |
+| [`Delegation.Delegate`](/reference/delegation/batching/#delegate) | type | A contract, and how it is told to run several calls. |
+| [`Delegation.Known`](/reference/delegation/batching/#delegate) | type | A `Delegate` whose batch the library writes: `metaMask`, `calibur`, and what `erc7821` gives. |
+| [`Delegation.Execution`](/reference/delegation/batching/#delegate) | type | A call an account runs: `{ to, value, data }`, always with a `to`. |
+| [`Delegation.Simple7702`](/reference/testing/place-delegate/#delegate) | type | `Delegation.simple7702` and no other delegate: the one a test can place on a local chain. |
+| [`Delegation.set(delegate)`](/reference/delegation/set/#set) | function | The account delegates, and does nothing else. |
+| [`Delegation.revoke`](/reference/delegation/set/#revoke) | effect | The account delegates to nothing. |
+| [`Delegation.of(account)`](/reference/delegation/of/) | function | The contract an account delegates to, if it does. |
+| [`Delegation.fromCode(code)`](/reference/delegation/of/#fromcode) | function | The same, from the code of the account. |
+| [`Delegation.toCode(delegate)`](/reference/delegation/of/#tocode) | function | The code of an account that delegates. |
+| [`Delegation.check(authorization)`](/reference/delegation/check/) | function | Whether the chain would apply a signed authorization. |
+| [`Delegation.digest(authorization)`](/reference/delegation/check/#digest) | function | The hash an account signs. |
+| [`Delegation.digestResult`](/reference/delegation/check/#digestresult) | function | The same, as a `Result`. |
+| [`Delegation.Skipped`](/reference/delegation/check/#skipped) | error | The chain would pass over an authorization. Its `_tag` is `"DelegationSkipped"`. |
+| [`Delegation.Error`](/reference/delegation/check/#digest) | error | A field that no authorization holds. It is [`Transaction.Error`](/reference/transaction/#failures). |
+
+Two functions of other modules go with them:
+
+- [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) delegates in the transaction of other calls.
+- [`Signer.signAuthorization(delegate)`](/reference/signer/sign-authorization/) signs, for a
+  transaction someone else sends.
+
+## What a delegation is
+
+The account signs an authorization: a chain, a contract and a nonce. A transaction carries it,
+from anyone, and its calls run after it.
+
+| What | Once it is delegated |
+| --- | --- |
+| The code of the account | 23 bytes: `0xef0100`, then the address of the contract |
+| A call to the account | runs the code of the contract, on the storage and the ether of the account |
+| The key, the address, the tokens | as before. The account still sends transactions, one pending at a time on most nodes |
+| How long | until the account signs for another contract, or for none |
+
+**Its code can move everything the account holds.** The guide says
+[how to choose one](/guides/batch-from-a-key/#choose-the-contract) and
+[what changes for the account](/guides/batch-from-a-key/#before-you-use-a-key-that-holds-money).
+
+## Which signer
+
+An authorization is signed by [`Signer.Authorizer`](/reference/signer/#the-services), which
+only signers with a key provide: `Signer.privateKey`, `Signer.fromSign`, and `Signer.make` for
+an account that can. **A wallet provides none**: with `Signer.wallet`, a program that delegates
+does not compile. A wallet chooses the contract of its accounts itself.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="an account delegates">
+    <Request to="program">the authorization is signed: `keccak256(0x05 ‖ rlp([chainId, address, nonce]))`</Request>
+    <Request to="node" method="eth_sendRawTransaction(raw)">a transaction of type `eip7702` carries it</Request>
+  </Phase>
+  <Phase when="after it">
+    <Request to="node" method='eth_getCode(account, "latest")'>`0xef0100…`, and the address of the contract</Request>
+  </Phase>
+</Requests>

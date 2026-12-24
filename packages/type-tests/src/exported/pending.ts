@@ -19,6 +19,7 @@ export const data = Schema.encodeEffect(Tx.pendingSchema)({
   _tag: "Handle",
   kind: "eip5792",
   id: "0x01",
+  hashes: [],
   from: user,
   chainId: 1,
 });

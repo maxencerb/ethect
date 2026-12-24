@@ -6,11 +6,11 @@ description: The three methods that remove transactions from the node's pool bef
 The three methods that remove transactions from the node's pool before they are mined: one
 transaction, every transaction of a sender, or all of them.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`dropTransaction`](#droptransaction) | `anvil_dropTransaction` | `Hash \| null` | Removes a transaction from the pool. |
-| [`dropAllTransactions`](#dropalltransactions) | `anvil_dropAllTransactions` | `null` | Removes every transaction from the pool. |
-| [`removePoolTransactions`](#removepooltransactions) | `anvil_removePoolTransactions` | `null` | Removes the transactions of one sender from the pool. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`dropTransaction`](#droptransaction) | `Hash \| null` | Removes a transaction from the pool. |
+| [`dropAllTransactions`](#dropalltransactions) | `null` | Removes every transaction from the pool. |
+| [`removePoolTransactions`](#removepooltransactions) | `null` | Removes the transactions of one sender from the pool. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). A
 transaction only waits in the pool when the node does not mine it at once: turn automine off
@@ -66,7 +66,7 @@ const emptied = Effect.gen(function* () {
 
 Removes the transactions of one sender from the pool, and leaves those of the others.
 
-```ts {9}
+```ts {10}
 import { Effect } from "effect";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 
@@ -75,7 +75,8 @@ const cleared = Effect.gen(function* () {
   yield* Anvil.setAutomine(false);
   yield* Eth.sendTransaction({ from: first, to: second, value: 1n });
   yield* Eth.sendTransaction({ from: second, to: first, value: 1n });
-  yield* Anvil.removePoolTransactions(first!); // anvil always has a first account
+  // anvil always has a first account
+  yield* Anvil.removePoolTransactions(first!);
   return yield* Txpool.status(); // { pending: 1, queued: 0 }
 });
 ```

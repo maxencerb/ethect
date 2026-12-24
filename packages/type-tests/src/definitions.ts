@@ -138,8 +138,37 @@ const input = Fn.encode(deposit(100n, user));
 expectType<Same<typeof input, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
 const output = Fn.decode(position, data);
 expectType<Same<typeof output, Effect.Effect<Position, AbiError.AbiError>>>();
+export const answered = (held: Position) => Fn.encodeOutput(position, held);
+expectType<Same<ReturnType<typeof answered>, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+// @ts-expect-error the value is the one the function returns
+export const wrongOutput = () => Fn.encodeOutput(position, 1n);
 // @ts-expect-error the arguments are those of the function
 export const tooFew = () => deposit(100n);
+
+// calldata read back: one call for each function, told apart by its name
+const called = Fn.decodeCall([deposit, ownerOf, wrap], data);
+expectType<
+  Same<
+    typeof called,
+    Effect.Effect<
+      Fn.Called<typeof deposit> | Fn.Called<typeof ownerOf> | Fn.Called<typeof wrap>,
+      AbiError.AbiError
+    >
+  >
+>();
+export const received = Effect.map(called, (call) => {
+  if (call.name === "ownerOf") {
+    expectType<Same<typeof call.args, [tokenId: bigint]>>();
+    return call.fn(...call.args);
+  }
+  return undefined;
+});
+// a list built at run time: any function, and still a typed failure
+declare const functions: ReadonlyArray<Fn.Any>;
+const anyCalled = Fn.decodeCall(functions, data);
+expectType<Same<Effect.Error<typeof anyCalled>, AbiError.AbiError>>();
+// @ts-expect-error an event is no function
+export const notCalled = () => Fn.decodeCall([Transfer], data);
 
 // a definition is told apart by what it is
 declare const anything: Contract.Definition;
@@ -316,6 +345,10 @@ expectType<Same<typeof error._tag, "ERC4626ExceededMaxDeposit">>();
 expectType<Same<typeof error.max, bigint>>();
 expectType<Same<typeof error.message, string>>();
 export const yieldable: Cause.YieldableError = error;
+const revertData = Err.encode(error);
+expectType<Same<typeof revertData, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+// what is decoded is encoded again, a plain revert included
+export const again = () => Err.encode(Err.decode([ExceededMaxDeposit, NonexistentToken], data));
 
 const reverted = Err.decode([ExceededMaxDeposit, NonexistentToken], data);
 expectType<Same<typeof reverted, ExceededMaxDeposit | NonexistentToken | Revert.Revert>>();
@@ -339,6 +372,19 @@ export const partial = () => new ExceededMaxDeposit({ receiver: user, assets: 1n
 // --- events -------------------------------------------------------------------
 const transfers = Ev.decode(Transfer, logs);
 expectType<Same<typeof transfers, ReadonlyArray<Transfer>>>();
+// the log of an event, from a decoded one or from its fields: where it is, is not asked for
+export const emittedAgain = (event: Transfer) => Ev.encode(Transfer, event);
+expectType<
+  Same<
+    ReturnType<typeof emittedAgain>,
+    Effect.Effect<
+      { readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex },
+      AbiError.AbiError
+    >
+  >
+>();
+// @ts-expect-error a field is missing
+export const partialEvent = () => Ev.encode(Transfer, { from: user });
 const mixed = Ev.decode([Transfer, Deposit], logs);
 expectType<Same<typeof mixed, ReadonlyArray<Transfer | Deposit>>>();
 const sorted = Ev.decode({ transfers: Transfer, deposited: Deposit }, logs);

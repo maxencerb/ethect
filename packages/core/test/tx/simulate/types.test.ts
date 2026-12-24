@@ -8,7 +8,6 @@ import {
   Fn,
   type Hex,
   type Revert,
-  type RpcError,
   type Transport,
   Tx,
   type _,
@@ -96,26 +95,33 @@ describe("types of Tx.simulate", () => {
     >();
   });
 
-  it("gives the gas limits as a list that may not be there, unless simulateV1 is named", () => {
+  it("gives a gas limit per call, which may not be there unless simulateV1 is named", () => {
     type Gas<T> = Effect.Success<T>["gas" & keyof Effect.Success<T>];
-    const calls = [approve] as const;
-    // named: the node measures every call, and a program needs no check to read the limits
+    const calls = [approve, deposit] as const;
+    // named: the node measures every call, and a program needs no check to read a limit
     const measured = Tx.simulate(calls, { from: user, method: "simulateV1" });
-    expectTypeOf<Gas<typeof measured>>().toEqualTypeOf<ReadonlyArray<bigint>>();
+    expectTypeOf<Gas<typeof measured>>().toEqualTypeOf<readonly [bigint, bigint]>();
     expectTypeOf<Effect.Success<typeof measured>>().toExtend<Tx.Simulation<typeof calls>>();
+    expectTypeOf<Effect.Success<typeof measured>>().toEqualTypeOf<
+      Tx.Simulation<typeof calls, never>
+    >();
     const one = Tx.simulate(approve, { method: "simulateV1" });
-    expectTypeOf<Gas<typeof one>>().toEqualTypeOf<ReadonlyArray<bigint>>();
+    expectTypeOf<Gas<typeof one>>().toEqualTypeOf<readonly [bigint]>();
+    const several = Tx.simulate(
+      [user, user].map(() => approve),
+      { method: "simulateV1" },
+    );
+    expectTypeOf<Gas<typeof several>>().toEqualTypeOf<ReadonlyArray<bigint>>();
     // not named, the other one, or one that is known only when the program runs: maybe none
+    type Maybe = readonly [bigint, bigint] | undefined;
     const unnamed = Tx.simulate(calls, { from: user });
-    expectTypeOf<Gas<typeof unnamed>>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    expectTypeOf<Gas<typeof unnamed>>().toEqualTypeOf<Maybe>();
     const override = Tx.simulate(calls, { method: "override" });
-    expectTypeOf<Gas<typeof override>>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    expectTypeOf<Gas<typeof override>>().toEqualTypeOf<Maybe>();
     const either = (method: Tx.SimulateOptions["method"]) =>
       Tx.simulate(calls, method === undefined ? {} : { method });
-    expectTypeOf<Gas<ReturnType<typeof either>>>().toEqualTypeOf<
-      ReadonlyArray<bigint> | undefined
-    >();
-    expectTypeOf<Tx.Simulation<[]>["gas"]>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    expectTypeOf<Gas<ReturnType<typeof either>>>().toEqualTypeOf<Maybe>();
+    expectTypeOf<Tx.Simulation<[]>["gas"]>().toEqualTypeOf<readonly [] | undefined>();
   });
 
   it("fails with the errors every call declares, and needs a transport only", () => {
@@ -135,10 +141,10 @@ describe("types of Tx.simulate", () => {
   it("gives the reason of a revert as one of those errors, or as a plain revert", () => {
     const handled = Tx.simulate([deposit]).pipe(
       Effect.catchTag("TxReverted", (error) => {
-        expectTypeOf(error.reason).toEqualTypeOf<VaultError | Revert.Revert>();
+        expectTypeOf(error.reason).toEqualTypeOf<VaultError | Revert.Revert | Tx.Unexplained>();
         expectTypeOf(error.call).toEqualTypeOf<number | undefined>();
         // what the node said of a call that failed and did not revert, when it said something
-        expectTypeOf(error.cause).toEqualTypeOf<RpcError.RpcError | undefined>();
+        expectTypeOf(error.cause).toEqualTypeOf<Transport.Error | undefined>();
         return Effect.succeed(
           error.reason._tag === "ERC4626ExceededMaxDeposit" ? error.reason.max : 0n,
         );
@@ -165,5 +171,72 @@ describe("types of Tx.simulate", () => {
     void Tx.simulate(calls, { from: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" });
     // @ts-expect-error what is simulated is calls
     void Tx.simulate([Token.approve]);
+  });
+});
+
+describe("types of Tx.preview", () => {
+  const calls = [approve, deposit] as const;
+
+  it("gives what Tx.simulate does, a gas limit per call, and what changed", () => {
+    const preview = Tx.preview(calls, { from: user });
+    type Given = Effect.Success<typeof preview>;
+    expectTypeOf<Given>().toEqualTypeOf<Tx.Preview<typeof calls>>();
+    expectTypeOf<Given["results"]>().toEqualTypeOf<readonly [boolean, bigint]>();
+    expectTypeOf<Given["gas"]>().toEqualTypeOf<readonly [bigint, bigint]>();
+    expectTypeOf<Given["changes"]>().toEqualTypeOf<ReadonlyArray<Tx.Change>>();
+    expectTypeOf<Given["unread"]>().toEqualTypeOf<ReadonlyArray<Tx.Unread>>();
+    expectTypeOf<Given["approvals"]>().toEqualTypeOf<ReadonlyArray<Tx.Approval>>();
+    expectTypeOf<Effect.Error<typeof preview>>().toEqualTypeOf<Tx.Reverted<VaultError> | Failure>();
+    expectTypeOf<Effect.Services<typeof preview>>().toEqualTypeOf<Transport.Transport>();
+    // one call, and calls whose number is not known
+    const one = Tx.preview(deposit);
+    expectTypeOf<Effect.Success<typeof one>["results"]>().toEqualTypeOf<readonly [bigint]>();
+    const many = Tx.preview([user, user].map(() => approve));
+    expectTypeOf<Effect.Success<typeof many>["gas"]>().toEqualTypeOf<ReadonlyArray<bigint>>();
+  });
+
+  it("gives a symbol and decimals only when they are asked for", () => {
+    type Token<P> = Extract<
+      P extends Effect.Effect<infer A extends Tx.Preview<any, any>, any, any>
+        ? A["changes"][number]
+        : never,
+      { readonly _tag: "Token" }
+    >;
+    const plain = Tx.preview(calls, { from: user });
+    expectTypeOf<Token<typeof plain>>().toEqualTypeOf<Tx.Change.Token>();
+    expectTypeOf<Token<typeof plain>>().not.toHaveProperty("symbol");
+    const without = Tx.preview(calls, { metadata: false });
+    expectTypeOf<Token<typeof without>>().toEqualTypeOf<Tx.Change.Token>();
+    const described = Tx.preview(calls, { metadata: true });
+    expectTypeOf<Token<typeof described>>().toEqualTypeOf<Tx.Change.DescribedToken>();
+    expectTypeOf<Token<typeof described>["decimals"]>().toEqualTypeOf<number | undefined>();
+    // known only when the program runs: they may not be there
+    const maybe = (metadata: boolean) => Tx.preview(calls, { metadata });
+    expectTypeOf<Token<ReturnType<typeof maybe>>>().toEqualTypeOf<
+      Tx.Change.Token | Tx.Change.DescribedToken
+    >();
+  });
+
+  it("gives approvals, described when they are asked for", () => {
+    type Approvals<P> =
+      P extends Effect.Effect<infer A extends Tx.Preview<any, any>, any, any>
+        ? A["approvals"][number]
+        : never;
+    const plain = Tx.preview(calls, { from: user });
+    expectTypeOf<Approvals<typeof plain>>().toEqualTypeOf<
+      Tx.Approval.Token | Tx.Approval.Nft | Tx.Approval.All
+    >();
+    const described = Tx.preview(calls, { metadata: true });
+    expectTypeOf<Approvals<typeof described>>().toEqualTypeOf<Tx.Approval.Described>();
+  });
+
+  it("takes an account and tokens, and no method: one node method says it", () => {
+    void Tx.preview(calls, { account: user, tokens: [USDC], block: "finalized" });
+    // @ts-expect-error the balances are read with eth_simulateV1
+    void Tx.preview(calls, { method: "override" });
+    // @ts-expect-error an account is a validated address
+    void Tx.preview(calls, { account: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" });
+    // @ts-expect-error what is previewed is calls
+    void Tx.preview([Token.approve]);
   });
 });

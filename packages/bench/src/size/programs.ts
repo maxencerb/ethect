@@ -1,7 +1,7 @@
 /**
  * The programs of the size suite: one folder per program in `programs/`, one file per library
  * in it (`ethect.ts`, `viem.ts`, `ox.ts`, `effect.ts`). A library that cannot write a program
- * simply has no file for it.
+ * simply has no file for it. `wallet-app` is a whole page: with React, without, and React alone.
  */
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,6 +25,7 @@ export const order = [
   "sign",
   "sign-message",
   "wallet-login",
+  "wallet-app",
   "ens",
   "watch-ws",
   "kitchen-sink",
@@ -40,6 +41,8 @@ export const order = [
  */
 export const libraries = [
   "ethect",
+  "ethect-no-react",
+  "react",
   "ethect-subpaths",
   "viem",
   "viem-actions",

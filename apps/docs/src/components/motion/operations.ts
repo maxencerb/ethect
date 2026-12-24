@@ -310,6 +310,63 @@ export const operations = {
       },
     ],
   },
+  "reference/call/ccip-read": {
+    question: "Who is asked when a contract keeps its data on a server?",
+    paths: [
+      {
+        label: "Followed",
+        summary: "Read a price kept on a server, and checked by the contract.",
+        demo: {
+          api: "priceOf(id) → Call.ccipRead",
+          moves: [
+            ["Node", "priceOf(id)", "Lookup", "Offchain"],
+            ["test", ["sender", "contract"], "Sender", "Match"],
+            ["Gateway", "GET id", "Answer", "1000 + sig"],
+            ["Node", "1000 + sig", "Answer", "0x03e8"],
+            ["decode", "0x03e8", "Answer", "1000n"],
+          ],
+        },
+        names: ["Read", "Sender", "Server", "Check", "Decode"],
+        steps: [
+          [
+            "Node",
+            "Revert the read with `OffchainLookup`, which names a server.",
+            "OffchainLookup",
+          ],
+          [
+            "Program",
+            "Check that the lookup is in the name of the contract called.",
+            "Check the sender",
+          ],
+          ["Service", "Answer the request with the price and its signature.", "Server answers"],
+          ["Node", "Call the contract back: it checks the signature.", "priceCallback"],
+          [
+            "Program",
+            "Decode what the contract returned, not what the server said.",
+            "Decode the price",
+          ],
+        ],
+      },
+      {
+        label: "Host refused",
+        summary: "Send nothing to a server the program did not name.",
+        demo: {
+          api: 'Call.ccipRead({ hosts: ["prices.example.com"] })',
+          moves: [
+            ["Node", "priceOf(id)", "Lookup", "Offchain"],
+            ["test", ["other host", "hosts"], "Host", "Unknown", true],
+            ["store", "Unknown", "Error", "Unreachable", true],
+          ],
+        },
+        names: ["Read", "Host", "Refuse"],
+        steps: [
+          ["Node", "Revert the read with a lookup on another host.", "OffchainLookup"],
+          ["Program", "Look for the host in `hosts`. It is not there.", "Not in hosts"],
+          ["Program", "Fail with a `TransportError` that names the host.", "TransportError"],
+        ],
+      },
+    ],
+  },
   "reference/call/reader": {
     question: "Which RPC does `Call.direct` use?",
     paths: [
@@ -825,6 +882,139 @@ export const operations = {
       },
     ],
   },
+  "reference/fn/encode-output": {
+    question: "How does a test answer `balanceOf` with 7?",
+    paths: [
+      {
+        label: "One value",
+        summary: "Encode what the function returns, and answer the read with it.",
+        demo: {
+          api: "Fn.encodeOutput(Erc20.balanceOf, 7n)",
+          moves: [
+            ["pack", ["uint256", "7n"], "Bytes", "0x00…07"],
+            ["Mock", "0x70a08231…", "Reply", "0x00…07"],
+            ["decode", "0x00…07", "Balance", "7n"],
+          ],
+        },
+        names: ["Encode", "Answer", "Decode"],
+        steps: [
+          ["Program", "Encode the value with the output type of `balanceOf`.", "Encode the output"],
+          ["Service", "The mock answers the `eth_call` of the read with these bytes.", "eth_call"],
+          ["Program", "The read decodes them, as it does those of a node.", "Decode the output"],
+        ],
+      },
+      {
+        label: "A value refused",
+        summary: "Give a value the function cannot return.",
+        demo: {
+          api: "Fn.encodeOutput(Erc20.balanceOf, -1n)",
+          moves: [
+            ["test", ["uint256", "-1n"], "Fits", "No", true],
+            ["store", "balanceOf: …", "Error", "AbiError", true],
+          ],
+        },
+        names: ["Check", "Fail"],
+        steps: [
+          ["Program", "A `uint256` is not negative.", "Check the value"],
+          [
+            "Program",
+            "The effect fails before any byte is written. The message names the function.",
+            "Refuse the value",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/err/encode": {
+    question: "How does a test revert with an error of the contract?",
+    paths: [
+      {
+        label: "A custom error",
+        summary: "Encode the error, and refuse the read with it.",
+        demo: {
+          api: "Err.encode(new NonexistentToken({ tokenId: 7n }))",
+          moves: [
+            ["pack", ["0x7e273289", "7n"], "Data", "0x7e27…07"],
+            ["Mock", "eth_call", "Reply", "revert", true],
+            ["decode", "0x7e27…07", "Error", "tokenId: 7n"],
+          ],
+        },
+        names: ["Encode", "Revert", "Decode"],
+        steps: [
+          ["Program", "Write the selector of the error, then its fields.", "Encode the error"],
+          ["Service", "The mock refuses the `eth_call`: code 3, with the data.", "eth_call"],
+          [
+            "Program",
+            "The read fails with the error its function declares, its fields read back.",
+            "Decode the revert",
+          ],
+        ],
+      },
+      {
+        label: "Another error",
+        summary: "Give an error that no contract raises.",
+        demo: {
+          api: "Err.encode(txReverted)",
+          moves: [
+            ["test", ["TxReverted", "selector"], "Error", "AbiError", true],
+            ["pack", ["reason", "its fields"], "Data", "0x7e27…07"],
+          ],
+        },
+        names: ["Check", "Reason"],
+        steps: [
+          ["Program", "A `TxReverted` has no selector: the effect fails.", "Refuse the error"],
+          [
+            "Program",
+            "Its `reason` is the error of the contract. Give that one.",
+            "Encode its reason",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/ev/encode": {
+    question: "Which part of the log holds each field of a `Transfer`?",
+    paths: [
+      {
+        label: "Transfer",
+        summary: "Encode a transfer of 7 from Alice to Bob.",
+        demo: {
+          api: "Ev.encode(Erc20.Transfer, { from, to, value: 7n })",
+          moves: [
+            ["hash", "Transfer(…)", "Topics", "0xddf2…"],
+            ["pack", ["Alice", "Bob"], "Topics", "3 words"],
+            ["pack", ["uint256", "7n"], "Data", "0x00…07"],
+          ],
+        },
+        names: ["Topic", "Indexed", "Data"],
+        steps: [
+          [
+            "Program",
+            "The first topic is the hash of `Transfer(address,address,uint256)`.",
+            "Hash the signature",
+          ],
+          ["Program", "`from` and `to` are indexed: one topic each.", "Encode the indexed"],
+          ["Program", "`value` is not: it goes in the data.", "Encode the others"],
+        ],
+      },
+      {
+        label: "An indexed string",
+        summary: "Encode an event whose indexed field is a text.",
+        demo: {
+          api: "Ev.encode(Named, { name: hash })",
+          moves: [
+            ["hash", "alice", "Name", "0x9c02…"],
+            ["pack", "0x9c02…", "Topics", "2 words"],
+          ],
+        },
+        names: ["Hash", "Indexed"],
+        steps: [
+          ["Program", 'Hash the text yourself: `Hash.keccak256Utf8("alice")`.', "Hash the text"],
+          ["Program", "The topic holds the hash. The text is nowhere in the log.", "Encode it"],
+        ],
+      },
+    ],
+  },
   "reference/tx/options": {
     question: "Which confirmations does a send wait for?",
     paths: [
@@ -952,6 +1142,51 @@ export const operations = {
             "Receive the hash. Other node requests still use the original transport.",
             "Transaction hash",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/tx/sync": {
+    question: "When does the node answer?",
+    paths: [
+      {
+        label: "Tx.sync()",
+        summary: "The node holds its answer until the transaction is in a block.",
+        demo: {
+          api: "Tx.send(call).pipe(Tx.sync())",
+          moves: [
+            ["sign", "nonce 7", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Mined", "block 100"],
+            ["store", "block 100", "Receipt", "success"],
+          ],
+        },
+        names: ["Sign", "Hold", "Receipt"],
+        steps: [
+          ["Signer", "Sign the transaction in your program.", "Local signature"],
+          ["Node", "Take it, and answer once it is in a block.", "sendRawTransactionSync"],
+          ["Program", "The receipt came with the answer. No RPC.", "Receipt"],
+        ],
+      },
+      {
+        label: "Not in time",
+        summary: "No block had it within 5 seconds. The wait goes on.",
+        demo: {
+          api: "Tx.send(call).pipe(Tx.sync())",
+          moves: [
+            ["Node", "0x02…ab", "5 seconds", "not mined"],
+            ["Node", "heads", "Mined", "block 101"],
+            ["Node", "receipt", "Receipt", "success"],
+          ],
+        },
+        names: ["Hold", "Heads", "Receipt"],
+        steps: [
+          [
+            "Node",
+            "Answer that it has the transaction, in no block yet.",
+            "sendRawTransactionSync",
+          ],
+          ["Node", "Look at each new block. Nothing is sent again.", "eth_getBlockByNumber"],
+          ["Node", "Read the receipt once it is mined.", "getTransactionReceipt"],
         ],
       },
     ],
@@ -1130,7 +1365,7 @@ export const operations = {
           api: "Tx.receipt(hash, { errors })",
           moves: [
             ["Node", "0xa1…7e", "Receipt", "#105 ✕", true],
-            ["Node", "replay #104", "Revert", "0x08c3…", true],
+            ["Node", "replay ×2", "Revert", "0x08c3…", true],
             ["decode", "0x08c3…", "Error", "TxReverted", true],
           ],
         },
@@ -1139,7 +1374,7 @@ export const operations = {
           ["Node", "Return a receipt with a reverted status.", "Reverted receipt"],
           [
             "Transport",
-            "Look up the transaction and try `eth_call` at the preceding block to recover the reason.",
+            "Run the transaction again with `eth_call`, on the state before its block and on the state after it.",
             "Replay eth_call",
           ],
           [
@@ -1392,6 +1627,93 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/preview": {
+    question: "What do the calls give and take?",
+    paths: [
+      {
+        label: "Tokens called",
+        summary: "Read both tokens before and after a deposit, in one request.",
+        demo: {
+          api: "Tx.preview([approve, deposit], { from: user })",
+          moves: [
+            ["pack", ["approve", "deposit"], "Outcomes", "4 calls"],
+            ["Node", "eth_simulateV1", "Outcomes", "4 answers"],
+            ["decode", "250 → 150", "USDC", "−100"],
+            ["decode", "0 → 86.9", "Shares", "+86.9"],
+          ],
+        },
+        names: ["Pack", "Simulate", "Given", "Got"],
+        steps: [
+          [
+            "Program",
+            "Put the same read before the calls and after them, sent from the zero address.",
+            "read · calls · read",
+          ],
+          [
+            "Node",
+            "Run them in order in one made-up block. The two targets are read at once.",
+            "1 × eth_simulateV1",
+          ],
+          ["Program", "Subtract the two balances of USDC. The user gives 100.", "−100 USDC"],
+          [
+            "Program",
+            "Subtract the two balances of the vault. Nothing was signed or sent.",
+            "+86.9 shares",
+          ],
+        ],
+      },
+      {
+        label: "Found in events",
+        summary: "Ask again when an event names a token that was not read.",
+        demo: {
+          api: "Tx.preview(deposit, { from: user })",
+          moves: [
+            ["Node", "eth_simulateV1", "Events", "USDC"],
+            ["queue", ["vault", "USDC"], "To read", "2"],
+            ["Node", "eth_simulateV1", "Changes", "0x01…5a"],
+            ["decode", "both reads", "Changes", "2"],
+          ],
+        },
+        names: ["Simulate", "Find", "Again", "Changes"],
+        steps: [
+          [
+            "Node",
+            "The deposit alone is called. Its `Transfer` event says that USDC moved too.",
+            "eth_simulateV1",
+          ],
+          ["Program", "Add USDC to what is read. Named in `tokens`, it was there.", "vault · USDC"],
+          ["Node", "Run the same block with both tokens read.", "eth_simulateV1"],
+          ["Program", "Give what changed. There is no third request.", "2 changes"],
+        ],
+      },
+      {
+        label: "Cannot be read",
+        summary: "Say which token moved when its balance does not answer.",
+        demo: {
+          api: "Tx.preview(calls, { from: user })",
+          moves: [
+            ["Node", "eth_simulateV1", "Events", "2 tokens"],
+            ["Node", "eth_simulateV1", "Balance", "Reverted", true],
+            ["decode", "both reads", "Unread", "1 token"],
+          ],
+        },
+        names: ["Simulate", "Read", "Unread"],
+        steps: [
+          ["Node", "The events of the calls name two tokens for the account.", "2 tokens"],
+          [
+            "Node",
+            "One `balanceOf` reverts. Each read has its own gas, so the other one answers.",
+            "1 of 2 read",
+          ],
+          [
+            "Program",
+            "Give the change that is known, and the address of the other in `unread`.",
+            "changes · unread",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/tx/submit": {
     question: "What does the wallet return before inclusion?",
     paths: [
@@ -1433,6 +1755,95 @@ export const operations = {
           ["Program", "Encode the calls of a single multi-call step.", "Encode batch"],
           ["Wallet", "Check the chain and accept `wallet_sendCalls`.", "wallet_sendCalls"],
           ["Program", "Keep the batch handle. Only this wallet knows its status.", "Batch handle"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/speed-up": {
+    question: "Two transactions at one nonce: which one is mined?",
+    paths: [
+      {
+        label: "Speed up",
+        summary: "Send the same call again with more fees. The wait gives its receipt.",
+        demo: {
+          api: "Tx.speedUp(pending)",
+          moves: [
+            ["Node", "fees", "Price", "10 gwei"],
+            ["sign", "nonce 7", "Hash", "0xc2…5d"],
+            ["Node", "0xc2…5d", "Hash", "Accepted"],
+            ["Node", "0xc2…5d", "Receipt", "#104"],
+          ],
+        },
+        names: ["Fees", "Sign", "Send", "Receipt"],
+        steps: [
+          [
+            "Node",
+            "Return the fees it suggests now. A raise is an eighth, or these when they are higher.",
+            "Fees of now",
+          ],
+          [
+            "Signer",
+            "Sign the same call at the same nonce, with the same gas and more fees.",
+            "Nonce 7 again",
+          ],
+          ["Node", "Put it in the place of the first transaction, in its pool.", "Replaced"],
+          ["Node", "Return its receipt. `Tx.wait` gives it.", "Mined receipt"],
+        ],
+      },
+      {
+        label: "Cancel in time",
+        summary: "Nothing takes the nonce of the payment, which can never be mined after that.",
+        demo: {
+          api: "Tx.cancel(pending)",
+          moves: [
+            ["sign", ["to: me", "value: 0"], "Cancel", "0xe7…30"],
+            ["Node", "0xe7…30", "Cancel", "Accepted"],
+            ["Node", "0xe7…30", "Mined", "#104"],
+            ["decode", "0xe7…30", "Payment", "Dropped"],
+          ],
+        },
+        names: ["Sign", "Send", "Mined", "Dropped"],
+        steps: [
+          [
+            "Signer",
+            "Sign an empty transaction to the account itself, at the nonce of the payment.",
+            "Empty transaction",
+          ],
+          ["Node", "Put it in the place of the payment, in its pool.", "Replaced"],
+          ["Node", "Say that this one is in a block. It took the nonce.", "Nonce taken"],
+          [
+            "Program",
+            "`Tx.wait` fails with `Tx.Dropped`, reason `Cancelled`. Nothing was paid.",
+            "Cancelled",
+          ],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "A block took the payment first. The wait gives its receipt.",
+        demo: {
+          api: "Tx.wait(yield* Tx.cancel(pending))",
+          moves: [
+            ["Node", "0xe7…30", "Cancel", "Accepted"],
+            ["Node", "0xe7…30", "Mined", "No"],
+            ["Node", "0x9f…1a", "Mined", "#104"],
+            ["decode", "#104", "Payment", "Paid"],
+          ],
+        },
+        names: ["Send", "Lookup", "Mined", "Paid"],
+        steps: [
+          [
+            "Node",
+            "Accept the cancellation. Another node has put the payment in a block already.",
+            "Cancellation sent",
+          ],
+          ["Node", "Say that the cancellation is in no block.", "Not mined"],
+          ["Node", "Return the receipt of the payment.", "Mined receipt"],
+          [
+            "Program",
+            "`Tx.wait` gives that receipt: the payment was made, and the cancellation did nothing.",
+            "Paid",
+          ],
         ],
       },
     ],
@@ -1492,6 +1903,66 @@ export const operations = {
             "Mined receipt",
           ],
           ["Program", "Check the requested depth before returning the receipt.", "Check depth"],
+        ],
+      },
+      {
+        label: "Sped up",
+        summary: "Find the same call under another hash, and give its receipt.",
+        demo: {
+          api: "Tx.wait(pending)",
+          moves: [
+            ["Node", "0x9f…1a", "Receipt", "null"],
+            ["Node", "count", "Nonce 7", "Taken"],
+            ["Node", "block 104", "Taker", "0xc2…5d"],
+            ["Node", "0xc2…5d", "Receipt", "#104"],
+          ],
+        },
+        names: ["Pending", "Nonce", "Taker", "Receipt"],
+        steps: [
+          [
+            "Node",
+            "Return no receipt: the wallet sent the call again with more fees.",
+            "No receipt",
+          ],
+          [
+            "Node",
+            "`eth_getTransactionCount` is past the nonce, at two heads and for 10 seconds.",
+            "Nonce taken",
+          ],
+          [
+            "Node",
+            "Return the block that took the nonce. It holds the same call under another hash.",
+            "Same call",
+          ],
+          ["Node", "Return the receipt of the new hash. The wait gives it.", "Mined receipt"],
+        ],
+      },
+      {
+        label: "Another call",
+        summary: "Another call took the nonce: this one is over, and can be signed again.",
+        demo: {
+          api: "Tx.wait(pending)",
+          moves: [
+            ["Node", "0x9f…1a", "Receipt", "null"],
+            ["Node", "count", "Nonce 7", "Taken"],
+            ["Node", "block 104", "Taker", "0xe7…30"],
+            ["test", ["call A", "call B"], "Receipt", "TxDropped", true],
+          ],
+        },
+        names: ["Pending", "Nonce", "Taker", "Dropped"],
+        steps: [
+          ["Node", "Return no receipt for the hash.", "No receipt"],
+          [
+            "Node",
+            "`eth_getTransactionCount` is past the nonce, at two heads and for 10 seconds.",
+            "Nonce taken",
+          ],
+          ["Node", "Return the block that took the nonce. It holds another call.", "Another call"],
+          [
+            "Program",
+            "Once that one is deep enough, fail with `TxDropped` and its hash in `replacedBy`.",
+            "TxDropped",
+          ],
         ],
       },
       {

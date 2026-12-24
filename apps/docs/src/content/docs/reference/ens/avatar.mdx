@@ -100,16 +100,20 @@ The name, as it was typed. It is normalised by the rules of
 
 The URI of a token is chosen by its contract: like a gateway of an
 [offchain name](/reference/ens/#offchain-names), it is a server someone else chose. It is sent
-one `GET`, with nothing added and no trace header, and it is bounded the same way: `https`
-only, ten seconds, 10 MiB.
+one `GET`, with no cookie and no trace header. It is bounded the same way: `https`, a domain name,
+ten seconds, 10 MiB.
+
+A redirect is followed, since Arweave's gateway answers with one. With
+[`hosts`](/reference/ens/layer/#optionshosts-optional) on the layer, only those are asked, and no
+redirect is followed.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
-| `EnsError` | `"Gateway"` | a gateway of an offchain name did not answer, for the record |
-| `EnsError` | `"Resolver"` | the record is not text, the Universal Resolver reverted, or there is no contract at its address |
+| `EnsError` | `InvalidName` | the name does not normalise: nothing was sent |
+| `EnsError` | `Gateway` | a gateway of an offchain name did not answer, for the record |
+| `EnsError` | `Resolver` | the record is not text, the Universal Resolver reverted, or there is no contract at its address |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered the read of the record with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached for the record |
 

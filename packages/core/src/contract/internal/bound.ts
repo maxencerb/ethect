@@ -13,7 +13,7 @@ import type * as Fn from "../Fn.ts";
 
 /** What a call is made of: an address, the data of a function or raw bytes, and ether. */
 interface Bound {
-  to: Address.Address;
+  to: Address.Address | undefined;
   data: Fn.Data<any, any, any, any> | Hex.Hex;
   value: bigint | undefined;
 }
@@ -27,7 +27,13 @@ function toJSON(this: Bound) {
   const { to, data, value } = this;
   return typeof data === "string"
     ? { to, data }
-    : { to, function: data.fn.name, args: data.args, ...(value && { value }) };
+    : {
+        to,
+        function: data.fn.name,
+        args: data.args,
+        ...(value && { value }),
+        ...(data.suffix && { suffix: data.suffix }),
+      };
 }
 
 /** The reader, as `Context.getOrUndefined` looks a service up: by its key alone. */
@@ -58,10 +64,10 @@ export const Read = function (this: Bound, to: Address.Address, data: Bound["dat
 } as unknown as new (to: Address.Address | undefined, data: Bound["data"]) => Bound;
 Read.prototype = reading;
 
-/** A call to send, at an address: data, with a `pipe`. */
+/** A call to send, at an address, or at none for a deployment: data, with a `pipe`. */
 export const Write = function (
   this: Bound,
-  to: Address.Address,
+  to: Address.Address | undefined,
   data: Fn.Data<any, any, any, any>,
   value: bigint | undefined,
 ) {
@@ -69,7 +75,7 @@ export const Write = function (
   this.data = data;
   this.value = value;
 } as unknown as new (
-  to: Address.Address,
+  to: Address.Address | undefined,
   data: Fn.Data<any, any, any, any>,
   value: bigint | undefined,
 ) => Bound;
@@ -100,7 +106,9 @@ interface Held {
   args: ReadonlyArray<unknown>;
 }
 
-/** The data of a function: the function and its arguments, and `at`, which puts it at an address. */
+/**
+ * The data of a function: the function and its arguments, and `at`, which puts it at an address.
+ */
 export const Data = function (this: Held, fn: Fn.Any, args: ReadonlyArray<unknown>) {
   this.fn = fn;
   this.args = args;

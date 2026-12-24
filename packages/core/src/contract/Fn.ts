@@ -16,6 +16,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
 import { define, withRules } from "./internal/define.ts";
+import { calledOf } from "./internal/called.ts";
 import { firstOf as firstOfFunctions } from "./internal/firstOf.ts";
 import type * as Revert from "./Revert.ts";
 import * as Internal from "./internal/function.ts";
@@ -52,7 +53,9 @@ export interface Fn<
   /** `0x70a08231` */
   readonly selector: Hex.Hex;
   readonly mutability: M;
-  /** What it is made of: the types of its inputs and outputs, and its errors. Read by the library. */
+  /**
+   * What it is made of: the types of its inputs and outputs, and its errors. Read by the library.
+   */
   readonly [Internal.TypeId]: Internal.Definition<F>;
 }
 
@@ -70,6 +73,8 @@ export interface Fn<
 export interface Data<out A, out E = never, out M extends Mutability = Mutability, out F = never> {
   readonly fn: Fn<string, any, A, E, M, F>;
   readonly args: ReadonlyArray<unknown>;
+  /** Bytes after its calldata, which the function does not read (`Call.suffix`). */
+  readonly suffix?: Hex.Hex | undefined;
   /**
    * The call of it at an address, `balanceOf(owner).at(USDC)`: an effect when the function only
    * reads, data to send otherwise.
@@ -269,10 +274,16 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
 export const pure: Definer<"pure"> = definer("pure");
 
-/** Defines a function that reads the chain. Its data at an address is a read: `balanceOf(owner).at(USDC)`. */
+/**
+ * Defines a function that reads the chain. Its data at an address is a read:
+ * `balanceOf(owner).at(USDC)`.
+ */
 export const view: Definer<"view"> = definer("view");
 
-/** Defines a function that writes. Its data at an address is sent: `transfer(to, amount).at(USDC).pipe(Tx.send)`. */
+/**
+ * Defines a function that writes. Its data at an address is sent:
+ * `transfer(to, amount).at(USDC).pipe(Tx.send)`.
+ */
 export const nonpayable: Definer<"nonpayable"> = definer("nonpayable");
 
 /** Defines a function that writes and takes ether: a call of it carries `value`. */
@@ -290,7 +301,7 @@ export const is = (definition: unknown): definition is Any =>
  * An argument a type of your own refuses fails with its error, beside `AbiError`.
  */
 export const encode = <F>(data: Data<any, any, any, F>): Effect.Effect<Hex.Hex, AbiError | F> =>
-  effectOf(() => Internal.encodeInput(data.fn, data.args)) as Effect.Effect<Hex.Hex, AbiError | F>;
+  effectOf(() => Internal.encodeData(data)) as Effect.Effect<Hex.Hex, AbiError | F>;
 
 /** What the function returned, from the bytes a node answered. */
 export const decode = <A, F>(
@@ -299,6 +310,68 @@ export const decode = <A, F>(
 ): Effect.Effect<A, AbiError | F> =>
   effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;
 
+/**
+ * The bytes a node answers when a call of a function returned `output`: `Fn.decode` the other
+ * way. For what answers in place of a contract: a mock of a node, a gateway of offchain lookups.
+ * The calldata of a call is `Fn.encode`.
+ *
+ * ```ts
+ * const answer = yield* Fn.encodeOutput(Erc20.balanceOf, 7n); // "0x0000…0007"
+ * ```
+ *
+ * A function that returns nothing answers `0x`. One of `Fn.optional` answers `0x` for `None`, and
+ * one of `Fn.firstOf` the bytes of the first of its functions that can return the value.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const encodeOutput = <A, F>(
+  fn: Fn<string, any, A, any, any, F>,
+  output: NoInfer<A>,
+): Effect.Effect<Hex.Hex, AbiError | F> =>
+  effectOf(() => Internal.encodeOutput(fn, output)) as Effect.Effect<Hex.Hex, AbiError | F>;
+
+/** A call read back from its calldata: the function called, its name, and its arguments. */
+export type Called<F extends Any> =
+  F extends Fn<infer Name, infer Args, any, any, any, any>
+    ? { readonly name: Name; readonly fn: F; readonly args: Args }
+    : never;
+
+/**
+ * The call that calldata makes, when it is a call of one of these functions: found by its
+ * selector, with its arguments decoded. What a wallet shows before it signs, and what an
+ * explorer shows after. `name` tells the functions apart, with the arguments of each:
+ *
+ * ```ts
+ * const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.approve], calldata);
+ * if (call.name === "transfer") call.args; // [to: Address, value: bigint]
+ * ```
+ *
+ * Calldata of any other function fails with an `AbiError`.
+ *
+ * ```text
+ * service   none
+ * RPC       none
+ * ```
+ */
+export const decodeCall = <const Functions extends ReadonlyArray<Any>>(
+  functions: Functions,
+  data: Hex.Hex,
+): Effect.Effect<
+  Called<Functions[number]>,
+  | AbiError
+  | (Functions[number] extends infer Each
+      ? Each extends Fn<string, any, any, any, any, infer F>
+        ? // `any` is that of `Fn.Any`, for a list built at run time: it would hide `AbiError`
+          0 extends 1 & F
+          ? never
+          : F
+        : never
+      : never)
+> => effectOf(() => calledOf(functions, data)) as never;
+
 /** The rules a function takes, by its mutability. */
 export interface RulesBy<A, E> {
   readonly view: Rules<A, E>;
@@ -306,7 +379,9 @@ export interface RulesBy<A, E> {
   readonly nonpayable: NoSideEffects<A, E>;
 }
 
-/** The mutability of a function with rules: a nonpayable one said to have no side effects is a view. */
+/**
+ * The mutability of a function with rules: a nonpayable one said to have no side effects is a view.
+ */
 export interface ReadAs<M> {
   readonly view: M;
   readonly pure: M;

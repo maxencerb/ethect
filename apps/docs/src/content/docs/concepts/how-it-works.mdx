@@ -11,12 +11,13 @@ library asks one of them or both, and its type says which.
 
 <TwoServices />
 
-```ts {6,8}
+```ts {7,9}
 import { Erc20, Tx, type Address } from "@ethect/core";
 
 declare const USDC: Address.Address, me: Address.Address, to: Address.Address;
 
-// Effect<bigint, …, Call.Reader | Transport>: a read asks the node, through the reader
+// Effect<bigint, …, Call.Reader | Transport>:
+//   a read asks the node, through the reader
 const balance = Erc20(USDC).balanceOf(me);
 // Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
 const sent = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send);
@@ -34,7 +35,7 @@ Each service is provided by a `Layer`, once, where the program runs.
 | [`Transport`](/reference/transport/) | a node | `Transport.layer` with `Transport.http`, `Transport.webSocket`, `Transport.ipc` or `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/). The same layer gives the [`Call.Reader`](/reference/call/reader/) that sends reads |
 | [`Signer`](/reference/signer/) | what signs | `Signer.privateKey` and `Signer.fromSign` for a key, `Signer.wallet` and `Signer.connected` for a wallet |
 
-```ts {7,10,19}
+```ts {7,10,22}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -48,13 +49,17 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 // A page in a browser, read from the bottom up.
-const App = Signer.connected().pipe( // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.layer()), // 3. which wallet is connected
+const App = Signer.connected().pipe(
+  // 4. signs with the connected wallet
+  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node
   Layer.provide(FetchHttpClient.layer),
@@ -77,7 +82,7 @@ No function chooses between the node and the wallet. Each need has one home.
 | --- | --- | --- |
 | Reads, simulations, logs, blocks | `Transport` | `eth_call`, `eth_getLogs`, `eth_subscribe` |
 | Accounts, and what the wallet can batch | `Signer` | `eth_accounts`, `wallet_getCapabilities` |
-| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls |
+| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls and for a smart account |
 | Signing, with a key | `Signer`, in the process | no request |
 | Nonce, fees and gas for a key | `Transport` | `eth_getTransactionCount`, `eth_maxPriorityFeePerGas`, `eth_estimateGas` |
 | Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |
@@ -158,7 +163,7 @@ Eth.getBalance.result; // schema: a hex quantity, decoded to bigint
 The same schema runs both ways, so a test can answer in place of a node with typed values: see
 [`MockProvider`](/reference/testing/mock-provider/). A definition is a pure value, so a
 bundler drops the ones a program does not call: see
-[bundle size](/getting-started/installation/#bundle-size).
+[bundle size](/getting-started/bundle-size/).
 
 ## The parts you can replace
 

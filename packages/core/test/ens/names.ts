@@ -60,6 +60,7 @@ export const make = (options: {
   readonly http?: { readonly layer: Layer.Layer<HttpClient.HttpClient> };
   readonly chainId?: number;
   readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
+  readonly hosts?: ReadonlyArray<string>;
 }) => {
   const requests: Array<Call.Request> = [];
   const reader: Call.How = {
@@ -81,13 +82,17 @@ export const make = (options: {
       },
     }),
   );
-  const { gateways } = options;
+  const { gateways, hosts } = options;
   return {
     /** Every read the reader was given, in order. */
     requests: requests as ReadonlyArray<Call.Request>,
     /** The methods the node itself was asked. */
     asked: asked as ReadonlyArray<string>,
-    layer: Ens.layer({ resolver: UNIVERSAL, ...(gateways && { gateways }) }).pipe(
+    layer: Ens.layer({
+      resolver: UNIVERSAL,
+      ...(gateways && { gateways }),
+      ...(hosts && { hosts }),
+    }).pipe(
       Layer.provide(node),
       Layer.provide((options.http ?? FakeHttp.none).layer),
       Layer.provide(Call.reader(reader)),

@@ -11,5 +11,6 @@ export const arbitrumSepolia: Chain.Chain = Chain.make({
   explorers: [{ name: "Arbiscan", url: "https://sepolia.arbiscan.io" }],
   blockTime: Duration.millis(250),
   contracts: { multicall3: multicall3(81_930n) },
+  sourceId: 11_155_111,
   testnet: true,
 });

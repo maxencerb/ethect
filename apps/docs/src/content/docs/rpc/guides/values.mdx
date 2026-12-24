@@ -22,11 +22,12 @@ A quantity is a `bigint` when it can outgrow what a JavaScript `number` holds ex
 
 | `bigint` | `number` |
 | --- | --- |
-| wei: balances, values, fees, gas prices | chain ids |
-| gas: limits, usage | nonces |
+| wei: balances, values, fees, gas prices | chain ids of a node, a wallet or a transaction |
+| gas: limits, usage | nonces of an account or a transaction |
 | block numbers | positions: `transactionIndex`, `logIndex` |
 | timestamps | counts: transactions in a block, uncles, pending transactions |
 | sizes | `yParity`, the block count of `Eth.feeHistory` |
+| the chain id and the nonce of an [`Authorization`](/rpc/types/authorization/) | |
 
 ```ts {6-8}
 import { Effect } from "effect";
@@ -42,6 +43,8 @@ const receiptOf = (hash: `0x${string}`) =>
 
 - **Never mixed.** A `bigint` field is a `bigint` on every type that has it. A block number is
   never a `number` anywhere.
+- **An authorization is a claim.** Whoever sends one writes what they want in it, and a block
+  holds it all the same. Its chain id and its nonce are `bigint`, to be read whatever they are.
 - **Checked on the way out.** A negative `bigint`, or a `number` that is not a safe
   non-negative integer, fails with a `CodecError` on the params before anything is sent.
 - **Written in the shortest form.** `0n` is sent as `"0x0"` and `255n` as `"0xff"`. Leading
@@ -57,12 +60,15 @@ const receiptOf = (hash: `0x${string}`) =>
 An address in code is always lowercase, and it is a branded type: a plain string is not
 accepted where an address is expected.
 
-```ts {3-4}
+```ts {3-6}
 import { Address } from "@ethect/core";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 // "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
-const display = Address.checksum(ADDRESS); // "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+const display = Address.checksum(ADDRESS);
+// "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
 ```
 
 | Rule | Why |
@@ -144,7 +150,8 @@ A code is matched by value, so `"0x02"` is `"eip1559"` too. A transaction a node
 a `type` is read as `"legacy"`.
 
 A transaction of a type the library has no name for still decodes. Its `type` is the raw type
-byte, and it carries the fields every transaction has.
+byte, and [some of the usual fields may be
+absent](/rpc/types/transaction/#a-type-ethect-does-not-know).
 
 ## Fields that can be missing
 

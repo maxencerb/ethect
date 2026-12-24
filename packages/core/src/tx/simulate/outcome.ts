@@ -5,15 +5,24 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
+import type * as BlockOverride from "../../rpc/shapes/execution/BlockOverride.ts";
+import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 
-/** What is simulated: the calls as transactions carry them, their sender, and the state they run on. */
+/**
+ * What is simulated: the calls as transactions carry them, their sender, and the state and the
+ * block they run on.
+ */
 export interface Simulated {
   readonly from: Address.Address;
   readonly calls: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
   readonly stateOverride: StateOverride.StateOverride | undefined;
+  readonly blockOverride: BlockOverride.BlockOverride | undefined;
+  /** What the first transaction carries: the accounts that take code before the calls run. */
+  readonly authorizationList?: Authorization.List | undefined;
 }
 
 /** What one call did. */
@@ -23,6 +32,8 @@ export interface Outcome {
   readonly data: Hex.Hex;
   /** What the node said of a call that failed and did not revert, when it said something. */
   readonly cause?: RpcError;
+  /** What it logged, from the one way that says it. A call that failed logged nothing. */
+  readonly logs?: ReadonlyArray<Log.Log>;
 }
 
 /** What a node answered: an outcome per call, up to the first that failed at least. */
@@ -30,6 +41,8 @@ export interface Answer {
   readonly outcomes: ReadonlyArray<Outcome>;
   /** A gas limit for each call as its own transaction, from the one way that measures it. */
   readonly gas: ReadonlyArray<bigint> | undefined;
+  /** The code of the sender at the block, when it was asked on the way. */
+  readonly senderCode?: Hex.Hex;
 }
 
 /**
@@ -46,4 +59,11 @@ export class NotServed extends Data.TaggedError("NotServed")<{
 export const transaction = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
-): TransactionRequest.TransactionRequest => ({ from, data, value, ...(to && { to }) });
+  authorizationList?: Authorization.List,
+): TransactionRequest.TransactionRequest => ({
+  from,
+  data,
+  value,
+  ...(to && { to }),
+  ...(authorizationList && { authorizationList }),
+});

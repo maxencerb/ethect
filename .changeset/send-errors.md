@@ -2,59 +2,40 @@
 "@ethect/core": minor
 ---
 
-A send says why it was refused, and `Tx.estimate` says what it costs before it is sent.
+pr: #117
 
-**Seven reasons on `Signer.Error`, the same for a wallet and for a key:** `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"`, `"RequestPending"` and `"Unsupported"`. They are the same whichever client or wallet answered, and `cause` is that answer. The guide [When a send fails](https://ethect.dev/guides/send-errors/) has a sentence to show for each.
+A send says why it was refused, the same for a wallet and for a key, and `Tx.estimate` says what it costs before it is sent.
 
 ```ts
+const { fee, maxFee } = yield* Tx.estimate(call, { from: me });
+
 Tx.send(call).pipe(
-  Effect.catchTag("SignerError", (error) => {
-    switch (error.reason) {
-      case "InsufficientFunds":
-        return show("You do not have enough ETH to pay the network fee");
-      case "RequestPending":
-        return show("Your wallet has a request open. Answer it there, then try again");
-      default:
-        return show(error.message);
-    }
-  }),
-);
-```
-
-**`Tx.estimate(calls, options?)`** gives `{ fee, maxFee, fields }`, in wei. It needs a node and no signer, takes one call or several, and works even when the account cannot pay. On Ethereum, `Tx.send(calls, { fields })` with a key pays no more than `maxFee`. Optimism, Base and similar rollups add a fee that is not in it.
-
-```ts
-const { fee, maxFee, fields } = yield* Tx.estimate(call, { from: me });
-```
-
-**Fixed: a lost answer never leads to a second payment.** With a key, when the answer to a transaction was lost, the send now ends with its hash, or with the `TransportError` of the lost answer. It signed the same payment again, at the next nonce, when the next answer was "nonce too low" and came from a node that was behind. "already known" is no longer enough either: the node is asked for the transaction, since Nethermind also says it of what it has just refused.
-
-**Breaking: a refused transaction is a `Signer.Error`, no longer an `RpcError`, with a key and with `TestSigner`.** `Signer.signTransaction` too. This one compiles as before and no longer runs, so look for it. Completion offers those reasons on an `RpcError` because `eth_simulateV1` has codes for them: a send never fails with them.
-
-```ts
-// before
-Tx.send(call).pipe(Effect.catchTag("RpcError", (error) => show(error.message)));
-// compiles, and never runs
-Tx.send(call).pipe(Effect.catchReason("RpcError", "InsufficientFunds", () => show("Not enough ETH")));
-
-// after
-Tx.send(call).pipe(
-  Effect.catchIf(
-    (error) => error._tag === "SignerError" && error.reason === "InsufficientFunds",
-    () => show("Not enough ETH"),
+  Effect.catchReason("SignerError", "InsufficientFunds", () =>
+    show("You do not have enough ETH to pay the network fee"),
   ),
 );
 ```
 
-What a node says in words that are not known, and "nonce too low", stay an `RpcError`.
+[When a send fails](https://ethect.dev/guides/send-errors/) has a sentence to show for each reason. `Tx.estimate` works for an account that cannot pay: see [its page](https://ethect.dev/reference/tx/estimate/).
 
-**Breaking: a wallet's answer that was `"Unknown"` may have a reason of its own.** `4200`, `-32601` and `-32004` are `"Unsupported"`, a request that is already open is `"RequestPending"`, and a refusal of the node behind the wallet is one of the reasons above.
+**Breaking: a refused transaction is a `Signer.Error`, and no longer an `RpcError`, with a key and with `TestSigner`.** `Signer.signTransaction` too. **The old code compiles and no longer runs: look for `catchTag("RpcError")` around a send.** What the node says in words nobody knows, and "nonce too low", stay an `RpcError`.
 
 ```ts
 // before
-if (error.reason === "Unknown" && error.cause?._tag === "RpcError" && error.cause.code === -32002) openWallet();
+Tx.send(call).pipe(Effect.catchTag("RpcError", (error) => show(error.message)));
 // after
-if (error.reason === "RequestPending") openWallet();
+Tx.send(call).pipe(Effect.catchTag("SignerError", (error) => show(error.message)));
 ```
 
-A `switch` over every `reason` with no `default` has seven more to name.
+**Breaking: what a wallet answered may have a reason of its own, where it was `Unknown`.** The codes 4200, -32601 and -32004 are `Unsupported`, and a request that is already open is `RequestPending`. A refusal with the code 5000 is a `SignerRejected`, and the revert of a call is a `Tx.Reverted`.
+
+```ts
+// before
+const isOpen = error.reason === "Unknown" && error.cause?._tag === "RpcError" && error.cause.code === -32002;
+// after
+const isOpen = error.reason._tag === "RequestPending";
+```
+
+**Breaking: a `switch` over every `reason` of a `Signer.Error` has eight more:** `InsufficientFunds`, `FeeTooLow`, `GasTooLow`, `AlreadyKnown`, `ReplacementUnderpriced`, `MissingNonce`, `RequestPending` and `Unsupported`.
+
+Two reasons changed. When its node is silent, a signer says `Unknown`, where some said `Disconnected`: that one asks a user to connect. An account that cannot pay is an `RpcError` `InsufficientFunds` in `Tx.simulate`, also on zkSync, where it was a revert.

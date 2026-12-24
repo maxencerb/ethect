@@ -3,20 +3,13 @@
  * asks it, and the functions of a resolver it is asked with.
  */
 import * as Abi from "../abi/Abi.ts";
+import { HttpError } from "../call/ccip/batch.ts";
 import * as Err from "../contract/Err.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
-import type * as Address from "../primitives/Address.ts";
 
-/** The Universal Resolver on mainnet, created at block 23,085,558. */
-export const mainnet = "0xeeeeeeee14d718c2b47d9923deab1335e144eeee" as Address.Address;
-
-/**
- * Passed as the gateways of a lookup: it tells the Universal Resolver that the
- * client answers a batch of offchain lookups itself, by asking each gateway.
- * Without it, the batch is sent to a server the Universal Resolver names.
- */
-export const LOCAL_BATCH = "x-batch-gateway:true";
+/** The Universal Resolver on mainnet. */
+export { ENS_UNIVERSAL_RESOLVER as mainnet } from "../internal/addresses.ts";
 
 /** The name has no resolver. */
 export class ResolverNotFound extends Err.make("ResolverNotFound", { name: Abi.bytes }) {}
@@ -41,12 +34,6 @@ export class ReverseAddressMismatch extends Err.make("ReverseAddressMismatch", {
 /** The resolver reverted, with `errorData`. */
 export class ResolverError extends Err.make("ResolverError", { errorData: Abi.bytes }) {}
 
-/** A gateway of an offchain lookup answered with an HTTP error. */
-export class HttpError extends Err.make("HttpError", {
-  status: Abi.uint16,
-  message: Abi.string,
-}) {}
-
 const errors = [
   ResolverNotFound,
   ResolverNotContract,
@@ -66,6 +53,28 @@ export const resolve = Fn.view<[name: _, data: _, gateways: _]>()("resolveWithGa
   errors,
 });
 
+/**
+ * The resolver of a name, DNS-encoded: its own, else the one of the closest parent that has
+ * one (ENSIP-10). The zero address when there is none. For a name of ENSv1 it is a relay, the
+ * same for all of them, which says with {@link getResolver} the one it asks.
+ */
+export const findResolver = Fn.view<[name: _]>()("findResolver", {
+  inputs: [Abi.bytes],
+  outputs: { resolver: Abi.address, node: Abi.bytes32, offset: Abi.uint256 },
+});
+
+/** The resolver behind a relay, and whether it is on another chain (`ICompositeResolver`). */
+export const getResolver = Fn.view<[name: _]>()("getResolver", {
+  inputs: [Abi.bytes],
+  outputs: { resolver: Abi.address, offchain: Abi.bool },
+});
+
+/** Whether a contract has an interface (ERC-165). */
+export const supportsInterface = Fn.view<[id: _]>()("supportsInterface", {
+  inputs: [Abi.bytes4],
+  output: Abi.bool,
+});
+
 /** The primary name of an address on the chain of a coin type, checked to resolve back to it. */
 export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("reverseWithGateways", {
   inputs: [Abi.bytes, Abi.uint256, Abi.array(Abi.string)],
@@ -76,7 +85,10 @@ export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("revers
 /** A resolver's address record, for Ethereum. */
 export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], output: Abi.address });
 
-/** A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain writes it. */
+/**
+ * A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain
+ * writes it.
+ */
 export const addrOf = Fn.view<[node: _, coinType: _]>()("addr", {
   inputs: [Abi.bytes32, Abi.uint256],
   output: Abi.bytes,

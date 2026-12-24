@@ -1,4 +1,4 @@
-import type { Indexed, Type } from "../abi/Type.ts";
+import type { Indexed, Reference, Type } from "../abi/Type.ts";
 
 /**
  * The fields of a struct as they are, or a message no value satisfies where a
@@ -22,6 +22,26 @@ export type Solidity<F> = {
  */
 export type TypeOf<F> = {
   readonly [K in keyof F]: F[K] extends Type<infer T, any> ? T : never;
+} & {};
+
+/** The name of a field named `message` that is no text: the first that no other field has. */
+type Free<F, Name extends string = "message_"> = Name extends keyof F ? Free<F, `${Name}_`> : Name;
+
+/**
+ * What an error of these fields holds. `message` is the error in words: a field of that name
+ * is one when it is an `Abi.string`, and is `message_` otherwise, or the next name that is free.
+ * Shown as the object it is.
+ */
+export type ErrorFieldsOf<F> = {
+  readonly [
+    K in keyof F as K extends "message"
+      ? F[K] extends Reference<infer T, any>
+        ? string extends T
+          ? K
+          : Free<F>
+        : Free<F>
+      : K
+  ]: F[K] extends Type<infer T, any> ? T : never;
 } & {};
 
 /** What a tuple of these types is in TypeScript. */

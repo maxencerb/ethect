@@ -1,0 +1,78 @@
+/**
+ * Passkeys: keys of the P-256 curve that a device or a password manager keeps, and that sign once
+ * the person shows a finger, a face or a PIN. The key never reaches the page, and there is
+ * nothing for the person to write down.
+ *
+ * A smart account can have one as its owner: `SmartAccount.coinbasePasskey`.
+ */
+import { Effect, Schema } from "effect";
+import * as Hex from "../primitives/Hex.ts";
+import type { SignerError, SignerRejected } from "../signer/errors.ts";
+import { Passkey } from "./passkey/service.ts";
+
+export { browser } from "./passkey/browser.ts";
+export { Passkey } from "./passkey/service.ts";
+
+/**
+ * What an app remembers of a passkey. Nothing in it is secret. The public key is given once, when
+ * the passkey is made: without it the address of the account is lost to the app.
+ */
+export interface Credential {
+  /** What the browser calls it, in base64 for URLs. */
+  readonly id: string;
+  /** `x ‖ y`, 64 bytes. */
+  readonly publicKey: Hex.Hex;
+  /** The domain it was made for, when the page said one. */
+  readonly rpId?: string;
+}
+
+/** The type of {@link credentialSchema}, under a name: the types built on it stay short. */
+export interface credentialSchema extends Schema.Codec<
+  Credential,
+  { readonly id: string; readonly publicKey: string; readonly rpId?: string }
+> {}
+
+/** The schema of a {@link Credential}, to store one and to read it back. */
+export const credentialSchema: credentialSchema = Schema.Struct({
+  id: Schema.String,
+  publicKey: Hex.sized(64),
+  rpId: Schema.optionalKey(Schema.String),
+});
+
+/** How a passkey is made. */
+export interface CreateOptions {
+  /** What the person sees when they pick one of their passkeys: an e-mail, a name. */
+  readonly name: string;
+  /** The app, as the dialog calls it. Default: the host of the page. */
+  readonly app?: string;
+  /**
+   * The domain the passkey is for: the one of the page, which is the default, or one above it. A
+   * passkey made for `example.com` signs on `app.example.com` too.
+   */
+  readonly rpId?: string;
+}
+
+/** What a passkey gives when it signs a challenge. */
+export interface Assertion {
+  /** What the authenticator says: a hash of the domain, and whether it saw the person. */
+  readonly authenticatorData: Hex.Hex;
+  /** The JSON the browser made, with the challenge and the origin of the page. */
+  readonly clientDataJson: string;
+  readonly r: bigint;
+  /** Either of its two values: a contract is given the lower one. */
+  readonly s: bigint;
+}
+
+/**
+ * Makes a passkey. The browser shows its dialog, and a person who closes it is a
+ * `Signer.Rejected`. Store what comes back.
+ *
+ * ```text
+ * service   Passkey
+ * RPC       none
+ * ```
+ */
+export const create = (
+  options: CreateOptions,
+): Effect.Effect<Credential, SignerRejected | SignerError, Passkey> =>
+  Effect.flatMap(Passkey, ({ create }) => create(options));

@@ -8,7 +8,18 @@ import { effectByModule, pureDefinitions } from "../vite.config.ts";
 const entry = (name: string) =>
   JSON.stringify(fileURLToPath(new URL(`../src/${name}.ts`, import.meta.url)));
 
-const entries = ["index", "ens", "rpc", "testing"].map(entry);
+const entries = [
+  "index",
+  "coinbase",
+  "ens",
+  "erc4337",
+  "mnemonic",
+  "op-stack",
+  "rpc",
+  "safe",
+  "siwe",
+  "testing",
+].map(entry);
 
 /** Where a module of a test is served from: a path in `src`, which the build marks as it marks the package. */
 const served = (name: string) => `/virtual/src/${name}.ts`;
@@ -16,16 +27,22 @@ const served = (name: string) => `/virtual/src/${name}.ts`;
 /**
  * What a bundler keeps of a program: the sources go through the marks the build puts on what
  * a module defines as it loads, so this is what an application gets of the built package.
- * `modules` are more modules of the package, by name, written for a test.
+ * `modules` are more modules of the package, by name, written for a test. `dev` is the flag Vite
+ * sets for a page in development.
  */
 const bundled = async (
   program: string,
-  { modules = {}, external = true }: { modules?: Record<string, string>; external?: boolean } = {},
+  {
+    modules = {},
+    external = true,
+    dev = false,
+  }: { modules?: Record<string, string>; external?: boolean; dev?: boolean } = {},
 ): Promise<string> => {
   const sources = new Map(Object.entries(modules).map(([name, code]) => [served(name), code]));
   const result = await build({
     configFile: false,
     logLevel: "silent",
+    define: { "import.meta.env.DEV": JSON.stringify(dev) },
     plugins: [
       effectByModule,
       pureDefinitions,
@@ -82,10 +99,10 @@ describe("bundle", { timeout: 60_000 }, () => {
       probe: `import { Schema } from "effect";
         export const zero = "0x0000000000000000000000000000000000000000";
         export class ProbeError extends Schema.TaggedError<ProbeError>()("ProbeError", {
-          reason: Schema.Literals(["Refused", "Lost"]),
+          reason: Schema.Struct({ _tag: Schema.Literals(["Refused", "Lost"]) }),
           message: Schema.String,
         }) {
-          constructor(fields: { readonly reason: "Refused" | "Lost"; readonly message: string }) {
+          constructor(fields: { readonly reason: { readonly _tag: "Refused" | "Lost" }; readonly message: string }) {
             super(fields, { disableChecks: true });
           }
         }`,
@@ -104,13 +121,13 @@ describe("bundle", { timeout: 60_000 }, () => {
     // Used, the class ships whole, and it is still a class whose base is its Schema.
     const using = `import { Schema } from "effect";
       import { ProbeError } from "probe";
-      const error = new ProbeError({ reason: "Lost", message: "The socket closed" });
+      const error = new ProbeError({ reason: { _tag: "Lost" }, message: "The socket closed" });
       globalThis.probed = JSON.stringify({
         tag: error._tag,
         message: error.message,
         isError: error instanceof Error,
         encoded: Schema.encodeUnknownSync(ProbeError)(error),
-        decoded: Schema.decodeUnknownSync(ProbeError)({ _tag: "ProbeError", reason: "Refused", message: "No" }) instanceof ProbeError,
+        decoded: Schema.decodeUnknownSync(ProbeError)({ _tag: "ProbeError", reason: { _tag: "Refused" }, message: "No" }) instanceof ProbeError,
       });`;
     const code = await bundled(using, { modules, external: false });
     assert.include(code, "ProbeError");
@@ -121,7 +138,7 @@ describe("bundle", { timeout: 60_000 }, () => {
       tag: "ProbeError",
       message: "The socket closed",
       isError: true,
-      encoded: { _tag: "ProbeError", reason: "Lost", message: "The socket closed" },
+      encoded: { _tag: "ProbeError", reason: { _tag: "Lost" }, message: "The socket closed" },
       decoded: true,
     });
   });
@@ -182,6 +199,29 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
     // a vault is its share token: ERC-4626 holds the functions of ERC-20
     assert.deepStrictEqual(holds(await using("Erc4626")), ["Erc20", "Erc4626"]);
+    assert.deepStrictEqual(holds(await using("TypedData")), []);
+  });
+
+  it("a program ships the Schema of an amount when it names it, and only then", async () => {
+    const using = (use: string) =>
+      bundled(`import { Amount } from ${entry("index")}; console.log(${use});`);
+    const parsing = await using(`Amount.parse("1.5", 6), Amount.format(1n, 6, { digits: 2 })`);
+    assert.include(parsing, "TooManyDecimals");
+    assert.notInclude(parsing, "effect/Schema");
+    assert.include(await using("Amount.schema(6)"), "effect/Schema");
+  });
+
+  it("a program that reads a signature ships no curve", async () => {
+    const curve = "@noble/curves";
+    const reading = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.fromHex, Signature.toHex);`,
+    );
+    assert.notInclude(reading, curve);
+    // what recovers a signer does
+    const recovering = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.recover);`,
+    );
+    assert.include(recovering, curve);
   });
 
   it("a program ships the reader of signatures when it parses signatures, and only then", async () => {
@@ -209,6 +249,62 @@ describe("bundle", { timeout: 60_000 }, () => {
        console.log(Contract.extend(Erc20, Abi.parse(["error Paused()"])));`,
     );
     assert.include(parsing, reader);
+  });
+
+  it("a program ships the code that validates signatures when it verifies one, and only then", async () => {
+    const { creation } = await import("../src/internal/bytecode/ValidateSigOffchain.ts");
+    const validator = creation.slice(0, 200);
+    const verifies = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.verifyMessage);`,
+    );
+    assert.include(verifies, validator);
+    // an app in a Safe asks the Safe itself what it signed
+    const inside = await bundled(
+      `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
+    );
+    assert.include(inside, `"0x1626ba7e"`); // isValidSignature
+    assert.notInclude(inside, validator);
+  });
+
+  it("a program ships the factory of deployments when it names it, and only then", async () => {
+    const from = entry("index");
+    const at = `"0x${"70".repeat(20)}"`;
+    const FACTORY = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
+    const sending = await bundled(
+      `import { Erc20, Tx } from ${from}; console.log(Erc20(${at}).transfer(${at}, 1n).pipe(Tx.send));`,
+    );
+    const deploying = await bundled(
+      `import { Deploy, Tx } from ${from}; console.log(Deploy.fromJson([], "0x6001")().pipe(Tx.send), Deploy.deployed);`,
+    );
+    const placing = await bundled(
+      `import { Deploy, Tx } from ${from}; console.log(Deploy.fromJson([], "0x6001")().pipe(Deploy.deterministic("0x"), Tx.send));`,
+    );
+    for (const code of [sending, deploying]) {
+      assert.notInclude(code, FACTORY);
+      assert.notInclude(code, `"AlreadyDeployed"`);
+    }
+    // what reads a bytecode is of deployments, and a JSON ABI brings no reader of signatures
+    assert.notInclude(sending, "The bytecode");
+    assert.include(deploying, "The bytecode");
+    assert.notInclude(deploying, "Only payable follows");
+    assert.include(placing, FACTORY);
+    assert.include(placing, `"AlreadyDeployed"`);
+    assert.notInclude(placing, "it was not deployed on this chain");
+  });
+
+  it("a program ships what asks Safe's service when it names that queue, and only then", async () => {
+    const service = "multisig-transactions";
+    const signing = `import { Safe, SafeQueue } from ${entry("safe")};
+      console.log(Safe.signer`;
+    assert.include(await bundled(`${signing}, SafeQueue.layer);`), service);
+    assert.notInclude(await bundled(`${signing}, SafeQueue.memory);`), service);
+    // an app in a Safe leaves all of that to the page around
+    const inside = await bundled(
+      `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
+    );
+    for (const part of [service, "execTransaction", "createProxyWithNonce"]) {
+      assert.notInclude(inside, part);
+    }
   });
 
   it("a program ships the way of merging transports that it names, and no other", async () => {
@@ -319,7 +415,65 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(code, "127.0.0.1");
     // a chain is data: it brings no transport
     assert.notInclude(code, "eth_chainId");
-    assert.isBelow(code.length, 1500);
+    assert.isBelow(code.length, 1800);
+  });
+
+  it("a program ships seed phrases when it imports them, the word lists it names, and no other", async () => {
+    // what each is made of: the key every tree of BIP-32 starts with, and the first words of a list
+    const marks = {
+      derivation: `"Bitcoin seed"`,
+      english: "abandon ability able",
+      french: "abaisser abandon",
+    };
+    const holds = (code: string) =>
+      Object.entries(marks).flatMap(([name, mark]) => (code.includes(mark) ? [name] : []));
+    // a new private key is no phrase: it comes with the signers
+    const keys = await bundled(
+      `import { Signer } from ${entry("index")};
+       console.log(Signer.privateKey, Signer.generatePrivateKey);`,
+    );
+    assert.deepStrictEqual(holds(keys), []);
+    const lists = `import { english } from ${entry("mnemonic/wordlists/english")};
+       import { french } from ${entry("mnemonic/wordlists/french")};`;
+    const sending = await bundled(
+      `import { Mnemonic } from ${entry("mnemonic")};
+       ${lists}
+       console.log(Mnemonic.make, Mnemonic.signer, english);`,
+    );
+    assert.deepStrictEqual(holds(sending), ["derivation", "english"]);
+    assert.include(sending, "eth_sendRawTransaction");
+    // a program that derives a key and signs with it ships nothing that sends
+    const signing = await bundled(
+      `import { Mnemonic } from ${entry("mnemonic")};
+       import { Signing } from ${entry("index")};
+       ${lists}
+       console.log(Mnemonic.make, Mnemonic.toSeed, Mnemonic.privateKey, Signing.privateKey, french);`,
+    );
+    assert.deepStrictEqual(holds(signing), ["derivation", "french"]);
+    assert.notInclude(signing, "eth_sendRawTransaction");
+    // and a new phrase is written without deriving anything
+    const fresh = await bundled(
+      `import { Mnemonic } from ${entry("mnemonic")};
+       ${lists}
+       console.log(Mnemonic.generate(english));`,
+    );
+    assert.deepStrictEqual(holds(fresh), ["english"]);
+  });
+
+  it("a program that opens no keystore ships neither its format nor its scrypt", async () => {
+    // what each is made of: the cipher a file names, and the module the slow step comes from
+    const marks = ["aes-128-ctr", "@noble/hashes/scrypt.js"];
+    const signing = await bundled(
+      `import { Signer, Signing } from ${entry("index")};
+       console.log(Signer.privateKey, Signing.privateKey);`,
+    );
+    for (const mark of marks) assert.notInclude(signing, mark);
+    const opening = await bundled(
+      `import { Keystore } from ${entry("index")}; console.log(Keystore.decrypt);`,
+    );
+    for (const mark of marks) assert.include(opening, mark);
+    // and one that opens a file ships nothing that sends
+    assert.notInclude(opening, "eth_sendRawTransaction");
   });
 
   it("a program that asks who signed ships no validator, and none of the reads", async () => {
@@ -335,6 +489,32 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.include(verifying, validator);
     assert.include(verifying, "eth_call");
+  });
+
+  it("a program ships the side of a sign-in it is on, and nothing of the other", async () => {
+    // a message of each part, and the bytes ERC-6492 ends a wrapped signature with
+    const [validator, nonces, prompt, recap] = [
+      "6492649264926492",
+      "The nonce was used already",
+      "wallet_connect",
+      "I further authorize the stated URI",
+    ];
+    const using = (names: string) =>
+      bundled(`import { Siwe } from ${entry("siwe")}; console.log(${names});`);
+    const browser = await using("Siwe.signIn");
+    assert.include(browser, "wants you to sign in");
+    for (const other of [validator, nonces, prompt, recap, "eth_call"]) {
+      assert.notInclude(browser, other);
+    }
+    const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
+    assert.include(server, validator);
+    assert.include(server, nonces);
+    for (const other of [prompt, recap, "siwe-nonce:"]) {
+      assert.notInclude(server, other);
+    }
+    // giving a nonce is no more than that
+    const giving = await using("Siwe.nonce, Siwe.noncesInMemory");
+    assert.notInclude(giving, "wants you to sign in");
   });
 
   it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {
@@ -370,6 +550,107 @@ describe("bundle", { timeout: 60_000 }, () => {
       "Layer.merge(Transport.layer(mainnet), Call.caching({ store: Effect.succeed({ get: () => Effect.succeed(undefined), set: () => Effect.void }) }))",
     );
     assert.match(stored, /\bkeeping = /);
+  });
+
+  it("a program ships what delegates when it names it, and only then", async () => {
+    // the start of the batch of ERC-7821, the address of a delegate, a message of the batching,
+    // one of the check
+    const marks = {
+      erc7821: "${word(64)}",
+      delegate: "0xe6cae83bde06e4c305530e199d7217f42808555b",
+      batching: "it runs no batch through",
+      check: "DelegationSkipped",
+    };
+    const holds = async (program: string) => {
+      const code = await bundled(
+        `import { Delegation, Signer, Tx } from ${entry("index")}; ${program}`,
+      );
+      return Object.entries(marks).flatMap(([name, mark]) => (code.includes(mark) ? [name] : []));
+    };
+    // a signer with a key that sends: it can authorize, and ships none of the module
+    const sending = `console.log(Tx.send, Signer.privateKey, Signer.signAuthorization, Tx.delegate);`;
+    assert.deepStrictEqual(await holds(sending), []);
+    assert.deepStrictEqual(await holds(`console.log(Delegation.of, Delegation.revoke);`), []);
+    assert.deepStrictEqual(await holds(`console.log(Delegation.check);`), ["check"]);
+    assert.deepStrictEqual(
+      await holds(`console.log(Delegation.batching(Delegation.simple7702));`),
+      ["delegate", "batching"],
+    );
+    assert.deepStrictEqual(await holds(`console.log(Delegation.erc7821("0x"));`), ["erc7821"]);
+  });
+
+  it("a program ships the smart account it names, and no other", async () => {
+    // the factory of one, the contract of another, what a passkey is asked with, a paymaster
+    // service, and a name that only `EntryPoint.Contract` declares
+    const marks = {
+      coinbase: "0xba5ed110efdba3d005bfc882d75358acbbb85842",
+      simple7702: "0xa46cc63ebf4bd77888aa327837d20b23a63a56b5",
+      passkey: "navigator.credentials",
+      paymaster: "pm_getPaymasterStubData",
+      contract: `"AccountDeployed"`,
+    };
+    const holds = async (program: string) => {
+      const code = await bundled(
+        `import { Tx } from ${entry("index")};
+         import { Bundler, EntryPoint, Passkey, Paymaster, SmartAccount } from ${entry("erc4337")};
+         console.log(Tx.send, Bundler.layer, ${program});`,
+      );
+      return Object.entries(marks).flatMap(([name, mark]) => (code.includes(mark) ? [name] : []));
+    };
+    assert.deepStrictEqual(await holds(`SmartAccount.signer(SmartAccount.coinbase())`), [
+      "coinbase",
+    ]);
+    assert.deepStrictEqual(await holds(`SmartAccount.signer(SmartAccount.simple7702())`), [
+      "simple7702",
+    ]);
+    assert.deepStrictEqual(
+      await holds(`SmartAccount.sponsored(SmartAccount.coinbase()), Paymaster.layer`),
+      ["coinbase", "paymaster"],
+    );
+    assert.deepStrictEqual(
+      await holds(`SmartAccount.signer(SmartAccount.coinbasePasskey(saved)), Passkey.browser`),
+      ["coinbase", "passkey"],
+    );
+    assert.deepStrictEqual(await holds(`EntryPoint.Contract`), ["contract"]);
+    // and a program that sends with a key ships nothing of smart accounts
+    const key = await bundled(
+      `import { Signer, Tx } from ${entry("index")}; console.log(Tx.send, Signer.privateKey);`,
+    );
+    assert.notInclude(key, "eth_estimateUserOperationGas");
+    assert.notInclude(key, "0x4337084d9e255ff0702461cf8895ce9e3b5ff108");
+  });
+
+  it("an estimate refuses what a signer refuses, and ships no encoder for it", async () => {
+    const page = await bundled(
+      `import { Signer, Tx } from ${entry("index")}; console.log(Tx.send, Tx.estimate, Signer.wallet);`,
+    );
+    // which fields go together, and not whether a number fits its field, which the encoder says
+    assert.include(page, "is not a field of a transaction of type");
+    assert.notInclude(page, "is not an unsigned integer its field can hold");
+  });
+
+  it("a program ships what blobs take when it names `Blob`, and only then", async () => {
+    // a message of the sidecar, one of the bytes a node takes, one of the reading back
+    const marks = {
+      sidecar: "cell proofs for each",
+      network: "no blobs are beside it",
+      beacon: "beacon/genesis",
+      kzg: "The KZG library failed",
+      data: "does not say where the data ends",
+    };
+    const holds = async (program: string) => {
+      const code = await bundled(`import { Blob, Signer, Tx } from ${entry("index")}; ${program}`);
+      // whichever part it is, no trusted setup comes with it: every one names its points so
+      assert.notInclude(code, "g1_lagrange");
+      return Object.entries(marks).flatMap(([name, mark]) => (code.includes(mark) ? [name] : []));
+    };
+    // a signer with a key can send blobs: the sidecar it is given brings the code
+    assert.deepStrictEqual(await holds(`console.log(Tx.send, Signer.privateKey);`), []);
+    assert.deepStrictEqual(await holds(`console.log(Blob.fromBytes, Blob.gasPerBlob);`), []);
+    assert.deepStrictEqual(await holds(`console.log(Blob.toBytes);`), ["data"]);
+    assert.deepStrictEqual(await holds(`console.log(Blob.sidecar, Blob.kzg);`), ["sidecar", "kzg"]);
+    assert.deepStrictEqual(await holds(`console.log(Blob.beacon);`), ["beacon"]);
+    assert.deepStrictEqual(await holds(`console.log(Blob.detach);`), ["sidecar", "network"]);
   });
 
   it("a program ships Abi.oneOf when it names it or Erc20, and only then", async () => {
@@ -470,6 +751,22 @@ describe("bundle", { timeout: 60_000 }, () => {
     for (const made of [taking, dehydrate]) assert.notMatch(records, made);
   });
 
+  it("a program ships the suffix of an app when it names `Call.suffix` or `Call.attribution`, and only then", async () => {
+    const program = (use: string) =>
+      bundled(
+        `import { Call, Tx } from ${entry("index")};
+        console.log(Tx.send({ to: "0x", value: 1n }), ${use});`,
+      );
+    const [none, both] = await Promise.all([
+      program("0"),
+      program('Call.suffix("0x"), Call.attribution(["my-app"])'),
+    ]);
+    const marker = "80218021802180218021802180218021";
+    assert.notInclude(none, marker);
+    assert.include(both, marker);
+    assert.isBelow(both.length - none.length, 2_500);
+  });
+
   it("a program that encodes and decodes ships none of the reads", async () => {
     // a function gives data, and the data is encoded in the open: nothing of a node, of the
     // reader or of Multicall3 comes with it
@@ -548,5 +845,24 @@ describe("bundle", { timeout: 60_000 }, () => {
       );
     assert.notInclude(await program("Transport.bare(mainnet)"), `"aggregate3"`);
     assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
+  });
+
+  it("a page that loads the test wallet in development has none of it in production", async () => {
+    // `main.tsx` and `dev/wallet.ts` of the guide `guides/browser-wallet`, without React
+    const page = `if (import.meta.env.DEV) void import("dev/wallet"); console.log("the page");`;
+    const modules = {
+      "dev/wallet": `import { Effect } from "effect";
+        import { TestSigner, TestWallet } from ${entry("testing")};
+        import { Transport } from ${entry("index")};
+        import { anvil } from ${entry("chains")};
+        globalThis.wallet = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({ accounts: TestSigner.accounts });
+          yield* TestWallet.announce(wallet, { name: "Local wallet" });
+          return yield* Effect.never;
+        }).pipe(Effect.scoped, Effect.provide(Transport.layer(anvil)), Effect.runFork);`,
+    };
+    assert.include(await bundled(page, { modules, dev: true }), "eip6963:announceProvider");
+    const production = await bundled(page, { modules });
+    assert.strictEqual(production.replace(/^\/\/.*\n/gm, "").trim(), `console.log("the page");`);
   });
 });

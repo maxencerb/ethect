@@ -1,0 +1,302 @@
+---
+title: Coinbase passkey wallet (CoinbaseWallet)
+description: Coinbase Wallet in a popup, from the @ethect/core/coinbase entry point. An EIP-1193 provider whose user signs with a passkey, listed with the wallets of the browser.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Coinbase's passkey wallet, at `keys.coinbase.com`: a popup, with nothing to install. It is neither the
+extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#browser) lists. The import
+is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
+picker.
+
+```ts {9-15,25}
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(CoinbaseWallet.wallets),
+  Layer.provideMerge(
+    CoinbaseWallet.layer({
+      metadata: { name: "Test dapp" },
+      chains: [base, mainnet],
+    }),
+  ),
+  Layer.provideMerge(Transport.layer(base)),
+  Layer.provide([Wallets.storage, FetchHttpClient.layer]),
+);
+
+// Run it from a click: it opens the popup.
+const connect = Effect.gen(function* () {
+  const [wallet] = yield* Wallets.get;
+  // in Coinbase's own app
+  if (wallet === undefined) return yield* Connection.get;
+  return yield* Connection.connect(wallet);
+});
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`CoinbaseWallet.layer(options)`](#layer) | layer | The wallet, over a popup of this browser. |
+| [`CoinbaseWallet.onPopup(options)`](#onpopup) | layer | The same, over a [`Popup`](/reference/coinbase/popup/) you give. |
+| [`CoinbaseWallet.wallets`](#wallets) | layer | A list of this one wallet, for [`Wallets.all`](/reference/wallets/#all). |
+| [`CoinbaseWallet.id`](#wallets) | constant | `"com.coinbase.keys"`, the `id` of this wallet in a list. |
+| [`CoinbaseWallet.blocked`](#blocked) | stream | The request whose popup the browser refused. |
+| [`CoinbaseWallet.provider`](#provider) | effect | The EIP-1193 provider, for a program without `Connection`. |
+| [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What the four above are read from. |
+| [`CoinbaseWallet.Options`](#layer) | type | What `layer` and `onPopup` take. |
+| [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `open`, `cancel`. |
+
+## layer
+
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore | HttpClient>`
+
+```ts {6-12}
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+const Coinbase = CoinbaseWallet.layer({
+  // the popup shows the name, and the first icon
+  metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
+  // the account starts on the first one
+  chains: [base, mainnet],
+  // where the wallet is
+  url: "https://keys.example.com/connect",
+  // how long the popup may take to load
+  loadTimeout: "10 seconds",
+});
+```
+
+| Option | Type | Default |
+| --- | --- | --- |
+| `metadata.name` | `string` | |
+| `metadata.icons` | `ReadonlyArray<string>`, optional | none: the wallet shows no icon |
+| `chains` | one [`Chain`](/reference/chain/) or more | |
+| `url` | `string`, optional | `https://keys.coinbase.com/connect` |
+| `loadTimeout` | `Duration.Input`, optional | `"30 seconds"` |
+
+`url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
+the wallet. A request to another address fails, and opens nothing.
+
+It needs two services of Effect.
+
+| Service | Is used for |
+| --- | --- |
+| `KeyValueStore` | the session: the keys of the page, the account, the chain. With [`Wallets.storage`](/reference/wallets/#storage), a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
+| `HttpClient` | what the popup does not answer: the status of a batch, and every read |
+
+Building the layer opens nothing and sends nothing.
+
+## onPopup
+
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore | HttpClient>`
+
+The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
+[`TestCoinbase`](/reference/testing/test-coinbase/).
+
+```ts {8-11}
+import { Effect, Layer } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { base } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import type { TestCoinbase } from "@ethect/core/testing";
+
+const page = (coinbase: TestCoinbase.TestCoinbase) =>
+  CoinbaseWallet.onPopup({
+    metadata: { name: "Test dapp" },
+    chains: [base],
+  }).pipe(Layer.provide([coinbase.layer, KeyValueStore.layerMemory]));
+```
+
+## wallets
+
+- **Type:** `Layer<Wallets.Wallets, never, CoinbaseWallet>`
+
+A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`, which is `CoinbaseWallet.id`,
+`name: "Coinbase Wallet (passkey)"`, no icon. Its `disconnect` drops the session. Its `cancel` closes the popup
+of a connection that was given up: the user picked another wallet, or `connect` was interrupted. So
+it does for the signature of [`Siwe.connect`](/reference/siwe/connect/).
+
+```ts {5}
+import { Wallets } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+// The wallets of the browser first, then this one.
+const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
+```
+
+| The page is | The list has |
+| --- | --- |
+| in a browser | this wallet |
+| in the browser of Coinbase's own app | nothing: `Wallets.browser` has that wallet, as the [host of the page](/guides/inside-a-wallet/) |
+| on a server | nothing: the [`Popup`](/reference/coinbase/popup/) opens no window there |
+
+Give a server [layers without a wallet](/guides/ssr/#reading-on-the-server).
+
+Coinbase's extension has the id `"com.coinbase.wallet"` and the name
+`"Coinbase Wallet"`. A user who has it sees both.
+
+## blocked
+
+- **Type:** `Stream<Blocked | undefined, never, CoinbaseWallet>`
+
+The request that waits for a click now, and `undefined` when none does. A browser refuses a popup
+that is not opened in a click, or just after one.
+
+```ts {9}
+import { Effect, Stream } from "effect";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+// Stands for your page: it shows a button for
+// a request, and hides it for `undefined`.
+declare const show: (blocked: CoinbaseWallet.Blocked | undefined) => void;
+
+const watch = CoinbaseWallet.blocked.pipe(
+  Stream.runForEach((blocked) => Effect.sync(() => show(blocked))),
+);
+```
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `method` | `string` | the request that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"` |
+| `open` | `Effect<void>` | opens the popup. Run it from a click, and the request goes on |
+| `cancel` | `Effect<void>` | gives the request up: it fails with [`Signer.Rejected`](/reference/signer/) |
+
+- **A request waits only while this stream runs.** With nobody to show the button for one second, it
+  fails with `SignerError`, and the message says that the popup was blocked. A dialog that is drawn
+  because a wallet is asked is in time.
+- **`open` may be blocked too.** The request then still waits.
+- **Several requests wait for one click.** They go out in the same popup, and a second click opens no
+  other.
+
+## provider
+
+- **Type:** `Effect<Eip1193.Provider, never, CoinbaseWallet>`
+
+The wallet as an [EIP-1193 provider](/reference/eip1193/#provider), for a program that has no
+[`Connection`](/reference/connection/).
+
+```ts {11}
+import { Effect } from "effect";
+import { Eip1193 } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { Wallet } from "@ethect/core/rpc";
+
+// One prompt that connects the account and signs it in (ERC-7846).
+const connect = (
+  nonce: string, // from your server, used once
+) =>
+  Effect.gen(function* () {
+    const provider = yield* CoinbaseWallet.provider;
+    return yield* Wallet.connect({
+      version: "1",
+      capabilities: { signInWithEthereum: { nonce, chainId: "0x2105" } },
+    }).pipe(Effect.provide(Eip1193.layer(provider)));
+  });
+```
+
+## The service
+
+`CoinbaseWallet.CoinbaseWallet` is what the layers build. Replace it to give an app another wallet
+under the same name.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `provider` | `Eip1193.Provider` | see [`provider`](#provider) |
+| `blocked` | `Stream<Blocked \| undefined>` | see [`blocked`](#blocked) |
+| `disconnect` | `Effect<void>` | drops the keys and the account. The wallet is not told: it has no message for it |
+| `cancel` | `Effect<void>` | gives up the connection the user is asked for, or the signature of a message: its popup closes, or it stops waiting for a click. An account that is connected stays, and so does the popup when a transaction waits in it |
+| `listed` | `boolean` | whether [`wallets`](#wallets) lists it: `false` on a server and in Coinbase's own app |
+
+## Where a request is answered
+
+| Request | Answered by |
+| --- | --- |
+| `eth_accounts`, `eth_chainId`, `net_version`, `eth_coinbase`, `wallet_getCapabilities` | the page, from the session |
+| `eth_requestAccounts` with an account, `wallet_disconnect` | the page |
+| `wallet_switchEthereumChain` to a chain the wallet named, or to one of `chains` before an account is connected | the page |
+| `eth_requestAccounts` without an account, `wallet_connect` | the popup |
+| signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
+| any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
+| `wallet_getCallsStatus`, and every other method | the node the wallet named for the chain, over the `HttpClient` |
+
+The same connection asked twice at once, by a double click, is one request. Both get its answer.
+
+## Errors
+
+The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wallet/#errors) names it.
+
+| Code | `Signer` fails with | When |
+| --- | --- | --- |
+| `4001` | `SignerRejected` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` |
+| `-32603` | [`TxLost`](/reference/tx/failures/#txlost) `Unanswered`, with its `pending` for a batch | the same, once the wallet was asked for a payment: `eth_sendTransaction`, `wallet_sendCalls`. The user may have approved it just before |
+| `4100` | `SignerError` `Unauthorized` | no account is connected |
+| `4100` | `SignerError` `Unauthorized` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` |
+| `4100` | `SignerError` `Unauthorized` | another tab disconnected the wallet, or connected it again, meanwhile |
+| `4200` | `TxUnsupported` `Creation` | a call without `to` |
+| `4200` | `TxUnsupported` `Signing` | a transaction with a nonce, a gas limit, fees or an access list |
+| `4200` | no function of `Signer` sends these | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` |
+| `-32603` | `SignerError` `Unknown`, with a message that says which | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https |
+
+What is refused with `4200` opens no popup.
+
+## The session
+
+It is one value of the store, under `coinbase/keys.coinbase.com`: the host of `url`. It holds the
+private key of the page, the public key of the wallet, the account, its chain, the chains the wallet
+named with their nodes, and what the wallet can do.
+
+- **It is read again for each request, and for each answer.** Another tab may have connected or
+  disconnected. An answer to a request from before that does not change the session.
+- **Its key signs nothing.** It seals what the page and the wallet say to each other. Whoever reads
+  the store can read that, the account and the node URLs. They cannot sign: that takes the user, the
+  passkey and the popup.
+- **A key that is damaged is dropped.** The request fails, and connecting again makes a new one.
+- **It is in no failure, log or span**, and neither is the URL of a node the wallet named.
+- **A store that fails once is left alone.** The log says so, and the session lives in memory until the
+  page reloads. Only `disconnect` still goes to the store. If that fails, the log says that the session
+  is still there: a reload finds the account again.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the layer is built">
+    <Request to="program">no request, no popup</Request>
+  </Phase>
+  <Phase when="a request the user decides">
+    <Case when="the page, or `url`, is not on https" fails="`-32603`">nothing opens</Case>
+    <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that is open is used again</Request>
+    <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>
+    <Request to="program">answers with the name and the icon of the app, its address without its query, its chains</Request>
+    <Case when="no key is shared yet">
+      <Request to="wallet" label="popup" method="handshake">two P-256 public keys. The secret they share gives one AES-GCM key</Request>
+    </Case>
+    <Request to="wallet" label="popup" method="{ encrypted }">the request, with a new `iv`. Its answer is matched by id</Request>
+    <Case when="the popup closes before its answer">
+      <Case when="the request is a payment" fails="`-32603`">it may be sent</Case>
+      <Case when="any other" fails="`4001`" />
+    </Case>
+  </Phase>
+  <Phase when="while the popup is open">
+    <Request to="program">looks every 500 ms whether it is still there</Request>
+    <Case when="it went away before it loaded">
+      <Request to="other" label="HttpClient" method="HEAD">this page, to read its `Cross-Origin-Opener-Policy`</Request>
+    </Case>
+  </Phase>
+  <Phase when="a request the popup does not answer">
+    <Request to="node" label="HttpClient" method="POST">to the node the wallet named for the chain</Request>
+  </Phase>
+</Requests>
+
+Messages go to the origin of `url`, and are heard from the window that was opened, at that origin: any
+other is dropped. A popup closes when the page fails, unless another request is in it.
+
+The protocol is the first version of Base Account's, which its SDK 2.6.0 speaks. The tests compare the
+messages of the page with those of that SDK. The popup that answers them is ours: the real one is in
+no test.

@@ -132,3 +132,37 @@ describe("Wallets.all", () => {
     }),
   );
 });
+
+describe("Wallets.map", () => {
+  const named = Wallets.map((known) => ({ ...known, name: `My ${known.id}`, host: true }));
+
+  it.effect("gives each wallet as it was changed, now and later", () =>
+    Effect.gen(function* () {
+      const source = yield* changing([metamask]);
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Wallets.get, [
+          { ...metamask, name: "My io.metamask", host: true },
+        ]);
+        yield* source.set([metamask, rabby]);
+        const list = yield* Wallets.get;
+        assert.deepStrictEqual(
+          list.map((known) => known.name),
+          ["My io.metamask", "My io.rabby"],
+        );
+        // the same wallet is the same object: a component that has it renders nothing new
+        assert.strictEqual(list[0], (yield* Wallets.get)[0]);
+      }).pipe(Effect.provide(named(source.layer)));
+    }),
+  );
+
+  it.effect("ends where its source ends, and says the same list once in `all`", () =>
+    Effect.gen(function* () {
+      const lists = yield* Stream.runCollect(Wallets.changes);
+      assert.deepStrictEqual(lists.map(ids), [["io.metamask", "io.rabby"]]);
+    }).pipe(
+      Effect.provide(
+        Wallets.all(Wallets.of([metamask]).pipe(named), Wallets.of([rabby]).pipe(named)),
+      ),
+    ),
+  );
+});

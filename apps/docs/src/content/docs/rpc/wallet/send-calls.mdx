@@ -7,12 +7,13 @@ Asks the wallet to send a batch of calls, and returns the id of the batch (EIP-5
 
 ## Usage
 
-```ts {12-23}
+```ts {13-24}
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -69,7 +70,7 @@ const status = Effect.gen(function* () {
 `atomicRequired: true` asks the wallet to run every call or none. A wallet that cannot fails
 with the reason `AtomicityNotSupported`.
 
-```ts {14-16}
+```ts {17-24}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -77,7 +78,10 @@ import { Wallet } from "@ethect/core/rpc";
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const sent = Effect.gen(function* () {
-  const calls = [{ to: TO, value: 1n }, { to: TO, value: 2n }];
+  const calls = [
+    { to: TO, value: 1n },
+    { to: TO, value: 2n },
+  ];
   return yield* Wallet.sendCalls({
     version: "2.0.0",
     chainId: 1,
@@ -85,7 +89,12 @@ const sent = Effect.gen(function* () {
     calls,
   }).pipe(
     Effect.catchReason("RpcError", "AtomicityNotSupported", () =>
-      Wallet.sendCalls({ version: "2.0.0", chainId: 1, atomicRequired: false, calls }),
+      Wallet.sendCalls({
+        version: "2.0.0",
+        chainId: 1,
+        atomicRequired: false,
+        calls,
+      }),
     ),
   );
 });
@@ -203,6 +212,7 @@ const sent = Wallet.sendCalls({
 - **Your id comes back.** By the EIP, a wallet returns the `id` you gave, and rejects one it
   has already seen with the reason `DuplicateId`.
 - **A bare id is read too.** A wallet that answers the id alone, as a string, gives `{ id }`.
+- **What is beside the id never costs the id.** A capability that is no object is left out.
 
 ## Errors
 

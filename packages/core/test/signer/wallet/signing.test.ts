@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { keccak256, parseTransaction } from "viem";
+import { keccak256, parseTransaction, serializeTransaction } from "viem";
 import { Address, Hex } from "../../../src/index.ts";
 import { accounts } from "../../crypto/keys.ts";
 import * as fixtures from "../../crypto/typedData.fixtures.ts";
@@ -341,13 +341,13 @@ describe("Signer.wallet: signing a transaction", () => {
   );
 
   for (const code of [-32601, -32004, 4200]) {
-    it.effect(`a wallet without the method (${code}) is TxUnsupported signing`, () =>
+    it.effect(`a wallet without the method (${code}) is TxUnsupported Signing`, () =>
       Effect.gen(function* () {
         const signer = yield* over(
           wallet({ eth_chainId: gives("0x1"), eth_signTransaction: refuses(code) }),
         );
         const error = yield* Effect.flip(signer.signTransaction(alice, transfer, {}));
-        assert.strictEqual(tagged(error), "TxUnsupported signing");
+        assert.strictEqual(tagged(error), "TxUnsupported Signing");
       }).pipe(node(1)),
     );
   }
@@ -385,9 +385,26 @@ describe("Signer.wallet: signing a transaction", () => {
     }).pipe(node(1)),
   );
 
+  it.effect("fails when the wallet answers the transaction without its signature", () =>
+    Effect.gen(function* () {
+      const answer = serializeTransaction(eip1559);
+      const signer = yield* over(
+        wallet({ eth_chainId: gives("0x1"), eth_signTransaction: gives(answer) }),
+      );
+      const error = yield* Effect.flip(signer.signTransaction(alice, transfer, {}));
+      assert.strictEqual(tagged(error), "SignerError Unknown");
+      assert.strictEqual(
+        error.message,
+        "The wallet answered eth_signTransaction with a transaction that is not signed",
+      );
+    }).pipe(node(1)),
+  );
+
   it.effect("fails when the wallet answers bytes that are no transaction", () =>
     Effect.gen(function* () {
-      for (const answer of ["0x", "0xdeadbeef", "0x02c0", "0xabc"]) {
+      const signed = yield* Effect.promise(() => viem.signTransaction(eip1559));
+      // the last is a signed transaction whose first digit is lost
+      for (const answer of ["0x", "0xdeadbeef", "0x02c0", "0xabc", `0x${signed.slice(3)}`]) {
         const signer = yield* over(
           wallet({ eth_chainId: gives("0x1"), eth_signTransaction: gives(answer) }),
         );

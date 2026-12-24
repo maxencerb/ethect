@@ -15,6 +15,7 @@
  */
 import { Effect, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
+import { placeOf } from "../../internal/place.ts";
 import type { Value } from "../Abi.ts";
 import {
   type Codec,
@@ -36,13 +37,22 @@ export type Failed = AbiError | Failure<unknown>;
 
 const fail = (message: string) => Result.fail(new AbiError({ message }));
 
-/** What a failure of the codec is to its user: an `AbiError`, or the error a type of your own gave. */
+/**
+ * What a failure of the codec is to its user: an `AbiError`, or the error a type of your own gave.
+ */
 export const unwrap = (failed: Failed): unknown =>
   failed instanceof Failure ? failed.error : failed;
 
 /** A result of the codec as an effect: the failure of a type of your own is the error it holds. */
 export const fromCodec = <A>(result: Result.Result<A, Failed>): Effect.Effect<A, unknown> =>
   Result.isSuccess(result) ? Effect.succeed(result.success) : Effect.fail(unwrap(result.failure));
+
+/**
+ * A result of the codec as its user gets it: the failure of a type of your own is the error it
+ * holds.
+ */
+export const resultOf = <A>(result: Result.Result<A, Failed>): Result.Result<A, unknown> =>
+  Result.mapError(result, unwrap);
 
 /**
  * {@link fromCodec} of what `run` gives, for a function that is no effect: a function of a type
@@ -86,17 +96,23 @@ const tupleOf = (types: Types): Result.Result<ReadonlyArray<Part>, AbiError> => 
   return reason === undefined ? Result.succeed(parts) : fail(reason);
 };
 
-/** `uint256, value 1 of (address,uint256)`: one of the types, and where it is among them. */
+/** `uint256, the second of (address,uint256)`: one of the types, and where it is among them. */
 const valueAt = (types: Types, index: number): string =>
   types.length === 1
     ? named(types)
-    : `${layoutOf(types[index]!).signature}, value ${index} of ${named(types)}`;
+    : `${layoutOf(types[index]!).signature}, ${placeOf(index)} of ${named(types)}`;
 
-/** The ABI encoding of values, as the arguments of a call. */
-export const encodeParameters = (
+/** Values checked against their types: what is left is to write their bytes. */
+interface Checked {
+  readonly parts: ReadonlyArray<Component>;
+  readonly plain: ReadonlyArray<Value>;
+}
+
+/** The plain value of each value, with the types as components, or why one is not of its type. */
+export const plainOf = (
   types: Types,
   values: ReadonlyArray<unknown>,
-): Result.Result<Uint8Array, Failed> => {
+): Result.Result<Checked, Failed> => {
   const parts = tupleOf(types);
   if (Result.isFailure(parts)) return Result.fail(parts.failure);
   if (values.length !== types.length) {
@@ -113,8 +129,15 @@ export const encodeParameters = (
     }
     plain.push(value);
   }
-  return Result.succeed(encode(parts.success, plain));
+  return Result.succeed({ parts: parts.success, plain });
 };
+
+/** The ABI encoding of values, as the arguments of a call. */
+export const encodeParameters = (
+  types: Types,
+  values: ReadonlyArray<unknown>,
+): Result.Result<Uint8Array, Failed> =>
+  Result.map(plainOf(types, values), ({ parts, plain }) => encode(parts, plain));
 
 /** The values ABI bytes hold, one per type. Bytes after the last value are ignored. */
 export const decodeParameters = (

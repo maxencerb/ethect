@@ -21,7 +21,8 @@ const received = (me: Address.Address, since: bigint) =>
   });
 ```
 
-This includes ether that contracts sent, which no list of transactions shows. It works with [`Ev.watch`](/reference/ev/watch/) and [`Ev.pages`](/reference/ev/pages/) too.
+This includes ether that contracts sent, which no list of transactions shows. It works with
+[`Ev.watch`](/reference/ev/watch/) and [`Ev.pages`](/reference/ev/pages/) too.
 
 ### Tokens only
 
@@ -50,11 +51,10 @@ A read that names its tokens in `address` needs nothing of this.
 The ether a transaction carries is its first log, before those of the call. When you decode a
 receipt, look at `log.address` before you take the first `Transfer` for the one of a token.
 
-```ts {6}
-import { Erc20, Ev, type Address } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
+```ts {5}
+import { type Address, Erc20, Ev, type Tx } from "@ethect/core";
 
-const ofToken = (receipt: Receipt.Receipt, token: Address.Address) =>
+const ofToken = (receipt: Tx.Receipt, token: Address.Address) =>
   Ev.decode(Erc20.Transfer, receipt.logs).filter(
     ({ log }) => log.address === token,
   );

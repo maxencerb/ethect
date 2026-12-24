@@ -36,9 +36,7 @@ const say = (error: Failure): string => {
     case "SignerRejected":
       return ""; // they said no themselves
     case "SignerError":
-      return refused(error.reason);
-    case "TimeoutError":
-      return "Your wallet did not answer. Look at its activity before you try again";
+      return refused(error);
     case "TxReverted":
       return "The vault did not accept this deposit. Your tokens did not move";
     case "TxDropped":
@@ -48,6 +46,7 @@ const say = (error: Failure): string => {
     case "RpcError":
     case "TransportError":
       return "We could not reach the network. Nothing was sent. Try again";
+    case "TxNoContract":
     case "AbiError":
       return "Something went wrong on our side. Nothing was sent";
     default:
@@ -55,8 +54,9 @@ const say = (error: Failure): string => {
   }
 };
 
-const refused = (reason: Signer.Error["reason"]): string => {
-  switch (reason) {
+/** The wallet or the network refused: nothing was sent. */
+const refused = ({ reason }: Signer.Error): string => {
+  switch (reason._tag) {
     case "InsufficientFunds":
       return "You do not have enough ETH to pay the network fee";
     case "FeeTooLow":
@@ -65,22 +65,17 @@ const refused = (reason: Signer.Error["reason"]): string => {
       return "Your wallet has a request open. Answer it there, then try again";
     case "ReplacementUnderpriced":
       return "You have a transaction still pending. Speed it up or cancel it in your wallet, then try again";
-    case "AlreadyKnown":
-      return "This deposit may already be sent. Look at the activity of your wallet";
     case "ChainMismatch":
       return "Switch your wallet to Base, then try again";
     case "UnknownChain":
       return "Your wallet does not have Base yet. Add it, then try again";
     case "Unauthorized":
+    case "Disconnected":
       return "Connect your wallet to continue";
     case "Unsupported":
       return "This wallet cannot make this deposit. Try another wallet";
-    case "UnknownBatch":
-      return "This wallet does not know your deposit. Open the wallet you sent it with";
-    case "GasTooLow":
-      return "Something went wrong on our side. Nothing was sent";
     default:
-      return "We could not tell whether your wallet sent this. Look at its activity before you try again";
+      return "Something went wrong. Nothing was sent";
   }
 };
 
@@ -105,9 +100,9 @@ const depositButton = ({ vault, me, amount }: Props, patience: Duration.Input = 
     );
     setText("Your deposit is on its way");
     yield* Tx.wait(pending).pipe(
-      // Reverted or dropped: it is over. Anything else says nothing of it: ask again.
+      // Over, or lost: asking again changes nothing. Otherwise nobody answered: ask again.
       Effect.retry({
-        while: (error) => !Tx.isOutcome(error),
+        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
         schedule: Schedule.spaced("50 millis"),
       }),
     );
@@ -116,6 +111,9 @@ const depositButton = ({ vault, me, amount }: Props, patience: Duration.Input = 
 
   return { texts, deposit };
 };
+
+const LOOK =
+  "We could not tell whether this was sent. Look at the activity of your wallet before you try again";
 
 // --- the wallets --------------------------------------------------------------------------------
 
@@ -225,14 +223,30 @@ anvil("guide: when a send fails", (it) => {
       Effect.gen(function* () {
         const { texts, click, shares } = yield* page({ respond });
         yield* click;
-        assert.strictEqual(
-          last(texts),
-          "We could not tell whether your wallet sent this. Look at its activity before you try again",
-        );
-        assert.strictEqual(yield* shares, 40n);
+        assert.strictEqual(last(texts), LOOK);
+        // nobody waited for its block: it may still be on its way
+        yield* Effect.repeat(shares, {
+          until: (held) => held === 40n,
+          schedule: Schedule.spaced("10 millis"),
+        });
       }),
     );
   }
+
+  it.effect("nothing was sent: there is no vault at the address of the page", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* setup;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const app = yield* ethect(Wallets.of([wallet.wallet]));
+      yield* app.click(Connection.connect(wallet.wallet));
+      const before = yield* Eth.getTransactionCount(alice, "pending");
+      const vault = `0x${"9b".repeat(20)}` as Address.Address;
+      const { texts, deposit } = depositButton({ vault, me: alice, amount: 40n });
+      yield* app.click(deposit);
+      assert.strictEqual(last(texts), "Something went wrong on our side. Nothing was sent");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
+    }),
+  );
 
   it.effect("a wallet that never answers gives the button back", () =>
     Effect.gen(function* () {
@@ -241,10 +255,7 @@ anvil("guide: when a send fails", (it) => {
         patience: "100 millis",
       });
       yield* click; // it ends
-      assert.strictEqual(
-        last(texts),
-        "Your wallet did not answer. Look at its activity before you try again",
-      );
+      assert.strictEqual(last(texts), LOOK);
     }),
   );
 
@@ -298,28 +309,41 @@ anvil("guide: when a send fails", (it) => {
 });
 
 describe("say.ts", () => {
-  const reasons: Readonly<Record<Signer.Error["reason"], "maybe sent" | "not sent">> = {
-    InsufficientFunds: "not sent",
-    FeeTooLow: "not sent",
-    GasTooLow: "not sent",
-    RequestPending: "not sent",
-    ReplacementUnderpriced: "not sent",
-    ChainMismatch: "not sent",
-    UnknownChain: "not sent",
-    Unauthorized: "not sent",
-    Unsupported: "not sent",
-    AlreadyKnown: "maybe sent",
-    UnknownBatch: "maybe sent",
-    Disconnected: "maybe sent",
-    Unknown: "maybe sent",
-    InvalidKey: "maybe sent",
-  };
+  const cause = new Signer.Error({
+    reason: { _tag: "Unknown" },
+    message: "Internal JSON-RPC error.",
+  });
+  const sent = { _tag: "Transactions", hashes: [], from: "0x", chainId: 1 } as never;
 
-  it("offers a second try only where nothing was sent", () => {
-    for (const [reason, sent] of Object.entries(reasons)) {
-      const text = refused(reason as Signer.Error["reason"]);
-      const looks = /activity|Open the wallet you sent it with/.test(text);
-      assert.strictEqual(looks, sent === "maybe sent", `${reason}: ${text}`);
+  it("asks to look in the wallet when something may have been sent, and only then", () => {
+    for (const failure of [
+      new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [], cause }),
+      new Tx.Lost({ reason: { _tag: "NonceTaken" }, receipts: [] }),
+      new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }),
+    ]) {
+      assert.strictEqual(say(failure), LOOK);
+    }
+    // every reason of a submit: nothing was sent
+    const reasons: Readonly<Record<Signer.Error["reason"]["_tag"], Signer.Error["reason"]>> = {
+      InsufficientFunds: { _tag: "InsufficientFunds" },
+      FeeTooLow: { _tag: "FeeTooLow" },
+      GasTooLow: { _tag: "GasTooLow" },
+      RequestPending: { _tag: "RequestPending" },
+      ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
+      ChainMismatch: { _tag: "ChainMismatch" },
+      UnknownChain: { _tag: "UnknownChain" },
+      Unauthorized: { _tag: "Unauthorized" },
+      Unsupported: { _tag: "Unsupported" },
+      MissingNonce: { _tag: "MissingNonce", nonce: 0 },
+      AlreadyKnown: { _tag: "AlreadyKnown" },
+      UnknownBatch: { _tag: "UnknownBatch" },
+      Disconnected: { _tag: "Disconnected" },
+      Unknown: { _tag: "Unknown" },
+      InvalidKey: { _tag: "InvalidKey" },
+    };
+    for (const reason of Object.values(reasons)) {
+      const text = say(new Signer.Error({ reason, message: "No" }));
+      assert.notInclude(text, "activity", reason._tag);
     }
   });
 });

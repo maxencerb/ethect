@@ -3,7 +3,9 @@ title: Eth.chainId
 description: Returns the chain id of the network the node is on, as a number.
 ---
 
-Returns the chain id of the network the node is on, as a `number`.
+Returns the chain id of the network the node is on, as a `number`. In an app, use
+[`Transport.chainId`](/reference/transport/chains/#chainid): it asks nothing when the
+transport was given for a chain.
 
 ## Usage
 
@@ -29,14 +31,16 @@ transport out.
 
 Compare the id with the one your program expects before it does anything else.
 
-```ts {5-8}
+```ts {5-10}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const head = Effect.gen(function* () {
   const chainId = yield* Eth.chainId();
   if (chainId !== 1) {
-    return yield* Effect.fail(`expected Ethereum mainnet, got chain ${chainId}`);
+    return yield* Effect.fail(
+      `expected Ethereum mainnet, got chain ${chainId}`,
+    );
   }
   return yield* Eth.blockNumber();
 });
@@ -47,12 +51,13 @@ const head = Effect.gen(function* () {
 Over the [EIP-1193 transport](/reference/transport/eip1193/) the answer is the chain the
 wallet is on.
 
-```ts {8}
+```ts {9}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-// The wallet's EIP-1193 provider: `window.ethereum`, or the one a wallet SDK returns.
+// The wallet's EIP-1193 provider: `window.ethereum`,
+// or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
 const chainId = await Eth.chainId().pipe(
@@ -79,6 +84,9 @@ None.
 
 - **A `number`, not a `bigint`.** The node answers `"0x7a69"` and you get `31337`. See
   [values on the wire](/rpc/guides/values/).
+- **0 is no chain id.** A node that answers `"0x0"` fails with a
+  [`CodecError`](/reference/errors/codec-error/), since a signature for the chain 0 is good on
+  every chain.
 - **One request per call.** The result is not cached. Read it once and keep it when you need
   it often.
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Transaction } from "../../src/rpc.ts";
+import { Transaction, TransactionPool } from "../../src/rpc.ts";
 
 // Fields every transaction has, mined, and the ones each type adds.
 const base = {
@@ -85,6 +85,25 @@ describe("Transaction.schema", () => {
       }),
   );
 
+  it.effect("reads a nonce no number holds exactly as the nearest one", () =>
+    Effect.gen(function* () {
+      // anyone can leave such a transaction in the pool of a node, where it is never mined
+      const stuck = { ...wire.eip1559, nonce: "0x1000000000000001" };
+      assert.strictEqual((yield* decode(stuck)).nonce, 2 ** 60);
+      assert.strictEqual((yield* decode({ ...stuck, nonce: "0xffffffffffffffff" })).nonce, 2 ** 64);
+      const pool = yield* Schema.decodeUnknownEffect(TransactionPool.schema)({
+        pending: { [base.from]: { "1": wire.eip1559 } },
+        queued: { [base.from]: { "1152921504606846977": stuck } },
+      });
+      const [waiting] = Object.values(pool.queued);
+      assert.deepStrictEqual(Object.keys(waiting ?? {}), ["1152921504606846977"]);
+
+      const encode = Schema.encodeUnknownEffect(Transaction.schema);
+      const read = yield* decode(wire.eip1559);
+      for (const nonce of [1.5, -1, Number.NaN, 1n]) yield* Effect.flip(encode({ ...read, nonce }));
+    }),
+  );
+
   it.effect("reads a type written with padding, as the union in order did", () =>
     Effect.gen(function* () {
       const padded = { ...wire.eip1559, type: "0x02" };
@@ -114,6 +133,39 @@ describe("Transaction.schema", () => {
         yield* Schema.decodeUnknownEffect(Transaction.unknownSchema)(deposit),
       );
     }),
+  );
+
+  it.effect(
+    "reads what a type it has no name for leaves out as absent, and only for such a type",
+    () =>
+      Effect.gen(function* () {
+        const optional = ["to", "nonce", "gas", "value", "input", "r", "s"] as const;
+        const strange = { ...base, type: "0x7d" };
+        for (const key of optional) {
+          const { [key]: _, ...left } = strange;
+          const read = yield* decode(left);
+          assert.notProperty(read, key);
+          assert.notProperty(yield* Schema.encodeEffect(Transaction.schema)(read), key);
+          // a type with a name says it, or the node is wrong
+          yield* Effect.flip(decode({ ...left, ...envelope, ...fees, type: "0x2" }));
+        }
+        // a node that writes `null` says nothing, but for `to`: a contract may be created
+        const nothing = Object.fromEntries(optional.map((key) => [key, null]));
+        const read = yield* decode({ ...strange, ...nothing });
+        assert.isNull(read.to);
+        for (const key of optional.slice(1)) assert.notProperty(read, key);
+        // what names a transaction and its place is asked of every type
+        for (const key of [
+          "hash",
+          "from",
+          "blockHash",
+          "blockNumber",
+          "transactionIndex",
+        ] as const) {
+          const { [key]: _, ...left } = strange;
+          yield* Effect.flip(decode(left));
+        }
+      }),
   );
 
   it.effect(

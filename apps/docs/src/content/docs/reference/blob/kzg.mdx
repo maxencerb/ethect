@@ -1,0 +1,150 @@
+---
+title: Blob.kzg
+description: Provides the KZG library that proves blobs. With c-kzg on a server, or micro-eth-signer where nothing can be built. ethect ships none.
+---
+
+import { Files, Request, Requests, Trace } from '~/components/docs';
+
+Provides the KZG library that proves blobs, as a layer. ethect ships none, since a library and its
+setup take from 800 kB to several megabytes.
+
+## Usage
+
+<Files>
+```ts title="c-kzg.ts" {5,7-12}
+import cKzg from "c-kzg";
+import { Effect } from "effect";
+import { Blob } from "@ethect/core";
+
+cKzg.loadTrustedSetup(0); // once for the process: a second call throws
+
+export const Kzg = Blob.kzg(
+  Effect.succeed({
+    commitment: cKzg.blobToKzgCommitment,
+    proofs: (blob) => cKzg.computeCellsAndKzgProofs(blob)[1],
+  }),
+);
+```
+```ts title="micro-eth-signer.ts" {9-20}
+import { trustedSetup } from "@paulmillr/trusted-setups/fast-peerdas.js";
+import { Effect, Result } from "effect";
+import { KZG } from "micro-eth-signer/kzg.js";
+import { Blob, Hex } from "@ethect/core";
+
+// this library takes and gives hex
+const bytes = (hex: string) => Result.getOrThrow(Hex.toBytesResult(hex));
+
+export const Kzg = Blob.kzg(
+  Effect.sync(() => {
+    const kzg = new KZG(trustedSetup);
+    return {
+      commitment: (blob) => bytes(kzg.blobToKzgCommitment(Hex.fromBytes(blob))),
+      proofs: (blob) =>
+        kzg
+          .computeCellsAndProofs(Hex.fromBytes(blob))[1]
+          .map((hex) => bytes(hex)),
+    };
+  }),
+);
+```
+</Files>
+
+| | `c-kzg` | `micro-eth-signer` |
+| --- | --- | --- |
+| Written in | C, built when you install it | JavaScript |
+| Install | `c-kzg` | `micro-eth-signer` and `@paulmillr/trusted-setups` |
+| One blob takes | about 0.2 s | about 2.5 s |
+| Use it | on a server | where C cannot be built |
+
+Both are under the MIT licence. **Bun and pnpm do not build `c-kzg` until you allow it**: run
+`bun pm trust c-kzg` or `pnpm approve-builds`.
+
+### Provide it
+
+```ts {10}
+import { Effect } from "effect";
+import { Blob } from "@ethect/core";
+import { Kzg } from "./c-kzg";
+
+const sidecarOf = (data: Uint8Array) => Blob.sidecar(Blob.fromBytes(data));
+
+const both = Effect.all([
+  sidecarOf(new Uint8Array(10)),
+  sidecarOf(new Uint8Array(20)),
+]).pipe(Effect.provide(Kzg));
+```
+
+Provide it once, around the whole program. `c-kzg` takes about a second to load, and loads once for
+a process: that is why its setup is loaded at the top of the file.
+
+## Returns
+
+`Layer.Layer<Blob.Kzg, E, Exclude<R, Scope>>`
+
+`E` and `R` are those of `load`.
+
+## Parameters
+
+### load
+
+- **Type:** `Effect<Blob.KzgLibrary, E, R>`
+
+Loads the library. It runs when the layer is built. With `Effect.acquireRelease`, what it opened
+is released with the layer.
+
+## KzgLibrary
+
+What `load` gives: two functions on bytes.
+
+| Function | Gives |
+| --- | --- |
+| `commitment(blob)` | the commitment to the blob: a `Uint8Array` of 48 bytes |
+| `proofs(blob)` | the 128 cell proofs of the blob, in order: each a `Uint8Array` of 48 bytes |
+
+Most libraries also have a function that gives one proof for the whole blob. Nodes
+[no longer take it](/reference/blob/sidecar/#the-form-of-the-proofs).
+
+## Kzg
+
+The service, with the same two functions as effects. [`Blob.sidecar`](/reference/blob/sidecar/)
+uses it. Provide it yourself when the library answers with a promise, or runs elsewhere, such as in
+a worker or on another machine.
+
+```ts {19-22}
+import { Effect, Layer } from "effect";
+import { Blob } from "@ethect/core";
+
+declare const worker: {
+  readonly commitment: (blob: Uint8Array) => Promise<Uint8Array>;
+  readonly proofs: (blob: Uint8Array) => Promise<Array<Uint8Array>>;
+};
+
+const answered = <A>(ask: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: ask,
+    catch: () =>
+      new Blob.Error({
+        reason: { _tag: "Kzg" },
+        message: "The worker did not answer",
+      }),
+  });
+
+const Kzg = Layer.succeed(Blob.Kzg)({
+  commitment: (blob) => answered(() => worker.commitment(blob)),
+  proofs: (blob) => answered(() => worker.proofs(blob)),
+});
+```
+
+## Errors
+
+A library that throws is a [`Blob.Error`](/reference/blob/#failures) with the reason `Kzg` and
+the message of the library, where the blob is proven. What `load` fails with is the failure of the
+layer.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">`load` runs once, when the layer is built. No request</Request>
+</Requests>

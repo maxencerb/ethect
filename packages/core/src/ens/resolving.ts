@@ -1,6 +1,6 @@
 import type { Effect } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
 import type * as Call from "../call/Call.ts";
+import type { Servers } from "../internal/http.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Transport from "../transport/service.ts";
 import type { Gateways } from "./avatar/uri.ts";
@@ -14,8 +14,8 @@ export interface Resolving {
   readonly read: <A, E>(call: Call.View<A, E>) => Effect.Effect<A, E | Call.Error | EnsError>;
   /** The chain the names are read on. */
   readonly chainId: Effect.Effect<number, Transport.Error>;
-  /** Asks the servers that are not the node: the metadata of an NFT. */
-  readonly client: HttpClient.HttpClient;
+  /** The servers that are not the node: the gateways of a lookup, the metadata of an NFT. */
+  readonly servers: Servers;
   /** Where `ipfs://` and `ar://` avatars are loaded from. */
   readonly gateways: Gateways;
 }

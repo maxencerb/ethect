@@ -9,7 +9,7 @@ import * as Address from "../../../primitives/Address.ts";
 import * as Authorization from "./Authorization.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
-import { emptyIfAbsent, named, nullish } from "../../../internal/schema.ts";
+import { emptyIfAbsent, named, nullish, optional } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
 const types = {
@@ -39,12 +39,31 @@ export const anyTypeSchema = Schema.Union([typeSchema, unknownTypeSchema]);
 const typed = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
   named({ [wire]: name } as { readonly [W in Wire]: Name });
 
-// What every transaction has, whatever its type.
+/**
+ * A nonce, as a `number`. Anyone can send a node a transaction whose nonce is up to 2^64. It is
+ * never mined, and the node may keep it in its pool: past 2^53 it reads as the nearest number, so
+ * that one transaction does not keep the whole pool from being read.
+ */
+const nonceSchema = Quantity.schema.pipe(
+  Schema.decodeTo(
+    Schema.Number.check(
+      Schema.isBetween({ minimum: 0, maximum: 2 ** 64 }),
+      // `Schema.isInt` stops at 2^53
+      Schema.makeFilter((nonce) => Number.isInteger(nonce), {
+        expected: "an integer",
+        arbitraryConstraint: { number: "integer" },
+      }),
+    ),
+    { decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(BigInt) },
+  ),
+);
+
+// What every transaction of a type with a name has.
 const base = {
   hash: Hash.schema,
   from: Address.wireSchema,
   to: Schema.NullOr(Address.wireSchema),
-  nonce: Quantity.numberSchema,
+  nonce: nonceSchema,
   gas: Quantity.schema,
   value: Quantity.schema,
   input: Hex.schema,
@@ -83,7 +102,7 @@ export const legacySchema = Schema.Struct({
   gasPrice: Quantity.schema,
   chainId: nullish(Quantity.numberSchema),
 });
-export type Legacy = typeof legacySchema.Type;
+export interface Legacy extends Schema.Schema.Type<typeof legacySchema> {}
 
 /** An EIP-2930 transaction: a gas price and an access list. */
 export const eip2930Schema = Schema.Struct({
@@ -92,7 +111,7 @@ export const eip2930Schema = Schema.Struct({
   type: typed("0x1", "eip2930"),
   gasPrice: Quantity.schema,
 });
-export type Eip2930 = typeof eip2930Schema.Type;
+export interface Eip2930 extends Schema.Schema.Type<typeof eip2930Schema> {}
 
 /** An EIP-1559 transaction: a fee cap and a priority fee. */
 export const eip1559Schema = Schema.Struct({
@@ -101,7 +120,7 @@ export const eip1559Schema = Schema.Struct({
   ...fees,
   type: typed("0x2", "eip1559"),
 });
-export type Eip1559 = typeof eip1559Schema.Type;
+export interface Eip1559 extends Schema.Schema.Type<typeof eip1559Schema> {}
 
 /** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
 export const eip4844Schema = Schema.Struct({
@@ -113,7 +132,7 @@ export const eip4844Schema = Schema.Struct({
   maxFeePerBlobGas: Quantity.schema,
   blobVersionedHashes: Schema.Array(Hash.schema),
 });
-export type Eip4844 = typeof eip4844Schema.Type;
+export interface Eip4844 extends Schema.Schema.Type<typeof eip4844Schema> {}
 
 /** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
 export const eip7702Schema = Schema.Struct({
@@ -124,21 +143,38 @@ export const eip7702Schema = Schema.Struct({
   to: Address.wireSchema,
   authorizationList: Authorization.listSchema,
 });
-export type Eip7702 = typeof eip7702Schema.Type;
+export interface Eip7702 extends Schema.Schema.Type<typeof eip7702Schema> {}
 
 /**
  * A transaction of a type this library does not know, such as an L2's deposit
  * transaction. `type` is the raw type byte; extend the schema to read the
- * fields that chain adds. Not all of them are signed: zkSync's transactions
- * from L1 have no `r` and `s`.
+ * fields that chain adds.
+ *
+ * Such a type only shares its `hash`, its sender and its place in the chain
+ * with the others. What it does not have, a node leaves out:
+ *
+ * - a list of calls instead of one (Tempo's `0x76`):
+ *   no `to`, `value` or `input`, and with some clients no `gas`;
+ * - what a sequencer adds to a block (the OP Stack's `0x7d`): no `nonce`, no
+ *   `to`;
+ * - what nobody signs, or not with one ECDSA key (zkSync's transactions from
+ *   L1, both of the above): no `r` and `s`.
+ *
+ * `to` is `null` when the node says `null`, as for a deposit that creates a
+ * contract, and absent when the node says nothing.
  */
 export const unknownSchema = Schema.Struct({
   ...base,
+  to: optional(base.to),
+  nonce: nullish(base.nonce),
+  gas: nullish(base.gas),
+  value: nullish(base.value),
+  input: nullish(base.input),
   r: nullish(Hex.schema),
   s: nullish(Hex.schema),
   type: unknownTypeSchema,
 });
-export type Unknown = typeof unknownSchema.Type;
+export interface Unknown extends Schema.Schema.Type<typeof unknownSchema> {}
 
 /** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
 const exactly = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
@@ -176,7 +212,7 @@ export const schema = Schema.Union([
   // what a value that is no object is told, as before the copies, which would be listed by type
   expected: "object",
 });
-export type Transaction = typeof schema.Type;
+export type Transaction = Legacy | Eip2930 | Eip1559 | Eip4844 | Eip7702 | Unknown;
 
 // What a transaction gains by being signed and mined.
 const signed = [

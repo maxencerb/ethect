@@ -16,7 +16,9 @@ import { definitionOf as eventOf } from "./event.ts";
 import { TypeId as FnTypeId, type Rules } from "./function.ts";
 import { type Again, isOverloaded, TypeId as Shared, variantsOf } from "./overload.ts";
 
-/** What a record holds under a key: a function, a name several functions share, an event, an error. */
+/**
+ * What a record holds under a key: a function, a name several functions share, an event, an error.
+ */
 export type Definition = Fn.Any | ((...args: ReadonlyArray<any>) => unknown) | Ev.Any | Err.Any;
 
 export type Definitions = Readonly<Record<string, Definition>>;
@@ -34,7 +36,10 @@ const isDefinition = (value: unknown): value is Definition =>
 /** The prefix of a key that holds a definition under its kind: `event Paused(address)`. */
 const KIND = /^(?:function|event|error) /;
 
-/** The name a key is of: `transfer` for `transfer`, `transfer(address,uint256)` and `function transfer(…)`. */
+/**
+ * The name a key is of: `transfer` for `transfer`, `transfer(address,uint256)` and
+ * `function transfer(…)`.
+ */
 const nameOf = (key: string): string => {
   const bare = key.replace(KIND, "");
   const parenthesis = bare.indexOf("(");
@@ -94,10 +99,30 @@ const failing = (
 /** Where a contract put at an address holds that address: no name of a function can be it. */
 const At = Symbol.for("@ethect/core/Contract/at");
 
+/** Where a contract put at an address holds the record it was made of: on its prototype. */
+const Of = Symbol.for("@ethect/core/Contract/of");
+
 /** A contract put at an address. */
 interface Placed {
   readonly [At]: Address.Address;
 }
+
+/** The address of a contract put at one, and the functions it holds, under their names. */
+export const placement = (
+  bound: object,
+): {
+  readonly at: Address.Address;
+  readonly functions: ReadonlyArray<readonly [string, Fn.Any]>;
+} => {
+  const { [At]: at, [Of]: record } = bound as Placed & { readonly [Of]: Definitions };
+  // a name that several functions share is left out: each of them is under its signature too
+  return {
+    at,
+    functions: Object.entries(record).flatMap(([key, one]) =>
+      isFunction(one) ? [[key, one]] : [],
+    ),
+  };
+};
 
 /**
  * A function of a contract, as a member of the contract at an address: read, it gives the
@@ -140,10 +165,12 @@ const shown = function (this: Placed) {
  */
 export const callable = (record: Definitions): Definitions => {
   // No inherited member: a function called `constructor` or `toString` is the contract's. Its
-  // only other member is under a symbol, which no name of a function can be: as a string, it
-  // is `Contract(0x…)`. Node's console shows the address under the symbol it is kept at.
+  // only other members are under symbols, which no name of a function can be: as a string, it
+  // is `Contract(0x…)`, and its record. Node's console shows the address under the symbol it is
+  // kept at.
   const functions = Object.create(null) as Record<PropertyKey, unknown>;
   functions[Symbol.toPrimitive] = shown;
+  functions[Of] = record;
   const Placed = function (this: { [At]: Address.Address }, to: Address.Address) {
     this[At] = to;
   } as unknown as new (to: Address.Address) => Placed;

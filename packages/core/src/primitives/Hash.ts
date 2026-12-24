@@ -2,6 +2,8 @@
  * 32-byte hashes (blocks, transactions, storage roots, topics) and Keccak-256.
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
+import { Effect, Result } from "effect";
+import { typed } from "../internal/quoted.ts";
 import * as Hex from "./Hex.ts";
 
 /** A 32-byte hash as hex. */
@@ -14,11 +16,35 @@ export interface schema extends Hex.schema {}
 export const schema: schema = Hex.sized(32);
 
 /**
- * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes.
- *
- * To hash a hex string, decode it first: `Hex.toBytes(hex).pipe(Effect.map(keccak256))`.
+ * Whether `u` is a 32-byte hash, in any case. A hash is compared in lowercase: {@link make}
+ * turns what passes into one.
+ */
+export const isHash = (u: unknown): u is Hash => Hex.isHex(u) && u.length === 66;
+
+/** Pure variant of {@link make}, for callers that compose `Result`s. */
+export const makeResult = (value: string): Result.Result<Hash, Hex.InvalidHexError> =>
+  isHash(value)
+    ? Result.succeed(value.toLowerCase() as Hash)
+    : Result.fail(
+        new Hex.InvalidHexError({
+          value,
+          message: `Expected a 0x-prefixed 32-byte hash, got ${typed(value)}`,
+        }),
+      );
+
+/** Validates a hash, one that a person pasted for example, and gives it in lowercase. */
+export const make = (value: string): Effect.Effect<Hash, Hex.InvalidHexError> =>
+  Effect.fromResult(makeResult(value));
+
+/**
+ * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes. Those of a hex
+ * string are hashed by {@link keccak256Hex}.
  */
 export const keccak256 = (bytes: Uint8Array): Hash => Hex.fromBytes(keccak_256(bytes));
+
+/** Keccak-256 of the bytes a hex string stands for, as Solidity hashes a `bytes`. */
+export const keccak256Hex = (hex: Hex.Hex): Effect.Effect<Hash, Hex.InvalidHexError> =>
+  Effect.map(Hex.toBytes(hex), keccak256);
 
 const encoder = new TextEncoder();
 

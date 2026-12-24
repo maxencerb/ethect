@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Hex, RpcError } from "../../src/index.ts";
-import { BlockAccessList, Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { type Address, Hex, RpcError, Transaction as Bytes } from "../../src/index.ts";
+import { type Authorization, BlockAccessList, Eth, type Method, Wallet } from "../../src/rpc.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 
 const exchanges = Fixtures.exchanges("eth_");
@@ -150,7 +150,7 @@ describe("answers of other clients", () => {
         (yield* read(Eth.getTransactionByHash, { ...legacy, value: "0x" }))!.value,
         0n,
       );
-      assert.strictEqual(yield* read(Eth.chainId, "0x"), 0);
+      assert.strictEqual(yield* read(Eth.getTransactionCount, "0x"), 0);
     }),
   );
 
@@ -250,6 +250,135 @@ describe("answers recorded from the nodes themselves", () => {
         recordedFrom("zksync-era/eth_getTransactionByHash-eip712.io"),
       );
       assert.strictEqual(own!.type, "0x71");
+    }),
+  );
+
+  it.effect("Tempo: a transaction that holds a list of calls has no target, value or input", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("tempo/eth_getTransactionByHash-batch.io");
+      const batch = (yield* read(Eth.getTransactionByHash, answer))!;
+      assert.strictEqual(batch.type, "0x76");
+      assert.typeOf(batch.gas, "bigint");
+      for (const key of ["to", "value", "input", "r", "s"]) assert.notProperty(batch, key);
+      const receipt = yield* read(
+        Eth.getTransactionReceipt,
+        recordedFrom("tempo/eth_getTransactionReceipt-batch.io"),
+      );
+      assert.deepStrictEqual([receipt!.type, receipt!.status], ["0x76", "success"]);
+    }),
+  );
+
+  it.effect("the OP Stack's own record at the end of a block has no nonce and no target", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("op-reth/eth_getTransactionByHash-post-exec.io");
+      const record = (yield* read(Eth.getTransactionByHash, answer))!;
+      assert.strictEqual(record.type, "0x7d");
+      for (const key of ["nonce", "to", "r", "s"]) assert.notProperty(record, key);
+      assert.deepStrictEqual(
+        [record.gas, record.value, record.input],
+        [0n, 0n, "0xcc0184043bccb6c5c4028209c4"],
+      );
+      const block = yield* read(
+        blockByNumber,
+        recordedFrom("op-reth/eth_getBlockByNumber-post-exec.io"),
+      );
+      assert.deepStrictEqual(
+        block!.transactions.map(({ type }) => type),
+        ["0x7e", "eip1559", "eip1559", "0x7d"],
+      );
+      assert.deepStrictEqual(block!.transactions.at(-1), record);
+      // its receipt names the zero address, and no contract was created
+      const receipt = yield* read(
+        Eth.getTransactionReceipt,
+        recordedFrom("op-reth/eth_getTransactionReceipt-post-exec.io"),
+      );
+      assert.strictEqual(receipt!.to, `0x${"00".repeat(20)}`);
+      assert.isUndefined(receipt!.contractAddress);
+    }),
+  );
+
+  it.effect(
+    "a type with a list of calls: each client leaves out its own fields, and all are read",
+    () =>
+      Effect.gen(function* () {
+        const absent = {
+          // geth writes what the type does not have: no target, no data, no value
+          geth: ["r", "s", "v"],
+          reth: ["to", "input", "value", "gas", "r", "s", "v"],
+          ethrex: ["to", "input", "value", "gas", "r", "s", "v"],
+        };
+        for (const [client, keys] of Object.entries(absent)) {
+          const answer = recordedFrom(`${client}/eth_getTransactionByHash-frames.io`);
+          const transaction = (yield* read(Eth.getTransactionByHash, answer))!;
+          assert.deepStrictEqual([transaction.type, transaction.nonce], ["0x6", 0]);
+          for (const key of keys) assert.notProperty(transaction, key);
+          if (client === "geth")
+            assert.deepStrictEqual([transaction.to, transaction.input], [null, "0x"]);
+          const receipt = yield* read(
+            Eth.getTransactionReceipt,
+            recordedFrom(`${client}/eth_getTransactionReceipt-frames.io`),
+          );
+          assert.deepStrictEqual([receipt!.type, receipt!.to], ["0x6", null]);
+        }
+        const block = (yield* read(
+          blockByNumber,
+          recordedFrom("reth/eth_getBlockByNumber-frames.io"),
+        ))!;
+        assert.include(
+          block.transactions.map(({ type }) => type),
+          "0x6",
+        );
+      }),
+  );
+
+  it.effect("geth: a block holds an authorization with the greatest value of every field", () =>
+    Effect.gen(function* () {
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("geth/eth_getBlockByNumber-greatest-authorization.io"),
+      ))!;
+      const transaction = (yield* read(
+        Eth.getTransactionByHash,
+        recordedFrom("geth/eth_getTransactionByHash-greatest-authorization.io"),
+      ))!;
+      assert.deepStrictEqual(block.transactions, [transaction]);
+      assert.strictEqual(transaction.type, "eip7702");
+      if (transaction.type !== "eip7702") return;
+      const authorizationList: Authorization.List = [
+        {
+          chainId: 2n ** 256n - 1n,
+          address: `0x${"ff".repeat(20)}` as Address.Address,
+          nonce: 2n ** 64n - 1n,
+          yParity: 255,
+          r: `0x${"ff".repeat(32)}`,
+          s: `0x${"ff".repeat(32)}`,
+        },
+      ];
+      assert.deepStrictEqual(transaction.authorizationList, authorizationList);
+
+      // the same shape in bytes: what the node read, written, is what it hashed
+      const { input: data, r, s, yParity, to, value, nonce, gas, chainId } = transaction;
+      const { maxFeePerGas, maxPriorityFeePerGas, accessList } = transaction;
+      const signature = { r: BigInt(r), s: BigInt(s), yParity: yParity === 1 ? 1 : 0 } as const;
+      const unsigned = {
+        type: "eip7702",
+        chainId,
+        nonce,
+        gas,
+        to,
+        value,
+        data,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
+        accessList,
+        authorizationList,
+      };
+      const raw = yield* Bytes.serialize(unsigned, signature);
+      assert.strictEqual(yield* Bytes.hash(unsigned, signature), transaction.hash);
+      assert.strictEqual(yield* Bytes.sender(raw), transaction.from);
+      const parsed = yield* Bytes.parse(raw);
+      assert.deepStrictEqual(parsed, { transaction: unsigned, signature });
+      assert.strictEqual(yield* Bytes.serialize(parsed.transaction, parsed.signature), raw);
     }),
   );
 

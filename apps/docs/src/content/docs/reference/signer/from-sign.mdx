@@ -13,11 +13,14 @@ program.
 A KMS holds the key and signs 32 bytes with it. That is all the signer needs: it builds the
 transaction, the message or the typed data, hashes it, and asks for one signature.
 
-```ts title="treasury.ts" {17-28}
+```ts title="treasury.ts" {22-39}
 import { Config, Effect, Layer } from "effect";
 import { Address, Hex, Signer } from "@ethect/core";
 
-/** Your KMS client: it signs a digest with the key it holds, and gives `r` and `s`. */
+/**
+ * Your KMS client: it signs a digest with
+ * the key it holds, and gives `r` and `s`.
+ */
 declare const kms: {
   sign(request: {
     readonly keyId: string;
@@ -29,16 +32,24 @@ export const Treasury = Layer.unwrap(
   Effect.gen(function* () {
     const keyId = yield* Config.String("KMS_KEY_ID");
     // The address of the key: a KMS gives the public key it is derived from.
-    const address = yield* Address.make(yield* Config.String("TREASURY_ADDRESS"));
+    const address = yield* Address.make(
+      yield* Config.String("TREASURY_ADDRESS"),
+    );
     const sign = (digest: Hex.Hex) =>
       Effect.gen(function* () {
         const bytes = yield* Hex.toBytes(digest);
-        const { r, s } = yield* Effect.tryPromise(() => kms.sign({ keyId, digest: bytes }));
+        const { r, s } = yield* Effect.tryPromise(() =>
+          kms.sign({ keyId, digest: bytes }),
+        );
         // 64 bytes, r then s: the signer finds which of the two points signed
         return Hex.concat(Hex.fromBytes(r), Hex.fromBytes(s));
       }).pipe(
         Effect.mapError(
-          () => new Signer.Error({ reason: "Disconnected", message: "The KMS did not sign" }),
+          () =>
+            new Signer.Error({
+              reason: { _tag: "Disconnected" },
+              message: "The KMS did not sign",
+            }),
         ),
       );
     return Signer.fromSign({ address, sign });
@@ -56,14 +67,15 @@ fees, the gas and the nonce are asked of the `Transport` of whoever calls it.
 [`Signer.all`](/reference/signer/all/) makes one signer of several. The sender of a
 transaction says which key signs it.
 
-```ts {6-9}
+```ts {6-10}
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 import { Treasury } from "./treasury";
 
 const Team = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    // the first account is the one of the key: the sender when no `from` is given
+    // the first account is the one of the key:
+    // the sender when no `from` is given
     Signer.all(Signer.privateKey(key), Treasury),
   ),
 );
@@ -71,9 +83,9 @@ const Team = Layer.unwrap(
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender>`
+`Layer<Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests>`
 
-A layer that provides both [services](/reference/signer/#the-services), with one
+A layer that provides every [service](/reference/signer/#the-services) of a signer, with one
 account: `address`. Building it cannot fail: nothing is asked of what signs until something
 is signed.
 
@@ -107,13 +119,15 @@ per transaction, before the one to the node.
 ## Behavior
 
 - **What signs sees a digest, and nothing else.** Not the transaction, not the message.
-- **Three digests.** A transaction: the hash of its bytes without a signature. A message: its
-  EIP-191 digest. Typed data: its EIP-712 digest.
+- **Four digests.** A transaction: the hash of its bytes without a signature. A message: its
+  EIP-191 digest. Typed data: its EIP-712 digest. An authorization: its
+  [EIP-7702 digest](/reference/delegation/check/#digest).
 - **Every signature is checked against the address.** One made by another key, or for another
-  digest, fails with `"InvalidKey"` before a node sees a transaction.
+  digest, fails with `InvalidKey` before a node sees a transaction.
 - **A signature is made canonical.** An `s` in the upper half of the curve's order, which a
   node refuses, is put in the lower half, with its parity.
-- **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098.
+- **A 64-byte signature is `r ‖ s`.** It is not read as the compact form of EIP-2098: read one
+  with [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) first.
 
 ## Errors
 
@@ -122,7 +136,7 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
 | Error | Reason | When |
 | --- | --- | --- |
 | what `sign` failed with | | the KMS could not sign |
-| `Signer.Error` | `"InvalidKey"` | the signature is not 64 or 65 bytes, or does not recover `address` |
+| `Signer.Error` | `InvalidKey` | the signature is not 64 or 65 bytes, or does not recover `address` |
 
 ## Under the hood
 
@@ -134,7 +148,7 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
     <Request to="other" label="what holds the key" method="sign(digest)">one call</Request>
     <Request to="node" method="eth_sendRawTransaction(raw)">for `submit` only, through `Tx.Broadcast`</Request>
   </Phase>
-  <Phase when="`signMessage`, `signTypedData`">
+  <Phase when="`signMessage`, `signTypedData`, `signAuthorization`">
     <Request to="other" label="what holds the key" method="sign(digest)">one call. No node is asked</Request>
   </Phase>
 </Requests>

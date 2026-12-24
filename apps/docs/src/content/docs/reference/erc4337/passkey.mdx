@@ -1,0 +1,135 @@
+---
+title: Passkeys (Passkey)
+description: Keys that a phone, a laptop or a password manager keeps, and that sign once their owner shows a finger or a face. Make one, store it, and give it a smart account.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+A passkey is a key that a device or a password manager keeps. It signs once its owner shows a
+finger, a face or a PIN. Your page never sees the key.
+
+```ts title="sign-up.ts" {9,11}
+import { Effect } from "effect";
+import { Passkey } from "@ethect/core/erc4337";
+
+// Stores it on your server, beside the user it is for.
+declare const save: (passkey: Passkey.Credential) => Effect.Effect<void>;
+
+// Run it from a click: a browser shows no dialog otherwise.
+export const signUp = Effect.gen(function* () {
+  const passkey = yield* Passkey.create({ name: "ada@example.com" });
+  // { id: "tWqL…", publicKey: "0x8b3d…" }: nothing in it is secret
+  yield* save(passkey);
+  return passkey;
+}).pipe(Effect.provide(Passkey.browser));
+```
+
+Then [`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey)
+gives it an account.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Passkey.create(options)`](#create) | function | Makes a passkey. |
+| [`Passkey.browser`](#browser) | layer | The passkeys of the browser. |
+| [`Passkey.credentialSchema`](#credential) | schema | To store a passkey and to read it back. |
+| [`Passkey.Credential`](#credential) | type | What an app remembers of a passkey. |
+| [`Passkey.CreateOptions`](#create) | type | `name`, `app`, `rpId`. |
+| [`Passkey.Passkey`](#the-service) | service | What makes passkeys and has them sign. |
+| [`Passkey.Assertion`](#the-service) | type | What a passkey gives when it signs. |
+
+## create
+
+`Passkey.create(options)` gives an `Effect<Credential, Signer.Rejected | Signer.Error, Passkey>`.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `name` | `string` | what the person sees when they pick one of their passkeys: an e-mail, a name |
+| `app` (optional) | `string` | the app, as the dialog calls it. Default: the host of the page |
+| `rpId` (optional) | `string` | the domain it is for. Default: the one of the page |
+
+A passkey made with `rpId: "example.com"` signs on `app.example.com` too. It never signs on
+another domain, so choose it before your first user.
+
+## browser
+
+`Passkey.browser` is a `Layer<Passkey>` over WebAuthn. It needs a page over HTTPS, or
+`localhost`. Open `http://localhost`, and not `http://127.0.0.1`: a passkey is for a domain, and an
+IP address is none.
+
+On a server, give it to
+[`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) to
+compute the address of an account: that asks no browser. Anything else fails with a `Signer.Error`.
+
+## Credential
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `id` | `string` | what the browser calls it |
+| `publicKey` | `Hex` | its public key, 64 bytes. The address of the account comes from it |
+| `rpId` (optional) | `string` | its domain, when you gave one |
+
+`Passkey.credentialSchema` writes it as JSON, and reads it back.
+
+**Keep it on your server.** The browser gives the public key once, when the passkey is made, and
+your app needs it to find the address. Many passkeys follow the person to a new device. Some stay
+on one device, such as a security key.
+
+**A person who comes back** picks their passkey in the browser, which gives its `id` and no public
+key. Your server finds the `Credential` by that `id`. ethect has no function that asks for it
+today: `pick`, in [`device.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/device.ts)
+of the `gasless` example, does it with `navigator.credentials.get`.
+
+**A deleted passkey cannot be made again.** If it was the only owner, the account is lost: see
+[several owners](/reference/erc4337/smart-account/coinbase/#several-owners).
+
+## Behavior
+
+- **Every signature shows the dialog.** To send several calls, put them in one `Tx.send`.
+- **A person who closes the dialog** is a `Signer.Rejected`. So is one who waits too long: a
+  browser does not tell them apart.
+- **A signature needs a click.** Some browsers show no dialog long after one. Prepare what you
+  can before the person clicks.
+- **Giving up closes the dialog.** An effect that is interrupted, by an `Effect.timeout` or by a
+  page that goes away, takes its dialog with it.
+- **Only the P-256 curve**, the one that contracts can check. An authenticator that does not have
+  it makes no passkey.
+
+## The service
+
+`Passkey.Passkey` has two members. Write your own for a native app, or use
+[`TestPasskey`](/reference/testing/test-passkey/) in a test.
+
+| Member | Does |
+| --- | --- |
+| `create(options)` | makes a passkey, and gives its `Credential` |
+| `sign(credential, challenge)` | has it sign 32 bytes, and gives an `Assertion` |
+
+An `Assertion` is what WebAuthn gives, ready for a contract:
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `authenticatorData` | `Hex` | a hash of the domain, and whether the person was there |
+| `clientDataJson` | `string` | the JSON of the browser, with the challenge and the origin of the page |
+| `r`, `s` | `bigint` | the signature |
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `Signer.Rejected` | the person closed the dialog, or took too long |
+| `Signer.Error` | there are no passkeys here, or the browser failed |
+
+## Under the hood
+
+<Trace />
+
+No request goes to a node.
+
+<Requests>
+  <Phase when="`Passkey.create`">
+    <Request to="other" label="the browser" method="navigator.credentials.create">the person agrees, and the device makes a key</Request>
+  </Phase>
+  <Phase when="each signature">
+    <Request to="other" label="the browser" method="navigator.credentials.get">the person agrees, and the device signs the hash inside a JSON of the browser</Request>
+  </Phase>
+</Requests>

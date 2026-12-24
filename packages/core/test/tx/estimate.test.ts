@@ -82,6 +82,28 @@ const isFunded = (overrides: Record<string, { balance?: string }> | undefined) =
     return true;
   });
 
+describe("Tx.estimate refuses what a send refuses, and asks no node", () => {
+  const authorizationList = [
+    { chainId: 1n, address: bob, nonce: 0n, yParity: 0, r: "0x1", s: "0x1" },
+  ] as const;
+
+  for (const [name, fields] of [
+    ["nonce", { nonce: 3 }],
+    ["authorizationList", { authorizationList }],
+  ] as const) {
+    it.effect(`${name}, given once for two calls`, () =>
+      Effect.gen(function* () {
+        const { asked, provide } = node({});
+        const error = yield* Effect.flip(provide(Tx.estimate([pay, pay], { fields })));
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason._tag, "Signing");
+        assert.include(error.message, `${name} is of one transaction, and these calls take 2`);
+        assert.deepStrictEqual(asked, []);
+      }),
+    );
+  }
+});
+
 describe("Tx.estimate on nodes that refuse an account in their own way", () => {
   // each is what a client answered `eth_estimateGas` with: test/fixtures/refusals/
   for (const [client, refusal] of [
@@ -107,6 +129,37 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
     );
   }
 
+  it.effect("an account that runs code: any revert is measured once more with a balance", () =>
+    Effect.gen(function* () {
+      const Key = Signer.privateKey(Redacted.make(accounts[0]!.hex));
+      const delegated = Tx.delegate(bob);
+      const estimate = (to: Address.Address) => Tx.estimate({ to, value: 1n }, { from: poor });
+      for (const program of [estimate(bob).pipe(delegated, Effect.provide(Key)), estimate(poor)]) {
+        // whether each measure was given a balance
+        const funded = new Set<boolean>();
+        const answering = node({
+          eth_estimateGas: ([{ authorizationList }, , overrides]) => {
+            funded.add(isFunded(overrides));
+            return isFunded(overrides)
+              ? Effect.succeed(authorizationList === undefined ? "0x5208" : "0xb3b0")
+              : refuses(3, "execution reverted", "0x5a154675");
+          },
+        });
+        const { fee } = yield* answering.provide(program);
+        assert.isTrue(fee > 0n);
+        assert.deepStrictEqual([...funded], [false, true]);
+      }
+      // an account without code: the revert is that of the call, and is not asked twice
+      const plain = node({ eth_estimateGas: () => refuses(3, "execution reverted", "0x5a154675") });
+      const error = yield* Effect.flip(plain.provide(estimate(bob)));
+      assert.strictEqual(error._tag, "TxReverted");
+      assert.lengthOf(
+        plain.asked.filter((method) => method === "eth_estimateGas"),
+        1,
+      );
+    }),
+  );
+
   it.effect("a node that takes no override: the failure says the account cannot pay", () =>
     Effect.gen(function* () {
       const words = "insufficient funds for gas * price + value: address 0x9d have 0";
@@ -118,7 +171,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
         });
         const error = yield* Effect.flip(scroll.provide(Tx.estimate(pay, { from: poor })));
         assert(error._tag === "SignerError", error._tag);
-        assert.strictEqual(error.reason, "InsufficientFunds");
+        assert.strictEqual(error.reason._tag, "InsufficientFunds");
         assert.include(error.message, "have 0");
       }
     }),
@@ -179,7 +232,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
     Effect.gen(function* () {
       const old = node({});
       const error = yield* Effect.flip(old.provide(Tx.estimate([pay, pay], { from: poor })));
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.strictEqual(old.asked.filter((method) => method === "eth_simulateV1").length, 1);
     }),
   );
@@ -259,7 +312,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       });
       const asked = node({});
       const error = yield* asked.provide(several);
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.deepStrictEqual(asked.asked, []);
     }),
   );
@@ -270,7 +323,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
       const submit = (fields: Tx.Fields) =>
         Effect.flatMap(Tx.plan([pay, pay]), ([step]) => Tx.submit(step!, { fields }));
       const error = yield* answering.provide(Effect.flip(submit({})));
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "gas");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
       assert.deepStrictEqual(answering.asked, ["eth_chainId"]);
 
       // with the gas of each, nothing is to be measured: it goes on to what is left to ask
@@ -290,7 +343,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
           isFunded(overrides) ? Effect.succeed("0x186a0") : refuses(-32000, "no"),
       });
       const { fields } = yield* answering.provide(Tx.estimate(pay, { from: poor }));
-      assert.strictEqual(fields[0]?.gas, 110_000n);
+      assert.strictEqual(fields[0].gas, 110_000n);
     }),
   );
 });

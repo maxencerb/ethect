@@ -6,7 +6,7 @@ description: A validator withdrawal, pushed into a block by the consensus layer 
 A validator withdrawal, pushed into a block by the consensus layer since the Shanghai fork
 (EIP-4895).
 
-```ts {7-9}
+```ts {7-12}
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -14,16 +14,19 @@ const withdrawn = Effect.gen(function* () {
   const block = yield* Eth.getBlockByNumber("latest", false);
   if (block === null) return 0n;
   // block.withdrawals: ReadonlyArray<Withdrawal.Withdrawal> | undefined
-  const gwei = (block.withdrawals ?? []).reduce((sum, { amount }) => sum + amount, 0n);
+  const gwei = (block.withdrawals ?? []).reduce(
+    (sum, { amount }) => sum + amount,
+    0n,
+  );
   return gwei * 10n ** 9n; // in wei
 });
 ```
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Withdrawal.schema` | `Withdrawal.Withdrawal` | one withdrawal | `withdrawals` of a [`Block`](/rpc/types/block/) and of a [`BlockOverride`](/rpc/types/block-override/) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Withdrawal.schema`, `Withdrawal.Withdrawal` | one withdrawal | `withdrawals` of a [`Block`](/rpc/types/block/) and of a [`BlockOverride`](/rpc/types/block-override/) |
 
 ## Fields
 

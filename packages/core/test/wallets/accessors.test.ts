@@ -64,10 +64,13 @@ describe("Connection", () => {
           Effect.sync(() => calls.push(wallet)),
           connected,
         ),
+      prompt: (_, asks) => asks,
+      cancel: Effect.sync(() => void calls.push("cancel")),
       reconnect: Effect.succeed(connected),
       disconnect: Effect.sync(() => void calls.push("disconnect")),
       switchChain: (chain) => (chain === 10 ? Effect.fail(refused) : Effect.void),
       session: Effect.succeed(signing),
+      openSession: Effect.succeed(signing),
     }),
   );
 
@@ -84,12 +87,13 @@ describe("Connection", () => {
     }),
   );
 
-  it.effect("connect, reconnect, disconnect and switchChain are its own", () =>
+  it.effect("connect, cancel, reconnect, disconnect and switchChain are its own", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* state(Connection.connect(rabby)), connected);
       assert.strictEqual(yield* state(Connection.reconnect), connected);
+      yield* state(Connection.cancel);
       yield* state(Connection.disconnect);
-      assert.deepStrictEqual(calls, [rabby, "disconnect"]);
+      assert.deepStrictEqual(calls, [rabby, "cancel", "disconnect"]);
       yield* state(Connection.switchChain(1));
       assert.strictEqual(yield* Effect.flip(state(Connection.switchChain(10))), refused);
     }),
@@ -98,7 +102,10 @@ describe("Connection", () => {
   it.effect("session is its own too: the wallet to sign with, or why there is none", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* state(Connection.session), signing);
-      const none = new Signer.Error({ reason: "Disconnected", message: "No wallet is connected" });
+      const none = new Signer.Error({
+        reason: { _tag: "Disconnected" },
+        message: "No wallet is connected",
+      });
       const disconnected = Effect.updateService(Connection.Connection, (connection) => ({
         ...connection,
         session: Effect.fail(none),

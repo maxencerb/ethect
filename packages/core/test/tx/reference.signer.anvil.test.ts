@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Schedule } from "effect";
+import { Effect } from "effect";
 import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -7,7 +7,7 @@ import { Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { fees, quickly, setup } from "./kit.ts";
+import { afterwards, fees, quickly, setup } from "./kit.ts";
 
 // The examples of the signer pages that send (`reference/signer/private-key`, `nonces` and
 // `wallet`) and of `reference/testing/test-signer`, run as the pages have them. Only the node,
@@ -44,7 +44,7 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
         Eth.getTransactionByHash(receipt.transactionHash),
       );
       assert.deepStrictEqual(
-        sent.map((transaction) => transaction!.nonce).sort((a, b) => a - b),
+        sent.map((transaction) => transaction!.nonce!).sort((a, b) => a - b),
         Array.from({ length: 20 }, (_, index) => first + index),
       );
     }).pipe(Effect.provide(Alice), quickly),
@@ -78,14 +78,12 @@ anvil("reference: Signer.privateKey and Signer.Nonces", (it) => {
       const sent: Sent = { nonce, gas: 21_000n, ...fees };
       const stuck = yield* Tx.submit(call, { fields: sent });
       const again = yield* bump(call, sent);
-      const waiting = yield* Effect.forkChild(Tx.wait(stuck));
-      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-      const [receipt] = yield* Tx.wait(again);
-      assert.strictEqual(receipt?.status, "success");
-      // its nonce was given by the signer: the first one is dropped, and names the second
-      const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.replacedBy, receipt?.transactionHash);
+      // mined several blocks before either is waited for
+      yield* Chain.mine(5);
+      const receipts = yield* Tx.wait(again);
+      assert.strictEqual(receipts[0]?.status, "success");
+      // the same call: a wait on the first one gives the receipt of the second
+      assert.deepStrictEqual(yield* afterwards(Tx.wait(stuck)), receipts);
     }).pipe(Effect.provide(Alice), quickly),
   );
 });
@@ -123,7 +121,7 @@ anvil("reference: Signer.wallet", (it) => {
   it.effect("one call: nothing is sent when the user refuses", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const { sign } = yield* wallet({ approve: () => false });
+      const { sign } = yield* wallet({ approve: () => Effect.succeed(false) });
       assert.isUndefined(yield* pay(bob, 5n).pipe(sign));
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
     }).pipe(quickly),
@@ -186,7 +184,7 @@ anvil("reference: Signer.wallet", (it) => {
       const send = (call: Call.Call<unknown, unknown>) =>
         Tx.send(call).pipe(
           Effect.catchIf(
-            (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+            (error) => error._tag === "SignerError" && error.reason._tag === "ChainMismatch",
             () => Effect.succeed("ask the user to change chain" as const),
           ),
           Effect.provide(Strict),
@@ -252,7 +250,7 @@ anvil("reference: TestSigner", (it) => {
       // nothing was approved: the token refuses to move
       assert.match(
         yield* careful({ to: vault, data: Vault.deposit(1n, alice) }),
-        /^call 0 would revert: The call at index 0 reverted: ERC20InsufficientAllowance\(/,
+        /^call 0 would revert: deposit\(1, 0x\w+\) at 0x\w+ reverted: ERC20InsufficientAllowance\(/,
       );
       assert.strictEqual(yield* careful({ to: bob, value: 1n }), "sent: Transactions");
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before + 1);

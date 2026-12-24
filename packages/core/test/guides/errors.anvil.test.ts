@@ -1,7 +1,20 @@
 import { assert } from "@effect/vitest";
-import { Effect, Schedule } from "effect";
-import { Abi, type Address, Contract, Erc721, Signer, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Cause, Effect, Option } from "effect";
+import { encodeErrorResult } from "viem";
+import {
+  Abi,
+  type Address,
+  Call,
+  Contract,
+  Erc20,
+  Erc721,
+  Err,
+  type Hex,
+  Signer,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { Nft as NftFixture } from "../contract/definitions.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
@@ -43,17 +56,45 @@ const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint)
     Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
   );
 
+// "Skip a contract that refuses"
+const holding = (token: Address.Address, owner: Address.Address) =>
+  Call.all({
+    symbol: Erc20(token).symbol(),
+    units: Erc20(token).balanceOf(owner),
+  }).pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)));
+
+// "Find the read that failed"
+const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
+  return yield* Erc20(token).symbol();
+});
+
+// "An error inside an error"
+const Router = Abi.parse([
+  "function execute(bytes commands, bytes[] inputs) payable",
+  "error ExecutionFailed(uint256 commandIndex, bytes message)",
+]);
+class TooLittleReceived extends Err.make("V3TooLittleReceived", {}) {}
+
+const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<Hex.Hex>) =>
+  Router(router)
+    .execute(commands, inputs)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
+        const inner = Err.decode([TooLittleReceived], outer.message_);
+        return Effect.succeed(
+          inner._tag === "V3TooLittleReceived" ? "The price moved: try again" : inner.message,
+        );
+      }),
+    );
+
 // "The node, not the contract"
-const patient = (nft: Address.Address, tokenId: bigint) =>
+const quick = (nft: Address.Address, tokenId: bigint) =>
   ownerOf(nft, tokenId).pipe(
-    // A read can be repeated: it changes nothing.
-    Effect.retry({
-      while: (error) => error._tag === "TransportError",
-      schedule: Schedule.exponential("250 millis"),
-      times: 4,
-    }),
-    // No transport gives up by itself: the limit is yours.
-    Effect.timeout("10 seconds"),
+    // A read is asked again while its node is away: here it is not.
+    Effect.provideService(Transport.Retries, { when: () => false }),
+    // A node has 30 seconds to answer: here it has 2.
+    Effect.provideService(Transport.Timeout, "2 seconds"),
   );
 
 // --- what surrounds it ------------------------------------------------------------------------
@@ -67,15 +108,72 @@ const minted = Effect.gen(function* () {
   return { alice, bob, nft };
 });
 
+/** Puts at an address a contract that reverts with `data`, at most 255 bytes, whatever it is asked. */
+const reverting = (at: Address.Address, data: Hex.Hex) => {
+  const size = ((data.length - 2) / 2).toString(16).padStart(2, "0");
+  // PUSH1 size PUSH1 10 PUSH0 CODECOPY PUSH1 size PUSH0 REVERT, then the data
+  return Anvil.setCode(at, `0x60${size}600a5f3960${size}5ffd${data.slice(2)}`);
+};
+
 anvil("guides/errors", (it) => {
+  it.effect("a contract that refuses is left out, and the read that failed is named", () =>
+    Effect.gen(function* () {
+      const { alice, nft } = yield* minted;
+      const broken = "0x00000000000000000000000000000000000000b0" as Address.Address;
+      yield* reverting(broken, "0x");
+      assert.isUndefined(yield* holding(broken, alice));
+      // no contract there: the answer is no symbol
+      assert.isUndefined(yield* holding(alice, alice));
+      assert.strictEqual((yield* holding(nft, alice))?.units, 1n);
+      const cause = yield* Effect.flip(Effect.sandbox(symbolOf(broken)));
+      const [title, read, mine] = Cause.pretty(cause).split("\n");
+      assert.strictEqual(title, `RevertUnknown: symbol() at ${broken} reverted without data`);
+      assert.strictEqual(read?.trim(), `at symbol() (${broken})`);
+      assert.match(mine ?? "", /at symbolOf \(.*errors\.anvil\.test\.ts/);
+      const error = yield* Effect.flip(symbolOf(broken));
+      assert.deepStrictEqual(Option.getOrUndefined(Call.callOf(error)), {
+        to: broken,
+        function: "symbol",
+        args: [],
+      });
+    }),
+  );
+
+  it.effect("an error inside an error is read from the bytes of the outer one", () =>
+    Effect.gen(function* () {
+      const router = "0x00000000000000000000000000000000000000b1" as Address.Address;
+      const failed = (message: Hex.Hex) =>
+        encodeErrorResult({
+          abi: [
+            {
+              type: "error",
+              name: "ExecutionFailed",
+              inputs: [
+                { name: "commandIndex", type: "uint256" },
+                { name: "message", type: "bytes" },
+              ],
+            },
+          ],
+          args: [0n, message],
+        });
+      yield* reverting(router, failed(TooLittleReceived.selector));
+      assert.strictEqual(yield* swap(router, "0x00", ["0x"]), "The price moved: try again");
+      yield* reverting(router, failed("0xdeadbeef"));
+      assert.strictEqual(
+        yield* swap(router, "0x00", ["0x"]),
+        "Reverted with data no declared error matches: 0xdeadbeef",
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("in a read, the error of the contract is caught by its tag", () =>
     Effect.gen(function* () {
       const { alice, nft } = yield* minted;
       assert.strictEqual(yield* ownerOf(nft, 1n), alice);
       assert.isUndefined(yield* ownerOf(nft, 42n));
-      // a contract that reverts is not retried: only a node that does not answer is
-      assert.strictEqual(yield* patient(nft, 1n), alice);
-      assert.isUndefined(yield* patient(nft, 42n));
+      // asked once, with two seconds for it
+      assert.strictEqual(yield* quick(nft, 1n), alice);
+      assert.isUndefined(yield* quick(nft, 42n));
     }),
   );
 
@@ -98,7 +196,7 @@ anvil("guides/errors", (it) => {
       const text = yield* giveMessage(nft, alice, 2n);
       assert.match(
         text,
-        /^TxReverted: The call at index 0 reverted: Reverted with data no declared/,
+        /^TxReverted: transferFrom\(.+, 2\) at 0x\w+ reverted with data no declared/,
       );
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -106,7 +204,10 @@ anvil("guides/errors", (it) => {
   it.effect("a user who refuses is `SignerRejected`, caught by its tag", () =>
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        approve: () => Effect.succeed(false),
+      });
       const text = yield* giveMessage(nft, bob, 1n).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );

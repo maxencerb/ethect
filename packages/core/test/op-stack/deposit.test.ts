@@ -1,0 +1,179 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { keccak256, type Log as ViemLog } from "viem";
+import { extractTransactionDepositedLogs, getL2TransactionHash } from "viem/op-stack";
+import { base } from "../../src/chains.ts";
+import { type Address, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Deposit, Withdrawal } from "../../src/op-stack.ts";
+import { Receipt } from "../../src/rpc.ts";
+import * as MockChain from "../harness/mockChain.ts";
+import { chains, deposited, recorded } from "./deposits.ts";
+
+describe("Deposit.of", () => {
+  it.each(recorded)("gives the hash $name has the deposit under", ({ chain, receipt, arrived }) => {
+    const deposits = Deposit.of(chain, receipt);
+    assert.isAbove(arrived.length, 0);
+    assert.deepStrictEqual(deposits, {
+      _tag: "Transactions",
+      hashes: arrived.map(({ hash }) => hash),
+      from: arrived[0]!.from as typeof deposits.from,
+      chainId: chain.id,
+    });
+  });
+
+  it("gives no hash for a receipt with no deposit to the chain", () => {
+    for (const { chain, receipt } of recorded) {
+      const others = Object.values(chains).filter((other) => other !== chain);
+      for (const other of others) assert.deepStrictEqual(Deposit.of(other, receipt).hashes, []);
+    }
+  });
+
+  it("gives no hash for a deposit of a version it does not know, whose bytes mean something else", () => {
+    const [{ chain, receipt }] = recorded as [(typeof recorded)[number]];
+    const next = `0x${"01".padStart(64, "0")}` as Hash.Hash;
+    const logs = receipt.logs.map((log) =>
+      log.address === chain.opStack.portal
+        ? { ...log, topics: [...log.topics.slice(0, 3), next] }
+        : log,
+    );
+    assert.deepStrictEqual(Deposit.of(chain, { ...receipt, logs } as typeof receipt).hashes, []);
+  });
+});
+
+const ALICE = `0x${"a".repeat(40)}` as Address.Address;
+const BOB = `0x${"b".repeat(40)}` as Address.Address;
+
+describe("Deposit.transactions", () => {
+  it.each(recorded)(
+    "gives the deposit as the node of $name has it",
+    ({ chain, receipt, arrived }) => {
+      const deposits = Deposit.transactions(chain, receipt);
+      const quantity = (value: bigint) => `0x${value.toString(16)}`;
+      assert.lengthOf(deposits, arrived.length);
+      for (const [index, { serialized, mint, value, gas, ...rest }] of deposits.entries()) {
+        const wire = {
+          ...rest,
+          mint: quantity(mint),
+          value: quantity(value),
+          gas: quantity(gas),
+        };
+        assert.deepStrictEqual(wire, arrived[index] as never);
+        assert.strictEqual(keccak256(serialized), rest.hash);
+      }
+      assert.deepStrictEqual(
+        Deposit.of(chain, receipt).hashes,
+        deposits.map(({ hash }) => hash),
+      );
+    },
+  );
+
+  it("gives the hash viem does when the ether that comes is not the ether that is sent", () => {
+    const logs = [
+      deposited(ALICE, BOB, { mint: 5n, value: 0n }),
+      deposited(ALICE, BOB, { mint: 0n, value: 7n, data: "0x1234" }),
+      deposited(ALICE, BOB, { mint: 2n, value: 3n, isCreation: true, data: "0x6001" }),
+    ];
+    const byViem = extractTransactionDepositedLogs({ logs: logs as unknown as Array<ViemLog> });
+    assert.lengthOf(byViem, logs.length);
+    assert.deepStrictEqual(
+      Deposit.transactions(base, { logs }).map(({ hash }) => hash as string),
+      byViem.map((log) => getL2TransactionHash({ log })),
+    );
+  });
+
+  it("gives no `to` for a deposit that creates a contract, whatever the portal wrote", () => {
+    const [created] = Deposit.transactions(base, {
+      logs: [deposited(ALICE, BOB, { isCreation: true, data: "0x6001" })],
+    });
+    assert.notProperty(created, "to");
+    assert.include(created, { from: ALICE, gas: 90_000n, input: "0x6001" });
+  });
+});
+
+describe("Deposit.erc20 and Withdrawal.erc20", () => {
+  // the ends of the arguments of `bridgeERC20To` and of `withdrawTo`: the gas, then the data
+  const token = base.opStack.portal;
+  const argsOf = (call: { readonly data: unknown }) =>
+    (call.data as { readonly args: ReadonlyArray<unknown> }).args;
+  const gasOf = (call: { readonly data: unknown }) => argsOf(call).at(-2);
+
+  it("buy enough gas for a token when none is said, and what is said", () => {
+    const deposit = { token, remoteToken: token, to: token, amount: 1n };
+    assert.strictEqual(gasOf(Deposit.erc20(base, deposit)), 200_000n);
+    assert.strictEqual(gasOf(Deposit.erc20(base, { ...deposit, gas: 5n })), 5n);
+    const withdrawal = { token, to: token, amount: 1n };
+    assert.strictEqual(gasOf(Withdrawal.erc20(withdrawal)), 200_000n);
+    assert.strictEqual(gasOf(Withdrawal.erc20({ ...withdrawal, gas: 5n })), 5n);
+  });
+
+  it("buy enough gas for a transfer of ether when none is said, and what is said", () => {
+    const ether = { to: token, value: 1n };
+    // to, value, gas, isCreation, data
+    assert.deepStrictEqual(argsOf(Deposit.ether(base, ether)), [token, 1n, 100_000n, false, "0x"]);
+    assert.strictEqual(argsOf(Deposit.ether(base, { ...ether, gas: 5n }))[2], 5n);
+    // target, gas, data
+    assert.deepStrictEqual(argsOf(Withdrawal.ether(ether)), [token, 100_000n, "0x"]);
+    assert.strictEqual(argsOf(Withdrawal.ether({ ...ether, gas: 5n }))[1], 5n);
+  });
+});
+
+describe("Tx.isOutcome", () => {
+  it("knows how a deposit ends, and not a node that does not answer", () => {
+    const messageHash = `0x${"11".repeat(32)}` as Hash.Hash;
+    assert.isTrue(Tx.isOutcome(new Deposit.Missing({ chainId: base.id })));
+    assert.isTrue(Tx.isOutcome(new Deposit.Undelivered({ messageHash, receipts: [] })));
+    // one that can be waited for again, once a newer claim came
+    const withdrawal = { withdrawal: messageHash, games: [] };
+    assert.isFalse(Tx.isOutcome(new Withdrawal.NoGame(withdrawal)));
+    assert.isFalse(Tx.isOutcome({ _tag: "RpcError" }));
+    assert.isFalse(Tx.isOutcome(undefined));
+  });
+});
+
+describe("Deposit.wait", () => {
+  // `Tx.wait` gives up on a hash no node knows. A deposit is known to come
+  it.effect("goes on for as long as the node of the L2 does not know the deposit", () =>
+    Effect.gen(function* () {
+      const [{ chain, receipt }] = recorded as [(typeof recorded)[number]];
+      const deposits = Deposit.of(chain, receipt);
+      const node = MockChain.make({ chainId: chain.id, length: 10, blockTime: 2 });
+      let arrived = false;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.sync(() => {
+            switch (method) {
+              case "eth_getTransactionReceipt":
+                return arrived ? wire : null;
+              case "eth_getTransactionByHash":
+                return null;
+              default:
+                return node.answer(method, params as ReadonlyArray<unknown>);
+            }
+          }),
+      });
+      const [hash] = deposits.hashes;
+      const wire = {
+        ...Schema.encodeSync(Receipt.schema)(receipt),
+        transactionHash: hash,
+        blockNumber: "0x5",
+        blockHash: node.wireAt(5).hash,
+      };
+      const waiting = yield* Deposit.wait(deposits).pipe(
+        Effect.provideService(Transport.Transport, transport),
+        Effect.forkChild,
+      );
+      // ten minutes of blocks in which nobody has heard of it
+      for (let minute = 0; minute < 10; minute++) {
+        node.mine(30);
+        yield* TestClock.adjust("1 minute");
+      }
+      assert.isUndefined(waiting.pollUnsafe());
+      arrived = true;
+      node.mine();
+      yield* TestClock.adjust("1 minute");
+      const [first] = yield* Fiber.join(waiting);
+      assert.strictEqual(first!.transactionHash, hash);
+    }),
+  );
+});

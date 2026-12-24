@@ -15,11 +15,15 @@ and is paid for all the same.
 
 ## Usage
 
-```ts {9}
+```ts {13}
 import { Effect } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
 
-const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+const withdraw = (
+  vault: Address.Address,
+  amount: bigint,
+  me: Address.Address,
+) =>
   Erc4626(vault).withdraw(amount, me, me).pipe(
     Tx.send,
     // half as much again as the node measured, and not a fifth.
@@ -34,25 +38,26 @@ const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =
 
 `0` sends the estimate as it is. Several calls keep the fourth for a refund.
 
-```ts {5}
+```ts {6}
 import { Effect } from "effect";
 import { type Signer, type Transport, Tx } from "@ethect/core";
 
-const exactly = <A, E>(program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>) =>
-  program.pipe(Effect.provideService(Tx.GasMargin, 0));
+const exactly = <A, E>(
+  program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>,
+) => program.pipe(Effect.provideService(Tx.GasMargin, 0));
 ```
 
 ### For one transaction
 
 Set its [`gas`](/reference/tx/submit/#txfields): it is used as it is, and nothing is added.
 
-```ts {5}
+```ts {6}
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
-  Erc20(usdc).transfer(to, 1_000_000n).pipe(
-    Tx.send, Tx.fields({ gas: 200_000n }),
-  );
+  Erc20(usdc)
+    .transfer(to, 1_000_000n)
+    .pipe(Tx.send, Tx.fields({ gas: 200_000n }));
 ```
 
 ## The limit
@@ -78,7 +83,7 @@ such a chain.
 - **Nothing on most chains.** You pay for the gas that is used, and what is left of the limit is
   never taken.
 - **The account has to hold it.** A node refuses a transaction unless the account holds the
-  whole limit at its fee cap, beside the `value`: `Signer.Error` `"InsufficientFunds"`. To send
+  whole limit at its fee cap, beside the `value`: `Signer.Error` `InsufficientFunds`. To send
   everything an account has, take the number of [`Tx.estimate`](/reference/tx/estimate/), which
   counts the margin: see [Send everything](/guides/amounts/#send-everything).
 - **Monad charges for the limit.** There a fifth more gas is a fifth more to pay, used or not.
@@ -126,7 +131,7 @@ number or `NaN` adds nothing.
   <Phase when="several calls">
     <Request to="node" method="eth_simulateV1">what each call used, and the limit of the block</Request>
     <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork</Request>
-    <Case when="on Monad" fails='`Tx.Unsupported` `"gas"`'>nothing is asked. `Tx.send` goes on one by one</Case>
+    <Case when="on Monad" fails='`Tx.Unsupported` `Gas`'>nothing is asked. `Tx.send` goes on one by one</Case>
   </Phase>
 </Requests>
 

@@ -14,24 +14,33 @@ An account is an address and three functions. Each is given what a person would 
 device, and gives a signature. The signer does the rest: fees, gas, nonces, the bytes that go
 out.
 
-```ts title="device.ts" {14-21,23}
+```ts title="device.ts" {22-30,32}
 import { Effect } from "effect";
 import { type Address, type Hex, Signer } from "@ethect/core";
 
-/** Your device: it shows what it is asked to sign, and signs when its button is pressed. */
+/**
+ * Your device: it shows what it is asked to sign,
+ * and signs when its button is pressed.
+ */
 declare const device: {
   readonly address: Address.Address;
-  readonly transaction: (transaction: Signer.Unsigned) => Effect.Effect<Hex.Hex, "refused">;
+  readonly transaction: (
+    transaction: Signer.Unsigned,
+  ) => Effect.Effect<Hex.Hex, "refused">;
   readonly message: (message: Hex.Hex) => Effect.Effect<Hex.Hex, "refused">;
-  readonly typedData: (data: Signer.TypedData) => Effect.Effect<Hex.Hex, "refused">;
+  readonly typedData: (
+    data: Signer.TypedData,
+  ) => Effect.Effect<Hex.Hex, "refused">;
 };
 
-const refused = () => new Signer.Rejected({ message: "The request was refused on the device" });
+const refused = () =>
+  new Signer.Rejected({ message: "The request was refused on the device" });
 
 const account: Signer.Account = {
   address: device.address,
   // the whole transaction: the call, the chain, the nonce, the gas, the fees
-  signTransaction: (transaction) => Effect.mapError(device.transaction(transaction), refused),
+  signTransaction: (transaction) =>
+    Effect.mapError(device.transaction(transaction), refused),
   // the bytes of the message, before the EIP-191 prefix
   signMessage: (message) => Effect.mapError(device.message(message), refused),
   signTypedData: (data) => Effect.mapError(device.typedData(data), refused),
@@ -45,16 +54,19 @@ To sign with a key that only signs digests, such as a KMS, use
 
 ## Returns
 
-`Layer<Signer.Signer | Signer.Sender>`
+| The account | Gives |
+| --- | --- |
+| a [`Signer.Account`](#signeraccount) | `Layer<Signer.Signer \| Signer.Sender>` |
+| a [`Signer.AuthorizingAccount`](#authorizingaccount) | `Layer<Signer.Signer \| Signer.Sender \| Signer.Authorizer>` |
 
-A layer that provides both [services](/reference/signer/#the-services), with one
-account. Building it cannot fail.
+A layer that provides the [services](/reference/signer/#the-services) the account can do, for
+one account. Building it cannot fail.
 
 ## Parameters
 
 ### account
 
-- **Type:** [`Signer.Account`](#account)
+- **Type:** [`Signer.Account`](#signeraccount) or [`Signer.AuthorizingAccount`](#authorizingaccount)
 
 The account that signs.
 
@@ -80,6 +92,19 @@ the account is sent while a person reads a device.
 Each gives a signature as hex: `r ‖ s ‖ v` in 65 bytes, or `r ‖ s` in 64. The signer
 serialises the transaction: an account never gives signed bytes.
 
+## AuthorizingAccount
+
+- **Type:** `Signer.AuthorizingAccount`
+
+A `Signer.Account` with one function more, for a device that signs authorizations (EIP-7702).
+
+| Member | Type | Given |
+| --- | --- | --- |
+| `signAuthorization` | `(authorization: Signer.UnsignedAuthorization) => Effect<Hex, Signer.Rejected \| Signer.Error>` | the [chain, the contract and the nonce](/reference/signer/sign-authorization/#unsignedauthorization). `chainId` 0 is every chain: show it as such |
+
+Leave the function out when the device cannot. A program that delegates then does not compile
+with this signer.
+
 ## Unsigned
 
 - **Type:** `Signer.Unsigned`
@@ -87,7 +112,7 @@ serialises the transaction: an account never gives signed bytes.
 A transaction with every field decided, as an account is asked to sign it. It is flat: the
 call, then its fields.
 
-| Field | Type | |
+| Field | Type | Holds |
 | --- | --- | --- |
 | `to` | `Address.Address \| undefined` | `undefined` for a deployment |
 | `data` | `Hex` | |
@@ -98,14 +123,24 @@ call, then its fields.
 | `maxFeePerGas`, `maxPriorityFeePerGas` | `bigint \| undefined` | set for an EIP-1559 transaction |
 | `gasPrice` | `bigint \| undefined` | set for a legacy or an EIP-2930 transaction |
 | `accessList` | `AccessList \| undefined` | |
+| `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) `\| undefined` | the accounts that take the code of a contract in this transaction: show each |
+| `blobVersionedHashes` | `ReadonlyArray<Hash.Hash> \| undefined` | the names of the [blobs](/reference/blob/) it carries. The blobs are not given |
+| `maxFeePerBlobGas` | `bigint \| undefined` | set with them |
 | `type` | `string \| undefined` | set when the caller named it |
 
-```ts {5-9}
+```ts {5-16}
 import { Effect } from "effect";
 import type { Signer } from "@ethect/core";
 
 /** What a device shows before it signs. */
-const summary = ({ to, value, chainId, nonce, gas, maxFeePerGas }: Signer.Unsigned) =>
+const summary = ({
+  to,
+  value,
+  chainId,
+  nonce,
+  gas,
+  maxFeePerGas,
+}: Signer.Unsigned) =>
   Effect.succeed(
     `${to ?? "a new contract"} gets ${value} wei on chain ${chainId}, ` +
       `nonce ${nonce}, up to ${gas * (maxFeePerGas ?? 0n)} wei of fees`,
@@ -117,7 +152,7 @@ const summary = ({ to, value, chainId, nonce, gas, maxFeePerGas }: Signer.Unsign
 - **The account signs, the signer serialises.** The signature is put in the transaction, whose
   bytes and hash the signer computes.
 - **Every signature is checked against the address.** One that does not recover it fails with
-  `"InvalidKey"`, before a node sees a transaction: a device on the wrong account sends
+  `InvalidKey`, before a node sees a transaction: a device on the wrong account sends
   nothing.
 - **A refusal is `Signer.Rejected`.** It is passed on as it is. The nonce the transaction took
   is given back.
@@ -132,7 +167,7 @@ It fails as [`Signer.privateKey`](/reference/signer/private-key/#errors) does, a
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Rejected` | | the account refused to sign |
-| `Signer.Error` | `"InvalidKey"` | the signature is not 64 or 65 bytes, or does not recover the address |
+| `Signer.Error` | `InvalidKey` | the signature is not 64 or 65 bytes, or does not recover the address |
 
 ## Under the hood
 

@@ -6,15 +6,15 @@ description: The seven methods that return chain data in its encoded form. A hea
 The seven methods that return chain data in its encoded form: a header, a block, transactions,
 receipts and a block access list as the bytes a node stores and hashes.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getRawHeader`](#getrawheader) | `debug_getRawHeader` | `Hex` | A block header, RLP-encoded. |
-| [`getRawBlock`](#getrawblock) | `debug_getRawBlock` | `Hex` | A block, RLP-encoded. |
-| [`getRawTransaction`](#getrawtransaction) | `debug_getRawTransaction` | `Hex \| null` | A transaction in its signed, encoded form, by hash. |
-| [`getRawTransactions`](#getrawtransactions) | `debug_getRawTransactions` | `Hex[]` | The transactions of a block, each in its signed, encoded form. |
-| [`getRawReceipts`](#getrawreceipts) | `debug_getRawReceipts` | `Hex[]` | The receipts of a block, each in its encoded form. |
-| [`getRawBlockAccessList`](#getrawblockaccesslist) | `debug_getRawBlockAccessList` | `Hex` | What a block read and wrote, RLP-encoded (EIP-7928). |
-| [`getBadBlocks`](#getbadblocks) | `debug_getBadBlocks` | bad blocks | The invalid blocks the node saw on the network lately. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getRawHeader`](#getrawheader) | `Hex` | A block header, RLP-encoded. |
+| [`getRawBlock`](#getrawblock) | `Hex` | A block, RLP-encoded. |
+| [`getRawTransaction`](#getrawtransaction) | `Hex \| null` | A transaction in its signed, encoded form, by hash. |
+| [`getRawTransactions`](#getrawtransactions) | `Hex[]` | The transactions of a block, each in its signed, encoded form. |
+| [`getRawReceipts`](#getrawreceipts) | `Hex[]` | The receipts of a block, each in its encoded form. |
+| [`getRawBlockAccessList`](#getrawblockaccesslist) | `Hex` | What a block read and wrote, RLP-encoded (EIP-7928). |
+| [`getBadBlocks`](#getbadblocks) | bad blocks | The invalid blocks the node saw on the network lately. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).
 The methods about a block take a [`BlockId`](/rpc/types/block-id/): a number, a tag or an

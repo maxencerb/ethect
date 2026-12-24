@@ -26,31 +26,39 @@ const MAX_DEPTH = 64;
 
 const fail = (message: string) => Result.fail(new TypedDataError({ message }));
 
-/** A failure that names the value it is about by where it is: `Mail.to.wallet`, `Order.offer[1]`. */
+/**
+ * A failure that names the value it is about by where it is: `Mail.to.wallet`, `Order.offer[1]`.
+ */
 const failAt = (path: ReadonlyArray<string>, problem: string) =>
   fail(`${path.join("")} ${problem}`);
 
 /** Hashes values of the declared types. */
 const hasher = (types: Types) => {
-  const structs = new Map(
-    Object.entries(types).map(([name, fields]) => [
-      name,
-      { name, fields, typeHash: Hash.keccak256Utf8(encodeType(types, name)).slice(2) },
-    ]),
-  );
-  type Struct = typeof structs extends Map<string, infer S> ? S : never;
+  const typeHashes = new Map<string, Elementary.Word>();
 
-  const struct = (type: Struct, value: unknown, path: ReadonlyArray<string>): Encoded =>
+  /**
+   * The hash of a struct's type, made once, when a value of it is met: an app may declare
+   * thousands.
+   */
+  const typeHash = (name: string): Elementary.Word => {
+    const known = typeHashes.get(name);
+    if (known !== undefined) return known;
+    const made = Hash.keccak256Utf8(encodeType(types, name)).slice(2);
+    typeHashes.set(name, made);
+    return made;
+  };
+
+  const struct = (name: string, value: unknown, path: ReadonlyArray<string>): Encoded =>
     Predicate.isReadonlyObject(value)
       ? Result.map(
           Result.all(
-            type.fields.map((field) =>
+            types[name]!.map((field) =>
               encode(field.type, value[field.name], [...path, `.${field.name}`]),
             ),
           ),
-          (words) => Elementary.hashed(type.typeHash + words.join("")),
+          (words) => Elementary.hashed(typeHash(name) + words.join("")),
         )
-      : failAt(path, `is not of type ${type.name}`);
+      : failAt(path, `is not of type ${name}`);
 
   const array = (type: string, value: unknown, path: ReadonlyArray<string>): Encoded => {
     const [, of = "", length = ""] = ARRAY_REGEXP.exec(type) ?? [];
@@ -68,8 +76,7 @@ const hasher = (types: Types) => {
   const encode = (type: string, value: unknown, path: ReadonlyArray<string>): Encoded => {
     if (value === undefined) return failAt(path, "is missing");
     if (path.length > MAX_DEPTH) return failAt(path, "is nested too deep");
-    const declared = structs.get(type);
-    if (declared !== undefined) return struct(declared, value, path);
+    if (Object.hasOwn(types, type)) return struct(type, value, path);
     if (ARRAY_REGEXP.test(type)) return array(type, value, path);
     const word = Elementary.encode(type, value);
     return word === undefined ? failAt(path, `is not of type ${type}`) : Result.succeed(word);

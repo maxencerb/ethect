@@ -22,7 +22,9 @@ const setBalance = Method.make<[address: unknown, balance: unknown]>()(
   Schema.Null,
 );
 
-const ADDRESS = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const ADDRESS = Address.makeUnsafe(
+  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+);
 
 const program = Effect.gen(function* () {
   yield* setBalance(ADDRESS, 1n);
@@ -85,15 +87,20 @@ const misordered = Method.make()(
 Leave the type argument out to define a method without naming its params. It takes the same
 arguments, which an editor then shows as `args_0`, `args_1`.
 
-```ts {6}
+```ts {6-10}
 import { Schema } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
 
 /** Sets the code of an account. */
-const setCode = Method.make()("anvil_setCode", [Address.wireSchema, Hex.schema], Schema.Null);
+const setCode = Method.make()(
+  "anvil_setCode",
+  [Address.wireSchema, Hex.schema],
+  Schema.Null,
+);
 
-setCode(Address.zero, "0x00"); // (args_0: Address, args_1: Hex) => Effect<null, …>
+// (args_0: Address, args_1: Hex) => Effect<null, …>
+setCode(Address.zero, "0x00");
 ```
 
 ### A result of your own shape
@@ -180,15 +187,11 @@ const setCode = Method.make<[address: unknown]>()(
 
 The name on the wire. It is kept as a literal type.
 
-```ts {5}
+```ts {4}
 import { Schema } from "effect";
 import { Method } from "@ethect/core/rpc";
 
-const getAutomine = Method.make()(
-  "anvil_getAutomine",
-  [],
-  Schema.Boolean,
-);
+const getAutomine = Method.make()("anvil_getAutomine", [], Schema.Boolean);
 
 getAutomine.method; // "anvil_getAutomine"
 ```
@@ -219,16 +222,12 @@ The schemas decide the argument types of the function: here `(address: Address, 
 
 The schema of the response's `result`. Its decoded type is the success type of the call.
 
-```ts {8}
+```ts {5}
 import { Schema } from "effect";
 import { Quantity } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
 
-const blockNumber = Method.make()(
-  "eth_blockNumber",
-  [],
-  Quantity.schema,
-);
+const blockNumber = Method.make()("eth_blockNumber", [], Quantity.schema);
 
 blockNumber(); // Effect<bigint, Method.Error, Transport>
 ```

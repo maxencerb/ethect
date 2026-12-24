@@ -28,10 +28,10 @@ A filter is a plain object. Every field is optional.
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Filter.schema` | `Filter.Filter` | a log filter | [`Eth.getLogs`](/rpc/eth/get-logs/), [`Eth.newFilter`](/rpc/eth/filters/#newfilter) |
-| `Filter.topicsSchema` | `Filter.Topics` | the topics to match, by position | the `topics` field |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Filter.schema`, `Filter.Filter` | a log filter | [`Eth.getLogs`](/rpc/eth/get-logs/), [`Eth.newFilter`](/rpc/eth/filters/#newfilter) |
+| `Filter.topicsSchema`, `Filter.Topics` | the topics to match, by position | the `topics` field |
 
 [`Eth.subscribe.logs`](/rpc/eth/subscribe/logs/) takes the `address` and `topics` of a
 filter, without the block fields.

@@ -13,10 +13,19 @@ does too. It is a [contract](/reference/contract/): a function with its definiti
 `Erc4626(VAULT).totalAssets()` is a read, and `Erc4626(VAULT).deposit(assets, me)` a call to
 send.
 
-```ts {13-17,19-22,24}
+```ts {22-26,28-31,33-36}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Erc20, Erc4626, Ev, Signer, Transport, Tx } from "@ethect/core";
+import {
+  Address,
+  Call,
+  Erc20,
+  Erc4626,
+  Ev,
+  Signer,
+  Transport,
+  Tx,
+} from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -37,7 +46,10 @@ const program = Effect.gen(function* () {
     Erc4626(VAULT).deposit(balance, me),
   ]);
   // the transfers of both, the shares the vault minted among them
-  const transfers = Ev.decode(Erc20.Transfer, receipts.flatMap((receipt) => receipt.logs));
+  const transfers = Ev.decode(
+    Erc20.Transfer,
+    receipts.flatMap((receipt) => receipt.logs),
+  );
   return { symbol, decimals, transfers };
 });
 
@@ -46,7 +58,10 @@ const Script = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* Config.Redacted("RPC_URL");
     const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
+    return Layer.merge(
+      Signer.privateKey(key),
+      Transport.layer(mainnet.pipe(Transport.http(url))),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -120,8 +135,6 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 
 - **It declares no error.** The EIP has none: each vault reverts with its own, and
   [`Contract.extend`](#extend) adds them.
-- **The EIP lets a vault have the permit of EIP-2612.** It is not here: add it with
-  `Contract.extend`.
 
 ## What is kept
 
@@ -132,17 +145,23 @@ for no chain ([What a wallet keeps](/reference/eip1193/#what-it-keeps)). `decima
 `Erc4626(VAULT).decimals()` and `Erc20(VAULT).decimals()` are one answer. The other functions
 have no rule: they are read past the cache, at each read.
 
-```ts {9,10}
+```ts {9-16}
 import { Call, Erc20, Erc4626, type Address } from "@ethect/core";
 import { Effect } from "effect";
 
-// first run: 4 calls in 2 requests. Every later run: 2 calls in 2 requests, `asset` and the
-// decimals kept: `balanceOf`, then `convertToAssets`
+// first run: 4 calls in 2 requests. Every later run: 2 calls in 2 requests,
+// `asset` and the decimals kept: `balanceOf`, then `convertToAssets`
 const position = (address: Address.Address, user: Address.Address) =>
   Effect.gen(function* () {
     const vault = Erc4626(address);
-    const [asset, shares] = yield* Call.all([vault.asset(), vault.balanceOf(user)]);
-    const [assets, decimals] = yield* Call.all([vault.convertToAssets(shares), Erc20(asset).decimals()]);
+    const [asset, shares] = yield* Call.all([
+      vault.asset(),
+      vault.balanceOf(user),
+    ]);
+    const [assets, decimals] = yield* Call.all([
+      vault.convertToAssets(shares),
+      Erc20(asset).decimals(),
+    ]);
     return { assets, decimals };
   });
 ```
@@ -197,7 +216,7 @@ Erc4626.Transfer === Erc20.Transfer; // true
 [`Contract.extend(Erc4626, more)`](/reference/contract/extend/) gives ERC-4626 and what a
 vault adds to it, in one contract: a contract too, called with an address as `Erc4626` is.
 
-```ts {5-11,17,23-24}
+```ts {5-11,24,32-33}
 import { Effect } from "effect";
 import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 
@@ -210,20 +229,29 @@ const Vault = Contract.extend(
   ]),
 );
 
-// or from the JSON ABI of the vault, which declares the standard again: one item each
+// or from the JSON ABI of the vault,
+// which declares the standard again: one item each
 declare const vaultAbi: readonly [
-  { type: "function"; name: "skim"; stateMutability: "nonpayable"; inputs: []; outputs: [] },
+  {
+    type: "function";
+    name: "skim";
+    stateMutability: "nonpayable";
+    inputs: [];
+    outputs: [];
+  },
 ];
 const MyVault = Contract.extend(Erc4626, Abi.fromJson(vaultAbi));
 
 const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
-  Vault(vault).deposit(assets, me).pipe(
-    Tx.send,
-    // the error is a failure of every function, those of the standard too
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
-      Effect.succeed(`The vault takes ${reason.max} more`),
-    ),
-  );
+  Vault(vault)
+    .deposit(assets, me)
+    .pipe(
+      Tx.send,
+      // the error is a failure of every function, those of the standard too
+      Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+        Effect.succeed(`The vault takes ${reason.max} more`),
+      ),
+    );
 ```
 
 The error is a failure of every function, those of the shares too. A function, an event or

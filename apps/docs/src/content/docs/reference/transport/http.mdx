@@ -4,7 +4,7 @@ description: A transport that POSTs each call to a URL, with optional JSON-RPC b
 ---
 
 A transport that POSTs each call to a URL, with optional JSON-RPC batching. It uses the
-`HttpClient` in context, so headers, retries and proxies are set on that client.
+`HttpClient` in context, so headers and proxies are set on that client.
 
 ## Usage
 
@@ -15,11 +15,14 @@ import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = Transport.layer(
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const block = await Eth.blockNumber().pipe(Effect.provide(Http), Effect.runPromise);
+const block = await Eth.blockNumber().pipe(
+  Effect.provide(Http),
+  Effect.runPromise,
+);
 ```
 
 `Transport.http(url)` is the way to reach a node, for a chain to come. A
@@ -40,7 +43,7 @@ The examples of this site that read a local node write `Transport.layer(anvil)`.
 
 With `batch`, the calls made together leave as one JSON-RPC batch.
 
-```ts {8,13}
+```ts {8-10,15}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -48,7 +51,9 @@ import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Http = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } })),
+  anvil.pipe(
+    Transport.http("http://127.0.0.1:8545", { batch: { maxSize: 100 } }),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const [chainId, block, gasPrice] = await Effect.all(
@@ -57,8 +62,9 @@ const [chainId, block, gasPrice] = await Effect.all(
 ).pipe(Effect.provide(Http), Effect.runPromise);
 ```
 
-One HTTP request carries the three calls. See [Batching](/rpc/guides/batching/) for what counts as
-"made together".
+One HTTP request carries the three calls. The first time, `eth_chainId` leaves in a request of its
+own beside it: it [checks the chain of the node](/reference/transport/layer/). See
+[Batching](/rpc/guides/batching/) for what counts as "made together".
 
 ### A URL with a key in it
 
@@ -86,7 +92,7 @@ A failure then names the URL `<redacted>`. See [`url`](#url) for all that change
 
 Change the requests on the client, then give that client to the transport.
 
-```ts {6-12}
+```ts {6-14}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -96,48 +102,28 @@ const Authenticated = Layer.effect(HttpClient.HttpClient)(
   Effect.gen(function* () {
     const token = yield* Config.Redacted("RPC_API_KEY");
     const client = yield* HttpClient.HttpClient;
-    return client.pipe(HttpClient.mapRequest(HttpClientRequest.bearerToken(token)));
+    return client.pipe(
+      HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(
-  Layer.provide(Authenticated),
-);
+const Http = Transport.layer(
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+).pipe(Layer.provide(Authenticated));
 ```
 
 Every request of the transport now carries `Authorization: Bearer my-api-key`.
 
 ### Retries
 
-`HttpClient.retryTransient` sends a request again when it fails in a way Effect considers
-transient, such as a `429` status.
+The layer of the chain [asks a read again](/reference/transport/retries/).
 
-```ts {7-12}
-import { Effect, Layer, Schedule } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-const Retrying = Layer.effect(HttpClient.HttpClient)(
-  Effect.map(
-    HttpClient.HttpClient,
-    HttpClient.retryTransient({
-      schedule: Schedule.max([Schedule.exponential("200 millis"), Schedule.recurs(3)]),
-    }),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
-
-const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(
-  Layer.provide(Retrying),
-);
-```
-
-The retry happens below the transport: the call only fails when the schedule ends.
-
-:::caution[A retried request is sent twice]
-A node that received `eth_sendRawTransaction` and answered too late gets it again. Retry at
-this level only when every call of the transport is safe to repeat. Otherwise use
-`Effect.retry` on the read calls.
+:::caution[Not on the HTTP client]
+Do not add `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
+`eth_sendRawTransaction`: the first answer to a payment is lost, the second says "nonce too low", and
+nothing tells the signer that the first one was its own. A key may then pay twice. The signer sends
+the same bytes again by itself.
 :::
 
 ## Returns
@@ -172,17 +158,18 @@ const Http = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-A plain string or a `URL` says the URL is not a secret. A `Redacted` one is unwrapped only
-where the request is made, and nothing of it is written anywhere else.
+Give a URL with a key in it as a `Redacted`. It is a secret: nothing of it is written anywhere.
+A plain string or a `URL` is written by its host, in a failure and in a span. A server that
+repeats the key alone, as in `Invalid API key: my-key`, still shows the key of a plain URL.
 
-| | A `string` or a `URL` | A `Redacted<string>` |
+| What shows the URL | A `string` or a `URL` | A `Redacted<string>` |
 | --- | --- | --- |
-| the `message` of a failure | names the URL | names it `<redacted>`, or `<redacted:label>` when it has a label |
-| the `cause` of a failure | the HTTP client's error, which holds the request | a plain error: the tag of the client's error, and its message without the URL |
-| a body the server answered with (`reason.body`) | as it was sent | without the URL, where the server repeats it |
-| the message of the node's own error | as it was sent | without the URL, where the node repeats it |
-| the HTTP client's span | recorded, with the URL as an attribute | not recorded |
-| the failure, encoded by its [Schema](/reference/errors/transport-error/#as-a-schema) to cross a wire | the URL is in its `message`. The `cause` is never written | nothing of the URL. The `cause` is never written |
+| the `message` of a failure | names it by its host, `rpc.example.com` | names it `<redacted>`, or `<redacted:label>` when it has a label |
+| the `cause` of a failure | a plain error: the tag, the `code` and the message of the HTTP client's error, with the host for the URL | the same, with `<redacted>` for the URL |
+| a body the server answered with (`reason.body`) | with the host, where the server repeats the URL or its path | with `<redacted>`, where the server repeats the URL or a part of it |
+| the message of the node's own error | the same | the same |
+| the span of the request | says the scheme, the host and the port | says `<redacted>`, with the label |
+| the failure, encoded by its [Schema](/reference/errors/transport-error/#as-a-schema) to cross a wire | its host is in its `message`. The `cause` is never written | nothing of the URL. The `cause` is never written |
 
 ```ts {8-10}
 import { Layer, Redacted } from "effect";
@@ -198,12 +185,21 @@ const Http = Transport.layer(
 // a failure says: The HTTP request to <redacted:mainnet> failed
 ```
 
-The URL is looked for as it was given, as a URL parser writes it, and by its parts: the host,
-the path, the query, and each long piece of the path and of the query, which is where a key
-is.
+A secret URL is looked for as it was given, as a URL parser writes it, and by its parts: the
+host, the path, the query, and each long piece of the path and of the query, which is where a
+key is.
 
-- **The `data` of a node's error is passed on as it is.** It holds the bytes of a revert,
-  which no text is taken out of.
+A plain URL is looked for by its path, after a host or alone, with the query that follows it.
+
+- **An absent URL is refused by the types.** One typed `any`, as Vite types
+  `import.meta.env.VITE_RPC_URL`, fails the layer of the chain with
+  [`TransportUnknownChain`](/reference/transport/chains/#unknownchain), and the message says
+  what to do. An empty one does too. See
+  [a URL from the environment](/guides/transports/#a-url-from-the-environment).
+- **A URL needs its `https://`, or `http://`.** Without it the layer fails in the same way,
+  before anything is sent. In a page, a path such as `/rpc` is a URL of your own site.
+- **The `data` of a node's error is written without the URL too.** Bytes in hex stay as they
+  are: they are those of a revert.
 - **What you add to the `HttpClient` yourself still sees the request.** A client that logs
   its requests logs their URL.
 
@@ -216,6 +212,8 @@ is.
 | `batch` | `{ window?, maxSize? }` | no batching | Sends the calls made within `window` of each other as one JSON-RPC batch. |
 | `batch.window` | a `Duration` input, such as `"10 millis"` | the current tick | How long calls are collected before the batch leaves. |
 | `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |
+| `traceHeaders` | `boolean` | `false` | Whether a request carries the trace it is part of, in the headers `traceparent` and `b3`. For a node of your own that records traces. A batch carries the trace of its first call. |
+| `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. Longer than zero, and `"Infinity"` is no limit. See [Less time, or more](#less-time-or-more). |
 
 ```ts {7}
 import { Layer } from "effect";
@@ -227,19 +225,60 @@ const node = Transport.http("http://127.0.0.1:8545", {
   batch: { window: "10 millis", maxSize: 50 },
 });
 
-const Http = Transport.layer(anvil.pipe(node)).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 Pass `batch: {}` for the defaults. Without `batch`, every call is a request of its own.
 
+A node of your own that records traces is sent the trace of each request:
+
+```ts {2}
+import { Transport } from "@ethect/core";
+const traced = Transport.http("http://10.0.0.7:8545", { traceHeaders: true });
+```
+
+Leave `traceHeaders` out for a node you do not run. From a page, a browser first asks the node
+whether it takes these headers. The public nodes of Ethereum, Base and Optimism say no, and the
+request is not sent.
+
+#### Less time, or more
+
+A page learns after 30 seconds that its node does not answer. With `timeout` it learns sooner.
+It holds for every request to this node, the `eth_chainId` that
+[checks its chain](/reference/transport/layer/) included.
+
+```ts {2-4}
+import { Transport } from "@ethect/core";
+const node = Transport.http("https://rpc.example.com", {
+  timeout: "10 seconds",
+});
+```
+
+For one long call, such as a trace, leave the node as it is and provide
+[`Transport.Timeout`](/reference/transport/retries/#timeout) to the call. It comes before
+`timeout`. The first request to a node also asks for its chain, and that question always has the
+`timeout` of the node. It leaves at the same moment in an HTTP request of its own, also with `batch`:
+a long first call does not make it late.
+
+In a batch, a call waits for the whole answer. Beside a trace of a minute, the other calls of its
+batch run out of their own time.
+
 ## Behavior
 
-- **One POST per call**, with `Content-Type: application/json`. With `batch`, one POST per
-  batch, and the body is a JSON array even when the batch holds one call.
+- **One POST per call**, with `Content-Type: application/json` and no other header of its own.
+  `HttpClient.TracerPropagationEnabled` has no effect here: use `traceHeaders`. With `batch`,
+  one POST per batch, and the body is a JSON array even when the batch holds one call. The
+  `eth_chainId` that checks the node is in no batch: one POST more, once for each transport.
+- **A span per request**, named `POST` and inside the span of the call. It has the attributes
+  `http.request.method`, `server.address` and `http.response.status_code`, and `url.scheme` and
+  `server.port` for a URL that is no secret. A status of 400 or more fails it. It takes the
+  place of the span of the HTTP client, which holds the URL.
 - **Ids count up from 0** for each transport that is built.
-- **An error status can still be an answer.** When a response has a non-2xx status and its
-  body is a JSON-RPC response, the body is used: a `429` that carries a JSON-RPC error fails
-  with `RpcError`, not with `HttpStatus`.
+- **An error status can still be an answer.** The body of a non-2xx response is used when it is
+  JSON-RPC: it fails with an `RpcError`, whose `http` has the status and the wait of
+  `Retry-After`. With a 429, the reason is `RateLimited`.
 - **An error that names no request is still the node's error.** A body whose `error` comes
   with a `null` id, or with none, fails the call with that `RpcError`.
 - **Batch answers are matched by id**, in any order. A call whose answer is missing from the
@@ -252,10 +291,11 @@ Pass `batch: {}` for the defaults. Without `batch`, every call is a request of i
   `Effect.all` and `concurrency: "unbounded"`. Calls run one after the other are one request
   each. See [Batching](/rpc/guides/batching/).
 - **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
-- **No timeout.** Interrupting the call, for example with `Effect.timeout`, aborts the HTTP
-  request.
-- **A secret URL is never written.** With a `Redacted` URL, no failure, log or span of the
-  transport holds it: see [`url`](#url).
+- **The time for an answer is [`timeout`](#less-time-or-more)**, its body included. A call that ran
+  out of it, or that is interrupted, aborts the HTTP request. A batch is aborted once none of its
+  calls is waited for.
+- **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure,
+  log or span of the transport holds anything of it: see [`url`](#url).
 - **A member of a merged transport is named by its host.** In
   [`Transport.custom`](/reference/transport/fallback/#custom), the `name` of this transport is
   the host of its URL, and `<redacted>` for a secret one.
@@ -267,10 +307,15 @@ Their `reason` says which:
 
 | Reason | When |
 | --- | --- |
-| `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port |
-| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status` and `body`. |
-| `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`. |
+| `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port, or a connection cut before the end of the answer |
+| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
+| `Timeout` | the node did not answer in [time](#less-time-or-more). The message names the node, the method and the time |
+| `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`, and the message says how it starts. |
 | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |
+
+The `cause` of an `Unreachable` holds what the system said, such as `ECONNREFUSED` for a local
+node that was not started. In a page, `Unreachable` is also what a request blocked by the
+browser fails with. The reason is in the browser's console only.
 
 A JSON-RPC error in the answer is an [`RpcError`](/reference/errors/rpc-error/), as on every
 transport.

@@ -37,7 +37,7 @@ export const Feed = Contract.make({
   }),
 });
 ```
-```ts title="main.ts" {14,17-18,21}
+```ts title="main.ts" {16,18-19,22}
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -45,16 +45,17 @@ import { mainnet } from "@ethect/core/chains";
 import { page } from "./page";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const USDC_USD = Address.makeUnsafe("0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6");
+const USDC_USD = Address.makeUnsafe(
+  "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6",
+);
 const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const runtime = ManagedRuntime.make(
   Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer)),
 );
-await runtime.context(); // the transport is built: eth_chainId, once
 const show = () => runtime.runPromise(page(USDC, USDC_USD, ME));
 
-await show(); // the four, in one request
+await show(); // the four, in one request, and eth_chainId beside it, once
 await show(); // the balance alone
 
 await new Promise((resolve) => setTimeout(resolve, 60_000));
@@ -71,8 +72,8 @@ await show(); // the balance and the price
   every transport of that chain, on any reader. Any later read of `decimals` at that token gets
   what the first run kept. On a local chain, as `anvil`, each transport keeps its own: see
   [On a local chain](/guides/cache-rules/#on-a-local-chain).
-- **Each run sends one request.** `runtime.context()` builds the transport before the first run,
-  and the transport asks the node its chain then, once, with `eth_chainId`.
+- **Each run sends one request.** The first run also asks the node its chain, once, with
+  `eth_chainId`. The two leave together.
 - **The last stage of the scene is `quote`**, in [Read fresh](#read-fresh): the price asked again
   inside its minute.
 
@@ -105,7 +106,7 @@ function.
 | any function, for the whole program | in [`Call.rule`](/reference/call/caching/#rule), given to [`Call.caching`](/reference/call/caching/) |
 
 <Files>
-```ts title="token.ts" {4-6,9}
+```ts title="token.ts" {4-6,9-11}
 import { Contract, Erc20, Fn } from "@ethect/core";
 
 // The same ERC-20, with `allowance` kept a minute.
@@ -114,15 +115,18 @@ export const Token = Contract.rules(Erc20, {
 });
 
 // One function alone, kept ten seconds: `totalSupply().at(token)`.
-export const totalSupply = Fn.rules(Erc20.totalSupply, { cache: { timeToLive: "10 seconds" } });
+export const totalSupply = Fn.rules(Erc20.totalSupply, {
+  cache: { timeToLive: "10 seconds" },
+});
 ```
-```ts title="app.ts" {9-11}
+```ts title="app.ts" {10-12}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// The program's own rule: every balance is kept 12 seconds, about a block on mainnet.
+// The program's own rule: every balance is
+// kept 12 seconds, about a block on mainnet.
 export const App = Layer.mergeAll(
   Transport.layer(mainnet),
   Call.caching({
@@ -144,20 +148,27 @@ export const App = Layer.mergeAll(
 
 ## Read fresh
 
-```ts {7,10,17}
+```ts {7-8,12-13,24}
 import { Effect } from "effect";
 import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 import { Feed } from "./contracts";
 import { Token } from "./token";
 
 // Before a trade: the price now, kept a minute from now for every reader.
-export const quote = (feed: Address.Address) => Feed(feed).latestAnswer().pipe(Call.fresh);
+export const quote = (feed: Address.Address) =>
+  Feed(feed).latestAnswer().pipe(Call.fresh);
 
-// A token behind a proxy may change its symbol: asked at each read, and kept nowhere.
-export const ticker = (token: Address.Address) => Erc20(token).symbol().pipe(Call.uncached);
+// A token behind a proxy may change its symbol:
+// asked at each read, and kept nowhere.
+export const ticker = (token: Address.Address) =>
+  Erc20(token).symbol().pipe(Call.uncached);
 
 // After a write of its own: the allowance kept from before is replaced.
-export const approve = (token: Address.Address, spender: Address.Address, amount: bigint) =>
+export const approve = (
+  token: Address.Address,
+  spender: Address.Address,
+  amount: bigint,
+) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
     yield* Token(token).approve(spender, amount).pipe(Tx.send);
@@ -216,6 +227,5 @@ over. See [Send the cache to the browser](/guides/hydrate/).
 - [a local chain](/guides/cache-rules/#on-a-local-chain), as `anvil`, whose answers stay with
   each transport;
 - [reads through a wallet](/guides/cache-rules/#through-a-wallet);
-- [what changes for a program written
-  before](/guides/cache-rules/#what-changes-for-a-program-written-before);
+- [what a kept answer changes](/guides/cache-rules/#what-a-kept-answer-changes);
 - [what happens under the hood](/guides/cache-rules/#under-the-hood).

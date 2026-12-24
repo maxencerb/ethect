@@ -15,6 +15,7 @@
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
+import { larger, smaller } from "../../internal/bigint.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import { GasMargin, highest, ofUsed, raised } from "../../signer/local/gasMargin.ts";
@@ -33,9 +34,6 @@ export interface Room {
   readonly calls: ReadonlyArray<Simulate.Call>;
   readonly limits: ReadonlyArray<bigint>;
 }
-
-const larger = (a: bigint, b: bigint) => (a > b ? a : b);
-const smaller = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
  * The limit of each call, in order, from what was asked and the block the node answered. The first

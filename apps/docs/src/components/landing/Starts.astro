@@ -1,0 +1,71 @@
+---
+import PeakIcon from '../PeakIcon.astro';
+import { starts } from './content.ts';
+---
+
+<ul class="starts">
+  {starts.map(({ title, detail, href }) => (
+    <li>
+      <a href={href}>
+        <strong>{title} <PeakIcon name="arrow" size={18} /></strong>
+        <span>{detail}</span>
+      </a>
+    </li>
+  ))}
+</ul>
+
+<style>
+  .starts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.25rem;
+    padding: 0;
+    margin: var(--landing-gap) 0 0;
+    list-style: none;
+  }
+
+  a {
+    display: block;
+    height: 100%;
+    padding: 1.5rem;
+    border: 1px solid var(--peak-line);
+    border-radius: var(--peak-radius);
+    color: var(--peak-text);
+    text-decoration: none;
+  }
+
+  strong {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.375rem;
+    color: var(--peak-ink);
+    font-size: 1.125rem;
+  }
+
+  a:hover {
+    border-color: currentColor;
+  }
+
+  a:hover strong {
+    color: var(--peak-action);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    a { transition: border-color .18s; }
+    a :global(svg) { transition: transform .2s var(--ethect-ease-out); }
+    a:is(:hover, :focus-visible) :global(svg) { transform: translateX(4px); }
+  }
+
+  @media (max-width: 900px) {
+    .starts {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+
+    a {
+      padding: 1rem 1.25rem;
+    }
+  }
+</style>

@@ -5,7 +5,7 @@
  * `Call.batching`, `Call.direct` and `Call.reader` a reader to put beside it. The examples of the
  * design "Calls as effects", in a program that emits its declarations.
  */
-import { Call, Eip1193, type Hex, Signer, Transport } from "@ethect/core";
+import { Call, Eip1193, type Hex, type Revert, Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, type Redacted } from "effect";
 import type { HttpClient } from "effect/http";
@@ -32,6 +32,12 @@ export const DappLean = Eip1193.bare(ethereum);
 export const Tuned = Layer.merge(Lean, Call.batching({ window: "10 millis", maxCalls: 200 }));
 export const Direct = Layer.merge(Lean, Call.direct); // no multicall in the bundle
 
+// The same reader, and offchain lookups followed: over the transport and its reader.
+export const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
+  Layer.provideMerge(App),
+);
+export const anyHost = Call.ccipRead();
+
 export const Script = Layer.merge(Signer.privateKey(key), App);
 
 // A reader of one's own: how a request reaches the node.
@@ -57,6 +63,20 @@ expectType<Same<typeof Call.reader, (how: Call.How) => Layer.Layer<Call.Reader>>
 expectType<Same<typeof Own, Layer.Layer<Call.Reader>>>();
 expectType<Same<typeof Call.direct, Layer.Layer<Call.Reader>>>();
 expectType<Same<ReturnType<typeof Call.batching>, Layer.Layer<Call.Reader>>>();
+expectType<
+  Same<
+    typeof Offchain,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
+>();
+expectType<
+  Same<typeof anyHost, Layer.Layer<Call.Reader, never, Call.Reader | HttpClient.HttpClient>>
+>();
+// why an offchain lookup has no answer, on the revert that asked for it
+export const why = ({ cause }: Revert.Unknown) => cause;
+expectType<Same<ReturnType<typeof why>, Transport.Error | undefined>>();
+// @ts-expect-error a host is written as text
+Call.ccipRead({ hosts: "prices.example.com" });
 expectType<
   Same<
     typeof Direct,

@@ -24,7 +24,7 @@ import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts
 import type { Request } from "../Reader.ts";
 
 /** Where Multicall3 is deployed, on every chain that has it. */
-export const address = "0xca11bde05977b3631167028862be2a173976ca11" as Address.Address;
+export { MULTICALL3 as address } from "../../internal/addresses.ts";
 
 /** `Call3[]`: the target of each call, whether it may fail, and its calldata. */
 const calls = array(tuple([target, bool, bytes]));

@@ -1,0 +1,147 @@
+---
+title: Signer.signAuthorization
+description: Signs that an account runs the code of a contract (EIP-7702), for a transaction someone else sends. Nothing is sent. It needs a signer with a key.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Signs that an account runs the code of a contract (EIP-7702), for a transaction someone else
+sends. Nothing is sent.
+
+## Usage
+
+```ts {7-9}
+import { Effect, Schema } from "effect";
+import { Delegation, Signer } from "@ethect/core";
+import { Authorization } from "@ethect/core/rpc";
+
+/** The body of the request to the server that pays. */
+const body = Effect.gen(function* () {
+  const authorization = yield* Signer.signAuthorization(
+    Delegation.simple7702.address,
+  );
+  // { chainId: 1n, nonce: 7n, address:
+  //   "0xe6ca…", yParity: 1, r: "0x…", s: "0x…" }
+  return yield* Schema.encodeEffect(
+    Schema.fromJsonString(Authorization.schema),
+  )(authorization);
+});
+```
+
+Anyone who has it can send it, once, until the account sends something else.
+[Pay for another account](/guides/batch-from-a-key/#pay-for-another-account) shows the server.
+
+**The code of the contract can move everything the account holds**, and it stays. Read
+[how to choose one](/guides/batch-from-a-key/#choose-the-contract) before you sign.
+
+To delegate in a transaction the account sends itself, use
+[`Tx.delegate`](/reference/tx/options/#delegate) or
+[`Delegation.batching`](/reference/delegation/batching/): they sign for the right nonce.
+
+### As JSON
+
+An authorization holds `bigint`, which `JSON.stringify` refuses. Its schema writes it as a node
+reads it, as above, and reads it on the server:
+
+```ts {5}
+import { Schema } from "effect";
+import { Authorization } from "@ethect/core/rpc";
+
+const received = (body: string) =>
+  Schema.decodeEffect(Schema.fromJsonString(Authorization.schema))(body);
+```
+
+### Every chain
+
+```ts {3-6}
+import { Delegation, Signer } from "@ethect/core";
+
+const everywhere = Signer.signAuthorization(Delegation.simple7702.address, {
+  everyChain: true,
+  nonce: 0,
+});
+```
+
+It is good on each chain where the account is at that nonce, today or later. On a chain where
+other code is at that address, the account runs that code. Anyone can send the signature there.
+
+Sign for one chain, unless you know the contract to be the same everywhere.
+
+## Returns
+
+`Effect<Authorization.Authorization, Signer.Rejected | Signer.Error | Transport.Error, Signer.Authorizer | Transport.Transport>`
+
+An [`Authorization`](/rpc/types/authorization/) of `@ethect/core/rpc`.
+
+A wallet provides no [`Signer.Authorizer`](/reference/signer/#the-services), so this does not
+compile with one. Wallets do not sign an authorization a page suggests.
+
+## Parameters
+
+### delegate
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+The contract. The zero address is none: it takes the code away.
+
+### options.from (optional)
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+- **Default:** the signer's first account
+
+The account that signs, and that runs the code after.
+
+### options.nonce (optional)
+
+- **Type:** `number`
+- **Default:** the next nonce of the account, pending transactions counted
+
+The nonce the account is at when the chain reads the authorization.
+
+### options.everyChain (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`: the chain of the transport
+
+Signs for chain id 0, which is [every chain](#every-chain).
+
+## UnsignedAuthorization
+
+- **Type:** `Signer.UnsignedAuthorization`
+
+What an account signs. An [account of your own](/reference/signer/make/#authorizingaccount) is
+given one.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `chainId` | `number` | the chain, or 0 for all |
+| `address` | [`Address.Address`](/reference/primitives/address/) | the contract |
+| `nonce` | `number` | the nonce of the account |
+
+## Behavior
+
+- **It is good until the account sends something else.** Its nonce is then taken, and the
+  chain passes over the authorization without a word. [`Delegation.check`](/reference/delegation/check/)
+  says so.
+- **The counter of the signer does not know it.** An account that signs for others to send, and
+  sends too, sets the nonce itself.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Signer.Rejected` | | the account refused, such as a device whose button says no |
+| `Signer.Error` | `Unauthorized` | the signer does not hold `from` |
+| `Signer.Error` | `InvalidKey` | the signature is not one of the account |
+| `Signer.Error` | `Unknown` | `nonce` is not a valid nonce |
+| `RpcError`, `TransportError` | | the node refused, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked, and neither is any with `everyChain`</Request>
+  <Request to="node" method='eth_getTransactionCount(account, "pending")'>not asked when `nonce` is given</Request>
+  <Request to="signer">signs [`Delegation.digest`](/reference/delegation/check/#digest) of the three fields</Request>
+</Requests>

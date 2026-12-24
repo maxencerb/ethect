@@ -18,10 +18,7 @@ describe("Ev.watch", () => {
         const { seen, has } = yield* noting(Ev.watch(Transfer, { address: MockNode.token }));
         yield* until(() => node.called("eth_getFilterChanges").length === 1);
         // the latest block is read for its number, and its event is not given
-        assert.deepStrictEqual(methods(node).slice(0, 2), [
-          "eth_getBlockByNumber",
-          "eth_newFilter",
-        ]);
+        assert.deepStrictEqual(methods(node).slice(0, 2), ["eth_blockNumber", "eth_newFilter"]);
         assert.deepStrictEqual(seen, []);
         node.emit();
         yield* poll;

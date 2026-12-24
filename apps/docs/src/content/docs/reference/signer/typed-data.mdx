@@ -1,0 +1,144 @@
+---
+title: Typed data (TypedData)
+description: Declare a struct of EIP-712 typed data once. The compiler checks each message, and the same struct encodes the argument of a contract.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Declare a struct of EIP-712 typed data once. The compiler checks each message you sign, and the
+same struct encodes the argument of the contract that checks the signature.
+
+```ts {4-9,18-26}
+import { Effect } from "effect";
+import { Abi, Address, Signer, TypedData } from "@ethect/core";
+
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  sell: Abi.address,
+  amount: Abi.uint256,
+  expiry: Abi.uint48,
+});
+
+const EXCHANGE = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
+
+const sign = (sell: Address.Address, amount: bigint, expiry: number) =>
+  Effect.gen(function* () {
+    return yield* Signer.signTypedData(
+      Order({
+        domain: {
+          name: "Exchange",
+          version: "1",
+          chainId: 1,
+          verifyingContract: EXCHANGE,
+        },
+        message: { maker: yield* Signer.address, sell, amount, expiry },
+      }),
+    );
+  });
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`TypedData.make(name, fields)`](#make) | function | Declares a struct. |
+| [`TypedData.Struct`](#struct) | type | What `make` gives: a function of a domain and a message, and a type of `Abi`. |
+| [`TypedData.Domain`](#domain) | type | What a signature is for. |
+| [`TypedData.TypedData`](#struct) | type | What a struct writes, and what is signed. The same as `Signer.TypedData`. |
+
+Typed data that comes as JSON, from a server or another app, goes to
+[`Signer.signTypedData`](/reference/signer/sign-typed-data/) as it is.
+
+## make
+
+- **Type:** `(name: string, fields: Record<string, Abi.Type>) => TypedData.Struct`
+
+`name` is the name the contract has for the struct. `fields` are its fields, in the same order:
+the order is part of the hash. Each is a [type of `Abi`](/reference/abi/), or another struct.
+
+```ts {11-12}
+import { Abi, TypedData } from "@ethect/core";
+
+const Item = TypedData.make("Item", {
+  token: Abi.address,
+  amount: Abi.uint256,
+});
+
+const Basket = TypedData.make("Basket", {
+  owner: Abi.address,
+  // a struct inside another, and a list of them
+  first: Item,
+  rest: Abi.array(Item),
+});
+```
+
+## Struct
+
+`Order({ domain, message })` gives the [`Signer.TypedData`](/reference/signer/sign-typed-data/#data)
+to sign. `Order.name` is the name of the struct.
+
+It is a type of `Abi` too: the message you signed is what
+[`Abi.encode`](/reference/abi/encode/) and a function take.
+
+```ts {9,18-22}
+import { Effect } from "effect";
+import { Abi, Fn, Signer, TypedData, type Address } from "@ethect/core";
+
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  amount: Abi.uint256,
+});
+// function fill(Order order, bytes signature)
+const fill = Fn.nonpayable()("fill", { inputs: [Order, Abi.bytes] });
+
+const program = (exchange: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const domain = {
+      name: "Exchange",
+      chainId: 1,
+      verifyingContract: exchange,
+    };
+    const order = { maker: yield* Signer.address, amount };
+    const signature = yield* Signer.signTypedData(
+      Order({ domain, message: order }),
+    );
+    return fill(order, signature).at(exchange); // a call to give to `Tx.send`
+  });
+```
+
+## Domain
+
+Ties a signature to one app, one chain and one contract, so that it cannot be used elsewhere.
+Give exactly the fields the contract has: with one more or one less, it refuses the signature.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `name` | `string` | the app |
+| `version` | `string` | its version, as text: `"1"` |
+| `chainId` | `number \| bigint` | the chain |
+| `verifyingContract` | `Address.Address` | the contract that checks the signature |
+| `salt` | `Hex.Hex` | 32 bytes, for what the others do not tell apart |
+
+## Behavior
+
+- **Nothing here fails.** `make` and the struct are arithmetic. A value the compiler could not
+  see, such as an amount that is too large, is refused by `Signer.signTypedData`, before the
+  user is asked. The message names the field.
+- **A struct inside another needs a name.** EIP-712 writes it, so declare it with
+  `TypedData.make`, and not `Abi.struct`.
+- **Two structs with one name must have the same fields.** If they differ, signing fails: a
+  wallet would show one as the other. A struct inside another needs a name of its own too.
+- **The fields are those `Abi.struct` takes.** Signing fails for a struct with no field, or with
+  a field whose name is not one of Solidity's.
+- **A type that can fail cannot be a field.** One of [`Abi.mapOrFail`](/reference/abi/#abimaporfail) does not
+  compile. One of [`Abi.map`](/reference/abi/#abimap) is written as the type it maps from.
+
+## Under the hood
+
+<Trace />
+
+<Requests apart>
+  <Request to="program" label="Order({ domain, message })">no request: it writes the data to sign</Request>
+  <Request to="wallet" label="Signer.signTypedData(data)" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
+  <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)">with a wallet. A local key signs in the process</Request>
+</Requests>

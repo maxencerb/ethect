@@ -9,14 +9,17 @@ Defines a JSON-RPC method whose params are one object sent by name, such as
 
 ## Usage
 
-```ts {5-9}
+```ts {5-12}
 import { Effect, Schema } from "effect";
 import { Method } from "@ethect/core/rpc";
 
 /** A method of a private API that reads its params by name. */
 const getQuote = Method.makeByName<[request: unknown]>()(
   "acme_getQuote",
-  Schema.Struct({ pair: Schema.String, depth: Schema.optionalKey(Schema.Number) }),
+  Schema.Struct({
+    pair: Schema.String,
+    depth: Schema.optionalKey(Schema.Number),
+  }),
   Schema.Struct({ bid: Schema.String, ask: Schema.String }),
 );
 
@@ -26,7 +29,7 @@ const quote = getQuote({ pair: "ETH/USD" });
 
 The request carries the object itself as `params`, not an array:
 
-```json
+```json wrap
 { "jsonrpc": "2.0", "id": 0, "method": "acme_getQuote", "params": { "pair": "ETH/USD" } }
 ```
 

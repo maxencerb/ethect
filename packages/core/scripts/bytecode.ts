@@ -17,14 +17,40 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const contracts = join(root, "contracts");
+/** A package with a `contracts/` folder, and where its bytecode goes. */
+export interface Project {
+  /** The folder of the package. */
+  readonly root: string;
+  /** Where the sources of a folder of `contracts/` are written, and whether with their ABI. */
+  readonly targets: ReadonlyArray<{
+    readonly sources: string;
+    readonly output: string;
+    readonly abi: boolean;
+    /** The contracts of these sources that nothing reads by themselves. */
+    readonly unread?: ReadonlyArray<string>;
+  }>;
+  /** The line of a module that imports `Hex`, for a module of the folder `output`. */
+  readonly importHex: (output: string) => string;
+}
 
-/** Where the sources of a folder of `contracts/` are written, and whether with their ABI. */
-const targets = [
-  { sources: ".", output: "src/internal/bytecode", abi: false },
-  { sources: "test", output: "test/fixtures/contracts", abi: true },
-];
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+/** This package. */
+const core: Project = {
+  root,
+  targets: [
+    {
+      sources: ".",
+      output: "src/internal/bytecode",
+      abi: false,
+      // `ValidateSigOffchain`, of the same source, holds its code
+      unread: ["UniversalSigValidator"],
+    },
+    { sources: "test", output: "test/fixtures/contracts", abi: true },
+  ],
+  importHex: (output) =>
+    `import type * as Hex from "${relative(join(root, output), join(root, "src/primitives/Hex.ts"))}";`,
+};
 
 /** A module to write: its path from the package, and what it holds. */
 export interface Module {
@@ -49,12 +75,16 @@ const names = (directory: string, extension: string): ReadonlyArray<string> =>
         .toSorted()
     : [];
 
-const module = (source: string, output: string, artifact: Artifact, withAbi: boolean): string => {
-  const hex = relative(join(root, output), join(root, "src/primitives/Hex.ts"));
+const module = (
+  source: string,
+  importHex: string,
+  artifact: Artifact,
+  withAbi: boolean,
+): string => {
   const abi = `/** Its ABI, as the compiler gives it. */\nexport const abi = ${JSON.stringify(artifact.abi, null, 2)} as const;\n\n`;
   return [
     `// Written by scripts/bytecode.ts from contracts/${source}. Do not edit: change the source and run it again.\n`,
-    `import type * as Hex from "${hex}";\n\n`,
+    `${importHex}\n\n`,
     withAbi ? abi : "",
     `/** What deploys the contract: its constructor, then its code. */\nexport const creation: Hex.Hex =\n  "${artifact.bytecode.object}";\n\n`,
     `/** The code of the contract once it is deployed. */\nexport const runtime: Hex.Hex =\n  "${artifact.deployedBytecode.object}";\n`,
@@ -62,12 +92,13 @@ const module = (source: string, output: string, artifact: Artifact, withAbi: boo
 };
 
 /** Compiles every source and gives the modules that hold their bytecode. Throws when `forge` fails. */
-export const generate = (): ReadonlyArray<Module> => {
+export const generate = ({ root, targets, importHex }: Project = core): ReadonlyArray<Module> => {
+  const contracts = join(root, "contracts");
   const build = spawnSync("forge", ["build", "--root", contracts], { encoding: "utf8" });
   if (build.status !== 0) {
     throw new Error(`forge build failed:\n${build.stdout}${build.stderr}${build.error ?? ""}`);
   }
-  return targets.flatMap(({ sources, output, abi }) =>
+  return targets.flatMap(({ sources, output, abi, unread = [] }) =>
     names(join(contracts, sources), ".sol").flatMap((source) => {
       const artifacts = join(contracts, "out", `${source}.sol`);
       return names(artifacts, ".json").flatMap((contract): Array<Module> => {
@@ -75,25 +106,28 @@ export const generate = (): ReadonlyArray<Module> => {
           readFileSync(join(artifacts, `${contract}.json`), "utf8"),
         ) as Artifact;
         // An interface or an abstract contract has no code to write.
-        if (artifact.bytecode.object === "0x") return [];
+        if (artifact.bytecode.object === "0x" || unread.includes(contract)) return [];
         const path = join(output, `${contract}.ts`);
         const from = join(sources, `${source}.sol`);
-        return [{ path, content: module(from, output, artifact, abi) }];
+        return [{ path, content: module(from, importHex(output), artifact, abi) }];
       });
     }),
   );
 };
 
 /** The modules checked in, as `generate` would name them: one that no source gives is stale. */
-export const written = (): ReadonlyArray<string> =>
+export const written = ({ root, targets }: Project = core): ReadonlyArray<string> =>
   targets.flatMap(({ output }) =>
     names(join(root, output), ".ts").map((name) => join(output, `${name}.ts`)),
   );
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const { path, content } of generate()) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
+/** Compiles every source and writes what `generate` gives. */
+export const write = (project: Project = core): void => {
+  for (const { path, content } of generate(project)) {
+    mkdirSync(dirname(join(project.root, path)), { recursive: true });
+    writeFileSync(join(project.root, path), content);
     console.log(`wrote ${path}`);
   }
-}
+};
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) write();

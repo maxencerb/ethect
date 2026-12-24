@@ -1,0 +1,314 @@
+/** What an owner approves: nothing they were not shown, and nothing by accident. */
+import { expect } from "@effect/vitest";
+import { Effect, Layer, Option } from "effect";
+import { type Address, type Hex, Signer, Tx } from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { Safe, SafeQueue } from "../../src/safe.ts";
+import { multiSendCallOnly } from "../../src/safe/deployments.ts";
+import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
+import { anvil } from "../harness/anvil.ts";
+import { deploy } from "../harness/deploy.ts";
+import * as Safes from "../harness/safes.ts";
+import { quickly } from "../tx/kit.ts";
+import {
+  alice,
+  as,
+  bob,
+  carol,
+  contractOf,
+  counted,
+  dan,
+  nobody,
+  safeOf,
+  signerOf,
+} from "./owners.ts";
+
+const ABC = [alice, bob, carol].map(({ address }) => address);
+const pay = (value: bigint) => ({ to: nobody, value });
+
+/** A transaction with other fields, under the hash they have. */
+const having = Effect.fnUntraced(function* (
+  transaction: Safe.Transaction,
+  fields: Partial<Safe.Fields>,
+) {
+  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
+  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
+});
+
+/** The signature of an owner, made by viem: nothing of this library looks at what is signed. */
+const unseen = Effect.fnUntraced(function* (
+  { address, viem }: typeof alice,
+  transaction: Safe.Transaction,
+) {
+  const signature = yield* Effect.promise(
+    () => viem.signTypedData(Safe.typedData(transaction) as never) as Promise<Hex.Hex>,
+  );
+  const confirmations = [...transaction.confirmations, { owner: address, signature }];
+  return { ...transaction, confirmations };
+});
+
+const waited = (sent: Effect.Effect<Tx.Pending, any, any>) =>
+  Effect.flatMap(sent as Effect.Effect<Tx.Pending>, (pending) => Tx.wait(pending));
+
+anvil("What an owner of a Safe approves", (it) => {
+  it.effect("is no refund that nobody spoke of", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const prepared = yield* Safe.prepare(safe, [pay(1n)]);
+      const paying = yield* having(prepared, {
+        gasPrice: 1n,
+        baseGas: 10n ** 15n,
+        refundReceiver: dan.address,
+      });
+      const owner = counted(alice);
+      const refused = yield* Effect.flip(Safe.sign(paying).pipe(Effect.provide(owner.layer)));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Refund" } });
+      expect(refused.message).toContain("REFUND: the Safe also pays 0x90F79bf6");
+      expect(owner.asked).toEqual([]);
+      const signed = yield* Safe.sign(paying, { refund: true }).pipe(Effect.provide(owner.layer));
+      expect(owner.asked).toHaveLength(1);
+
+      // sending it approves it too, for an owner who says so: of the refund as well
+      const unsaid = yield* Effect.flip(Safe.execute(signed, { approve: true }).pipe(as(bob)));
+      expect(unsaid).toMatchObject({ reason: { _tag: "Refund" } });
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+      // what the owners signed is executed by anybody, with no word
+      const both = yield* Safe.sign(signed, { refund: true }).pipe(as(carol));
+      // an estimate is made with no gas price, and counts no refund in ether
+      const gas = Tx.fields({ gas: 1_000_000n });
+      yield* waited(Safe.execute(both)).pipe(gas, as(Safes.stranger));
+      expect((yield* Safe.info(safe)).nonce).toBe(1);
+
+      const next = yield* having(yield* Safe.prepare(safe, [pay(1n)]), { gasPrice: 1n });
+      const one = yield* Safe.sign(next, { refund: true }).pipe(as(alice));
+      yield* waited(Safe.execute(one, { approve: true, refund: true })).pipe(gas, as(bob));
+      expect((yield* Safe.info(safe)).nonce).toBe(2);
+    }).pipe(quickly),
+  );
+
+  it.effect("is not what they send, unless they say so", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(5n)])).pipe(as(alice));
+      const unseenBy = yield* Effect.flip(Safe.execute(signed).pipe(as(bob)));
+      expect(unseenBy).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotEnough" } });
+      expect(unseenBy.message).toContain("has 1 of the 2 signatures it needs");
+      expect(unseenBy.message).toContain("`approve: true`");
+      // who is no owner is told who is missing, and nothing of an approval
+      const stranger = Safe.execute(signed, { approve: true }).pipe(as(Safes.stranger));
+      const missing = yield* Effect.flip(stranger);
+      expect(missing).toMatchObject({ reason: { _tag: "NotEnough" } });
+      expect(missing.message).toContain(carol.address);
+      expect(missing.message).not.toContain("approve");
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
+      yield* waited(Safe.execute(signed, { approve: true })).pipe(as(bob));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is what was checked, whatever is done to it meanwhile", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const given = yield* Safe.prepare(safe, [pay(1n)]);
+      const { safeTxHash } = given;
+      const fields = given.fields as { -readonly [K in keyof Safe.Fields]: Safe.Fields[K] };
+      const Changing = Layer.effect(Signer.Signer)(
+        Signer.Signer.useSync((signer) => ({
+          ...signer,
+          accounts: Effect.tap(signer.accounts, () =>
+            Effect.sync(() => {
+              fields.to = dan.address;
+              fields.value = 10n ** 18n;
+            }),
+          ),
+        })),
+      ).pipe(Layer.provide(signerOf(alice)));
+      const signed = yield* Safe.sign(given).pipe(Effect.provide(Changing));
+      expect(given.fields.to).toBe(dan.address);
+      expect(signed).toMatchObject({ safeTxHash, fields: { to: nobody, value: 1n } });
+      yield* waited(Safe.execute(signed)).pipe(as(Safes.stranger));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(1n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is asked of them, when a signature that is not theirs is there under their name", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const prepared = yield* Safe.prepare(safe, [pay(1n)]);
+      const { signature } = (yield* unseen(dan, prepared)).confirmations[0]!;
+      const fakes: ReadonlyArray<Safe.Confirmation> = [
+        { owner: alice.address, signature: "0x01", contract: true },
+        { owner: alice.address, signature },
+      ];
+      for (const fake of fakes) {
+        const owner = counted(alice);
+        const signing = Safe.sign({ ...prepared, confirmations: [fake] });
+        const signed = yield* signing.pipe(Effect.provide(owner.layer));
+        expect(owner.asked).toHaveLength(1);
+        expect(signed.confirmations).toHaveLength(1);
+        expect(signed.confirmations[0]).not.toEqual(fake);
+      }
+      // a queue that was given the false one first counts the true one
+      const queue = yield* SafeQueue.SafeQueue;
+      yield* queue.put({ ...prepared, confirmations: [fakes[0]!] });
+      const [found] = yield* Safe.waiting(safe);
+      expect(found!.confirmations).toEqual([]);
+      const handle = yield* Safe.propose(yield* Safe.sign(found!).pipe(as(alice)));
+      expect(yield* Safe.status(handle)).toMatchObject({
+        _tag: "Confirmed",
+        confirmedBy: [alice.address],
+      });
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("runs, and is not sent to a MultiSend the chain does not have", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const prepared = yield* Safe.prepare(safe, [pay(1n), pay(2n)]);
+      const nowhere = yield* having(prepared, { to: multiSendCallOnly["1.5.0"][0]! });
+      const owner = counted(alice);
+      const signing = Safe.sign(nowhere).pipe(Effect.provide(owner.layer));
+      expect(yield* Effect.flip(signing)).toMatchObject({ reason: { _tag: "NoMultiSend" } });
+      expect(owner.asked).toEqual([]);
+      const executing = Safe.execute(yield* unseen(alice, nowhere)).pipe(as(Safes.stranger));
+      expect(yield* Effect.flip(executing)).toMatchObject({ reason: { _tag: "NoMultiSend" } });
+      // published since: it is looked for again
+      yield* Safes.published("1.5.0");
+      yield* waited(Safe.execute(yield* Safe.sign(nowhere).pipe(as(alice)))).pipe(as(alice));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
+    }).pipe(quickly),
+  );
+
+  it.effect.each(Safes.versions)("runs with the MultiSend of the Safe: %s", (version) =>
+    Effect.gen(function* () {
+      for (const other of Safes.versions) yield* Safes.published(other);
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const { fields } = yield* Safe.prepare(safe, [pay(1n), pay(2n)]);
+      expect(multiSendCallOnly[version]).toContain(fields.to);
+    }),
+  );
+
+  it.effect("is signed by a key that delegates its account (EIP-7702)", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version: "1.4.1", owners: ABC });
+      const code = `0xef0100${"63".repeat(20)}` as Hex.Hex;
+      yield* Anvil.setCode(alice.address, code);
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)])).pipe(as(alice));
+      expect(signed.confirmations[0]).not.toHaveProperty("contract");
+      yield* waited(Safe.execute(signed)).pipe(as(Safes.stranger));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(1n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is of two contracts at once, from 1.5.0", () =>
+    Effect.gen(function* () {
+      const accounts = [
+        yield* deploy(SmartAccountCode, carol.address),
+        yield* deploy(SmartAccountCode, dan.address),
+      ] as const;
+      const { safe } = yield* Safes.make({
+        version: "1.5.0",
+        owners: [...accounts, alice.address],
+        threshold: 3,
+      });
+      const prepared = yield* Safe.prepare(safe, [pay(1n)]);
+      const signed = yield* Safe.sign(prepared).pipe(
+        Effect.provide(contractOf(accounts[0], carol)),
+        Effect.flatMap((one) => Safe.sign(one).pipe(Effect.provide(contractOf(accounts[1], dan)))),
+        Effect.flatMap((two) => Safe.sign(two).pipe(as(alice))),
+      );
+      yield* waited(Safe.execute(signed)).pipe(as(Safes.stranger));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(1n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is not asked for a Safe older than 1.3.0", () =>
+    Effect.gen(function* () {
+      const { safe, contracts } = yield* Safes.make({ version: "1.3.0", owners: ABC });
+      const digits = (text: string) => Buffer.from(text).toString("hex");
+      const code = yield* Eth.getCode(contracts.singletonL2, "latest");
+      const single = yield* Eth.getCode(contracts.singleton, "latest");
+      const older = (of: string) => of.replaceAll(digits("1.3.0"), digits("1.2.0")) as Hex.Hex;
+      expect(older(single)).not.toBe(single);
+      yield* Anvil.setCode(contracts.singletonL2, older(code));
+      yield* Anvil.setCode(contracts.singleton, older(single));
+      const refused = yield* Effect.flip(Safe.info(safe));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotASafe" } });
+      expect(refused.message).toContain("its version is 1.2.0");
+    }),
+  );
+});
+
+anvil("The place of the next transaction of a Safe", (it) => {
+  /** A queue that holds these: what each one's nonce is, and who signed it. */
+  const holding = Effect.fnUntraced(function* (
+    safe: Address.Address,
+    all: ReadonlyArray<readonly [nonce: number, signed: boolean]>,
+  ) {
+    const queue = yield* SafeQueue.SafeQueue;
+    for (const [nonce, isSigned] of all) {
+      const prepared = yield* Safe.prepare(safe, [pay(1n)], { nonce });
+      yield* queue.put(isSigned ? yield* Safe.sign(prepared).pipe(as(alice)) : prepared);
+    }
+    const next = yield* Safe.nextNonce(safe);
+    const waiting = (yield* Safe.waiting(safe)).map(({ fields }) => fields.nonce);
+    return { next, waiting };
+  });
+
+  it.effect.each([
+    ["none waits", [], 0],
+    [
+      "after the last that an owner signed, and not after how many there are",
+      [
+        [5, true],
+        [0, true],
+      ],
+      6,
+    ],
+    ["one at a far nonce that nobody signed holds nothing", [[4_000_000, false]], 0],
+    [
+      "after one that a delegate proposed there",
+      [
+        [0, false],
+        [1, false],
+        [7, false],
+      ],
+      2,
+    ],
+    [
+      "after both",
+      [
+        [3, true],
+        [4, false],
+        [9, false],
+      ],
+      5,
+    ],
+  ] as ReadonlyArray<readonly [string, ReadonlyArray<readonly [number, boolean]>, number]>)(
+    "%s",
+    ([, all, expected]) =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ owners: ABC });
+        const { next, waiting } = yield* holding(safe, all);
+        expect(next).toBe(expected);
+        expect(waiting).toEqual(all.map(([nonce]) => nonce).toSorted((a, b) => a - b));
+      }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is not known when two are sent before a block, and not said", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Effect.gen(function* () {
+        yield* Anvil.setAutomine(false);
+        const sent = [yield* Tx.submit([pay(1n)]), yield* Tx.submit([pay(2n)])];
+        yield* Anvil.mine();
+        for (const pending of sent) {
+          expect(Option.getOrThrow(Safe.submitted(pending))).not.toHaveProperty("nonce");
+          yield* Tx.wait(pending);
+        }
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
+      expect((yield* Safe.info(safe)).nonce).toBe(2);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+});

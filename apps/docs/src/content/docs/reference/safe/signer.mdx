@@ -1,0 +1,248 @@
+---
+title: Safe.signer
+description: A Safe as the signer of a program. Tx.submit signs as one of its owners, then sends at once when that is enough, or leaves the transaction to the others.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A Safe as the signer of a program. `Signer.address` is the Safe, and
+[`Tx.submit`](/reference/tx/submit/) signs as one of its owners: the signer this layer is given.
+[Send from a Safe](/guides/send-from-a-safe/) is the guide.
+
+## Usage
+
+```ts {7-11,18}
+import { Layer, type Redacted } from "effect";
+import { type Address, Erc20, Signer, Tx } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+// Under it: a `Transport`, on the chain of the Safe, and an HTTP client.
+const treasury = (safe: Address.Address, owner: Redacted.Redacted<string>) =>
+  Safe.signer(safe).pipe(
+    // one of its owners: a key, a KMS, a wallet
+    Layer.provide(Signer.privateKey(owner)),
+    // where the transaction waits for the others
+    Layer.provideMerge(SafeQueue.layer()),
+  );
+
+declare const usdc: Address.Address;
+declare const vault: Address.Address;
+declare const to: Address.Address;
+
+const pay = Tx.submit([
+  Erc20(usdc).approve(vault, 5_000_000n),
+  Erc20(usdc).transfer(to, 5_000_000n),
+]); // one transaction of the Safe, all or nothing
+```
+
+### The nonce
+
+**It goes last by default**, after every transaction that waits in the queue.
+**`Tx.fields({ nonce })` replaces one that waits**: two transactions have the same place, the first
+one to be executed takes it, and the other never runs.
+
+**When you gave a nonce, give the same one to submit again.** The owner signed for that nonce. If the
+transaction reverts, anyone can take the signature from it, and execute it later. With the same nonce,
+only one of the two can run.
+
+```ts {7-8}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const replace = (pending: Tx.Pending, by: Call.Call<unknown, unknown>) =>
+  Effect.gen(function* () {
+    const { nonce } = yield* Safe.status(pending);
+    return yield* Tx.submit(by).pipe(Tx.fields({ nonce }));
+  });
+```
+
+### In a page
+
+The owner is the connected wallet. An app whose runtime has
+[`Signer.connected`](/reference/signer/connected/) provides the Safe around a submit.
+
+```ts {6}
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+const payFrom = (safe: Address.Address, call: Call.Call<unknown, unknown>) =>
+  Tx.submit(call).pipe(Effect.provide(Safe.signer(safe)));
+```
+
+### A Safe that a Safe owns
+
+The owner is a signer like any other, so it can be a Safe too.
+
+```ts {11}
+import { Layer, type Redacted } from "effect";
+import { type Address, Signer } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// `key` owns `parent`, and `parent` owns `child`.
+const nested = (
+  child: Address.Address,
+  parent: Address.Address,
+  key: Redacted.Redacted<string>,
+) =>
+  Safe.signer(child).pipe(
+    Layer.provide(Safe.signer(parent)),
+    Layer.provide(Signer.privateKey(key)),
+  );
+```
+
+When `child` needs one signature, `parent` sends the transaction, and its own owners sign that one.
+
+When `child` needs more, `parent` has to sign without a transaction. That takes a `child` of version
+1.5.0, and a `parent` with a threshold of one. In any other case, `parent`
+[approves the hash on chain](/reference/safe/info/#approve-on-chain).
+
+## Returns
+
+`Layer<Signer | Sender, never, Signer | Sender | SafeQueue | Call.Reader | Transport>`
+
+`Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle) of kind `"safe"`, whether the
+transaction was sent or left in the queue. [`Tx.wait`](/reference/tx/wait/) takes it, and so do
+[`Safe.status`](/reference/safe/status/) and [`Safe.changes`](/reference/safe/status/#changes).
+
+| The Safe needs | And | `Tx.submit` |
+| --- | --- | --- |
+| one signature | it is the next transaction | the owner sends it, which is its approval. Nothing else is signed |
+| one signature | it is the next one, by a nonce you gave | the owner signs that nonce, then sends it |
+| one signature | others wait before it | the owner signs, and the queue keeps it |
+| more | | the owner signs, and the queue keeps it |
+
+## Parameters
+
+### safe
+
+- **Type:** `Address.Address`
+
+The Safe, on the chain of the `Transport`.
+
+### options (optional)
+
+- **Type:** `Safe.SignerOptions`
+
+`owner`: which account of the signer acts as the owner. The default is its first one that owns the
+Safe.
+
+## proposer
+
+- **Type:** `(safe: Address.Address, options?: Safe.SignerOptions) => Layer<Signer | Sender, never, Signer | SafeQueue | Call.Reader | Transport>`
+
+The same, for an owner that only signs, such as a key in a KMS. It never sends a transaction and needs
+no ether: each one is left in the queue, also when one signature is enough. It needs a `Signer`, and no
+`Sender`.
+
+**The key must be one of the owners.** Safe's service also lets a delegate propose, who is not an owner:
+ethect does not support this yet.
+
+```ts {6}
+import { Layer } from "effect";
+import { type Address, type Signer } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+const proposes = (safe: Address.Address, kms: Layer.Layer<Signer.Signer>) =>
+  Safe.proposer(safe).pipe(Layer.provide([kms, SafeQueue.layer()]));
+```
+
+## submitted
+
+- **Type:** `(pending: Tx.Pending) => Option<Safe.Submitted>`
+
+What the handle of a submit holds. Nothing is asked. It is none for the pending of another signer.
+
+```ts {7}
+import { Option } from "effect";
+import type { Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+
+// The hash to show before the block, if there is a transaction already.
+const hashOf = (pending: Tx.Pending) =>
+  Option.flatMap(Safe.submitted(pending), ({ execution }) =>
+    execution?._tag === "Transactions"
+      ? Option.some(execution.hashes[0])
+      : Option.none(),
+  );
+```
+
+| `Safe.Submitted` | Type | Holds |
+| --- | --- | --- |
+| `safe`, `chainId` | `Address.Address`, `number` | whose transaction it is |
+| `safeTxHash` | `Hash.Hash` | what the owners sign. No node knows it |
+| `nonce` | `number`, optional | its place in the queue. Absent when it was sent at once and you gave none: another transaction may get in before it |
+| `since` | `{ block: bigint, nonce: number }` | the nonce of the Safe at the block it was made at. What the Safe ran since is counted from there |
+| `execution` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what the owner sent, when one signature was enough |
+| `signedBy` | `Address.Address`, optional | the owner who signed what was sent at once. Absent when sending it was the approval |
+
+## Behavior
+
+- **A submit that fails has proposed nothing.** When the answer of the queue was lost, you get the handle:
+  submitting again would pay twice. See [`Safe.Missing`](/reference/safe/status/#safemissing).
+- **One submit at a time.** Two at once, through the same layer, take two nonces in a row.
+- **The owner sends, and pays the gas.** When no account of the `Sender` is an owner, its first one
+  sends and pays.
+- **A send at once may run at a later nonce**, when another transaction gets in just before. It is
+  still yours. Give a nonce for that one or none.
+- **A revert has its call and its reason.** The one of the call that fails inside, typed as with any
+  signer, when the owner sends at once.
+- **`Signer.signMessage` and `Signer.signTypedData` sign as the Safe**, with a threshold of one. The
+  signature is for [`Signature.verifyMessage`](/reference/signature/verify-message/), which asks the
+  Safe. With more owners, see [`Safe.messageTypedData`](/reference/safe/message/).
+- **The queue may forget a transaction, and the node still knows.** The execution is in the logs of the
+  Safe. After a restart, read what you kept with [`Tx.fromJson`](/reference/tx/storing/#txfromjson), and
+  wait with the same `Safe.signer` layer.
+- **A wait of days may end with a failure**, when the node does not answer three times in a row. The
+  transaction waits still: wait again. [`Safe.changes`](/reference/safe/status/#changes) goes on by
+  itself.
+
+## Errors
+
+`Tx.submit` fails as with [any signer](/reference/tx/submit/). These are the ones of a Safe.
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SignerError` | `Unauthorized` | the signer holds no owner of the Safe. For a message: the threshold is more than one |
+| `SignerError` | `ChainMismatch` | the `Transport` is on another chain |
+| `SignerError` | `Unknown` | the address is no Safe, or the queue failed. The message says it. When the queue cannot tell the next nonce, give one. The `cause` is the [`SafeQueueError`](/reference/safe/queue/#failures). Its reason `RateLimited` has a `retryAt` |
+| `TxUnsupported` | `Atomic` | several calls that cannot be one transaction: they have different nonces, or the chain has no contract of Safe that runs several. [`Tx.send`](/reference/tx/send/) sends them one by one |
+| `TxUnsupported` | `Creation` | a call that deploys a contract |
+| `TxUnsupported` | `Capability` | a capability that is not optional: a Safe has none |
+| `TxUnsupported` | `Signing` | a field other than the nonce, for one call or several. `Tx.delegate`: a Safe is a contract. `Signer.signTransaction`: a Safe signs no transaction of a node |
+| `TxDropped` | | from `Tx.wait`: the owners executed another transaction with its nonce |
+| `TxLost` | `Unanswered` | from `Tx.submit`: the wallet of who pays did not say whether it sent it. Wait for its `pending`: the node says whether the Safe ran this transaction |
+| `TxLost` | `UnknownBatch` | from `Tx.wait`: nobody has the transaction, neither the queue nor the node, and the Safe did not run it. It is no proof that nothing will run. The message of its `cause` says what to do |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.submit(calls)`">
+    <Request to="node" method="eth_call">`VERSION`, `getOwners`, `getThreshold` and `nonce`, at one block</Request>
+    <Request to="other" label="the queue" method="SafeQueue.waiting">for the next nonce. Not asked when you give one</Request>
+    <Request to="node" method="eth_getCode">for several calls: is `MultiSendCallOnly` there, Safe's contract that runs them as one?</Request>
+    <Case when="one signature is enough, for the next nonce">
+      <Request to="signer" label="the owner" method="Sender.submit" gives="a `Tx.Handle`">`execTransaction(…)`, one transaction of the owner. Its gas and its fees are estimated as usual</Request>
+    </Case>
+    <Case when="otherwise">
+      <Request to="node" method="eth_getCode">of the owner: a key, or a contract?</Request>
+      <Request to="signer" label="the owner" method="Signer.signTypedData">the `SafeTx` of these calls</Request>
+      <Request to="program">the signature is recovered to the owner. Another one goes nowhere</Request>
+      <Request to="other" label="the queue" method="SafeQueue.put" gives="a `Tx.Handle`" />
+    </Case>
+  </Phase>
+  <Phase when="`Tx.wait(pending)`">
+    <Case when="the owner sent it">
+      <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" gives="the receipt" />
+    </Case>
+    <Case when="it was left in the queue">
+      <Request to="node" method="eth_call" repeat="at each new block">the nonce of the Safe</Request>
+      <Request to="other" label="the queue" method="SafeQueue.get" repeat="once a minute at most">does it have the transaction still?</Request>
+      <Request to="node" method="eth_getLogs">once it is past that of the transaction: `ExecutionSuccess` or `ExecutionFailure`</Request>
+      <Request to="node" method="eth_getTransactionReceipt" gives="the receipt" />
+    </Case>
+  </Phase>
+</Requests>

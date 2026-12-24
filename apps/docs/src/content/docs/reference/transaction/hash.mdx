@@ -1,0 +1,97 @@
+---
+title: Transaction.hash
+description: Gives the hash a signed transaction is known by, before it is sent. No node is asked.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Gives the hash a signed transaction is known by, on chain and in an explorer. It is known
+before the transaction is sent.
+
+## Usage
+
+```ts {12}
+import { Effect } from "effect";
+import { type Signature, Transaction, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const send = (
+  transaction: Transaction.Unsigned,
+  signature: Signature.Signature,
+) =>
+  Effect.gen(function* () {
+    // written down first: if the node takes it and does not answer, it can
+    // still be found
+    const hash = yield* Transaction.hash(transaction, signature);
+    yield* Effect.log(`Sending ${hash}`);
+    yield* Eth.sendRawTransaction(
+      yield* Transaction.serialize(transaction, signature),
+    );
+    return yield* Tx.wait(hash);
+  });
+```
+
+## Returns
+
+`Effect<Hash.Hash, Transaction.Error>`
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Transaction.Unsigned`](/reference/transaction/serialize/#unsigned)
+
+### signature
+
+- **Type:** [`Signature.Signature`](/reference/signature/from-hex/#signature)
+
+The signature is part of what is hashed.
+
+## hashResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {9-10}
+import { Result } from "effect";
+import { type Hash, type Signature, Transaction } from "@ethect/core";
+
+const matches = (
+  hash: Hash.Hash,
+  transaction: Transaction.Unsigned,
+  signature: Signature.Signature,
+) =>
+  Result.getOrUndefined(Transaction.hashResult(transaction, signature)) ===
+  hash;
+```
+
+- **Parameters:** `transaction`, `signature`, as above.
+- **Returns:** `Result<Hash.Hash, Transaction.Error>`. `hash` is this function lifted into an
+  `Effect`.
+
+## Behavior
+
+- **It is not what the account signs.** That is the
+  [`digest`](/reference/transaction/digest/), which has no signature in it.
+- **For bytes you already have, hash them.** [`Hash.keccak256`](/reference/primitives/hash/#keccak256)
+  gives the same, and nothing needs to be read:
+
+```ts {4}
+import { Effect } from "effect";
+import { Hash, Hex } from "@ethect/core";
+
+const hashOf = (raw: Hex.Hex) => Effect.map(Hex.toBytes(raw), Hash.keccak256);
+```
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Transaction.Error` | `InvalidField`, `UnsupportedType` | the transaction cannot be written: see [`serialize`](/reference/transaction/serialize/#errors) |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the transaction is written with its signature, and hashed</Request>
+</Requests>

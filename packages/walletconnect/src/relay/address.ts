@@ -1,0 +1,38 @@
+import { Redacted } from "effect";
+import type { Options } from "./Relay.ts";
+
+type Url = Options["url"];
+
+const parsed = (url: Url): URL | undefined => {
+  try {
+    return new URL(Redacted.isRedacted(url) ? Redacted.value(url) : url);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The relay as a message names it: its host, and nothing of a secret URL. */
+export const nameOf = (url: Url): string =>
+  Redacted.isRedacted(url) ? "<redacted>" : (parsed(url)?.host ?? url);
+
+/** The relay as a token names it: its URL with no query and no slash at the end. */
+export const audienceOf = (url: Url): string | undefined => {
+  const address = parsed(url);
+  return address === undefined
+    ? undefined
+    : `${address.origin}${address.pathname}`.replace(/\/$/, "");
+};
+
+/** The URL a socket is opened at. */
+export const dialed = (
+  url: Url,
+  query: { readonly auth: string; readonly projectId: string | undefined },
+): string => {
+  const address = parsed(url)!;
+  address.searchParams.set("auth", query.auth);
+  if (query.projectId !== undefined) address.searchParams.set("projectId", query.projectId);
+  // a refusal then comes with its reason, as the code of a close, and not as a socket that
+  // does not open
+  address.searchParams.set("useOnCloseEvent", "true");
+  return address.href;
+};

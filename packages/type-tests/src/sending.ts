@@ -3,6 +3,7 @@ import {
   Abi,
   type AbiError,
   type Address,
+  type Blob,
   Contract,
   Err,
   Fn,
@@ -84,7 +85,9 @@ expectType<
     | Signer.Rejected
     | Tx.Reverted<Declared>
     | Tx.Dropped
+    | Tx.Lost
     | Tx.Unsupported
+    | Tx.NoContract
     | Tx.Partial
     | AbiError.AbiError
     | Signer.Error
@@ -96,7 +99,7 @@ expectType<
 export const handled = several.pipe(
   Effect.catchTag("SignerRejected", () => Effect.succeed([])),
   Effect.catchTag("TxReverted", (error) => {
-    expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
+    expectType<Same<typeof error.reason, Declared | Revert.Revert | Tx.Unexplained>>();
     expectType<Same<typeof error.call, number | undefined>>();
     return error.reason._tag === "ERC4626ExceededMaxDeposit"
       ? Effect.succeed(error.reason.max)
@@ -106,6 +109,7 @@ export const handled = several.pipe(
 type Left = Effect.Error<typeof handled>;
 expectType<Same<Extract<Left, { readonly _tag: "SignerRejected" | "TxReverted" }>, never>>();
 expectType<Same<Extract<Left, { readonly _tag: "TxDropped" }>, Tx.Dropped>>();
+expectType<Same<Extract<Left, { readonly _tag: "TxLost" }>, Tx.Lost>>();
 
 export const options = Tx.send(calls, {
   batch: "atomic",
@@ -135,7 +139,7 @@ Tx.fields({ nonce: 1n });
 // what a node refuses to send is a reason of the signer, the same for a wallet and for a key
 export const refused = one.pipe(
   Effect.catchTag("SignerError", (error) => {
-    switch (error.reason) {
+    switch (error.reason._tag) {
       case "InsufficientFunds":
       case "FeeTooLow":
       case "GasTooLow":
@@ -150,7 +154,7 @@ export const refused = one.pipe(
   }),
 );
 // @ts-expect-error a reason that does not exist
-export const misspelt = (error: Signer.Error) => error.reason === "InsufficientFund";
+export const misspelt = (error: Signer.Error) => error.reason._tag === "InsufficientFund";
 
 // --- estimate: what calls cost, before they are sent -------------------------------------------
 export const cost = Tx.estimate(calls, { from: me, fields: { maxPriorityFeePerGas: 1n } });
@@ -177,6 +181,14 @@ expectType<
     Tx.Reverted<InsufficientAllowance>
   >
 >();
+// one call has one set of fields, and its gas limit is there: nothing to assert
+export const limit = Effect.map(costPiped, ({ fields: [{ gas }] }) => gas);
+expectType<Same<Effect.Success<typeof limit>, bigint>>();
+// several have a set each. A label takes the cost of either
+export const limits = Effect.map(cost, ({ fields }) => fields.map(({ gas }) => gas));
+expectType<Same<Effect.Success<typeof limits>, Array<bigint>>>();
+export const label = ({ fee }: Tx.Cost) => `${fee} wei`;
+export const labels = [Effect.map(cost, label), Effect.map(costPiped, label)];
 // @ts-expect-error it sends nothing: there is no depth to wait for
 Tx.estimate(calls, { confirmations: 2 });
 // @ts-expect-error `deposit` is not payable: it takes no value
@@ -208,7 +220,10 @@ expectType<
 
 // a plan signs nothing: it fails with what a signer and a node can say, and no more
 expectType<
-  Same<Effect.Error<ReturnType<typeof Tx.plan<typeof calls>>>, Tx.Unsupported | Signer.Error | Node>
+  Same<
+    Effect.Error<ReturnType<typeof Tx.plan<typeof calls>>>,
+    Tx.Unsupported | Tx.NoContract | Signer.Error | Node
+  >
 >();
 // a submit waits for nothing: no transaction was dropped yet
 type Submitted = Effect.Error<ReturnType<typeof Tx.submit<typeof deposit>>>;
@@ -223,7 +238,11 @@ export const byHash = Tx.wait(hash, { confirmations: 3 });
 expectType<
   Same<
     typeof byHash,
-    Effect.Effect<Receipt.Receipt, Tx.Reverted<never> | Tx.Dropped | Node, Transport.Transport>
+    Effect.Effect<
+      Receipt.Receipt,
+      Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+      Transport.Transport
+    >
   >
 >();
 
@@ -236,7 +255,7 @@ expectType<Same<Effect.Services<typeof byHashes>, Transport.Transport>>();
 expectType<
   Same<
     Effect.Error<typeof byHashes>,
-    Tx.Reverted<Declared> | Tx.Dropped | Transport.UnknownChain | Node
+    Tx.Reverted<Declared> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node
   >
 >();
 export const onItsChain = (pending: Tx.Pending) =>
@@ -250,7 +269,7 @@ expectType<Same<Effect.Services<typeof byHandle>, Env>>();
 expectType<
   Same<
     Effect.Error<typeof byHandle>,
-    Tx.Reverted<never> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Node
+    Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Node
   >
 >();
 // a hash says no chain: its wait has no such failure
@@ -266,6 +285,33 @@ expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
 // what each transaction went out with is the fields of a submit: given back with no cast
 expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
 export const again = (sent: Tx.Fields) => Tx.submit(deposit, { fields: sent });
+// and with the blobs of one that carried them, which are not stored with it
+export const againWithBlobs = (sent: Tx.Fields, sidecar: Blob.Sidecar) =>
+  Tx.submit(deposit, { fields: { ...sent, sidecar } });
+// @ts-expect-error the parts of a sidecar are not one: `new Blob.Sidecar` makes one of them
+Tx.fields({ sidecar: { blobs: [], commitments: [], proofs: [] } });
+
+// --- speedUp and cancel: in the place of what is not mined yet --------------------------------
+export const faster = Tx.speedUp(transactions);
+expectType<
+  Same<
+    typeof faster,
+    Effect.Effect<
+      Tx.Transactions,
+      Signer.Rejected | Tx.Unsupported | Tx.Partial | Signer.Error | Node,
+      Env
+    >
+  >
+>();
+expectType<Same<typeof Tx.cancel, typeof Tx.speedUp>>();
+// what was stored, whoever sent it: a pending of a wallet is refused as it runs
+export const button = Effect.flatMap(Effect.fromOption(stored), (pending) => Tx.cancel(pending));
+Tx.speedUp(transactions, { limit: 200n * 10n ** 9n });
+Tx.speedUp(transactions, { fees: { maxFeePerGas: 90n, maxPriorityFeePerGas: 5n } });
+// @ts-expect-error the gas stays: only what is paid for it changes
+Tx.speedUp(transactions, { fees: { gas: 21_000n } });
+// @ts-expect-error a hash says neither its call nor its fees
+Tx.speedUp(hash);
 
 // --- receipt: where one transaction stands now, and nothing is waited for ----------------------
 export const now = Tx.receipt(hash);
@@ -277,7 +323,16 @@ expectType<
 >();
 export const nowWithErrors = Tx.receipt(hash, { errors: Err.of(calls) });
 expectType<Same<Effect.Error<typeof nowWithErrors>, Tx.Reverted<Declared> | Node>>();
+// the transactions of a batch, when the wallet said them: each is a hash to wait for or to show
+expectType<Same<Tx.Handle["hashes"], ReadonlyArray<Hash.Hash> | undefined>>();
 expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
+// what a signer knows of a revert, it says: a hash is enough
+export const reverted: ReadonlyArray<Tx.Handle.Status> = [
+  { _tag: "reverted", hashes: [hash] },
+  { _tag: "reverted", hashes: [hash], call: 1, data: "0x" },
+];
+// @ts-expect-error nothing reverted in a handle that is included
+export const included: Tx.Handle.Status = { _tag: "included", hashes: [hash], call: 1 };
 
 // @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
 Tx.wait(hash, { confirmations: "latest" });

@@ -1,0 +1,142 @@
+---
+title: Inside Safe{Wallet} (SafeApp)
+description: What an app opened in Safe{Wallet} needs. The Safe around the page as a wallet, who has signed what it submitted, and what the Safe holds.
+---
+
+What an app opened in Safe\{Wallet} needs: the Safe around the page as a wallet, who has signed what
+the app submitted, and what the Safe holds. It takes two layers.
+[An app inside Safe\{Wallet}](/guides/inside-a-safe/) is the guide.
+
+```ts {10-11}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { SafeApp } from "@ethect/core/safe";
+
+// `Connection.reconnect` then connects the Safe, with no click.
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(SafeApp.layer()),
+  Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`SafeApp.layer(options?)`](/reference/safe/app/layer/) | layer | Connects your page to the Safe\{Wallet} page that shows it in a frame. |
+| [`SafeApp.wallets`](/reference/safe/app/wallets/) | layer | The Safe around the page, as a wallet of the list. |
+| [`SafeApp.id`](/reference/safe/app/wallets/#its-id) | constant | `"safe"`, the `id` of that wallet. |
+| [`SafeApp.info`](/reference/safe/app/info/) | effect | The Safe: its owners, its threshold, whether whoever looks can sign. |
+| [`SafeApp.balances(options?)`](/reference/safe/app/info/#balances) | function | What the Safe holds, and what it is worth. |
+| [`SafeApp.status(pending)`](/reference/safe/app/status/) | function | Where what was submitted stands, and who has signed. |
+| [`SafeApp.changes(pending, options?)`](/reference/safe/app/status/#changes) | function | The same, now and each time it changes. |
+| [`SafeApp.signedMessage(message)`](/reference/safe/app/signed-message/) | function | The signature of a message the owners were asked for before. |
+| [`SafeApp.signedTypedData(data)`](/reference/safe/app/signed-message/#signedtypeddata) | function | The same, for typed data. |
+| [`SafeApp.SafeApp`](#the-service) | service | The page around: any question, and what is known of it. |
+| [`SafeApp.Around`](#who-is-around) | type | `"asking"`, `"safe"` or `"other"`. |
+| [`SafeApp.Error`](#failures) | error | The page around did not give what it was asked for. |
+| [`SafeApp.Options`](/reference/safe/app/layer/#parameters) | type | `origins` and `timeout`, of the layer. |
+| [`SafeApp.Info`](/reference/safe/app/info/#returns) | type | A [`Safe.Info`](/reference/safe/#safeinfo), with `readOnly`. |
+| [`SafeApp.Balance`](/reference/safe/app/info/#safeappbalance) | type | What a Safe has of one token. |
+
+The entry point is separate from `@ethect/core`, so an app that is never opened in a Safe ships none
+of it. It adds 16 kB to an app that connects wallets and sends, 6 kB compressed: the two layers and
+`SafeApp.changes`, bundled for the browser and minified with rolldown.
+
+## What is asked
+
+A Safe app is a page in a frame. It talks to the page around with `postMessage`, and that page
+asks the owner, Safe's service or a node.
+
+| Your program | Safe\{Wallet} is asked |
+| --- | --- |
+| `SafeApp.info`, and the first question of the page: is this a Safe? | `getSafeInfo` |
+| `SafeApp.balances` | `getSafeBalances` |
+| `SafeApp.status`, `SafeApp.changes`, `Tx.wait` | `getTxBySafeTxHash` |
+| `SafeApp.signedMessage`, `SafeApp.signedTypedData` | `getOffChainSignature` |
+| `Tx.submit`, `Tx.send` | `sendTransactions`: the owner is prompted |
+| `Signer.signMessage` | `signMessage`: the owner is prompted |
+| `Signer.signTypedData` | `signTypedMessage`: the owner is prompted |
+
+Your reads do not go through it: they go to the node of your `Transport`.
+
+## Who is around
+
+A page in a frame does not always know in whose. It asks each site it trusts for its Safe, and
+`SafeApp.Around` is what it knows so far.
+
+| `Around` | The page around |
+| --- | --- |
+| `"asking"` | has been asked, and has not answered yet. When the browser names it, it is a site you trust: the Safe is loading |
+| `"safe"` | is Safe\{Wallet} |
+| `"other"` | is anything else, or there is none. Also one that said nothing for 2 seconds, in [a browser that does not name it](/reference/safe/app/layer/#optionstimeout-optional): a Safe that answers later makes it `"safe"` |
+
+```ts {6-8}
+import { Effect, Stream } from "effect";
+import { SafeApp } from "@ethect/core/safe";
+
+// Whether to hide the button that connects a wallet:
+// now, and when Safe{Wallet} answers.
+const isSafe = Stream.unwrap(
+  SafeApp.SafeApp.use((app) => Effect.succeed(app.changes)),
+).pipe(Stream.map((around) => around === "safe"));
+```
+
+## Failures
+
+`SafeApp.Error` is a tagged error: its `_tag` is `"SafeAppError"`.
+
+| `reason` | When |
+| --- | --- |
+| `Outside` | the page is in no Safe, as far as is known. Or another account than the Safe sent what [`SafeApp.status`](/reference/safe/app/status/) is asked about |
+| `NoAnswer` | the page around did not answer this question in time |
+| `Refused` | it answered with an error. The reason has its text, as `answer` |
+| `Unreadable` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/), with the answer as its `value` |
+
+What an app does with `Outside` is what it does in a browser:
+
+```ts {9}
+import { Effect, Option } from "effect";
+import { SafeApp } from "@ethect/core/safe";
+
+// The title of the page: "Safe, 2 of 3", or none outside of a Safe.
+const title = SafeApp.info.pipe(
+  Effect.map(({ owners, threshold }) =>
+    Option.some(`Safe, ${threshold} of ${owners.length}`),
+  ),
+  Effect.catchTag("SafeAppError", () => Effect.succeedNone),
+);
+```
+
+`Tx.submit` and `Signer.signMessage` do not fail with it. Through them, Safe\{Wallet} fails as any
+wallet: `SignerRejected` when the owner refuses, `SignerError` for the rest.
+
+The class is no Schema: [`Err.schema(SafeApp.Error)`](/reference/err/schema/) is its Schema.
+
+## The service
+
+`SafeApp.SafeApp` is one listener and one handshake, for the whole page.
+
+| Field | Type | Gives |
+| --- | --- | --- |
+| `request` | `(method, params?, options?) => Effect<unknown, SafeApp.Error>` | the answer to any method of Safe Apps, as it is |
+| `around` | `Effect<SafeApp.Around>` | what is known of the page around now |
+| `changes` | `Stream<SafeApp.Around>` | the same, now and each time it changes |
+
+`request` is for a method that has no function here. It waits for the handshake, then up to 10
+seconds for the answer, or for `options.timeout`. Give a prompt `"Infinity"`. A Safe that loads slowly
+makes the handshake long: an `Effect.timeout` around the request covers both.
+
+```ts {4}
+import { SafeApp } from "@ethect/core/safe";
+
+const chain = SafeApp.SafeApp.use((app) =>
+  app.request("getChainInfo", undefined, { timeout: "5 seconds" }),
+); // unknown: decode it with a Schema
+```
+
+A test does not write this service by hand:
+[`TestSafe`](/reference/testing/test-safe/) gives one over a local node.

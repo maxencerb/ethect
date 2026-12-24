@@ -1,0 +1,108 @@
+---
+title: Transaction.sender
+description: Gives the account that signed the bytes of a transaction. It hashes what was signed, and recovers the key. No node is asked.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Gives the account that signed the bytes of a transaction: the one it is from.
+
+## Usage
+
+```ts {13}
+import { Effect } from "effect";
+import { Transaction } from "@ethect/core";
+
+// a deposit in WETH, as a node gives its bytes
+const raw = `0x${[
+  "02f87801823d218423c346008429acf20082bc9c94c02aaa39b223fe8d0a0e5c4f",
+  "27ead9083c756cc288283edea298a2000084d0e30db0c001a0a6ea6acfad915e36",
+  "bc4539d9af90ebe2ad585c685589979ca4b84868c36e20aaa00556f47e8225a4a3",
+  "877cc2938fb39375a369b31cc6725cb2933b06acd7523425",
+].join("")}` as const;
+
+const program = Effect.gen(function* () {
+  return yield* Transaction.sender(raw);
+});
+
+const from = await Effect.runPromise(program);
+// "0x977fdf5a9eb49a28c896935a22e8b78aaf5a5f74"
+```
+
+A transaction does not name its sender. It is found in the signature, as a node finds it.
+
+### Accept the transactions of one account
+
+```ts {9-11}
+import { Effect } from "effect";
+import { Address, type Hex, Transaction } from "@ethect/core";
+
+const OPERATOR = Address.makeUnsafe(
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+);
+
+const isFromOperator = (raw: Hex.Hex) =>
+  Transaction.sender(raw).pipe(
+    Effect.map((from) => Address.equals(from, OPERATOR)),
+  );
+```
+
+## Returns
+
+`Effect<Address.Address, Transaction.Error | Signature.Error>`
+
+The address, in lowercase.
+
+## Parameters
+
+### raw
+
+- **Type:** [`Hex.Hex`](/reference/primitives/hex/)
+
+The bytes of a signed transaction.
+
+## senderResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {4-5}
+import { Result } from "effect";
+import { type Hex, Transaction } from "@ethect/core";
+
+const senderOf = (raw: Hex.Hex) =>
+  Result.getOrUndefined(Transaction.senderResult(raw));
+```
+
+- **Parameters:** `raw`, as above.
+- **Returns:** `Result<Address.Address, Transaction.Error | Signature.Error>`. `sender` is this
+  function lifted into an `Effect`.
+
+## Behavior
+
+- **It proves who signed, and nothing more.** The account may have no balance, or have used the
+  nonce already. Only a node says whether the transaction can be mined.
+- **The address is right for the fields in these bytes.** Change a field and you get another
+  address, or a failure. Check the fields with [`parse`](/reference/transaction/parse/).
+- **Use the sender and the nonce to tell whether you have seen a transaction.** An account can
+  sign one transaction twice, and get other bytes and another hash.
+- **A signature whose `s` is above half of the order of the curve is refused.** Every signature
+  has such a mirror, which gives the same account and another hash. No chain takes it since
+  Homestead, in 2016 (EIP-2).
+- **A `legacy` transaction without a `chainId` is the exception.** It may be in a block from
+  before that rule, so its sender is given for either `s`.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Transaction.Error` | `InvalidBytes` | the bytes are no transaction, or one that is not signed |
+| `Transaction.Error` | `UnsupportedType` | its type is none of [the five](/reference/transaction/#types) |
+| `Signature.Error` | | no key gives this signature, or its `s` is one no chain takes |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the transaction is read, written again without its signature and hashed, and the key is recovered from that hash</Request>
+</Requests>

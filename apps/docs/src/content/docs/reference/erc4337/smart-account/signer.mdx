@@ -1,0 +1,203 @@
+---
+title: SmartAccount.signer
+description: Makes a smart account the signer of a program. Tx.send sends one user operation of its calls, and the account pays for its gas. SmartAccount.sponsored has somebody else pay.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Makes a smart account the signer of a program. `Tx.send` sends one user operation of its calls,
+and the account pays for its gas. [`sponsored`](#sponsored) has somebody else pay.
+
+## Usage
+
+```ts title="account.ts" {14}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler, SmartAccount } from "@ethect/core/erc4337";
+
+const Owner = Layer.unwrap(
+  Effect.map(Config.Redacted("OWNER_KEY"), Signer.privateKey),
+);
+const Service = Bundler.layer(
+  base.pipe(Transport.http("https://bundler.example.com")),
+);
+
+export const App = SmartAccount.signer(SmartAccount.coinbase()).pipe(
+  Layer.provide([Owner, Service]),
+  Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+```ts {9}
+import { Effect } from "effect";
+import { type Address, Erc20, Signer, Tx } from "@ethect/core";
+import { App } from "./account";
+
+const pay = (token: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    // the smart account, not its owner
+    yield* Effect.log(`From ${yield* Signer.address}`);
+    return yield* Tx.send([Erc20(token).transfer(to, 1n), { to, value: 1n }]);
+  }).pipe(Effect.provide(App));
+```
+
+### sponsored
+
+The same signer, for an account whose gas somebody else pays. Each operation is shown to the
+[`Paymaster`](/reference/erc4337/paymaster/) before it is signed.
+
+```ts {7-9}
+import { Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
+
+const Service = base.pipe(Transport.http("https://paymaster.example.com"));
+const Sponsored = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
+  Layer.provide(Paymaster.layer(Service)),
+);
+```
+
+They are two functions, so that a program says who pays: one that calls `sponsored` and gives no
+paymaster does not compile.
+
+## Returns
+
+| Function | Type |
+| --- | --- |
+| `signer(account)` | `Layer<Signer \| Sender, E \| Signer.Error, R \| Bundler \| Transport>` |
+| `sponsored(account)` | `Layer<Signer \| Sender, E \| Signer.Error, R \| Bundler \| Paymaster \| Transport>` |
+
+A layer that gives both [services](/reference/signer/#the-services), with one account: the
+smart account. `E` and `R` are those of `account`, its owner first of all.
+
+## Parameters
+
+### account
+
+- **Type:** `Effect<SmartAccount.SmartAccount, E, R>`
+
+The account: [`coinbase`](/reference/erc4337/smart-account/coinbase/),
+[`simple7702`](/reference/erc4337/smart-account/simple7702/) or
+[your own](/reference/erc4337/smart-account/custom/). It is made once, when the layer is built.
+
+### options.firstNonceKey (optional)
+
+- **Type:** `bigint`
+- **Default:** `0n`
+
+For two programs that send from one account at the same time. Give each a range of its own,
+`0n` and `1_000n`, and neither takes a nonce of the other. With one range for both, the same calls
+sent by both can be the same operation, which runs once.
+
+## Behavior
+
+- **One send is one operation**, whatever the number of calls: all of them, or none.
+  [`Tx.plan`](/reference/tx/plan/) gives one step.
+- **The first operation goes alone.** It deploys the account, and only one can. The sends beside it
+  wait until it is in a block, before anybody is asked to sign them. After two minutes they are
+  refused, as [`Deployment`](/reference/erc4337/user-operation/refused/#reasons): nothing of them
+  was sent. When the bundler does not answer, the first one can take two minutes to be handed over.
+  Those behind it then wait up to four.
+- **Then sends run side by side.** A smart account has many series of nonces. Each operation takes
+  a free one, so a slow operation does not hold the next.
+- **It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle)** of kind `"erc4337"`: its `id` is the
+  hash of the operation. The hash of the transaction is known once a bundler has sent it.
+- **The receipts hold your logs only.** A bundle has the operations of several accounts in one
+  transaction. A `Transfer` of somebody else is not among your logs.
+- **In doubt, nothing is signed again.** When the bundler does not answer in 30 seconds, the same
+  signed operation is given to it again, for two minutes in all. If nobody can say in the end
+  whether it has the operation, `submit` gives the handle, with a warning in the log. The wait then
+  says what became of it.
+- **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing.
+- **It signs again once, on a proof.** When the chain shows that another program used the nonce,
+  or created the account first, the operation is prepared and signed again. With a passkey, a
+  second dialog opens.
+- **A signature works before the account exists.** `Signer.signMessage` then says how to deploy
+  the account ([ERC-6492](https://eips.ethereum.org/EIPS/eip-6492)), and
+  [`Signature.verifyMessage`](/reference/signature/verify-message/) reads it.
+- **`fields` takes three.** `maxFeePerGas` and `maxPriorityFeePerGas` are the price of the
+  operation, `gas` is the limit of its calls. Any other is refused. Give a list of them, one for
+  each call, and `Tx.send` sends one operation per call.
+- **An operation is `dropped` on a proof**: the chain shows that another one used its nonce, or
+  deployed its account, so it can never run.
+- **One that the bundler lost ends the wait with [`TxLost`](/reference/tx/failures/#txlost)**, reason
+  `UnknownBatch`, once the bundler has not known it for two minutes. It may still run: look at the
+  balance before you send again. While the bundler has it, the wait goes on, as for a transaction.
+- **A first operation in doubt is given again.** Each send behind it first hands the bundler the
+  same signed operation. It has the same hash, so it runs once. If that is no use, the send is
+  refused, and the message says that nobody knows whether the first one is on its way.
+- **A first operation that is lost holds the next sends.** Each waits two minutes, and is refused.
+  Look at the balance. If nothing moved, build the signer again and send again: a page that is
+  reloaded does it. The new operation takes the same nonce, so the chain runs one of the two.
+- **After a refusal, the account is looked for again.** A reorganization can take away the block
+  that deployed it. The send then starts again, and deploys it.
+- **A signer built again knows none of its earlier operations.** Of a handle you kept, it has what
+  the bundler says, and never answers `dropped`: what the bundler does not know is lost after two
+  minutes. Keep one signer for as long as a person is signed
+  in.
+
+## Errors
+
+Nothing was sent when `submit` fails, whatever the error. You can send again.
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `Signer.Error` | `Unknown` | the operation was refused: [`UserOperation.refused`](/reference/erc4337/user-operation/refused/) says why |
+| `Signer.Error` | `ChainMismatch` | the node, the bundler and the calls are not on one chain |
+| `Signer.Error` | `Unauthorized` | `from` is not the smart account. When the layer is built: the owner is not one of the account's |
+| `Signer.Rejected` | | the person closed the dialog of their passkey |
+| `Signer.Estimate.Reverted` | | a call would revert. `Tx.send` gives it as `TxReverted` |
+| `Tx.Unsupported` | `Creation` | a call with no `to`. An account deploys no contract: call a factory |
+| `Tx.Unsupported` | `Atomic` | several sets of `fields`. `Tx.send` then sends the calls one by one |
+| `Tx.Unsupported` | `Signing` | `Signer.signTransaction`, `Tx.delegate`, or a field an operation has no place for |
+| `Tx.Unsupported` | `Capability` | an EIP-5792 capability that is not `optional` |
+| `RpcError`, `TransportError` | | the node, the bundler or the paymaster did not answer before the operation was sent, or let nobody in: HTTP 401 or 403 |
+
+A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
+`TxReverted` and `TxDropped` say that the operation is over.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`submit({ calls, from, chainId })`">
+    <Case when="the operation that deploys the account is on its way">it waits for the end of that one, as `Tx.wait` does. When nobody can say whether the bundler has that one, it is given to it again first</Case>
+    <Case when="together">
+      <Request to="node" method="eth_getCode">until the account is there. For an account of a key, each time</Request>
+      <Request to="node" method="eth_call">`getNonce(account, key)` of the entry point</Request>
+      <Request to="node" method="eth_blockNumber">where to look for it later</Request>
+      <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
+    </Case>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">with `sponsored`</Request>
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`Signer.Estimate.Reverted`">with a signature that only has the length of a real one</Request>
+    <Case when="the account cannot pay" fails="`Signer.Error`">it is asked once more, as if the account had ETH: the message says how much is missing</Case>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterData">with `sponsored`, unless the first answer was final</Request>
+    <Request to="signer" label="the owner">signs the operation</Request>
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="a `Tx.Handle`">with no answer in 30 seconds, the same bytes again, for two minutes in all</Request>
+    <Case when="it is refused">
+      <Request to="node" method="eth_call">was its nonce used?</Request>
+      <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
+      <Request to="node" method="eth_getLogs">by which operation: from 64 blocks before this one was prepared, then 1,000, then 10,000. By this one: a `Tx.Handle` all the same</Request>
+      <Request to="node" method="eth_getCode">is the account still there? If not, the send starts again and deploys it</Request>
+    </Case>
+    <Case when="another program used the nonce, or created the account">prepared and signed again, once, in another series</Case>
+  </Phase>
+  <Phase when="`status(handle)`, which `Tx.wait` asks at each head">
+    <Request to="other" label="the bundler" method="eth_getUserOperationReceipt">the transaction it is in</Request>
+    <Case when="none, or no answer">
+      <Request to="node" method="eth_call">is its nonce used?</Request>
+      <Request to="node" method="eth_blockNumber">if it is: up to which block the logs are read. The next look starts 64 blocks below it</Request>
+      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`. A node that refuses says nothing</Request>
+      <Request to="node" method="eth_getCode">if not, for one that deploys its account: when another one did, it is `dropped`</Request>
+    </Case>
+    <Case when="the chain says nothing of it either">
+      <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it? Not at three looks in a row, and for two minutes: the wait fails with `TxLost`</Request>
+    </Case>
+    <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
+  </Phase>
+</Requests>

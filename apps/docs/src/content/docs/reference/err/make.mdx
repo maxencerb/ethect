@@ -8,11 +8,12 @@ failures caught by their tag.
 
 ## Usage
 
-```ts {5-9,15,21}
+```ts {6-10,16,24-26}
 import { Effect } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
-// error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)
+// error ERC4626ExceededMaxDeposit(address
+// receiver, uint256 assets, uint256 max)
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   receiver: Abi.address,
   assets: Abi.uint256,
@@ -27,10 +28,14 @@ const previewDeposit = Fn.view<[assets: _]>()("previewDeposit", {
 });
 
 const shares = (vault: Address.Address, assets: bigint) =>
-  previewDeposit(assets).at(vault).pipe(
-    // the read failed with the error: its fields are typed
-    Effect.catchTag("ERC4626ExceededMaxDeposit", (error) => previewDeposit(error.max).at(vault)),
-  );
+  previewDeposit(assets)
+    .at(vault)
+    .pipe(
+      // the read failed with the error: its fields are typed
+      Effect.catchTag("ERC4626ExceededMaxDeposit", (error) =>
+        previewDeposit(error.max).at(vault),
+      ),
+    );
 ```
 
 Extend the result, so the error has a name of its own in your types. The first argument is the
@@ -54,7 +59,8 @@ declare const sender: Address.Address;
 const error = new InsufficientBalance({ sender, balance: 0n, needed: 1n });
 error._tag; // "ERC20InsufficientBalance"
 error.needed; // 1n
-error.message; // "ERC20InsufficientBalance(sender: 0xf39f…2266, balance: 0, needed: 1)"
+error.message;
+// "ERC20InsufficientBalance(sender: 0xf39f…2266, balance: 0, needed: 1)"
 ```
 
 You rarely build one: a read, a send and [`Err.decode`](/reference/err/decode/) give you the
@@ -65,7 +71,7 @@ instance a revert decodes to.
 The class says the signature of the error, and the selector hashed from it: the four bytes
 its revert data starts with.
 
-```ts {9,10}
+```ts {9,12}
 import { Abi, Err } from "@ethect/core";
 
 class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
@@ -74,7 +80,9 @@ class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
   needed: Abi.uint256,
 }) {}
 
-InsufficientBalance.signature; // "ERC20InsufficientBalance(address,uint256,uint256)"
+InsufficientBalance.signature;
+// "ERC20InsufficientBalance(address,uint256,uint256)"
+
 InsufficientBalance.selector; // "0xe450d38c"
 ```
 
@@ -116,7 +124,7 @@ The class is no Schema: a program that only reads and sends ships none.
 [`Err.schema(C)`](/reference/err/schema/) gives its Schema, to declare in the failure of a
 query or of a command. An error is written as its tag and its fields, each
 [by its Solidity type](/reference/err/schema/#how-a-field-is-written), and read back as an
-instance of your class, with its message.
+instance of your class. Its message no longer says the read.
 
 ```ts {10}
 import { Schema } from "effect";
@@ -129,7 +137,8 @@ class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
 }) {}
 
 const Json = Schema.toCodecJson(Err.schema(InsufficientBalance));
-// { _tag: "ERC20InsufficientBalance", sender: "0xf39F…2266", balance: "0", needed: "1" }
+// { _tag: "ERC20InsufficientBalance", sender:
+//   "0xf39F…2266", balance: "0", needed: "1" }
 ```
 
 ## Parameters
@@ -159,8 +168,15 @@ class Broken extends Err.make("Broken", { 0: Abi.uint256 }) {}
 - **`new` checks nothing.** An instance is built from decoded data without a check that could
   throw: with fields of their types, it never throws. A value out of range is only refused when
   it is encoded.
-- **A field named `message` is the message.** Such an error has the text the contract gave it.
-  Without one, the message is the error written with its values.
+- **The message is the error with its values.** A read that fails with it says the read first:
+  `borrow(5) at 0x5fbd… reverted: Paused()`.
+- **A `string` named `message` is the message.** Such an error has the text the contract gave it.
+- **A field named `message` of any other type is `message_`.** The message is words, and the
+  field may be bytes: `ExecutionFailed(uint256 commandIndex, bytes message)` has
+  `error.message_`. `new` takes it under that name, and so does JSON. An error that has a
+  `message_` of its own keeps it: the other is then `message__`.
+- **Text in the message is between quotes.** `NotListed(name: "usdc")`: a line break in it is
+  written `\n`, so that no contract writes a line in your log. Hex is as it is.
 - **A field named `_tag` is dropped.** It is decoded from revert data and kept nowhere: the
   tag is the name of the error, and the field is not written. Give it another name: only the
   order and the types of the fields are in the selector.

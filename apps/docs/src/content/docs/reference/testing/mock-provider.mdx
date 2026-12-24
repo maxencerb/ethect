@@ -22,7 +22,9 @@ const provider = MockProvider.make([
 
 const sent = Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
   Effect.as(true),
-  Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed(false)),
+  Effect.catchReason("RpcError", "UserRejectedRequest", () =>
+    Effect.succeed(false),
+  ),
   Effect.provide(Eip1193.layer(provider)),
 );
 // false: the mock refused, as a user would
@@ -141,23 +143,93 @@ const provider = MockProvider.make([
 `Eth.getBlockByNumber("latest", false)` is answered by the first, and
 `Eth.getBlockByNumber("latest", true)` by the second.
 
+### Answering a read
+
+A read of a contract is an `eth_call`. [`Fn.encodeOutput`](/reference/fn/encode-output/) writes
+the answer from the value the contract returns.
+
+```ts {9-11}
+import { Effect } from "effect";
+import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { MockProvider } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const provider = MockProvider.make([
+  MockProvider.handler(Eth.call, () =>
+    Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
+  ),
+]);
+
+const symbol = await Erc20(USDC)
+  .symbol()
+  .pipe(Effect.provide(Eip1193.layer(provider)), Effect.runPromise);
+// "USDC"
+```
+
+`Effect.orDie` says that a value which does not encode is a mistake of the test.
+
+When a test reads several functions, look at the selector the calldata starts with.
+
+```ts {9-13}
+import { Effect } from "effect";
+import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { MockProvider } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const provider = MockProvider.make([
+  MockProvider.handler(Eth.call, ({ data = "0x" }) =>
+    data.startsWith(Erc20.decimals.selector)
+      ? Effect.orDie(Fn.encodeOutput(Erc20.decimals, 6))
+      : Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
+  ),
+]);
+
+const label = Effect.gen(function* () {
+  const symbol = yield* Erc20(USDC).symbol();
+  const decimals = yield* Erc20(USDC).decimals();
+  return `${symbol}, ${decimals} decimals`;
+}).pipe(Effect.provide(Eip1193.layer(provider)));
+// "USDC, 6 decimals"
+```
+
+Reads made together with [`Call.all`](/reference/call/all/) reach the mock as one call to
+Multicall3. Add [`Call.unbatched`](/reference/call/options/) to get one call for each.
+
 ### Failing
 
 Fail with the error object a wallet or node would answer with: `MockProvider.Failure`, a
 `code`, a `message` and an optional `data`.
 
-```ts {5-7}
+```ts {8-13}
 import { Effect } from "effect";
+import { Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
+class Paused extends Err.make("EnforcedPause", {}) {}
+
 const reverting = MockProvider.handler(Eth.call, () =>
-  Effect.fail({ code: 3, message: "execution reverted", data: "0x08c379a0" }),
+  Effect.gen(function* () {
+    const data = yield* Effect.orDie(Err.encode(new Paused({})));
+    return yield* Effect.fail({ code: 3, message: "execution reverted", data });
+  }),
 );
 ```
 
-The program sees an [`RpcError`](/reference/errors/rpc-error/) with the reason that code has,
-here `ExecutionReverted` with its `data`.
+`Eth.call` fails with an [`RpcError`](/reference/errors/rpc-error/) with the reason that code
+has, here `ExecutionReverted` with its `data`. A read of a function that declares `Paused` fails
+with it. [`Err.encode`](/reference/err/encode/) writes the data of any error, a
+`require` with a message too.
+
+### A mock of a node that takes a send
+
+A send asks `eth_getCode` first. Answer it with any code, such as `0x01`, or leave the handler
+out. An answer of `0x` stops the send with
+[`TxNoContract`](/reference/tx/submit/#is-there-a-contract).
 
 ### Anything else
 
@@ -220,7 +292,7 @@ const test = Effect.gen(function* () {
 `emit` drives the event streams of [`Eip1193`](/reference/eip1193/), and subscription items
 through the `message` event.
 
-```ts {7-8}
+```ts {7-10}
 import { Eip1193 } from "@ethect/core";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -228,7 +300,9 @@ const provider = MockProvider.make([]);
 const chains = Eip1193.chainChanged(provider); // run it, then:
 
 provider.emit("chainChanged", "0xa"); // the stream emits 10
-provider.emit("accountsChanged", ["0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"]);
+provider.emit("accountsChanged", [
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+]);
 
 // an item of the subscription the mock answered "0xsub" for
 provider.emit("message", {
@@ -239,6 +313,9 @@ provider.emit("message", {
 
 A listener only receives what is emitted after it registered. Wait for
 `provider.listenerCount("chainChanged") > 0` before emitting in a test.
+
+A listener that throws stops nothing: the others hear the event, and `emit` returns. What it threw is
+an uncaught error of the test, as it is one of the page with a real wallet.
 
 ## Behavior
 

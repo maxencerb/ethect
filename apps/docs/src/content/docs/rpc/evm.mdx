@@ -40,34 +40,34 @@ wire name without its prefix: `evm_snapshot` is `Evm.snapshot`, and `evm_mine_de
 
 ## Mining
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setAutomine`](#setautomine) | `evm_setAutomine` | `null` | Turns mining a block per transaction on or off. Same as `Anvil.setAutomine`. |
-| [`setIntervalMining`](#setintervalmining) | `evm_setIntervalMining` | `null` | Mines a block every given number of seconds. Same as `Anvil.setIntervalMining`. |
-| [`mine`](#mine) | `evm_mine` | `string` | Mines blocks. The answer is always `"0x0"`. |
-| [`mineDetailed`](#minedetailed) | `evm_mine_detailed` | `MinedBlock[]` | Mines blocks and returns them. Same as `Anvil.mineDetailed`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setAutomine`](#setautomine) | `null` | Turns mining a block per transaction on or off. Same as `Anvil.setAutomine`. |
+| [`setIntervalMining`](#setintervalmining) | `null` | Mines a block every given number of seconds. Same as `Anvil.setIntervalMining`. |
+| [`mine`](#mine) | `string` | Mines blocks. The answer is always `"0x0"`. |
+| [`mineDetailed`](#minedetailed) | `MinedBlock[]` | Mines blocks and returns them. Same as `Anvil.mineDetailed`. |
 
 ## State
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setAccountNonce`](#setaccountnonce) | `evm_setAccountNonce` | `null` | Sets the nonce of an account. Same as `Anvil.setNonce`. |
-| [`setBlockGasLimit`](#setblockgaslimit) | `evm_setBlockGasLimit` | `boolean` | Sets the gas limit of the blocks to come. Same as `Anvil.setBlockGasLimit`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setAccountNonce`](#setaccountnonce) | `null` | Sets the nonce of an account. Same as `Anvil.setNonce`. |
+| [`setBlockGasLimit`](#setblockgaslimit) | `boolean` | Sets the gas limit of the blocks to come. Same as `Anvil.setBlockGasLimit`. |
 
 ## Time
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`increaseTime`](#increasetime) | `evm_increaseTime` | `number` | Moves the clock forward by a number of seconds. Same as `Anvil.increaseTime`. |
-| [`setTime`](#settime) | `evm_setTime` | `number` | Sets the clock to a timestamp. Same as `Anvil.setTime`. |
-| [`setNextBlockTimestamp`](#setnextblocktimestamp) | `evm_setNextBlockTimestamp` | `null` | Sets the timestamp of the next block. Same as `Anvil.setNextBlockTimestamp`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`increaseTime`](#increasetime) | `number` | Moves the clock forward by a number of seconds. Same as `Anvil.increaseTime`. |
+| [`setTime`](#settime) | `number` | Sets the clock to a timestamp. Same as `Anvil.setTime`. |
+| [`setNextBlockTimestamp`](#setnextblocktimestamp) | `null` | Sets the timestamp of the next block. Same as `Anvil.setNextBlockTimestamp`. |
 
 ## History
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`snapshot`](#snapshot) | `evm_snapshot` | `Hex` | Saves the state of the chain and returns an id. Same as `Anvil.snapshot`. |
-| [`revert`](#revert) | `evm_revert` | `boolean` | Brings the chain back to a snapshot. Same as `Anvil.revert`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`snapshot`](#snapshot) | `Hex` | Saves the state of the chain and returns an id. Same as `Anvil.snapshot`. |
+| [`revert`](#revert) | `boolean` | Brings the chain back to a snapshot. Same as `Anvil.revert`. |
 
 ## setAutomine
 
@@ -141,12 +141,15 @@ const mined = Effect.gen(function* () {
 
 Mines blocks and returns them in full, each transaction with what its execution returned.
 
-```ts {5}
+```ts {5-8}
 import { Effect } from "effect";
 import { Evm } from "@ethect/core/rpc";
 
 const numbers = Effect.gen(function* () {
-  const blocks = yield* Evm.mineDetailed({ timestamp: 2_000_000_000n, blocks: 2 });
+  const blocks = yield* Evm.mineDetailed({
+    timestamp: 2_000_000_000n,
+    blocks: 2,
+  });
   return blocks.map((block) => block.number); // [1n, 2n]
 });
 ```
@@ -161,12 +164,14 @@ const numbers = Effect.gen(function* () {
 
 Sets the nonce of an account.
 
-```ts {8}
+```ts {10}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, Evm } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const next = Effect.gen(function* () {
   yield* Evm.setAccountNonce(ADDRESS, 7);
@@ -210,7 +215,7 @@ import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
 const later = Effect.gen(function* () {
-  const ahead = yield* Evm.increaseTime(3600n); // 3600
+  const ahead = yield* Evm.increaseTime(3600); // 3600
   yield* Evm.mine();
   const block = yield* Eth.getBlockByNumber("latest", false);
   return { ahead, timestamp: block?.timestamp };
@@ -218,7 +223,7 @@ const later = Effect.gen(function* () {
 ```
 
 - **JSON-RPC:** `evm_increaseTime`
-- **Parameters:** `seconds` (`bigint`).
+- **Parameters:** `seconds` (`number`).
 - **Returns:** `number`. How many seconds the chain's clock is now ahead of the real one,
   negative when it is behind.
 - **The whole offset of the node, not what was added.** On a node that has just started it
@@ -293,12 +298,14 @@ const saved = Effect.gen(function* () {
 
 Brings the chain back to a snapshot.
 
-```ts {10}
+```ts {12}
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth, Evm } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
 const undone = Effect.gen(function* () {
   const id = yield* Evm.snapshot();

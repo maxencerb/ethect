@@ -57,8 +57,12 @@ const broke = `0xe450d38c${alice.slice(2).padStart(64, "0")}${"0".repeat(64)}${"
 
 type Answer = Effect.Effect<unknown, Transport.Error>;
 
-/** What the node answers when the transaction is run again: with its gas, then with no `gas`. */
+/**
+ * What the node answers when the transaction is run again: with its gas, before its block and after
+ * it, then with no `gas`.
+ */
 interface Again {
+  readonly before?: Answer;
   readonly limited: Answer;
   readonly freely?: Answer;
 }
@@ -69,7 +73,7 @@ const NO_DATA = refuses(3, "execution reverted", "0x");
 /** What `Tx.receipt` says of a reverted transaction that used `used`, and the calls it was run again with. */
 const failure = (
   used: number,
-  { limited, freely = Effect.die("run a second time") }: Again,
+  { limited, before = limited, freely = Effect.die("run with no gas") }: Again,
   sent: object | null = transaction,
   chainId?: number,
 ) =>
@@ -81,8 +85,12 @@ const failure = (
           return Effect.succeed({ ...receipt, gasUsed: hex(used) });
         }
         if (method === "eth_getTransactionByHash") return Effect.succeed(sent);
+        // the time of its block is not known: it is run before it as it is
+        if (method === "eth_getBlockByHash") return Effect.succeed(null);
         calls.push(params);
-        return "gas" in (params as ReadonlyArray<object>)[0]! ? limited : freely;
+        const [request, block] = params as readonly [object, string];
+        if (!("gas" in request)) return freely;
+        return block === "0x8" ? before : limited;
       },
     });
     if (chainId !== undefined) {
@@ -104,64 +112,91 @@ const RAN_OUT =
 describe("a mined transaction that failed, run again", () => {
   it.effect("fails with no data, and passes with more gas: it ran out of gas", () =>
     Effect.gen(function* () {
-      for (const limited of [refuses(-32000, "out of gas"), NO_DATA]) {
+      for (const [limited, used] of [
+        [refuses(-32000, "out of gas"), LIMIT],
+        [NO_DATA, LIMIT],
         // a proxy keeps some gas when the contract behind it runs out: not all of it is used
-        for (const used of [LIMIT, LIMIT - 500]) {
-          const { error, calls } = yield* failure(used, { limited, freely: PASSES });
-          assert.strictEqual(error.outOfGas, true);
-          assert.strictEqual(error.message, RAN_OUT);
-          assert.strictEqual(error.reason._tag, "RevertUnknown");
-          // both on the state of the block before its own
-          const [request] = calls[0] as [object];
-          const { gas: _, ...free } = request as { readonly gas: string };
-          assert.propertyVal(request, "gas", hex(LIMIT));
-          assert.deepStrictEqual(calls, [
-            [request, "0x8"],
-            [free, "0x8"],
-          ]);
-        }
+        [NO_DATA, LIMIT - 500],
+      ] as const) {
+        const { error, calls } = yield* failure(used, { limited, freely: PASSES });
+        assert.strictEqual(error.outOfGas, true);
+        assert.strictEqual(error.message, RAN_OUT);
+        assert.strictEqual(error.reason._tag, "RevertUnknown");
+        const [request] = calls[0] as [object];
+        const { gas: _, ...free } = request as { readonly gas: string };
+        assert.propertyVal(request, "gas", hex(LIMIT));
+        assert.sameDeepMembers(calls.slice(0, 2), [
+          [request, "0x8"],
+          [request, "0x9"],
+        ]);
+        // on the state after its block: what came before it there may be what made it cost more
+        assert.deepStrictEqual(calls.slice(2), [[free, "0x9"]]);
       }
     }),
+  );
+
+  it.effect(
+    "passes before its block, and lacks gas after it: what came first made it cost more",
+    () =>
+      Effect.gen(function* () {
+        const limited = refuses(-32000, "out of gas");
+        const again = { before: PASSES, limited, freely: PASSES };
+        const { error } = yield* failure(LIMIT, again);
+        assert.isTrue(error.outOfGas);
+        assert.strictEqual(error.reason._tag, "RevertUnknown");
+        // behind a proxy its receipt does not say it: nobody is sure
+        const proxied = yield* failure(LIMIT - 500, { before: PASSES, limited: NO_DATA });
+        assert.isFalse("outOfGas" in proxied.error);
+        assert.strictEqual(proxied.error.reason._tag, "TxUnexplained");
+        // and it is no lack of gas when it fails with more
+        const fails = yield* failure(LIMIT, { ...again, freely: NO_DATA });
+        assert.isFalse("outOfGas" in fails.error);
+        assert.strictEqual(fails.error.reason._tag, "TxUnexplained");
+      }),
   );
 
   it.effect("reverts with data: that is the reason, and nothing is said of gas", () =>
     Effect.gen(function* () {
       const limited = refuses(3, "execution reverted", broke);
-      const { error, calls } = yield* failure(LIMIT, { limited });
+      const { error, calls } = yield* failure(LIMIT - 1, { limited });
       assert.isFalse("outOfGas" in error);
       assert.match(error.message, /^A call reverted: ERC20InsufficientBalance/);
-      assert.lengthOf(calls, 1);
+      assert.lengthOf(calls, 2);
     }),
   );
 
   it.effect("fails with more gas too: a revert like any other, whatever it used", () =>
     Effect.gen(function* () {
-      // 4,000 bytes to a contract that reverts use the whole of an estimate, the floor of the data
-      for (const [limited, freely] of [
-        [NO_DATA, NO_DATA],
-        [refuses(-32000, "invalid opcode: INVALID"), refuses(-32000, "invalid opcode: INVALID")],
-        // a node that no longer has the state cannot tell
-        [refuses(-32000, "missing trie node"), refuses(-32000, "missing trie node")],
+      const invalid = refuses(-32000, "invalid opcode: INVALID");
+      for (const [answer, used, message] of [
+        [NO_DATA, LIMIT - 1, "A call reverted without data"],
+        [invalid, LIMIT, "A call reverted without data (the node said: invalid opcode: INVALID)"],
       ] as const) {
-        const { error } = yield* failure(LIMIT, { limited, freely });
+        const { error } = yield* failure(used, { limited: answer, freely: answer });
         assert.isFalse("outOfGas" in error);
-        assert.strictEqual(error.message, "A call reverted: Reverted without data");
+        assert.strictEqual(error.message, message);
       }
+      // 4,000 bytes to a contract that reverts use the whole of an estimate, the floor of the data
+      const floor = yield* failure(LIMIT, { limited: NO_DATA, freely: NO_DATA });
+      assert.isFalse("outOfGas" in floor.error);
       // the reason it has with more gas is the one to say
       const freely = refuses(3, "execution reverted", broke);
-      const { error } = yield* failure(LIMIT, { limited: NO_DATA, freely });
+      const { error } = yield* failure(LIMIT - 1, { limited: NO_DATA, freely });
       assert.isUndefined(error.outOfGas);
       assert.strictEqual(error.reason._tag, "ERC20InsufficientBalance");
     }),
   );
 
-  it.effect("passes, the block before having another state: what it used says it", () =>
+  it.effect("passes both times, its block having had another state: what it used says it", () =>
     Effect.gen(function* () {
       const limited = PASSES;
-      assert.isTrue((yield* failure(LIMIT, { limited })).error.outOfGas);
+      const all = yield* failure(LIMIT, { limited });
+      assert.isTrue(all.error.outOfGas);
+      assert.strictEqual(all.error.message, RAN_OUT);
+      assert.strictEqual(all.error.reason._tag, "TxUnexplained");
       const { error } = yield* failure(LIMIT - 1, { limited });
       assert.isFalse("outOfGas" in error);
-      assert.strictEqual(error.message, "A call reverted: Reverted without data");
+      assert.strictEqual(error.reason._tag, "TxUnexplained");
     }),
   );
 
@@ -191,13 +226,18 @@ describe("a mined transaction that failed, run again", () => {
       );
       const reasons = [
         yield* failure(LIMIT, { limited: silent }),
-        yield* failure(LIMIT, { limited: NO_DATA, freely: silent }),
+        yield* failure(LIMIT, { limited: refuses(-32000, "missing trie node") }),
         yield* failure(LIMIT, { limited: PASSES }, null),
       ];
       for (const { error } of reasons) {
         assert.isFalse("outOfGas" in error);
-        assert.strictEqual(error.reason._tag, "RevertUnknown");
+        assert(error.reason._tag === "TxUnexplained");
+        assert.strictEqual(error.reason.replay, "unanswered");
       }
+      // it is run twice, and the node is gone when it is asked for more
+      const { error } = yield* failure(LIMIT - 1, { limited: NO_DATA, freely: silent });
+      assert.isFalse("outOfGas" in error);
+      assert.strictEqual(error.message, "A call reverted without data");
     }),
   );
 });

@@ -171,7 +171,7 @@ anvil("anvil: mining", (it) => {
       const [from] = yield* Eth.accounts();
       yield* Anvil.mine(3);
       assert.strictEqual(yield* Eth.blockNumber(), 3n);
-      yield* Anvil.mine(2, 10n);
+      yield* Anvil.mine(2, 10);
       const [fourth, fifth] = yield* Effect.all([
         Eth.getBlockByNumber(4n, false),
         Eth.getBlockByNumber(5n, false),
@@ -235,7 +235,7 @@ anvil("anvil: time", (it) => {
 
       // The whole offset of the node's clock: one second less when a second ended between the
       // two times anvil read the time as it started, for its first block and for its clock.
-      assert.oneOf(yield* Anvil.increaseTime(3600n), [3599, 3600]);
+      assert.oneOf(yield* Anvil.increaseTime(3600), [3599, 3600]);
       yield* Anvil.mine();
       assert.isTrue((yield* timestamp) >= genesis + 3600n);
       assert.isAtLeast(yield* Anvil.getLastBlockWallTime(), installed);
@@ -244,7 +244,7 @@ anvil("anvil: time", (it) => {
       yield* Anvil.mine();
       assert.strictEqual(yield* timestamp, 2_000_000_000n);
 
-      yield* Anvil.setBlockTimestampInterval(10n);
+      yield* Anvil.setBlockTimestampInterval(10);
       yield* Anvil.mine(2);
       assert.strictEqual(yield* timestamp, 2_000_000_020n);
       assert.isTrue(yield* Anvil.removeBlockTimestampInterval());

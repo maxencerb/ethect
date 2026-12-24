@@ -1,24 +1,22 @@
-import { Context, Effect, Layer, Redacted, Stream } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
-import { type Connector, fromLayer, named } from "./connector.ts";
+import { type Connector, located } from "./connector.ts";
 import * as Framing from "./framing.ts";
 import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { hostOf, reveal, sealing, type Url } from "./url.ts";
+import { named, reveal, sealing, type Url } from "./url.ts";
 
 /**
- * The same transport for a URL that is a secret: every failure of a call and
- * of a subscription leaves without the URL. A plain URL is not a secret, and
- * its transport is left as it is.
+ * The same transport, whose failures do not hold its URL: those of a call and
+ * those of a subscription.
  */
 const sealed =
   (url: Url) =>
   <R>(
     layer: Layer.Layer<Transport | Subscriptions, never, R>,
   ): Layer.Layer<Transport | Subscriptions, never, R> => {
-    if (!Redacted.isRedacted(url)) return layer;
     const seal = sealing(url);
     const sealedRequest: Through = (request) => (method, params) =>
       Effect.mapError(request(method, params), seal);
@@ -57,25 +55,33 @@ export const layer = (
   url: Url,
   options?: SocketTransport.Options,
 ): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
-  SocketTransport.layer(Framing.messages, { keepAlive: "30 seconds", ...options }).pipe(
+  SocketTransport.layer(Framing.messages, named(url), { keepAlive: "30 seconds", ...options }).pipe(
     // asked for at each connection: a secret URL is unwrapped there, and nowhere else
     Layer.provide(Socket.layerWebSocket(Effect.sync(() => reveal(url)))),
     sealed(url),
   );
 
 /**
- * A transport over one WebSocket connection to `url`, which also serves
- * subscriptions, for the chain it is piped into: `base.pipe(Transport.webSocket(url))`.
- * It sends a keep-alive call every 30 seconds unless told otherwise.
+ * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
+ * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
+ * seconds unless told otherwise.
  *
  * The WebSocket implementation comes from context: provide
  * `Socket.layerWebSocketConstructorGlobal` where a global `WebSocket` exists
  * (browsers, Node 22+, Bun, Deno), or a constructor from the platform package.
  *
- * A `url` given as a `Redacted` is a secret: no failure holds it.
+ * A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
+ * holds it, host included.
  */
 export const webSocket = (
   url: Url,
   options?: SocketTransport.Options,
 ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  fromLayer(named(layer(url, options), hostOf(url)));
+  connector(url, layer(url, options), options?.timeout);
+
+const connector = located({
+  verb: "Transport.webSocket",
+  schemes: "wss://, or ws://",
+  // no chain has a public URL of a WebSocket that is used for it
+  instead: () => "use Transport.http",
+});

@@ -1,0 +1,79 @@
+---
+title: Transaction.digest
+description: Gives the 32 bytes the account of a transaction signs, the hash of the transaction written without a signature. No node is asked.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Gives the 32 bytes the account of a transaction signs: the hash of the transaction, written
+without a signature.
+
+## Usage
+
+For a device that signs a hash and does not read transactions, such as an HSM.
+
+```ts {8}
+import { Effect } from "effect";
+import { type Hash, type Signature, Transaction } from "@ethect/core";
+
+declare const hsm: (digest: Hash.Hash) => Effect.Effect<Signature.Signature>;
+
+const sign = (transaction: Transaction.Unsigned) =>
+  Effect.gen(function* () {
+    const digest = yield* Transaction.digest(transaction);
+    const signature = yield* hsm(digest);
+    return yield* Transaction.serialize(transaction, signature);
+  });
+```
+
+`serialize` needs `r`, `s` and `yParity`. Many HSMs give only `r` and `s`: use
+[`Signer.fromSign`](/reference/signer/from-sign/), which finds the parity, and sends.
+
+## Returns
+
+`Effect<Hash.Hash, Transaction.Error>`
+
+## Parameters
+
+### transaction
+
+- **Type:** [`Transaction.Unsigned`](/reference/transaction/serialize/#unsigned)
+
+The whole transaction: its nonce, its gas and its fees are part of what is signed.
+
+## digestResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+```ts {5}
+import { Result } from "effect";
+import { type Hash, Transaction } from "@ethect/core";
+
+const matches = (transaction: Transaction.Unsigned, digest: Hash.Hash) =>
+  Result.getOrUndefined(Transaction.digestResult(transaction)) === digest;
+```
+
+- **Parameters:** `transaction`, as above.
+- **Returns:** `Result<Hash.Hash, Transaction.Error>`. `digest` is this function lifted into an
+  `Effect`.
+
+## Behavior
+
+- **It is not the hash of the transaction.** That one covers the signature too: see
+  [`Transaction.hash`](/reference/transaction/hash/).
+- **It covers the chain.** A signature for one chain is no signature for another. The exception
+  is a `legacy` transaction without a `chainId`.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| `Transaction.Error` | `InvalidField`, `UnsupportedType` | the transaction cannot be written: see [`serialize`](/reference/transaction/serialize/#errors) |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the transaction is written without a signature, and hashed</Request>
+</Requests>

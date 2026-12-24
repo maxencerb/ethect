@@ -99,6 +99,27 @@ describe("Wallets.browser", () => {
     }),
   );
 
+  it.effect("replaces a wallet that says its name or its icon again, and lists it once", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(metamask);
+      window.install(rabby);
+      yield* Effect.gen(function* () {
+        const { provider } = metamask;
+        // the same object each time: only what the wallet says of itself is new
+        window.announce({ info: { ...metamask.info, name: "MetaMask Flask" }, provider });
+        const [renamed, ...others] = yield* Wallets.get;
+        assert.strictEqual(renamed?.name, "MetaMask Flask");
+        assert.deepStrictEqual(ids(others), ["io.rabby"]);
+        const icon = "data:image/svg+xml,<svg/>";
+        window.announce({ info: { ...metamask.info, icon }, provider });
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask", "io.rabby"]);
+        assert.deepStrictEqual([wallets[0]?.name, wallets[0]?.icon], ["MetaMask", icon]);
+      }).pipe(browser);
+    }),
+  );
+
   it.effect("adds window.ethereum as the wallet `injected`, after one turn", () =>
     Effect.gen(function* () {
       const window = yield* page;
@@ -116,7 +137,7 @@ describe("Wallets.browser", () => {
     }),
   );
 
-  it.effect("does not show window.ethereum twice when a wallet announces that object", () =>
+  it.effect("does not list window.ethereum when a wallet announces that object", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.ethereum = metamask.provider;
@@ -129,28 +150,31 @@ describe("Wallets.browser", () => {
     }),
   );
 
-  it.effect("keeps `injected` beside wallets that announce other objects", () =>
+  // Rabby, Rainbow and Ambire leave another object there than the one they announce.
+  it.effect("does not list window.ethereum when a wallet announces another object", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.ethereum = MockProvider.make([]);
       window.install(rabby);
       yield* Effect.gen(function* () {
-        yield* turn;
-        assert.deepStrictEqual(ids(yield* Wallets.get), ["io.rabby", "injected"]);
+        const lists = yield* watched;
+        assert.deepStrictEqual(lists, [["io.rabby"]]);
       }).pipe(browser);
     }),
   );
 
-  it.effect("removes `injected` when a wallet later announces that object", () =>
+  it.effect("removes `injected` when a wallet announces itself later, whatever its object", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.ethereum = metamask.provider;
-      yield* Effect.gen(function* () {
-        const lists = yield* watched;
-        window.install(metamask);
-        yield* turn;
-        assert.deepStrictEqual(lists, [["injected"], ["io.metamask"]]);
-      }).pipe(browser);
+      for (const late of [metamask, rabby]) {
+        yield* Effect.gen(function* () {
+          const lists = yield* watched;
+          window.announce(late);
+          yield* turn;
+          assert.deepStrictEqual(lists, [["injected"], [late.info.rdns]]);
+        }).pipe(browser);
+      }
     }),
   );
 
@@ -251,5 +275,113 @@ describe("Wallets.browser", () => {
       const watching = yield* Effect.forkChild(Stream.runCollect(Wallets.changes));
       assert.deepStrictEqual(yield* Fiber.join(watching), [[]]);
     }).pipe(browser),
+  );
+});
+
+describe("Wallets.browser: a page open in the app of a wallet", () => {
+  const PHONE =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/127.0 Mobile Safari/537.36";
+  const COMPUTER =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/127.0";
+
+  /** The wallets of a page: `ethereum` has the flags, `page` what the app adds. */
+  const listed = (options: {
+    readonly flags?: Record<string, unknown>;
+    readonly agent?: string;
+    readonly page?: Record<string, unknown>;
+    readonly announced?: boolean;
+  }) =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      const provider = Object.assign(MockProvider.make([]), options.flags);
+      Object.assign(window, options.page, { navigator: { userAgent: options.agent ?? PHONE } });
+      if (options.announced) window.install({ ...metamask, provider });
+      else window.ethereum = provider;
+      return yield* Effect.andThen(turn, Wallets.get).pipe(browser);
+    }).pipe(Effect.scoped);
+
+  /** Whether each of them is the host of the page. */
+  const hosts = (options: Parameters<typeof listed>[0]) =>
+    Effect.map(listed(options), (wallets) => wallets.map((wallet) => wallet.host === true));
+
+  it.effect("is told by the web view, by Coinbase Wallet and by Trust Wallet", () =>
+    Effect.gen(function* () {
+      const inside: ReadonlyArray<Parameters<typeof hosts>[0]> = [
+        { page: { ReactNativeWebView: {} } },
+        { page: { ReactNativeWebView: {} }, announced: true },
+        { flags: { isCoinbaseBrowser: true } },
+        { agent: `${PHONE} CoinbaseWalletRN/1.0` },
+        { flags: { isTrust: true } },
+      ];
+      for (const options of inside) assert.deepStrictEqual(yield* hosts(options), [true]);
+    }),
+  );
+
+  it.effect("has the name of its app, when it is known and says none itself", () =>
+    Effect.gen(function* () {
+      const web = { ReactNativeWebView: {} };
+      const named: ReadonlyArray<readonly [string, Parameters<typeof hosts>[0]]> = [
+        ["Coinbase Wallet", { flags: { isCoinbaseBrowser: true } }],
+        ["Coinbase Wallet", { page: web, agent: `${PHONE} CoinbaseWalletRN/1.0` }],
+        ["Trust Wallet", { flags: { isTrust: true } }],
+        ["Browser wallet", { page: web }],
+        ["Browser wallet", { page: web, flags: { isTrust: true } }],
+        ["Browser wallet", { flags: { isTrust: true }, agent: COMPUTER }],
+        ["Browser wallet", {}],
+      ];
+      for (const [name, options] of named) {
+        const [wallet] = yield* listed(options);
+        assert.deepInclude(wallet, { id: "injected", name });
+      }
+      // one that announces itself has the name it says
+      const [announced] = yield* listed({ flags: { isCoinbaseBrowser: true }, announced: true });
+      assert.strictEqual(announced?.name, metamask.info.name);
+    }),
+  );
+
+  it.effect("is not an extension, on a computer or on a phone", () =>
+    Effect.gen(function* () {
+      const outside: ReadonlyArray<Parameters<typeof hosts>[0]> = [
+        {},
+        { announced: true },
+        { flags: { isMetaMask: true, isBraveWallet: true } },
+        { flags: { isCoinbaseWallet: true }, agent: COMPUTER },
+        { flags: { isTrust: true, isTrustWallet: true }, agent: COMPUTER },
+      ];
+      for (const options of outside) assert.deepStrictEqual(yield* hosts(options), [false]);
+    }),
+  );
+
+  it.effect("lists a wallet whose flags throw", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      const provider = MockProvider.make([]);
+      Object.defineProperty(provider, "isCoinbaseBrowser", {
+        get: () => {
+          throw new Error("not yours to read");
+        },
+      });
+      window.install({ ...metamask, provider });
+      const wallets = yield* Wallets.get.pipe(browser);
+      assert.deepStrictEqual(ids(wallets), ["io.metamask"]);
+      assert.isUndefined(wallets[0]?.host);
+    }),
+  );
+
+  it.effect("has window.ethereum in the list as soon as the layer is built", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      Object.assign(window, { ReactNativeWebView: {}, ethereum: metamask.provider });
+      yield* Effect.gen(function* () {
+        const [injected] = yield* Wallets.get;
+        assert.strictEqual(injected?.id, "injected");
+        assert.isTrue(injected?.host);
+        // it announces itself later: under its own name, and the host still
+        window.announce(metamask);
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask"]);
+        assert.isTrue(wallets[0]?.host);
+      }).pipe(browser);
+    }),
   );
 });

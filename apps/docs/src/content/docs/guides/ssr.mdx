@@ -6,8 +6,8 @@ description: A server has no wallet, and a page still has to show the account in
 import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A server has no wallet, and a page still has to show the account in its first HTML. The state
-of the connection is plain data: store it in a cookie, render from it on the server, and let
-the wallet confirm it in the browser. To send what the render's reads kept as well, so the
+of the connection is plain data: it is stored in a cookie, the server renders
+from it, and the wallet confirms it in the browser. To send what the render's reads kept as well, so the
 browser does not ask them again: [Send the cache to the browser](/guides/hydrate/).
 
 <Files>
@@ -18,37 +18,46 @@ import { useConnection } from "./ethect";
 // Rendered on the server, then again in the browser. Both start from `initial`.
 export function Account({ initial }: { initial: Connection.State }) {
   const connection = useConnection(initial);
-  switch (connection.status) {
-    case "connected": // the wallet says so. An address is shown in its EIP-55 form
-      return <p>{Address.checksum(connection.accounts[0])}</p>;
-    case "reconnecting": // the cookie says so, and the wallet has not answered yet
+  // While another wallet is asked, the account
+  // to show is still the one it would replace.
+  const shown =
+    (connection.status === "connecting" && connection.replaces) || connection;
+  switch (shown.status) {
+    // the wallet says so. An address is shown in its EIP-55 form
+    case "connected":
+      return <p>{Address.checksum(shown.accounts[0])}</p>;
+    // the cookie says so, and the wallet has not answered yet
+    case "reconnecting":
       return (
         <p className="unconfirmed">
-          {connection.accounts[0] ? Address.checksum(connection.accounts[0]) : "…"}
+          {shown.accounts[0] ? Address.checksum(shown.accounts[0]) : "…"}
         </p>
       );
+    // the first wallet: one the user picked, or the one the page is open in
+    case "connecting":
+      return <p>Connecting…</p>;
     default:
       return <p>Not connected</p>;
   }
 }
 
-// On the server. `cookies` is the `Cookie` header of the request, or `null` when it has none.
+// On the server. `cookies` is the `Cookie` header
+// of the request, or `null` when it has none.
 export const Page = ({ cookies }: { cookies: string | null }) => (
   <Account initial={Connection.fromCookie(cookies)} />
 );
 ```
-```tsx title="ethect.tsx" {7-8,11,36-43,45-49}
+```tsx title="ethect.tsx" {10}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// 1. The cookies of the page. A server has no `document`: it reads nothing.
-const cookies = typeof document === "undefined" ? undefined : document.cookie;
-
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
+  // Starts from the cookie, keeps it in step,
+  // and asks the remembered wallet once.
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
@@ -57,9 +66,13 @@ type Services = Layer.Success<typeof App>;
 
 export const runtime = ManagedRuntime.make(App);
 
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
 
-export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
     const fiber = runtime.runFork(
@@ -71,47 +84,118 @@ export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial:
 }
 
 export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+export const useConnection = (initial: Connection.State) =>
+  useStream(Connection.changes, initial);
+```
+```ts title="server.ts" {15-25,27,31-33,40-43,68-72}
+import { Config, Effect, Layer, ManagedRuntime, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Connection, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
 
-// 2. Whatever changes (account, chain, wallet, disconnection), the cookie follows.
-const persist = Connection.changes.pipe(
-  Stream.runForEach((state) =>
-    Effect.sync(() => {
-      document.cookie = Connection.toCookie(state);
-    }),
+// A name can lead to a server that its owner chose: no redirect is followed.
+const Client = FetchHttpClient.layer.pipe(
+  Layer.provide(
+    Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" }),
   ),
 );
 
-// 3. In the browser, once: the remembered wallet is asked for its accounts. No prompt.
-if (typeof document !== "undefined") {
-  runtime.runFork(persist);
-  runtime.runFork(Connection.reconnect);
-}
+// 1. As long as the server: its nodes, and the names, on the same mainnet.
+const Nodes = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("MAINNET_RPC_URL");
+    return Ens.layer().pipe(
+      Layer.provide(Transport.fromChains(mainnet)),
+      Layer.provideMerge(
+        Transport.chains([mainnet.pipe(Transport.http(url)), base]),
+      ),
+    );
+  }),
+).pipe(Layer.provide(Client));
+
+const server = ManagedRuntime.make(Nodes);
+
+// 2. As long as a request: its visitor.
+// The cookie is the state, and there is no wallet.
+const Visitor = (cookies: string | null) =>
+  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
+    Layer.provideMerge(Wallets.of([])),
+  );
+
+/**
+ * What the page can do without: a second
+ * to answer, and no failure stops the page.
+ */
+const optional = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  read.pipe(
+    Effect.timeout("1 second"),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+// The account of the cookie, its name and what it holds, or nothing.
+const header = Effect.gen(function* () {
+  const state = yield* Connection.get;
+  const account =
+    state.status === "reconnecting" ? state.accounts[0] : undefined;
+  if (account === undefined) return undefined;
+  const [name, onMainnet, onBase] = yield* Effect.all(
+    [
+      optional(Ens.name(account)),
+      optional(Call.balance(account).pipe(Transport.on(mainnet))),
+      optional(Call.balance(account).pipe(Transport.on(base))),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return {
+    account,
+    name: name && Option.getOrUndefined(name),
+    onMainnet,
+    onBase,
+  };
+});
+
+export const load = (request: Request) =>
+  server.runPromise(
+    header.pipe(Effect.provide(Visitor(request.headers.get("cookie")))),
+    {
+      signal: request.signal,
+    },
+  );
 ```
 </Files>
+
+:::caution[One user must never see the account of another]
+`ethect.tsx` holds one connection: it is for the browser. Never run an effect on its `runtime` on a
+server, where every visitor would share it.
+
+On a server, **the nodes live as long as the server**, and **the connection lives as long as one
+request**. `server.ts` has both, and [Reading on the server](#reading-on-the-server) explains them.
+:::
 
 `Account` uses a hook: under React Server Components it is a client component, in a file of
 its own that starts with `"use client"`.
 
 ## The setup
 
-`ethect.tsx` is the file of [Let the user pick a wallet](/guides/wallet-selection/#the-setup),
-with three additions: it starts from the cookie, it keeps the cookie in step, and it asks the
-remembered wallet once.
+`ethect.tsx` is the file of [Let the user pick a wallet](/guides/wallet-selection/#the-setup), as it
+is. [`Connection.remembered`](/reference/connection/remembered/) writes the cookie in the browser. The
+server reads it with `Connection.fromCookie`, for the first render: that is all it needs.
 
 Loading this file on a server touches no browser API, and builds nothing: the runtime is made
 when something first runs on it, and on a server nothing does.
 
-None of the three needs a server. In a page that only the browser renders, the cookie and
-`Connection.reconnect` keep the connection across a reload: start `useConnection` from
-`{ status: "disconnected" }`, as the picker does, and the state follows.
+In a page that only the browser renders, start `useConnection` from `{ status: "disconnected" }`, as
+the picker does: the state follows.
 
 ## What the cookie holds
 
 | The state | The value of the `connection` cookie |
 | --- | --- |
 | `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
-| `disconnected`, `connecting` | `{"v":1}` |
+| `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
+| `disconnected` otherwise | `{"v":1}` |
+| `connecting` | the connection it was before, if any, and `"asked"`: the wallet that is being asked |
 
 The `id` of the wallet, its accounts and its chain. No provider, no permission, no key and no
 signature. [`Connection.toCookie`](/reference/connection/cookie/) writes it percent-encoded,
@@ -121,9 +205,8 @@ cookies and never fails: anything it does not know reads as `disconnected`.
 
 :::caution[A hint, never an identity]
 Anyone can write a cookie with any address in it. Render with it: a balance, a name, a
-portfolio are public anyway. Decide nothing from it. What an account may see or do is proved
-by a signature that your server checks, with
-[`Signature.verifyMessage`](/reference/signature/verify-message/), and the cookie is not one.
+portfolio are public anyway. Decide nothing from it. What an account may see or do needs a
+signature your server checked: [sign the user in](/guides/sign-in/). This cookie proves nothing.
 :::
 
 That is why a stored connection reads as `reconnecting`, and never as `connected`: only the
@@ -136,52 +219,57 @@ wallet can say that it is connected.
 | the request arrives | server | `reconnecting`, read from the cookie | the address of the cookie |
 | the page hydrates | browser | the same: `initial` came with the HTML | the same HTML |
 | the wallet answers | browser | `connected`, with what the wallet says now | the address, confirmed |
+| a wallet was being asked when the page closed | browser | `connecting`, for up to 2 seconds | the address in `replaces`, or `Connecting…` |
 | the user changed account since | browser | `connected`, with the new account first | the new address |
-| the wallet is gone, or gives no account | browser | `disconnected` | `Not connected` |
+| the wallet is gone, or gives no account | browser | `disconnected`. The cookie keeps it, for the next visit | `Not connected` |
 
 - **The first render is the same on both sides.** It comes from `initial`, which the server
   read and sent. The cookie the browser reads only tells the runtime which wallet to ask.
 - **`reconnect` waits for the wallet, and gives up.** A wallet announces itself a moment after
   the page loads. It is waited for two seconds, and its answer for two more: see
   [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional).
-- **A disconnection is stored too.** After `Connection.disconnect` the cookie is `{"v":1}`,
-  so the next visit does not connect the user again behind their back.
+- **A disconnection is stored too.** After `Connection.disconnect` the cookie names the wallet
+  the user left, so the next visit does not connect it again behind their back.
+- **Another tab can erase that name.** With [`Wallets.revoking`](/reference/wallets/#revoking) every
+  tab is disconnected, and the others write `{"v":1}` in the same cookie. In a wallet's own browser,
+  the next visit may then prompt again.
+- **A server does not know that a page opens inside a wallet.** On a first visit inside a wallet,
+  the server's HTML says `Not connected`. The browser then connects the wallet: see [Inside a wallet's browser](/guides/inside-a-wallet/).
 - **Nothing signs on a server.** A send or a signature fails at once with `SignerError`
-  `"Disconnected"`. Reads work: they go to your node.
+  `Disconnected`. Reads work: they go to your node.
 
 ## Reading on the server
 
-To render more than the address, read for it on the server. Build the layers for each request:
-the runtime of `ethect.tsx` is one connection, and on a server it would be every visitor's.
+To render more than the address, read for it on the server. `server.ts`, at the top of this page, has
+two kinds of layers.
 
-```ts title="server.ts"
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Call, Connection, Transport, Wallets } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+| The layer | `Nodes` | `Visitor` |
+| --- | --- | --- |
+| Lives as long as | the server | one request |
+| Built | once, at the first request | for each request, from its cookie |
+| Holds | the nodes, their HTTP client, the chain id they answered | the connection of one visitor |
+| Shared by visitors | yes: it holds no connection | never |
 
-// The layers of one request: the cookie is the state, and there is no wallet.
-const Server = (cookies: string | null) =>
-  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
-    Layer.provideMerge(Wallets.of([])),
-    Layer.provideMerge(Transport.layer(mainnet)),
-    Layer.provide(FetchHttpClient.layer),
-  );
+Call `load(request)` in your loader, and give its result to the page. The balances are `bigint`,
+which `JSON.stringify` refuses. To send them as JSON, and to follow them in the browser:
+[With React](/guides/hydrate/#with-react).
 
-// The account of the cookie and its balance, or nothing.
-const header = Effect.gen(function* () {
-  const state = yield* Connection.get;
-  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-  return account && { account, balance: yield* Call.balance(account) };
-});
-
-export const load = (request: Request) =>
-  header.pipe(
-    Effect.provide(Server(request.headers.get("cookie"))),
-    Effect.orElseSucceed(() => undefined), // the node did not answer: render without it
-    Effect.runPromise,
-  );
-```
+- **Do not build the nodes for each request.** Each build asks the node its chain id again before
+  the first read.
+- **Kept answers are shared too, each under its own address.** One visitor's read never gets
+  another's answer. Send a page what its own render read, with [`Call.recorded`](/guides/hydrate/),
+  and never `Call.dehydrate`, which has every visitor's.
+- **What a contract answered for good is asked once** for all visitors, as the `decimals` of a
+  token: see [Cache reads](/guides/caching/).
+- **Each read has a second, and its own fallback.** A name whose owner chose a server that never
+  answers costs one second, and the balances stay. So does a chain whose node is away: the page has
+  the others.
+- **A visitor who left is not read for.** `signal` ends their reads when they close the page.
+- **A missing `MAINNET_RPC_URL` rejects `load`**: the server is not set up.
+- **The URL of your node stays on the server.** With `Config.Redacted` it is in no failure, no log
+  and no JSON. Return from `load` what the page shows, and nothing else: a chain, a config or a
+  layer has no place in it. [What the page may hold](/guides/hydrate/#what-the-page-may-hold) makes
+  that a check.
 
 ## Under the hood
 
@@ -189,6 +277,7 @@ export const load = (request: Request) =>
 
 <Requests>
   <Phase when="the server">
+    <Request to="program">the nodes are built once, and a connection for each request, from its cookie</Request>
     <Request to="node">no wallet is asked: there is none. Your node is asked what you read</Request>
   </Phase>
   <Phase when="the browser">
@@ -198,11 +287,11 @@ export const load = (request: Request) =>
     <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect`</Request>
   </Phase>
   <Phase when="each change">
-    <Request to="program">the cookie is written again. No request</Request>
+    <Request to="program">the cookie follows. No request</Request>
   </Phase>
 </Requests>
 
-`eth_requestAccounts`, the request that prompts, is never sent here: only a click on a wallet
-sends it. See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
+`eth_requestAccounts`, the request that prompts, is sent only by a click on a wallet, or by a page
+that opens [inside a wallet](/guides/inside-a-wallet/). See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
 [`Connection.toCookie`](/reference/connection/cookie/) and
 [`Signer.connected`](/reference/signer/connected/#on-a-server).

@@ -22,4 +22,5 @@ export const schema = Schema.Struct({
   logIndex: Schema.NullOr(Quantity.numberSchema),
   removed: optional(Schema.Boolean),
 });
-export type Log = typeof schema.Type;
+/** A log, decoded. */
+export interface Log extends Schema.Schema.Type<typeof schema> {}

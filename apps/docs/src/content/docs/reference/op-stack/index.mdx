@@ -1,0 +1,106 @@
+---
+title: OP Stack
+description: The @ethect/core/op-stack entry point, for Base, OP Mainnet, Unichain and the other chains of the OP Stack. Deposits, withdrawals, and what a transaction costs.
+---
+
+Move ether and tokens between Ethereum and Base, OP Mainnet, Unichain or another chain of the OP
+Stack, and know what a transaction costs there.
+
+The import is `@ethect/core/op-stack`, an entry point of its own. The guide
+[Bridge to an L2](/guides/bridge/) goes through a deposit and a withdrawal from start to end.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Deposit`](/reference/op-stack/deposit/) | module | Ether, tokens and calls, from Ethereum to the L2. |
+| [`Withdrawal`](/reference/op-stack/withdrawal/) | module | Ether, tokens and calls, from the L2 to Ethereum. |
+| [`Fee`](/reference/op-stack/fee/) | module | What a transaction costs on the L2, before it is sent and after. |
+| [`OptimismPortal`](/reference/op-stack/optimism-portal/) | contract | Where deposits go in and withdrawals come out, on Ethereum. |
+| [`GasPriceOracle`](/reference/op-stack/gas-price-oracle/) | contract | What the L2 charges beside gas. |
+| [`MintableErc20`](/reference/op-stack/mintable-erc20/) | contract | A token of the bridge, on the L2. |
+
+## Two chains, and which one is asked
+
+A bridge is between two chains, so each function says which one it is for. Give the program both
+with [`Transport.chains`](/reference/transport/chains/), and put each step on its own with
+`Transport.on`.
+
+| Step | On Ethereum | On the L2 |
+| --- | --- | --- |
+| `Deposit.ether`, `Deposit.erc20` | sent | |
+| `Deposit.wait` | | asked |
+| `Withdrawal.ether`, `Withdrawal.erc20` | | sent |
+| `Withdrawal.of` | | asked |
+| `Withdrawal.status`, `Withdrawal.changes` | asked | |
+| `Withdrawal.prove` | sent | asked, to build it |
+| `Withdrawal.finalize` | sent | |
+| `Fee.estimate` | | asked |
+
+`Deposit.of` and `Fee.paid` ask no node. `Deposit.wait`, `Withdrawal.of`, `status` and `prove`
+check the chain they run on: on another one they fail with
+[`TransportUnknownChain`](/reference/transport/chains/), and ask nothing.
+
+### A send on the wrong chain
+
+A send looks for a contract at the address of its first call, before it signs. OP Mainnet and
+Unichain have none at the address of their portal, and Ethereum has none at the address of the
+messenger. A deposit sent on the L2, or a withdrawal sent on Ethereum, fails there with
+[`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing leaves the account.
+
+- **Base has another contract at the address of its portal**, and of its bridge on Ethereum. It
+  reverted a deposit when we tried, in December 2026. With a key, that is a `TxReverted` before
+  anything is signed. A browser wallet may still ask for a signature.
+- **The calls after the first are not looked at.** Where there is no contract, such a deposit
+  succeeds and its ether is lost.
+- **Every L2 has its messenger at the same address.** A withdrawal sent on another L2 than you
+  meant starts there, with the ether you have there.
+
+[`Transport.chainId`](/reference/transport/chains/#chainid) says which chain a program is on.
+
+## The chains it takes
+
+A [`Chain.OpStack`](/reference/chain/#opstack) is a chain with the addresses of its portal and
+its bridge. Ten chains of [`@ethect/core/chains`](/reference/chains/#the-op-stack) are one:
+`base`, `optimism`, `unichain` and their test networks, `worldchain`, `ink`, `soneium` and
+`zora`. Any other chain is refused when the program is compiled.
+
+```ts {10,15-20}
+import { Address, Chain } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+// a chain that is not in the registry
+const lisk = Chain.make({
+  id: 1135,
+  sourceId: mainnet.id,
+  name: "Lisk",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: ["https://rpc.api.lisk.com"] },
+  // both contracts are on Ethereum
+  opStack: {
+    portal: Address.makeUnsafe("0x26dB93F8b8b4f7016240af62F7730979d353f9A7"),
+    l1StandardBridge: Address.makeUnsafe(
+      "0x2658723Bf70c7667De6B25F99fcce13A16D25d08",
+    ),
+  },
+});
+const deposit = Deposit.ether(lisk, { to: TO, value: 1n });
+
+// @ts-expect-error Ethereum is no chain of the OP Stack
+Deposit.ether(mainnet, { to: TO, value: 1n });
+```
+
+The two addresses are on Ethereum, and nothing checks that they belong to the chain: take them from
+its own documentation, or from the [Superchain registry](https://github.com/ethereum-optimism/superchain-registry).
+
+## Limits
+
+- **A withdrawal needs a portal of version 4 or later.** An older one has no dispute games in the
+  form read here: `Withdrawal.status` fails with `WithdrawalUnsupported`. Deposits work on every
+  version.
+- **Tested with the contracts of Base and OP Mainnet.** Other chains share their code or their
+  interface.
+- **The chain pays its gas in ether.** With another gas token the portal refuses ether, with
+  `OptimismPortal_NotAllowedOnCGTMode`.
+- **Messages between two L2s are not supported.**

@@ -15,9 +15,14 @@
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Brand, Data, Effect, Result, Schema, SchemaGetter, SchemaTransformation } from "effect";
+import { addressOf } from "../crypto/addressOf.ts";
+import * as Bytes from "../crypto/bytes.ts";
+import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import type * as Hex from "./Hex.ts";
+import { LONGEST, typed } from "../internal/quoted.ts";
+import type { Hash } from "./Hash.ts";
+import * as Hex from "./Hex.ts";
 
 /** A validated, lowercase, `0x`-prefixed 20-byte address. */
 export type Address = Hex.Hex & Brand.Brand<"Address">;
@@ -27,11 +32,35 @@ export type ChecksumAddress = Hex.Hex & Brand.Brand<"ChecksumAddress">;
 
 /** A string that is not an address, or whose mixed case is not a valid EIP-55 checksum. */
 export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")<{
+  /**
+   * What is wrong with it:
+   *
+   * - `Length`: there are more or fewer than 40 characters after `0x`
+   * - `Characters`: it does not start with `0x`, or a character after that is no hex digit
+   * - `Checksum`: its capital letters are not those of its checksum: one character is mistyped
+   * - `Nonce`: of {@link fromCreate} alone. The nonce is no whole number from 0
+   */
+  readonly reason:
+    | { readonly _tag: "Length" }
+    | { readonly _tag: "Characters" }
+    | { readonly _tag: "Checksum" }
+    | { readonly _tag: "Nonce" };
+  /**
+   * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
+   * such as a private key, so do not log it.
+   */
   readonly value: string;
+  /**
+   * What is wrong with it, for the person who typed it, and for a log: of a text longer than an
+   * address, which can be a private key, it says the length and quotes nothing.
+   */
   readonly message: string;
 }> {}
 
-/** The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped first. */
+/**
+ * The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped
+ * first.
+ */
 const checksums = Bounded.make<string, ChecksumAddress>(8192);
 
 // The digits as ASCII, and the checksum as it is written: one buffer of each, filled and read
@@ -63,28 +92,76 @@ const ADDRESS_REGEXP = /^0x[0-9a-fA-F]{40}$/;
 const LOWER_ADDRESS_REGEXP = /^0x[0-9a-f]{40}$/;
 const UPPER_ADDRESS_REGEXP = /^0x[0-9A-F]{40}$/;
 
-/** Why a value is no address. */
-interface Refused {
-  readonly message: string;
-}
-
-/** `value` in lowercase when it is a valid address, or why it is not one. */
-const read = (value: unknown): string | Refused => {
-  // What is no text is named by its type: turning any value into text can throw.
-  if (typeof value !== "string") {
-    return {
-      message: `Expected a 0x-prefixed 20-byte hex address, got a value of type ${typeof value}`,
-    };
-  }
-  if (!ADDRESS_REGEXP.test(value)) {
-    return { message: `Expected a 0x-prefixed 20-byte hex address, got ${value}` };
-  }
+/** `value` in lowercase when it is a valid address. */
+const read = (value: unknown): string | undefined => {
+  if (typeof value !== "string" || !ADDRESS_REGEXP.test(value)) return undefined;
   const lower = value.toLowerCase();
   // lowercase and capitals carry no checksum; mixed case is one, and has to hold
-  if (lower === value || UPPER_ADDRESS_REGEXP.test(value) || toChecksum(lower) === value) {
-    return lower;
+  return lower === value || UPPER_ADDRESS_REGEXP.test(value) || toChecksum(lower) === value
+    ? lower
+    : undefined;
+};
+
+/** What shows nothing of its own: a control, a space of any width, a mark that goes on a letter. */
+const UNSEEN = /[\p{C}\p{Z}\p{M}]/u;
+
+/**
+ * A character a message names. One that is not of ASCII may look like one that is: it has its
+ * number.
+ */
+const named = (character: string): string => {
+  if (character === " ") return "a space";
+  const code = character.codePointAt(0)!;
+  const number = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  if (UNSEEN.test(character)) return number;
+  return code < 128 ? `“${character}”` : `“${character}” (${number})`;
+};
+
+/**
+ * An address but for what is before its digits, where another character may look like `0` or `x`.
+ */
+const DISGUISED = /^.{0,3}?([^ -~]).{0,2}[0-9a-fA-F]{8}/u;
+
+/** Why a value {@link read} refused is no address. */
+const refusal = (value: unknown): InvalidAddressError => {
+  const because = (reason: InvalidAddressError["reason"], message: string) =>
+    new InvalidAddressError({ reason, value: value as string, message });
+  // What is no text is named by its type: turning any value into text can throw.
+  if (typeof value !== "string") {
+    return because(
+      { _tag: "Characters" },
+      `An address is a text, and this is of type ${typeof value}`,
+    );
   }
-  return { message: `Invalid EIP-55 checksum for address ${value}` };
+  if (value === "") {
+    return because({ _tag: "Length" }, "An address is 0x and 40 characters, and this is empty");
+  }
+  const shown = typed(value, LONGEST, "this");
+  if (!value.startsWith("0x")) {
+    const [, other] = DISGUISED.exec(value) ?? [];
+    const why = other === undefined ? "" : `: it has ${named(other)}`;
+    return because(
+      { _tag: "Characters" },
+      `An address starts with 0x, and ${shown} does not${why}`,
+    );
+  }
+  const digits = value.slice(2);
+  const [wrong] = /[^0-9a-fA-F]/u.exec(digits) ?? [];
+  if (wrong !== undefined) {
+    return because(
+      { _tag: "Characters" },
+      `An address has the digits 0 to 9 and the letters a to f after 0x, and ${shown} has ${named(wrong)}`,
+    );
+  }
+  return digits.length === 40
+    ? because(
+        { _tag: "Checksum" },
+        `A character of ${value} is wrong: its capital letters are not those of its checksum. Copy it again`,
+      )
+    : because(
+        { _tag: "Length" },
+        `An address has 40 characters after 0x, and ${value.length > LONGEST ? "this text" : shown} has ${digits.length}`,
+      );
 };
 
 /**
@@ -93,14 +170,12 @@ const read = (value: unknown): string | Refused => {
  * not narrow to {@link Address}, which is lowercase only: {@link make} turns
  * what passes into one.
  */
-export const isAddress = (u: unknown): u is Hex.Hex => typeof read(u) === "string";
+export const isAddress = (u: unknown): u is Hex.Hex => read(u) !== undefined;
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
 export const makeResult = (value: string): Result.Result<Address, InvalidAddressError> => {
   const address = read(value);
-  return typeof address === "string"
-    ? Result.succeed(address as Address)
-    : Result.fail(new InvalidAddressError({ value, message: address.message }));
+  return address === undefined ? Result.fail(refusal(value)) : Result.succeed(address as Address);
 };
 
 /** Validates an address and normalizes it to its canonical lowercase form. */
@@ -132,11 +207,72 @@ export const equals = (self: Address, that: Address): boolean => self === that;
 /** The zero address. */
 export const zero = "0x0000000000000000000000000000000000000000" as Address;
 
+/** The bytes of who creates a contract. */
+const creatorOf = (from: Address): Effect.Effect<Uint8Array, InvalidAddressError> => {
+  const creator = Bytes.sized(from, 20);
+  return creator === undefined ? Effect.fail(refusal(from)) : Effect.succeed(creator);
+};
+
+/** The 32 bytes of a salt or of a hash, which `name` says. */
+const wordOf = (name: string, value: Hex.Hex): Effect.Effect<Uint8Array, Hex.InvalidHexError> => {
+  const word = Bytes.sized(value, 32);
+  return word === undefined
+    ? Effect.fail(
+        new Hex.InvalidHexError({
+          value,
+          message: `Expected 32 bytes in ${name}, got ${typed(value)}`,
+        }),
+      )
+    : Effect.succeed(word);
+};
+
+/**
+ * The address of the contract `from` creates with its transaction number `nonce`, or with its
+ * creation number `nonce` when `from` is a contract, whose nonce starts at 1. The last 20 bytes
+ * of the hash of both, in RLP.
+ */
+export const fromCreate = ({
+  from,
+  nonce,
+}: {
+  readonly from: Address;
+  readonly nonce: number;
+}): Effect.Effect<Address, InvalidAddressError> =>
+  Effect.flatMap(creatorOf(from), (creator) =>
+    Number.isSafeInteger(nonce) && nonce >= 0
+      ? Effect.succeed(addressOf(Rlp.encode([creator, Bytes.fromUint(BigInt(nonce))])))
+      : Effect.fail(
+          new InvalidAddressError({
+            reason: { _tag: "Nonce" },
+            value: `${nonce}`,
+            message: `Expected a nonce, a whole number from 0, got ${nonce}`,
+          }),
+        ),
+  );
+
+const CREATE2 = Uint8Array.of(0xff);
+
+/**
+ * The address of the contract `from` creates with `CREATE2` (EIP-1014): the same whatever its
+ * nonce. `initCodeHash` is the Keccak-256 of the bytecode followed by the encoded arguments of
+ * the constructor. The salt is 32 bytes: `Hex.padStart(salt, 32)` makes a shorter one that long.
+ */
+export const fromCreate2 = ({
+  from,
+  salt,
+  initCodeHash,
+}: {
+  readonly from: Address;
+  readonly salt: Hex.Hex;
+  readonly initCodeHash: Hash;
+}): Effect.Effect<Address, InvalidAddressError | Hex.InvalidHexError> =>
+  Effect.map(
+    Effect.all([creatorOf(from), wordOf("salt", salt), wordOf("initCodeHash", initCodeHash)]),
+    (parts) => addressOf(Bytes.concat([CREATE2, ...parts])),
+  );
+
 const isValid = Schema.makeFilter<string>(
-  (value) => {
-    const address = read(value);
-    return typeof address === "string" || address.message;
-  },
+  (value) => read(value) !== undefined || refusal(value).message,
   { expected: "an address" },
 );
 

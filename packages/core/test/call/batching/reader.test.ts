@@ -1,5 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Tracer } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
   Abi,
@@ -290,6 +302,65 @@ describe("a group", () => {
     }),
   );
 
+  it.effect.each([
+    ["with no window", {}],
+    ["with a window", { window: "20 millis" }],
+  ] as const)("is the reads that wait as long, and are asked again alike: %s", ([, options]) =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const hurried = Effect.provideService(Transport.Timeout, "2 seconds");
+      const once = Effect.provideService(Transport.Retries, { when: () => false });
+      const [a, b, c, d, e, f, g] = reads(7);
+      const reading = yield* Effect.forkChild(
+        Effect.all(
+          // two of each: what the second of a pair is given is equal, and another object
+          [
+            a!,
+            b!,
+            hurried(c!),
+            hurried(d!),
+            once(e!),
+            f!.pipe(Effect.provideService(Transport.Retries, { schedule: Schedule.recurs(1) })),
+            g!,
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.provide(Call.batching(options)), node.provide),
+      );
+      yield* settle;
+      yield* TestClock.adjust("20 millis");
+      assert.deepStrictEqual(yield* Fiber.join(reading), upTo(7));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [3, 2, undefined, undefined],
+      );
+    }),
+  );
+
+  it.effect.each([
+    ["with no window", {}],
+    ["with a window", { window: "20 millis" }],
+  ] as const)("is not that of a read that says the usual 30 seconds: %s", ([, options]) =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const [a, b, c] = reads(3);
+      // a node may have a shorter time of its own, which holds for the first two alone
+      const said = Effect.provideService(c!, Transport.Timeout, Duration.seconds(30));
+      const reading = yield* Effect.forkChild(
+        Effect.all([a!, b!, said], { concurrency: "unbounded" }).pipe(
+          Effect.provide(Call.batching(options)),
+          node.provide,
+        ),
+      );
+      yield* settle;
+      yield* TestClock.adjust("20 millis");
+      assert.deepStrictEqual(yield* Fiber.join(reading), upTo(3));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [2, undefined],
+      );
+    }),
+  );
+
   it.effect("is per chain under Transport.on", () =>
     Effect.gen(function* () {
       const [one, two] = [FakeNode.make(), FakeNode.make()];
@@ -300,7 +371,7 @@ describe("a group", () => {
         // the scripted node says it is on chain 10 whichever it is
         chain(11, { contracts: multicall3(0n) }).pipe(over(two)),
       ]);
-      const [here] = yield* Effect.all(
+      const [here, there] = yield* Effect.all(
         [
           Call.all([{ to: TOKEN, data: echo(1n) }, Call.chainId]).pipe(Transport.on(10)),
           Effect.result(Call.all(reads(2)).pipe(Transport.on(11))),
@@ -312,7 +383,12 @@ describe("a group", () => {
         callsOf(one).map(({ calls }) => calls?.length),
         [2],
       );
-      assert.lengthOf(callsOf(two), 0);
+      // the reads of the other chain left on their own, and its node is not on it
+      assert.isTrue(Result.isFailure(there));
+      assert.deepStrictEqual(
+        callsOf(two).map(({ calls }) => calls?.length),
+        [2],
+      );
     }),
   );
 
@@ -329,10 +405,9 @@ describe("a group", () => {
         { mode: "result" },
       ).pipe(node.provide);
       assert.deepStrictEqual(fine, Result.succeed(1n));
-      assert.deepStrictEqual(
-        reverted,
-        Result.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
-      );
+      const failure = Result.isFailure(reverted) ? reverted.failure : undefined;
+      assert.instanceOf(failure, Revert.Unknown);
+      assert.deepInclude(failure, { selector: "0xdeadbeef", data: "0xdeadbeef" });
     }),
   );
 });
@@ -483,11 +558,23 @@ describe("a group too large, or that fails", () => {
         [401, { _tag: "HttpStatus", status: 401, body: "" }],
         [403, { _tag: "HttpStatus", status: 403, body: "" }],
         [0, { _tag: "ConnectionLost" }],
+        // a smaller one would wait as long again, and nothing answers a transport that is closed
+        [0, { _tag: "Timeout" }],
+        [0, { _tag: "Closed" }],
       ] as const) {
         const refused = new TransportError.TransportError({ reason, message: `refused ${status}` });
         const node = FakeNode.make({ before: () => Effect.fail(refused) });
         assert.strictEqual(yield* Effect.flip(Call.all(reads(8)).pipe(node.provide)), refused);
         assert.lengthOf(node.requests, 1, String(status));
+      }
+      // the same, said in JSON-RPC
+      for (const refused of [
+        RpcError.fromWire({ code: -32005, message: "rate limit exceeded" }),
+        RpcError.fromWire({ code: -32000, message: "invalid api key" }, { status: 401 }),
+      ]) {
+        const node = FakeNode.make({ before: () => Effect.fail(refused) });
+        assert.strictEqual(yield* Effect.flip(Call.all(reads(8)).pipe(node.provide)), refused);
+        assert.lengthOf(node.requests, 1, refused.message);
       }
     }),
   );
@@ -797,7 +884,10 @@ describe("the state of the chain, in a group", () => {
         ],
       );
       assert.deepStrictEqual(
-        node.requests.find(({ params }) => (params[0] as { to?: string }).to === ARBSYS)?.params,
+        node.requests.find(
+          ({ method, params }) =>
+            method === "eth_call" && (params[0] as { to?: string } | undefined)?.to === ARBSYS,
+        )?.params,
         [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
       );
     }),
@@ -1089,7 +1179,7 @@ describe("a state call read with an override", () => {
       assert.strictEqual(failure._tag, "AbiError");
       assert.strictEqual(
         failure.message,
-        `getChainId: it returned no data: there may be no contract at ${MULTICALL3}`,
+        `getChainId: it returned no data: there may be no contract at ${MULTICALL3}, or the one there does not return what the ABI says`,
       );
     }),
   );

@@ -1,0 +1,118 @@
+---
+title: Transaction bytes (Transaction)
+description: Reads the bytes of a transaction, writes them, and says who signed them. Transaction.parse, Transaction.serialize and Transaction.sender are arithmetic. No node is asked.
+---
+
+Reads the bytes of a transaction, writes them, and says who signed them. It is arithmetic: no
+node, and no service.
+
+Use it to check a transaction someone else signed, or to have one signed on another machine. To
+send a transaction, use [`Tx.send`](/reference/tx/send/): it does all of this for you.
+
+```ts {7-8}
+import { Effect } from "effect";
+import { type Hex, Transaction } from "@ethect/core";
+
+/** What a user signed, read before you do anything with it. */
+const inspect = (raw: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(raw);
+    const from = yield* Transaction.sender(raw);
+    return {
+      from,
+      to: transaction.to,
+      value: transaction.value,
+      chainId: transaction.chainId,
+    };
+  });
+```
+
+## Relay what a user signed
+
+Read the bytes first, and send only what you agreed to pay for or to pass on.
+
+```ts {14-17}
+import { Data, Effect } from "effect";
+import { Address, type Hex, Transaction } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Eth } from "@ethect/core/rpc";
+
+// the one contract this relay sends to
+const ROUTER = Address.makeUnsafe("0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af");
+
+class NotRelayed extends Data.TaggedError("NotRelayed") {}
+
+const relay = (raw: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(raw);
+    if (transaction.chainId !== mainnet.id || transaction.to !== ROUTER) {
+      return yield* new NotRelayed();
+    }
+    return yield* Eth.sendRawTransaction(raw);
+  });
+```
+
+## Exports
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Transaction.parse(raw)`](/reference/transaction/parse/) | function | The transaction that bytes hold, and its signature. |
+| [`Transaction.sender(raw)`](/reference/transaction/sender/) | function | The account that signed the bytes. |
+| [`Transaction.serialize(transaction, signature?)`](/reference/transaction/serialize/) | function | The bytes of a transaction. |
+| [`Transaction.digest(transaction)`](/reference/transaction/digest/) | function | The 32 bytes its account signs. |
+| [`Transaction.hash(transaction, signature)`](/reference/transaction/hash/) | function | The hash it is known by once signed. |
+| [`Transaction.parseResult`](/reference/transaction/parse/#parseresult), [`Transaction.senderResult`](/reference/transaction/sender/#senderresult), [`Transaction.serializeResult`](/reference/transaction/serialize/#serializeresult), [`Transaction.digestResult`](/reference/transaction/digest/#digestresult), [`Transaction.hashResult`](/reference/transaction/hash/#hashresult) | function | The same five, as a `Result`. |
+| [`Transaction.Unsigned`](/reference/transaction/serialize/#unsigned) | type | A transaction before it is signed. |
+| [`Transaction.Parsed`](/reference/transaction/parse/#parsed) | type | What `parse` gives: `transaction` and `signature`. |
+| [`Transaction.Error`](#failures) | error | What each function fails with. Its `_tag` is `"TransactionError"`. |
+
+## Types
+
+A transaction has one of five types. Its type decides which fields it has.
+
+| `type` | Own fields | Chosen when |
+| --- | --- | --- |
+| `"legacy"` | `gasPrice` | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and no `accessList` |
+| `"eip2930"` | `gasPrice`, `accessList` | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and an `accessList` |
+| `"eip1559"` | `maxFeePerGas`, `maxPriorityFeePerGas`, `accessList` | no other row fits: the default |
+| `"eip4844"` | those of `"eip1559"`, `maxFeePerBlobGas`, `blobVersionedHashes` | `blobVersionedHashes` is set |
+| `"eip7702"` | those of `"eip1559"`, `authorizationList` | `authorizationList` is set |
+
+`parse` always names the `type`. When you write a transaction you can leave it out: it is
+chosen from the fields, as the table says. A `type` you set is the one used.
+
+The first byte says the type: `0x01` for `"eip2930"` to `0x04` for `"eip7702"`, in the order of the
+table. A `"legacy"` transaction has none, and starts with its list.
+
+Types that only one chain has, such as OP Stack deposits, are not read: they fail with
+`UnsupportedType`.
+
+## Failures
+
+Each function fails with `Transaction.Error`. It has a `reason`, and a `message` that names the
+field or the byte. `sender` also fails with [`Signature.Error`](/reference/signature/#failures),
+when no key gives the signature.
+
+| `reason` | When |
+| --- | --- |
+| `InvalidBytes` | the bytes are cut, are followed by others, or are not written as a transaction is |
+| `UnsupportedType` | the type is none of the five |
+| `InvalidField` | a field to write is missing, does not fit, or is not one of its type |
+
+```ts {9-14}
+import { Effect } from "effect";
+import { type Hex, Transaction } from "@ethect/core";
+
+const describe = (raw: Hex.Hex) =>
+  Transaction.parse(raw).pipe(
+    Effect.map(
+      ({ transaction }) => `to ${transaction.to}, nonce ${transaction.nonce}`,
+    ),
+    Effect.catchReason(
+      "TransactionError",
+      "UnsupportedType",
+      () => Effect.succeed("a type of its chain"),
+      (_, { message }) => Effect.succeed(message),
+    ),
+  );
+```

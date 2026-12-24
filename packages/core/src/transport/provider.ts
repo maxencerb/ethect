@@ -10,10 +10,12 @@ import {
   Option,
   PubSub,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
 import { mark } from "../internal/chain.ts";
+import { isWire } from "../internal/isWire.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import { type Connector, fromLayer, named } from "./connector.ts";
@@ -21,7 +23,14 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 
-const isRpcError = Schema.is(RpcError.Wire);
+/** An error that throws while it is read is the wallet's all the same: `fromWire` says so. */
+const isRpcError = (error: unknown): error is typeof RpcError.Wire.Type => {
+  try {
+    return isWire(error);
+  } catch {
+    return true;
+  }
+};
 
 // A provider wraps what it relays: subscription items arrive as `message` events.
 const isSubscriptionMessage = Schema.is(
@@ -98,10 +107,15 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
         );
 
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
-      const listening = yield* Effect.exit(
-        addListener(provider, "message", (message) => {
-          if (isSubscriptionMessage(message)) PubSub.publishUnsafe(items, message.data);
-        }),
+      // From the first subscription on, and not before: the provider Rainbow announces hears
+      // nothing more once it has lost its last listener, which a request would add and remove.
+      const listening = yield* Effect.cached(
+        Scope.provide(
+          addListener(provider, "message", (message) => {
+            if (isSubscriptionMessage(message)) PubSub.publishUnsafe(items, message.data);
+          }),
+          scope,
+        ),
       );
 
       const transport = { request };
@@ -123,7 +137,7 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
   );
 
 /**
- * An EIP-1193 provider as the transport of the chain it is piped into:
+ * Transport: an EIP-1193 provider, for the chain it is piped into:
  * `mainnet.pipe(Transport.eip1193(provider))`. Reads go through the wallet, to its node.
  *
  * A wallet changes chain when its user says so. As the transport of a chain it is checked
@@ -131,4 +145,4 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
  * do, provide `Eip1193.layer(provider)`, or `Eip1193.bare(provider)` for the transport alone.
  */
 export const eip1193 = (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
-  fromLayer(named(layer(provider), "eip1193"));
+  fromLayer(named(layer(provider), { name: "eip1193" }));
