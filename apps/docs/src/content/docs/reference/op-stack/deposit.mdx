@@ -31,11 +31,13 @@ export const deposit = (to: Address.Address, value: bigint) =>
 | [`Deposit.ether(chain, options)`](#ether) | function | The call that deposits ether, or that makes a call on the L2. |
 | [`Deposit.erc20(chain, options)`](#erc20) | function | The call that deposits a token. |
 | [`Deposit.of(chain, receipt)`](#of) | function | The transactions of the L2 a receipt creates. |
+| [`Deposit.transactions(chain, receipt)`](#transactions) | function | The same transactions in full. |
 | [`Deposit.wait(deposits, options?)`](#wait) | function | Waits for them on the L2. |
 | [`Deposit.retry(undelivered)`](#retry) | function | The call that asks again for a token the L2 did not give. |
 | [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
 | [`Deposit.Message`](#a-call-on-the-l2) | type | The options of a call to make on the L2. |
 | [`Deposit.Token`](#erc20) | type | The options of a deposit of a token. |
+| [`Deposit.Transaction`](#transactions) | type | A transaction of the L2 that comes from a deposit. |
 | [`Deposit.Retry`](#retry) | type | The call of a retry, and the fields to send it with. |
 | [`Deposit.Missing`](#errors), [`Deposit.Undelivered`](#errors) | error | What `wait` fails with. |
 
@@ -125,6 +127,43 @@ export const resume = Effect.gen(function* () {
 
 A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) fails with
 `DepositMissing`. A deposit sent on the wrong chain looks like this.
+
+## transactions
+
+- **Type:** `(chain: Chain.OpStack, from: { logs }) => ReadonlyArray<Deposit.Transaction>`
+
+The transactions of [`of`](#of) in full, in the same order. They are what the node of the L2 gives
+once they are there. No node is asked.
+
+An L2 derives them itself, so a page rarely needs them. A local chain that plays the L2 does. It is
+given the bytes, as an anvil started with `--network optimism` takes them:
+
+```ts {8-10}
+import { Effect } from "effect";
+import type { Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+import { Eth } from "@ethect/core/rpc";
+
+/** Has a local Base take the deposits of a receipt of a local Ethereum. */
+export const carry = (receipt: Tx.Receipt) =>
+  Effect.forEach(Deposit.transactions(base, receipt), ({ serialized }) =>
+    Eth.sendRawTransaction(serialized),
+  );
+```
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `type` | `"0x7e"` | the type of a deposit |
+| `hash` | [`Hash`](/reference/primitives/hash/) | its hash on the L2 |
+| `sourceHash` | `Hash` | what tells it from any other deposit, made of the block of Ethereum and the place of its log |
+| `from` | `Address` | who sends it. A contract of Ethereum has another address here |
+| `to` (optional) | `Address` | what it calls. Absent when it creates a contract |
+| `mint` | `bigint` | the ether that comes from Ethereum. `from` gets it, whatever the call does |
+| `value` | `bigint` | the ether `from` sends to `to` |
+| `gas` | `bigint` | the gas that was bought on Ethereum |
+| `input` | `Hex` | the data of the call |
+| `serialized` | `Hex` | the bytes the hash is of |
 
 ## wait
 
@@ -235,7 +274,7 @@ are not the same token it fails each time.
   <Phase when="`Deposit.ether(base, { to, value })`">
     <Request to="program">no request: the call `depositTransaction(to, value, gas, false, data)`, at the portal of Base</Request>
   </Phase>
-  <Phase when="`Deposit.of(base, receipt)`">
+  <Phase when="`Deposit.of(base, receipt)`, `Deposit.transactions(base, receipt)`">
     <Request to="program">no request: the event `TransactionDeposited` of the portal is written as a transaction of type `0x7e`, and hashed</Request>
   </Phase>
   <Phase when="`Deposit.wait(deposits)`">

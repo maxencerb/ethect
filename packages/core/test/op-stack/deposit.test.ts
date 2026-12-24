@@ -1,33 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { readFileSync } from "node:fs";
-import { base, optimism, unichain } from "../../src/chains.ts";
-import { type Hash, Transport, Tx } from "../../src/index.ts";
+import { keccak256 } from "viem";
+import { base } from "../../src/chains.ts";
+import { type Address, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
 import { Receipt } from "../../src/rpc.ts";
 import * as MockChain from "../harness/mockChain.ts";
-
-const chains = { base, optimism, unichain };
-
-/**
- * Deposits of 2026-12-24: the receipt of Ethereum, and the transactions of the L2 its node gave
- * for them. Some are of ether, the others of tokens.
- */
-const recorded = (
-  JSON.parse(
-    readFileSync(new URL("../fixtures/op-stack/deposits.json", import.meta.url), "utf8"),
-  ) as ReadonlyArray<{
-    readonly chain: keyof typeof chains;
-    readonly receipt: unknown;
-    readonly arrived: ReadonlyArray<{ readonly hash: Hash.Hash; readonly from: string }>;
-  }>
-).map(({ receipt, chain, arrived }) => ({
-  name: chain,
-  chain: chains[chain],
-  arrived,
-  receipt: Schema.decodeUnknownSync(Receipt.schema)(receipt),
-}));
+import { chains, deposited, recorded } from "./deposits.ts";
 
 describe("Deposit.of", () => {
   it.each(recorded)("gives the hash $name has the deposit under", ({ chain, receipt, arrived }) => {
@@ -57,6 +37,42 @@ describe("Deposit.of", () => {
         : log,
     );
     assert.deepStrictEqual(Deposit.of(chain, { ...receipt, logs } as typeof receipt).hashes, []);
+  });
+});
+
+const ALICE = `0x${"a".repeat(40)}` as Address.Address;
+const BOB = `0x${"b".repeat(40)}` as Address.Address;
+
+describe("Deposit.transactions", () => {
+  it.each(recorded)(
+    "gives the deposit as the node of $name has it",
+    ({ chain, receipt, arrived }) => {
+      const deposits = Deposit.transactions(chain, receipt);
+      const quantity = (value: bigint) => `0x${value.toString(16)}`;
+      assert.lengthOf(deposits, arrived.length);
+      for (const [index, { serialized, mint, value, gas, ...rest }] of deposits.entries()) {
+        const wire = {
+          ...rest,
+          mint: quantity(mint),
+          value: quantity(value),
+          gas: quantity(gas),
+        };
+        assert.deepStrictEqual(wire, arrived[index] as never);
+        assert.strictEqual(keccak256(serialized), rest.hash);
+      }
+      assert.deepStrictEqual(
+        Deposit.of(chain, receipt).hashes,
+        deposits.map(({ hash }) => hash),
+      );
+    },
+  );
+
+  it("gives no `to` for a deposit that creates a contract, whatever the portal wrote", () => {
+    const [created] = Deposit.transactions(base, {
+      logs: [deposited(ALICE, BOB, { isCreation: true, data: "0x6001" })],
+    });
+    assert.notProperty(created, "to");
+    assert.include(created, { from: ALICE, gas: 90_000n, input: "0x6001" });
   });
 });
 
