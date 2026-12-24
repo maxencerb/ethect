@@ -17,6 +17,14 @@ export interface Deployment {
   readonly blockCreated: bigint;
 }
 
+/** The contracts of an OP Stack chain, on the chain it settles on. */
+export interface OpStackContracts {
+  /** OptimismPortal: it takes the deposits, and proves and finalises the withdrawals. */
+  readonly portal: Address.Address;
+  /** L1StandardBridge: it holds the ERC-20 tokens that were deposited. */
+  readonly l1StandardBridge: Address.Address;
+}
+
 /** What `make` is given: every field of a {@link Chain}. */
 export interface Fields {
   /** The chain id (EIP-155). */
@@ -58,6 +66,8 @@ export interface Fields {
   readonly local?: boolean;
   /** For a chain that settles on another one: the id of that chain. */
   readonly sourceId?: number;
+  /** For a chain of the OP Stack: its contracts on the chain of `sourceId`. */
+  readonly opStack?: OpStackContracts;
 }
 
 /**
@@ -82,8 +92,20 @@ export interface Chain extends Any {
 }
 
 /**
- * A chain from its fields. The fields are kept as they are given, and nothing is asked of any
- * node: a chain that is wrong shows when a transport is checked against it.
+ * A chain of the OP Stack: it says which chain it settles on, and where its contracts are there.
+ * `Deposit` and `Withdrawal` of `@ethect/core/op-stack` take one, and refuse any other chain.
  */
-export const make = (fields: Fields): Chain =>
-  Object.assign(Object.create(Pipeable.Prototype) as Chain, fields);
+export interface OpStack extends Chain {
+  readonly sourceId: number;
+  readonly opStack: OpStackContracts;
+}
+
+/**
+ * A chain from its fields. The fields are kept as they are given, and nothing is asked of any
+ * node: a chain that is wrong shows when a transport is checked against it. Fields with a
+ * `sourceId` and `opStack` make an {@link OpStack} chain.
+ */
+export const make: {
+  (fields: Fields & Pick<OpStack, "sourceId" | "opStack">): OpStack;
+  (fields: Fields): Chain;
+} = (fields: Fields): OpStack => Object.assign(Object.create(Pipeable.Prototype), fields);

@@ -8,6 +8,8 @@ export * from "./chains/base.ts";
 export * from "./chains/baseSepolia.ts";
 export * from "./chains/optimism.ts";
 export * from "./chains/optimismSepolia.ts";
+export * from "./chains/unichain.ts";
+export * from "./chains/unichainSepolia.ts";
 export * from "./chains/arbitrum.ts";
 export * from "./chains/arbitrumSepolia.ts";
 export * from "./chains/polygon.ts";

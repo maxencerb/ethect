@@ -3,7 +3,7 @@ import { Duration, Pipeable } from "effect";
 import * as viem from "viem/chains";
 import { address as MULTICALL3 } from "../src/call/batching/multicall3.ts";
 import * as chains from "../src/chains.ts";
-import { Chain } from "../src/index.ts";
+import { type Address, Chain } from "../src/index.ts";
 
 const names = [
   "mainnet",
@@ -12,6 +12,8 @@ const names = [
   "baseSepolia",
   "optimism",
   "optimismSepolia",
+  "unichain",
+  "unichainSepolia",
   "arbitrum",
   "arbitrumSepolia",
   "polygon",
@@ -30,6 +32,15 @@ const ported = (chain: viem.Chain) => {
       };
     }
   }
+  // viem says where a contract of the chain it settles on is by the id of that chain
+  const onSource = (name: "portal" | "l1StandardBridge") => {
+    const byChain = chain.contracts?.[name] as
+      | { readonly [id: number]: { readonly address: string } }
+      | undefined;
+    return byChain?.[chain.sourceId ?? 0]?.address.toLowerCase() as Address.Address | undefined;
+  };
+  const portal = onSource("portal");
+  const l1StandardBridge = onSource("l1StandardBridge");
   const webSocket = chain.rpcUrls.default.webSocket;
   const explorer = chain.blockExplorers?.default;
   return {
@@ -45,6 +56,9 @@ const ported = (chain: viem.Chain) => {
     ...(Object.keys(contracts).length === 0 ? {} : { contracts }),
     ...(chain.testnet === true ? { testnet: true } : {}),
     ...(chain.sourceId === undefined ? {} : { sourceId: chain.sourceId }),
+    ...(portal === undefined || l1StandardBridge === undefined
+      ? {}
+      : { opStack: { portal, l1StandardBridge } }),
   };
 };
 
@@ -60,13 +74,13 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
 };
 
 describe("the chains of @ethect/core/chains", () => {
-  it("are these ten", () => {
+  it("are these twelve", () => {
     assert.deepStrictEqual(Object.keys(chains).sort(), [...names].sort());
   });
 
   it.each(names)("%s says what viem says of it", (name) => {
     const chain = chains[name];
-    assert.deepStrictEqual({ ...chain }, { ...ported(viem[name]), ...beside[name] });
+    assert.deepStrictEqual<Chain.Fields>({ ...chain }, { ...ported(viem[name]), ...beside[name] });
   });
 
   it.each(names)("%s is plain data that pipes", (name) => {
@@ -99,8 +113,10 @@ describe("the chains of @ethect/core/chains", () => {
       }
       const multicall3 = chain.contracts?.multicall3;
       assert.strictEqual(multicall3?.address, MULTICALL3, chain.name);
-      // a block before which nothing is asked of it
-      assert.isAbove(Number(multicall3?.blockCreated), 0, chain.name);
+      // a block before which nothing is asked of it: on Unichain, it is there from the first one
+      const first = chain === chains.unichain || chain === chains.unichainSepolia;
+      if (first) assert.strictEqual(multicall3?.blockCreated, 0n, chain.name);
+      else assert.isAbove(Number(multicall3?.blockCreated), 0, chain.name);
     }
   });
 
@@ -114,7 +130,7 @@ describe("the chains of @ethect/core/chains", () => {
         .filter((chain) => chain.testnet === true)
         .map((chain) => chain.id)
         .sort((a, b) => a - b),
-      [84_532, 421_614, 11_155_111, 11_155_420],
+      [1301, 84_532, 421_614, 11_155_111, 11_155_420],
     );
   });
 });

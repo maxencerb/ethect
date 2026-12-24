@@ -10,6 +10,9 @@
  * - each contract has no code in the block before its `blockCreated`, and has code in it
  *   (`eth_getCode` at both blocks). The reader trusts this: it asks Multicall3 nothing before
  *   that block, and does not ask whether it is there from that block on;
+ * - for a chain of the OP Stack, the portal and the bridge it names are its own: read on the
+ *   chain it settles on, from the portal to the SystemConfig, which names both back and says
+ *   which chain they are of;
  * - the time between blocks, measured over the last thousand, is near the `blockTime` of the
  *   chain. The block time only sets how often a watcher asks before it has seen two blocks.
  *
@@ -23,7 +26,7 @@
  * Only the host of a node is printed: a URL may hold a key.
  */
 import { Duration } from "effect";
-import type { Chain, Deployment } from "../src/chain/Chain.ts";
+import type { Chain, Deployment, OpStackContracts } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
 
 /** What a node answered, or why there is no answer. */
@@ -107,7 +110,11 @@ const deployment = async (
   const label = `${name.padEnd(22)}created in ${String(given.blockCreated).padEnd(10)}`;
   const unanswered: Array<string> = [];
   for (const url of nodes) {
-    const before = await codeAt(url, given, given.blockCreated - 1n);
+    // a contract of the first block has no block before it
+    const before =
+      given.blockCreated === 0n
+        ? { ok: true as const, value: false }
+        : await codeAt(url, given, given.blockCreated - 1n);
     const at = before.ok ? await codeAt(url, given, given.blockCreated) : before;
     if (!before.ok || !at.ok) {
       unanswered.push(`${hostOf(url)}: ${!before.ok ? before.why : !at.ok ? at.why : ""}`);
@@ -117,6 +124,56 @@ const deployment = async (
       return { text: `${label}WRONG: there is code one block before`, failed: true };
     if (!at.value) return { text: `${label}WRONG: there is no code in that block`, failed: true };
     return { text: `${label}verified at ${hostOf(url)}`, failed: false };
+  }
+  return { text: `${label}NOT VERIFIED (${unanswered.join("; ")})`, failed: true };
+};
+
+/** The functions the check reads, by selector: `cast sig "systemConfig()"`. */
+const SYSTEM_CONFIG = "0x33d7e2bd";
+const OPTIMISM_PORTAL = "0x0a49cb03";
+const L1_STANDARD_BRIDGE = "0x078f29cf";
+const L2_CHAIN_ID = "0xd6ae3cd5";
+
+/** The word a function of a contract gives, in lowercase hex without what fills it. */
+const wordOf = async (url: string, to: string, data: string): Promise<Answer<string>> => {
+  const answer = await ask(url, "eth_call", [{ to, data }, "latest"]);
+  if (!answer.ok) return answer;
+  if (typeof answer.value !== "string" || answer.value.length !== 66)
+    return { ok: false, why: "not a word" };
+  return { ok: true, value: answer.value.slice(2) };
+};
+
+const addressIn = (word: string): string => `0x${word.slice(24)}`.toLowerCase();
+
+/** The bridge of a chain of the OP Stack, on the chain it settles on. */
+const bridge = async (chain: Chain, given: OpStackContracts): Promise<Line> => {
+  const label = "portal and bridge".padEnd(22);
+  const settling = Object.values(chains).find(({ id }) => id === chain.sourceId);
+  if (settling === undefined) return { text: `${label}WRONG: settles on no chain`, failed: true };
+  const unanswered: Array<string> = [];
+  for (const url of nodesOf(settling)) {
+    const config = await wordOf(url, given.portal, SYSTEM_CONFIG);
+    if (!config.ok) {
+      unanswered.push(`${hostOf(url)}: ${config.why}`);
+      continue;
+    }
+    const at = addressIn(config.value);
+    const [portal, l1Bridge, id] = await Promise.all([
+      wordOf(url, at, OPTIMISM_PORTAL),
+      wordOf(url, at, L1_STANDARD_BRIDGE),
+      wordOf(url, at, L2_CHAIN_ID),
+    ]);
+    if (!portal.ok || !l1Bridge.ok || !id.ok) {
+      unanswered.push(`${hostOf(url)}: the SystemConfig did not answer`);
+      continue;
+    }
+    if (Number(`0x${id.value}`) !== chain.id)
+      return { text: `${label}WRONG: of chain ${Number(`0x${id.value}`)}`, failed: true };
+    if (addressIn(portal.value) !== given.portal.toLowerCase())
+      return { text: `${label}WRONG: the portal is ${addressIn(portal.value)}`, failed: true };
+    if (addressIn(l1Bridge.value) !== given.l1StandardBridge.toLowerCase())
+      return { text: `${label}WRONG: the bridge is ${addressIn(l1Bridge.value)}`, failed: true };
+    return { text: `${label}verified on ${settling.name}, at ${hostOf(url)}`, failed: false };
   }
   return { text: `${label}NOT VERIFIED (${unanswered.join("; ")})`, failed: true };
 };
@@ -183,6 +240,7 @@ const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {
   const lines: Array<Line> = [];
   for (const [name, given] of Object.entries(chain.contracts ?? {}))
     if (given !== undefined) lines.push(await deployment(name, given, ordered));
+  if (chain.opStack !== undefined) lines.push(await bridge(chain, chain.opStack));
   lines.push(await blocks(chain, node.value));
   return lines;
 };

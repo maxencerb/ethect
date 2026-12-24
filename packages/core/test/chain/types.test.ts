@@ -102,14 +102,22 @@ describe("types of blocks and chains", () => {
       readonly testnet?: boolean;
       readonly local?: boolean;
       readonly sourceId?: number;
+      readonly opStack?: Chain.OpStackContracts;
     }>();
     expectTypeOf<Chain.Deployment>().toEqualTypeOf<{
       readonly address: Address.Address;
       readonly blockCreated: bigint;
     }>();
-    expectTypeOf(Chain.make).toEqualTypeOf<(fields: Chain.Fields) => Chain.Chain>();
+    expectTypeOf(Chain.make).toEqualTypeOf<{
+      (fields: Chain.Fields & Pick<Chain.OpStack, "sourceId" | "opStack">): Chain.OpStack;
+      (fields: Chain.Fields): Chain.Chain;
+    }>();
     expectTypeOf<Chain.Chain>().toExtend<Chain.Fields & Pipeable.Pipeable>();
-    expectTypeOf(base).toEqualTypeOf<Chain.Chain>();
+    expectTypeOf(mainnet).toEqualTypeOf<Chain.Chain>();
+    // a chain of the OP Stack says where its contracts are, and is a chain like any other
+    expectTypeOf(base).toEqualTypeOf<Chain.OpStack>();
+    expectTypeOf<Chain.OpStack>().toExtend<Chain.Chain>();
+    expectTypeOf<Chain.Chain>().not.toExtend<Chain.OpStack>();
     // a chain alone says that it has no transport, and one with a transport is no chain alone
     expectTypeOf<Chain.Chain["transport"]>().toEqualTypeOf<undefined>();
     expectTypeOf<Chain.Any["transport"]>().toEqualTypeOf<unknown>();
