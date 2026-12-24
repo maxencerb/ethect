@@ -46,12 +46,12 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
 A transport takes its network access from a layer you provide, which is how one library runs
 on every platform.
 
-| Transport | Needs | Provide | From |
-| --- | --- | --- | --- |
-| [`Transport.http`](/reference/transport/http/) | an `HttpClient` | `FetchHttpClient.layer` | `effect/http` |
-| [`Transport.webSocket`](/reference/transport/web-socket/) | a `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal` | `effect/socket` |
-| [`Transport.ipc`](/reference/transport/ipc/) | a `Socket` | `NodeSocket.layerNet({ path })` | `@effect/platform-node` |
-| [`Transport.eip1193`](/reference/transport/eip1193/) | nothing | | |
+| Transport | Provide |
+| --- | --- |
+| [`Transport.http`](/reference/transport/http/) | an `HttpClient`: `FetchHttpClient.layer`, from `effect/http` |
+| [`Transport.webSocket`](/reference/transport/web-socket/) | a `WebSocketConstructor`: `Socket.layerWebSocketConstructorGlobal`, from `effect/socket` |
+| [`Transport.ipc`](/reference/transport/ipc/) | a `Socket`: `NodeSocket.layerNet({ path })`, from `@effect/platform-node` |
+| [`Transport.eip1193`](/reference/transport/eip1193/) | nothing |
 
 The first two ship with `effect` and use the global `fetch` and `WebSocket`. IPC needs the
 platform package:

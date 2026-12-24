@@ -6,16 +6,16 @@ description: The eight methods that write the state of an account directly. Its 
 The eight methods that write the state of an account directly: its balance, its ERC-20 balances
 and allowances, its code, its nonce and its storage.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setBalance`](#setbalance) | `anvil_setBalance` | `null` | Sets the balance of an account, in wei. |
-| [`addBalance`](#addbalance) | `anvil_addBalance` | `null` | Adds to the balance of an account, in wei. |
-| [`dealERC20`](#dealerc20) | `anvil_dealERC20` | `null` | Sets an account's balance of an ERC-20 token. |
-| [`setERC20Balance`](#seterc20balance) | `anvil_setERC20Balance` | `null` | The same, under its other name. |
-| [`setERC20Allowance`](#seterc20allowance) | `anvil_setERC20Allowance` | `null` | Sets an ERC-20 allowance. |
-| [`setCode`](#setcode) | `anvil_setCode` | `null` | Sets the code of an account. |
-| [`setNonce`](#setnonce) | `anvil_setNonce` | `null` | Sets the nonce of an account. |
-| [`setStorageAt`](#setstorageat) | `anvil_setStorageAt` | `boolean` | Writes one storage slot of an account. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setBalance`](#setbalance) | `null` | Sets the balance of an account, in wei. |
+| [`addBalance`](#addbalance) | `null` | Adds to the balance of an account, in wei. |
+| [`dealERC20`](#dealerc20) | `null` | Sets an account's balance of an ERC-20 token. |
+| [`setERC20Balance`](#seterc20balance) | `null` | The same, under its other name. |
+| [`setERC20Allowance`](#seterc20allowance) | `null` | Sets an ERC-20 allowance. |
+| [`setCode`](#setcode) | `null` | Sets the code of an account. |
+| [`setNonce`](#setnonce) | `null` | Sets the nonce of an account. |
+| [`setStorageAt`](#setstorageat) | `boolean` | Writes one storage slot of an account. |
 
 Each takes the account first, as an [`Address.Address`](/reference/primitives/address/), and
 returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). The

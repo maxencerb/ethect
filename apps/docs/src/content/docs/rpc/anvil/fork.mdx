@@ -6,10 +6,10 @@ description: The two methods that make a running test node a fork of another cha
 The two methods that make a running test node a fork of another chain, or start its chain anew:
 the endpoint to fork from, and the reset that applies it.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setRpcUrl`](#setrpcurl) | `anvil_setRpcUrl` | `null` | Sets the endpoint the node forks from. |
-| [`reset`](#reset) | `anvil_reset` | `null` | Starts the chain anew, as a fork or not. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setRpcUrl`](#setrpcurl) | `null` | Sets the endpoint the node forks from. |
+| [`reset`](#reset) | `null` | Starts the chain anew, as a fork or not. |
 
 Each returns an [`Effect<null, Method.Error, Transport>`](/rpc/method/#calling-a-method).
 

@@ -20,10 +20,10 @@ const remaining = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `SyncStatus.schema` | `SyncStatus.SyncStatus` | `false`, or a `SyncStatus.Progress` | [`Eth.syncing`](/rpc/eth/syncing/), and as one of the forms [`Eth.subscribe.syncing`](/rpc/eth/subscribe/syncing/) pushes |
-| `SyncStatus.progressSchema` | `SyncStatus.Progress` | how far a syncing node has come | as the other member of `SyncStatus.SyncStatus` |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `SyncStatus.schema`, `SyncStatus.SyncStatus` | `false`, or a `SyncStatus.Progress` | [`Eth.syncing`](/rpc/eth/syncing/), and as one of the forms [`Eth.subscribe.syncing`](/rpc/eth/subscribe/syncing/) pushes |
+| `SyncStatus.progressSchema`, `SyncStatus.Progress` | how far a syncing node has come | as the other member of `SyncStatus.SyncStatus` |
 
 Import a type to name it in your own signatures.
 

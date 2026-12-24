@@ -7,12 +7,12 @@ The four methods about what the user lets an app do: read, ask for and give back
 permissions on methods (EIP-2255), and ask for a session key to act for the user (ERC-7715, a
 draft).
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getPermissions`](#getpermissions) | `wallet_getPermissions` | `Permission[]` | The permissions the user gave the app. |
-| [`requestPermissions`](#requestpermissions) | `wallet_requestPermissions` | `Permission[]` | Asks the user for permissions, and returns the ones given. |
-| [`revokePermissions`](#revokepermissions) | `wallet_revokePermissions` | `void` | Gives permissions back. |
-| [`grantPermissions`](#grantpermissions) | `wallet_grantPermissions` | `PermissionGrant` | Asks the user to let a session key or account act for them. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getPermissions`](#getpermissions) | `Permission[]` | The permissions the user gave the app. |
+| [`requestPermissions`](#requestpermissions) | `Permission[]` | Asks the user for permissions, and returns the ones given. |
+| [`revokePermissions`](#revokepermissions) | `void` | Gives permissions back. |
+| [`grantPermissions`](#grantpermissions) | `PermissionGrant` | Asks the user to let a session key or account act for them. |
 
 Each method returns an
 [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). The first three

@@ -20,19 +20,19 @@ transaction, and TypeScript only lets you read it once the type is known.
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `Transaction.schema` | `Transaction.Transaction` | any transaction: the union of the six below | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/), the [other lookups](/rpc/eth/transaction-lookups/), [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
-| `Transaction.legacySchema` | `Transaction.Legacy` | a transaction from before typed transactions | as a member of the union |
-| `Transaction.eip2930Schema` | `Transaction.Eip2930` | a gas price and an access list | as a member of the union |
-| `Transaction.eip1559Schema` | `Transaction.Eip1559` | a fee cap and a priority fee | as a member of the union |
-| `Transaction.eip4844Schema` | `Transaction.Eip4844` | a transaction that carries blobs | as a member of the union |
-| `Transaction.eip7702Schema` | `Transaction.Eip7702` | a transaction that sets code on the accounts that authorized it | as a member of the union |
-| `Transaction.unknownSchema` | `Transaction.Unknown` | a transaction of a type ethect has no name for | as a member of the union |
-| `Transaction.unsignedSchema` | `Transaction.Unsigned` | any of the five named types before it is signed | [`Eth.fillTransaction`](/rpc/eth/fill-transaction/), as `tx` |
-| `Transaction.typeSchema` | `Transaction.Type` | the five type names | the two schemas below |
-| `Transaction.unknownTypeSchema` | a `Hex` | the raw type byte of a type that has no name | `Transaction.unknownSchema` |
-| `Transaction.anyTypeSchema` | `Transaction.Type` or a `Hex` | a type name, or a raw type byte | `type` of a [`Receipt`](/rpc/types/receipt/) and of a [`TransactionRequest`](/rpc/types/transaction-request/) |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `Transaction.schema`, `Transaction.Transaction` | any transaction: the union of the six below | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/), the [other lookups](/rpc/eth/transaction-lookups/), [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
+| `Transaction.legacySchema`, `Transaction.Legacy` | a transaction from before typed transactions | as a member of the union |
+| `Transaction.eip2930Schema`, `Transaction.Eip2930` | a gas price and an access list | as a member of the union |
+| `Transaction.eip1559Schema`, `Transaction.Eip1559` | a fee cap and a priority fee | as a member of the union |
+| `Transaction.eip4844Schema`, `Transaction.Eip4844` | a transaction that carries blobs | as a member of the union |
+| `Transaction.eip7702Schema`, `Transaction.Eip7702` | a transaction that sets code on the accounts that authorized it | as a member of the union |
+| `Transaction.unknownSchema`, `Transaction.Unknown` | a transaction of a type ethect has no name for | as a member of the union |
+| `Transaction.unsignedSchema`, `Transaction.Unsigned` | any of the five named types before it is signed | [`Eth.fillTransaction`](/rpc/eth/fill-transaction/), as `tx` |
+| `Transaction.typeSchema`, `Transaction.Type` | the five type names | the two schemas below |
+| `Transaction.unknownTypeSchema` | the raw type byte of a type that has no name, a `Hex` | `Transaction.unknownSchema` |
+| `Transaction.anyTypeSchema` | a type name, or a raw type byte: `Transaction.Type` or a `Hex` | `type` of a [`Receipt`](/rpc/types/receipt/) and of a [`TransactionRequest`](/rpc/types/transaction-request/) |
 
 ## Types
 
@@ -98,22 +98,22 @@ Every shape has these.
 
 What each shape adds to the common fields.
 
-| Field | Type | `legacy` | `eip2930` | `eip1559` | `eip4844` | `eip7702` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `chainId` | `number` | optional | yes | yes | yes | yes |
-| `gasPrice` | `bigint` | yes | yes | optional | optional | optional |
-| `accessList` | [`AccessList`](/rpc/types/access-list/) | | yes | yes | yes | yes |
-| `yParity` | `number` | | optional | optional | optional | optional |
-| `maxFeePerGas` | `bigint` | | | yes | yes | yes |
-| `maxPriorityFeePerGas` | `bigint` | | | yes | yes | yes |
-| `maxFeePerBlobGas` | `bigint` | | | | yes | |
-| `blobVersionedHashes` | `ReadonlyArray<Hash>` | | | | yes | |
-| `authorizationList` | `ReadonlyArray<`[`Authorization`](/rpc/types/authorization/)`>` | | | | | yes |
+| Field | Type | On |
+| --- | --- | --- |
+| `chainId` | `number` | every type. Optional on `legacy` |
+| `gasPrice` | `bigint` | `legacy` and `eip2930`. Optional on the three others |
+| `accessList` | [`AccessList`](/rpc/types/access-list/) | every type but `legacy` |
+| `yParity` | `number` (optional) | every type but `legacy` |
+| `maxFeePerGas` | `bigint` | `eip1559`, `eip4844` and `eip7702` |
+| `maxPriorityFeePerGas` | `bigint` | `eip1559`, `eip4844` and `eip7702` |
+| `maxFeePerBlobGas` | `bigint` | `eip4844` |
+| `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844` |
+| `authorizationList` | `ReadonlyArray<`[`Authorization`](/rpc/types/authorization/)`>` | `eip7702` |
 
 A typed transaction a node sends without an `accessList`, as zkSync Era does for one that
 has none, decodes with `accessList: []`.
 
-An empty cell means the field does not exist on that shape. In `eip4844` and `eip7702`, `to`
+A field does not exist on a type its row does not name. In `eip4844` and `eip7702`, `to`
 is an `Address` and never `null`: neither type can create a contract.
 
 `Transaction.Unknown` has the common fields only, and its `r` and `s` are optional: a chain's

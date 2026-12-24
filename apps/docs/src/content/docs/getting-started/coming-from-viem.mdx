@@ -3,8 +3,8 @@ title: Coming from viem
 description: Each viem and wagmi function you know and its counterpart in ethect, for contracts, transactions, events, wallets, units and names. What works differently, and what has no counterpart yet.
 ---
 
-This page maps what you know to its counterpart. The names of viem were checked against viem
-2.58. The names of wagmi are from memory: wagmi is not installed in the repository of ethect.
+This page maps what you know to its counterpart. It was checked against viem 2.58 and
+wagmi 3.7.
 
 ## A client becomes a program and its layers
 
@@ -84,25 +84,24 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 
 | viem | ethect | What differs |
 | --- | --- | --- |
-| `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract: a function of an address, with its functions, events and errors on it. `Vault(address).deposit(…)`, `Vault.Deposit` |
+| `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract, with its functions, events and errors on it: `Vault.deposit`, `Vault.Deposit`. `Vault(address)` puts it at an address |
 | a JSON ABI `as const` | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | The same object works |
-| `erc20Abi` | [`Erc20`](/reference/standards/erc20/) | A contract: its definitions, and a function that puts them at an address, `Erc20(address).balanceOf(owner)`. The same items |
+| `erc20Abi` | [`Erc20`](/reference/standards/erc20/) | A contract, with the same items |
 | `erc721Abi` | [`Erc721`](/reference/standards/erc721/) | `safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
 | `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`Contract.extend`](/reference/contract/extend/) adds those of a token. `ApprovalForAll` has `owner` |
 | `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/) | The same items. `Deposit` has `owner`, as the EIP names it |
 | `getContract` | a [contract](/reference/contract/) called with an address: `Vault(address)` | It holds no client: the node comes from the layer |
 | `readContract` | [`yield* Erc20(address).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
-| `readContract` with `blockNumber`, `account`, `stateOverride` | [`read.pipe(Call.block(n), Call.from(account), Call.stateOverride(state))`](/reference/call/options/) | Piped on a whole program, they hold for every read inside it |
+| `readContract` with `blockNumber`, `account`, `stateOverride` | [`Call.block`, `Call.from`, `Call.stateOverride`](/reference/call/options/), piped on the read | On a whole program, they hold for every read inside it |
 | `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
 | `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
-| `writeContract` | [`Erc20(address).transfer(recipient, amount).pipe(Tx.send)`](/reference/tx/send/) | It waits for the block and gives the receipt |
+| `writeContract` | [`Tx.send`](/reference/tx/send/), piped on `Erc20(address).transfer(to, amount)` | It waits for the block and gives the receipt |
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it |
 | `deployContract` | [`Tx.send({ data: bytecode })`](/reference/tx/send/): a call without `to` | The arguments of the constructor go after the code, encoded with [`Abi.encode`](/reference/abi/encode/) |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
 | `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
-| `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
 
 See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/).
 
@@ -148,17 +147,17 @@ Like viem, `Ev.watch` and `Block.watch` poll over HTTP and are pushed over a Web
 
 ## Wallets and connection
 
-The wagmi names are from memory. [Let the user pick a wallet](/guides/wallet-selection/) builds
-a picker with the ethect side of this table.
+[Let the user pick a wallet](/guides/wallet-selection/) builds a picker with the ethect side of
+this table.
 
 | viem or wagmi | ethect |
 | --- | --- |
 | wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#the-setup) has them in one file |
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
-| wagmi `useAccount`, `watchAccount` | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
+| wagmi `useConnection`, `watchConnection`, which were `useAccount` and `watchAccount` before wagmi 3 | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
-| wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
+| wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
 | wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toCookie(state)`](/reference/connection/cookie/) writes the cookie, and [`Connection.fromCookie(cookies)`](/reference/connection/cookie/#fromcookie) reads it for `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
@@ -225,7 +224,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 | viem | ethect |
 | --- | --- |
-| `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields. `TxReverted` with a `reason` in a send |
+| `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields, [caught by its tag](/guides/errors/). `TxReverted` with a `reason` in a send |
 | `UserRejectedRequestError` | [`SignerRejected`](/reference/signer/) |
 | `RpcRequestError`, and a class per code | [`RpcError`](/reference/errors/rpc-error/), with a `reason` per code |
 | `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
@@ -237,12 +236,12 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 | viem | ethect | What differs |
 | --- | --- | --- |
-| `createPublicClient({ chain, transport: http(url) })` | [`Transport.layer(chain.pipe(Transport.http(url)))`](/reference/transport/layer/) | A layer, and no client. A node on another chain fails it |
+| `createPublicClient({ chain, transport: http(url) })` | [`Transport.layer`](/reference/transport/layer/) of `chain.pipe(Transport.http(url))` | A layer, and no client. A node on another chain fails it |
 | `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | No timeout and no retry by default. viem times out after 10 seconds and retries |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |
-| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer(provider)`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
+| `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
 | a client per chain | [`Transport.chains([mainnet, base])`](/reference/transport/chains/) | A part of the program says its chain with `Transport.on(base)` |
 | `fallback([…])` | [`Transport.fallback([…])`](/reference/transport/fallback/) | It moves on from a failure of the node, and never from a revert. A member that failed is asked after the others for 30 seconds |
 | `fallback([…], { shouldThrow })` | the `when` of `Transport.fallback` | The opposite question: whether another node is worth asking |

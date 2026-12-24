@@ -34,11 +34,11 @@ const context = Wallet.grantPermissions(payload).pipe(
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `PermissionGrant.payloadSchema` | `PermissionGrant.Payload` | what to grant, until when and to whom | passed to [`Wallet.grantPermissions`](/rpc/wallet/permissions/#grantpermissions) |
-| `PermissionGrant.schema` | `PermissionGrant.PermissionGrant` | what the wallet granted | returned by [`Wallet.grantPermissions`](/rpc/wallet/permissions/#grantpermissions) |
-| `PermissionGrant.permissionSchema` | `PermissionGrant.Permission` | one permission, with its policies | the entries of `permissions` and of `grantedPermissions` |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `PermissionGrant.payloadSchema`, `PermissionGrant.Payload` | what to grant, until when and to whom | passed to [`Wallet.grantPermissions`](/rpc/wallet/permissions/#grantpermissions) |
+| `PermissionGrant.schema`, `PermissionGrant.PermissionGrant` | what the wallet granted | returned by [`Wallet.grantPermissions`](/rpc/wallet/permissions/#grantpermissions) |
+| `PermissionGrant.permissionSchema`, `PermissionGrant.Permission` | one permission, with its policies | the entries of `permissions` and of `grantedPermissions` |
 
 ## Payload fields
 

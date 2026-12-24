@@ -6,11 +6,11 @@ description: The three methods about the test node itself. How it is set up, wha
 The three methods about the test node itself: how it is set up, what identifies it, and whether
 it logs the requests it gets.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`nodeInfo`](#nodeinfo) | `anvil_nodeInfo` | `NodeInfo` | How the node is set up: its head, hard fork and fees, and the endpoint it forks. |
-| [`metadata`](#metadata) | `anvil_metadata` | `NodeMetadata` | What identifies the node: its version, chain and head, its fork, its snapshots. |
-| [`setLoggingEnabled`](#setloggingenabled) | `anvil_setLoggingEnabled` | `null` | Turns the node's logging of requests on or off. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`nodeInfo`](#nodeinfo) | `NodeInfo` | How the node is set up: its head, hard fork and fees, and the endpoint it forks. |
+| [`metadata`](#metadata) | `NodeMetadata` | What identifies the node: its version, chain and head, its fork, its snapshots. |
+| [`setLoggingEnabled`](#setloggingenabled) | `null` | Turns the node's logging of requests on or off. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).
 

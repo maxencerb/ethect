@@ -24,11 +24,11 @@ const added = Wallet.addSubAccount({ version: "1", account }).pipe(
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `SubAccount.payloadSchema` | `SubAccount.Payload` | the account to add, in one of three shapes | passed to [`Wallet.addSubAccount`](/rpc/wallet/connections/#addsubaccount) |
-| `SubAccount.schema` | `SubAccount.SubAccount` | a sub-account the wallet tracks | returned by [`Wallet.addSubAccount`](/rpc/wallet/connections/#addsubaccount) |
-| `SubAccount.keySchema` | `SubAccount.Key` | a key that signs for a sub-account | the `keys` of a `"create"` payload |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `SubAccount.payloadSchema`, `SubAccount.Payload` | the account to add, in one of three shapes | passed to [`Wallet.addSubAccount`](/rpc/wallet/connections/#addsubaccount) |
+| `SubAccount.schema`, `SubAccount.SubAccount` | a sub-account the wallet tracks | returned by [`Wallet.addSubAccount`](/rpc/wallet/connections/#addsubaccount) |
+| `SubAccount.keySchema`, `SubAccount.Key` | a key that signs for a sub-account | the `keys` of a `"create"` payload |
 
 ## Payload fields
 

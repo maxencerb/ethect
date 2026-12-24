@@ -42,12 +42,12 @@ wire name without its prefix: `txpool_status` is `Txpool.status`.
 
 ## Methods
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`status`](#status) | `txpool_status` | `TransactionPool.Status` | How many transactions are pending and how many are queued. |
-| [`content`](#content) | `txpool_content` | `TransactionPool` | Every transaction in the pool, by sender then by nonce. |
-| [`contentFrom`](#contentfrom) | `txpool_contentFrom` | `TransactionPool.From` | The transactions of one sender in the pool, by nonce. |
-| [`inspect`](#inspect) | `txpool_inspect` | `TransactionPool.Inspect` | Every transaction in the pool as a line of text. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`status`](#status) | `TransactionPool.Status` | How many transactions are pending and how many are queued. |
+| [`content`](#content) | `TransactionPool` | Every transaction in the pool, by sender then by nonce. |
+| [`contentFrom`](#contentfrom) | `TransactionPool.From` | The transactions of one sender in the pool, by nonce. |
+| [`inspect`](#inspect) | `TransactionPool.Inspect` | Every transaction in the pool as a line of text. |
 
 The pool has two parts. A `pending` transaction can be mined now. A `queued` one waits for an
 earlier nonce of its sender. The four result types are on the

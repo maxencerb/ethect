@@ -40,41 +40,41 @@ The exception is `wallet_sendTransaction`, which is
 
 ## Accounts
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`requestAccounts`](/rpc/wallet/request-accounts/) | `eth_requestAccounts` | `Address[]` | Asks the user to connect accounts to the app (EIP-1102). |
-| [`connect`](/rpc/wallet/connections/#connect) | `wallet_connect` | `{ accounts }` | Connects accounts and asks for capabilities in the same prompt (ERC-7846, a draft). |
-| [`disconnect`](/rpc/wallet/connections/#disconnect) | `wallet_disconnect` | `void` | Disconnects the app's accounts (ERC-7846, a draft). |
-| [`addSubAccount`](/rpc/wallet/connections/#addsubaccount) | `wallet_addSubAccount` | `SubAccount` | Has the wallet create or track an account that its main account owns (ERC-7895, a draft). |
-| [`getPermissions`](/rpc/wallet/permissions/#getpermissions) | `wallet_getPermissions` | `Permission[]` | The permissions the user gave the app (EIP-2255). |
-| [`requestPermissions`](/rpc/wallet/permissions/#requestpermissions) | `wallet_requestPermissions` | `Permission[]` | Asks the user for permissions (EIP-2255). |
-| [`revokePermissions`](/rpc/wallet/permissions/#revokepermissions) | `wallet_revokePermissions` | `void` | Gives permissions back. |
-| [`grantPermissions`](/rpc/wallet/permissions/#grantpermissions) | `wallet_grantPermissions` | `PermissionGrant` | Asks the user to let a session key or account act for them (ERC-7715, a draft). |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`requestAccounts`](/rpc/wallet/request-accounts/) | `Address[]` | Asks the user to connect accounts to the app (EIP-1102). |
+| [`connect`](/rpc/wallet/connections/#connect) | `{ accounts }` | Connects accounts and asks for capabilities in the same prompt (ERC-7846, a draft). |
+| [`disconnect`](/rpc/wallet/connections/#disconnect) | `void` | Disconnects the app's accounts (ERC-7846, a draft). |
+| [`addSubAccount`](/rpc/wallet/connections/#addsubaccount) | `SubAccount` | Has the wallet create or track an account that its main account owns (ERC-7895, a draft). |
+| [`getPermissions`](/rpc/wallet/permissions/#getpermissions) | `Permission[]` | The permissions the user gave the app (EIP-2255). |
+| [`requestPermissions`](/rpc/wallet/permissions/#requestpermissions) | `Permission[]` | Asks the user for permissions (EIP-2255). |
+| [`revokePermissions`](/rpc/wallet/permissions/#revokepermissions) | `void` | Gives permissions back. |
+| [`grantPermissions`](/rpc/wallet/permissions/#grantpermissions) | `PermissionGrant` | Asks the user to let a session key or account act for them (ERC-7715, a draft). |
 
 ## Chains and assets
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/) | `wallet_switchEthereumChain` | `void` | Asks the wallet to make a chain its active one (EIP-3326). |
-| [`addEthereumChain`](/rpc/wallet/add-ethereum-chain/) | `wallet_addEthereumChain` | `void` | Suggests a chain for the wallet to add (EIP-3085). |
-| [`watchAsset`](/rpc/wallet/watch-asset/) | `wallet_watchAsset` | `boolean` | Suggests a token for the wallet to track (EIP-747). |
-| [`getAssets`](/rpc/wallet/get-assets/) | `wallet_getAssets` | assets by chain | The assets the wallet holds for an account (ERC-7811, a draft). |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/) | `void` | Asks the wallet to make a chain its active one (EIP-3326). |
+| [`addEthereumChain`](/rpc/wallet/add-ethereum-chain/) | `void` | Suggests a chain for the wallet to add (EIP-3085). |
+| [`watchAsset`](/rpc/wallet/watch-asset/) | `boolean` | Suggests a token for the wallet to track (EIP-747). |
+| [`getAssets`](/rpc/wallet/get-assets/) | assets by chain | The assets the wallet holds for an account (ERC-7811, a draft). |
 
 ## Signing and sending
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`personalSign`](/rpc/wallet/personal-sign/) | `personal_sign` | `Hex` | Signs a message with an account's key (EIP-191). |
-| [`walletSendTransaction`](/rpc/wallet/wallet-send-transaction/) | `wallet_sendTransaction` | `Hash` | `eth_sendTransaction` under the name some wallets serve it by. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`personalSign`](/rpc/wallet/personal-sign/) | `Hex` | Signs a message with an account's key (EIP-191). |
+| [`walletSendTransaction`](/rpc/wallet/wallet-send-transaction/) | `Hash` | `eth_sendTransaction` under the name some wallets serve it by. |
 
 ## Call batches
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`sendCalls`](/rpc/wallet/send-calls/) | `wallet_sendCalls` | `{ id }` | Asks the wallet to send a batch of calls (EIP-5792). |
-| [`getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) | `wallet_getCallsStatus` | `CallsStatus` | Where a batch stands, with its receipts once included. |
-| [`showCallsStatus`](/rpc/wallet/calls-status/#showcallsstatus) | `wallet_showCallsStatus` | `void` | Has the wallet show the user where a batch stands. |
-| [`getCapabilities`](/rpc/wallet/get-capabilities/) | `wallet_getCapabilities` | capabilities by chain | What the wallet can do for an account. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`sendCalls`](/rpc/wallet/send-calls/) | `{ id }` | Asks the wallet to send a batch of calls (EIP-5792). |
+| [`getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) | `CallsStatus` | Where a batch stands, with its receipts once included. |
+| [`showCallsStatus`](/rpc/wallet/calls-status/#showcallsstatus) | `void` | Has the wallet show the user where a batch stands. |
+| [`getCapabilities`](/rpc/wallet/get-capabilities/) | capabilities by chain | What the wallet can do for an account. |
 
 ## Shared with Eth
 
@@ -89,19 +89,19 @@ const same = Wallet.chainId === Eth.chainId; // true
 
 Each one is documented on its `Eth` page.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`accounts`](/rpc/eth/accounts/) | `eth_accounts` | `Address[]` | The accounts the node or wallet holds keys for. |
-| [`chainId`](/rpc/eth/chain-id/) | `eth_chainId` | `number` | The chain id of the network. |
-| [`estimateGas`](/rpc/eth/estimate-gas/) | `eth_estimateGas` | `bigint` | The gas a transaction would need. |
-| [`fillTransaction`](/rpc/eth/fill-transaction/) | `eth_fillTransaction` | `{ raw, tx }` | Fills in what a request leaves out, without sending it. |
-| [`sendRawTransaction`](/rpc/eth/send-raw-transaction/) | `eth_sendRawTransaction` | `Hash` | Sends a signed, encoded transaction. |
-| [`sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/) | `eth_sendRawTransactionSync` | `Receipt` | The same, and waits for the receipt. |
-| [`sendTransaction`](/rpc/eth/send-transaction/) | `eth_sendTransaction` | `Hash` | Signs and sends a transaction from an account the node or wallet holds. |
-| [`sign`](/rpc/eth/sign/) | `eth_sign` | `Hex` | Signs a message with an account's key. |
-| [`signTransaction`](/rpc/eth/sign-transaction/) | `eth_signTransaction` | `Hex` | Signs a transaction without sending it. |
-| [`signTypedDataV4`](/rpc/eth/sign-typed-data-v4/) | `eth_signTypedData_v4` | `Hex` | Signs EIP-712 typed data. |
-| [`syncing`](/rpc/eth/syncing/) | `eth_syncing` | `false` or progress | Whether the node is syncing, and how far it is. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`accounts`](/rpc/eth/accounts/) | `Address[]` | The accounts the node or wallet holds keys for. |
+| [`chainId`](/rpc/eth/chain-id/) | `number` | The chain id of the network. |
+| [`estimateGas`](/rpc/eth/estimate-gas/) | `bigint` | The gas a transaction would need. |
+| [`fillTransaction`](/rpc/eth/fill-transaction/) | `{ raw, tx }` | Fills in what a request leaves out, without sending it. |
+| [`sendRawTransaction`](/rpc/eth/send-raw-transaction/) | `Hash` | Sends a signed, encoded transaction. |
+| [`sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/) | `Receipt` | The same, and waits for the receipt. |
+| [`sendTransaction`](/rpc/eth/send-transaction/) | `Hash` | Signs and sends a transaction from an account the node or wallet holds. |
+| [`sign`](/rpc/eth/sign/) | `Hex` | Signs a message with an account's key. |
+| [`signTransaction`](/rpc/eth/sign-transaction/) | `Hex` | Signs a transaction without sending it. |
+| [`signTypedDataV4`](/rpc/eth/sign-typed-data-v4/) | `Hex` | Signs EIP-712 typed data. |
+| [`syncing`](/rpc/eth/syncing/) | `false` or progress | Whether the node is syncing, and how far it is. |
 
 The other `Eth` methods are not re-exported. They run over the same transport: import `Eth`
 for them.

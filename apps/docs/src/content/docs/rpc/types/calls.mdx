@@ -34,11 +34,11 @@ const send = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Calls.schema` | `Calls.Calls` | a batch of calls | passed to [`Wallet.sendCalls`](/rpc/wallet/send-calls/) |
-| `Calls.callSchema` | `Calls.Call` | one call of a batch | the `calls` of a batch |
-| `Calls.resultSchema` | `Calls.Result` | the id of the batch | returned by [`Wallet.sendCalls`](/rpc/wallet/send-calls/) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Calls.schema`, `Calls.Calls` | a batch of calls | passed to [`Wallet.sendCalls`](/rpc/wallet/send-calls/) |
+| `Calls.callSchema`, `Calls.Call` | one call of a batch | the `calls` of a batch |
+| `Calls.resultSchema`, `Calls.Result` | the id of the batch | returned by [`Wallet.sendCalls`](/rpc/wallet/send-calls/) |
 
 ## Batch fields
 

@@ -6,12 +6,12 @@ description: Four methods that describe the node itself. Its fee recipient, its 
 Four methods that describe the node itself: its fee recipient, its wire protocol version, the
 forks it runs and the history it keeps.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`coinbase`](#coinbase) | `eth_coinbase` | `Address` | The address that receives the node's block rewards. |
-| [`protocolVersion`](#protocolversion) | `eth_protocolVersion` | `number` | The version of the `eth` wire protocol. |
-| [`config`](#config) | `eth_config` | `ChainConfig` | The fork configuration: current, next and last. |
-| [`capabilities`](#capabilities) | `eth_capabilities` | `Capabilities` | What history the node keeps. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`coinbase`](#coinbase) | `Address` | The address that receives the node's block rewards. |
+| [`protocolVersion`](#protocolversion) | `number` | The version of the `eth` wire protocol. |
+| [`config`](#config) | `ChainConfig` | The fork configuration: current, next and last. |
+| [`capabilities`](#capabilities) | `Capabilities` | What history the node keeps. |
 
 None of them takes a parameter, and each returns an
 [`Effect`](/rpc/method/#calling-a-method) of the type in the table, which fails with a

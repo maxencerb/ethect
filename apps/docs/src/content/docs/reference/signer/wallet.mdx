@@ -221,7 +221,7 @@ const Patient = Signer.wallet(provider, { capabilitiesRequestTimeout: "10 second
 | You ask | The wallet is asked | It gives |
 | --- | --- | --- |
 | `accounts` | `eth_accounts` | the accounts, the first being the active one |
-| `capabilities(account, chainId)` | `wallet_getCapabilities(account, [chainId])` | `atomic`, `unattended: false`, and `all` it reports for the chain. No capability after `capabilitiesRequestTimeout` |
+| `capabilities(account, chainId)` | `wallet_getCapabilities(account, [chainId])` | `atomic`, `unattended: false`, and `all` it reports for the chain. None when the wallet does not answer [in time](#optionscapabilitiesrequesttimeout-optional) |
 | `submit`, one call and no capability | `eth_sendTransaction({ from, to, data, value, …fields })` | `{ _tag: "Transactions", hashes: [hash] }` |
 | `submit`, several calls or a capability | `wallet_sendCalls({ version: "2.0.0", id, from, chainId, atomicRequired: true, calls, capabilities })` | `{ _tag: "Handle", kind: "eip5792", id }` |
 | `status(handle)` | `wallet_getCallsStatus(id)` | [where the batch stands](#the-status-of-a-batch) |

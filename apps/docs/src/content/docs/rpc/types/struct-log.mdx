@@ -20,11 +20,11 @@ const writes = (request: TransactionRequest.TransactionRequest) =>
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `StructLog.traceSchema` | `StructLog.Trace` | the trace of one execution | the result of [`Debug.traceTransaction`](/rpc/debug/trace-transaction/) and [`Debug.traceCall`](/rpc/debug/trace-call/) without a `tracer` |
-| `StructLog.schema` | `StructLog.StructLog` | one executed opcode | each entry of `structLogs` |
-| `StructLog.configSchema` | `StructLog.Config` | what each log captures | the options of a `Debug.trace*` call without a `tracer` |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `StructLog.traceSchema`, `StructLog.Trace` | the trace of one execution | the result of [`Debug.traceTransaction`](/rpc/debug/trace-transaction/) and [`Debug.traceCall`](/rpc/debug/trace-call/) without a `tracer` |
+| `StructLog.schema`, `StructLog.StructLog` | one executed opcode | each entry of `structLogs` |
+| `StructLog.configSchema`, `StructLog.Config` | what each log captures | the options of a `Debug.trace*` call without a `tracer` |
 
 ## Trace fields
 
