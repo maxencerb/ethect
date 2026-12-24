@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
-import { type Address, Block, Erc4626, Ev, type Hash } from "../../src/index.ts";
+import { type Address, Block, Erc4626, Ev } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token, Vault } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -36,40 +36,33 @@ const index = (vault: Address.Address, store: ReturnType<typeof simple>) =>
     Stream.runForEach((page) => Effect.sync(() => store.save(page))),
   );
 
-/** The store of the fast way: the one rule in `save`, and the hash of the last block saved. */
+/** The store of the fast way: the one rule in `save`. */
 const fast = (first: bigint) => ({
+  first,
   deposits: [] as ReadonlyArray<Deposit>,
   cursor: first,
-  hash: undefined as Hash.Hash | undefined,
   save(page: Ev.Page<typeof Deposit>) {
     // The one rule: what was saved from the first block of the page on is replaced.
     const kept = this.deposits.filter((deposit) => deposit.log.blockNumber < page.fromBlock);
     this.deposits = [...kept, ...page.events];
     this.cursor = page.toBlock + 1n;
-    this.hash = page.hash; // the hash of the block before the cursor
   },
 });
 
 /** Deeper than any reorg of the chain. */
 const DEPTH = 64n;
 
-/** Where to start: the cursor, or earlier when the last block saved is no longer on the chain. */
-const start = (store: ReturnType<typeof fast>) =>
-  Effect.gen(function* () {
-    if (store.hash === undefined) return store.cursor; // nothing was saved yet
-    const last = yield* Eth.getBlockByNumber(store.cursor - 1n, false);
-    // Replaced while nothing was indexing: start before the reorg, and the rule does the rest.
-    return last?.hash === store.hash ? store.cursor : store.cursor - DEPTH;
-  });
+/** Where to start: below the last blocks saved, which a reorg can still replace. */
+const start = (store: ReturnType<typeof fast>) => {
+  const from = store.cursor - DEPTH;
+  return from > store.first ? from : store.first;
+};
 
 /** The indexer of the fast way: no confirmations, from where `start` says. */
 const indexFast = (vault: Address.Address, store: ReturnType<typeof fast>) =>
-  Effect.gen(function* () {
-    const fromBlock = yield* start(store);
-    yield* Ev.pages(Deposit, { address: vault, fromBlock }).pipe(
-      Stream.runForEach((page) => Effect.sync(() => store.save(page))),
-    );
-  });
+  Ev.pages(Deposit, { address: vault, fromBlock: start(store) }).pipe(
+    Stream.runForEach((page) => Effect.sync(() => store.save(page))),
+  );
 
 // Over HTTP the blocks are polled: a test does not wait for the pace of a chain.
 const quickly = Effect.provideService(Block.Interval, "20 millis");
@@ -175,14 +168,11 @@ anvil("guides/indexer", (it) => {
       );
       assert.deepStrictEqual(held(store), yield* onChain(vault, first));
       assert.strictEqual(store.cursor, after.blockNumber + 1n);
-      assert.strictEqual(store.hash, after.blockHash);
     }).pipe(quickly),
   );
 
   it.effect("the fast way: a reorg while nothing was indexing is found when it starts", () =>
     Effect.gen(function* () {
-      // enough blocks for a start 64 blocks earlier
-      yield* Chain.mine(70);
       const { vault, first, deposit } = yield* setup;
       const store = fast(first);
       const one = yield* Effect.forkChild(indexFast(vault, store));
@@ -195,11 +185,9 @@ anvil("guides/indexer", (it) => {
       // while stopped: the blocks of 2 and 3 are replaced, and a deposit is made
       yield* Chain.reorg(2);
       const after = yield* deposit(4n);
-      // the last block saved is no longer on the chain
-      assert.strictEqual(yield* start(store), store.cursor - DEPTH);
 
       const two = yield* Effect.forkChild(indexFast(vault, store));
-      yield* eventually(() => store.hash === after.blockHash);
+      yield* eventually(() => store.cursor > after.blockNumber);
       yield* Fiber.interrupt(two);
       assert.deepStrictEqual(
         store.deposits.map((deposit) => deposit.assets),
@@ -207,8 +195,38 @@ anvil("guides/indexer", (it) => {
       );
       assert.deepStrictEqual(held(store), yield* onChain(vault, first));
 
-      // and with nothing replaced, it starts at the cursor
-      assert.strictEqual(yield* start(store), store.cursor);
+      // far from the first block, it starts 64 blocks below the last one saved
+      yield* Chain.mine(100);
+      const three = yield* Effect.forkChild(indexFast(vault, store));
+      yield* eventually(() => store.cursor > after.blockNumber + 100n);
+      yield* Fiber.interrupt(three);
+      assert.strictEqual(start(store), store.cursor - DEPTH);
+    }).pipe(quickly),
+  );
+
+  it.effect("the fast way: a reorg below the block it started at is followed", () =>
+    Effect.gen(function* () {
+      const { vault, first, deposit } = yield* setup;
+      const store = fast(first);
+      const one = yield* Effect.forkChild(indexFast(vault, store));
+      yield* deposit(1n);
+      const { blockNumber } = yield* deposit(2n);
+      yield* eventually(() => store.cursor > blockNumber);
+      yield* Fiber.interrupt(one);
+
+      const two = yield* Effect.forkChild(indexFast(vault, store));
+      const third = yield* deposit(3n);
+      yield* eventually(() => store.cursor > third.blockNumber);
+      // takes back a block of this run, and one of the run before it
+      yield* Chain.reorg(2);
+      yield* deposit(4n);
+      yield* eventually(() => store.deposits.some((deposit) => deposit.assets === 4n));
+      yield* Fiber.interrupt(two);
+      assert.deepStrictEqual(
+        store.deposits.map((deposit) => deposit.assets),
+        [1n, 4n],
+      );
+      assert.deepStrictEqual(held(store), yield* onChain(vault, first));
     }).pipe(quickly),
   );
 });

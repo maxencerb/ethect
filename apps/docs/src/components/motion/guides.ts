@@ -791,35 +791,31 @@ export const guides = {
             "Keep only deposits from blocks before `page.fromBlock`.",
             "Trim old deposits",
           ],
-          [
-            "Program",
-            "Save the replacement events, the new cursor and `page.hash`.",
-            "Save replacements",
-          ],
+          ["Program", "Save the replacement events and the new cursor.", "Save replacements"],
         ],
       },
       {
         label: "Restart",
-        summary: "Check the saved block hash and rewind if the chain changed while offline.",
+        summary: "Start 64 blocks below the cursor, and replace what was saved from there on.",
         demo: {
           api: "start → Ev.pages(Deposit, options)",
           moves: [
-            ["Node", "#20000000", "Hash", "0xbe…ef"],
-            ["test", ["0xab…cd", "0xbe…ef"], "Cursor", "19999937", true],
+            ["pack", ["20000001", "− 64"], "Cursor", "19999937"],
+            ["Node", "19999937…", "Deposits", "4"],
             ["store", "4 new logs", "Deposits", "4"],
           ],
         },
-        names: ["Compare", "Rewind", "Replace"],
+        names: ["Rewind", "Read", "Replace"],
         steps: [
-          ["Node", "Return the block at `store.cursor - 1n` after a shutdown.", "Previous block"],
           [
             "Program",
-            "Its hash differs from `store.hash`, so `start` rewinds 64 blocks.",
+            "`start` gives a block 64 below `store.cursor`: a reorg may have replaced what is above it.",
             "Rewind 64 blocks",
           ],
+          ["Node", "Return the vault’s deposit logs from that block on.", "Logs"],
           [
             "Program",
-            "Replace saved deposits from the first new page’s `fromBlock` onward.",
+            "Replace saved deposits from the first page’s `fromBlock` onward.",
             "Replace deposits",
           ],
         ],
