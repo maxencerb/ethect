@@ -54,7 +54,7 @@ describe("types of Wallets", () => {
 
   it("holds a provider that is asked for when connecting, and may fail to come", () => {
     expectTypeOf<Wallets.Wallet["provider"]>().toEqualTypeOf<
-      Effect.Effect<Eip1193.Provider, Signer.Rejected | Signer.Error>
+      Effect.Effect<Eip1193.Provider, Signer.Error>
     >();
     expectTypeOf<Wallets.Wallet["icon"]>().toEqualTypeOf<string | undefined>();
     // @ts-expect-error a wallet has a name to show

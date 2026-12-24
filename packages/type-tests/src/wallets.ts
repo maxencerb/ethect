@@ -32,9 +32,7 @@ expectType<
 expectType<
   Same<typeof Wallets.changes, Stream.Stream<ReadonlyArray<Wallets.Wallet>, never, Wallets.Wallets>>
 >();
-expectType<
-  Same<Wallets.Wallet["provider"], Effect.Effect<Eip1193.Provider, Signer.Rejected | Signer.Error>>
->();
+expectType<Same<Wallets.Wallet["provider"], Effect.Effect<Eip1193.Provider, Signer.Error>>>();
 
 // @ts-expect-error a source is a layer of wallets, not a list
 Wallets.all([ledger]);

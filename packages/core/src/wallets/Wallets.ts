@@ -20,10 +20,11 @@ export interface Wallet {
   readonly name: string;
   readonly icon?: string;
   /**
-   * Asked for when connecting: a wallet that loads an SDK or opens a session does it then. A
-   * session is something the user can refuse.
+   * Asked for when connecting and when reconnecting, which happens as the page loads: load an
+   * SDK here, and open nothing. What the user has to agree to is asked by the provider, when it
+   * is sent `eth_requestAccounts`.
    */
-  readonly provider: Effect.Effect<Eip1193.Provider, Signer.Rejected | Signer.Error>;
+  readonly provider: Effect.Effect<Eip1193.Provider, Signer.Error>;
 }
 
 /** The wallets known now. */
