@@ -89,7 +89,7 @@ export const parts = [
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
-              { label: "Coinbase Wallet", slug: "guides/coinbase-wallet" },
+              { label: "Coinbase Wallet with a passkey", slug: "guides/coinbase-wallet" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },

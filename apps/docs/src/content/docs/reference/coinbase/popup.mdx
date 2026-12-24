@@ -3,23 +3,23 @@ title: Popup
 description: How a page opens the window of a wallet and talks to it. A service, so that a test or an app with windows of its own gives another one.
 ---
 
-How a page opens the window of a wallet and talks to it: `window.open`, and `postMessage` both
-ways. [`CoinbaseWallet.layer`](/reference/coinbase/#layer) uses the one of the browser. Give another
-to [`CoinbaseWallet.onPopup`](/reference/coinbase/#onpopup) in a test, or in an app that opens windows
-its own way.
+How a page opens the wallet's window and talks to it. You need this page only to replace that window:
+in a test, or in an app that opens windows its own way. Otherwise
+[`CoinbaseWallet.layer`](/reference/coinbase/#layer) does it.
 
-```ts {6-22}
+```ts {8,12,22-24,30}
 import { Effect, Layer } from "effect";
-import { Popup } from "@ethect/core/coinbase";
+import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 
 // The wallet in a tab in place of a small window.
 const Tab = Layer.succeed(Popup.Popup)({
   open: (url, receive) =>
     Effect.gen(function* () {
       const tab = window.open(url, "_blank");
-      if (tab === null) return yield* new Popup.Blocked({ message: "The browser blocked the tab" });
+      if (tab === null) return yield* new Popup.Refused({ message: "The browser blocked the tab" });
       const listener = (event: MessageEvent<unknown>) => {
-        if (event.origin === url.origin) receive(event.data); // from the wallet, and no other
+        // from this tab, and from the wallet in it
+        if (event.source === tab && event.origin === url.origin) receive(event.data);
       };
       window.addEventListener("message", listener);
       yield* Effect.addFinalizer(() =>
@@ -35,6 +35,9 @@ const Tab = Layer.succeed(Popup.Popup)({
       };
     }),
 });
+
+const Coinbase = (options: CoinbaseWallet.Options) =>
+  CoinbaseWallet.onPopup(options).pipe(Layer.provide(Tab));
 ```
 
 | Export | Kind | Description |
@@ -42,23 +45,23 @@ const Tab = Layer.succeed(Popup.Popup)({
 | [`Popup.browser`](#browser) | layer | `window.open`, 420 by 700, in the middle of the page. |
 | [`Popup.Popup`](#the-service) | service | `open`, all there is to give. |
 | [`Popup.Page`](#page) | type | A window that was opened. |
-| [`Popup.Blocked`, `Popup.PopupBlocked`](#blocked) | error | The browser did not let the page open a window. |
+| [`Popup.Refused`, `Popup.PopupRefused`](#refused) | error | The browser did not let the page open a window. |
 
 ## browser
 
 - **Type:** `Layer<Popup>`
 
 The popup [`CoinbaseWallet.layer`](/reference/coinbase/#layer) uses. Where there is no `window`, `open`
-fails with `Popup.Blocked`.
+fails with `Popup.Refused`.
 
 ## The service
 
-- **Type:** `open: (url: URL, receive: (message: unknown) => void) => Effect<Page, PopupBlocked, Scope>`
+- **Type:** `open: (url: URL, receive: (message: unknown) => void) => Effect<Page, PopupRefused, Scope>`
 
 - **Open the window first.** Do nothing that waits before it, or the browser does not count it as
   part of the click.
-- **Check the origin.** `receive` is given the messages that come from the origin of `url`, and none
-  from elsewhere.
+- **Give `receive` only the messages of this window**, at the origin of `url`. Another window of the
+  wallet, such as an old popup that closes, would end this one.
 - **The scope closes it.** When it ends, the window is closed and the listener removed.
 
 ## Page
@@ -69,7 +72,7 @@ fails with `Popup.Blocked`.
 | `focus` | `Effect<void>` | brings the window to the front |
 | `closed` | `Effect<boolean>` | whether the window is gone, or was cut off from the page |
 
-## Blocked
+## Refused
 
-A tagged error: its `_tag` is `"PopupBlocked"`, and it has a `message`. `CoinbaseWallet` catches it: the
+A tagged error: its `_tag` is `"PopupRefused"`, and it has a `message`. `CoinbaseWallet` catches it: the
 request waits in [`CoinbaseWallet.blocked`](/reference/coinbase/#blocked), or fails with `SignerError`.

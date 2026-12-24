@@ -827,7 +827,7 @@ export const guides = {
     ],
   },
   "guides/coinbase-wallet": {
-    question: "Which requests open the popup of the wallet?",
+    question: "What happens between the click and the wallet's answer?",
     paths: [
       {
         label: "Connect",
@@ -835,7 +835,7 @@ export const guides = {
         demo: {
           api: "Connection.connect → popup",
           moves: [
-            ["select", ["popup", "nothing"], "Popup", "popup"],
+            ["test", ["window.open", "in the click"], "Popup", "Open"],
             ["Wallet", "public key", "Key", "shared"],
             ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
             ["Store", "keys + account", "Key", "kept"],

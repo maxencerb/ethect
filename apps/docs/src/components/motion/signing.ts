@@ -2770,9 +2770,9 @@ export const signing = {
         label: "Popup",
         summary: "Open the popup in the click, agree on a key, and get the account.",
         demo: {
-          api: "CoinbaseWallet.layer → popup",
+          api: "Connection.connect → popup",
           moves: [
-            ["select", ["popup", "nothing"], "Popup", "popup"],
+            ["test", ["window.open", "in the click"], "Popup", "Open"],
             ["Wallet", "public key", "Key", "shared"],
             ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
             ["Store", "keys + account", "Key", "kept"],
@@ -2794,7 +2794,7 @@ export const signing = {
         label: "Reload",
         summary: "Read the account from the store, without a popup.",
         demo: {
-          api: "CoinbaseWallet.layer → eth_accounts",
+          api: "Connection.reconnect → eth_accounts",
           moves: [
             ["Store", "coinbase/keys.coinbase.com", "Session", "Found"],
             ["select", ["session", "popup"], "Answer", "session"],

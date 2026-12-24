@@ -23,7 +23,7 @@ import { TestCoinbase } from "@ethect/core/testing";
 
 A payment the user approves, then one whose popup the browser blocks.
 
-```ts title="coinbase.test.ts" {26-33,40,48}
+```ts title="coinbase.test.ts" {26-33,41}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -59,7 +59,8 @@ layer(Layer.provideMerge(Http, Node), { buildPerTest: true, excludeTestServices:
           Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
         );
         yield* Effect.gen(function* () {
-          for (const wallet of yield* Wallets.get) yield* Connection.connect(wallet);
+          const [wallet] = yield* Wallets.get;
+          yield* Connection.connect(wallet!);
           const receipt = yield* Tx.send({ to: bob!, value: 1n });
           assert.strictEqual(receipt.from, alice);
 
@@ -76,10 +77,9 @@ layer(Layer.provideMerge(Http, Node), { buildPerTest: true, excludeTestServices:
 
 ### The user closes the popup
 
-`silent` names requests the user looks at and does not answer. That leaves the time to close the
-popup.
+`silent` names requests the user looks at and does not answer. The test can then close the popup.
 
-```ts {9,16}
+```ts {10,20}
 import { Effect, Fiber } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -152,8 +152,11 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
   [`TestWallet`](/reference/testing/test-wallet/).
 - **Its popup closes once the user has answered.** The real one does a moment later.
 - **It takes several calls as one**, on every chain it was given.
-- **It is not the wallet.** It was written from the protocol and checked against messages recorded
-  from Coinbase's SDK. What the live popup shows its user is not in it.
+- **Its signatures are those of a key.** The real account is a contract. A server that recovers the
+  signer passes this test and refuses real users: use
+  [`Signature.verifyMessage`](/reference/signature/verify-message/).
+- **It is not the real wallet.** It follows the protocol as Coinbase's SDK speaks it, and was never
+  compared with the live popup. Try your app once with a real account.
 
 ## Under the hood
 

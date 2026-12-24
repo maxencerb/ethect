@@ -5,11 +5,12 @@ description: Coinbase Wallet in a popup, from the @ethect/core/coinbase entry po
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-The wallet at `keys.coinbase.com`, in a popup the page opens. The user signs there with a passkey,
-and the app holds no key. The import is `@ethect/core/coinbase`, an entry point of its own.
-[The guide](/guides/coinbase-wallet/) adds it to an app with a wallet picker.
+Coinbase's passkey wallet, at `keys.coinbase.com`: a popup, with nothing to install. It is neither the
+extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#browser) lists. The import
+is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
+picker.
 
-```ts {10-13,18}
+```ts {10-13,22}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -27,10 +28,11 @@ const App = Signer.connected().pipe(
   Layer.provide([KeyValueStore.layerStorage(() => localStorage), FetchHttpClient.layer]),
 );
 
-// Run from a click: it opens the popup.
-const signIn = Effect.gen(function* () {
-  for (const wallet of yield* Wallets.get) yield* Connection.connect(wallet);
-  return yield* Signer.signMessage("Sign in to Test dapp");
+// Run it from a click: it opens the popup.
+const connect = Effect.gen(function* () {
+  const [wallet] = yield* Wallets.get;
+  if (wallet === undefined) return yield* Connection.get; // in Coinbase's own app
+  return yield* Connection.connect(wallet);
 });
 ```
 
@@ -107,7 +109,8 @@ const page = (coinbase: TestCoinbase.TestCoinbase) =>
 - **Type:** `Layer<Wallets.Wallets, never, CoinbaseWallet>`
 
 A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`,
-`name: "Coinbase Wallet"`, no icon. Its `disconnect` drops the session.
+`name: "Coinbase Wallet"`, no icon. Its `disconnect` drops the session. Its `cancel` closes the popup
+of a connection that was given up: the user picked another wallet, or `connect` was interrupted.
 
 ```ts {5}
 import { Wallets } from "@ethect/core";
@@ -121,7 +124,10 @@ const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
 | --- | --- |
 | in a browser | this wallet |
 | in the browser of Coinbase's own app | nothing: `Wallets.browser` has that wallet, as the [host of the page](/guides/inside-a-wallet/) |
-| on a server | nothing |
+| on a server, over a store that works there | nothing |
+
+A server has no `localStorage`: `KeyValueStore.layerStorage(() => localStorage)` does not work on one.
+Give a server [layers without a wallet](/guides/ssr/#reading-on-the-server).
 
 Coinbase's extension has the id `"com.coinbase.wallet"` and the same name. Both are listed: give
 one of them [another name](/guides/coinbase-wallet/#two-wallets-of-the-same-name).
@@ -163,20 +169,23 @@ const watch = CoinbaseWallet.blocked.pipe(
 The wallet as an [EIP-1193 provider](/reference/eip1193/#provider), for a program that has no
 [`Connection`](/reference/connection/).
 
-```ts {8}
+```ts {11}
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { Wallet } from "@ethect/core/rpc";
 
 // One prompt that connects the account and signs it in (ERC-7846).
-const connect = Effect.gen(function* () {
-  const provider = yield* CoinbaseWallet.provider;
-  return yield* Wallet.connect({
-    version: "1",
-    capabilities: { signInWithEthereum: { nonce: "f3a9c1d2", chainId: "0x2105" } },
-  }).pipe(Effect.provide(Eip1193.layer(provider)));
-});
+const connect = (
+  nonce: string, // from your server, used once
+) =>
+  Effect.gen(function* () {
+    const provider = yield* CoinbaseWallet.provider;
+    return yield* Wallet.connect({
+      version: "1",
+      capabilities: { signInWithEthereum: { nonce, chainId: "0x2105" } },
+    }).pipe(Effect.provide(Eip1193.layer(provider)));
+  });
 ```
 
 ## The service
@@ -189,6 +198,7 @@ under the same name.
 | `provider` | `Eip1193.Provider` | see [`provider`](#provider) |
 | `blocked` | `Stream<Blocked \| undefined>` | see [`blocked`](#blocked) |
 | `disconnect` | `Effect<void>` | drops the keys and the account. The wallet is not told: it has no message for it |
+| `cancel` | `Effect<void>` | gives up the connection the user is asked for: its popup closes, or it stops waiting for a click. An account that is connected stays |
 | `listed` | `boolean` | whether [`wallets`](#wallets) lists it: `false` on a server and in Coinbase's own app |
 
 ## Where a request is answered
@@ -197,11 +207,13 @@ under the same name.
 | --- | --- |
 | `eth_accounts`, `eth_chainId`, `net_version`, `eth_coinbase`, `wallet_getCapabilities` | the page, from the session |
 | `eth_requestAccounts` with an account, `wallet_disconnect` | the page |
-| `wallet_switchEthereumChain` to a chain the wallet named | the page |
+| `wallet_switchEthereumChain` to a chain the wallet named, or to one of `chains` before an account is connected | the page |
 | `eth_requestAccounts` without an account, `wallet_connect` | the popup |
 | signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
 | any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
-| every other method, `wallet_getCallsStatus` with them | the node the wallet named for the chain, over the `HttpClient` |
+| `wallet_getCallsStatus`, and every other method | the node the wallet named for the chain, over the `HttpClient` |
+
+The same connection asked twice at once, by a double click, is one request. Both get its answer.
 
 ## Errors
 
@@ -209,12 +221,14 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 
 | Code | When | `Signer` fails with |
 | --- | --- | --- |
-| `4001` | the user refuses, closes the popup, or `cancel` runs | `SignerRejected` |
-| `4100` | no account is connected, or the wallet forgot this page. The session is then dropped, and `Connection` is `disconnected` | `SignerError` `"Unauthorized"` |
+| `4001` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` | `SignerRejected` |
+| `4100` | no account is connected | `SignerError` `"Unauthorized"` |
+| `4100` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` | `SignerError` `"Unauthorized"` |
+| `4100` | another tab disconnected the wallet, or connected it again, meanwhile | `SignerError` `"Unauthorized"` |
 | `4200` | a call without `to` | `TxUnsupported` `"creation"` |
 | `4200` | a transaction with a nonce, a gas limit, fees or an access list | `TxUnsupported` `"atomic"` |
-| `4200` | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` | |
-| `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#if-the-popup-closes-at-once) | `SignerError` `"Unknown"`, with a message that says which |
+| `4200` | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` | no function of `Signer` sends these |
+| `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page is not served over https | `SignerError` `"Unknown"`, with a message that says which |
 
 What is refused with `4200` opens no popup.
 
@@ -224,11 +238,15 @@ It is one value of the store, under `coinbase/keys.coinbase.com`: the host of `u
 private key of the page, the public key of the wallet, the account, its chain, the chains the wallet
 named with their nodes, and what the wallet can do.
 
-- **It is read again for each request.** Another tab may have connected or disconnected.
+- **It is read again for each request, and for each answer.** Another tab may have connected or
+  disconnected. An answer to a request from before that does not change the session.
 - **Its key signs nothing.** It seals what the page and the wallet say to each other. Whoever reads
-  the store can read that, and no more: a signature takes the user, the passkey and the popup.
+  the store can read that, the account and the node URLs. They cannot sign: that takes the user, the
+  passkey and the popup.
+- **A key that is damaged is dropped.** The request fails, and connecting again makes a new one.
 - **It is in no failure, log or span**, and neither is the URL of a node the wallet named.
-- **A store that fails to write** keeps the session for the life of the page.
+- **A store that fails to write** keeps the session for the life of the page. One that fails to
+  delete still has it: the log says so, and a reload finds the account again.
 
 ## Under the hood
 
@@ -239,6 +257,7 @@ named with their nodes, and what the wallet can do.
     <Request to="program">no request, no popup</Request>
   </Phase>
   <Phase when="a request the user decides">
+    <Case when="the page is not served over https" fails="`-32603`">nothing opens</Case>
     <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that is open is used again</Request>
     <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>
     <Request to="program">answers with the name and the icon of the app, its address without its query, its chains</Request>
@@ -258,6 +277,9 @@ named with their nodes, and what the wallet can do.
   </Phase>
 </Requests>
 
-Messages go to the origin of `url` and come from it: any other is dropped. The protocol is the first
-version of Base Account's, the one its SDK 2.6.0 speaks. Its messages were recorded from that SDK,
-and the tests of the library replay them.
+Messages go to the origin of `url`, and are heard from the window that was opened, at that origin: any
+other is dropped. A popup closes when the page fails, unless another request is in it.
+
+The protocol is the first version of Base Account's, which its SDK 2.6.0 speaks. The tests compare the
+messages of the page with those of that SDK. The popup that answers them is ours: the real one is in
+no test.
