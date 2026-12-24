@@ -10,7 +10,7 @@ import { pack, type Packed, unpack } from "../../../src/tx/simulate/pack.ts";
 import { compact, mirrored, ok } from "../../crypto/keys.ts";
 import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
 import * as CompiledTeller from "../../fixtures/contracts/Teller.ts";
-import { anvil } from "../../harness/anvil.ts";
+import { anvil, oneAnvil } from "../../harness/anvil.ts";
 import { deploy } from "../../harness/deploy.ts";
 import {
   alice,
@@ -39,7 +39,7 @@ const Generated = Schema.Struct({
   data: Hex.schema.check(Schema.makeFilter((hex) => hex.length % 2 === 0)),
 });
 
-anvil("the executor, called by the sender", (it) => {
+oneAnvil("the executor, called by the sender with generated calls", (it) => {
   it.effect.prop(
     "passes on generated calls unchanged: the target, the value, the data, and the sender as caller",
     [Schema.Array(Generated)],
@@ -62,7 +62,9 @@ anvil("the executor, called by the sender", (it) => {
       }),
     { arbitrary: { runs: 50 } },
   );
+});
 
+anvil("the executor, called by the sender", (it) => {
   it.effect("stops after the first call that fails, with what it reverted with", () =>
     Effect.gen(function* () {
       const outcomes = yield* outcomesOf(
