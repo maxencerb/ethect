@@ -32,8 +32,13 @@ const browser = Effect.fnUntraced(function* (allowed = true) {
       return allowed ? popup : null;
     },
   });
-  const say = (origin: string, data: unknown) =>
-    page.dispatchEvent(new MessageEvent("message", { origin, data }));
+  /** A message a window posts to the page: the popup, or another one. */
+  const say = (origin: string, data: unknown, source: unknown = popup) =>
+    page.dispatchEvent(
+      Object.defineProperty(new MessageEvent("message", { origin, data }), "source", {
+        value: source,
+      }),
+    );
   return { page, popup, opened, say };
 });
 
@@ -77,19 +82,34 @@ describe("Popup.browser", () => {
     }),
   );
 
-  it.effect("a browser that refuses is `Popup.Blocked`, and nothing listens any more", () =>
+  it.effect("hears the window it opened, and no other of the same wallet", () =>
+    Effect.gen(function* () {
+      const { say } = yield* browser();
+      const heard: Array<unknown> = [];
+      yield* open((message) => heard.push(message));
+      // an old popup that closes, or a frame of the wallet, then a message with no window
+      for (const other of [{}, null]) {
+        say("https://keys.coinbase.com", { event: "PopupUnload" }, other);
+      }
+      assert.deepStrictEqual(heard, []);
+      say("https://keys.coinbase.com", { event: "PopupUnload" });
+      assert.strictEqual(heard.length, 1);
+    }),
+  );
+
+  it.effect("a browser that refuses is `Popup.Refused`, and nothing listens any more", () =>
     Effect.gen(function* () {
       const { page } = yield* browser(false);
       const error = yield* Effect.scoped(Effect.flip(open(() => {})));
-      assert.strictEqual(error._tag, "PopupBlocked");
-      assert.instanceOf(error, Popup.Blocked);
+      assert.strictEqual(error._tag, "PopupRefused");
+      assert.instanceOf(error, Popup.Refused);
       assert.strictEqual(page.listenerCount("message"), 0);
     }),
   );
 
   it.effect("on a server it is refused too", () =>
     Effect.gen(function* () {
-      assert.strictEqual((yield* Effect.flip(open(() => {})))._tag, "PopupBlocked");
+      assert.strictEqual((yield* Effect.flip(open(() => {})))._tag, "PopupRefused");
     }),
   );
 });

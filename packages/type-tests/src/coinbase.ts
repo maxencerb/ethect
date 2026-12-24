@@ -85,7 +85,7 @@ expectType<
   >
 >();
 expectType<Same<typeof Popup.browser, Layer.Layer<Popup.Popup>>>();
-expectType<Same<Popup.Blocked["_tag"], "PopupBlocked">>();
+expectType<Same<Popup.Refused["_tag"], "PopupRefused">>();
 
 // --- a test's wallet ---
 declare const alice: Address.Address;

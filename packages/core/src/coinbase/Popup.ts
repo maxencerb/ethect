@@ -5,11 +5,11 @@
 import { Context, Data, Effect, Layer, type Scope } from "effect";
 
 /** The browser did not let the page open a window. A click lets it. */
-export class PopupBlocked extends Data.TaggedError("PopupBlocked")<{
+export class PopupRefused extends Data.TaggedError("PopupRefused")<{
   readonly message: string;
 }> {}
 
-export { PopupBlocked as Blocked };
+export { PopupRefused as Refused };
 
 /** A window that was opened. The scope it was opened in closes it. */
 export interface Page {
@@ -26,12 +26,13 @@ export class Popup extends Context.Service<
   {
     /**
      * Opens `url` before it does anything else, so that it is still in the click. `receive` is
-     * given each message that comes from the origin of `url`, and none from elsewhere.
+     * given each message that comes from the window it opened, at the origin of `url`, and none
+     * from elsewhere: another window of the same wallet would end this one.
      */
     readonly open: (
       url: URL,
       receive: (message: unknown) => void,
-    ) => Effect.Effect<Page, PopupBlocked, Scope.Scope>;
+    ) => Effect.Effect<Page, PopupRefused, Scope.Scope>;
   }
 >()("@ethect/core/coinbase/Popup") {}
 
@@ -44,15 +45,8 @@ export const browser: Layer.Layer<Popup> = Layer.succeed(Popup)({
     Effect.gen(function* () {
       const page = globalThis.window as Window | undefined;
       if (page === undefined) {
-        return yield* new PopupBlocked({ message: "There is no browser here to open a popup" });
+        return yield* new PopupRefused({ message: "There is no browser here to open a popup" });
       }
-      const listener = (event: MessageEvent<unknown>) => {
-        if (event.origin === url.origin) receive(event.data);
-      };
-      yield* Effect.acquireRelease(
-        Effect.sync(() => page.addEventListener("message", listener)),
-        () => Effect.sync(() => page.removeEventListener("message", listener)),
-      );
       const popup = yield* Effect.acquireRelease(
         Effect.suspend(() => {
           const left = (page.innerWidth - WIDTH) / 2 + page.screenX;
@@ -65,11 +59,19 @@ export const browser: Layer.Layer<Popup> = Layer.succeed(Popup)({
           );
           return opened === null
             ? Effect.fail(
-                new PopupBlocked({ message: "The browser blocked the popup of the wallet" }),
+                new PopupRefused({ message: "The browser blocked the popup of the wallet" }),
               )
             : Effect.succeed(opened);
         }),
         (opened) => Effect.sync(() => opened.close()),
+      );
+      // Another window of the wallet, an old one or one in a frame, says nothing about this one.
+      const listener = (event: MessageEvent<unknown>) => {
+        if (event.source === popup && event.origin === url.origin) receive(event.data);
+      };
+      yield* Effect.acquireRelease(
+        Effect.sync(() => page.addEventListener("message", listener)),
+        () => Effect.sync(() => page.removeEventListener("message", listener)),
       );
       popup.focus();
       return {
