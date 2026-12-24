@@ -67,12 +67,6 @@ export const isStatement = isMatch(whole(`[${UNRESERVED}${SUB_DELIMS}:/?#[\\]@ ]
 export const isNonce = isMatch(/^[A-Za-z0-9]{8,}$/);
 export const isRequestId = isMatch(whole(`(?:${PCHAR})*`));
 
-/** A chain id: digits, up to the largest integer a number holds exactly. */
-export const readChainId = (text: string): Option.Option<number> =>
-  /^[0-9]+$/.test(text) && Number(text) <= Number.MAX_SAFE_INTEGER
-    ? Option.some(Number(text))
-    : Option.none();
-
 const DATE_TIME =
   /^([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]((?:[01][0-9]|2[0-3]):[0-5][0-9]):([0-5][0-9])(\.[0-9]+)?(?:[Zz]|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))$/;
 

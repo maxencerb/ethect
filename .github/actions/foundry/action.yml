@@ -8,11 +8,15 @@ inputs:
   version:
     description: The tag of the Foundry release, such as v1.9.0.
     required: true
+  cache:
+    description: Whether to keep them in the cache of the repository, and to restore them.
+    default: "true"
 
 runs:
   using: composite
   steps:
     - id: cached
+      if: inputs.cache == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -34,7 +38,7 @@ runs:
           "$HOME/.foundry/bin/forge" build --root "$contracts" --out "$RUNNER_TEMP/out" --cache-path "$RUNNER_TEMP/cache"
         done
     # saved at once, and not when the job ends: a job whose tests fail keeps what it downloaded
-    - if: steps.cached.outputs.cache-hit != 'true'
+    - if: inputs.cache == 'true' && steps.cached.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

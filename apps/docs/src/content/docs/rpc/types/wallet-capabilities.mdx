@@ -23,11 +23,11 @@ const names = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `WalletCapabilities.schema` | `WalletCapabilities.WalletCapabilities` | capabilities by name, as a wallet reports them or attaches them to an answer | the results of [`Wallet.sendCalls`](/rpc/wallet/send-calls/), [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) and [`Wallet.connect`](/rpc/wallet/connections/#connect) |
-| `WalletCapabilities.requestSchema` | `WalletCapabilities.Request` | capabilities asked for with a request, by name | the `capabilities` of a [`Calls`](/rpc/types/calls/) batch and of each call |
-| `WalletCapabilities.byChainSchema` | `WalletCapabilities.ByChain` | a wallet's capabilities by chain id | returned by [`Wallet.getCapabilities`](/rpc/wallet/get-capabilities/) |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `WalletCapabilities.schema`, `WalletCapabilities.WalletCapabilities` | capabilities by name, as a wallet reports them or attaches them to an answer | the results of [`Wallet.sendCalls`](/rpc/wallet/send-calls/), [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) and [`Wallet.connect`](/rpc/wallet/connections/#connect) |
+| `WalletCapabilities.requestSchema`, `WalletCapabilities.Request` | capabilities asked for with a request, by name | the `capabilities` of a [`Calls`](/rpc/types/calls/) batch and of each call |
+| `WalletCapabilities.byChainSchema`, `WalletCapabilities.ByChain` | a wallet's capabilities by chain id | returned by [`Wallet.getCapabilities`](/rpc/wallet/get-capabilities/) |
 
 ## Shapes
 

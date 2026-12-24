@@ -70,7 +70,7 @@ To send, build the signer with `Signer`: each of its constructors provides what 
 | [`Signing.privateKey(key)`](/reference/signing/private-key/) | [`Signer.privateKey(key, options?)`](/reference/signer/private-key/) | the nonces, the gas, the fees, the submission |
 | [`Signing.fromSign(signer)`](/reference/signing/from-sign/) | [`Signer.fromSign(signer, options?)`](/reference/signer/from-sign/) | the same |
 | [`Signing.make(account)`](/reference/signing/make/) | [`Signer.make(account, options?)`](/reference/signer/make/) | the same, and `signTransaction` of the account |
-| [`Signing.wallet(provider, options?)`](/reference/signing/wallet/) | [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | `capabilitiesRequestTimeout`, the capabilities and what listens for them |
+| [`Signing.wallet(provider, options?)`](/reference/signing/wallet/) | [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | the capabilities, their timeout, and what listens for them |
 | [`Signing.connected(options?)`](/reference/signing/connected/) | [`Signer.connected(options?)`](/reference/signer/connected/) | the same |
 
 There is no `Signing.all`: [`Signer.all`](/reference/signer/all/) gathers signers that send,
@@ -83,7 +83,7 @@ and a layer of `Signing` given to it does not compile.
 | `Signing.privateKey(key)` | 95.3 kB | 34.4 kB |
 | `Signer.privateKey(key)` | 201.5 kB | 70.4 kB |
 
-Bundled as on the [installation page](/getting-started/installation/#bundle-size), with
+Bundled as on the [bundle size page](/getting-started/bundle-size/), with
 rolldown.
 
 ## Returns

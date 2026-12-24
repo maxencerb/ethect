@@ -3,7 +3,7 @@ import { Deferred, Effect, Fiber, type Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { FrameSigner, FrameTx, Prover } from "../../src/experimental.ts";
 import { EXPIRY_VERIFIER } from "../../src/experimental/frames/protocol.ts";
-import { type Hex, Signer, type Transport, Tx } from "../../src/index.ts";
+import { Blob, type Hex, Signer, type Transport, Tx } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import { alice, at, bob, CHAIN, key } from "./node.ts";
 import * as Node from "./node.ts";
@@ -801,6 +801,11 @@ describe("a signer of frame transactions: what it refuses, before anything is as
     "a deployment": ["creation", { data: "0x6000" }],
     "more calls than there are frames": ["atomic", Array.from({ length: 63 }, () => pay("a1"))],
     "a field it has no place for": ["signing", pay("a1"), { fields: { gasPrice: 1n } }],
+    blobs: [
+      "signing",
+      pay("a1"),
+      { fields: { sidecar: new Blob.Sidecar({ blobs: [], commitments: [], proofs: [] }) } },
+    ],
     "a transaction type": ["signing", pay("a1"), { fields: { type: "eip1559" } }],
     // a transaction that was read holds more than `Tx.Fields` names
     "the authorizations of a transaction": [

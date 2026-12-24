@@ -29,7 +29,7 @@ import * as TypedData from "../crypto/TypedData.ts";
 import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
-import { set } from "../internal/fields.ts";
+import { setIn } from "../internal/fields.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -93,8 +93,8 @@ const ofSigner = <A, E, R>(effect: Effect.Effect<A, E | Failure | Transport.Erro
 const nonceIn = (
   fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
 ): Effect.Effect<number | undefined, TxUnsupported> => {
-  const each = (Array.isArray(fields) ? fields : [fields]).map((one) => set(one as Tx.Fields));
-  const other = each.flatMap(Object.keys).find((key) => key !== "nonce");
+  const each = (Array.isArray(fields) ? fields : [fields ?? {}]) as ReadonlyArray<Tx.Fields>;
+  const other = each.flatMap(setIn).find((key) => key !== "nonce");
   if (other !== undefined) {
     return Effect.fail(
       new TxUnsupported({

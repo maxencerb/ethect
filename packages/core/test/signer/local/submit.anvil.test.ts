@@ -9,7 +9,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
-import { beyond, fields, parsed } from "../parsed.ts";
+import { blobless, fields, parsed } from "../parsed.ts";
 import {
   Alice,
   alice,
@@ -374,10 +374,10 @@ anvil("a local signer sends nothing", (it) => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect("for a transaction of blobs, whether it says its type or not", () =>
+  it.effect("for a transaction of blobs without its blobs, whether it says its type or not", () =>
     Effect.gen(function* () {
       const counter = Counting.make();
-      const refused = yield* Effect.forEach(beyond, ([, fields]) =>
+      const refused = yield* Effect.forEach(blobless, ([, fields]) =>
         Effect.all([
           Effect.flip(submit(alice.address, [pay(bob.address)], { fields })),
           Effect.flip(
@@ -389,8 +389,8 @@ anvil("a local signer sends nothing", (it) => {
       ).pipe(counter.provide);
       assert.deepStrictEqual(
         refused.map((errors) => errors.map(({ message }) => message)),
-        beyond.map(([type]) => {
-          const message = `A local signer sends no transaction of type ${type}`;
+        blobless.map(() => {
+          const message = "The blobs are not there: set `sidecar`, which Blob.sidecar makes";
           return [message, message];
         }),
       );
@@ -411,7 +411,10 @@ anvil("a local signer sends nothing", (it) => {
         submit(alice.address, [pay(bob.address)], { fields: { type: "0x7e" } }),
       );
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-      assert.strictEqual(error.message, "A local signer sends no transaction of type 0x7e");
+      assert.strictEqual(
+        error.message,
+        "A transaction of type 0x7e cannot be serialised: only legacy, eip2930, eip1559, eip4844, eip7702 can",
+      );
     }).pipe(Effect.provide(Alice)),
   );
 

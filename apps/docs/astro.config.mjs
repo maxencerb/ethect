@@ -5,6 +5,7 @@ import starlightLinksValidator from "starlight-links-validator";
 
 import { sidebar } from "./sidebar.mjs";
 import { NPM_URL, REPO_URL, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "./site.mjs";
+import { tables } from "./tables.mjs";
 
 // https://astro.build/config
 export default defineConfig({
@@ -26,6 +27,7 @@ export default defineConfig({
     },
   },
   integrations: [
+    tables(),
     starlight({
       title: SITE_TITLE,
       description: SITE_DESCRIPTION,
@@ -46,6 +48,7 @@ export default defineConfig({
         ThemeSelect: "./src/components/ThemeSelect.astro",
         PageTitle: "./src/components/PageTitle.astro",
         PageSidebar: "./src/components/PageSidebar.astro",
+        MarkdownContent: "./src/components/MarkdownContent.astro",
       },
       // Adds `<link rel="alternate" type="text/markdown">` to every page's head.
       routeMiddleware: "./src/route-data.ts",

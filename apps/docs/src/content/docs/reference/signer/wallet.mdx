@@ -240,7 +240,7 @@ const Patient = Signer.wallet(provider, { capabilitiesRequestTimeout: "10 second
 | You ask | The wallet is asked | It gives |
 | --- | --- | --- |
 | `accounts` | `eth_accounts` | the accounts, the first being the active one |
-| `capabilities(account, chainId)` | `wallet_getCapabilities(account, [chainId])` | `atomic`, `unattended: false`, and `all` it reports for the chain. No capability after `capabilitiesRequestTimeout` |
+| `capabilities(account, chainId)` | `wallet_getCapabilities(account, [chainId])` | `atomic`, `unattended: false`, and `all` it reports for the chain. None when the wallet does not answer [in time](#optionscapabilitiesrequesttimeout-optional) |
 | `submit`, one call and no capability | `eth_sendTransaction({ from, to, data, value, …fields })` | `{ _tag: "Transactions", hashes: [hash] }` |
 | the same, for [a contract account](#one-call-of-a-contract-account) | `wallet_getCapabilities`, then as several calls | `{ _tag: "Handle", kind: "eip5792", id }` |
 | `submit`, several calls or a capability | `wallet_sendCalls({ version: "2.0.0", id, from, chainId, atomicRequired: true, calls, capabilities })` | `{ _tag: "Handle", kind: "eip5792", id }`, and `hashes` when the wallet names its transactions |
@@ -350,8 +350,8 @@ phone does not hold the wait up.
   one.
 - **Every address is sent in its EIP-55 form.** The account of `wallet_getCapabilities`,
   `personal_sign` and `eth_signTypedData_v4`, the `from` and `to` of a transaction or a batch,
-  and every address inside typed data. Ambire looks an account up by its checksum, and answers
-  that one in lowercase does not exist: a plan of two calls was then two steps. The accounts a
+  and every address inside typed data. Asked about an account in lowercase, Ambire answers
+  that it cannot batch, and a plan of two calls would be two steps. The accounts a
   wallet answers are read in any case, to the lowercase `Address`.
 - **Typed data is checked first.** It has to have a digest, as for a local key: the wallet is
   not asked to sign data that does not. `EIP712Domain` is declared from the fields of the
@@ -379,7 +379,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
 | `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
-| `SignerError` | `"UnknownChain"` | `4902`: the wallet does not know the chain to switch to |
+| `SignerError` | `"UnknownChain"` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
 | `SignerError` | `"UnknownBatch"` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
 | `SignerError` | `"RequestPending"` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001` |
 | `SignerError` | `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"`, `"AlreadyKnown"`, `"ReplacementUnderpriced"` | the node behind the wallet refused the transaction, and the wallet passed on why |
@@ -390,7 +390,7 @@ What the wallet answers, by its error code.
 | `TxUnsupported` | `"creation"` | a call without `to`, and the wallet answers `4200`: it may create no contract |
 | `TxUnsupported` | `"capability"` | `5700`: the wallet lacks a capability that is not `optional` |
 | `TxUnsupported` | `"upgradeRejected"` | `5750`: the user refused the upgrade a batch needs |
-| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability |
+| `TxUnsupported` | `"signing"` | `signTransaction`, and the wallet has no `eth_signTransaction`. Transaction fields, for a contract account or beside a capability. Blobs or authorizations, which no wallet takes from a program |
 | `TxUnsupported` | `"creation"` | a [deployment](/reference/deploy/) among several calls, or with a capability that is not `optional`. The wallet is not asked |
 
 **A wallet can fail after it sent.** Once it was asked to send, only a clear refusal is one of the

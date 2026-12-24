@@ -11,7 +11,7 @@
 import { Effect } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import { refusesAll } from "../../transport/failures.ts";
@@ -44,23 +44,20 @@ export const FEE_CAP = 2n ** 64n - 1n;
 /** What a call that reads the base fee offers for its gas: any base fee, and no tip. */
 export const FEE = { maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: 0n };
 
-/** Who a call is from when nobody is named. */
-const SENDER = "0x0000000000000000000000000000000000000000" as Address.Address;
-
 /**
  * What a pretended account holds: {@link FEE_CAP} for as much gas as a node can count, which is
  * what Geth asks for where its operator set no limit. No more than that: a contract that reads
  * the balance can still multiply it by 1e18 twice.
  */
-export const BALANCE = 2n ** 128n;
+const BALANCE = 2n ** 128n;
 
 /**
  * The override that pays for a call that offers a fee: its sender has a balance
- * that pays any gas at any fee, for the length of that call. Whatever else
- * `under` says of that account stays.
+ * that pays any gas at any fee, for the length of that call. A call is from the zero address when
+ * nobody is named. Whatever else `under` says of that account stays.
  */
 export const funding = (
-  from: Address.Address = SENDER,
+  from: Address.Address = Address.zero,
   under: StateOverride.StateOverride = {},
 ): StateOverride.StateOverride => ({ ...under, [from]: { ...under[from], balance: BALANCE } });
 

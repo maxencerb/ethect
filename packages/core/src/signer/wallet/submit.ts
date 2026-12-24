@@ -58,7 +58,7 @@
  */
 import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
-import { set } from "../../internal/fields.ts";
+import { setIn } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -208,7 +208,7 @@ const refusedAlone =
   (error: Method.Error): Failure => {
     if (refusedToSend(ONE, error) !== undefined) return afterAsking(ONE)(error);
     if (createsNone(error, request)) return noCreation(error);
-    const fields = Object.keys(set(fieldsOf(request)[0])).join(", ");
+    const fields = setIn(fieldsOf(request)[0]).join(", ");
     return fields !== "" && error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod"
       ? unsupported(
           "signing",
@@ -268,7 +268,7 @@ export const make = (
         "A wallet takes several calls only as one: submit each call on its own instead",
       );
     }
-    const stray = fieldsOf(request).flatMap((fields) => Object.keys(set(fields)))[0];
+    const stray = fieldsOf(request).flatMap(setIn)[0];
     if (stray !== undefined) {
       const asks = Object.keys(capabilities).length > 0;
       if (!asks && (yield* isSmart(request))) {

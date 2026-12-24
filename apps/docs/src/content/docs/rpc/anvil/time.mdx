@@ -6,15 +6,15 @@ description: The seven methods that read and move the clock of a test node. The 
 The seven methods that read and move the clock of a test node: the timestamp its next blocks
 get, and the real time at which it mined the latest one.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getGenesisTime`](#getgenesistime) | `anvil_getGenesisTime` | `bigint` | The timestamp of the genesis block, in seconds. |
-| [`getLastBlockWallTime`](#getlastblockwalltime) | `anvil_getLastBlockWallTime` | `number` | The real time at which the latest block became the head, in milliseconds. |
-| [`increaseTime`](#increasetime) | `anvil_increaseTime` | `number` | Moves the clock forward by a number of seconds. |
-| [`setTime`](#settime) | `anvil_setTime` | `number` | Sets the clock to a timestamp. |
-| [`setNextBlockTimestamp`](#setnextblocktimestamp) | `anvil_setNextBlockTimestamp` | `null` | Sets the timestamp of the next block. |
-| [`setBlockTimestampInterval`](#setblocktimestampinterval) | `anvil_setBlockTimestampInterval` | `null` | Makes every block's timestamp a fixed number of seconds after the one before. |
-| [`removeBlockTimestampInterval`](#removeblocktimestampinterval) | `anvil_removeBlockTimestampInterval` | `boolean` | Removes that interval. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getGenesisTime`](#getgenesistime) | `bigint` | The timestamp of the genesis block, in seconds. |
+| [`getLastBlockWallTime`](#getlastblockwalltime) | `number` | The real time at which the latest block became the head, in milliseconds. |
+| [`increaseTime`](#increasetime) | `number` | Moves the clock forward by a number of seconds. |
+| [`setTime`](#settime) | `number` | Sets the clock to a timestamp. |
+| [`setNextBlockTimestamp`](#setnextblocktimestamp) | `null` | Sets the timestamp of the next block. |
+| [`setBlockTimestampInterval`](#setblocktimestampinterval) | `null` | Makes every block's timestamp a fixed number of seconds after the one before. |
+| [`removeBlockTimestampInterval`](#removeblocktimestampinterval) | `boolean` | Removes that interval. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).
 Moving the clock mines nothing: the new time shows in the `timestamp` of the next block, so

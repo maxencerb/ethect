@@ -1,0 +1,19 @@
+{
+  "name": "@ethect/wallet-tests",
+  "private": true,
+  "description": "The wallet surface of @ethect/core, run against the code of real wallets",
+  "type": "module",
+  "scripts": {
+    "test:node": "vp test run test/node --maxWorkers=2",
+    "test:extensions": "vp test run test/extensions --no-file-parallelism"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "playwright": "catalog:examples",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

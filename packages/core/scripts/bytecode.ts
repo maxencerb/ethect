@@ -26,6 +26,8 @@ export interface Project {
     readonly sources: string;
     readonly output: string;
     readonly abi: boolean;
+    /** The contracts of these sources that nothing reads by themselves. */
+    readonly unread?: ReadonlyArray<string>;
   }>;
   /** The line of a module that imports `Hex`, for a module of the folder `output`. */
   readonly importHex: (output: string) => string;
@@ -37,7 +39,13 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const core: Project = {
   root,
   targets: [
-    { sources: ".", output: "src/internal/bytecode", abi: false },
+    {
+      sources: ".",
+      output: "src/internal/bytecode",
+      abi: false,
+      // `ValidateSigOffchain`, of the same source, holds its code
+      unread: ["UniversalSigValidator"],
+    },
     { sources: "test", output: "test/fixtures/contracts", abi: true },
   ],
   importHex: (output) =>
@@ -90,7 +98,7 @@ export const generate = ({ root, targets, importHex }: Project = core): Readonly
   if (build.status !== 0) {
     throw new Error(`forge build failed:\n${build.stdout}${build.stderr}${build.error ?? ""}`);
   }
-  return targets.flatMap(({ sources, output, abi }) =>
+  return targets.flatMap(({ sources, output, abi, unread = [] }) =>
     names(join(contracts, sources), ".sol").flatMap((source) => {
       const artifacts = join(contracts, "out", `${source}.sol`);
       return names(artifacts, ".json").flatMap((contract): Array<Module> => {
@@ -98,7 +106,7 @@ export const generate = ({ root, targets, importHex }: Project = core): Readonly
           readFileSync(join(artifacts, `${contract}.json`), "utf8"),
         ) as Artifact;
         // An interface or an abstract contract has no code to write.
-        if (artifact.bytecode.object === "0x") return [];
+        if (artifact.bytecode.object === "0x" || unread.includes(contract)) return [];
         const path = join(output, `${contract}.ts`);
         const from = join(sources, `${source}.sol`);
         return [{ path, content: module(from, importHex(output), artifact, abi) }];

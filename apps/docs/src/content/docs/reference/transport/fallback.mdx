@@ -325,8 +325,8 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
   of 30 seconds.
 - **For a transaction, a lost answer is never hidden by a refusal.** The first node may have taken
   it before its answer was lost. When no other node takes it, the failure is that lost answer, and
-  not what the last one refused. An `eth_sendUserOperation` follows the same rule, with the codes of
-  bundlers as refusals.
+  not what the last one refused. `eth_sendRawTransactionSync` follows the same rule, and so does
+  `eth_sendUserOperation`, with the codes of bundlers as refusals.
 - **For a transaction, what is not known to be a refusal moves on**, unless `when` is yours. See
   [what is a refusal](/reference/signer/nonces/#a-refusal-or-no-answer).
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)

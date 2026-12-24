@@ -161,20 +161,44 @@ const classify = (error: Wire, http: Http | undefined): Reason =>
       : ({ _tag: byCode.get(error.code) ?? "Unknown" } as Reason);
 
 /**
- * Classifies a JSON-RPC error object. A wallet relays its node's error as the
- * `data` of an internal error: that inner error, one level down, is the one
- * classified. `http` is the HTTP error status the object came with, if any.
+ * The error an internal error was made of. A wallet relays its node's error as the `data` of
+ * one, and wallets built on MetaMask's error package (`@metamask/rpc-errors`, once
+ * `eth-rpc-errors`) put an error of their own under `data.originalError`: Rabby answers a switch
+ * to a chain it does not know this way.
  */
-export const fromWire = ({ code, message, data }: Wire, http?: Http): RpcError =>
-  new RpcError({
-    // read by name: what a wallet rejects with is often an `Error`, whose message is not enumerable
-    code,
-    message,
-    // no data is no key, as JSON has it
-    ...(data === undefined ? {} : { data }),
-    reason: classify(
-      code === codes.InternalError && isWire(data) ? data : { code, message, data },
-      http,
-    ),
-    ...(http === undefined ? {} : { http }),
-  });
+const inner = ({ code, data }: Wire): Wire | undefined => {
+  if (code !== codes.InternalError) return undefined;
+  if (isWire(data)) return data;
+  const original = Predicate.hasProperty(data, "originalError") ? data.originalError : undefined;
+  return isWire(original) ? original : undefined;
+};
+
+/**
+ * Classifies a JSON-RPC error object. An internal error that holds the error it was made of is
+ * classified as that one, and only that far down.
+ * `http` is the HTTP error status the object came with, if any.
+ *
+ * A wallet rejects with an object of its own, which may throw while it is read: that is an
+ * internal error too.
+ */
+export const fromWire = (error: Wire, http?: Http): RpcError => {
+  try {
+    // by name: what a wallet rejects with is often an `Error`, whose message is not enumerable
+    const { code, message, data } = error;
+    return new RpcError({
+      code,
+      message,
+      // no data is no key, as JSON has it
+      ...(data === undefined ? {} : { data }),
+      reason: classify(inner(error) ?? { code, message, data }, http),
+      ...(http === undefined ? {} : { http }),
+    });
+  } catch {
+    return new RpcError({
+      code: codes.InternalError,
+      message: "The request was refused with an error that throws when it is read",
+      reason: { _tag: "InternalError" },
+      ...(http === undefined ? {} : { http }),
+    });
+  }
+};

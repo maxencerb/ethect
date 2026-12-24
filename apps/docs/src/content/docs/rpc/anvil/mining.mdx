@@ -6,16 +6,16 @@ description: The eight methods that decide when blocks are mined. Per transactio
 The eight methods that decide when blocks are mined: per transaction, on a timer or on request,
 with mining paused or not.
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`getAutomine`](#getautomine) | `anvil_getAutomine` | `boolean` | Whether a block is mined as soon as a transaction arrives. |
-| [`setAutomine`](#setautomine) | `anvil_setAutomine` | `null` | Turns mining a block per transaction on or off. |
-| [`getIntervalMining`](#getintervalmining) | `anvil_getIntervalMining` | `number \| null` | The seconds between two blocks, when blocks are mined on a timer. |
-| [`setIntervalMining`](#setintervalmining) | `anvil_setIntervalMining` | `null` | Mines a block every given number of seconds. |
-| [`getMiningPaused`](#getminingpaused) | `anvil_getMiningPaused` | `boolean` | Whether mining is paused. |
-| [`setMiningPaused`](#setminingpaused) | `anvil_setMiningPaused` | `null` | Pauses or resumes mining. |
-| [`mine`](#mine) | `anvil_mine` | `null` | Mines blocks, one by default. |
-| [`mineDetailed`](#minedetailed) | `anvil_mine_detailed` | `MinedBlock[]` | Mines blocks and returns them, with what each transaction did. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`getAutomine`](#getautomine) | `boolean` | Whether a block is mined as soon as a transaction arrives. |
+| [`setAutomine`](#setautomine) | `null` | Turns mining a block per transaction on or off. |
+| [`getIntervalMining`](#getintervalmining) | `number \| null` | The seconds between two blocks, when blocks are mined on a timer. |
+| [`setIntervalMining`](#setintervalmining) | `null` | Mines a block every given number of seconds. |
+| [`getMiningPaused`](#getminingpaused) | `boolean` | Whether mining is paused. |
+| [`setMiningPaused`](#setminingpaused) | `null` | Pauses or resumes mining. |
+| [`mine`](#mine) | `null` | Mines blocks, one by default. |
+| [`mineDetailed`](#minedetailed) | `MinedBlock[]` | Mines blocks and returns them, with what each transaction did. |
 
 Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). A
 node started with plain `anvil` mines a block per transaction: `getAutomine` is `true`,

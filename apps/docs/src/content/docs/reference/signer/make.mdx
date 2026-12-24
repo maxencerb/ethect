@@ -115,6 +115,8 @@ call, then its fields.
 | `gasPrice` | `bigint \| undefined` | set for a legacy or an EIP-2930 transaction |
 | `accessList` | `AccessList \| undefined` | |
 | `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) `\| undefined` | the accounts that take the code of a contract in this transaction: show each |
+| `blobVersionedHashes` | `ReadonlyArray<Hash.Hash> \| undefined` | the names of the [blobs](/reference/blob/) it carries. The blobs are not given |
+| `maxFeePerBlobGas` | `bigint \| undefined` | set with them |
 | `type` | `string \| undefined` | set when the caller named it |
 
 ```ts {5-9}

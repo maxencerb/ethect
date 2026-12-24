@@ -549,7 +549,7 @@ export const sharedAnvil = Chain.make({ ...anvil, local: false });
 | The wallet given | Keeps by a rule | Its chain id, `Transport.chainId` |
 | --- | --- | --- |
 | for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read. A read on its way is shared, an answer at a block hash kept | asked each time with `eth_chainId`. Those who ask at once share one request |
-| to a chain: `Transport.layer(mainnet.pipe(Transport.eip1193(provider)))`, or in `Transport.chains` | as any transport of that chain | the chain's `id`, never asked |
+| for a chain: `mainnet.pipe(Transport.eip1193(provider))`, alone or in `Transport.chains` | as any transport of that chain | the chain's `id`, never asked |
 
 Its user can move a wallet to another chain, and not every wallet says so. A key holds no chain:
 an answer kept on one chain would be given on the next, so a wallet given for no chain keeps

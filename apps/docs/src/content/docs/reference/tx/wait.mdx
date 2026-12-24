@@ -260,7 +260,7 @@ What a signer does not know is absent, and never guessed.
 
 | The signer | `nonces` and `contents` | `fields`, per transaction |
 | --- | --- | --- |
-| a local key | as it signed them | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set |
+| a local key | as it signed them | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set. The names of its [blobs](/guides/blobs/#when-it-is-stuck) and `maxFeePerBlobGas`, without the blobs |
 | a wallet, one call | absent. A wallet answers the hash alone, and its user may change the call. The wait asks your node for the transaction | absent. The wallet decides them, also when `fields` set some |
 | [`TestSigner`](/reference/testing/test-signer/) | absent: the node signs | absent |
 
@@ -368,8 +368,10 @@ transport, only the node can say.
 - **Which call reverted is not always known.** The `TxReverted` has a `call` when the signer or the
   code that ran the batch says it, as `Delegation.simple7702` does. A hash from anywhere has none.
 - **The reason is read out of what the account reverted with.** It is the error of the call for the
-  accounts of [`Delegation.batching`](/reference/delegation/batching/), and for those Rainbow and
-  MetaMask upgrade. The code of another wallet may [hide it](/reference/tx/failures/#txreverted).
+  accounts of [`Delegation.batching`](/reference/delegation/batching/), and for those Rainbow
+  upgrades. MetaMask gives no receipt for a batch that reverted, so that wait ends with `TxLost`.
+  The code of another wallet may hide the error:
+  [which wallet gives what](/reference/tx/failures/#txreverted).
 
 ### A batch with its transactions named
 

@@ -99,6 +99,27 @@ describe("Wallets.browser", () => {
     }),
   );
 
+  it.effect("replaces a wallet that says its name or its icon again, and lists it once", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(metamask);
+      window.install(rabby);
+      yield* Effect.gen(function* () {
+        const { provider } = metamask;
+        // the same object each time: only what the wallet says of itself is new
+        window.announce({ info: { ...metamask.info, name: "MetaMask Flask" }, provider });
+        const [renamed, ...others] = yield* Wallets.get;
+        assert.strictEqual(renamed?.name, "MetaMask Flask");
+        assert.deepStrictEqual(ids(others), ["io.rabby"]);
+        const icon = "data:image/svg+xml,<svg/>";
+        window.announce({ info: { ...metamask.info, icon }, provider });
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask", "io.rabby"]);
+        assert.deepStrictEqual([wallets[0]?.name, wallets[0]?.icon], ["MetaMask", icon]);
+      }).pipe(browser);
+    }),
+  );
+
   it.effect("adds window.ethereum as the wallet `injected`, after one turn", () =>
     Effect.gen(function* () {
       const window = yield* page;
@@ -116,7 +137,7 @@ describe("Wallets.browser", () => {
     }),
   );
 
-  it.effect("does not show window.ethereum twice when a wallet announces that object", () =>
+  it.effect("does not list window.ethereum when a wallet announces that object", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.ethereum = metamask.provider;
@@ -129,28 +150,31 @@ describe("Wallets.browser", () => {
     }),
   );
 
-  it.effect("keeps `injected` beside wallets that announce other objects", () =>
+  // Rabby, Rainbow and Ambire leave another object there than the one they announce.
+  it.effect("does not list window.ethereum when a wallet announces another object", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.ethereum = MockProvider.make([]);
       window.install(rabby);
       yield* Effect.gen(function* () {
-        yield* turn;
-        assert.deepStrictEqual(ids(yield* Wallets.get), ["io.rabby", "injected"]);
+        const lists = yield* watched;
+        assert.deepStrictEqual(lists, [["io.rabby"]]);
       }).pipe(browser);
     }),
   );
 
-  it.effect("removes `injected` when a wallet later announces that object", () =>
+  it.effect("removes `injected` when a wallet announces itself later, whatever its object", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.ethereum = metamask.provider;
-      yield* Effect.gen(function* () {
-        const lists = yield* watched;
-        window.install(metamask);
-        yield* turn;
-        assert.deepStrictEqual(lists, [["injected"], ["io.metamask"]]);
-      }).pipe(browser);
+      for (const late of [metamask, rabby]) {
+        yield* Effect.gen(function* () {
+          const lists = yield* watched;
+          window.announce(late);
+          yield* turn;
+          assert.deepStrictEqual(lists, [["injected"], [late.info.rdns]]);
+        }).pipe(browser);
+      }
     }),
   );
 

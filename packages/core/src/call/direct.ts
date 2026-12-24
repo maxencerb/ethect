@@ -8,6 +8,7 @@ import type * as Revert from "../contract/Revert.ts";
 import { ask } from "../internal/ask.ts";
 import { chainId } from "../internal/chainId.ts";
 import { decodeResult } from "../internal/codec.ts";
+import { word } from "../internal/integer.ts";
 import type { _ } from "../internal/names.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import { nullish } from "../internal/schema.ts";
@@ -24,10 +25,10 @@ import { Transport } from "../transport/service.ts";
 import type { Reader, Request } from "./Reader.ts";
 
 /** A number as a function returns it: one word. */
-const word = (value: bigint | number): Hex.Hex => `0x${value.toString(16).padStart(64, "0")}`;
+const returned = (value: bigint | number): Hex.Hex => `0x${word(value)}`;
 
 /** What `blockhash` gives for a block the chain does not have. */
-const noHash = word(0);
+const noHash = returned(0);
 
 /**
  * What a read takes of a block: its hash and number, which a pending block does not have yet,
@@ -88,7 +89,7 @@ export const baseFeeOf = ({
 }: {
   readonly baseFeePerGas?: bigint | undefined;
 }): Exit.Exit<Hex.Hex, Revert.Unknown> =>
-  baseFeePerGas === undefined ? Exit.fail(unknown("0x")) : Exit.succeed(word(baseFeePerGas));
+  baseFeePerGas === undefined ? Exit.fail(unknown("0x")) : Exit.succeed(returned(baseFeePerGas));
 
 /**
  * The state of the chain, from the plain method that gives it, as the word a
@@ -97,17 +98,17 @@ export const baseFeeOf = ({
 const state = ({ block }: Request, asked: NonNullable<Request["state"]>) => {
   switch (asked._tag) {
     case "blockNumber":
-      return Effect.map(numberAt(block), word);
+      return Effect.map(numberAt(block), returned);
     case "chainId":
-      return Effect.map(chainId, word);
+      return Effect.map(chainId, returned);
     case "balance":
-      return Effect.map(ask(getBalance(asked.account, block)), word);
+      return Effect.map(ask(getBalance(asked.account, block)), returned);
     case "blockHash":
       return Effect.map(ask(headerByNumber(asked.block, false)), (found) => found?.hash ?? noHash);
     case "timestamp":
-      return Effect.map(blockAt(block), (found) => word(found.timestamp));
+      return Effect.map(blockAt(block), (found) => returned(found.timestamp));
     case "gasLimit":
-      return Effect.map(blockAt(block), (found) => word(found.gasLimit));
+      return Effect.map(blockAt(block), (found) => returned(found.gasLimit));
     case "baseFee":
       return Effect.flatMap(blockAt(block), baseFeeOf);
   }

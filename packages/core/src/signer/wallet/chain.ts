@@ -13,7 +13,7 @@
 import { Effect, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type SignerRejected, SignerError } from "../errors.ts";
-import { failure, refusal } from "./failures.ts";
+import { failure, orUnknownChain, refusal } from "./failures.ts";
 import type { Link } from "./link.ts";
 
 /** What a wallet does when a signature is for another chain than the one it is on. */
@@ -50,7 +50,7 @@ export const make = (
 
     const switchTo = (chainId: number) =>
       wallet(Wallet.switchEthereumChain({ chainId })).pipe(
-        Effect.catchReason("RpcError", "UnrecognizedChain", (_, cause) =>
+        orUnknownChain((cause) =>
           Effect.fail(
             new SignerError({
               reason: "UnknownChain",

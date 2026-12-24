@@ -40,34 +40,34 @@ wire name without its prefix: `evm_snapshot` is `Evm.snapshot`, and `evm_mine_de
 
 ## Mining
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setAutomine`](#setautomine) | `evm_setAutomine` | `null` | Turns mining a block per transaction on or off. Same as `Anvil.setAutomine`. |
-| [`setIntervalMining`](#setintervalmining) | `evm_setIntervalMining` | `null` | Mines a block every given number of seconds. Same as `Anvil.setIntervalMining`. |
-| [`mine`](#mine) | `evm_mine` | `string` | Mines blocks. The answer is always `"0x0"`. |
-| [`mineDetailed`](#minedetailed) | `evm_mine_detailed` | `MinedBlock[]` | Mines blocks and returns them. Same as `Anvil.mineDetailed`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setAutomine`](#setautomine) | `null` | Turns mining a block per transaction on or off. Same as `Anvil.setAutomine`. |
+| [`setIntervalMining`](#setintervalmining) | `null` | Mines a block every given number of seconds. Same as `Anvil.setIntervalMining`. |
+| [`mine`](#mine) | `string` | Mines blocks. The answer is always `"0x0"`. |
+| [`mineDetailed`](#minedetailed) | `MinedBlock[]` | Mines blocks and returns them. Same as `Anvil.mineDetailed`. |
 
 ## State
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`setAccountNonce`](#setaccountnonce) | `evm_setAccountNonce` | `null` | Sets the nonce of an account. Same as `Anvil.setNonce`. |
-| [`setBlockGasLimit`](#setblockgaslimit) | `evm_setBlockGasLimit` | `boolean` | Sets the gas limit of the blocks to come. Same as `Anvil.setBlockGasLimit`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`setAccountNonce`](#setaccountnonce) | `null` | Sets the nonce of an account. Same as `Anvil.setNonce`. |
+| [`setBlockGasLimit`](#setblockgaslimit) | `boolean` | Sets the gas limit of the blocks to come. Same as `Anvil.setBlockGasLimit`. |
 
 ## Time
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`increaseTime`](#increasetime) | `evm_increaseTime` | `number` | Moves the clock forward by a number of seconds. Same as `Anvil.increaseTime`. |
-| [`setTime`](#settime) | `evm_setTime` | `number` | Sets the clock to a timestamp. Same as `Anvil.setTime`. |
-| [`setNextBlockTimestamp`](#setnextblocktimestamp) | `evm_setNextBlockTimestamp` | `null` | Sets the timestamp of the next block. Same as `Anvil.setNextBlockTimestamp`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`increaseTime`](#increasetime) | `number` | Moves the clock forward by a number of seconds. Same as `Anvil.increaseTime`. |
+| [`setTime`](#settime) | `number` | Sets the clock to a timestamp. Same as `Anvil.setTime`. |
+| [`setNextBlockTimestamp`](#setnextblocktimestamp) | `null` | Sets the timestamp of the next block. Same as `Anvil.setNextBlockTimestamp`. |
 
 ## History
 
-| Method | JSON-RPC | Returns | Description |
-| --- | --- | --- | --- |
-| [`snapshot`](#snapshot) | `evm_snapshot` | `Hex` | Saves the state of the chain and returns an id. Same as `Anvil.snapshot`. |
-| [`revert`](#revert) | `evm_revert` | `boolean` | Brings the chain back to a snapshot. Same as `Anvil.revert`. |
+| Method | Returns | Description |
+| --- | --- | --- |
+| [`snapshot`](#snapshot) | `Hex` | Saves the state of the chain and returns an id. Same as `Anvil.snapshot`. |
+| [`revert`](#revert) | `boolean` | Brings the chain back to a snapshot. Same as `Anvil.revert`. |
 
 ## setAutomine
 

@@ -29,8 +29,11 @@ type Outcome = Exit.Exit<Hex.Hex, unknown>;
 /** The function a search ended on, what it gave, and whether that is an answer. */
 type Found = readonly [index: number, outcome: Outcome, answered: boolean];
 
-/** Whether an outcome is a failure of the node, not of the contract: it fails the read. */
-const ofNode = (outcome: Outcome): boolean =>
+/**
+ * Whether an outcome fails the read where it stands: any failure but a revert. An `AbiError` does,
+ * though it is none of the node, which `ofNode` of `call/cache/memory.ts` tells apart.
+ */
+const isFatal = (outcome: Outcome): boolean =>
   Exit.isFailure(outcome) &&
   (outcome.cause.reasons.find(Cause.isFailReason)?.error as { readonly _tag?: unknown } | undefined)
     ?._tag !== "RevertUnknown";
@@ -95,7 +98,7 @@ export const firstOf = (
     };
     /** What one gave: a failure of the node, an answer, or neither. */
     const judged = (index: number, outcome: Outcome): Exit.Exit<Found, unknown> =>
-      ofNode(outcome)
+      isFatal(outcome)
         ? (outcome as Exit.Exit<never, unknown>)
         : Exit.succeed([
             index,

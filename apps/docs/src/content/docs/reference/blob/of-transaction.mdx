@@ -1,0 +1,178 @@
+---
+title: Blob.ofTransaction
+description: Reads the blobs of a mined transaction back, from a beacon node with Blob.beacon, or from an archive of your own with Blob.Source.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Reads the blobs of a mined transaction back, in their order, from a beacon node or an archive.
+
+## Usage
+
+```ts {6-7,11}
+import { Effect } from "effect";
+import { Blob, type Hash } from "@ethect/core";
+
+const read = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const blobs = yield* Blob.ofTransaction(hash);
+    return yield* Blob.toBytes(blobs);
+  });
+
+const program = (hash: Hash.Hash) =>
+  read(hash).pipe(Effect.provide(Blob.beacon("https://beacon.example")));
+```
+
+It asks two places: your node for the transaction, and a [`Blob.Source`](#source) for the blobs. An
+Ethereum node does not keep blobs, and a beacon node keeps them for 18 days.
+
+### Check them
+
+The source is trusted for what is in the blobs. `Blob.checked(source)` compares each one with its
+name on chain, and fails with `"InvalidBlob"` when it is another blob.
+
+```ts {6}
+import { Layer } from "effect";
+import { Blob } from "@ethect/core";
+
+declare const Kzg: Layer.Layer<Blob.Kzg>;
+
+const Beacon = Blob.checked(Blob.beacon("https://beacon.example")).pipe(Layer.provide(Kzg));
+```
+
+- **Parameters:** `source`, a `Layer.Layer<Blob.Source, E, R>`: `Blob.beacon(url)`, or your own.
+- **Returns:** `Layer.Layer<Blob.Source, E, R | Blob.Kzg>`.
+
+It needs the library of [`Blob.kzg`](/reference/blob/kzg/), for the commitment of each blob. It
+computes no proof, which is the slow part.
+
+### After 18 days
+
+Ask an archive when the beacon node does not have them any more.
+
+```ts {10-13}
+import { Effect, type Layer } from "effect";
+import { Blob, type Hash } from "@ethect/core";
+
+declare const Beacon: Layer.Layer<Blob.Source>;
+declare const Archive: Layer.Layer<Blob.Source>;
+
+const read = (hash: Hash.Hash) =>
+  Blob.ofTransaction(hash).pipe(
+    Effect.provide(Beacon),
+    Effect.catchIf(
+      (error) => error._tag === "BlobError" && error.reason === "NotFound",
+      () => Blob.ofTransaction(hash).pipe(Effect.provide(Archive)),
+    ),
+  );
+```
+
+## Returns
+
+`Effect<ReadonlyArray<Hex.Hex>, Blob.Error | Transport.Error, Blob.Source | Transport.Transport>`
+
+The blobs in the order of the transaction. [`Blob.toBytes`](/reference/blob/from-bytes/#tobytes)
+reads the data in them.
+
+## Parameters
+
+### hash
+
+- **Type:** [`Hash.Hash`](/reference/primitives/hash/)
+
+The hash of a transaction in a block.
+
+## beacon
+
+`Blob.beacon(url)` is a beacon node, as the source of blobs.
+
+```ts {9}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Blob } from "@ethect/core";
+
+// a provider puts its key in the URL: read it as a secret
+const Beacon = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("BEACON_URL");
+    return Blob.beacon(url);
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+- **Parameters:** `url`, a `string | Redacted<string>`. Given as a `Redacted`, no failure holds it.
+- **Returns:** `Layer.Layer<Blob.Source, never, HttpClient>`.
+
+**Most beacon nodes keep a part of each blob**, since the Fusaka upgrade in December 2025. They
+answer that they do not have it. Ask your provider for a node that serves whole blobs.
+
+Each request has 30 seconds to be answered. After that, the read fails with `"Unreachable"`.
+
+## Source
+
+The service that has the blobs of mined transactions. Provide your own for an archive, or for a
+test. Here it is over [anvil](/rpc/anvil/blobs/), which keeps the blobs it was sent:
+
+```ts {8-12}
+import { Effect, Layer } from "effect";
+import { Blob, Transport } from "@ethect/core";
+import { Anvil } from "@ethect/core/rpc";
+
+const OfAnvil = Layer.effect(Blob.Source)(
+  Effect.gen(function* () {
+    const node = yield* Transport.Transport;
+    return {
+      blobs: ({ transaction }) =>
+        Anvil.getBlobsByTransactionHash(transaction).pipe(
+          Effect.provideService(Transport.Transport, node),
+          Effect.mapError(({ message }) => new Blob.Error({ reason: "Unreachable", message })),
+          Effect.map((blobs) => blobs ?? []),
+        ),
+    };
+  }),
+);
+```
+
+`blobs` is given:
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `transaction` | `Hash.Hash` | the transaction that carried them |
+| `blockTimestamp` | `bigint` | the time of its block, in seconds |
+| `hashes` | `ReadonlyArray<Hash.Hash>` | the names of the blobs wanted |
+
+It gives one blob for each of `hashes`, in the same order.
+
+## Errors
+
+| Error | `reason` | When |
+| --- | --- | --- |
+| [`Blob.Error`](/reference/blob/#failures) | `"NotFound"` | the node knows no such transaction, it is in no block yet, or it carries no blobs |
+| `Blob.Error` | `"NotFound"` | the beacon node does not have a blob: it is too old, or the node keeps a part of it. Or the node is of another chain |
+| `Blob.Error` | `"Unreachable"` | the beacon node did not answer in 30 seconds, or its answer cannot be read |
+| `Blob.Error` | `"InvalidBlob"` | with [`Blob.checked`](#check-them): the source gave another blob |
+| `Blob.Error` | `"Kzg"` | with `Blob.checked`: the KZG library failed |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | your node refused, or did not answer |
+
+`message` says which node, and which blob.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Blob.ofTransaction(hash)`">
+    <Request to="node" method="eth_getTransactionByHash(hash)">the names of the blobs, and the block</Request>
+    <Request to="node" method="eth_getBlockByHash(blockHash, false)">when the block was made</Request>
+  </Phase>
+  <Phase when="with `Blob.beacon`">
+    <Request to="other" label="beacon node" method="GET /eth/v1/beacon/genesis">when the chain began. Asked once</Request>
+    <Request to="other" label="beacon node" method="GET /eth/v1/config/spec">how long a slot lasts. Asked once</Request>
+    <Request to="other" label="beacon node" method="GET /eth/v1/beacon/blobs/{slot}?versioned_hashes={hash}">one for each blob, together. The slot is that of the time of the block</Request>
+  </Phase>
+</Requests>
+
+- **One request for each blob.** An answer lists blobs in the order of their block, and does not
+  name them.
+- **A failure is not kept.** A node that did not say when its chain began is asked again.
+- **No request of a beacon node is traced.** A span is named by the URL, and yours may hold a key.

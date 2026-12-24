@@ -17,11 +17,12 @@ import * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Bytes from "./bytes.ts";
-import { type SignatureError, TransactionError } from "./errors.ts";
+import type { SignatureError, TransactionError } from "./errors.ts";
 import * as Signature from "./Signature.ts";
 import { isUpper, refusedUpper } from "./signature/upper.ts";
 import * as Encode from "./transaction/encode.ts";
 import * as Parse from "./transaction/parse.ts";
+import { unreadable } from "./transaction/read.ts";
 
 export { TransactionError as Error } from "./errors.ts";
 
@@ -31,14 +32,16 @@ export { TransactionError as Error } from "./errors.ts";
  * is checked when the transaction is serialised: one that is missing, or that
  * its type has no place for, is a failure that names it.
  */
-export interface Unsigned extends Call.Encoded, Tx.Fields {
+export interface Unsigned extends Call.Encoded, Omit<Tx.Fields, "sidecar"> {
   /** `undefined` only in a legacy transaction older than EIP-155: signed for every chain. */
   readonly chainId: number | undefined;
   /** What makes it a transaction of type `eip7702`: the accounts that take code, each signed. */
   readonly authorizationList?: Authorization.List | undefined;
-  /** What makes it a transaction of type `eip4844`: the names of its blobs. */
+  /**
+   * What makes it a transaction of type `eip4844`: the names of its blobs. The blobs are beside
+   * it and are not signed: `Blob.attach` puts them there.
+   */
   readonly blobVersionedHashes?: ReadonlyArray<Hash.Hash> | undefined;
-  readonly maxFeePerBlobGas?: bigint | undefined;
 }
 
 /** What bytes hold: a transaction, with its `type` named, and its signature. */
@@ -64,9 +67,6 @@ export const serialize = (
   signature?: Signature.Signature,
 ): Effect.Effect<Hex.Hex, TransactionError> =>
   Effect.fromResult(serializeResult(transaction, signature));
-
-const unreadable = (message: string) =>
-  Result.fail(new TransactionError({ reason: "InvalidBytes", message }));
 
 /** {@link parse} as a `Result`. */
 export const parseResult = (raw: Hex.Hex): Result.Result<Parsed, TransactionError> => {

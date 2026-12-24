@@ -20,6 +20,7 @@
  * The `CodecError` is the failure's `cause`, and holds the answer as the
  * wallet sent it: its `value`.
  */
+import { Effect } from "effect";
 import type { CodecError } from "../../errors/CodecError.ts";
 import type * as RpcError from "../../errors/RpcError.ts";
 import type * as Method from "../../rpc/Method.ts";
@@ -120,3 +121,15 @@ export const refusedToSend = (
   error: Method.Error,
 ): SignerRejected | SignerError | undefined =>
   prompted(what, error) ?? (error._tag === "RpcError" ? unsent(error) : undefined);
+
+/**
+ * What to do when the wallet does not know the chain it is asked to switch to: it answers 4902.
+ * Rainbow answers -32600, "invalid request": the request was a valid one, so it says the same.
+ */
+export const orUnknownChain =
+  <A2, E2, R2>(instead: (cause: RpcError.RpcError) => Effect.Effect<A2, E2, R2>) =>
+  <A, R>(change: Effect.Effect<A, Method.Error, R>) =>
+    Effect.catchReasons(change, "RpcError", {
+      UnrecognizedChain: (_, cause) => instead(cause),
+      InvalidRequest: (_, cause) => instead(cause),
+    });

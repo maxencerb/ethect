@@ -2,8 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { type Hex, RpcError, Signer, Tx } from "../../../src/index.ts";
+import { first, sidecarOf } from "../../fixtures/blobs.ts";
 import { drawing } from "../../harness/random.ts";
-import { beyond, parsed } from "../parsed.ts";
+import { blobless, parsed } from "../parsed.ts";
 import {
   alice,
   asked,
@@ -217,6 +218,10 @@ describe("Signer.wallet: one call of a contract account", () => {
       assert.strictEqual(tagged(failure), "TxUnsupported signing");
       assert.include(failure.message, "The account is a contract");
       assert.include(failure.message, "nonce");
+      // blobs are none of the fields of a transaction, and are said too
+      const sidecar = yield* sidecarOf(first);
+      const blobs = yield* Effect.flip(signer.submit({ ...submission, fields: { sidecar } }));
+      assert.strictEqual(tagged(blobs), "TxUnsupported signing");
       // several are refused in the same words: each would be, alone
       const calls = [submission.calls[0]!, submission.calls[0]!];
       for (const fields of [{ nonce: 7 }, [{}, { nonce: 7 }]]) {
@@ -426,8 +431,12 @@ describe("Signer.wallet: a transaction that was read, given whole as the fields"
     }).pipe(node()),
   );
 
-  it.effect.each(beyond)("is refused when it is %s, before the wallet is asked", ([type, fields]) =>
+  it.effect.each([
+    ...blobless.map(([what, fields]) => [what, Effect.succeed(fields)] as const),
+    ["with them", Effect.map(sidecarOf(first), (sidecar) => ({ sidecar }))] as const,
+  ])("is refused when it carries blobs, %s, before the wallet is asked", ([, given]) =>
     Effect.gen(function* () {
+      const fields: Tx.Fields = yield* given;
       const provider = willing();
       const signer = yield* over(provider);
       const refused = yield* Effect.all([
@@ -437,7 +446,10 @@ describe("Signer.wallet: a transaction that was read, given whole as the fields"
       ]);
       for (const error of refused) {
         assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-        assert.strictEqual(error.message, `A wallet is asked for no transaction of type ${type}`);
+        assert.strictEqual(
+          error.message,
+          "A wallet takes no blobs from a program (EIP-4844): send them with a key",
+        );
       }
       assert.deepStrictEqual(asked(provider), []);
     }).pipe(node()),

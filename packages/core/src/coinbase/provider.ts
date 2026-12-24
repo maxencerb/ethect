@@ -26,6 +26,7 @@ import { Deferred, Effect, Equal, Option, Predicate, Schema, type Scope, Semapho
 import * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Emitter } from "../internal/emitter.ts";
+import { passedOn } from "../internal/rejection.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
 import * as Quantity from "../primitives/Quantity.ts";
@@ -384,11 +385,7 @@ export const make = Effect.fnUntraced(function* (options: {
     return Transport.use((transport) => transport.request(method, params as Params)).pipe(
       Effect.provide(http(url)),
       Effect.provideContext(context),
-      Effect.mapError((error): Failure =>
-        error._tag === "RpcError"
-          ? { code: error.code, message: error.message, data: error.data }
-          : internal(error.message),
-      ),
+      Effect.mapError(passedOn),
     );
   };
 

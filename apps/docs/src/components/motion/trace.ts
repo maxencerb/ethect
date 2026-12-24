@@ -1,3 +1,4 @@
+import { blobs } from "./blobs.ts";
 import { bridges } from "./bridges.ts";
 import { describeMove, type Demo } from "./demo.ts";
 import { experimental } from "./experimental.ts";
@@ -56,6 +57,7 @@ export interface Trace {
 }
 
 export const traces: Record<string, Trace> = {
+  ...blobs,
   ...bridges,
   ...experimental,
   ...guides,

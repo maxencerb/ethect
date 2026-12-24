@@ -1,11 +1,13 @@
-import type { Unsigned } from "../crypto/Transaction.ts";
 import type * as Call from "../call/Call.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 
-/** The names of `Tx.Fields`, all of them: one that is missing here does not compile. */
-const names: Readonly<Record<keyof Tx.Fields, true>> = {
+/**
+ * The names of `Tx.Fields`: one that is missing here does not compile. The sidecar is not a field
+ * of a transaction, and travels beside it.
+ */
+const names: Readonly<Record<Exclude<keyof Tx.Fields, "sidecar">, true>> = {
   nonce: true,
   gas: true,
   maxFeePerGas: true,
@@ -13,6 +15,8 @@ const names: Readonly<Record<keyof Tx.Fields, true>> = {
   gasPrice: true,
   accessList: true,
   authorizationList: true,
+  blobVersionedHashes: true,
+  maxFeePerBlobGas: true,
   type: true,
 };
 
@@ -31,28 +35,85 @@ export const set = (fields: Tx.Fields = {}): Partial<TransactionRequest.Transact
   );
 
 /**
- * The type of the transaction these fields make, when no field here can carry it: one with
- * blobs. A transaction that was read may hold some, whether it says its type or not, and leaving
- * them out in silence would send another transaction.
+ * The names of what is set, the sidecar among them: for a signer that has no place for some of
+ * them, and says which.
  */
-export const beyond = (fields: Tx.Fields = {}): "eip4844" | undefined => {
-  const { type, blobVersionedHashes, maxFeePerBlobGas }: Partial<Unsigned> = fields;
-  const holds = (blobVersionedHashes ?? maxFeePerBlobGas) !== undefined;
-  return type === "eip4844" || holds ? "eip4844" : undefined;
+export const setIn = (fields: Tx.Fields = {}): ReadonlyArray<string> => [
+  ...Object.keys(set(fields)),
+  ...(fields.sidecar === undefined ? [] : ["sidecar"]),
+];
+
+/**
+ * Whether these fields are of a transaction that carries blobs. One that was read says it by the
+ * names of its blobs, whether it says its type or not: leaving them out in silence would send
+ * another transaction.
+ */
+export const blobbed = ({
+  type,
+  sidecar,
+  blobVersionedHashes,
+  maxFeePerBlobGas,
+}: Tx.Fields = {}): boolean =>
+  type === "eip4844" || (sidecar ?? blobVersionedHashes ?? maxFeePerBlobGas) !== undefined;
+
+/** What goes with one transaction, and is no setting for each of several. */
+const OF_ONE = ["nonce", "sidecar", "blobVersionedHashes", "authorizationList"] as const;
+
+const unplaced = (message: string) => new TxUnsupported({ reason: "signing", message });
+
+/**
+ * Why these fields are not those of `calls` calls: a list has one set for each. Without a call
+ * there is no transaction, and nothing would carry the blobs that were given.
+ */
+export const miscounted = (
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+  calls: number,
+): TxUnsupported | undefined => {
+  if (Array.isArray(fields)) {
+    return fields.length === calls
+      ? undefined
+      : unplaced(
+          `fields is a list of ${fields.length}, and the calls are ${calls}: give one set for each call, {} for a call with none`,
+        );
+  }
+  return calls === 0 && (fields as Tx.Fields | undefined)?.sidecar !== undefined
+    ? unplaced("There are blobs and no call: a transaction carries them, such as { to: inbox }")
+    : undefined;
+};
+
+/**
+ * Why one set of fields does not go with each of several transactions: a nonce is used once, and
+ * blobs or authorizations would go out, and be paid, with every one of them. `why` says what made
+ * several of the calls, when they were to be one.
+ */
+export const shared = (
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+  transactions: number,
+  why?: string,
+): TxUnsupported | undefined => {
+  const name =
+    transactions < 2
+      ? undefined
+      : OF_ONE.find((name) => (fields as Tx.Fields)?.[name] !== undefined);
+  return name === undefined
+    ? undefined
+    : unplaced(
+        `${name} is of one transaction, and these calls take ${transactions}: give fields as a list, with it at the place of its call${why === undefined ? "" : `. They do not go as one: ${why}`}`,
+      );
 };
 
 /**
  * Why this call is not sent with these fields: a transaction that carries authorizations
- * (EIP-7702) calls an account, and creates no contract.
+ * (EIP-7702) or blobs (EIP-4844) calls an account, and creates no contract.
  */
 export const uncreatable = (
   { to }: Pick<Call.Encoded, "to">,
-  { authorizationList }: Tx.Fields = {},
+  { authorizationList, blobVersionedHashes }: Tx.Fields = {},
 ): TxUnsupported | undefined =>
-  to !== undefined || authorizationList === undefined
+  to !== undefined || (authorizationList ?? blobVersionedHashes) === undefined
     ? undefined
     : new TxUnsupported({
         reason: "creation",
         message:
-          "A transaction that carries authorizations (EIP-7702) deploys no contract: send the deployment without them, or deploy through a factory contract",
+          "A transaction that carries authorizations (EIP-7702) or blobs (EIP-4844) deploys no contract: send the deployment without them, or through a factory contract",
       });

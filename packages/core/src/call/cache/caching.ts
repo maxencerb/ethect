@@ -96,10 +96,10 @@ export const rule = <A, E, F>(
 const made = (said: Omit<Configuration, "registry" | "keep">) =>
   Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined });
 
-/** What a store's step gives when it failed or died: `orElse`, unless it was interrupted. */
-const survived = <A>(step: Effect.Effect<A, unknown>, orElse: A) =>
+/** A store's step, which gives nothing when it failed or died, unless it was interrupted. */
+const survived = <A>(step: Effect.Effect<A, unknown>) =>
   Effect.catchCause(step, (cause) =>
-    Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.succeed(orElse),
+    Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.undefined,
   );
 
 /**
@@ -121,27 +121,15 @@ const keeping =
         const time = Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
         return Duration.isZero(time)
           ? Effect.succeed(value)
-          : Effect.as(
-              survived(
-                Effect.suspend(() => store.set(where, bytes, time)),
-                undefined,
-              ),
-              value,
-            );
+          : Effect.as(survived(Effect.suspend(() => store.set(where, bytes, time))), value);
       }),
     );
     if (!stored) return asked;
-    return Effect.flatMap(
-      survived(
-        Effect.suspend(() => store.get(where)),
-        undefined,
-      ),
-      (bytes) => {
-        if (bytes === undefined) return asked;
-        const found = decode(bytes as Hex.Hex);
-        return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
-      },
-    );
+    return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (bytes) => {
+      if (bytes === undefined) return asked;
+      const found = decode(bytes as Hex.Hex);
+      return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
+    });
   };
 
 /**

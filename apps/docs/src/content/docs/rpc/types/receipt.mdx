@@ -23,10 +23,10 @@ const outcome = Effect.gen(function* () {
 
 ## Schemas
 
-| Schema | Type | Describes | Returned by |
-| --- | --- | --- | --- |
-| `Receipt.schema` | `Receipt.Receipt` | a receipt | [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/), [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/), [`Eth.sendTransactionSync`](/rpc/eth/send-transaction-sync/), [`Eth.sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/), [`Eth.subscribe.transactionReceipts`](/rpc/eth/subscribe/transaction-receipts/) |
-| `Receipt.statusSchema` | `Receipt.Status` | `"success"` or `"reverted"` | `status` of a receipt |
+| Schema, type | Describes | Returned by |
+| --- | --- | --- |
+| `Receipt.schema`, `Receipt.Receipt` | a receipt | [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/), [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/), [`Eth.sendTransactionSync`](/rpc/eth/send-transaction-sync/), [`Eth.sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/), [`Eth.subscribe.transactionReceipts`](/rpc/eth/subscribe/transaction-receipts/) |
+| `Receipt.statusSchema`, `Receipt.Status` | `"success"` or `"reverted"` | `status` of a receipt |
 
 Import a type to name it in your own signatures.
 

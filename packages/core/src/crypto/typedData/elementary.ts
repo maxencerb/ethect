@@ -3,6 +3,7 @@
  * them: each one a 32-byte word, kept here as 64 hex digits.
  */
 import { Predicate, Result } from "effect";
+import { word } from "../../internal/integer.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -18,9 +19,6 @@ const DIGITS_REGEXP = /^(-?\d{1,78}|0x[0-9a-fA-F]{1,64})$/;
 
 /** The hash of words that follow each other, as a word. */
 export const hashed = (words: string): Word => Hash.keccak256(Bytes.fromDigits(words)).slice(2);
-
-/** An integer as a word, in two's complement when it is negative. */
-const word = (value: bigint): Word => BigInt.asUintN(256, value).toString(16).padStart(64, "0");
 
 /** The least and the greatest value of an integer type: `uint8` to `uint256`, `int8` to `int256`. */
 const range = (type: string): readonly [least: bigint, greatest: bigint] | undefined => {

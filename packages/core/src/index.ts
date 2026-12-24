@@ -33,6 +33,7 @@ export * as Signing from "./signer/Signing.ts";
 export * as TypedData from "./signer/TypedData.ts";
 export * as Delegation from "./delegation/Delegation.ts";
 export * as Keystore from "./keystore/Keystore.ts";
+export * as Blob from "./blob/Blob.ts";
 export * as Signature from "./crypto/Signature.ts";
 export * as Transaction from "./crypto/Transaction.ts";
 export * as Wallets from "./wallets/Wallets.ts";

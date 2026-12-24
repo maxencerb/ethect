@@ -3,6 +3,7 @@ import {
   Abi,
   type AbiError,
   type Address,
+  type Blob,
   Contract,
   Err,
   Fn,
@@ -284,6 +285,11 @@ expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
 // what each transaction went out with is the fields of a submit: given back with no cast
 expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
 export const again = (sent: Tx.Fields) => Tx.submit(deposit, { fields: sent });
+// and with the blobs of one that carried them, which are not stored with it
+export const againWithBlobs = (sent: Tx.Fields, sidecar: Blob.Sidecar) =>
+  Tx.submit(deposit, { fields: { ...sent, sidecar } });
+// @ts-expect-error the parts of a sidecar are not one: `new Blob.Sidecar` makes one of them
+Tx.fields({ sidecar: { blobs: [], commitments: [], proofs: [] } });
 
 // --- receipt: where one transaction stands now, and nothing is waited for ----------------------
 export const now = Tx.receipt(hash);

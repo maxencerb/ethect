@@ -3,6 +3,7 @@
  * comes without the `v` that says which of two keys signed.
  */
 import { Predicate, Result } from "effect";
+import { word } from "../../internal/integer.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { SignatureError } from "../errors.ts";
 import * as Secp256k1 from "../Secp256k1.ts";
@@ -22,9 +23,6 @@ const SIGNATURE_REGEXP = /^0x([0-9a-fA-F]{64})([0-9a-fA-F]{64})([0-9a-fA-F]{2})?
 const parities: Readonly<Record<string, 0 | 1>> = { "00": 0, "01": 1, "1b": 0, "1c": 1 };
 
 export const fail = (message: string) => Result.fail(new SignatureError({ message }));
-
-/** 32 bytes as hex digits, whatever the number: one written by hand may be out of the curve's range. */
-const digits = (scalar: bigint) => BigInt.asUintN(256, scalar).toString(16).padStart(64, "0");
 
 /**
  * The same signature with `s` in the lower half of the order, the only half a
@@ -72,7 +70,7 @@ const withParity = ({ r, s, v }: Parsed): Result.Result<Signature, SignatureErro
 
 /** The 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 27 or 28: what signing a message gives. */
 export const toHex = ({ r, s, yParity }: Signature): Hex.Hex =>
-  `0x${digits(r)}${digits(s)}${yParity === 0 ? "1b" : "1c"}`;
+  `0x${word(r)}${word(s)}${yParity === 0 ? "1b" : "1c"}`;
 
 /**
  * Reads the 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 0, 1, 27 or 28.
@@ -89,7 +87,7 @@ const PARITY = 1n << 255n;
 /** The 64 bytes of EIP-2098: `r`, then `s` with the parity in its first bit. */
 export const toCompact = (signature: Signature): Hex.Hex => {
   const { r, s, yParity } = canonical(signature);
-  return `0x${digits(r)}${digits(yParity === 0 ? s : s | PARITY)}`;
+  return `0x${word(r)}${word(yParity === 0 ? s : s | PARITY)}`;
 };
 
 /** Reads the 64 bytes of EIP-2098. */

@@ -1,7 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Chain, Connection, Signer, Signing, Wallets } from "../../src/index.ts";
+import {
+  type Address,
+  Chain,
+  Connection,
+  type Eip1193,
+  Signer,
+  Signing,
+  Wallets,
+} from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
 import {
   alice,
@@ -16,6 +24,7 @@ import {
   wallet as scripted,
 } from "../signer/wallet/scripted.ts";
 import { announcing, app, EVENTS, interrupted, listed, turn, until, user, watched } from "./app.ts";
+import { extension, page } from "./page.ts";
 
 const carol = `0x${"c4".repeat(20)}` as Address.Address;
 
@@ -346,6 +355,33 @@ describe("Connection: what the connected wallet says", () => {
     }).pipe(app()),
   );
 
+  it.effect("hears a wallet that goes deaf once it has lost its last listener, as Rainbow", () =>
+    Effect.gen(function* () {
+      const wallet = scripted({
+        eth_requestAccounts: gives([alice]),
+        eth_chainId: gives("0x1"),
+        wallet_switchEthereumChain: gives(null),
+      });
+      let held = 0;
+      let deaf = false;
+      const provider: Eip1193.Provider = {
+        request: (asked) => wallet.request(asked),
+        on: (event, listener) => {
+          held++;
+          if (!deaf) wallet.on(event, listener);
+        },
+        removeListener: (event, listener) => {
+          deaf ||= --held === 0;
+          wallet.removeListener(event, listener);
+        },
+      };
+      yield* Connection.connect(listed("deaf.wallet", provider));
+      yield* Connection.switchChain(1);
+      wallet.emit("accountsChanged", [carol]);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("deaf.wallet", [carol], 1));
+    }).pipe(app()),
+  );
+
   it.effect("keeps what it says while another wallet is asked", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();
@@ -549,6 +585,49 @@ describe("Connection.reconnect", () => {
       }).pipe(app({ initial: stored }, source.layer));
     }),
   );
+
+  describe("to the wallet of window.ethereum", () => {
+    const injected = { ...stored, wallet: "injected" };
+
+    it.effect("finds it, asked as soon as the page is there", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("injected", [alice]));
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    it.effect("gives it up after 2 seconds when another wallet has announced itself", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        window.ethereum = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        window.install(extension("io.rabby", "Rabby"));
+        yield* Effect.gen(function* () {
+          const reconnecting = yield* Effect.forkChild(Connection.reconnect);
+          yield* TestClock.adjust("2 seconds");
+          assert.deepStrictEqual(yield* Fiber.join(reconnecting), disconnected);
+        }).pipe(app({ initial: injected }, Wallets.browser));
+      }),
+    );
+
+    it.effect("finds it in a source of the app, beside the wallets that announce themselves", () =>
+      Effect.gen(function* () {
+        const window = yield* page;
+        const provider = scripted({ eth_accounts: gives([alice]), eth_chainId: gives("0x1") });
+        window.install(extension("io.rabby", "Rabby"));
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("injected", [alice]));
+        }).pipe(
+          app(
+            { initial: injected },
+            Wallets.all(Wallets.browser, Wallets.of([listed("injected", provider)])),
+          ),
+        );
+      }),
+    );
+  });
 
   it.effect("waits as long as reconnectTimeout says", () =>
     Effect.gen(function* () {
@@ -896,11 +975,59 @@ describe("Connection.switchChain", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("reads that answer where Rabby puts it, inside an internal error", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({ like: TestWallet.profiles.rabby });
+      yield* Connection.connect(wallet.wallet);
+      const unknown = yield* Effect.flip(Connection.switchChain(8453));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      yield* Connection.switchChain(base);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 8453));
+    }).pipe(app(), node()),
+  );
+
+  it.effect("reads the invalid request of Rainbow, and its refusal of a chain", () =>
+    Effect.gen(function* () {
+      let answer = false;
+      const wallet = yield* testWallet({
+        like: TestWallet.profiles.rainbow,
+        approve: ({ method }) => Effect.succeed(method !== "wallet_addEthereumChain" || answer),
+      });
+      yield* Connection.connect(wallet.wallet);
+      const unknown = yield* Effect.flip(Connection.switchChain(8453));
+      assert.strictEqual(tagged(unknown), "SignerError UnknownChain");
+      const refused = yield* Effect.flip(Connection.switchChain(base));
+      assert.strictEqual(tagged(refused), "SignerRejected");
+      assert.strictEqual(refused.message, "The user refused to add chain 8453");
+      answer = true;
+      yield* Connection.switchChain(base);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 8453));
+    }).pipe(app(), node()),
+  );
+
+  it.effect("says what the wallet said of a chain it was offered", () =>
+    Effect.gen(function* () {
+      const provider = on(1, {
+        eth_requestAccounts: gives([alice]),
+        // read as an unknown chain, for Rainbow: another wallet may mean something else
+        wallet_switchEthereumChain: refuses(-32600, "Requests are paused"),
+        wallet_addEthereumChain: gives(null),
+      }).provider;
+      yield* Connection.connect(listed("odd.wallet", provider));
+      const error = yield* Effect.flip(Connection.switchChain(optimism));
+      assert.strictEqual(tagged(error), "SignerError UnknownChain");
+      assert.strictEqual(
+        error.message,
+        'The wallet does not know chain 10, after it was offered: "Requests are paused"',
+      );
+    }).pipe(app(), node()),
+  );
+
   it.effect("names the explorer of a chain it offers", () =>
     Effect.gen(function* () {
       const provider = on(1, {
         eth_requestAccounts: gives([alice]),
-        wallet_switchEthereumChain: refuses(4902),
+        wallet_switchEthereumChain: refuses(4902, ""),
         wallet_addEthereumChain: gives(null),
       }).provider;
       yield* Connection.connect(listed("odd.wallet", provider));

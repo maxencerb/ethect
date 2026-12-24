@@ -20,13 +20,13 @@ const balanceBefore = (hash: Hash.Hash, account: Address.Address) =>
 
 ## Schemas
 
-| Schema | Type | Describes | Used by |
-| --- | --- | --- | --- |
-| `Prestate.schema` | `Prestate.Prestate` | the accounts touched, by address | the result of a `Debug.trace*` call with `tracer: "prestateTracer"` |
-| `Prestate.diffSchema` | `Prestate.Diff` | the accounts changed, before and after | the result of the same call in diff mode |
-| `Prestate.accountSchema` | `Prestate.Account` | the state of one account | each value of a `Prestate` |
-| `Prestate.configSchema` | `Prestate.Config` | the settings of the tracer | the `tracerConfig` of the call |
-| `Prestate.diffConfigSchema` | `Prestate.DiffConfig` | the settings of diff mode | the `tracerConfig` that asks for a `Diff` |
+| Schema, type | Describes | Used by |
+| --- | --- | --- |
+| `Prestate.schema`, `Prestate.Prestate` | the accounts touched, by address | the result of a `Debug.trace*` call with `tracer: "prestateTracer"` |
+| `Prestate.diffSchema`, `Prestate.Diff` | the accounts changed, before and after | the result of the same call in diff mode |
+| `Prestate.accountSchema`, `Prestate.Account` | the state of one account | each value of a `Prestate` |
+| `Prestate.configSchema`, `Prestate.Config` | the settings of the tracer | the `tracerConfig` of the call |
+| `Prestate.diffConfigSchema`, `Prestate.DiffConfig` | the settings of diff mode | the `tracerConfig` that asks for a `Diff` |
 
 ## Prestate
 
