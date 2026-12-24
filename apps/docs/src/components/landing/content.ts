@@ -101,6 +101,13 @@ export const entries = [
     href: "/reference/ens/",
   },
   {
+    path: `${pkg.name}/siwe`,
+    title: "Sign in with Ethereum",
+    detail: "Have a wallet sign the message in the browser, and verify it on your server.",
+    names: "Siwe · Recap",
+    href: "/reference/siwe/",
+  },
+  {
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
