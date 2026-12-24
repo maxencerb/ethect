@@ -246,6 +246,9 @@ This needs a key. With a browser wallet, use [`Tx.send`](/reference/tx/send/) as
 batches when the wallet can. See
 [`SmartAccount.simple7702`](/reference/erc4337/smart-account/simple7702/).
 
+A key that pays for its own gas needs none of this to send both calls as one transaction: see
+[Batch from a key](/guides/batch-from-a-key/).
+
 ## What fails
 
 Send, then wait, to know what you can tell the person:
@@ -287,6 +290,9 @@ the same values.
 :::caution[Put a limit on every wait]
 A service can lose what it was given and tell nobody: the wait then has no end. Give each one an
 `Effect.timeout`. When it ends, say "this may still go through".
+
+When it was the first deposit of the person, the next ones wait for it, and are refused after two
+minutes. If the balance shows that nothing moved, they reload the page and deposit again.
 :::
 
 To act on one refusal, as "add some ETH", read its reason with

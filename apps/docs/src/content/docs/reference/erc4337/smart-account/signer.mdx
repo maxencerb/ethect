@@ -122,8 +122,12 @@ For two programs that send from one account at the same time. Give each a range 
 - **A wait may never end.** An operation is `dropped` once the chain shows that it can never run:
   another one used its nonce, or deployed its account. One that the bundler lost shows nothing,
   and stays pending. Give each wait an `Effect.timeout`.
-- **After a reload, less is known.** The program that sent an operation knows its nonce. One that
-  reads the handle back has its hash alone, and what the bundler says of it.
+- **A first operation that is lost holds the next sends.** Each waits two minutes, and is refused.
+  Look at the balance. If nothing moved, build the signer again and send again: a page that is
+  reloaded does it. The new operation takes the same nonce, so the chain runs one of the two.
+- **A signer built again knows none of its earlier operations.** Of a handle you kept, it has what
+  the bundler says, and never answers `dropped`. Keep one signer for as long as a person is signed
+  in.
 
 ## Errors
 

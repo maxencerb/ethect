@@ -1,14 +1,25 @@
 /** The operation that puts an account on the chain goes alone, and the others wait for it. */
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option } from "effect";
-import { Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { Bundler, EntryPoint, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import { Delegation, Signer, type Transport, Tx } from "../../src/index.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import { chain } from "./delegated.ts";
-import { between, bob, funded, giving, hurried, key, Mine, recorded, setup } from "./kit.ts";
+import {
+  between,
+  bob,
+  funded,
+  giving,
+  hurried,
+  key,
+  Mine,
+  recorded,
+  setup,
+  silence,
+} from "./kit.ts";
 
 const Manual = TestBundler.layer({ manual: true });
 const together = { concurrency: "unbounded" } as const;
@@ -183,6 +194,41 @@ anvil("The first operation of an account", (it) => {
         yield* Effect.all([Tx.wait(first), Tx.wait(next)]);
       }).pipe(Effect.provide(Mine()), provide);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("when it is lost for good, runs no more once a signer built again sent another", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const pay = (amount: bigint) =>
+        Effect.flatMap(funded, (me) => Tx.submit(giving(token, me, amount)));
+      const lost = yield* hurried(pay(4n)).pipe(
+        Effect.provide(Mine()),
+        provide,
+        between(
+          (request) => (method, params) =>
+            method === "eth_sendUserOperation" ? silence : request(method, params),
+        ),
+      );
+      const [first] = operations;
+      yield* Effect.gen(function* () {
+        const pending = yield* pay(1n);
+        yield* TestBundler.bundle;
+        yield* Tx.wait(pending);
+        // the one that was lost arrives after all
+        const { transport } = yield* Bundler.Bundler;
+        const late = yield* Effect.flip(
+          transport.request("eth_sendUserOperation", [first, EntryPoint.v06.address] as never),
+        );
+        assert.include(late.message, "AA10");
+        assert.strictEqual(operations.at(-1)!.nonce, first!.nonce);
+        // it knows nothing of the lost one, and does not say what it cannot prove
+        const { status } = yield* Signer.Sender;
+        assert(lost._tag === "Handle");
+        assert.strictEqual((yield* status(lost))._tag, "pending");
+      }).pipe(Effect.provide(Mine()), provide);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),
   );
 
