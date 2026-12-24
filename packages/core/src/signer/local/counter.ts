@@ -20,10 +20,11 @@
  *   replaced here      before the new one leaves. It comes back when the node refuses that one
  * ```
  */
-import { Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import { Clock, Effect, Exit, Option, Predicate, Semaphore } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
+import type { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
-import type { Over } from "../../internal/lookout.ts";
+import type { Over, Word } from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -46,7 +47,12 @@ export type Kept = {
       /** When the node last accepted it, in milliseconds. */
       at: number;
     }
-  | { readonly hash: Hash.Hash | undefined; readonly raw: undefined }
+  | {
+      readonly hash: Hash.Hash | undefined;
+      readonly raw: undefined;
+      /** Whether a `Tx.Broadcast` of the program said that it took it. */
+      readonly isTaken: boolean;
+    }
 );
 
 /** A nonce the node has nothing at, below one of ours, or below one that is known to be mined. */
@@ -76,6 +82,8 @@ export interface Counter {
   doubts: number;
   /** How many of those doubts the node's count has answered. */
   answered: number;
+  /** What the node counted last with what is pending, and when, in milliseconds. */
+  counted: { readonly next: number; readonly at: number };
   /** Held while the count is read for a nonce: one asks, the others wait for the answer. */
   readonly lock: Semaphore.Semaphore;
   /** When the last look began, in milliseconds, and the one that is running: `look.ts`. */
@@ -84,6 +92,9 @@ export interface Counter {
   /** The first gap of the last look, and when a warning said so. */
   missing: (Gap & { warned: number }) | undefined;
 }
+
+/** No count was read yet. */
+const never = { next: 0, at: Number.NEGATIVE_INFINITY };
 
 /** The counters of each transport, by chain and account. Gone with the transport. */
 const counters = new WeakMap<Transport["Service"], Map<string, Counter>>();
@@ -109,6 +120,7 @@ export const of = (
         floor: 0,
         doubts: 1,
         answered: 0,
+        counted: never,
         lock: Semaphore.makeUnsafe(1),
         looked: Number.NEGATIVE_INFINITY,
         looking: undefined,
@@ -121,10 +133,6 @@ export const of = (
 
 /** The node's count of the account with what is pending: the nonce it expects next. */
 const count = (counter: Counter) => ask(getTransactionCount(counter.account, "pending"));
-
-/** Why the node refuses a transaction it has not got, by the last look. */
-export const refusal = ({ missing }: Counter, hash: Hash.Hash): RpcError | undefined =>
-  missing?.refused?.hash === hash ? missing.refused.error : undefined;
 
 /** Whether the node is to be asked before the next nonce is taken. */
 export const inDoubt = (counter: Counter) => counter.answered < counter.doubts;
@@ -168,8 +176,11 @@ const past = (counter: Counter) =>
 export const read = (counter: Counter): Effect.Effect<number, Error, Transport> =>
   Effect.suspend(() => {
     const { doubts } = counter;
-    const asked = Effect.all([count(counter), past(counter)], { concurrency: "unbounded" });
-    return Effect.map(asked, ([count, past]) => {
+    const asked = Effect.all([count(counter), past(counter), Clock.currentTimeMillis], {
+      concurrency: "unbounded",
+    });
+    return Effect.map(asked, ([count, past, at]) => {
+      if (counter.doubts === doubts) counter.counted = { next: count, at };
       // not when it was put in doubt since: `reset` says that the chain was taken back
       if (counter.doubts === doubts) mined(counter, past - 1);
       for (const nonce of counter.sent.keys()) {
@@ -243,10 +254,17 @@ export const mined = (counter: Counter, nonce: number): void => {
   counter.holes = counter.holes.filter((hole) => hole >= counter.floor);
 };
 
+/** The same gap, once what the node refused there says nothing any more. */
+export const unexplained = ({ nonce, warned }: NonNullable<Counter["missing"]>) => ({
+  nonce,
+  warned,
+});
+
 /** Forgets what was sent at a nonce: something else is mined there, or nobody knows. */
 export const forget = (counter: Counter, nonce: number): void => {
   counter.sent.delete(nonce);
   if (counter.taken.has(nonce)) counter.taken.set(nonce, undefined);
+  if (counter.missing?.nonce === nonce) counter.missing = unexplained(counter.missing);
 };
 
 /** The nonce at which a transaction is kept, or was before the one on its way. */
@@ -255,6 +273,30 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
     for (const [nonce, before] of kept) if (before?.hash === hash) return nonce;
   }
   return undefined;
+};
+
+/** How long what the node said of a transaction is good for: two looks of a wait, in milliseconds. */
+const SAID_FOR = 30_000;
+
+/**
+ * What is known of a transaction that is in no block. What is at its nonce answers for it, itself or
+ * what was sent in its place: one of the two is mined there, and that says what became of it.
+ */
+export const word = (
+  counter: Counter,
+  { hash, nonce }: { readonly hash: Hash.Hash; readonly nonce: number | undefined },
+  now: number,
+): Word | undefined => {
+  const { missing } = counter;
+  const at = nonceOf(counter, hash) ?? nonce;
+  if (at === undefined) return undefined;
+  if (missing?.nonce === at && missing.refused !== undefined) return missing.refused.error;
+  const isRecent = (time: number) => now - time < SAID_FOR;
+  const kept = counter.sent.get(at) ?? counter.taken.get(at);
+  if (kept?.raw === undefined) {
+    if (kept?.isTaken) return "elsewhere";
+  } else if (isRecent(kept.at)) return "here";
+  return at < counter.counted.next && isRecent(counter.counted.at) ? "here" : undefined;
 };
 
 /**
@@ -293,7 +335,9 @@ export const isRefused = (exit: Exit.Exit<unknown, unknown>): boolean =>
   Option.match(Exit.findErrorOption(exit), {
     onNone: () => false,
     onSome: (error) =>
-      !Predicate.isTagged(error, "TransportError") && Refusals.of(error) !== "nonceTooLow",
+      Predicate.isTagged(error, "TransportError")
+        ? Refusals.isRefusal(error as TransportError)
+        : Refusals.of(error) !== "nonceTooLow",
   });
 
 /**
@@ -353,7 +397,9 @@ export const instead = <A, E, R>(
 /** The send of a nonce went through. What it sent is kept already when the signer sent it. */
 export const used = (counter: Counter, nonce: number): void => {
   counter.taken.delete(nonce);
-  if (!counter.sent.has(nonce)) keep(counter, nonce, { hash: undefined, raw: undefined });
+  if (!counter.sent.has(nonce)) {
+    keep(counter, nonce, { hash: undefined, raw: undefined, isTaken: false });
+  }
 };
 
 /** Keeps what was accepted, whoever chose its nonce. */
@@ -372,6 +418,7 @@ export const reset = (counter: Counter): void => {
   counter.sent.clear();
   for (const nonce of counter.taken.keys()) counter.taken.set(nonce, undefined);
   counter.floor = 0;
+  counter.counted = never;
   counter.looking = undefined;
   doubt(counter);
 };

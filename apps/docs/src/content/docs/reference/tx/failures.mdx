@@ -12,6 +12,7 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 | [`Tx.Dropped`](#txdropped) | is over: another transaction took its nonce | `receipts` | the same |
 | [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on |
 | [`Tx.Lost`](#txlost) | nobody can say | `pending`, `nonce`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. With a `nonce`: [send it again at it](#sent-again-at-its-nonce). Otherwise, **look in the wallet before you sign again** |
+| anything else | is nothing | | try again |
 
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
@@ -262,13 +263,15 @@ const patiently = (call: Call.Call<unknown, unknown>) =>
   );
 ```
 
+For a list, some calls may not have left: [What is left of a list](#what-is-left-of-a-list).
+
 | Field | Type | Holds |
 | --- | --- | --- |
 | `reason` | `"unanswered" \| "unknownTransaction" \| "nonceTaken" \| "unknownBatch"` | what is not known: see below |
 | `pending` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what was waited for. Absent when a wallet did not say whether it sent it, and after a wait on a bare hash |
 | `transaction` | `Hash.Hash`, optional | the transaction. Absent for a batch the wallet does not know |
 | `replacedBy` | `Hash.Hash`, optional | what took its nonce, when it was found and nothing says whether it is the same call |
-| `nonce` | `number`, optional | its nonce, when a local key sent it on this transport and the node forgot it: [send it again there](#sent-again-at-its-nonce) |
+| `nonce` | `number`, optional | its nonce, when a local key sent it and nobody has it any more: [send it again there](#sent-again-at-its-nonce) |
 | `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait |
 | `cause` | [`Transport.Error`](/reference/transport/#types) `\|` [`Signer.Error`](/reference/signer/#failures), optional | what the node or the signer answered instead |
 | `message` | `string` | what is not known, and what to do |
@@ -276,7 +279,7 @@ const patiently = (call: Call.Call<unknown, unknown>) =>
 | `reason` | When |
 | --- | --- |
 | `"unanswered"` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` |
-| `"unknownTransaction"` | the node never heard of the hash, or forgot it, for two minutes and three blocks. Or it refuses what a local key sends it again, for as long: `cause` is the refusal |
+| `"unknownTransaction"` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal |
 | `"nonceTaken"` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other |
 | `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes |
 
@@ -314,9 +317,8 @@ const settle = (hash: Hash.Hash, call: Call.Call<unknown, unknown>) =>
   `fields: { nonce: 7 }`.
 - **A refusal there is good news.** "nonce too low", or a replacement that is underpriced: the
   first one is there after all. Wait for it again.
-- **You know the nonce when the error does not.** `Tx.submit` gave it, in the `nonces` of its
-  [`Tx.Transactions`](/reference/tx/wait/#txtransactions). The error has it when the wait ran on the
-  transport the key sent through, in the same program.
+- **Wait for what `Tx.submit` gave, and the error has the nonce**, after a reload too. For a hash
+  alone, it has it in the program that sent, on the transport the key sent through.
 - **A wallet has no nonce to give.** The person looks in it before they sign again.
 
 ## Tx.Unsupported
@@ -366,21 +368,37 @@ is not read as `sent`: only transactions go out one by one. Its `cause` is writt
 {"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208"}],"from":"0xf39F…","chainId":1},"receipts":[],"failedAt":1,"cause":{"_tag":"SignerRejected","message":"…"}}
 ```
 
-```ts {7-11}
+### What is left of a list
+
+A list can stop half way, or lose its answer. Both say what went out, so what is left can be sent
+later.
+
+```ts {9-18}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
+/** The receipts, and the calls that are left to send. */
 const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.send(calls).pipe(
-    Effect.catchTag("TxPartial", (error) =>
-      // the calls before `failedAt` are on their way: their receipts, then what is left to send
-      Effect.map(
-        Tx.wait(error.sent),
-        (receipts) => [receipts, calls.slice(error.failedAt)] as const,
-      ),
-    ),
+    Effect.map((receipts) => ({ receipts, left: [] })),
+    Effect.catchTags({
+      // the calls before `failedAt` went out, the others did not: `cause` says why
+      TxPartial: ({ sent, failedAt }) =>
+        Effect.map(Tx.wait(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
+      // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
+      TxLost: (lost) =>
+        lost.reason === "unanswered" && lost.pending !== undefined
+          ? Effect.map(Tx.wait(lost.pending), (receipts) => ({
+              receipts,
+              left: calls.slice(lost.receipts.length + receipts.length),
+            }))
+          : Effect.fail(lost),
+    }),
   );
 ```
+
+This counts one receipt per call, which is right for a local key, and for a wallet asked one call at
+a time. A batch gives one receipt for all its calls.
 
 ## Types
 

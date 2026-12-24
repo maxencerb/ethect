@@ -27,7 +27,7 @@
  *
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Exit } from "effect";
 import { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { type Place, together } from "../../internal/together.ts";
@@ -125,6 +125,13 @@ export const look = (
     },
   };
   const inTime = search(counter).pipe(
+    // the node did not say: what it refused at the look before says nothing any more
+    Effect.onExit((exit) =>
+      Effect.sync(() => {
+        if (Exit.isSuccess(exit) || counter.missing === undefined) return;
+        counter.missing = Counter.unexplained(counter.missing);
+      }),
+    ),
     Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
   );
   return together(place, inTime, () => false);
@@ -137,12 +144,13 @@ export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
 /** What a gap means, and what to do. */
 const failure = ({ account, chainId, floor }: Counter.Counter, { nonce, refused }: Counter.Gap) => {
   if (refused !== undefined) {
-    const { code, data, message, reason } = refused.error;
+    const { code, data, reason } = refused.error;
+    const said = refused.error.message.replace(/\.+$/, "");
     return new RpcError({
       code,
       reason,
       ...(data !== undefined && { data }),
-      message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${message}`,
+      message: `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${said}. Send something else with fields: { nonce: ${nonce} } to give it up`,
     });
   }
   const fill = `send something at it, with fields: { nonce: ${nonce} }`;

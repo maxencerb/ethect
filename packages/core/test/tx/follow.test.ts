@@ -863,11 +863,10 @@ describe("Tx.wait: a hash the node has never heard of", () => {
     }),
   );
 
-  it.effect("whose signer said its nonce: a node that does not have it is no sign", () =>
+  it.effect("whose signer said its nonce, and is not here: asked for at the second head", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
       yield* Effect.gen(function* () {
-        // it went to a private relay: this node hears of it in its block
         const waiting = yield* heardOf(node, {
           _tag: "Transactions",
           hashes: [A],
@@ -876,16 +875,19 @@ describe("Tx.wait: a hash the node has never heard of", () => {
           from: alice,
           chainId: 1,
         });
+        // one that is mined in the next block costs no request for its hash
+        yield* settle;
+        assert.strictEqual(looks(node), 0);
         node.state.transactions.delete(A);
-        yield* TestClock.adjust("10 minutes");
-        for (const _ of [1, 2, 3, 4]) {
-          const before = node.count("eth_getTransactionCount");
-          yield* nextHead(node, () => node.count("eth_getTransactionCount") > before);
-        }
+        for (const look of [1, 2, 3]) yield* nextHead(node, () => looks(node) === look);
+        yield* TestClock.adjust("115 seconds");
         yield* settle;
         assert.isUndefined(waiting.pollUnsafe());
-        assert.strictEqual(looks(node), 0);
-        yield* Fiber.interrupt(waiting);
+        yield* untilOver(node, waiting);
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Tx.Lost);
+        // its signer is not here to say the nonce: the pending does
+        assert.deepStrictEqual([error.reason, error.nonce], ["unknownTransaction", 5]);
       }).pipe(node.provide);
     }),
   );
@@ -1922,14 +1924,13 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
     const state = {
       looks: 0,
       quiet: Effect.void as Effect.Effect<void>,
-      /** What the node refuses of what it is sent again, and why. */
-      refusals: new Map<Hash.Hash, RpcError.RpcError>(),
+      word: undefined as Lookout.Word | undefined,
     };
     const leave = Lookout.leave({
       account: alice,
       chainId,
       look: Effect.sync(() => void state.looks++),
-      refusal: (hash) => state.refusals.get(hash),
+      word: () => state.word,
       quiet: Effect.suspend(() => state.quiet),
       over: ({ hash, became, nonce, by }) => {
         told.push(by === undefined ? [hash, became, nonce] : [hash, became, nonce, by]);
@@ -2039,7 +2040,7 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
   /** B went out in the place of A, and the node refuses B from then on. */
   const refusedInstead = Effect.gen(function* () {
     const signer = listening(1, new Map([[B, 5]]));
-    signer.state.refusals.set(B, RpcError.fromWire({ code: -32000, message: "txpool is full" }));
+    signer.state.word = RpcError.fromWire({ code: -32000, message: "txpool is full" });
     yield* signer.leave;
     const waiting = yield* Effect.forkChild(Tx.wait({ ...said([A], [5]), others: [[B]] }));
     yield* settle;
@@ -2145,6 +2146,30 @@ describe("Tx.wait: what the signer that sent it from this program is told", () =
         assert.strictEqual(other.count("eth_getTransactionCount"), 1);
         assert.strictEqual(after.state.looks, 1);
       }).pipe(other.provide);
+    }),
+  );
+
+  it.effect("the same on a node that hides it: its signer has just seen the node take it", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const signer = listening();
+      // the look that ends just before the wait would say that it is lost
+      signer.state.quiet = Effect.sync(() => void (signer.state.word = "here"));
+      yield* Effect.gen(function* () {
+        yield* signer.leave;
+        const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5])));
+        yield* settle;
+        for (let head = 0; head < 30; head++) {
+          yield* TestClock.adjust("9 seconds");
+          node.chain.mine();
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+        }
+        assert.strictEqual(signer.state.word, "here");
+        assert.isUndefined(waiting.pollUnsafe());
+        assert.deepStrictEqual(signer.told, []);
+        yield* Fiber.interrupt(waiting);
+      }).pipe(node.provide);
     }),
   );
 

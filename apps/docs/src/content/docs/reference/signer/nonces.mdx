@@ -116,11 +116,11 @@ The account has no funds left, or the pool is full. The send fails as if the nod
 message names the transaction in front:
 
 ```text
-The account cannot pay for the transaction: The node lost 0x5e… (nonce 5), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value
+The account cannot pay for the transaction: The node lost 0x5e… (nonce 5), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value. Send something else with fields: { nonce: 5 } to give it up
 ```
 
 Add funds, or try again later: the transaction is sent once more before yours. To give it up, send
-something else at its nonce, with `fields: { nonce: 5 }`.
+something else at its nonce, as the message says.
 
 A `Tx.wait` for the lost transaction ends too. Once the refusal lasts two minutes it fails with
 [`Tx.Lost`](/reference/tx/failures/#txlost), and the nonce goes to the next send.

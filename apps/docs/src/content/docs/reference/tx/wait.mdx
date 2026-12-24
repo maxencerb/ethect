@@ -286,14 +286,9 @@ Its signer says where it stands, as a
 - **To find it, the node needs the state of that block.** Most nodes keep the last 128. Past
   them the wait fails with `TxLost`, and its message says so. When the node could not be reached,
   the wait looks again for a minute, then fails with what the node answered.
-- **A hash the node does not know is given two minutes, and three blocks at least.** A wallet
-  sends through a node of its own, and yours may hear of it later. Then the wait fails with
-  `TxLost`. So does one whose transaction the node had, and forgot.
-- **The two minutes start when the node first says that it does not have it.** A node that had it
-  is asked again every two minutes. Each time it still has it, the wait goes on.
-- **What a local key sent is waited for until its nonce is used.** It may have gone to
-  [a private relay](/reference/tx/broadcast/), where your node does not see it. When the node
-  refuses it for two minutes, as its signer sends it again, the wait fails with `TxLost`.
+- **A transaction nobody has is given two minutes, and three blocks at least.** Then the wait fails
+  with `TxLost`, whoever signed it. A wallet sends through a node of its own, and yours may hear of
+  it later. [Who keeps a wait going](#who-keeps-a-wait-going) says who can have it.
 - **What the node forgot of a local key is sent again**, by its signer, when it runs in the same
   program and on the same transport. In another program, or after a restart, the bytes are gone
   and the wait only watches. See
@@ -308,6 +303,20 @@ Its signer says where it stands, as a
   with a `TransportError` that names the block: another node may have it.
 - **No block is needed to look again.** After 15 seconds without one, the wait looks once more.
   Some test nodes make a block only when a transaction comes.
+
+### Who keeps a wait going
+
+| Who has the transaction | The wait |
+| --- | --- |
+| the node | goes on. The node is asked for it again every two minutes |
+| the [local key](/reference/signer/private-key/) that sent it: it has just seen the node take the bytes, or count the nonce as taken | goes on |
+| the same key, which sees the node refuse the bytes | fails with `TxLost` after two minutes. `cause` is the refusal |
+| a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours that took it | goes on until the nonce is used. **It has no other end: give it a timeout** |
+| nobody | fails with `TxLost` after two minutes |
+
+The two minutes start when the node first says that it does not have it. The key and the broadcast
+count in the program that sent, on the transport it sent through. After a reload, or on another
+transport, only the node can say.
 
 ### In a block
 
@@ -356,7 +365,7 @@ block the others do not ask again. With more than eight transactions waited for,
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
-| [`Tx.Lost`](/reference/tx/failures/#txlost) | the node does not know the transaction, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
@@ -399,13 +408,14 @@ For transaction hashes, only the `Transport` is asked.
     <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
     <Case when="none, and nobody said its nonce, as for what a wallet sent">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
-      <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`" />
+      <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`">unless a local key of this program knows better, as below</Case>
       <Case when="known, and it does not say its nonce">asked for again at the next head</Case>
     </Case>
     <Case when="none, and its nonce is known">
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>once per sender and head</Request>
-      <Case when="its nonce is free, and the node had it two minutes ago">
-        <Request to="node" method="eth_getTransactionByHash(hash)">forgotten at three heads in a row: `TxLost`. Not asked for what a local key sent</Request>
+      <Case when="its nonce is free, and no local key of this program says that it is on its way">
+        <Request to="node" method="eth_getTransactionByHash(hash)">at the second head, then every two minutes while the node has it</Request>
+        <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`" />
       </Case>
       <Case when="a local key of this program sent it, and it has no receipt at a second head, or a reorg came">
         <Request to="node" method='eth_getTransactionCount(sender, "pending")'>every ten seconds at most, a reorg included. What the node forgot is sent again, beside the wait</Request>

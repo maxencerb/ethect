@@ -13,16 +13,28 @@ A failure of `Tx.send` or `Tx.submit` says that nothing was sent. Four failures 
 ```ts
 Tx.send(calls).pipe(
   Effect.catchTags({
-    // the calls before `failedAt` went out: `cause` says why the list stopped there
-    TxPartial: ({ sent }) => Tx.wait(sent),
-    // the node stopped answering: wait again, and sign nothing
-    TxLost: (lost) => (lost.pending ? Tx.wait(lost.pending) : Effect.fail(lost)),
+    // the calls before `failedAt` went out, the others did not: `cause` says why
+    TxPartial: ({ sent, failedAt }) =>
+      Effect.map(Tx.wait(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
+    // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
+    TxLost: (lost) =>
+      lost.reason === "unanswered" && lost.pending !== undefined
+        ? Effect.map(Tx.wait(lost.pending), (receipts) => ({
+            receipts,
+            left: calls.slice(lost.receipts.length + receipts.length),
+          }))
+        : Effect.fail(lost),
   }),
 );
 ```
 
 - With a key, a transaction that got no answer for two minutes gives its hash, and the wait says what became of it. When it never arrived, the signer sends the same bytes again, during the wait and before the next send. When the node refuses them for two minutes, the wait fails with `Tx.Lost`, and `cause` is the refusal.
-- `Tx.Lost` has a `pending`: what the wait was given.
+- Only what is known to be a refusal is one. "gateway timeout" of a proxy, or "request timed out" of Geth, is no answer: the same bytes go out again. It was taken for a refusal, and the payment could be signed twice. HTTP 401 and 403 are refusals.
+- After "nonce too low", the node is asked for the transaction for three seconds before that is believed.
+- `Transport.fallback` and `Transport.weighted` never hide a lost answer behind the refusal of another node, for `eth_sendRawTransaction` and `eth_sendUserOperation`.
+- A list of a key stops at the first transaction that got no answer, with `Tx.Partial`. It waited two minutes for each of the others.
+- `Tx.Lost` has a `pending`: what the wait was given. For a batch the wallet did not answer about, it is the id that was asked for.
+- A wallet that says no with the code 5000, or with "User rejected the request", is a `SignerRejected`. An error it wraps is read in its `data` too.
 - A list with an argument that is no value of its type fails before the first signature.
 - A wallet that answers with the revert of a call fails with `Tx.Reverted`. It was a `SignerError`.
 
@@ -66,6 +78,21 @@ const maybeSent = error._tag === "TxLost";
 new Tx.Partial({ sent, failedAt: 1, message: error.message });
 // after
 new Tx.Partial({ sent, receipts: [], failedAt: 1, cause: error });
+```
+
+**Breaking: a wait for what a key sent can end in `Tx.Lost`.** It was waited for until its nonce was used, however long. Now two minutes of silence end it, after a reload or on another transport too, and `nonce` says where to send it again. A wait goes on while the node has the transaction, or while the signer sees the node take it. Only what a `Tx.Broadcast` of yours took has no end: give that wait a timeout.
+
+```ts
+// before: over once the nonce is used
+Tx.wait(pending);
+// after: a transaction that nobody has is sent again at its nonce
+Tx.wait(pending).pipe(
+  Effect.catchTag("TxLost", (lost) =>
+    lost.nonce === undefined
+      ? Effect.fail(lost)
+      : Tx.send(call, { fields: { nonce: lost.nonce } }),
+  ),
+);
 ```
 
 Under `batch: "auto"`, a list goes one by one only when its calls cannot go together: `TxUnsupported` with the reason `"atomic"`, `"upgradeRejected"` or `"gas"`. Any other reason ends the send, and nothing went out. It was tried again one by one too, and could stop half way.

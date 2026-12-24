@@ -64,18 +64,23 @@ const judged = Effect.fnUntraced(function* (
   return dropped === undefined ? receipts : yield* dropped;
 });
 
+/** The nonce a pending says that a transaction has: a signer that signs in the program says it. */
+const nonceAt = ({ nonces, fields }: Transactions, index: number): number | undefined =>
+  nonces?.[index] ?? fields?.[index]?.nonce;
+
 /** Transactions by their hashes, one per call: only the node is asked. */
 const ofHashes = (
-  { hashes, others, nonces, fields, contents, from }: Transactions,
+  pending: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
+  const { hashes, others, contents, from } = pending;
   const transactions = hashes.map((hash, index) => {
     // What its signer says of it, which no node is asked for.
-    const nonce = nonces?.[index] ?? fields?.[index]?.nonce;
+    const nonce = nonceAt(pending, index);
     if (nonce === undefined) return { hash };
     const content = contents?.[index];
-    const sent = { from, nonce, signed: true, others: others?.[index] ?? [] };
+    const sent = { from, nonce, others: others?.[index] ?? [] };
     return { hash, sent: content ? { ...sent, content: { hash: content, whole: true } } : sent };
   });
   return Effect.flatMap(follow(transactions, confirmations), (ended) =>
@@ -245,6 +250,14 @@ const settledAs = Effect.fnUntraced(function* (
   return yield* reverted({ call, data }, source, receipts);
 });
 
+/** The nonce to send a lost transaction again at, when its signer is not here to say it. */
+const ownNonce = (pending: Pending, { reason, transaction, nonce }: TxLost) => {
+  if (nonce !== undefined || reason !== "unknownTransaction") return {};
+  if (pending._tag !== "Transactions" || transaction === undefined) return {};
+  const said = nonceAt(pending, pending.hashes.indexOf(transaction));
+  return said === undefined ? {} : { nonce: said };
+};
+
 /**
  * What a signer answered, waited for on the transport in context, whichever chain it is on:
  * `Tx.send` waits this way for what it has just submitted there, and reads a revert with the
@@ -264,7 +277,9 @@ export const settled = (
       ? ofHandle(pending, source, confirmations)
       : ofHashes(pending, source, confirmations);
   // what is lost can be waited for again
-  return Effect.catchTag(ended, "TxLost", (lost) => Effect.fail(changed(lost, { pending })));
+  return Effect.catchTag(ended, "TxLost", (lost) =>
+    Effect.fail(changed(lost, { pending, ...ownNonce(pending, lost) })),
+  );
 };
 
 /**

@@ -620,6 +620,19 @@ describe("a payment that is lost, sent again at its nonce", () => {
 });
 
 describe("a counter", () => {
+  it.effect("knows nothing more of what it sent once it is reset", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const { hashes } = yield* send();
+      yield* send(open);
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      const first = { hash: hashes[0]!, nonce: 0 };
+      assert.strictEqual(Counter.word(counter, first, 0), "here");
+      yield* Signer.Nonces.reset(alice.address);
+      assert.isUndefined(Counter.word(counter, first, 0));
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("a send at a set nonce that got no answer: the count is read before the next", () => {
     const node = pool();
     return Effect.gen(function* () {
@@ -774,7 +787,7 @@ describe("one the node lost, and refuses now", () => {
         if (fields === set) continue;
         assert.strictEqual(
           error.message,
-          `The account cannot pay for the transaction: The node lost ${hashes[0]} (nonce 0), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value`,
+          `The account cannot pay for the transaction: The node lost ${hashes[0]} (nonce 0), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value. Send something else with fields: { nonce: 0 } to give it up`,
         );
         // the bytes that were signed and the key are in nothing it says
         assert.notInclude(written(error), node.sends[0]!.slice(2));
@@ -787,6 +800,23 @@ describe("one the node lost, and refuses now", () => {
       node.state.refuses = () => undefined;
       yield* send(open, 1n);
       assert.deepStrictEqual(node.paid(), [1000n, 1n]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a replacement that a server let nobody in with: the first one is sent again", () => {
+    const node = pool();
+    const closed = new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status: 401, body: "" },
+      message: "HTTP 401",
+    });
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      node.state.refuses = () => closed;
+      assert.strictEqual(yield* Effect.flip(send(instead(0), 1n)), closed);
+      node.state.refuses = () => undefined;
+      yield* node.forget(0);
+      yield* send(open, 2n);
+      assert.deepStrictEqual(node.paid(), [1000n, 2n]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
 

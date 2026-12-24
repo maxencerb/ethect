@@ -159,7 +159,7 @@ describe("the answer to a transaction is lost", () => {
         assert.deepStrictEqual(lost.pending?._tag, "Transactions");
         assert.strictEqual(distinct(node.sends).length, 1);
 
-        // signed again, it takes the nonce of the lost one: the two can never both be paid
+        // signed again, it takes the nonce of the lost one: only one of the two can be mined there
         node.state.always = undefined;
         const again = yield* over(node, submit);
         assert(again._tag === "Success");
@@ -216,6 +216,56 @@ describe("the node refuses what it lost", () => {
 });
 
 describe("a list, and a node that goes away half way", () => {
+  /** The receipts, and the calls that are left to send: as the page on failures says it. */
+  const sendAll = (calls: ReadonlyArray<ReturnType<typeof pay>>) =>
+    Tx.send(calls, { fields }).pipe(
+      Effect.map((receipts) => ({ receipts, left: [] })),
+      Effect.catchTags({
+        TxPartial: ({ sent, failedAt }) =>
+          Effect.map(Tx.wait(sent), (receipts) => ({ receipts, left: calls.slice(failedAt) })),
+        TxLost: (lost) =>
+          lost.reason === "unanswered" && lost.pending !== undefined
+            ? Effect.map(Tx.wait(lost.pending), (receipts) => ({
+                receipts,
+                left: calls.slice(lost.receipts.length + receipts.length),
+              }))
+            : Effect.fail(lost),
+      }),
+    );
+  const three = [1n, 2n, 3n].map((value) => pay(bob.address, value));
+
+  it.effect("what is left is known: the calls behind the one in doubt", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.always = "never";
+        const sending = yield* Effect.forkChild(sendAll(three));
+        yield* node.until(sending, 13);
+        node.state.always = undefined;
+        yield* node.until(sending);
+        const { receipts, left } = yield* Fiber.join(sending);
+        assert.deepStrictEqual([receipts.length, left], [1, three.slice(1)]);
+      }),
+    ),
+  );
+
+  it.effect("what is left is known: nothing, when the wait alone got no answer", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        node.state.stuck = true;
+        const sending = yield* Effect.forkChild(sendAll(three));
+        yield* node.until(sending, 1);
+        node.state.drops = 1;
+        yield* node.until(sending, 2);
+        assert.strictEqual(node.state.drops, 0);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 6, "it waits again");
+        node.state.stuck = false;
+        yield* node.until(sending);
+        const { receipts, left } = yield* Fiber.join(sending);
+        assert.deepStrictEqual([receipts.length, left], [3, []]);
+      }),
+    ),
+  );
+
   it.effect("says what went out: the first call, that can be waited for", () =>
     on((node) =>
       Effect.gen(function* () {

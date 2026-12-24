@@ -42,7 +42,7 @@ export const pool = () => {
     /** How many it has mined. */
     mined: 0,
     /** What it refuses, and with which words. */
-    refuses: (_raw: Hex.Hex): string | RpcError.RpcError | undefined => undefined,
+    refuses: (_raw: Hex.Hex): string | Transport.Error | undefined => undefined,
     /** How long it takes to count, and to answer a transaction: milliseconds. */
     countsIn: 0,
     answersIn: 0,

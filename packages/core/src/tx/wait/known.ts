@@ -24,11 +24,6 @@ export interface Sent {
   readonly nonce: number;
   /** What it carries, when it is known. */
   readonly content?: Content | undefined;
-  /**
-   * Whether its signer said so, and not a node. It may have gone where the node does not see it:
-   * a node that does not have it is then no sign that it was lost.
-   */
-  readonly signed?: boolean;
   /** The others its signer sent at that nonce, in its place: more fees, or a cancellation. */
   readonly others?: ReadonlyArray<Hash.Hash>;
 }
@@ -88,3 +83,17 @@ export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error
       ? undefined
       : { sent: sentBy(transaction), block: transaction.blockNumber ?? undefined },
   );
+
+/** Whether the node knows a transaction, or one that its signer sent in its place. */
+export const isKnown = Effect.fnUntraced(function* ({
+  hash,
+  sent,
+}: {
+  readonly hash: Hash.Hash;
+  readonly sent?: Sent | undefined;
+}): Effect.fn.Return<boolean, Error, Transport> {
+  for (const one of [hash, ...(sent?.others ?? [])]) {
+    if ((yield* knownOf(one)) !== undefined) return true;
+  }
+  return false;
+});
