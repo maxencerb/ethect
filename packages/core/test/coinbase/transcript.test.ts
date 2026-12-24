@@ -132,7 +132,7 @@ describe("the SDK of Coinbase, recorded", () => {
               ...page,
               data: {
                 ...page.data,
-                sdkName: "other",
+                sdkName: "ethect",
                 preference: {}, // the SDK was told to send no telemetry
                 location: "https://example.com/swap", // the SDK sends the query and the fragment
               },
@@ -155,7 +155,7 @@ describe("the SDK of Coinbase, recorded", () => {
       const [first] = recorded("open");
       const theirs = new URL(first!.url);
       theirs.searchParams.delete("coop"); // the policy of the page, which the popup does not read
-      theirs.searchParams.set("sdkName", "other");
+      theirs.searchParams.set("sdkName", "ethect");
       assert.strictEqual(String(popup.opened[0]), String(theirs));
       assert.strictEqual(popup.opened.length, recorded("open").length);
       const [node] = recorded("node");
