@@ -139,19 +139,21 @@ console.log(await deposit.pipe(Effect.provide(Script), Effect.runPromise));
 ```
 </Files>
 
-To run it, put `MyAccount.sol` in the `src` of a [Foundry](https://getfoundry.sh) project, with
-`libs = ["lib", "node_modules"]` in its `foundry.toml`:
+To run it, take a [Foundry](https://getfoundry.sh) project, with `libs = ["lib", "node_modules"]` in its
+`foundry.toml`. The contract goes in `src`, and the programs in a folder beside it, such as `scripts`.
 
 ```sh
-npm install @openzeppelin/contracts
+npm install @ethect/core@alpha effect @openzeppelin/contracts@5.6.1
 forge build
 ```
 
 Then run `deploy.ts`, write the address it prints in `my-account.ts`, and run `deposit.ts`.
+[Test your app](/guides/testing/) has a node on your machine to try it on first.
 
 The contract is made of [OpenZeppelin](https://docs.openzeppelin.com/contracts/5.x/accounts)'s
-parts, version 5.6.1. Install the one that npm calls `latest`: it is their audited release, and the
-one it calls `dev` is not audited.
+parts, which are [audited](https://github.com/OpenZeppelin/openzeppelin-contracts/tree/master/audits).
+Keep the version you tested: ERC-7821 is not final, and a minor version may change a file whose name
+starts with `draft`.
 
 **The first batch makes the account run the contract**, in that same transaction. This is called
 delegating (EIP-7702). The contract stays there after the script ends, until you
@@ -318,9 +320,9 @@ export const allow = (bot: Address.Address) =>
     );
   });
 ```
-```ts title="bot.ts" {13,16}
+```ts title="bot.ts" {13,15-18}
 import { Effect } from "effect";
-import { Address, Tx } from "@ethect/core";
+import { Address, Erc20, Ev, Tx } from "@ethect/core";
 import { BotAccount } from "./bot-account";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -333,7 +335,10 @@ export const pay = (
 ) =>
   BotAccount(owner).spend(USDC, to, amount).pipe(
     Tx.send,
-    Effect.as("Paid"),
+    Effect.map(({ logs }) => {
+      const paid = Ev.decode(Erc20.Transfer, logs);
+      return paid.some((event) => event.to === to) ? "Paid" : "Not paid";
+    }),
     Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
       Effect.succeed(`Not sent: ${left} left for today`),
     ),
@@ -342,15 +347,21 @@ export const pay = (
 </Files>
 
 - **`allow` runs with your key.** Give it `Script`, with `Mine` imported from `./bot-account`.
-- **`pay` runs with the key of the bot**, and `Signer.privateKey(key)` is all it needs. The account of
-  the bot runs no contract: it calls yours, and pays the gas.
+- **Did the account run `MyAccount` first?** Then `allow` fails with `Tx.Unsupported`: a contract is
+  replaced only when you say so. Send it once with `Tx.delegate(Mine.address)`, as in
+  [A new version](#a-new-version).
+- **`pay` runs with the key of the bot.** Its signer is `Signer.privateKey(key)`, without
+  `Delegation.batching`. The account of the bot runs no contract: it calls yours, and pays the gas.
 - **The limit can go alone too.** `Tx.send(mine.limit(bot, USDC, 100_000_000n))`, as the very first
   transaction of the account,
   [delegates in it](/reference/delegation/batching/#a-function-of-the-account-itself).
 - **To take it back**, send `mine.limit(bot, USDC, 0n)`.
 - **A day begins at midnight, UTC.** Around midnight, the bot can spend the limit of two days within a
   minute.
+- **The limit is on the amount.** A token that takes a fee on top of it takes more from the account.
 - **It is found before anything is signed.** Over the limit, `pay` sends nothing and costs nothing.
+- **`pay` looks at what moved.** An account that runs another contract may take the call and do
+  nothing: that is a success too.
 
 ### Its state
 
@@ -368,10 +379,13 @@ write no variable outside of it.
 The address follows from the bytecode and the salt, whoever sends it: see
 [the same address on every chain](/guides/deploy/#the-same-address-on-every-chain).
 
+Every contract of this page is deployed in the same way: `deploy.ts` with the `deployment` of its file.
+The address it prints goes into that file.
+
 - **Yours is another address than the one here.** The compiler and its settings change the bytecode.
 - **One copy serves everyone.** Each account that runs it has its own state, at its own address.
 - **Forget a chain, and nothing is sent there.** With `batch: "atomic"`, the first batch is refused
-  with `Tx.Unsupported`: the contract is not on that chain.
+  with `Tx.Unsupported`. A send with `Tx.delegate` is refused with `Tx.NoContract`.
 
 ### A new version
 
@@ -429,8 +443,18 @@ contract PlainAccount {
     }
 }
 ```
-```ts title="plain-account.ts" {8-11}
-import { Abi, Address, type Delegation, Fn } from "@ethect/core";
+```ts title="plain-account.ts" {18-21}
+import { Abi, Address, Deploy, Fn, Hash } from "@ethect/core";
+import type { Delegation } from "@ethect/core";
+import artifact from "../out/PlainAccount.sol/PlainAccount.json" with {
+  type: "json",
+};
+
+const deployPlainAccount = Deploy.parse([], artifact.bytecode.object);
+
+export const deployment = deployPlainAccount().pipe(
+  Deploy.deterministic(Hash.keccak256Utf8("plain account v1")),
+);
 
 const PlainAccount = Abi.parse([
   "struct Execution { address to; uint256 value; bytes data; }",
@@ -510,7 +534,7 @@ export const Mine = Delegation.erc7821(
 
 Give `Gasless` the key, a bundler and a paymaster, as
 [From a server](/guides/smart-accounts/#from-a-server) does. The programs of this page then run with
-it as they are, `allow` included.
+it as they are. `allow` gives ether to the bot: leave that call out when the account has none.
 
 - **The entry point is the one of the contract.** It is the contract of ERC-4337 that checks
   operations and runs them. OpenZeppelin's `Account` obeys version 0.9. Ask your service for that one,
@@ -524,7 +548,7 @@ Three things to know before the contract holds money: a stranger gets nothing, t
 the next day it is full again. On a node of your machine, with the contract really deployed:
 
 <Files>
-```ts title="account.test.ts" collapse={1-22} {44,60-64,89,91-92}
+```ts title="account.test.ts" collapse={1-22} {44,60-64,88-91,93-94}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
@@ -613,12 +637,14 @@ layer(World, { buildPerTest: true, excludeTestServices: true })(
             ),
           );
         assert.strictEqual(yield* spend(60n), "paid");
-        assert.strictEqual(yield* spend(50n), 40n); // what is left
+        assert.strictEqual(yield* spend(41n), 40n); // what is left
+        assert.strictEqual(yield* spend(40n), "paid");
+        assert.strictEqual(yield* spend(1n), 0n);
 
         yield* Anvil.increaseTime(86_400);
         yield* Anvil.mine();
         assert.strictEqual(yield* spend(100n), "paid");
-        assert.strictEqual(yield* Erc20(test).balanceOf(shop), 160n);
+        assert.strictEqual(yield* Erc20(test).balanceOf(shop), 200n);
       }),
     );
   },
@@ -652,10 +678,10 @@ in which one call reverts, and every function of yours called by somebody who sh
 - **Set nothing in the constructor.** It runs once, for the contract, and writes in the storage of the
   contract. Your account reads its own storage, which is empty. A constant or an `immutable` is in the
   code, and works.
-- **Tell it in the transaction that delegates.** A contract that is given its owner by a function
-  anybody may call the first time is a race that a stranger can win. The calls of the first batch run
-  in the transaction that delegates, so there is no race. `MyAccount` has nobody to be told of: the
-  owner is the key of the account.
+- **A function that names an owner checks that the account itself calls it**, as `limit` does. Do not
+  count on being the first to call it. Whoever has the signature by which your account delegates, such
+  as the bundler that pays the gas, can send it alone and call that function before you. `MyAccount`
+  has no such function: its owner is the key of the account.
 - **What it stored stays** when the account stops, or runs another contract. The limit of the bot is
   back the day the account runs `BotAccount` again. Take the limit back first.
 - **Some contracts refuse callers with code.** Your account has some now.
@@ -685,6 +711,7 @@ transaction at a time, is in
     <Request to="node" method="eth_estimateGas({ spend })">runs `spend` as the bot</Request>
     <Case when="over the limit" fails="`Tx.Reverted`">with `OverTheLimit` as its reason: nothing is signed</Case>
     <Request to="node" method="eth_sendRawTransaction(raw)">a transaction of the bot to the account of the owner</Request>
+    <Request to="program">`Paid`, when the receipt has a `Transfer` to `to`</Request>
   </Phase>
 </Requests>
 

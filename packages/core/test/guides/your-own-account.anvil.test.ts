@@ -33,6 +33,7 @@ import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as TestTokenCode from "../fixtures/contracts/TestToken.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import * as VaultCode from "../fixtures/contracts/Vault.ts";
+import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
@@ -49,6 +50,7 @@ const artifacts = {
   MyAccount: MyCode.creation,
   BotAccount: BotCode.creation,
   GaslessAccount: GaslessCode.creation,
+  PlainAccount: PlainCode.creation,
   TestToken: TestTokenCode.creation,
 };
 
@@ -61,7 +63,6 @@ const page = <Exports>(...names: ReadonlyArray<string>) =>
     artifacts,
   );
 
-type Calls = ReadonlyArray<Call.Call<any, any, any>>;
 type Sent<A> = Effect.Effect<A, unknown, Signer.Sender | Signer.Signer | Transport.Transport>;
 
 interface Own {
@@ -192,17 +193,26 @@ anvil("guides/your-own-account: a second key", (it) => {
       const spend = (amount: bigint) => pay(owner, shop, amount).pipe(as(bob));
       assert.strictEqual(yield* spend(60_000_000n), "Paid");
       const nonce = yield* Eth.getTransactionCount(bot, "latest");
-      assert.strictEqual(yield* spend(50_000_000n), "Not sent: 40000000 left for today");
+      assert.strictEqual(yield* spend(41_000_000n), "Not sent: 40000000 left for today");
       assert.strictEqual(yield* Eth.getTransactionCount(bot, "latest"), nonce);
+      assert.strictEqual(yield* spend(40_000_000n), "Paid");
+      assert.strictEqual(yield* spend(1n), "Not sent: 0 left for today");
       yield* Anvil.increaseTime(86_400);
       yield* Anvil.mine();
       assert.strictEqual(yield* spend(100_000_000n), "Paid");
-      assert.strictEqual(yield* Token(USDC).balanceOf(shop), 160_000_000n);
+      assert.strictEqual(yield* Token(USDC).balanceOf(shop), 200_000_000n);
 
       // a key without a limit
       const stranger = yield* Effect.flip(pay(owner, shop, 1n).pipe(as(carol)));
       assert.instanceOf(stranger, Tx.Reverted);
       assert.propertyVal(stranger.reason, "_tag", "NoLimit");
+
+      // under another contract, which takes any call and does nothing
+      yield* Anvil.setCode(simple7702.address, simple7702.code);
+      yield* Delegation.set(simple7702.address).pipe(Effect.provide(Owner));
+      assert.strictEqual(yield* spend(1n), "Not paid");
+      const none = Tx.send(BotAccount(owner).limit(bot, USDC, 0n)).pipe(Effect.provide(Owner));
+      assert.strictEqual((yield* Effect.flip(none))._tag, "TxUnsupported");
 
       yield* Delegation.revoke.pipe(Effect.provide(Owner));
       assert.instanceOf(yield* Effect.flip(spend(1n)), Tx.NoContract);
@@ -213,7 +223,7 @@ anvil("guides/your-own-account: a second key", (it) => {
       yield* Anvil.increaseTime(86_400);
       yield* Anvil.mine();
       assert.strictEqual(yield* BotAccount(owner).left(bot, USDC), 100_000_000n);
-      yield* Tx.send(BotAccount(owner).limit(bot, USDC, 0n)).pipe(Effect.provide(Owner));
+      yield* none;
       assert.strictEqual(yield* BotAccount(owner).left(bot, USDC), 0n);
     }).pipe(quickly),
   );
@@ -225,15 +235,23 @@ anvil("guides/your-own-account: a second key", (it) => {
       yield* Tx.send([{ to: shop, value: 1n }, { to: shop }]).pipe(Effect.provide(old.Owner));
       assert.strictEqual(yield* delegateOf(owner), old.Mine.address);
 
-      const { move, Mine, Owner, BotAccount } = yield* owned<Files>(...files);
-      const calls: Calls = [{ to: shop, value: 1n }, { to: shop }];
-      const refused = yield* Effect.flip(Tx.send(calls, { batch: "atomic" })).pipe(
-        Effect.provide(Owner),
-      );
-      assert.strictEqual(refused._tag, "TxUnsupported");
-      yield* move(bot, USDC).pipe(Effect.provide(Owner));
-      assert.strictEqual(yield* delegateOf(owner), Mine.address);
-      assert.strictEqual(yield* BotAccount(owner).left(bot, USDC), 50_000_000n);
+      // not before the new version is on the chain
+      const { move, Mine } = yield* page<Files>(...files);
+      const early = yield* Effect.flip(move(bot, USDC)).pipe(Effect.provide(running(Mine)));
+      assert.instanceOf(early, Tx.NoContract);
+      assert.strictEqual(yield* delegateOf(owner), old.Mine.address);
+
+      const { allow, Owner, BotAccount } = yield* owned<Files>(...files);
+      const left = BotAccount(owner).left(bot, USDC);
+      yield* Effect.gen(function* () {
+        const refused = yield* Effect.flip(allow(bot));
+        assert.propertyVal(refused, "_tag", "TxUnsupported");
+        yield* allow(bot).pipe(Tx.delegate(Mine.address));
+        assert.strictEqual(yield* delegateOf(owner), Mine.address);
+        assert.strictEqual(yield* left, 100_000_000n);
+        yield* move(bot, USDC);
+        assert.strictEqual(yield* left, 50_000_000n);
+      }).pipe(Effect.provide(Owner));
     }).pipe(quickly),
   );
 
@@ -316,16 +334,12 @@ anvil("guides/your-own-account: what each feature asks of the contract", (it) =>
   it.effect("a batch function of its own, that says which call failed", () =>
     Effect.gen(function* () {
       yield* money;
-      const { Mine } = yield* page<{ readonly Mine: Delegation.Delegate }>("plain-account.ts");
-      const salt = Hash.keccak256Utf8("plain account v1");
-      yield* Tx.send(Deploy.parse([], PlainCode.creation)().pipe(Deploy.deterministic(salt))).pipe(
-        Effect.provide(Alice),
-      );
+      const { Mine, Owner } = yield* owned<Own>("plain-account.ts");
       const give = (amount: bigint) =>
         Tx.send(
           [Token(USDC).transfer(bob.address, 1n), Token(USDC).transfer(bob.address, amount)],
           { batch: "atomic" },
-        ).pipe(Effect.provide(running(Mine)));
+        ).pipe(Effect.provide(Owner));
       const [receipt] = yield* give(2n);
       assert.lengthOf(Ev.decode(Token.Transfer, receipt!.logs), 2);
       assert.strictEqual(yield* delegateOf(owner), Mine.address);
@@ -373,9 +387,12 @@ anvil("guides/your-own-account: gas paid by someone else", (it) => {
       yield* Anvil.setBalance(owner, 0n);
       const App = Gasless.pipe(Layer.provide([Alice, layer]));
 
-      const { BotAccount, pay } = yield* page<
-        Bot & { readonly pay: (...args: ReadonlyArray<unknown>) => Sent<string> }
-      >("bot-account.ts", "bot.ts");
+      const { BotAccount, allow, pay } = yield* page<
+        Bot & {
+          readonly allow: (bot: Address.Address) => Sent<unknown>;
+          readonly pay: (...args: ReadonlyArray<unknown>) => Sent<string>;
+        }
+      >("bot-account.ts", "allow.ts", "bot.ts");
       const operations: Array<boolean> = [];
       const recorded = between((request) => (method, params) => {
         if (method === "eth_sendUserOperation") {
@@ -385,17 +402,22 @@ anvil("guides/your-own-account: gas paid by someone else", (it) => {
         return request(method, params);
       });
       yield* Effect.gen(function* () {
-        const allow = Tx.send([
+        const without = Tx.send([
           BotAccount(owner).limit(bob.address, USDC, 100_000_000n),
           Token(USDC).transfer(carol.address, 3n),
         ]);
-        yield* allow;
-        yield* allow;
+        yield* without;
+        yield* without;
+        assert.strictEqual(yield* Eth.getBalance(owner, "latest"), 0n);
+        // the program of the page gives ether to the bot, which the account has not
+        assert.instanceOf(yield* Effect.flip(allow(bob.address)), Tx.Reverted);
+        yield* Anvil.setBalance(owner, 10n ** 16n);
+        yield* allow(bob.address);
+        assert.strictEqual(yield* Eth.getBalance(owner, "latest"), 0n);
       }).pipe(Effect.provide(App), recorded, Effect.provide(TestBundler.layer()));
-      assert.deepStrictEqual(operations, [true, false]);
+      assert.deepStrictEqual(operations, [true, false, false]);
       assert.strictEqual(yield* delegateOf(owner), Mine.address);
       assert.strictEqual(yield* Token(USDC).balanceOf(carol.address), 6n);
-      assert.strictEqual(yield* Eth.getBalance(owner, "latest"), 0n);
       assert.strictEqual(yield* pay(owner, carol.address, 5_000_000n).pipe(as(bob)), "Paid");
 
       // its key still sends for itself, and stops
