@@ -177,7 +177,7 @@ The contract the account runs its batches through.
 - **It delegates once, in the first batch.** The next ones carry no authorization, unless a
   delegation this signer sent is still waiting to be mined.
 - **It never replaces another contract.** An account that delegates elsewhere fails a batch
-  with `Tx.Unsupported` `"atomic"`. That contract may hold owners and state. To replace it, say
+  with `Tx.Unsupported` `Atomic`. That contract may hold owners and state. To replace it, say
   so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
 - **A delegation outlives the batch.** It stays when the batch reverts in its block.
 - **Another device with the same key can end the delegation** between the send and the block. The
@@ -195,7 +195,7 @@ nothing. So it delegates too:
   with no batch around it.
 - **The account runs this contract:** the call is sent as it is.
 - **The account runs another contract:** nothing is sent, and the send fails with `Tx.Unsupported`
-  `"atomic"`, as a batch does. Many contracts take a function they do not have, and do nothing. To
+  `Atomic`, as a batch does. Many contracts take a function they do not have, and do nothing. To
   call the one the account runs, use the signer without `batching`.
 - **The contract is not on this chain:** nothing is sent, and the send fails with `Tx.Unsupported`.
 - **Any data counts,** also bytes you wrote yourself: a note to yourself goes through the signer without
@@ -204,7 +204,7 @@ nothing. So it delegates too:
 ### A batch
 
 - **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
-  all its calls. Any of these fails with `"atomic"`.
+  all its calls. Any of these fails with `Atomic`.
 - **One pending transaction at a time**, on most nodes, for as long as the account delegates. The
   signer waits for up to two minutes for the one before it. For many at once, use another key.
 - **Only accounts with a key batch this way.** In [`Signer.all`](/reference/signer/all/), a wallet
@@ -221,9 +221,9 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 
 | Error | `reason` | When |
 | --- | --- | --- |
-| `Tx.Unsupported` | `"atomic"` | the calls cannot be one transaction: see above |
-| `Tx.Unsupported` | `"atomic"` | the contract is not on this chain, or does not say that it runs batches |
-| `Tx.Unsupported` | `"atomic"` | the node ignored the authorization in its estimate. Set `gas`, or use another node |
+| `Tx.Unsupported` | `Atomic` | the calls cannot be one transaction: see above |
+| `Tx.Unsupported` | `Atomic` | the contract is not on this chain, or does not say that it runs batches |
+| `Tx.Unsupported` | `Atomic` | the node ignored the authorization in its estimate. Set `gas`, or use another node |
 | `Tx.Reverted` | | a call would revert. With `simple7702`, `call` says which |
 
 ## Under the hood
@@ -239,13 +239,13 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
       <Request to="program">the authorization is signed for the nonce after the transaction's</Request>
       <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
     </Case>
-    <Case when="anything else" fails='`Tx.Unsupported` `"atomic"`' />
+    <Case when="anything else" fails='`Tx.Unsupported` `Atomic`' />
   </Phase>
   <Phase when="one call of the account to itself, with data">
     <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
     <Case when="the delegate">the call as it is</Case>
     <Case when="nothing">the call as it is, in a transaction of type `eip7702`, with the requests of a first batch</Case>
-    <Case when="anything else" fails='`Tx.Unsupported` `"atomic"`' />
+    <Case when="anything else" fails='`Tx.Unsupported` `Atomic`' />
   </Phase>
   <Phase when="the first batch on a chain">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>

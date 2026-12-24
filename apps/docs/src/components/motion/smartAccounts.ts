@@ -319,7 +319,7 @@ export const smartAccounts = {
         names: ["Ask", "Refuse"],
         steps: [
           ["Service", "Answer that the operation is not sponsored.", "pm_getPaymasterStubData"],
-          ["Program", 'Fail with reason `"Paymaster"` and the words of the service.', "Refused"],
+          ["Program", "Fail with reason `Paymaster` and the words of the service.", "Refused"],
         ],
       },
     ],

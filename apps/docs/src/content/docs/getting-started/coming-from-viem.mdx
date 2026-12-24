@@ -344,8 +344,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | --- | --- |
 | `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields, [caught by its tag](/guides/errors/). `TxReverted` with a `reason` in a send |
 | `UserRejectedRequestError` | [`SignerRejected`](/reference/signer/) |
-| `InsufficientFundsError`, `FeeCapTooLowError`, `IntrinsicGasTooLowError`, in the `cause` of a send | [`Signer.Error`](/reference/signer/#failures), with the `reason` `"InsufficientFunds"`, `"FeeTooLow"`, `"GasTooLow"` |
-| `ResourceUnavailableRpcError`, a request already open | `Signer.Error`, `"RequestPending"` |
+| `InsufficientFundsError`, `FeeCapTooLowError`, `IntrinsicGasTooLowError`, in the `cause` of a send | [`Signer.Error`](/reference/signer/#failures), with the `reason` `InsufficientFunds`, `FeeTooLow`, `GasTooLow` |
+| `ResourceUnavailableRpcError`, a request already open | `Signer.Error`, `RequestPending` |
 | `RpcRequestError`, and a class per code | [`RpcError`](/reference/errors/rpc-error/), with a `reason` per code |
 | `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
 | `BlockNotFoundError`, `TransactionNotFoundError` | not an error: `null` |

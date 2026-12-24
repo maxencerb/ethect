@@ -82,7 +82,7 @@ such a chain.
 - **Nothing on most chains.** You pay for the gas that is used, and what is left of the limit is
   never taken.
 - **The account has to hold it.** A node refuses a transaction unless the account holds the
-  whole limit at its fee cap, beside the `value`: `Signer.Error` `"InsufficientFunds"`. To send
+  whole limit at its fee cap, beside the `value`: `Signer.Error` `InsufficientFunds`. To send
   everything an account has, take the number of [`Tx.estimate`](/reference/tx/estimate/), which
   counts the margin: see [Send everything](/guides/amounts/#send-everything).
 - **Monad charges for the limit.** There a fifth more gas is a fifth more to pay, used or not.
@@ -129,7 +129,7 @@ number or `NaN` adds nothing.
   </Phase>
   <Phase when="several calls">
     <Request to="node" method="eth_simulateV1">what each call used, and the limit of the block</Request>
-    <Case when="on Monad" fails='`Tx.Unsupported` `"gas"`'>nothing is asked. `Tx.send` goes on one by one</Case>
+    <Case when="on Monad" fails='`Tx.Unsupported` `Gas`'>nothing is asked. `Tx.send` goes on one by one</Case>
   </Phase>
 </Requests>
 

@@ -41,7 +41,7 @@ A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Exec
 - **Type:** [`Tx.Pending`](/reference/tx/wait/#txpending)
 
 What `Tx.submit` gave with the Safe around the page. **What another account sent fails at once, with
-`"Outside"`**: a visitor inside a Safe can pick another wallet of your list. Follow that one with
+`Outside`**: a visitor inside a Safe can pick another wallet of your list. Follow that one with
 [`Tx.wait`](/reference/tx/wait/).
 
 Its `id` is the hash the owners sign, the `safeTxHash`. To follow a transaction this page did not
@@ -95,10 +95,10 @@ itself, so it has to be asked.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeAppError` | `"Outside"` | the page is in no Safe, or another account sent it. The message says which |
-| `SafeAppError` | `"Refused"` | Safe\{Wallet} does not know the transaction, or Safe's service failed. Its answer does not say which |
-| `SafeAppError` | `"NoAnswer"` | it did not answer |
-| `SafeAppError` | `"Unreadable"` | it answered in another shape |
+| `SafeAppError` | `Outside` | the page is in no Safe, or another account sent it. The message says which |
+| `SafeAppError` | `Refused` | Safe\{Wallet} does not know the transaction, or Safe's service failed. Its answer does not say which |
+| `SafeAppError` | `NoAnswer` | it did not answer |
+| `SafeAppError` | `Unreadable` | it answered in another shape |
 
 ## Under the hood
 

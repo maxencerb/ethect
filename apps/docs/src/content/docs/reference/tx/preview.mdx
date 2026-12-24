@@ -324,7 +324,7 @@ Those of [`Tx.simulate`](/reference/tx/simulate/#errors). One is worded for a pr
 
 | Error | Reason | When |
 | --- | --- | --- |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"simulation"` | the node does not serve `eth_simulateV1`, as on Avalanche, Scroll or zkSync Era, or gives no events, or ignores the code placed to read the balances. Or the contracts take more gas to read than the node gives. The `message` says which, and holds what the node answered. `Tx.simulate` runs the calls without reading what they move |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Simulation` | the node does not serve `eth_simulateV1`, as on Avalanche, Scroll or zkSync Era, or gives no events, or ignores the code placed to read the balances. Or the contracts take more gas to read than the node gives. The `message` says which, and holds what the node answered. `Tx.simulate` runs the calls without reading what they move |
 
 ## Under the hood
 

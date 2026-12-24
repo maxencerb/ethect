@@ -50,17 +50,17 @@ const units = Amount.parse("0.25", 18).pipe(
 | --- | --- |
 | `1.5`, `1.50`, or `1.5` with spaces around it | `1500000n` |
 | `1.` and `.5` | `1000000n` and `500000n` |
-| nothing, or spaces | fails: `"Empty"` |
-| `abc`, `1,5`, `1e6`, `0x10` | fails: `"NotANumber"` |
-| `-1` | fails: `"Negative"` |
-| `1.1234567` | fails: `"TooManyDecimals"` |
+| nothing, or spaces | fails: `Empty` |
+| `abc`, `1,5`, `1e6`, `0x10` | fails: `NotANumber` |
+| `-1` | fails: `Negative` |
+| `1.1234567` | fails: `TooManyDecimals` |
 
 Nothing is rounded. Zeros at the end do not count: `"1.500"` is read for a token with 1 decimal.
 
 The point is always the decimal mark. A German who writes `1.234` for 1234 gets 1.234 tokens:
 [show what you read](/guides/amounts/#while-a-person-types) beside the field.
 
-Decimals that are no whole number from 0 to 255 fail too, with `"InvalidDecimals"`, whatever the
+Decimals that are no whole number from 0 to 255 fail too, with `InvalidDecimals`, whatever the
 text. A token list with a missing field gives `undefined`, or `NaN` once it is read as a number.
 
 ## parseResult
@@ -177,8 +177,8 @@ practice: see [An allowance without a limit](/guides/amounts/#an-allowance-witho
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_tag` | `"AmountError"` | the tag `Effect.catchTag` matches |
-| `reason` | `"Empty"`, `"NotANumber"`, `"Negative"`, `"TooManyDecimals"` | why the text is no amount |
-| | `"InvalidDecimals"` | the decimals are no whole number from 0 to 255 |
+| `reason` | `Empty`, `NotANumber`, `Negative`, `TooManyDecimals` | why the text is no amount |
+| | `InvalidDecimals` | the decimals are no whole number from 0 to 255 |
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | a sentence to show beside the field |
 

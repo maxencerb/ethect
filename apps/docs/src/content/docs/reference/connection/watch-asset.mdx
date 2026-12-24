@@ -124,11 +124,11 @@ Seen in each wallet in December 2026.
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerRejected` | | `4001`, or an answer of `false`: the token was not added |
-| `SignerError` | `"Disconnected"` | no wallet is connected, or it answered `4900`, `4901` |
-| `SignerError` | `"RequestPending"` | the wallet is already asking its user something: tell them to open it |
-| `SignerError` | `"Unauthorized"` | the wallet holds no account |
-| `SignerError` | `"Unsupported"` | `4200`, `-32601`, `-32004`: the wallet does not have the method, or not for this kind of token |
-| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause`: a token it cannot verify, a field it does not accept |
+| `SignerError` | `Disconnected` | no wallet is connected, or it answered `4900`, `4901` |
+| `SignerError` | `RequestPending` | the wallet is already asking its user something: tell them to open it |
+| `SignerError` | `Unauthorized` | the wallet holds no account |
+| `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet does not have the method, or not for this kind of token |
+| `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`: a token it cannot verify, a field it does not accept |
 
 ## Under the hood
 
@@ -139,8 +139,8 @@ Only the wallet is asked.
 <Requests>
   <Request to="wallet" method="wallet_watchAsset({ type, options })">the prompt, with the address in its EIP-55 form</Request>
   <Case when="4001, or `false`" fails="`SignerRejected`" />
-  <Case when="another request is open" fails='`SignerError` `"RequestPending"`' />
-  <Case when="4200, -32601 or -32004" fails='`SignerError` `"Unsupported"`' />
+  <Case when="another request is open" fails='`SignerError` `RequestPending`' />
+  <Case when="4200, -32601 or -32004" fails='`SignerError` `Unsupported`' />
 </Requests>
 
 The request alone, for a provider you hold without a connection, is

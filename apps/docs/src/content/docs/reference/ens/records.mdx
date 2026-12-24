@@ -138,10 +138,10 @@ What a resolver of ENSv2 reverts with when the account may not write the record.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
-| `EnsError` | `"Resolver"` | the name has no resolver |
-| `EnsError` | `"Resolver"` | the resolver has no function that `Ens.records` knows: its records are kept elsewhere, or it is from before 2020 |
-| `EnsError` | `"Resolver"` | there is no Universal Resolver at the address of the layer |
+| `EnsError` | `InvalidName` | the name does not normalise: nothing was sent |
+| `EnsError` | `Resolver` | the name has no resolver |
+| `EnsError` | `Resolver` | the resolver has no function that `Ens.records` knows: its records are kept elsewhere, or it is from before 2020 |
+| `EnsError` | `Resolver` | there is no Universal Resolver at the address of the layer |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 

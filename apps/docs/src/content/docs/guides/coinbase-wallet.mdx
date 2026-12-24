@@ -270,8 +270,8 @@ sign: each signature takes the user, their passkey and the popup.
 
 | Your program | Ends with | Do |
 | --- | --- | --- |
-| creates a contract: a call without `to` | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `"creation"` | [`Deploy.deterministic`](/reference/deploy/#deterministic) goes through a factory, or use another signer |
-| sets a nonce, a gas limit or fees | `Tx.Unsupported` `"signing"` | leave those fields out |
+| creates a contract: a call without `to` | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Creation` | [`Deploy.deterministic`](/reference/deploy/#deterministic) goes through a factory, or use another signer |
+| sets a nonce, a gas limit or fees | `Tx.Unsupported` `Signing` | leave those fields out |
 
 Neither opens a popup.
 

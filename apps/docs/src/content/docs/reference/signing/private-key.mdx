@@ -69,7 +69,7 @@ as this function takes it. A new key is
 
 A layer that provides every [service](/reference/signer/#the-services) but the one that sends,
 with one account: the address of the key. Building it fails with `SignerError`
-`"InvalidKey"` when the value is no key.
+`InvalidKey` when the value is no key.
 
 ## Parameters
 
@@ -91,16 +91,16 @@ to be above zero and below the order of secp256k1.
 - **A signature is not recovered.** The key its address was derived from makes it: checking it
   again would only cost time.
 - **It holds one account.** A `from` that is not the address of the key fails with
-  `"Unauthorized"`.
+  `Unauthorized`.
 - **Nothing is asked of a node.** Typed data is hashed here, whatever chain its domain names.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Signer.Error` | `"InvalidKey"` | the value is no key: the layer is not built |
-| `Signer.Error` | `"Unauthorized"` | `from` is not the address of the key |
-| `Signer.Error` | `"Unknown"` | the typed data cannot be hashed: `message` says which type or field |
+| `Signer.Error` | `InvalidKey` | the value is no key: the layer is not built |
+| `Signer.Error` | `Unauthorized` | `from` is not the address of the key |
+| `Signer.Error` | `Unknown` | the typed data cannot be hashed: `message` says which type or field |
 
 ## Under the hood
 

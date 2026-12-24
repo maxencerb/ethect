@@ -65,7 +65,7 @@ const send = (
 ## Nothing opens on a chain your app added
 
 MetaMask adds the chain, switches to it, then refuses every signature there with no window. Your
-app gets `SignerError` `"Unauthorized"`. Ask for the accounts again, from a button:
+app gets `SignerError` `Unauthorized`. Ask for the accounts again, from a button:
 [A chain just added to MetaMask](/reference/connection/switch-chain/#a-chain-just-added-to-metamask)
 has the code.
 
@@ -95,7 +95,7 @@ approve the payment. On 24 December 2026:
   waits.
 
 A [`Signer`](/reference/signer/wallet/#behavior) does not move a wallet in that state: the next
-signature, for another chain, fails with `SignerError` `"RequestPending"`. Tell the person to answer
+signature, for another chain, fails with `SignerError` `RequestPending`. Tell the person to answer
 the request that waits, or to close it. `Connection.switchChain` does move it: turn your chain
 selector off while a signature is open.
 

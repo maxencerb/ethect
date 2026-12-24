@@ -48,7 +48,7 @@ const Strict = Signing.wallet(provider, { onWrongChain: "fail" });
 | The wallet is | `"switch"`, the default | `"fail"` |
 | --- | --- | --- |
 | on the chain of the typed data | signs | signs |
-| on another chain | is asked to switch, then signs | `SignerError` `"ChainMismatch"`: it is not asked to switch |
+| on another chain | is asked to switch, then signs | `SignerError` `ChainMismatch`: it is not asked to switch |
 
 The rest is as for [`Signer.wallet`](/reference/signer/wallet/#a-wallet-on-another-chain).
 
@@ -105,11 +105,11 @@ What the wallet answers, by its error code.
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerRejected` | | `4001`: the user refused to sign, or to switch chain |
-| `SignerError` | `"Unauthorized"` | `4100`: the account is not connected to the app |
-| `SignerError` | `"Disconnected"` | `4900`, `4901`: the wallet has lost the chain |
-| `SignerError` | `"ChainMismatch"` | the wallet is on another chain, and stays there |
-| `SignerError` | `"UnknownChain"` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
-| `SignerError` | `"Unknown"` | any other answer, with the wallet's error as `cause` |
+| `SignerError` | `Unauthorized` | `4100`: the account is not connected to the app |
+| `SignerError` | `Disconnected` | `4900`, `4901`: the wallet has lost the chain |
+| `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there |
+| `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
+| `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause` |
 
 ## Under the hood
 
@@ -131,7 +131,7 @@ Only the wallet is asked.
         <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
         <Request to="wallet" method="eth_chainId">again: the wallet has to be there</Request>
       </Case>
-      <Case when='`"fail"`' fails='`SignerError` `"ChainMismatch"`'>no request</Case>
+      <Case when='`"fail"`' fails='`SignerError` `ChainMismatch`'>no request</Case>
     </Case>
   </Phase>
   <Phase when="`signMessage`">

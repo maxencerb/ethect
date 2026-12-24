@@ -443,9 +443,9 @@ contracts take one from an account.
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | an error the calls declare | a call reverted with it. `call` is its index, `receipts` is empty |
 | `Tx.Reverted` | [`Revert.Reason`](/reference/revert/), [`Revert.Panic`](/reference/revert/#panic-codes), [`Revert.Unknown`](/reference/revert/#what-is-unknown) | a call reverted with a message, a panic, or data no call declares |
 | `Tx.Reverted` | `Revert.Unknown`, with no data | a call failed without reverting: out of gas, an invalid opcode. With `"simulateV1"`, `cause` is what the node said |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"simulation"` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
-| `Tx.Unsupported` | `"simulation"` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
-| `Tx.Unsupported` | `"simulation"` | `method: "override"` with a call that creates a contract. Nothing is sent |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Simulation` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
+| `Tx.Unsupported` | `Simulation` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
+| `Tx.Unsupported` | `Simulation` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |

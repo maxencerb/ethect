@@ -118,7 +118,7 @@ Your contract, and how it is told to run calls: `Delegation.erc7821(address)`, o
 - **The first operation goes alone.** The sends beside it wait until it is in a block, as for
   [an account that is deployed](/reference/erc4337/smart-account/signer/#behavior).
 - **Another contract is left alone.** An account that delegates elsewhere may hold state and
-  owners there. Its operations are refused, with reason `"Deployment"`, before anything is
+  owners there. Its operations are refused, with reason `Deployment`, before anything is
   signed. [`Delegation.set`](/reference/delegation/set/#set) replaces it, if that is what you want.
 - **The upgrade stays when the calls revert.** The chain reads the authorization first.
 - **The key still works as before.** It can send transactions of its own.
@@ -134,7 +134,7 @@ Your contract, and how it is told to run calls: `Delegation.erc7821(address)`, o
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Signer.Error` | `"Unauthorized"` | the signer does not hold `owner`, or holds no account |
+| `Signer.Error` | `Unauthorized` | the signer does not hold `owner`, or holds no account |
 
 ## Under the hood
 

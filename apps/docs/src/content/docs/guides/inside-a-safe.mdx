@@ -248,7 +248,7 @@ runtime.runFork(Connection.reconnect);
 - **A page asks with no key.** Safe's service answers any site. It takes 5,000 requests from one
   visitor in a few days, and `Safe.changes` makes 60 an hour for each payment on screen here. By
   default it asks every 15 seconds, which is 240. Past the limit, a page is told
-  `SafeQueueError` `"RateLimited"`. Never put an [API key](/reference/safe/queue/) in a page.
+  `SafeQueueError` `RateLimited`. Never put an [API key](/reference/safe/queue/) in a page.
 - **When the service is away**, the button is there with a warning: somebody may have asked for the
   same payment already, and Safe\{Wallet} shows it.
 - **The origin is what an app says of itself.** It sorts a list. It proves nothing, so show what

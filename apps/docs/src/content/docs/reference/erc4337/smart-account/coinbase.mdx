@@ -183,8 +183,8 @@ An account that is deployed already, and the index of the owner that signs.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Signer.Error` | `"Unauthorized"` | the owner that signs is not among `owners`, or the signer does not hold `owner` |
-| `Signer.Error` | `"Unknown"` | nobody could sign for that account: an address or a public key that is not one, the same owner twice, an `ownerIndex` below 0 |
+| `Signer.Error` | `Unauthorized` | the owner that signs is not among `owners`, or the signer does not hold `owner` |
+| `Signer.Error` | `Unknown` | nobody could sign for that account: an address or a public key that is not one, the same owner twice, an `ownerIndex` below 0 |
 
 Owners are checked before there is an address, so nobody is given an address that no one can open.
 
