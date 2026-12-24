@@ -199,8 +199,9 @@ function networkWork(scene: HTMLElement) {
 // motion render must show the same state as playing all the preceding steps.
 export function demoScene(scene: HTMLElement) {
   const demos: Demo[] = JSON.parse(scene.dataset.demo!);
-  const runs = demos.map(({ api, moves }) => ({
+  const runs = demos.map(({ api, app = "App", moves }) => ({
     api,
+    app,
     moves,
     peers: [...new Set(moves.flatMap(([action]) => destinations(action)))],
     fields: [...new Set(moves.map(([, , field]) => field))],
@@ -229,6 +230,7 @@ export function demoScene(scene: HTMLElement) {
     if (current !== index) {
       current = index;
       label(api, run.api);
+      label(app.querySelector("span")!, run.app);
       scene.toggleAttribute("data-local", !run.peers.length);
       scene.toggleAttribute("data-pair", run.peers.length === 2);
       active = run.peers.map((name) => peers.find((el) => el.dataset.peer === name)!);

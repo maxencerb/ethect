@@ -2743,26 +2743,21 @@ export const signing = {
         summary: "A server gives a nonce, a wallet signs it, and the server takes it back.",
         demo: {
           api: "Siwe.nonce → Siwe.signIn → Siwe.verify",
+          app: "Browser",
           moves: [
-            ["store", "9f2c…d354", "Nonce", "Kept"],
+            ["Server", "a nonce?", "Nonce", "9f2c…d354"],
             ["Wallet", "message", "Signature", "0x4b1d…1c"],
-            ["test", ["0xf39f…2266", "0xf39f…2266"], "Account", "0xf39f…2266"],
-            ["store", "9f2c…d354", "Nonce", "Taken"],
+            ["Server", "signed", "Account", "0xf39f…2266"],
           ],
         },
-        names: ["Nonce", "Sign", "Check", "Take"],
+        names: ["Nonce", "Sign", "Check"],
         steps: [
           ["Service", "The server makes a nonce and keeps it.", "Siwe.nonce"],
           ["Wallet", "The user reads the message in the wallet and signs it.", "personal_sign"],
           [
-            "Program",
-            "The server checks its rules, and that the account it names signed.",
-            "Siwe.verify",
-          ],
-          [
             "Service",
-            "The nonce was there: it is taken, and the user is signed in.",
-            "take(nonce)",
+            "The server checks the message and who signed it, and takes the nonce.",
+            "Siwe.verify",
           ],
         ],
       },
@@ -2771,8 +2766,9 @@ export const signing = {
         summary: "The same message comes back a second time.",
         demo: {
           api: "Siwe.verify → the same message",
+          app: "Server",
           moves: [
-            ["test", ["app.example.com", "app.example.com"], "Rules", "Passed"],
+            ["test", ["example.com", "example.com"], "Rules", "Passed"],
             ["test", ["0xf39f…2266", "0xf39f…2266"], "Account", "0xf39f…2266"],
             ["store", "9f2c…d354", "Nonce", "Gone", true],
           ],
@@ -2945,15 +2941,16 @@ export const signing = {
         summary: "A wallet with ERC-7846 connects and signs at once.",
         demo: {
           api: "Siwe.connect(wallet, fields)",
+          app: "Browser",
           moves: [
-            ["store", "wallet A", "Session", "Connecting"],
+            ["store", "wallet A", "State", "Connecting"],
             ["Wallet", "wallet_connect", "Signature", "0x4b1d…1c"],
-            ["Wallet", "eth_requestAccounts", "Address", "0xf39f…2266"],
-            ["Wallet", "eth_chainId", "Session", "Chain 1"],
-            ["store", "wallet A", "Session", "Connected"],
+            ["Wallet", "eth_requestAccounts", "Reply", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Reply", "Chain 1"],
+            ["store", "wallet A", "State", "Connected"],
           ],
         },
-        names: ["Start", "Prompt", "Accounts", "Chain", "Session"],
+        names: ["Start", "Prompt", "Accounts", "Chain", "State"],
         steps: [
           ["Program", "Check the fields, and set `connecting`.", "Connecting"],
           ["Wallet", "Prompt once: which account, and the message to sign.", "wallet_connect"],
@@ -2967,17 +2964,20 @@ export const signing = {
         summary: "A wallet that does not know the method.",
         demo: {
           api: "Siwe.connect(wallet, fields)",
+          app: "Browser",
           moves: [
-            ["Wallet", "wallet_connect", "Session", "-32601", true],
-            ["Wallet", "eth_requestAccounts", "Address", "0xf39f…2266"],
-            ["store", "wallet A", "Session", "Connected"],
+            ["Wallet", "wallet_connect", "Reply", "-32601", true],
+            ["Wallet", "eth_requestAccounts", "Reply", "0xf39f…2266"],
+            ["Wallet", "eth_chainId", "Reply", "Chain 1"],
+            ["store", "wallet A", "State", "Connected"],
             ["Wallet", "message", "Signature", "0x4b1d…1c"],
           ],
         },
-        names: ["Unknown", "Accounts", "Session", "Sign"],
+        names: ["Unknown", "Accounts", "Chain", "State", "Sign"],
         steps: [
           ["Wallet", "Refuse the method, with no prompt.", "wallet_connect"],
           ["Wallet", "Prompt a first time, for the account.", "eth_requestAccounts"],
+          ["Wallet", "Give the chain.", "eth_chainId"],
           ["Program", "Set `connected`.", "Connected"],
           ["Wallet", "Prompt a second time, for the signature.", "personal_sign"],
         ],
@@ -2987,10 +2987,11 @@ export const signing = {
         summary: "The user closes the prompt that connects.",
         demo: {
           api: "Siwe.connect(wallet, fields)",
+          app: "Browser",
           moves: [
-            ["store", "wallet A", "Session", "Connecting"],
+            ["store", "wallet A", "State", "Connecting"],
             ["Wallet", "wallet_connect", "Reply", "4001", true],
-            ["store", "none", "Session", "Disconnected"],
+            ["store", "none", "State", "Disconnected", true],
           ],
         },
         names: ["Start", "Refuse", "Restore"],
@@ -3010,10 +3011,11 @@ export const signing = {
         summary: "Everything is checked on your server.",
         demo: {
           api: "Siwe.verify(signed, { domain })",
+          app: "Server",
           moves: [
-            ["test", ["app.example.com", "app.example.com"], "Rules", "Passed"],
+            ["test", ["example.com", "example.com"], "Checks", "Rules"],
             ["hash", ["EIP-191", "message"], "Digest", "0x67e4…29d0"],
-            ["test", ["0xf39f…2266", "0xf39f…2266"], "Rules", "Signed"],
+            ["test", ["0xf39f…2266", "0xf39f…2266"], "Checks", "Signed"],
             ["store", "9f2c…d354", "Nonce", "Taken"],
           ],
         },
@@ -3030,9 +3032,10 @@ export const signing = {
         summary: "A smart wallet has no key: the node is asked once.",
         demo: {
           api: "Siwe.verify(signed, { domain })",
+          app: "Server",
           moves: [
-            ["test", ["app.example.com", "app.example.com"], "Rules", "Passed"],
-            ["test", ["no key", "0x5afe…01"], "Match", "No"],
+            ["test", ["example.com", "example.com"], "Rules", "Passed"],
+            ["test", ["no key", "0x5afe…01"], "Match", "No", true],
             ["Node", "validator", "Match", "Yes"],
             ["store", "9f2c…d354", "Nonce", "Taken"],
           ],
@@ -3050,9 +3053,10 @@ export const signing = {
         summary: "A signature the user gave to another site.",
         demo: {
           api: "Siwe.verify(signed, { domain })",
+          app: "Server",
           moves: [
             ["decode", "message", "Domain", "evil.example"],
-            ["test", ["evil.example", "app.example.com"], "Rules", "Refused", true],
+            ["test", ["evil.example", "example.com"], "Rules", "Refused", true],
           ],
         },
         names: ["Read", "Refuse"],
@@ -3119,9 +3123,9 @@ export const signing = {
         demo: {
           api: "Recap.fields → Recap.of",
           moves: [
-            ["pack", "files/read", "Resource", "urn:recap:eyJh…"],
-            ["pack", "files/read", "Statement", "(1) 'files': 'read'…"],
-            ["test", ["statement", "resource"], "Grant", "files/read"],
+            ["pack", "files/read", "Resource", "urn:recap:…"],
+            ["pack", "files/read", "Statement", "'read'"],
+            ["test", ["statement", "resource"], "Grant", "read"],
           ],
         },
         names: ["Data", "Words", "Compare"],
@@ -3137,7 +3141,7 @@ export const signing = {
         demo: {
           api: "Recap.of(message)",
           moves: [
-            ["decode", "urn:recap:eyJh…", "Resource", "files/write"],
+            ["decode", "urn:recap:…", "Resource", "write"],
             ["test", ["'read'", "'write'"], "Grant", "Refused", true],
           ],
         },

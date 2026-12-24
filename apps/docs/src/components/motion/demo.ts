@@ -16,6 +16,7 @@ export const devices = {
   Device: "Signer",
   Mock: "Service",
   Store: "Service",
+  Server: "Service",
 } as const satisfies Record<string, Actor>;
 
 type Peer = keyof typeof devices;
@@ -43,6 +44,8 @@ export type Move = [
 ];
 export interface Demo {
   api: string;
+  /** The name under the app, where a browser and a server both take part. */
+  app?: "Browser" | "Server";
   moves: Move[];
 }
 
