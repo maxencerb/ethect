@@ -1,0 +1,168 @@
+---
+title: Amount
+description: Token amounts as people write them and as contracts hold them. Amount.parse reads "1.5" as 1500000n, Amount.format writes it back, and Amount.ether is one ether in wei.
+---
+
+Token amounts, as people write them and as contracts hold them. `Amount.parse` reads `"1.5"` as
+`1500000n` for a token of 6 decimals, and `Amount.format` writes it back.
+
+```ts {5-6}
+import { Effect } from "effect";
+import { Amount } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const units = yield* Amount.parse("1.5", 6); // 1500000n
+  return Amount.format(units, 6); // "1.5"
+});
+```
+
+[Amounts and decimals](/guides/amounts/) has the whole path: a field, a transfer, a balance.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`parse`](#parse) | function | The units of an amount written in decimals, as an `Effect`. |
+| [`parseResult`](#parseresult) | function | The same, as a `Result`. |
+| [`format`](#format) | function | Units as decimal text. |
+| [`ether`](#ether) | constant | One ether in wei. |
+| [`gwei`](#gwei) | constant | One gwei in wei. |
+| [`maxUint256`](#maxuint256) | constant | The largest `uint256`. |
+| [`Error`](#error) | error | What `parse` fails with. Its `_tag` is `"AmountError"`. |
+
+## parse
+
+Reads an amount written in decimals, as units of the token.
+
+```ts {4}
+import { Effect } from "effect";
+import { Amount } from "@ethect/core";
+
+const units = Amount.parse("0.25", 18).pipe(
+  Effect.catchTag("AmountError", (error) => Effect.logWarning(error.message)),
+);
+```
+
+- **Parameters:** `text` (`string`), then `decimals` (`number`): those of the token, 18 for
+  ether. A whole number from 0 to 255, as the `uint8` a token answers.
+- **Returns:** `Effect<bigint, Amount.Error>`.
+
+| The person typed | `Amount.parse(typed, 6)` |
+| --- | --- |
+| `1.5`, `1.50`, or `1.5` with spaces around it | `1500000n` |
+| `1.` and `.5` | `1000000n` and `500000n` |
+| nothing, or spaces | fails: `"Empty"` |
+| `abc`, `1,5`, `1e6`, `0x10` | fails: `"NotANumber"` |
+| `-1` | fails: `"Negative"` |
+| `1.1234567` | fails: `"TooManyDecimals"` |
+
+Nothing is rounded. Zeros at the end do not count: `"1.500"` is read for a token with 1 decimal.
+
+The point is always the decimal mark. A German who writes `1.234` for 1234 gets 1.234 tokens:
+[show what you read](/guides/amounts/#while-a-person-types) beside the field.
+
+Decimals that are no whole number from 0 to 255 fail too, with `"InvalidDecimals"`, whatever the
+text. A token list with a missing field gives `undefined`, or `NaN` once it is read as a number.
+
+## parseResult
+
+The same as a `Result`, for code that is not inside an `Effect`, such as a form checked at each
+key.
+
+```ts {5}
+import { Result } from "effect";
+import { Amount } from "@ethect/core";
+
+const canSend = (typed: string, balance: bigint) => {
+  const amount = Amount.parseResult(typed, 6);
+  return Result.isSuccess(amount) && amount.success > 0n && amount.success <= balance;
+};
+```
+
+- **Parameters:** `text` and `decimals`, as above.
+- **Returns:** `Result<bigint, Amount.Error>`.
+
+## format
+
+Writes units as decimal text.
+
+```ts {3-4}
+import { Amount } from "@ethect/core";
+
+const exact = Amount.format(1_999_999n, 6); // "1.999999"
+const short = Amount.format(1_999_999n, 6, { digits: 2 }); // "1.99"
+```
+
+- **Parameters:** `units` (`bigint`), then `decimals` (`number`), then `options`.
+- **`options.digits`** (`number`, optional): how many digits to keep after the point. The rest
+  is cut, toward zero, so nobody is shown more than they hold. A negative amount is then shown
+  closer to zero than it is. By default every digit is written.
+- **Returns:** `` `${number}` ``, text that `Intl.NumberFormat` takes: digits, a point when
+  there is a fraction, a minus sign below zero. There is no exponent, no separator and no zero
+  at the end of a fraction. When `digits` leaves only zeros, it is `"0"`, with no minus sign.
+- **With decimals no token has**, such as `NaN` or `-1`, it gives `"NaN"`. It has no error to
+  give, and nobody takes that for an amount.
+
+`Intl.NumberFormat` rounds by default, up as well as down, and keeps 3 digits after the point.
+Give it `roundingMode: "trunc"`, as in
+[Thousands, and other languages](/guides/amounts/#thousands-and-other-languages).
+
+## ether
+
+One ether in wei, `1000000000000000000n`, as Solidity's `1 ether`.
+
+```ts {4}
+import { Amount, Tx, type Address } from "@ethect/core";
+
+const tip = (to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether / 100n }); // 0.01 ether
+```
+
+It is an amount. Where a number of decimals is asked for, write `18`.
+
+## gwei
+
+One gwei in wei, `1000000000n`, as Solidity's `1 gwei`. Fees are most often written in it.
+
+```ts {4-5}
+import { Amount, Tx } from "@ethect/core";
+
+const fees = Tx.fields({
+  maxFeePerGas: 30n * Amount.gwei,
+  maxPriorityFeePerGas: 2n * Amount.gwei,
+});
+```
+
+## maxUint256
+
+The largest `uint256`, as Solidity's `type(uint256).max`. As an allowance it never runs out in
+practice: see [An allowance without a limit](/guides/amounts/#an-allowance-without-a-limit).
+
+## Error
+
+`Amount.Error` is the error `parse` and `parseResult` fail with.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `_tag` | `"AmountError"` | the tag `Effect.catchTag` matches |
+| `reason` | `"Empty"`, `"NotANumber"`, `"Negative"`, `"TooManyDecimals"` | why the text is no amount |
+| | `"InvalidDecimals"` | the decimals are no whole number from 0 to 255 |
+| `value` | `string` | the text, as it was given |
+| `message` | `string` | a sentence to show beside the field |
+
+The messages, for nothing, `1,5`, `-1` and `1.1234567` at 6 decimals, then for `NaN` decimals:
+
+```txt
+Expected an amount, got no text
+Expected an amount such as 1250.5, got 1,5
+Expected an amount with no minus sign, got -1
+Expected 6 decimals at most, got 1.1234567
+Expected the decimals of a token, a whole number from 0 to 255, got NaN
+```
+
+A message quotes the first 40 characters of a long text. A character that does not show, such as
+a space of no width that was pasted, is written as its code: `1.5<U+200B>`.
+
+## Behavior
+
+- **`format` then `parse` gives the same units back**, for every amount that is not negative,
+  when `digits` is not set.
+- **No service and no request.** Arithmetic on a `bigint`.

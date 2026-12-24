@@ -1,0 +1,91 @@
+---
+title: Signature.toCompact
+description: Writes a signature in 64 bytes, as EIP-2098 does, and Signature.fromCompact reads it back. For a contract that takes a signature as r and vs.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Writes a signature in 64 bytes in place of 65, as EIP-2098 does. Use it for a contract that
+takes a signature as `(bytes32 r, bytes32 vs)`.
+
+## Usage
+
+```ts {10}
+import { Effect } from "effect";
+import { Abi, Contract, Hex, Signature, Tx, type Address } from "@ethect/core";
+
+const Forwarder = Contract.make(
+  Abi.parse(["function execute(bytes data, bytes32 r, bytes32 vs)"]),
+);
+
+const relay = (forwarder: Address.Address, data: Hex.Hex, signature: Hex.Hex) =>
+  Effect.gen(function* () {
+    const compact = Signature.toCompact(yield* Signature.fromHex(signature));
+    const [r, vs] = [Hex.slice(compact, 0, 32), Hex.slice(compact, 32)];
+    return yield* Forwarder(forwarder).execute(data, r, vs).pipe(Tx.send);
+  });
+```
+
+The 65th byte holds one bit: which of two keys signed. ethect writes `s` in its lower form,
+whose first bit is always zero, so the compact form puts that bit there.
+
+## Returns
+
+[`Hex.Hex`](/reference/primitives/hex/): 64 bytes, `r` then `vs`. It cannot fail, and it does
+not check: a signature that a signer gave, or that `fromHex` read, is always in range.
+
+## Parameters
+
+### signature
+
+- **Type:** [`Signature.Signature`](/reference/signature/from-hex/#signature)
+
+## fromCompact
+
+Reads the 64 bytes of a compact signature.
+
+```ts {5}
+import { Effect } from "effect";
+import { Signature, type Hex } from "@ethect/core";
+
+const signerOf = (message: string, compact: Hex.Hex) =>
+  Signature.fromCompact(compact).pipe(
+    Effect.flatMap((signature) => Signature.recoverMessage(message, signature)),
+  );
+```
+
+- **Parameters:** `compact` (`Hex.Hex`).
+- **Returns:** `Effect<Signature.Signature, Signature.Error>`.
+
+Ask for it only when you know the bytes are compact. A KMS also gives 64 bytes, `r ‖ s` with no
+parity, and nothing tells the two apart: read as compact, they give the wrong address half the
+time. See [64 bytes](/reference/signature/#64-bytes).
+
+## fromCompactResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `compact`, as above.
+- **Returns:** `Result<Signature.Signature, Signature.Error>`.
+
+## Behavior
+
+- **An `s` in the upper half of the order is flipped**, with its parity, as
+  [`fromHex`](/reference/signature/from-hex/) does. The first bit is then free.
+  [`toHex`](/reference/signature/from-hex/#tohex) flips nothing: it writes the `s` it is given.
+- **`r` and `s` are checked** when they are read: above zero and below the order of the curve.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `Signature.Error` | the text is not 64 bytes of hex |
+| `Signature.Error` | its `r` or its `s` is zero, or not below the order of the curve |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: 65 bytes written as 64, or read back</Request>
+</Requests>

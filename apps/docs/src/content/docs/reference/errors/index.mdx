@@ -99,21 +99,22 @@ const result = Eth.call({ to: TO }, "latest").pipe(
 ## Other tagged errors
 
 Other errors exist outside the call path. They never come out of a method of the JSON-RPC
-layer. These four belong to the base. The main APIs have their own, such as `TxReverted` and
+layer. These five belong to the base. The main APIs have their own, such as `TxReverted` and
 `SignerRejected`: the [Errors guide](/guides/errors/#every-failure) lists them all.
 
 | Error | Raised by | When |
 | --- | --- | --- |
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
-| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make) | the string is not an address, or its checksum is wrong |
-| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex of even length |
+| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
+| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
+| [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
 | [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
 `AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
-message. `Address.InvalidAddressError` and
-`Hex.InvalidHexError` are not: they are what parsing a person's input fails with, and a program
-that only parses ships nothing of Schema. `AnvilError` is not either: it is for tests, and what
+message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.Error` are not:
+they are what parsing a person's input fails with, and a program that only parses ships nothing
+of Schema. `AnvilError` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
 The one function that throws is

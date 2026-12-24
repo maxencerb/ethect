@@ -99,8 +99,10 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | Several calls, each seeing the ones before it. USDT needs no ABI of its own |
 | `deployContract` | [`Tx.send({ data: bytecode })`](/reference/tx/send/): a call without `to` | The arguments of the constructor go after the code, encoded with [`Abi.encode`](/reference/abi/encode/) |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
+| `decodeFunctionData` | [`Fn.decodeCall([Erc20.transfer], data)`](/reference/fn/decode-call/) | It takes the functions you know, and gives `name`, `args` and the function itself |
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
 | `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
+| `encodePacked(["address", "uint256"], […])` | [`Abi.encodePacked([Abi.address, Abi.uint256], […])`](/reference/abi/encode-packed/) | What Solidity does not pack fails: a list of lists of any length, which viem packs |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
 
@@ -124,8 +126,9 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/) | A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false` |
 | `recoverMessageAddress`, `recoverTypedDataAddress`, `recoverAddress` | [`Signature.recoverMessage`](/reference/signature/recover-message/), [`Signature.recoverTypedData`](/reference/signature/recover-typed-data/), [`Signature.recover`](/reference/signature/recover/) | The address is lowercase. A failure is a `Signature.Error`, not a throw |
 | `verifyMessage`, `verifyTypedData`, `verifyHash` imported from `viem`, with no client | `Signature.recover*`, then [`Address.equals`](/reference/primitives/address/#equals) | Right for a key only, as in viem |
-| `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint`. No compact form (EIP-2098) |
-| `hashMessage`, `hashTypedData` | nothing to call | `Signature` hashes what it is given. A digest of your own goes to `Signature.verify` |
+| `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex) | `r` and `s` are `bigint` |
+| `signatureToCompactSignature`, `serializeCompactSignature`, `parseCompactSignature` | [`Signature.toCompact`](/reference/signature/to-compact/), [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact) | One step: between the parts and the 64 bytes |
+| `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata) | Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `getCapabilities` | [`Tx.plan`](/reference/tx/plan/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) | |
 | `simulateCalls` | [`Tx.simulate`](/reference/tx/simulate/) | |
@@ -168,18 +171,38 @@ a picker with the ethect side of this table.
 
 ## Units, names and values
 
-| viem | ethect |
-| --- | --- |
-| `formatUnits(1500000n, 6)`, `formatEther` | `BigDecimal.format(BigDecimal.make(1_500_000n, 6))`, from `effect` |
-| `parseUnits("1.5", 6)`, `parseEther` | `BigDecimal.scale(amount, 6).value`, after `BigDecimal.fromString("1.5")` |
-| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/), from `@ethect/core/ens` |
-| `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) |
-| `getAddress(text)`, which throws on what is no address | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) for an address in your source: it throws too, when the file loads. [`Address.make(text)`](/reference/primitives/address/#make) for one you were given: a failure, and no throw. Both give the lowercase form, and refuse a wrong checksum, which `getAddress` corrects. [`Address.checksum`](/reference/primitives/address/#checksum) gives the EIP-55 form |
-| `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress). A mixed-case address with a wrong checksum is `false` in both |
-| `keccak256` | [`Hash.keccak256`](/reference/primitives/hash/#keccak256) |
+| viem | ethect | What differs |
+| --- | --- | --- |
+| `parseUnits("1.5", 6)` | [`Amount.parse("1.5", 6)`](/reference/primitives/amount/#parse) | A digit too many or a minus sign fails. viem rounds the first and reads the second |
+| `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`3n * Amount.ether / 2n`](/reference/primitives/amount/#ether) |
+| `parseGwei("2")` | [`2n * Amount.gwei`](/reference/primitives/amount/#gwei) | For text a person typed, `Amount.parse(typed, 9)` |
+| `formatUnits(1500000n, 6)`, `formatEther(wei)` | [`Amount.format(1500000n, 6)`](/reference/primitives/amount/#format), `Amount.format(wei, 18)` | `{ digits: 2 }` keeps two digits, and never rounds up |
+| `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) | |
+| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/) | From `@ethect/core/ens` |
+| `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) | |
+| `getAddress(text)`, for an address in your source | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) | Both throw. ethect gives the lowercase form, and refuses a wrong checksum, which viem corrects |
+| `getAddress(text)`, for one you were given | [`Address.make(text)`](/reference/primitives/address/#make) | A failure, and no throw |
+| `getAddress(address)`, for display | [`Address.checksum`](/reference/primitives/address/#checksum) | |
+| `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress) | A mixed-case address with a wrong checksum is `false` in both |
+| `getContractAddress`, `getCreateAddress` | [`Address.fromCreate({ from, nonce })`](/reference/primitives/address/#fromcreate) | The nonce is a `number` |
+| `getCreate2Address` | [`Address.fromCreate2({ from, salt, initCodeHash })`](/reference/primitives/address/#fromcreate2) | A salt is 32 bytes. viem pads a shorter one |
+| `keccak256(encodeAbiParameters(types, values))` | [`Abi.encode(types, values).pipe(Effect.flatMap(Hash.keccak256Hex))`](/reference/primitives/hash/#the-hash-of-an-encoding) | |
+| `keccak256(hex)` | [`Hash.keccak256Hex(hex)`](/reference/primitives/hash/#keccak256hex) | |
+| `keccak256(bytes)` | [`Hash.keccak256(bytes)`](/reference/primitives/hash/#keccak256) | |
+| `keccak256(toBytes("Transfer(…)"))` | [`Hash.keccak256Utf8("Transfer(…)")`](/reference/primitives/hash/#keccak256utf8) | |
+| `stringToHex`, `hexToString` | [`Hex.fromUtf8`](/reference/primitives/hex/#fromutf8), [`Hex.toUtf8`](/reference/primitives/hex/#toutf8) | Bytes that are not valid UTF-8 fail. viem replaces them |
+| `toBytes(hex)`, `bytesToHex` | [`Hex.toBytes`](/reference/primitives/hex/#tobytes), [`Hex.fromBytes`](/reference/primitives/hex/#frombytes) | |
+| `pad(hex, { size: 32 })`, with `dir: "right"` | [`Hex.padStart(hex, 32)`, `Hex.padEnd(hex, 32)`](/reference/primitives/hex/#padstart-and-padend) | A longer value is left as it is. viem throws |
+| `slice(hex, 0, 4)` | [`Hex.slice(hex, 0, 4)`](/reference/primitives/hex/#slice) | A start past the end gives `"0x"`. viem throws |
+| `trim(hex)`, with `dir: "right"` | [`Hex.trimStart(hex)`, `Hex.trimEnd(hex)`](/reference/primitives/hex/#trimstart-and-trimend) | Zeros alone give `"0x"`. viem gives `"0x00"` |
+| `concat([a, b])` | [`Hex.concat(a, b)`](/reference/primitives/hex/#concat) | |
+| `size(hex)` | [`Hex.size(hex)`](/reference/primitives/hex/#size) | |
 
-- **There are no unit helpers.** [Amounts and decimals](/guides/amounts/) shows both
-  directions, and two traps.
+- **From ethers v6:** `parseUnits` and `parseEther` are `Amount.parse`, and both refuse a digit
+  too many. `formatUnits` is `Amount.format`, which writes `"1"` where ethers writes `"1.0"`.
+  `solidityPacked` is `Abi.encodePacked`, `getCreateAddress` is `Address.fromCreate`, `id(text)`
+  is `Hash.keccak256Utf8`, and `zeroPadValue` is `Hex.padStart`.
+- **[Amounts and decimals](/guides/amounts/)** has fields, prices and thousands separators.
 - **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
 - **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and
   nonces are `number`. A receipt has `status: "success"`, a transaction `type: "eip1559"`.

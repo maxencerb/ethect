@@ -14,8 +14,8 @@ a page.
 ## Usage
 
 ```ts {12,18}
-import { BigDecimal, Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
+import { Effect } from "effect";
+import { Amount, Call, Erc20, type Address } from "@ethect/core";
 
 const card = (token: Address.Address, me: Address.Address) =>
   Call.all([Erc20(token).symbol(), Erc20(token).decimals(), Erc20(token).balanceOf(me)]);
@@ -24,7 +24,7 @@ const card = (token: Address.Address, me: Address.Address) =>
 export const server = (token: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
     const [symbol, decimals, balance] = yield* card(token, me);
-    const html = `<p>${BigDecimal.format(BigDecimal.make(balance, decimals))} ${symbol}</p>`;
+    const html = `<p>${Amount.format(balance, decimals)} ${symbol}</p>`;
     return { html, cache: yield* Call.dehydrate };
   });
 

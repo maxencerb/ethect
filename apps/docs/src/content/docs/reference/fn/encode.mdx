@@ -85,6 +85,7 @@ const wrong = () => Fn.encode(deposit({ value: 1n }));
   [`Abi.encode`](/reference/abi/encode/) writes a list of values.
 - **Every argument is checked before a byte is written.** What each type checks is in
   [this table](/reference/abi/types/#what-each-type-is).
+- **To read calldata back**, use [`Fn.decodeCall`](/reference/fn/decode-call/).
 - **It reads the function and the arguments, and nothing else.** The data has no address and
   no value: those are the call's.
 

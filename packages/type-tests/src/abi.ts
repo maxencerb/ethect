@@ -170,3 +170,11 @@ expectType<
 expectType<Same<ReturnType<typeof Abi.schema<number, never>>, Schema.Codec<number, Abi.Value>>>();
 const fromSchema = Abi.fromSchema(Abi.schema(Abi.uint8).check(Schema.isLessThanOrEqualTo(100)));
 expectType<Same<typeof fromSchema, Abi.Type<number>>>();
+
+// --- packed: abi.encodePacked(a, b) ------------------------------------------------
+const packed = Abi.encodePacked([Abi.uint256, Abi.string], [1n, "one"]);
+expectType<Same<typeof packed, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+// @ts-expect-error a value for each type
+export const packedTooFew = () => Abi.encodePacked([Abi.uint256, Abi.string], [1n]);
+// @ts-expect-error in the order of the types
+export const packedSwapped = () => Abi.encodePacked([Abi.uint256, Abi.string], ["one", 1n]);

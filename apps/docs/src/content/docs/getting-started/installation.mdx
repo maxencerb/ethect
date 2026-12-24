@@ -86,7 +86,7 @@ The package has five entry points, one per part of the library.
 
 | Import from | Holds | Documented under |
 | --- | --- | --- |
-| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
+| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
 | `@ethect/core/chains` | ten chains, each a constant: `mainnet`, `base`, `anvil`… | [Chain registry](/reference/chains/) |
 | `@ethect/core/ens` | `Ens` | [Ens](/reference/ens/) |
 | `@ethect/core/rpc` | the low-level layer: the eight namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
@@ -122,7 +122,7 @@ built with `composite`, export a call, a read or a contract from a file that imp
 
 | Path | Modules |
 | --- | --- |
-| `@ethect/core/<Module>` | `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `Signing`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
+| `@ethect/core/<Module>` | `Amount`, `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `Signing`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
 | `@ethect/core/ens/<Module>` | `Ens` |
 | `@ethect/core/rpc/<Module>` | `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, and the wire types: `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset` |
 | `@ethect/core/testing/<Module>` | `AnvilNode`, `MockProvider`, `TestSigner`, `TestWallet` |

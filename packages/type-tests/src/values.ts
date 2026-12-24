@@ -1,5 +1,5 @@
 /** The values a program holds: what they are in code, and how they get there. */
-import { Address, Hash, Hex, Quantity } from "@ethect/core";
+import { Address, Amount, Hash, Hex, Quantity, Signature } from "@ethect/core";
 import type { Effect } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -34,3 +34,34 @@ expectType<Same<typeof Quantity.schema.Encoded, string>>();
 const bytes = Hex.toBytes("0x1234");
 expectType<Same<typeof bytes, Effect.Effect<Uint8Array, Hex.InvalidHexError>>>();
 expectType<Same<ReturnType<typeof Hash.keccak256Utf8>, Hex.Hex>>();
+expectType<
+  Same<ReturnType<typeof Hash.keccak256Hex>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>
+>();
+
+// an amount is a bigint, and so are the units: a value is one times the other
+expectType<Same<typeof Amount.ether, bigint>>();
+export const tip: bigint = Amount.ether / 100n;
+const amount = Amount.parse("1.5", 6);
+expectType<Same<typeof amount, Effect.Effect<bigint, Amount.Error>>>();
+expectType<Same<Amount.Error["_tag"], "AmountError">>();
+// one class, one name
+expectType<Same<Extract<keyof typeof Amount, `${string}Error`>, "Error">>();
+// digits, a point and a sign: what `Intl.NumberFormat` takes with no cast
+expectType<Same<ReturnType<typeof Amount.format>, `${number}`>>();
+export const dollars = new Intl.NumberFormat("en").format(Amount.format(1_500_000n, 6));
+// @ts-expect-error units are a bigint: a number loses digits
+Amount.format(1.5, 6);
+
+// the parts of a hex value are hex at once: nothing in them can fail
+expectType<Same<ReturnType<typeof Hex.slice>, Hex.Hex>>();
+expectType<Same<ReturnType<typeof Hex.padStart>, Hex.Hex>>();
+
+const created = Address.fromCreate({ from: USDC, nonce: 1 });
+expectType<Same<typeof created, Effect.Effect<Address.Address, Address.InvalidAddressError>>>();
+// @ts-expect-error the hash of the init code is asked for by its name
+Address.fromCreate2({ from: USDC, salt: "0x", bytecode: "0x" });
+
+expectType<Same<ReturnType<typeof Signature.toCompact>, Hex.Hex>>();
+expectType<
+  Same<ReturnType<typeof Signature.hashMessage>, Effect.Effect<Hash.Hash, Signature.Error>>
+>();

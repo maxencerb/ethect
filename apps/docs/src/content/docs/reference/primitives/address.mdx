@@ -31,13 +31,15 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`isAddress`](#isaddress) | function | Whether a value is a valid address string. |
 | [`checksum`](#checksum) | function | The EIP-55 form of an address, for display. |
 | [`equals`](#equals) | function | Whether two addresses are the same account. |
+| [`fromCreate`](#fromcreate) | function | The address of the contract an account creates, from its nonce. |
+| [`fromCreate2`](#fromcreate2) | function | The address of a contract created with `CREATE2`, from its salt and its code. |
 | [`zero`](#zero) | constant | The zero address. |
 | [`schema`](#schema) | schema | Decodes an address a person wrote to an `Address`. |
 | [`wireSchema`](#wireschema) | schema | Decodes an address a node or a wallet sent to an `Address`. |
 | [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
 | [`Address`](#address) | type | A validated, lowercase address. |
 | [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
-| [`InvalidAddressError`](#invalidaddresserror) | error | What `make` fails with. |
+| [`InvalidAddressError`](#invalidaddresserror) | error | What `make`, `fromCreate` and `fromCreate2` fail with. |
 
 ## Lowercase in memory, EIP-55 when written
 
@@ -231,6 +233,56 @@ const same = Address.equals(A, B); // true
 - **Parameters:** `self` (`Address.Address`), then `that` (`Address.Address`).
 - **Returns:** `boolean`. It is `self === that`, as a function.
 
+## fromCreate
+
+The address of the contract an account creates, before it exists: it depends on the account and
+on the nonce of the transaction, and on nothing else.
+
+```ts {8}
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const nextContract = (from: Address.Address) =>
+  Effect.gen(function* () {
+    const nonce = yield* Eth.getTransactionCount(from, "pending");
+    return yield* Address.fromCreate({ from, nonce });
+  });
+```
+
+- **Parameters:** `from` (`Address.Address`), the account, and `nonce` (`number`), that of the
+  transaction. A contract that creates contracts has a nonce too, which starts at 1.
+- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`. It fails when the nonce is
+  not a whole number from 0: the `value` of the error is then the nonce, as text.
+- **After the fact**, the receipt of a creation has it: `receipt.contractAddress`.
+
+## fromCreate2
+
+The address of a contract created with `CREATE2` (EIP-1014). It depends on who creates it, a
+salt and its code, so it is the same on every chain where those are.
+
+```ts {8}
+import { Effect } from "effect";
+import { Address, Hash, Hex } from "@ethect/core";
+
+const poolOf = (factory: Address.Address, id: Hex.Hex, initCode: Hex.Hex) =>
+  Effect.gen(function* () {
+    const salt = Hex.padStart(id, 32);
+    const initCodeHash = yield* Hash.keccak256Hex(initCode);
+    return yield* Address.fromCreate2({ from: factory, salt, initCodeHash });
+  });
+```
+
+- **`from`** (`Address.Address`): the contract that runs `CREATE2`, most often a factory. It is
+  not the account that sends the transaction.
+- **`salt`** (`Hex.Hex`): 32 bytes. A shorter one fails: say where the zeros go, with
+  [`Hex.padStart`](/reference/primitives/hex/#padstart-and-padend).
+- **`initCodeHash`** (`Hash.Hash`): the Keccak-256 of the bytecode followed by the encoded
+  arguments of the constructor.
+- **Returns:** `Effect<Address.Address, Address.InvalidAddressError | Hex.InvalidHexError>`. A
+  salt or a hash that is not 32 bytes fails with
+  [`InvalidHexError`](/reference/primitives/hex/#invalidhexerror).
+
 ## zero
 
 The zero address, `0x0000000000000000000000000000000000000000`, as an `Address`.
@@ -349,14 +401,14 @@ take the checksum when you show it.
 
 ## InvalidAddressError
 
-The error `make` and `makeResult` fail with: a string that is not an address, or whose mixed
-case is not a valid EIP-55 checksum.
+The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with: a string that is not
+an address, a wrong checksum, or a nonce that is none.
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
 | `value` | `string` | the input |
-| `message` | `string` | which of the two rules failed |
+| `message` | `string` | what is wrong with it |
 
 ```ts {6-8}
 import { Effect } from "effect";
@@ -370,7 +422,7 @@ const typo = Address.make("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266").pipe(
 );
 ```
 
-The two messages, for the input above and for `0x1234`:
+Two of the messages, for the input above and for `0x1234`:
 
 ```txt
 Invalid EIP-55 checksum for address 0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266

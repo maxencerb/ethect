@@ -9,6 +9,7 @@ import { Result } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
+import { addressOf } from "./addressOf.ts";
 import * as Bytes from "./bytes.ts";
 import { InvalidKeyError, SignatureError } from "./errors.ts";
 import type { Signature } from "./Signature.ts";
@@ -40,9 +41,8 @@ const sized = (
       }),
   );
 
-/** The address of an uncompressed public key: the last 20 bytes of the hash of its two coordinates. */
-const addressOf = (publicKey: Uint8Array): Address.Address =>
-  `0x${Hash.keccak256(publicKey.subarray(1)).slice(-40)}` as Address.Address;
+/** The address of an uncompressed public key: that of its two coordinates, after the byte `04`. */
+const ofPublicKey = (publicKey: Uint8Array): Address.Address => addressOf(publicKey.subarray(1));
 
 /**
  * The bytes of a private key written as 32 bytes of hex, with the `0x` prefix
@@ -71,7 +71,7 @@ export const address = (publicKey: Hex.Hex): Result.Result<Address.Address, Hex.
           message: `Expected an uncompressed public key, which starts with 04, got ${publicKey}`,
         }),
     ),
-    addressOf,
+    ofPublicKey,
   );
 
 /**
@@ -103,7 +103,7 @@ export const recover = (
   Result.flatMap(sized("a digest", digest, 32), (message) =>
     Result.try({
       try: () =>
-        addressOf(
+        ofPublicKey(
           new secp256k1.Signature(signature.r, signature.s, signature.yParity)
             .recoverPublicKey(message)
             .toBytes(false),

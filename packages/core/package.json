@@ -24,6 +24,7 @@
     "./ens": "./dist/ens.mjs",
     "./rpc": "./dist/rpc.mjs",
     "./testing": "./dist/testing.mjs",
+    "./Amount": "./dist/primitives/Amount.mjs",
     "./Address": "./dist/primitives/Address.mjs",
     "./Hash": "./dist/primitives/Hash.mjs",
     "./Hex": "./dist/primitives/Hex.mjs",

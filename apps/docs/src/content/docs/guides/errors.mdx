@@ -144,14 +144,16 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
-| `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
-| `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |
+| `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none |
+| `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
+| `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
+| `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the five failures of a send.
 
-Every failure in the table is a plain class, no Schema. All but the last three have a Schema,
+Every failure in the table is a plain class, no Schema. All but the last five have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts, the
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
 `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
@@ -174,8 +176,9 @@ of its class, with its message. A program that writes no failure ships no Schema
 - **A message holds no secret when the URL is `Redacted`.** A server whose failures cross a
   wire reads its URL with `Config.Redacted`.
 
-`InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
-input fails with, and a program that only parses ships nothing of Schema. `AnvilError` is not
+`InvalidAddressError`, `InvalidHexError`, `AmountError` and `SignatureError` are not Schemas:
+they are what reading a person's input fails with, and a program that only does that ships
+nothing of Schema. `AnvilError` is not
 one either: it stays in the test that starts anvil.
 
 The one function that throws is

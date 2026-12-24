@@ -141,6 +141,31 @@ expectType<Same<typeof output, Effect.Effect<Position, AbiError.AbiError>>>();
 // @ts-expect-error the arguments are those of the function
 export const tooFew = () => deposit(100n);
 
+// calldata read back: one call for each function, told apart by its name
+const called = Fn.decodeCall([deposit, ownerOf, wrap], data);
+expectType<
+  Same<
+    typeof called,
+    Effect.Effect<
+      Fn.Called<typeof deposit> | Fn.Called<typeof ownerOf> | Fn.Called<typeof wrap>,
+      AbiError.AbiError
+    >
+  >
+>();
+export const received = Effect.map(called, (call) => {
+  if (call.name === "ownerOf") {
+    expectType<Same<typeof call.args, [tokenId: bigint]>>();
+    return call.fn(...call.args);
+  }
+  return undefined;
+});
+// a list built at run time: any function, and still a typed failure
+declare const functions: ReadonlyArray<Fn.Any>;
+const anyCalled = Fn.decodeCall(functions, data);
+expectType<Same<Effect.Error<typeof anyCalled>, AbiError.AbiError>>();
+// @ts-expect-error an event is no function
+export const notCalled = () => Fn.decodeCall([Transfer], data);
+
 // a definition is told apart by what it is
 declare const anything: Contract.Definition;
 export const selector = Fn.is(anything) ? anything.selector : undefined;

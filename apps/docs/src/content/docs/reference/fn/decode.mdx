@@ -82,6 +82,7 @@ The bytes a node returned for a call of the function.
   `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/errors/abi-error/). Bytes
   after the last value are ignored. See [`Abi.decode`](/reference/abi/decode/#behavior).
 - **It does not read revert data.** That is [`Err.decode`](/reference/err/decode/).
+- **It does not read calldata.** That is [`Fn.decodeCall`](/reference/fn/decode-call/).
 - **A name that several functions share is not taken.** Each of them may return another
   thing: give the one under its signature,
   `Erc721["safeTransferFrom(address,address,uint256)"]`.
