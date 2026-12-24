@@ -120,7 +120,7 @@ const recipient = (typed: string) =>
 | `"Gateway"` | a server an offchain name sent the lookup to did not answer | which gateway, and what it did |
 | `"Resolver"` | a contract reverted where it may not, answered what does not decode, or asked for a lookup it may not ask for | what it did |
 | `"Resolver"` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id | what was given |
-| `"Resolver"` | the record cannot be written: the name has no resolver, or one that writes nothing on this chain | which of the two |
+| `"Resolver"` | the record cannot be written: the name has no resolver, or one that `Ens.records` cannot write with | which of the two, and what to do |
 
 The class is no Schema: [`Err.schema(Ens.Error)`](/reference/err/schema/) is its Schema. It is
 written as its tag and its fields,
@@ -142,7 +142,7 @@ sent:
 | --- | --- |
 | the address of the contract that asks | the URL of your node |
 | the call that contract wants answered: it holds the name, and the record asked for | your account, unless it is the address being looked up |
-| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a trace header: the ones Effect's client writes by default are turned off for these requests |
+| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, or a trace header: the ones Effect's client writes by default are turned off for these requests |
 
 The request is a `GET` of the gateway's URL with `{sender}` and `{data}` replaced, or a `POST`
 of `{ "data", "sender" }` as JSON when the URL has no `{data}`.
@@ -151,12 +151,14 @@ And it is bounded:
 
 | Bound | Value |
 | --- | --- |
-| scheme of a gateway's URL | `https` only |
+| a gateway's URL | `https`, with a domain name. An IP address, or a name with no dot, only when [`hosts`](#only-some-gateways) names it |
+| redirects | none is followed: a gateway that answers with one gave no answer |
+| requests on their way at once, for all the lookups of the layer | 16 |
 | lookups a read follows one after the other | 4 |
-| requests one lookup makes, whatever it is told to ask | 256, and 16 at a time |
+| requests one lookup makes, whatever it is told to ask | 256 |
 | time a gateway has to answer, its body included | 10 seconds |
 | bytes read from gateways, all their answers of one lookup together | 10 MiB |
-| time a lookup takes, from the first gateway it asks | 30 seconds |
+| time a lookup takes, from its first request | 30 seconds |
 
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
   to a batch gateway: each query is asked of its own gateway from your program, as viem does.
@@ -172,51 +174,25 @@ And it is bounded:
 
 ### Only some gateways
 
-`Call.ccipRead` under the layer of the names decides which hosts are asked, for the names too.
+`hosts` names the only servers that are asked, for the names and for the metadata of an NFT avatar.
 
 ```ts {8}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Call, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { Ens } from "@ethect/core/ens";
-
-const Names = Ens.layer().pipe(
-  Layer.provide(Call.ccipRead({ hosts: ["api.coinbase.com"] })), // *.base.eth
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
-);
-```
-
-### On a server: redirects
-
-The `https` bound is on the URL a resolver names. A gateway can answer that request with a
-redirect to anywhere, an address of your own network included, and whether it is followed is
-up to the `HttpClient` you give: `FetchHttpClient` follows it. A program that resolves names
-someone else typed, on a server, gives the names a client that does not:
-
-```ts {7-9}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-// fresh: a client of its own, not the one the rest of the program shares
-const Client = Layer.fresh(FetchHttpClient.layer).pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-);
-
-const Names = Ens.layer().pipe(
+// the gateway of *.base.eth, and no other
+const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
   Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(Client),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
-A gateway that redirects then gives no answer, as one that is down: the next is asked, and the
-lookup fails with an `EnsError` `"Gateway"` when none answers. A client that refuses private
-addresses does the same job, and lets a redirect to a public address through. In a browser
-the page's own rules apply, and there is nothing to do.
+Without `hosts`, a gateway is any `https` server with a domain name, and what the name resolves to
+is not checked. On a server of yours, a name can still point inside your network: name the
+`hosts`, or run the program where it cannot reach what is private.
 
 ## What your bundle holds
 
@@ -226,9 +202,9 @@ ships nothing of it. The tables of ENSIP-15 are the largest part.
 | An application that | Ships, minified, beside `effect` and `@noble` |
 | --- | --- |
 | imports nothing from `@ethect/core/ens` | none of it |
-| uses the four lookups, the layer and its transport | 110 kB, 54 kB compressed |
+| uses the four lookups, the layer and its transport | 111 kB, 54 kB compressed |
 | of which normalisation: the tables, 28 kB, and the algorithm | 36 kB, 25 kB compressed |
-| already reads contracts, and adds the names | 50 kB more |
+| already reads contracts, and adds the names | 51 kB more |
 
 The rest is what any read of a contract ships: the ABI codec, and the reader that merges reads.
 The tables are read the first time a name is normalised, not when the module loads.

@@ -5,9 +5,9 @@ description: CCIP read (EIP-3668), for a contract that keeps its data on a serve
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-CCIP read ([EIP-3668](https://eips.ethereum.org/EIPS/eip-3668)): a contract that keeps its data
-on a server names the server, and checks what it answers. `Call.ccipRead` is a layer over the
-reader of your program, and the read does not change.
+Some contracts keep their data on a server. A read of one fails, and names the server to ask.
+`Call.ccipRead` asks it, hands the answer to the contract to check, and gives you the value: your
+read does not change. This is CCIP read ([EIP-3668](https://eips.ethereum.org/EIPS/eip-3668)).
 
 ## Usage
 
@@ -44,7 +44,9 @@ address. The layer is therefore never on by default. Name the `hosts` you know.
 
 ### Around one read
 
-Provide the layer to the reads that need it, and the rest of the program follows no lookup.
+Provide the layer to the reads that need it, and the rest of the program follows no lookup. For a
+function with a [rule](/reference/call/caching/), provide it to the whole program: its reads share
+one memory, those with the layer and those without.
 
 ```ts {6-8,14-18}
 import { Effect, Layer } from "effect";
@@ -72,30 +74,26 @@ const worth = (gold: Address.Address, prices: Address.Address, id: Hex.Hex) =>
 
 ### Any server
 
-Contracts you do not know name servers you do not know. On a server of yours, give a client that
-follows no redirect: a gateway could answer with one to an address of your own network.
+Contracts you do not know name servers you do not know.
 
-```ts {6-10,13}
+```ts {6}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const NoRedirect = Layer.fresh(FetchHttpClient.layer).pipe(
-  Layer.provide(
-    Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" }),
-  ),
-);
-
 export const Offchain = Call.ccipRead().pipe(
-  Layer.provide(NoRedirect),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
 
-`Layer.fresh` is needed. Effect builds a layer once per program: without it, this client would be
-the one of the transport, which follows redirects.
+- **Without `hosts`, a contract picks any `https` server that has a domain name.** No redirect is
+  followed and no cookie is sent.
+- **What the name resolves to is not checked.** On a server of yours, a name can still point
+  inside your network: name the `hosts`, or run the program where it cannot reach what is private.
+- **A contract can hold a [`Call.all`](/reference/call/all/) for thirty seconds**, with a server
+  that never answers. An app that reads contracts it does not know names the `hosts`.
 
 ### A server on your machine
 
@@ -121,11 +119,12 @@ The options are a `Call.CcipRead`.
 ### options.hosts (optional)
 
 - **Type:** `ReadonlyArray<string>`
-- **Default:** any host
+- **Default:** any host with a domain name
 
 The only hosts that are asked, as a URL writes them: `"prices.example.com"`, or with a port that is
 not the usual one, `"prices.example.com:8443"`. A host stands for itself, not for the names under
-it. A URL on another host is passed over, and the next one the contract names is tried.
+it. A URL on another host is passed over, and the next one the contract names is tried. An IP
+address, or a name with no dot, is asked only when it is here.
 
 ## Behavior
 
@@ -136,22 +135,24 @@ What a server is sent:
 | holds `{data}` | `GET`, with `{sender}` and `{data}` replaced |
 | does not | `POST` of `{ "data", "sender" }`, as JSON |
 
-`sender` is the contract, and `data` the bytes it asks with. Nothing else is added, not even a
-trace header. What your `HttpClient` adds to every request, it adds here: do not give it the one
-that carries a key.
+`sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, and
+no trace header. What your `HttpClient` adds to every request, it adds here: do not give it the
+one that carries a key.
 
 | Bound | Value |
 | --- | --- |
 | scheme | `https`, or `http` to `localhost`, `127.0.0.1` and `[::1]` when `hosts` names them |
+| redirects | none is followed: a server that answers with one gave no answer |
+| requests on their way at once, for all the reads of the layer | 16 |
 | lookups one read follows, one after the other | 4 |
 | time a server has to answer, its body included | 10 seconds |
 | requests of one lookup and those that follow it | 256 |
 | bytes read, all answers together | 10 MiB |
-| time of one lookup and those that follow it, from the first server asked | 30 seconds |
+| time of one lookup and those that follow it, from its first request | 30 seconds |
 
 - **The servers are asked in the order of the contract.** A 5xx, an answer that is not hex, a
   timeout or a refused host goes on to the next. A 4xx stops there, as the EIP says.
-- **The contract is called back, never another.** It is given the answer, at the same block, and
+- **The contract is called back, never another.** It is given the answer, at the block the read named, and
   returns the value or reverts. A lookup in the name of another contract is not followed.
 - **An answer is as good as the check of the contract.** One that checks nothing believes its
   server.
@@ -160,25 +161,51 @@ that carries a key.
 - **Answers are kept as any other.** A function with a [rule](/reference/call/caching/) asks its
   server once.
 - **Only reads follow lookups.** `Tx.send` and the other verbs of `Tx` do not.
-- **A program that does not use it ships none of it.** One that does ships 10 kB more, minified,
-  4 kB compressed.
+- **A program that does not use it ships none of it.** One that reads contracts and adds it ships
+  8 kB more, minified, 3 kB compressed, beside `effect` and `@noble`.
 
 ## Errors
 
-A lookup that gets no answer is a [`TransportError`](/reference/errors/transport-error/). Its
-`message` names the server and says what it did.
+A read alone:
+
+| What happens | The read fails with |
+| --- | --- |
+| no server answers | a [`TransportError`](/reference/errors/transport-error/), whose `message` names the last server and says what it did. Asking again may work |
+| the contract asks for what it may not: a lookup in the name of another contract, a fifth one in a row | the revert of the contract, a [`Revert.Unknown`](/reference/revert/). Its `cause` and the end of its `message` say why |
+| the contract refuses the answer | the revert of the contract, with the errors its function declares |
+
+In a [`Call.all`](/reference/call/all/), a lookup fails its own call, and the others have their
+values. A server that is down is then a `Revert.Unknown` too, with the `TransportError` as its
+`cause`.
+
+```ts {10-13}
+import { Effect, Result } from "effect";
+import { type Address, Abi, Call, type Hex } from "@ethect/core";
+
+const Prices = Abi.parse(["function priceOf(bytes32) view returns (uint256)"]);
+
+const both = (known: Address.Address, other: Address.Address, id: Hex.Hex) =>
+  Effect.gen(function* () {
+    const calls = [Prices(known).priceOf(id), Prices(other).priceOf(id)] as const;
+    const [price, second] = yield* Call.all(calls, { mode: "result" });
+    if (Result.isFailure(second) && second.failure._tag === "RevertUnknown") {
+      // "The gateway https://… answered with HTTP status 503"
+      yield* Effect.log(second.failure.cause?.message);
+    }
+    return { price, second };
+  });
+```
+
+The `reason` of the `TransportError`:
 
 | `reason` | When |
 | --- | --- |
-| `Unreachable` | the last server could not be reached, took too long, or is not one of `hosts` |
+| `Unreachable` | the last server could not be reached, redirected, took too long, or may not be asked |
 | `HttpStatus` | it answered with an error status |
-| `MalformedResponse` | it answered what is not hex, or the contract asked for a lookup that may not be followed |
+| `MalformedResponse` | it answered what is not hex |
 
-A callback that reverts is a revert of the read, with the errors its function declares.
-
-- **In a [`Call.all`](/reference/call/all/), a server that is down fails the whole group**, as a
-  node that is down does, `mode: "result"` included. Read what is offchain
-  [on its own](#around-one-read) when the rest must not wait for it.
+A contract whose definition declares `OffchainLookup` among its errors fails with that error, which
+has no `cause`: leave it out.
 
 ## Under the hood
 

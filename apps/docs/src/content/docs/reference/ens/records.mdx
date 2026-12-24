@@ -5,8 +5,11 @@ description: The calls that write the records of a name. The resolver of the nam
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-The calls that write the records of a name. The resolver of the name is found first, and each
-call is the one it takes. [`Tx.send`](/reference/tx/send/) sends them.
+Writes the records of a name: its text records and its address. `Ens.records` finds the resolver
+of the name and gives the calls it takes. [`Tx.send`](/reference/tx/send/) sends them.
+
+A content hash, or an address on another chain, is written
+[with the resolver](/reference/ens/resolver/#a-record-ensrecords-does-not-write).
 
 ## Usage
 
@@ -127,8 +130,9 @@ What a resolver of ENSv2 reverts with when the account may not write the record.
   the same chain.
 - **Who may write is the resolver's rule.** The table is in
   [Write a record](/guides/names/#write-a-record).
-- **A resolver may have the functions, and refuse every name kept elsewhere.** The one of
-  `jesse.base.eth` does: `Ens.records` gives the calls, and `Tx.send` fails with `TxReverted`.
+- **A resolver may have the functions, and refuse to write.** The one of `jesse.base.eth` does,
+  and so do some from before 2020: `Ens.records` gives the calls, and `Tx.send` fails with
+  `TxReverted`.
 - **A record read right after is the new one.** `Tx.send` waits for the block, and a lookup is
   read at the latest one.
 
@@ -138,7 +142,7 @@ What a resolver of ENSv2 reverts with when the account may not write the record.
 | --- | --- | --- |
 | `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
 | `EnsError` | `"Resolver"` | the name has no resolver |
-| `EnsError` | `"Resolver"` | the resolver has no function that writes: its records are kept elsewhere |
+| `EnsError` | `"Resolver"` | the resolver has no function that `Ens.records` knows: its records are kept elsewhere, or it is from before 2020 |
 | `EnsError` | `"Resolver"` | there is no Universal Resolver at the address of the layer |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
@@ -151,7 +155,7 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked for the resolver,
 [`Call.Reader`](/reference/call/reader/). Sending is [`Tx.send`](/reference/tx/send/#under-the-hood).
 
 <Requests>
-  <Phase when='`Ens.records("alice.eth")`: the reads of [`Ens.resolver`](/reference/ens/resolver/#under-the-hood)'>
+  <Phase when='`Ens.records("alice.eth")`: what `Ens.resolver` reads'>
     <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data }, "latest")'>`findResolver(name)`</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>how it takes a record</Request>
   </Phase>

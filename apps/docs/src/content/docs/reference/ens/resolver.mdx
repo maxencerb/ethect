@@ -69,7 +69,7 @@ const publish = (name: string, hash: Hex.Hex) =>
 | --- | --- | --- |
 | `"node"` | of ENSv1 | the hash of the name, which [`Ens.namehash`](/reference/ens/normalize/#namehash) gives |
 | `"name"` | of ENSv2 | the name itself, as DNS writes it |
-| `"nothing"` | of a name kept elsewhere | no record on this chain |
+| `"nothing"` | that has no function `Ens.records` knows | nothing from `Ens.records` |
 
 ## Parameters
 
@@ -86,8 +86,8 @@ it is hashed.
   for a name of ENSv1: a contract of ENSv2 that passes reads on, and takes no record. The
   relay is asked which resolver is behind it. viem's `getEnsResolver` gives the relay.
 - **A name under another can have the resolver of its parent.** `jesse.base.eth` has the one of
-  `base.eth`, which answers for the names under it. A name whose parent has an ordinary
-  resolver has none: `Option.none`.
+  `base.eth`, which answers for the names under it. On mainnet, a name whose parent
+  has an ordinary resolver has none: `Option.none`.
 - **`takes` is what the resolver says of itself** (ERC-165). It does not say that your account
   may write.
 

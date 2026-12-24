@@ -100,8 +100,8 @@ export const profile = (user: Address.Address) =>
 - **Lookups made together are one request.** Ten names asked at once are one `eth_call`.
 - **A node with a key in its URL**: read the URL with `Config.Redacted("MAINNET_RPC_URL")`.
   It is then in no failure and no log.
-- **On a server that resolves names someone else typed**, give the names a client that
-  [follows no redirect](/reference/ens/#on-a-server-redirects): the owner of a name chooses the
+- **On a server that resolves names someone else typed**, name the
+  [`hosts`](/reference/ens/#only-some-gateways) that may be asked: the owner of a name chooses the
   servers it sends you to.
 
 ## No answer is not a failure
@@ -201,6 +201,7 @@ beforehand.
 | a wrapped name | the owner of the wrapped name, or an account it approved | the same |
 | a name on a resolver of ENSv2 | the accounts that hold the role on that resolver | `TxReverted`, whose `reason` is an `Ens.EACUnauthorizedAccountRoles` |
 | a name with no resolver | nobody, until it is given one in the ENS app | `EnsError`: `alice.eth has no resolver: …` |
+| a name whose resolver is from before 2020 | nobody, until it is given a new one in the ENS app | `EnsError` or `TxReverted` |
 | a name kept outside mainnet, `jesse.base.eth` | nobody from mainnet: it is changed where it is kept | `EnsError` or `TxReverted`, as its resolver has functions to write or not |
 
 The owner of a name is not always its manager. An owner who is not makes itself the manager

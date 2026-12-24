@@ -72,31 +72,26 @@ const Names = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-### On a server
+### Only the servers you name
 
-A gateway of an [offchain name](/reference/ens/#offchain-names) is a server the owner of a name
-chose, and it can answer with a redirect to anywhere. Give the names a client that does not
-follow one when your program resolves names someone else typed.
+An [offchain name](/reference/ens/#offchain-names) is read from a server the owner of the name
+chose. `hosts` names the only ones to ask. Name them on a server that resolves what someone else
+typed: see [only some gateways](/reference/ens/#only-some-gateways).
 
-```ts {7-9,14}
+```ts {8}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-// fresh: a client of its own, not the one the rest of the program shares
-const Client = Layer.fresh(FetchHttpClient.layer).pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-);
-
-const Names = Ens.layer().pipe(
+const Names = Ens.layer({
+  hosts: ["api.coinbase.com", "ipfs.io"], // *.base.eth, and avatars on IPFS
+}).pipe(
   Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(Client),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
-
-See [redirects](/reference/ens/#on-a-server-redirects). In a browser there is nothing to do.
 
 ### Another resolver
 
@@ -166,17 +161,30 @@ Where the avatars kept on IPFS and on Arweave are loaded from. A slash at the en
 These are not the gateways of an [offchain name](/reference/ens/#offchain-names): those are
 named by the name's resolver.
 
+### options.hosts (optional)
+
+- **Type:** `ReadonlyArray<string>`
+- **Default:** any host with a domain name
+
+The only servers asked, written as [`Call.ccipRead`](/reference/call/ccip-read/#optionshosts-optional)
+takes them. A gateway on another host is passed over, and a name with no other fails with an
+`EnsError` `"Gateway"`.
+
+They are also the only ones asked for the metadata of an NFT avatar. Those on IPFS and Arweave need
+their gateway here, and an avatar whose host is missing is `Option.none`. A redirect to the
+metadata is followed only without `hosts`: Arweave's gateway answers with one.
+
 ## Behavior
 
 - **Nothing is sent when the layer is built.** The first request is the first lookup.
 - **The transport is kept.** Every lookup reads on the transport the layer was given, wherever
   it is called from. `Transport.on` and the transport of your program do not change it.
-- **The client is kept, and it is yours.** What it adds to a request, it adds for a gateway.
-  Whether it follows a redirect is its own rule: on a server, give one that
-  [does not](#on-a-server).
+- **The client is kept, and it is yours.** What it adds to a request, it adds for a gateway. No
+  cookie goes with one, whatever the client says.
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
-  lookups followed on top of it. By default that reader merges the lookups made together into
+  lookups followed on top of it. A `Call.ccipRead` below would follow them first, and fail with a
+  `TransportError`: give the names the reader without it, and `hosts` here. By default that reader merges the lookups made together into
   one `eth_call`. Build the layer on `Layer.merge(Transport.bare(mainnet), reader)` to choose
   another: [`Call.batching(…)`](/reference/call/batching/) tunes the merging for the names, and
   `Call.direct` turns it off.
