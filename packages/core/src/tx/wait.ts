@@ -25,7 +25,6 @@
  */
 import { Effect, Result, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
-import * as Err from "../contract/Err.ts";
 import type { Constructors } from "../internal/calls.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -34,8 +33,8 @@ import { SignerError } from "../signer/errors.ts";
 import { Sender } from "../signer/service.ts";
 import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
-import type { Declared } from "./declared.ts";
-import { TxDropped, TxReverted } from "./errors.ts";
+import { type Source, reverted } from "./declared.ts";
+import { TxDropped, type TxReverted } from "./errors.ts";
 import { Options as Said } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { follow, followed } from "./wait/follow.ts";
@@ -47,7 +46,7 @@ type Options = WaitOptions<Constructors>;
 /** Transactions by their hashes, one per call: only the node is asked. */
 const ofHashes = (
   { hashes, nonces, fields, from }: Transactions,
-  declared: Declared,
+  source: Source,
   confirmations: Options["confirmations"],
 ) => {
   const transactions = hashes.map((hash, index) => {
@@ -56,7 +55,7 @@ const ofHashes = (
     return followed(hash, nonce === undefined ? undefined : { from, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
-    succeeded(receipts, declared, (transaction) => transaction),
+    succeeded(receipts, source, (transaction) => transaction),
   );
 };
 
@@ -131,7 +130,7 @@ const atHeads = Effect.fnUntraced(function* (
 /** A handle: its signer says where it stands, then the node gives the receipts. */
 const ofHandle = Effect.fnUntraced(function* (
   handle: Handle,
-  declared: Declared,
+  source: Source,
   confirmations: Options["confirmations"],
 ) {
   const signer = yield* Sender;
@@ -164,21 +163,20 @@ const ofHandle = Effect.fnUntraced(function* (
   // Its transactions are not one per call: which call reverted is the signer's to say.
   const { call, data } = outcome._tag === "reverted" ? outcome : {};
   // A signer that says what it reverted with is believed, and nothing is run again.
-  if (data === undefined) yield* succeeded(receipts, declared, () => call);
+  if (data === undefined) yield* succeeded(receipts, source, () => call);
   if (outcome._tag === "included") return receipts;
-  // With no data, the signer says it reverted and no receipt does: nothing says why.
-  const reason = Err.decode(declared(call), data ?? "0x");
-  return yield* new TxReverted({ reason, receipts, ...(call !== undefined && { call }) });
+  // Here with no data when the signer says it reverted and no receipt does: nothing says why.
+  return yield* reverted({ call, data }, source, receipts);
 }, Effect.scoped);
 
 /**
  * What a signer answered, waited for on the transport in context, whichever chain it is on:
- * `Tx.send` waits this way for what it has just submitted there. `declared` gives the errors to
- * read a revert with.
+ * `Tx.send` waits this way for what it has just submitted there, and reads a revert with the
+ * calls it submitted.
  */
 export const settled = (
   pending: Pending,
-  declared: Declared,
+  source: Source,
   { confirmations }: Pick<Options, "confirmations">,
 ): Effect.Effect<
   ReadonlyArray<Receipt.Receipt>,
@@ -186,8 +184,8 @@ export const settled = (
   Sender | Transport.Transport
 > =>
   pending._tag === "Handle"
-    ? ofHandle(pending, declared, confirmations)
-    : ofHashes(pending, declared, confirmations);
+    ? ofHandle(pending, source, confirmations)
+    : ofHashes(pending, source, confirmations);
 
 /**
  * What was submitted is on a chain, and is waited for on that chain: a pending read back from
@@ -242,21 +240,13 @@ export const wait: {
       confirmations === undefined || given.confirmations !== undefined
         ? given
         : { ...given, confirmations };
+    const errors = options.errors ?? [];
     if (typeof pending !== "string") {
-      return Effect.andThen(
-        onItsChain(pending),
-        settled(pending, () => options.errors ?? [], options),
-      );
+      return Effect.andThen(onItsChain(pending), settled(pending, { errors }, options));
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     return follow([followed(pending)], options.confirmations).pipe(
-      Effect.flatMap((receipts) =>
-        succeeded(
-          receipts,
-          () => options.errors ?? [],
-          () => undefined,
-        ),
-      ),
+      Effect.flatMap((receipts) => succeeded(receipts, { errors }, () => undefined)),
       Effect.map(([receipt]) => receipt),
     );
   });
