@@ -9,3 +9,6 @@ export class FrameTxInvalid extends Data.TaggedError("FrameTxInvalid")<{
   /** The place in `frames`, when it is about one frame. */
   readonly frame?: number;
 }> {}
+
+/** Too much gas for one transaction: fewer calls may go. */
+export class FrameTxTooLarge extends FrameTxInvalid {}

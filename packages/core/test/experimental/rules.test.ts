@@ -87,6 +87,12 @@ const broken = (<ReadonlyArray<readonly [string, FrameTx.Unsigned, RegExp, numbe
     /only the account that sends/,
     0,
   ],
+  [
+    "another account that says who sends, and not who pays",
+    frames({ ...verify, approves: "execution", target: at("a1") }),
+    /only the account that sends/,
+    0,
+  ],
   ["a verify frame in a batch", frames({ ...verify, atomic: true }, call), /cannot be/, 0],
   ["a batch with no end", frames(verify, { ...call, atomic: true }), /no frame follows/, 1],
   ["a verify frame after a batch", frames({ ...call, atomic: true }, verify), /no batch/, 0],
@@ -128,6 +134,9 @@ describe("FrameTx.check", () => {
       frames(...Array.from({ length: 63 }, () => call)),
       frames({ ...call, atomic: true }, { ...call, atomic: true }, { ...call, mode: "default" }),
       frames({ ...verify, approves: "payment", target: at("a2") }, call),
+      frames({ ...verify, approves: "execution", target: sender }, call),
+      // no bit is set: these are the flags of a frame that has none
+      frames(verify, { ...call, flags: 0n }),
       // what is left of the greatest execution once the rest is paid
       frames({ ...call, gas: { execution: 16_760_000n, state: 4_278_000_000n } }),
     ]) {
@@ -158,6 +167,7 @@ describe("FrameTx.check", () => {
       signed({ message: zeros(32) }),
       signed({ message: zeros(40) }),
       signed({ message: "0x22" }),
+      signed({ message: zeros(16) }),
       signed({ proof: "0x1" }),
     ]) {
       assert.isTrue(Result.isFailure(FrameTx.encode(refused)));

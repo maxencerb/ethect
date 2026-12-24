@@ -6,7 +6,7 @@ import { Result } from "effect";
 import * as Hex from "../../primitives/Hex.ts";
 import type { Frame } from "../Frame.ts";
 import type { Signed, Unsigned } from "../FrameTx.ts";
-import { FrameTxInvalid } from "./errors.ts";
+import { FrameTxInvalid, FrameTxTooLarge } from "./errors.ts";
 import { most } from "./gas.ts";
 import {
   EXPIRY_LENGTH,
@@ -52,7 +52,7 @@ const first = (problems: ReadonlyArray<() => Problem>): Problem => {
 
 const ofProof = ({ verifier, key, message, length, gas }: Claim): Problem =>
   first([
-    () => sized("verifier", verifier, 20),
+    () => (verifier === undefined ? undefined : sized("verifier", verifier, 20)),
     () => {
       const size = sizeOf(key) ?? 0;
       if (size < 32 || size > 64) return "key takes 32 to 64 bytes: an address is padded to 32";
@@ -86,7 +86,7 @@ const ofFrame = (
           ? undefined
           : `its mode is ${mode}, which is none of this text`,
     () =>
-      flags === undefined ? undefined : `its flags have the bits ${flags}, which mean nothing yet`,
+      (flags ?? 0n) === 0n ? undefined : `its flags have the bits ${flags}, which mean nothing yet`,
     () => (scopes.includes(approves) ? undefined : `approves is ${approves}`),
     () => (target === undefined ? undefined : sized("target", target, 20)),
     () => uint("value", value, 256n),
@@ -183,7 +183,7 @@ const problemOf = (tx: Unsigned | Signed): FrameTxInvalid | undefined => {
     }
   }
   const gas = ofGas(tx);
-  return gas === undefined ? undefined : new FrameTxInvalid({ message: gas });
+  return gas === undefined ? undefined : new FrameTxTooLarge({ message: gas });
 };
 
 /** The transaction, when every rule holds. */

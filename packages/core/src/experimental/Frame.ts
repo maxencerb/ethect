@@ -7,6 +7,8 @@
  * - `entryPoint` is a call that is not the account's.
  *
  * They are values: nothing is asked of a node. `FrameTx.prepare` takes them.
+ *
+ * What this module exports can change in any release.
  */
 import { DateTime, Effect } from "effect";
 import * as Call from "../call/Call.ts";
@@ -58,6 +60,12 @@ export interface Draft extends Omit<Frame, "gas"> {
  */
 const VERIFY_GAS: Gas = { execution: 10_000n, state: 0n };
 
+/**
+ * The same, of an account that pays for another: 120 bytes of state at 1,530 gas each, for the
+ * account that sends, which may not exist yet. The frame that pays is where it is made.
+ */
+const SPONSOR_GAS: Gas = { ...VERIFY_GAS, state: 183_600n };
+
 /** What the contract of the expiry takes: its read, and the comparison of two numbers. */
 const EXPIRY_GAS: Gas = { execution: 5_000n, state: 0n };
 
@@ -94,7 +102,7 @@ export const verify = ({
   approves = "both",
   target,
   data = "0x",
-  gas = VERIFY_GAS,
+  gas = approves === "payment" ? SPONSOR_GAS : VERIFY_GAS,
 }: {
   readonly approves?: "payment" | "execution" | "both";
   readonly target?: Address.Address;

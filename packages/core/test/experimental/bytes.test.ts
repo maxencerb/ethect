@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Result } from "effect";
+import * as Rlp from "../../src/crypto/Rlp.ts";
 import { Frame, FrameTx, Prover } from "../../src/experimental.ts";
-import { Address, type Hex } from "../../src/index.ts";
+import { Address, Hex } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import geth from "./fixtures/geth.json" with { type: "json" };
 import vectors from "./fixtures/vectors.json" with { type: "json" };
@@ -116,6 +117,74 @@ describe("a transaction made here", () => {
     }),
   );
 
+  it.effect("the flag of a proof that is left out is one no frame may have", () =>
+    Effect.gen(function* () {
+      const raw = ok(FrameTx.encode(yield* FrameTx.sign(yield* made)));
+      const fields = ok(Rlp.decode(ok(Hex.toBytesResult(raw)).slice(1))) as Array<any>;
+      // the proof, the expiry, the check, the two calls, and the call of the entry point
+      const frames = fields[4] as ReadonlyArray<[mode: Uint8Array, flags: Uint8Array]>;
+      assert.lengthOf(frames, 6);
+      for (const [index, frame] of frames.entries()) {
+        const [, flags] = frame;
+        frame[1] = Uint8Array.of((flags[0] ?? 0) | 0x40);
+        const read = FrameTx.decode(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06))));
+        assert.isTrue(Result.isFailure(read), `the frame at ${index}`);
+        frame[1] = flags;
+      }
+      assert.strictEqual(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06))), raw);
+    }),
+  );
+
+  it.effect("a message of 33 zeros is a message: the sizes of a hash alone stand for it", () =>
+    Effect.gen(function* () {
+      const raw = ok(FrameTx.encode(yield* FrameTx.sign(yield* made)));
+      const fields = ok(Rlp.decode(ok(Hex.toBytesResult(raw)).slice(1))) as Array<any>;
+      const proof = fields[4][0] as Array<Uint8Array>;
+      const data = proof[5]!;
+      const key = data.slice(2, 2 + data[0]!);
+      const rest = data.slice(2 + data[0]! + data[1]!);
+      for (const [size, message] of [
+        [32, 32],
+        [40, 40],
+        [33, `0x${"00".repeat(33)}`],
+      ] as const) {
+        proof[5] = Uint8Array.of(key.length, size, ...key, ...new Uint8Array(size), ...rest);
+        const read = ok(
+          FrameTx.decode(Hex.fromBytes(Rlp.encode(fields, Uint8Array.of(0x06)))),
+        ) as FrameTx.Signed;
+        assert.strictEqual(read.proofs[0]!.message, message);
+      }
+    }),
+  );
+
+  it.effect("a proof with no verifier is checked by the account that sends", () =>
+    Effect.gen(function* () {
+      const signed = yield* FrameTx.sign(yield* made);
+      const [{ verifier, ...proof }] = signed.proofs as readonly [FrameTx.Proof];
+      const own: FrameTx.Signed = { ...signed, proofs: [proof] };
+      const raw = ok(FrameTx.encode(own));
+      assert.deepStrictEqual(ok(FrameTx.decode(raw)), own);
+      assert.isDefined(verifier);
+      assert.lengthOf(raw, ok(FrameTx.encode(signed)).length - 2 * 20);
+      assert.notStrictEqual(ok(FrameTx.hash(own)), ok(FrameTx.hash(signed)));
+    }),
+  );
+
+  it("an expiry with a part of a second ends at the second before", () => {
+    const expiry = (at: string) => Frame.expiry(DateTime.makeUnsafe(at)).data;
+    assert.strictEqual(expiry("2027-01-01T00:00:00.999Z"), expiry("2027-01-01T00:00:00Z"));
+  });
+
+  it("who pays for another has room for the account it makes, and nobody else has", () => {
+    const state = (approves: "payment" | "execution" | "both") =>
+      Frame.verify({ approves }).gas!.state;
+    // 120 bytes of state, at 1,530 gas each
+    assert.deepStrictEqual(
+      [state("payment"), state("execution"), state("both")],
+      [183_600n, 0n, 0n],
+    );
+  });
+
   it.effect("its frames are what the text says", () =>
     Effect.gen(function* () {
       const [expiry, verify, first, second, entry] = (yield* made).frames;
@@ -183,6 +252,60 @@ describe("a transaction made here", () => {
 });
 
 describe("FrameTx.maxGas", () => {
+  const me = Effect.runSync(Prover.privateKey(key));
+  const none = { execution: 0n, state: 0n };
+  const call: Frame.Frame = {
+    mode: "sender",
+    target: at("a1"),
+    approves: "nothing",
+    atomic: false,
+    value: 0n,
+    data: "0x",
+    gas: none,
+  };
+  const max = (frame: Partial<Frame.Frame>, proofs: ReadonlyArray<Prover.Prover> = []) =>
+    FrameTx.maxGas({
+      chainId: CHAIN,
+      nonce: 0n,
+      sender: me.address,
+      proofs,
+      frames: [{ ...call, ...frame }],
+      maxFee: 0n,
+      maxPriorityFeePerGas: 0n,
+    });
+  const data = (size: number) => `0x${"11".repeat(size)}` as const;
+
+  it("counts 16 gas a byte of data and what runs, or 64 a byte of the frames, whichever is more", () => {
+    // 27 bytes of its other fields, and 6 that say how long the data and the frame are
+    assert.strictEqual(max({ data: data(1_000) }), 9_000n + 64n * 1_033n);
+    const execution = 60_000n;
+    assert.strictEqual(
+      max({ data: data(1_000), gas: { execution, state: 5n } }),
+      9_000n + 475n + 16_000n + execution + 5n,
+    );
+  });
+
+  it("counts 48 a byte of a proof a verifier of the protocol checks, and 64 of any other", () => {
+    const long: Prover.Prover = { ...me, length: 7_000, gas: 0n };
+    const other = max({}, [{ ...long, verifier: at("81") }]);
+    assert.strictEqual(other - max({}, [long]), 16n * 7_000n);
+    const lean = "0x00000000000000000000000000000000000081a3" as Address.Address;
+    assert.strictEqual(max({}, [{ ...long, verifier: lean }]), max({}, [long]));
+  });
+
+  it("counts 6,000 for ether sent to another account, and none for ether to itself", () => {
+    const gas = { execution: 50_000n, state: 0n };
+    const nothing = max({ gas });
+    assert.strictEqual(max({ gas, value: 1n }) - nothing, 6_000n);
+    assert.strictEqual(max({ gas, value: 1n, target: me.address }), nothing);
+    assert.strictEqual(max({ gas, value: 1n, target: undefined }), nothing);
+  });
+
+  it("counts the flags of a later text: 0x80 takes a byte more than none", () => {
+    const later = { data: data(1_000), flags: 0x80n };
+    assert.strictEqual(max(later) - max({ data: data(1_000) }), 64n);
+  });
+
   it("is what geth gives as the gas of the transaction, less what its first cost still was then", () => {
     const { gas } = geth.transaction as unknown as { readonly gas: string };
     // 12,000 on the network of the image, and 9,000 in the text

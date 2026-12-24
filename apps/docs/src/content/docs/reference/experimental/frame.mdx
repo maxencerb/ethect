@@ -7,7 +7,8 @@ import { Request, Requests, Trace } from '~/components/docs';
 
 Experimental: the steps of a [frame transaction](/guides/frame-transactions/), which only the test
 builds of geth, reth and ethrex run today. Each says who is called, as whom, and with which
-limits. [`FrameTx.prepare`](/reference/experimental/frame-tx/#prepare) takes them.
+limits. [`FrameTx.prepare`](/reference/experimental/frame-tx/#prepare) takes them. What
+this exports can change in any release.
 
 ```ts {8-14}
 import { DateTime, Effect } from "effect";
@@ -70,7 +71,7 @@ and a yes to paying from whoever pays. With no option, the sender says both.
 | `approves` | `"both" \| "execution" \| "payment"` | `"both"`: to send, and to pay |
 | `target` | `Address.Address` | the account that sends |
 | `data` | `Hex.Hex` | `"0x"`. What the code of the account is given to check |
-| `gas` | `Frame.Gas` | enough for an account with no code. One with code needs its own |
+| `gas` | `Frame.Gas` | enough for an account with no code. With `"payment"`, also for the 183,600 of state that a new sender costs. An account with code needs its own |
 
 An account with no code accepts when a [proof](/reference/experimental/prover/) of the transaction
 is by its key. To let another account pay, ask it for the second yes:
@@ -87,6 +88,9 @@ const sponsored = (sponsor: Address.Address, call: Call.Call<unknown, never> & {
     return [sends, pays, yield* Frame.call(call)];
   });
 ```
+
+The sponsor signs the whole transaction: check every frame first. Its proof counts for each frame
+that asks its account, whether to send or to pay.
 
 geth, reth and ethrex refuse such a transaction when anyone sends it to them today. It can be
 [encoded](/reference/experimental/frame-tx/#encode), for a block builder that takes it.

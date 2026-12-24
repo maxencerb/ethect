@@ -20,7 +20,7 @@ import { ATOMIC, ELIDED, modes, scopes, TYPE } from "./protocol.ts";
 
 /** What a proof says, whether it is made or not: who checks it, whose it is, and of what. */
 export interface Claim {
-  readonly verifier: Address.Address;
+  readonly verifier?: Address.Address | undefined;
   readonly key: Hex.Hex;
   readonly message: 32 | 40 | Hex.Hex;
   /** How many bytes the proof takes. */
@@ -37,6 +37,8 @@ export const claimOf = (proof: Prover | Proof): Claim =>
 const type = Uint8Array.of(TYPE);
 const none = Uint8Array.of();
 const bytes = (hex: Hex.Hex) => Bytes.fromDigits(hex, 2);
+const target = (address: Address.Address | undefined) =>
+  address === undefined ? none : bytes(address);
 const uint = (value: number | bigint) => Bytes.fromUint(BigInt(value));
 
 /** The claim as the verifier reads it. The hash is written as zeros: it cannot hold itself. */
@@ -51,16 +53,17 @@ const claimed = ({ key, message }: Claim): Uint8Array => {
 /** A frame of the transaction as an RLP list. */
 export const frameItem = ({
   mode,
-  target,
   approves,
   atomic,
+  flags = 0n,
   value,
   data,
   gas,
+  ...frame
 }: Frame): Rlp.Item => [
   uint((modes as ReadonlyArray<string>).indexOf(mode)),
-  uint(scopes.indexOf(approves) | (atomic ? ATOMIC : 0)),
-  target === undefined ? none : bytes(target),
+  uint(BigInt(scopes.indexOf(approves) | (atomic ? ATOMIC : 0)) | flags),
+  target(frame.target),
   [uint(gas.execution), uint(gas.state)],
   uint(value),
   bytes(data),
@@ -69,7 +72,7 @@ export const frameItem = ({
 const proofItem = (claim: Claim, flags: number, proof: Uint8Array): Rlp.Item => [
   uint(modes.indexOf("proof")),
   uint(flags),
-  bytes(claim.verifier),
+  target(claim.verifier),
   [uint(claim.gas), none],
   none,
   Bytes.concat([claimed(claim), proof]),

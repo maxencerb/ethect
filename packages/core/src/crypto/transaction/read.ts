@@ -56,7 +56,7 @@ const sized =
     );
 
 export const address = sized<Address.Address>(20);
-export const word = sized<Hash.Hash>(32);
+const word = sized<Hash.Hash>(32);
 
 /** The name of a blob: 32 bytes, the first of them its version (EIP-4844). */
 const versioned: Reader<Hash.Hash> = (name, item) =>

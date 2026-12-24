@@ -58,7 +58,8 @@ const ofFrame = (frame: Frame, sender: string): Cost => {
 const ofProof = (claim: Claim): Cost => {
   const unknown = new Uint8Array(claim.length).fill(1);
   const item = proven(claim, unknown) as ReadonlyArray<Rlp.Item>;
-  const ofProtocol = [SECP256K1_VERIFIER, LEANSPHINCS_VERIFIER].includes(claim.verifier);
+  const { verifier } = claim;
+  const ofProtocol = verifier === SECP256K1_VERIFIER || verifier === LEANSPHINCS_VERIFIER;
   const discount = ofProtocol ? FLOOR_GAS_PER_BYTE - PROOF_FLOOR_GAS_PER_BYTE : 0n;
   return {
     intrinsic: GAS_PER_TOKEN * BigInt(tokens(item[5] as Uint8Array)),

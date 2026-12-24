@@ -87,7 +87,6 @@ const proofOf = (
   index: number,
 ): Result.Result<Proof, FrameTxInvalid> => {
   const at = `The proof at index ${index}`;
-  if (target === undefined) return invalid(`${at} has no verifier`);
   if (flags !== 0n || value !== 0n || gas.state !== 0n) {
     return invalid(`${at} has flags, a value or a limit of state: a proof has none`);
   }
@@ -96,7 +95,7 @@ const proofOf = (
   const [k, m] = [Number(`0x0${data.slice(2, 4)}`), Number(`0x0${data.slice(4, 6)}`)];
   if (Hex.size(data) < 2 + k + m) return invalid(`${at} is cut inside its key or its message`);
   return Result.succeed({
-    verifier: target,
+    ...(target !== undefined && { verifier: target }),
     key: `0x${data.slice(end(2), end(2 + k))}`,
     message: hashed(`0x${data.slice(end(2 + k), end(2 + k + m))}`),
     proof: `0x${data.slice(end(2 + k + m))}`,

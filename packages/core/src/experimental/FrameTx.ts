@@ -11,6 +11,8 @@
  *
  * `check`, `hash`, `encode`, `decode` and `maxGas` are arithmetic. `get` and `receipt` read one
  * from a node. `FrameSigner` does all of it behind `Tx.send`.
+ *
+ * What this module exports can change in any release.
  */
 import { Effect, Result } from "effect";
 import type * as Address from "../primitives/Address.ts";
@@ -62,8 +64,8 @@ export interface Unsigned extends Fields {
 
 /** A proof as a transaction carries it. */
 export interface Proof {
-  /** The contract that checks it. */
-  readonly verifier: Address.Address;
+  /** The contract that checks it. Absent: the account that sends. */
+  readonly verifier?: Address.Address | undefined;
   readonly key: Hex.Hex;
   /** What the key signed: 32 or 40 bytes of the hash of this transaction, or bytes of its own. */
   readonly message: 32 | 40 | Hex.Hex;

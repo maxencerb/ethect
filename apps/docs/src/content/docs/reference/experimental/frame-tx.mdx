@@ -7,7 +7,8 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Experimental: a [frame transaction](/guides/frame-transactions/) written frame by frame, which
 only the test builds of geth, reth and ethrex run today. To send calls that all go together,
-[`FrameSigner`](/reference/experimental/frame-signer/) and `Tx.send` do all of this for you.
+[`FrameSigner`](/reference/experimental/frame-signer/) and `Tx.send` do all of this for you. What
+it exports can change in any release.
 
 ```ts {8-12}
 import { Effect, type Redacted } from "effect";
@@ -177,7 +178,7 @@ The transaction, when every rule of the text that needs no node holds. `prepare`
 `(transaction: FrameTx.Unsigned | FrameTx.Signed) => bigint`
 
 The most gas the transaction can use: its base cost, its bytes, and both limits of each frame.
-What is not used is not paid.
+What is not used is not paid. By the text: `hegota-devnet-1` charges 3,000 more.
 
 ## spec
 
@@ -210,7 +211,7 @@ Each has `proofs` beside them: `FrameTx.Unsigned` the
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `verifier` | `Address.Address` | the contract that checks it |
+| `verifier` | `Address.Address` (optional) | the contract that checks it. Absent: the account that sends |
 | `key` | `Hex.Hex` | the key, as the verifier reads it |
 | `message` | `32 \| 40 \| Hex.Hex` | what was signed: 32 or 40 bytes of the hash of the transaction, or bytes of its own |
 | `proof` | `Hex.Hex` | the signature |
