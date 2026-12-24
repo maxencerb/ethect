@@ -71,6 +71,8 @@ export interface Fn<
 export interface Data<out A, out E = never, out M extends Mutability = Mutability, out F = never> {
   readonly fn: Fn<string, any, A, E, M, F>;
   readonly args: ReadonlyArray<unknown>;
+  /** Bytes after its calldata, which the function does not read (`Call.suffix`). */
+  readonly suffix?: Hex.Hex | undefined;
   /**
    * The call of it at an address, `balanceOf(owner).at(USDC)`: an effect when the function only
    * reads, data to send otherwise.
@@ -291,7 +293,7 @@ export const is = (definition: unknown): definition is Any =>
  * An argument a type of your own refuses fails with its error, beside `AbiError`.
  */
 export const encode = <F>(data: Data<any, any, any, F>): Effect.Effect<Hex.Hex, AbiError | F> =>
-  effectOf(() => Internal.encodeInput(data.fn, data.args)) as Effect.Effect<Hex.Hex, AbiError | F>;
+  effectOf(() => Internal.encodeData(data)) as Effect.Effect<Hex.Hex, AbiError | F>;
 
 /** What the function returned, from the bytes a node answered. */
 export const decode = <A, F>(

@@ -6,7 +6,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
-import { decodeOutput, encodeInput, TypeId } from "./function.ts";
+import { decodeOutput, encodeData, TypeId } from "./function.ts";
 
 /** What any call is made of, whatever it gives: its address, its data, its value. */
 export interface Any {
@@ -25,7 +25,7 @@ export const encode = (call: Any): Result.Result<Call.Encoded, Failed> => {
   return Result.map(
     data === undefined
       ? Result.succeed((call.data as Hex.Hex | undefined) ?? "0x")
-      : encodeInput(data.fn, data.args),
+      : encodeData(data),
     (bytes) => ({ to: call.to, data: bytes, value: call.value ?? 0n }),
   );
 };

@@ -246,3 +246,36 @@ const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | to wait for something sent earlier, or by another process | [`Tx.wait`](/reference/tx/wait/), with what `submit` gave |
 | the receipt of a hash you got from anywhere | `Tx.wait(hash)`. It needs no signer |
 | to set the nonce, the gas or the fees yourself | the `fields` option of `submit` and `send` |
+
+## Say which app sent it
+
+A code after the calldata says which app a transaction came from (ERC-8021). On Base it is your
+Builder Code. Only a wallet knows where a smart account keeps it, so one that has the capability
+`dataSuffix` is asked to add it. For any other signer that sends an ordinary transaction,
+[`Call.suffix`](/reference/call/suffix/) adds it to each call. In a smart account whose wallet
+lacks `dataSuffix`, the code does not count.
+
+```ts {16,17}
+import { Effect, Schema } from "effect";
+import { Call, type Hex, Signer, Tx } from "@ethect/core";
+
+// `Call.attribution(["bc_b7k3p9da"])`, or the encoded string that Base shows you.
+const CODE: Hex.Hex = "0x62635f62376b33703964610b0080218021802180218021802180218021";
+
+const takesSuffix = Schema.is(
+  Schema.Struct({ dataSuffix: Schema.Struct({ supported: Schema.Literal(true) }) }),
+);
+
+/** `Tx.send`, for this app: its transactions say where they came from. */
+export const send = <C extends Call.Call<any, any, any>>(calls: ReadonlyArray<C>) =>
+  Effect.gen(function* () {
+    const { all } = yield* Signer.capabilities();
+    return yield* takesSuffix(all)
+      ? Tx.send(calls, { capabilities: { dataSuffix: { value: CODE } } })
+      : Tx.send(calls.map(Call.suffix(CODE)));
+  });
+```
+
+Use one or the other for a transaction. With both, the bytes are paid for twice and count once.
+[What it costs](/reference/call/suffix/#what-it-costs) is small on a call, and more on ether
+alone.

@@ -739,6 +739,22 @@ describe("bundle", { timeout: 60_000 }, () => {
     for (const made of [taking, dehydrate]) assert.notMatch(records, made);
   });
 
+  it("a program ships the suffix of an app when it names `Call.suffix` or `Call.attribution`, and only then", async () => {
+    const program = (use: string) =>
+      bundled(
+        `import { Call, Tx } from ${entry("index")};
+        console.log(Tx.send({ to: "0x", value: 1n }), ${use});`,
+      );
+    const [none, both] = await Promise.all([
+      program("0"),
+      program('Call.suffix("0x"), Call.attribution(["my-app"])'),
+    ]);
+    const marker = "80218021802180218021802180218021";
+    assert.notInclude(none, marker);
+    assert.include(both, marker);
+    assert.isBelow(both.length - none.length, 2_500);
+  });
+
   it("a program that encodes and decodes ships none of the reads", async () => {
     // a function gives data, and the data is encoded in the open: nothing of a node, of the
     // reader or of Multicall3 comes with it
