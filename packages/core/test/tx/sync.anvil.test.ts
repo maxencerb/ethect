@@ -351,7 +351,8 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
       assert.strictEqual(receipt.status, "success");
       assert.strictEqual(relayed.length, 1);
       assert.strictEqual(requests.count(SYNC) + requests.count(RAW), 0);
-      assert.strictEqual(requests.count(RECEIPT), 1);
+      // it gave a hash, so the wait reads the receipt: again when the block comes later than that
+      assert.isAtLeast(requests.count(RECEIPT), 1);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
