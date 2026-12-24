@@ -4,6 +4,7 @@ import { fromRlp, toRlp } from "viem";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import { Hex } from "../../src/index.ts";
 import { ok } from "./keys.ts";
+import { nested } from "../harness/nested.ts";
 
 const encoder = new TextEncoder();
 const text = (value: string) => encoder.encode(value);
@@ -124,6 +125,7 @@ describe("Rlp", () => {
     ["a list shorter than its length", "0xc883636174", "longer than the bytes"],
     ["an item longer than the list that holds it", "0xc283646f67", "longer than the bytes"],
     ["a length cut short", "0xb9ff", "longer than the bytes"],
+    ["lists nested 65 deep", Hex.fromBytes(nested(65)), "is a list 65 deep"],
     ["a length that no file has", `0xbf${"ff".repeat(8)}`, "longer than the bytes"],
   ])("refuses %s", (_, bytes, why) => {
     assert.include(refusal(ok(Hex.toBytesResult(bytes))), why);
@@ -135,28 +137,33 @@ describe("Rlp", () => {
     refusal(Uint8Array.of(...encoded, 0));
   });
 
-  it("decodes lists nested deeper than a stack goes", () => {
-    const depth = 100_000;
-    // each list holds the next: from the innermost out, a header is the size of what it holds
-    const headers: Array<ReadonlyArray<number>> = [];
-    let size = 0;
-    for (let level = 0; level < depth; level++) {
-      const digits = size.toString(16);
-      const length = [...ok(Hex.toBytesResult(`0x${digits.length % 2 ? "0" : ""}${digits}`))];
-      const header = size <= 55 ? [0xc0 + size] : [0xf7 + length.length, ...length];
-      headers.push(header);
-      size += header.length;
-    }
-    const bytes = new Uint8Array(headers.toReversed().flat());
-    let item = ok(Rlp.decode(bytes));
-    let levels = 0;
-    while (!(item instanceof Uint8Array)) {
-      levels++;
-      const [inner] = item;
-      if (inner === undefined) break;
-      item = inner;
-    }
-    assert.strictEqual(levels, depth);
+  // The innermost list holds this many bytes, so that each length around it takes as many bytes.
+  const sizes = [
+    ["as short as they go", 0],
+    ["that say their length in one byte", 56],
+    ["that say it in three", 65_536],
+  ] as const;
+
+  it.each(sizes)("decodes lists 64 deep, and none deeper: lists %s", (_, held) => {
+    const deepest = nested(64, held);
+    assert.deepStrictEqual(Rlp.encode(ok(Rlp.decode(deepest))), deepest);
+    const deeper = nested(65, held);
+    // the list that is refused is the innermost one
+    const at = deeper.length - nested(1, held).length;
+    assert.strictEqual(
+      refusal(deeper),
+      `The item at byte ${at} is a list 65 deep, and 64 is the most`,
+    );
+  });
+
+  // a list says at most 255 in one byte: so many levels take more
+  it.each([
+    [10_000, 0],
+    [10_000, 65_536],
+    [1_000_000, 0],
+    [1_000_000, 65_536],
+  ])("refuses lists nested deeper than a stack goes: %i around %i bytes", (levels, held) => {
+    assert.include(refusal(nested(levels, held)), "is a list 65 deep");
   });
 
   it.prop("decodes nothing that it would write another way", [Schema.Uint8Array], ([bytes]) => {
