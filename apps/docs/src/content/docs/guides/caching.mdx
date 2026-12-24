@@ -37,7 +37,7 @@ export const Feed = Contract.make({
   }),
 });
 ```
-```ts title="main.ts" {14,17-18,21}
+```ts title="main.ts" {13,16-17,20}
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -51,10 +51,9 @@ const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const runtime = ManagedRuntime.make(
   Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer)),
 );
-await runtime.context(); // the transport is built: eth_chainId, once
 const show = () => runtime.runPromise(page(USDC, USDC_USD, ME));
 
-await show(); // the four, in one request
+await show(); // the four, in one request, and eth_chainId beside it, once
 await show(); // the balance alone
 
 await new Promise((resolve) => setTimeout(resolve, 60_000));
@@ -71,8 +70,8 @@ await show(); // the balance and the price
   every transport of that chain, on any reader. Any later read of `decimals` at that token gets
   what the first run kept. On a local chain, as `anvil`, each transport keeps its own: see
   [On a local chain](/guides/cache-rules/#on-a-local-chain).
-- **Each run sends one request.** `runtime.context()` builds the transport before the first run,
-  and the transport asks the node its chain then, once, with `eth_chainId`.
+- **Each run sends one request.** The first run also asks the node its chain, once, with
+  `eth_chainId`. The two leave together.
 - **The last stage of the scene is `quote`**, in [Read fresh](#read-fresh): the price asked again
   inside its minute.
 

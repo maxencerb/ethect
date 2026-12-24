@@ -6,7 +6,7 @@
  * cause of a failure) is written as JSON, or not written at all.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Effect, Equal, Hash, Schema } from "effect";
+import { Cause, Duration, Effect, Equal, Hash, Schema } from "effect";
 import {
   Abi,
   AbiError,
@@ -126,9 +126,67 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       code: -32005,
       message: "Too many requests",
       data: { retryAfter: "0x3c" },
-      reason: { _tag: "LimitExceeded" },
+      reason: { _tag: "RateLimited" },
     },
   ],
+  [
+    RpcError.RpcError,
+    RpcError.fromWire(
+      { code: -32011, message: "request limit reached" },
+      { status: 429, retryAfter: Duration.seconds(2) },
+    ),
+    {
+      _tag: "RpcError",
+      code: -32011,
+      message: "request limit reached",
+      reason: { _tag: "RateLimited" },
+      http: { status: 429, retryAfter: 2000 },
+    },
+  ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status: 503, body: "", retryAfter: Duration.minutes(1) },
+      message: "rpc.example.com answered with HTTP status 503",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "HttpStatus", status: 503, body: "", retryAfter: 60_000 },
+      message: "rpc.example.com answered with HTTP status 503",
+    },
+  ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "WrongChain", expected: 1, actual: 10 },
+      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "WrongChain", expected: 1, actual: 10 },
+      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+    },
+  ],
+  [
+    TransportError.TransportError,
+    new TransportError.TransportError({
+      reason: { _tag: "Unreachable", unsent: true },
+      message: "The node cannot be reached",
+    }),
+    {
+      _tag: "TransportError",
+      reason: { _tag: "Unreachable", unsent: true },
+      message: "The node cannot be reached",
+    },
+  ],
+  ...(["Timeout", "Closed"] as const).map(
+    (tag) =>
+      [
+        TransportError.TransportError,
+        new TransportError.TransportError({ reason: { _tag: tag }, message: "No answer" }),
+        { _tag: "TransportError", reason: { _tag: tag }, message: "No answer" },
+      ] as const,
+  ),
   [
     RpcError.RpcError,
     RpcError.fromWire({ code: 3, message: "execution reverted", data: "0xdeadbeef" }),
@@ -362,9 +420,9 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       });
       for (const error of [limited, across(Transport.Error, limited)] as const) {
         const caught = yield* Effect.fail(error as RpcError.RpcError).pipe(
-          Effect.catchReason("RpcError", "LimitExceeded", (reason) => Effect.succeed(reason._tag)),
+          Effect.catchReason("RpcError", "RateLimited", (reason) => Effect.succeed(reason._tag)),
         );
-        assert.strictEqual(caught, "LimitExceeded");
+        assert.strictEqual(caught, "RateLimited");
       }
       for (const error of [status, across(Transport.Error, status)] as const) {
         const caught = yield* Effect.fail(error as TransportError.TransportError).pipe(

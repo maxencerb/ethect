@@ -2,9 +2,9 @@
  * How many signatures the calls take.
  *
  * ```text
+ * chainId       the chain of the transport, before the wallet    eth_chainId, once per transport:
+ *               is asked anything                                each time on a wallet given for no chain
  * from          the option, else the sender's first account      Sender.accounts
- * chainId       the chain of the transport                       eth_chainId, once per transport:
- *                                                                each time on a wallet given for no chain
  * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
  *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
@@ -42,7 +42,7 @@ export const origin = (
   Pick<Step, "from" | "chainId">,
   SignerError | Transport.Error,
   Sender | Transport.Transport
-> => Sender.use((signer) => Effect.all({ from: sender(signer, from), chainId }));
+> => Sender.use((signer) => Effect.all({ chainId, from: sender(signer, from) }));
 
 const notAsOne = () =>
   new TxUnsupported({

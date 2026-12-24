@@ -1,10 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Random, Redacted } from "effect";
+import { Effect, Fiber, Layer, Random, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
+import { pusher } from "../harness/pushers.ts";
 
 const hex = (value: number) => `0x${value.toString(16)}`;
 
@@ -54,9 +57,17 @@ const node = (
 const asked = (...nodes: ReadonlyArray<Node>) =>
   nodes.map((each) => each.calls.filter((method) => method === "eth_blockNumber").length);
 
-/** Runs a program over chain 1, reached with `connector`. */
-const over = <R>(connector: Transport.Connector<R, any>) =>
-  Effect.provide(Transport.layer(chain(1).pipe(connector)));
+/**
+ * Runs a program over chain 1, reached with `connector`, whose chain was asked before. Nothing
+ * is sent again: what is seen is what the merged transport does.
+ */
+const over =
+  <R0>(connector: Transport.Connector<R0, any>) =>
+  <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Eth.chainId(), program).pipe(
+      askedOnce,
+      Effect.provide(Transport.layer(chain(1).pipe(connector))),
+    );
 
 const transportError = (reason: TransportError.Reason) =>
   new TransportError.TransportError({ reason, message: `The node failed: ${reason._tag}` });
@@ -75,6 +86,15 @@ const ofTheNode: ReadonlyArray<readonly [name: string, error: Transport.Error]> 
   ["MethodNotFound", rpcError(-32601)],
   ["MethodNotSupported", rpcError(-32004)],
   ["LimitExceeded", rpcError(-32005)],
+  ["RateLimited", rpcError(-32011, "request limit reached")],
+  ["Timeout", transportError({ _tag: "Timeout" })],
+  [
+    "an HTTP 403 with an error of JSON-RPC",
+    RpcError.fromWire(
+      { code: -32602, message: "Archive requests require a token" },
+      { status: 403 },
+    ),
+  ],
   ["ResourceUnavailable", rpcError(-32002)],
   ["InternalError", rpcError(-32603)],
   ["ExecutionTimeout", rpcError(-32016)],
@@ -83,6 +103,8 @@ const ofTheNode: ReadonlyArray<readonly [name: string, error: Transport.Error]> 
 /** The answers to the call: another node gives the same. */
 const theAnswer: ReadonlyArray<readonly [name: string, error: Transport.Error]> = [
   ["Unserializable", transportError({ _tag: "Unserializable" })],
+  ["Closed", transportError({ _tag: "Closed" })],
+  ["WrongChain", transportError({ _tag: "WrongChain", expected: 1, actual: 10 })],
   ["ExecutionReverted", rpcError(3, "execution reverted")],
   ["InvalidParams", rpcError(-32602)],
   ["InvalidInput", rpcError(-32000, "header not found")],
@@ -96,7 +118,7 @@ describe("Transport.isNodeFailure", () => {
   it("is true of what another node may not fail with, and of nothing else", () => {
     for (const [name, error] of ofTheNode) assert.isTrue(Transport.isNodeFailure(error), name);
     for (const [name, error] of theAnswer) assert.isFalse(Transport.isNodeFailure(error), name);
-    assert.strictEqual((theAnswer[1]![1] as RpcError.RpcError).reason._tag, "ExecutionReverted");
+    assert.strictEqual((theAnswer[3]![1] as RpcError.RpcError).reason._tag, "ExecutionReverted");
   });
 });
 
@@ -268,12 +290,145 @@ describe("the cooldown of a member that failed", () => {
   );
 });
 
+describe("what goes to another member after one failed", () => {
+  const asking = (method: string) =>
+    Transport.Transport.use((transport) => transport.request(method, []));
+  const unsent = transportError({ _tag: "Unreachable", unsent: true });
+  const mayHaveIt = [
+    ["Timeout", transportError({ _tag: "Timeout" })],
+    ["ConnectionLost", transportError({ _tag: "ConnectionLost" })],
+    ["an Unreachable of HTTP", down],
+    ["an HTTP 502", transportError({ _tag: "HttpStatus", status: 502, body: "" })],
+    ["an internal error", rpcError(-32603)],
+  ] as const;
+  const hasItNot = [
+    ["a rate limit", rpcError(429, "slow down")],
+    ["an HTTP 429", transportError({ _tag: "HttpStatus", status: 429, body: "" })],
+    ["an HTTP 401", transportError({ _tag: "HttpStatus", status: 401, body: "" })],
+    ["an HTTP 403", transportError({ _tag: "HttpStatus", status: 403, body: "" })],
+    ["a socket with no connection", unsent],
+    ["a method it does not have", rpcError(-32601)],
+  ] as const;
+  const forOne = [
+    "eth_sendTransaction",
+    "eth_signTransaction",
+    "personal_sign",
+    "wallet_sendCalls",
+    "eth_sendBundle",
+    "acme_order",
+  ];
+  const forAny = ["eth_blockNumber", "eth_sendRawTransaction", "eth_sendRawTransactionSync"];
+
+  for (const kind of ["fallback", "weighted"] as const) {
+    const both = (a: Node, b: Node) =>
+      kind === "fallback"
+        ? Transport.fallback([a.connector, b.connector])
+        : Transport.weighted([
+            [a.connector, 1],
+            [b.connector, 0],
+          ]);
+
+    it.effect.each(mayHaveIt)(`${kind}: after %s, only what is the same on both`, ([, error]) =>
+      Effect.gen(function* () {
+        for (const method of [...forOne, ...forAny]) {
+          const [a, b] = [node(1), node(2)];
+          const result = yield* Effect.gen(function* () {
+            // its chain is known by now
+            a.fails = error;
+            return yield* Effect.result(asking(method));
+          }).pipe(over(both(a, b)));
+          const goesOn = forAny.includes(method);
+          assert.strictEqual(b.calls.includes(method), goesOn, method);
+          assert.deepStrictEqual(result, goesOn ? Result.succeed("0x2") : Result.fail(error));
+          assert.lengthOf(
+            a.calls.filter((called) => called === method),
+            1,
+          );
+        }
+      }),
+    );
+
+    it.effect.each(hasItNot)(`${kind}: after %s, anything`, ([, error]) =>
+      Effect.gen(function* () {
+        for (const method of [...forOne, ...forAny]) {
+          const [a, b] = [node(1), node(2)];
+          yield* Effect.gen(function* () {
+            a.fails = error;
+            assert.strictEqual(yield* asking(method), "0x2", method);
+          }).pipe(over(both(a, b)));
+        }
+      }),
+    );
+  }
+
+  it.effect("a socket that lost its connection was sent nothing: the next one is", () =>
+    Effect.gen(function* () {
+      const [a, b] = [pusher("a"), node(2)];
+      yield* Effect.gen(function* () {
+        a.lose();
+        yield* TestClock.adjust("1 second");
+        const error = yield* Effect.flip(asking("eth_sendTransaction"));
+        assert.deepStrictEqual(reasonOf(error), { _tag: "Unreachable", unsent: true });
+      }).pipe(over(a.connector));
+      const c = pusher("c");
+      yield* Effect.gen(function* () {
+        c.lose();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* asking("eth_sendTransaction"), "0x2");
+        assert.lengthOf(c.sent("eth_sendTransaction"), 0);
+      }).pipe(over(Transport.fallback([c.connector, b.connector])));
+    }),
+  );
+
+  it.effect("a member that could not say its chain was sent nothing: the next one is", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      a.fails = down;
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* asking("eth_sendTransaction"), "0x2");
+        assert.notInclude(a.calls, "eth_sendTransaction");
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+
+  it.effect(
+    "a silent member is not asked again when the others failed: one round, and not four",
+    () =>
+      Effect.gen(function* () {
+        const late = transportError({ _tag: "Timeout" });
+        for (const other of [down, rpcError(429, "slow down")]) {
+          const [a, b] = [node(1), node(2)];
+          for (const members of [
+            [a, b],
+            [b, a],
+          ] as const) {
+            a.fails = late;
+            b.fails = other;
+            const reading = yield* Eth.blockNumber().pipe(
+              Effect.flip,
+              Effect.provide(
+                Transport.bare(
+                  chain(1).pipe(Transport.fallback([members[0].connector, members[1].connector])),
+                ),
+              ),
+              Effect.forkChild,
+            );
+            yield* TestClock.adjust("1 minute");
+            assert.strictEqual(yield* Fiber.join(reading), late);
+          }
+          // a round for each order
+          assert.deepStrictEqual(asked(a), [2]);
+        }
+      }),
+  );
+});
+
 describe("the chain of each member", () => {
   it.effect("is asked before its first use, once", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1), node(2)];
       yield* Effect.gen(function* () {
-        // the layer asked the chain of the transport: that was the check of the first member
+        // the chain of the transport was asked: that was the check of the first member
         assert.deepStrictEqual([a.calls, b.calls], [["eth_chainId"], []]);
         yield* Effect.all([Eth.blockNumber(), Eth.blockNumber()], { concurrency: "unbounded" });
         assert.deepStrictEqual(a.calls, ["eth_chainId", "eth_blockNumber", "eth_blockNumber"]);
@@ -289,17 +444,18 @@ describe("the chain of each member", () => {
     }),
   );
 
-  it.effect("fails the layer with UnknownChain when the first member is on another one", () =>
+  it.effect("fails every request when the first member is on another one", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1, { chainId: 8453 }), node(2)];
       const error = yield* Eth.blockNumber().pipe(
         over(Transport.fallback([a.connector, b.connector])),
         Effect.flip,
       );
-      assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 1);
-      assert.strictEqual(error.message, "The transport given for chain 1 is on chain 8453");
+      assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 8453 });
+      assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 8453");
       // it is not moved on from: the other member was not asked
-      assert.deepStrictEqual([a.calls, b.calls], [["eth_chainId"], []]);
+      assert.deepStrictEqual(a.calls, ["eth_chainId", "eth_chainId", "eth_blockNumber"]);
+      assert.deepStrictEqual(b.calls, []);
     }),
   );
 
@@ -310,18 +466,17 @@ describe("the chain of each member", () => {
         assert.strictEqual(yield* Eth.blockNumber(), 1n);
         a.fails = down;
         const error = yield* Effect.flip(Eth.blockNumber());
-        assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
+        assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 10 });
         assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
-        const cause = (error as TransportError.TransportError).cause as Transport.UnknownChain;
-        assert.strictEqual(cause._tag, "TransportUnknownChain");
-        assert.strictEqual(cause.chainId, 1);
-        // nothing was read from the wrong chain, and nobody was asked in its place
-        assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId"], []]);
-        // it is not asked again, and it fails the same way
+        // what was read of the wrong chain was not given, and nobody was asked in its place
+        assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId", "eth_blockNumber"], []]);
+        // the next request asks again, and fails the same way, whatever `when` says
         yield* TestClock.adjust("1 minute");
         assert.strictEqual((yield* Effect.flip(Eth.blockNumber())).message, error.message);
-        assert.deepStrictEqual(b.calls, ["eth_chainId"]);
-        // whatever `when` says
+        assert.deepStrictEqual(asked(b, c), [2, 0]);
+        // and when the node is on the right chain by then, it is used
+        b.chainId = 1;
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
       }).pipe(
         over(Transport.fallback([a.connector, b.connector, c.connector], { when: () => true })),
       );
@@ -334,13 +489,13 @@ describe("the chain of each member", () => {
       yield* Effect.gen(function* () {
         a.fails = down;
         b.fails = down;
-        // it could not say its chain: its failure is the one of a node, and nothing more is sent
+        // it could not say its chain: its failure is the one of a node
         assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), down);
-        assert.deepStrictEqual(b.calls, ["eth_chainId"]);
+        assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_blockNumber"]);
         b.fails = undefined;
         const error = yield* Effect.flip(Eth.blockNumber());
         assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
-        assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_chainId"]);
+        assert.strictEqual(b.calls.filter((method) => method === "eth_chainId").length, 2);
       }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown: 0 })));
     }),
   );
@@ -432,7 +587,7 @@ describe("Transport.weighted", () => {
             [b.connector, 1],
           ]),
         ),
-        // the first draw is the check of the layer
+        // the first draw is the check of the chain
         drawing(0, 0, 0.7499, 0.75, 0.9999),
       );
       assert.deepStrictEqual(heights, [1n, 1n, 2n, 2n]);
@@ -458,7 +613,7 @@ describe("Transport.weighted", () => {
             [c.connector, 1],
           ]),
         ),
-        // every draw is the third member: the check of the layer, then the request
+        // every draw is the third member: the check of the chain, then the request
         drawing(0.99),
       );
     }),
@@ -624,7 +779,6 @@ describe("Transport.custom", () => {
         "The transport <redacted:backup> given for chain 1 is on chain 10",
       );
       assert.notInclude(JSON.stringify(error), key);
-      assert.notInclude(String((error as TransportError.TransportError).cause), key);
     }),
   );
 });

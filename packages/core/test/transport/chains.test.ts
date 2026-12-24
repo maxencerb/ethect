@@ -7,7 +7,9 @@ import { Block, Chain, Erc20, Transport, TransportError } from "../../src/index.
 import { Eth } from "../../src/rpc.ts";
 import { me, token, USDC } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
+import { askedOnce } from "../harness/askedOnce.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 /** A node as a transport's layer, which notes how many times it is built and closed. */
@@ -236,12 +238,13 @@ describe("a chain in the list", () => {
 });
 
 describe("Transport.layer", () => {
-  it.effect("is the transport of one chain: its node is asked its chain once, when built", () =>
+  it.effect("is the transport of one chain: its node is asked its chain once, when used", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ chainId: 8453, length: 4 });
       const { life, layer } = transportOf(node);
       yield* Effect.gen(function* () {
-        assert.deepStrictEqual(node.calls, [["eth_chainId"]]);
+        // a page is there before any node answers
+        assert.deepStrictEqual([life.built, node.calls], [1, []]);
         assert.strictEqual(yield* Eth.blockNumber(), 3n);
         // the chain of the transport is the one it was given for: nobody asks again
         assert.strictEqual(yield* Transport.chainId, 8453);
@@ -265,7 +268,7 @@ describe("Transport.layer", () => {
     }),
   );
 
-  it.effect("fails with UnknownChain when its node is on another chain", () =>
+  it.effect("answers nothing when its node is on another chain", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ chainId: 1 });
       const error = yield* Eth.blockNumber().pipe(
@@ -274,10 +277,10 @@ describe("Transport.layer", () => {
         ),
         Effect.flip,
       );
-      assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 8453);
-      assert.strictEqual(error.message, "The transport given for chain 8453 is on chain 1");
-      // nothing was read from the wrong chain
-      assert.deepStrictEqual(node.calls, [["eth_chainId"]]);
+      assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 8453, actual: 1 });
+      assert.strictEqual(error.message, "The transport custom given for chain 8453 is on chain 1");
+      // it is a mistake, and no failure of the node: it was not asked again
+      assert.deepStrictEqual(node.calls, [["eth_chainId"], ["eth_blockNumber"]]);
     }),
   );
 
@@ -351,15 +354,17 @@ describe("Transport.on", () => {
       const base = MockChain.make({ chainId: 8453 });
       const { life, layer } = transportOf(base);
       yield* Effect.gen(function* () {
-        const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
-        assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 1);
-        assert.strictEqual(error.message, "The transport given for chain 1 is on chain 8453");
-        // nothing was read from the wrong chain, and it is not asked again
-        assert.strictEqual(
-          (yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip))._tag,
-          "TransportUnknownChain",
-        );
-        assert.deepStrictEqual(base.calls, [["eth_chainId"]]);
+        const first = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
+        const second = yield* Transport.chainId.pipe(Transport.on(1), Effect.flip);
+        for (const error of [first, second]) {
+          assert.strictEqual(error._tag, "TransportError");
+          assert.strictEqual(
+            error.message,
+            "The transport custom given for chain 1 is on chain 8453",
+          );
+        }
+        // what was read of the wrong chain was not given, and the next one asks again
+        assert.deepStrictEqual(base.calls, [["eth_chainId"], ["eth_blockNumber"], ["eth_chainId"]]);
         assert.strictEqual(life.built, 1);
       }).pipe(Effect.provide(Transport.chains([chain(1).pipe(Transport.fromLayer(layer))])));
     }),
@@ -373,14 +378,13 @@ describe("Transport.on", () => {
       });
       const away = Layer.succeed(Transport.Transport)({ request: () => Effect.fail(down) });
       yield* Effect.gen(function* () {
-        assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip), down);
-        // the chain of the transport is still the one it was given for
-        assert.strictEqual(yield* Transport.chainId.pipe(Transport.on(1)), 1);
+        const error = yield* Eth.blockNumber().pipe(Transport.on(1), askedOnce, Effect.flip);
+        assert.strictEqual(error, down);
       }).pipe(Effect.provide(Transport.chains([chain(1).pipe(Transport.fromLayer(away))])));
     }),
   );
 
-  it.effect("the chain id under it is the key: the node is asked once, when first used", () =>
+  it.effect("the chain id under it is the key, and the node is asked once whether it is", () =>
     Effect.gen(function* () {
       const { base, Chains } = twoChains();
       yield* Effect.gen(function* () {
@@ -390,7 +394,6 @@ describe("Transport.on", () => {
         );
         assert.deepStrictEqual(ids, Array(20).fill(8453));
         assert.strictEqual(yield* Transport.chainId.pipe(Transport.on(8453)), 8453);
-        // the one request is the check of the transport: `Transport.chainId` sends none
         assert.deepStrictEqual(base.calls, [["eth_chainId"]]);
       }).pipe(Effect.provide(Chains));
     }),

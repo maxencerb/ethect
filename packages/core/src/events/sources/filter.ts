@@ -5,6 +5,7 @@ import { unserved } from "../../internal/unserved.ts";
 import { getFilterChanges, newFilter, uninstallFilter } from "../../rpc/namespaces/eth/filters.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
+import { isRateLimited } from "../../transport/failures.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { remembered } from "../blocks.ts";
 import type { Asked, Source } from "../Source.ts";
@@ -65,8 +66,11 @@ export const installed = (
               kept = true;
               return logsOf(changes);
             }),
-            // whatever the node says, it no longer answers for this filter
-            Effect.catchTag("RpcError", () => Effect.fail(new Lost({ kept }))),
+            // whatever else the node says, it no longer answers for this filter
+            Effect.catchIf(
+              (error) => error._tag === "RpcError" && !isRateLimited(error),
+              () => Effect.fail(new Lost({ kept })),
+            ),
           ),
         ),
         Stream.flattenIterable,

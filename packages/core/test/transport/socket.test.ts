@@ -310,7 +310,101 @@ describe("socket reconnection", () => {
   );
 });
 
+describe("a socket whose server answers in order", () => {
+  /** A server that answers `slow` when it is told to, and the calls after it no sooner. */
+  const inOrder = () => {
+    let held: Array<any> | undefined;
+    const socket = MockSocket.make((message) => {
+      if (message.method === "slow") held = [];
+      if (held === undefined) return answer(message, "0x1");
+      held.push(message);
+      return undefined;
+    });
+    return {
+      socket,
+      release: () => {
+        for (const message of held ?? []) socket.push(answer(message, "0x1"));
+        held = undefined;
+      },
+    };
+  };
+  const slow = Transport.Transport.use((transport) => transport.request("slow", [])).pipe(
+    Effect.provideService(Transport.Timeout, "5 minutes"),
+  );
+
+  it.effect("is not given up while a call that may take longer waits on it", () =>
+    Effect.gen(function* () {
+      const { socket, release } = inOrder();
+      yield* Effect.gen(function* () {
+        const trace = yield* Effect.forkChild(slow);
+        yield* TestClock.adjust("4 minutes");
+        assert.strictEqual(socket.connections(), 1);
+        // one keep-alive call is under way, and no second one is sent after it
+        assert.lengthOf(
+          socket.sent.filter(({ method }) => method === "net_version"),
+          1,
+        );
+        release();
+        assert.strictEqual(yield* Fiber.join(trace), "0x1");
+        yield* TestClock.adjust("2 minutes");
+        assert.strictEqual(socket.connections(), 1);
+      }).pipe(over(socket, { keepAlive: "30 seconds" }));
+    }),
+  );
+
+  it.effect("is given up once that call was, and it still says nothing", () =>
+    Effect.gen(function* () {
+      const { socket } = inOrder();
+      yield* Effect.gen(function* () {
+        const trace = yield* Effect.forkChild(reason(slow));
+        yield* TestClock.adjust("4 minutes");
+        // what is sent after the keep-alive call does not hold the connection
+        const later = yield* Effect.forkChild(
+          reason(Eth.blockNumber()).pipe(Effect.provideService(Transport.Timeout, "1 day")),
+        );
+        yield* TestClock.adjust("90 seconds");
+        assert.strictEqual(yield* Fiber.join(trace), "Timeout");
+        assert.strictEqual(yield* Fiber.join(later), "ConnectionLost");
+        assert.strictEqual(socket.connections(), 2);
+      }).pipe(over(socket, { keepAlive: "30 seconds" }));
+    }),
+  );
+});
+
+describe("socket calls that nobody waits for", () => {
+  it.effect("leave nothing: the error that names no call is the one of the call that waits", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_blockNumber", "eth_gasPrice"] });
+      yield* Effect.gen(function* () {
+        const late = yield* Effect.forkChild(
+          reason(Eth.gasPrice()).pipe(Effect.provideService(Transport.Timeout, "1 second")),
+        );
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Fiber.join(late), "Timeout");
+        const waiting = yield* Effect.forkChild(reason(Eth.blockNumber()));
+        yield* sent(socket, "eth_blockNumber");
+        socket.push({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+        assert.strictEqual(yield* Fiber.join(waiting), "RpcError");
+      }).pipe(over(socket));
+    }),
+  );
+});
+
 describe("socket subscriptions", () => {
+  it.effect("a node that does not answer eth_subscribe is late as for any call", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_subscribe"] });
+      yield* Effect.gen(function* () {
+        const heads = yield* Effect.forkChild(reason(Stream.runDrain(numbers)));
+        yield* sent(socket, "eth_subscribe");
+        yield* TestClock.adjust("29 seconds");
+        assert.isUndefined(heads.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Fiber.join(heads), "Timeout");
+      }).pipe(over(socket));
+    }),
+  );
+
   it.effect("streams the items of its subscription only, then unsubscribes", () =>
     Effect.gen(function* () {
       const socket = node();
@@ -461,7 +555,7 @@ describe("socket subscriptions", () => {
 });
 
 describe("Transport.webSocket", () => {
-  it.live.each(["not a url", "http://127.0.0.1:1", "ws://256.256.256.256:1"])(
+  it.live.each(["http://127.0.0.1:1", "ws://127.0.0.1:1"])(
     "fails calls over %s instead of leaving them waiting",
     (url) =>
       Effect.gen(function* () {

@@ -26,7 +26,7 @@ export const mark = (transport: Transport["Service"]): void => {
 export const moving = (transport: Transport["Service"]): boolean =>
   wallets.has(transport) && !chains.has(transport);
 
-/** Says which chain a transport is on, once its node was checked against it. */
+/** Says which chain a transport is given for: a node on another one answers nothing through it. */
 export const register = (transport: Transport["Service"], chain: Chain.Any): void => {
   chains.set(transport, chain);
 };

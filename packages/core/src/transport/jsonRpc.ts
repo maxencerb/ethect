@@ -6,6 +6,7 @@ import { Effect, Exit, Option, Predicate, Schema } from "effect";
 import * as RpcError from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { optional } from "../internal/schema.ts";
+import { toJson } from "../internal/untyped.ts";
 import type { Params } from "./Transport.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -52,8 +53,8 @@ const Envelope = Schema.Union([
 ]);
 const decodeEnvelope = Schema.decodeUnknownOption(Envelope);
 
-/** Reads one message, already parsed. */
-export const read = (message: unknown): Message =>
+/** Reads one message, already parsed. `http` is the HTTP error status it came with, if any. */
+export const read = (message: unknown, http?: RpcError.Http): Message =>
   Option.match(decodeEnvelope(message), {
     onNone: () => ({
       _tag: "Unreadable",
@@ -63,17 +64,31 @@ export const read = (message: unknown): Message =>
       if ("params" in envelope) return { _tag: "Notification", ...envelope.params };
       const outcome =
         "error" in envelope
-          ? Exit.fail(RpcError.fromWire(envelope.error))
+          ? Exit.fail(RpcError.fromWire(envelope.error, http))
           : Exit.succeed(envelope.result);
       return { _tag: "Answer", id: envelope.id, outcome };
     },
   });
 
+/** How much of an answer that cannot be read is said: enough to know a page of HTML. */
+const shown = 100;
+
+/** What an answer that cannot be read is, with the start of it as it came. */
+export const unreadable = (body: unknown): string => {
+  const said = typeof body === "string" ? body : JSON.stringify(toJson(body));
+  const line = said
+    .slice(0, 4 * shown)
+    .replace(/\s+/g, " ")
+    .trim();
+  if (line === "") return "The answer is empty, and not JSON-RPC";
+  return `The answer is not valid JSON-RPC: ${line.length > shown ? `${line.slice(0, shown)}…` : line}`;
+};
+
 /** The failure of an answer that is not what JSON-RPC allows there. */
 export const malformed = (body: unknown, cause?: unknown): TransportError =>
   new TransportError({
     reason: { _tag: "MalformedResponse", body },
-    message: "The answer is not valid JSON-RPC",
+    message: unreadable(body),
     cause,
   });
 

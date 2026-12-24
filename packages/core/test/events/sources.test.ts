@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
@@ -125,6 +125,26 @@ describe("Ev.filter", () => {
           assert.deepStrictEqual(seen, ["+1@100", "+2@101", "-1@100", "-2@101", "+3@100"]);
         }).pipe(over(node));
       }),
+  );
+
+  it.effect("keeps its filter when the node is over its rate, which is the failure", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const limited = RpcError.fromWire({ code: -32005, message: "rate limit exceeded" });
+      const busy = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_getFilterChanges"
+            ? Effect.fail(limited)
+            : node.transport.request(method, params),
+      });
+      const { fiber } = yield* watching(Ev.filter).pipe(
+        Effect.provideService(Transport.Transport, busy),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+      yield* poll;
+      assert.strictEqual(yield* Effect.flip(Fiber.join(fiber)), limited);
+      assert.strictEqual(node.called("eth_newFilter").length, 1);
+    }),
   );
 
   it.effect("gives a log the chain took back again, as removed, then the new ones", () =>
@@ -416,6 +436,8 @@ const pushing = (
   node: MockNode.MockNode,
   options: {
     readonly refuses?: boolean;
+    /** The node is over its rate when it is asked for a subscription. */
+    readonly limits?: boolean;
     /** The node answers `eth_subscribe` when the test says so, and not before. */
     readonly holds?: boolean;
   } = {},
@@ -432,6 +454,7 @@ const pushing = (
     if (message.method === "eth_unsubscribe") return answer(true);
     if (message.method === "eth_subscribe") {
       if (options.holds === true) return void held.push(message);
+      if (options.limits === true) return refuse({ code: -32005, message: "rate limit exceeded" });
       return options.refuses === true
         ? refuse({ code: -32601, message: "Method not found" })
         : answer(`0xsub${++subscriptions}`);
@@ -718,6 +741,19 @@ describe("Ev.subscription", () => {
         assert.strictEqual(sent("eth_subscribe").length, 1);
         assert.strictEqual(sent("eth_newFilter").length, 1);
       }).pipe(run, Effect.provideService(Block.Interval, "1 second"));
+    }),
+  );
+
+  it.effect("fails when the node is over its rate: that does not say it cannot push", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const { sent, run } = pushing(node, { limits: true });
+      yield* Effect.gen(function* () {
+        const { fiber } = yield* watching(Ev.subscription);
+        const error = yield* Effect.flip(Fiber.join(fiber));
+        assert.isTrue(error._tag === "RpcError" && error.reason._tag === "RateLimited");
+        assert.strictEqual(sent("eth_newFilter").length, 0);
+      }).pipe(run);
     }),
   );
 });

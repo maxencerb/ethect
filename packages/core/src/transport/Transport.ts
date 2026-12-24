@@ -34,7 +34,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import { rpcError, transportError } from "../errors/schemas.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import type { Chains, TransportUnknownChain } from "./chains.ts";
-import type { Transport } from "./service.ts";
+import type { Subscriptions, Transport } from "./service.ts";
 
 export { chainId } from "../internal/chainId.ts";
 export {
@@ -56,9 +56,12 @@ export { ipc } from "./ipc.ts";
 export { measured } from "./measured.ts";
 export { measuredSubscriptions } from "./measuredSubscriptions.ts";
 export { metrics } from "./metrics.ts";
+export { isTransient } from "./failures.ts";
 export { isNodeFailure } from "./nodeFailure.ts";
+export { Retries } from "./retries.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
+export { Timeout } from "./timeout.ts";
 export { webSocket } from "./webSocket.ts";
 export { weighted } from "./weighted.ts";
 export { wrap } from "./wrap.ts";
@@ -93,8 +96,8 @@ export interface Opened {
 }
 
 /**
- * Where a node is. A plain string says the URL is not a secret. A `Redacted` one (a URL
- * with an API key in it) is never written anywhere: not in a failure, a log or a span.
+ * Where a node is. A `Redacted` URL is a secret, such as one with an API key in it: nothing
+ * of it is written in a failure, a log or a span. A plain string is written by its host.
  */
 export type Url = string | Redacted.Redacted<string>;
 
@@ -110,6 +113,13 @@ export interface HttpOptions {
     readonly window?: Duration.Input;
     readonly maxSize?: number;
   };
+  /**
+   * Whether each request carries the trace it is part of, in the headers `traceparent` and
+   * `b3`: for a node of your own that records traces. `false` by default. The parent they name
+   * is the span of the request, `POST`. One request has one trace: a batch carries the trace of
+   * its first call. From a page, many nodes refuse a request that has them.
+   */
+  readonly traceHeaders?: boolean;
 }
 
 /** How a socket transport behaves over the life of its connection. */
@@ -179,8 +189,19 @@ export type Connector<R = never, Provided = Transport> = (
  */
 export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClient.HttpClient;
 
-/** What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. */
-export type Provides<Entry> = Entry extends Connected<any, infer Provided> ? Provided : Transport;
+/**
+ * What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. Of a
+ * condition, `url ? mainnet.pipe(Transport.webSocket(url)) : mainnet`, it is what both sides
+ * give.
+ */
+export type Provides<Entry> = [Entry] extends [Connected<any, Transport | Subscriptions>]
+  ? Transport | Subscriptions
+  : Transport;
+
+/** What a transport made of several gives: `Subscriptions` when one of them can push. */
+export type ProvidesSome<Members extends ReadonlyArray<Connector<any, any>>> = {
+  [Index in keyof Members]: Provides<ReturnType<Members[Index]>>;
+}[number];
 
 /** A request as a merged transport sees it. */
 export interface Request {
@@ -198,7 +219,7 @@ export interface Member {
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
 }
 
-/** Whether a failure is worth asking another member. */
+/** Whether a failure is worth asking again, of another member or of the same node. */
 export type When = (error: Error) => boolean;
 
 /** How `Transport.fallback` and `Transport.weighted` move on from a member that fails. */

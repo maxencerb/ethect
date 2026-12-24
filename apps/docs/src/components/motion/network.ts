@@ -1771,18 +1771,18 @@ export const network = {
     paths: [
       {
         label: "First use",
-        summary: "Select Base, verify the chain and read its height.",
+        summary: "Select Base and read its height, which is given once the chain is verified.",
         demo: {
           api: "Transport.chains → Transport.on(base)",
           moves: [
             ["pack", ["mainnet", "Base"], "Built", "0"],
             ["select", ["mainnet", "Base"], "Built", "Base"],
-            ["Base", "eth_chainId", "Chain", "0x2105"],
-            ["Base", "blockNumber", "Height", "0x69"],
+            ["Base", "blockNumber + chainId", "Height", "0x69"],
+            ["test", ["0x2105", "8453"], "Chain", "Base"],
             ["decode", "0x69", "Height", "105n"],
           ],
         },
-        names: ["Register", "Select", "Verify", "Read", "Decode"],
+        names: ["Register", "Select", "Read", "Verify", "Decode"],
         steps: [
           [
             "Program",
@@ -1796,13 +1796,13 @@ export const network = {
           ],
           [
             "Node",
-            "Answer `eth_chainId` with `0x2105`, the expected ID for Base.",
-            "eth_chainId: 0x2105",
+            "Receive `eth_blockNumber`, with `eth_chainId` beside it the first time.",
+            "eth_blockNumber",
           ],
           [
             "Transport",
-            "Keep the transport for `8453` and send `eth_blockNumber` over it.",
-            "eth_blockNumber",
+            "Give the height once `0x2105` is known to be Base. The question is not asked again.",
+            "eth_chainId: 0x2105",
           ],
           ["Program", "Decode the height for `onBase`.", "onBase: bigint"],
         ],
@@ -1884,7 +1884,7 @@ export const network = {
             "Ask the first available Base node for `eth_blockNumber`.",
             "eth_blockNumber",
           ],
-          ["Node", "Refuse the request with `LimitExceeded`.", "LimitExceeded"],
+          ["Node", "Refuse the request with `RateLimited`.", "RateLimited"],
           [
             "Transport",
             "Put that node last for 30 seconds by default and try the public node.",
@@ -1892,7 +1892,7 @@ export const network = {
           ],
           [
             "Node",
-            "Confirm Base with `eth_chainId` on first use, then return the height.",
+            "Return the height, and confirm Base with `eth_chainId` beside it on first use.",
             "Backup node height",
           ],
           [
@@ -1994,21 +1994,21 @@ export const network = {
           api: "Transport.fromLayer(Canned)",
           moves: [
             ["pack", ["Base", "Canned"], "Target", "Mock"],
-            ["Mock", "eth_chainId", "Chain", "0x2105"],
             ["store", "blockNumber", "Read", "Ready"],
+            ["Mock", "eth_chainId", "Chain", "0x2105"],
             ["Mock", "blockNumber", "Read", "0x10"],
             ["decode", "0x10", "Read", "16n"],
           ],
         },
-        names: ["Build", "Verify", "Read", "Reply", "Decode"],
+        names: ["Build", "Read", "Verify", "Reply", "Decode"],
         steps: [
           ["Program", "Attach `Canned` to Base with `Transport.fromLayer`.", "Transport.fromLayer"],
+          ["Program", "Run `Call.blockNumber` on the transport.", "Call.blockNumber"],
           [
             "Service",
-            "Answer the layer’s `eth_chainId` check from the table with `0x2105`.",
+            "Answer `eth_chainId`, which the first request takes with it, with `0x2105`.",
             "eth_chainId: 0x2105",
           ],
-          ["Program", "Run `Call.blockNumber` on the checked transport.", "Call.blockNumber"],
           [
             "Service",
             "Return `0x10` for `eth_blockNumber` from the same table.",
@@ -2042,34 +2042,38 @@ export const network = {
     ],
   },
   "reference/transport/layer": {
-    question: "What must the node tell the layer before a read can run?",
+    question: "What must the node tell the layer before a read is answered?",
     paths: [
       {
         label: "Matching ID",
-        summary: "Verify Base’s chain ID before reading its height.",
+        summary: "Read Base’s height, given once its chain ID is verified.",
         demo: {
           api: "Transport.layer(base)",
           moves: [
             ["store", "Base", "Expected", "8453"],
-            ["Node", "eth_chainId", "Reply", "0x2105"],
+            ["Node", "blockNumber + chainId", "Height", "0x69"],
             ["test", ["8453", "8453"], "Chain", "Base"],
-            ["Node", "blockNumber", "Reply", "0x69"],
+            ["decode", "0x69", "Height", "105n"],
           ],
         },
-        names: ["Check", "Decode", "Defaults", "Read"],
+        names: ["Build", "Read", "Check", "Height"],
         steps: [
           [
-            "Transport",
-            "Ask the configured node for `eth_chainId` as `Transport.layer` builds.",
-            "eth_chainId",
-          ],
-          ["Node", "Return `0x2105`, which decodes to Base’s ID, `8453`.", "0x2105 → 8453"],
-          [
             "Program",
-            "Keep Base’s ID, block time and Multicall3 address on the transport.",
-            "Base defaults",
+            "Build the layer with Base’s ID, block time and Multicall3 address. Nothing is sent.",
+            "Transport.layer(base)",
           ],
-          ["Node", "Answer `eth_blockNumber` for the example’s first read.", "eth_blockNumber"],
+          [
+            "Node",
+            "Receive `eth_blockNumber`, the first read, with `eth_chainId` beside it.",
+            "Two requests at once",
+          ],
+          [
+            "Transport",
+            "Compare `0x2105` with Base’s ID, `8453`. The node is not asked again.",
+            "0x2105 → 8453",
+          ],
+          ["Program", "Receive the height, now that the chain is the right one.", "105n"],
         ],
       },
       {
@@ -2079,47 +2083,51 @@ export const network = {
           api: "Transport.layer(base)",
           moves: [
             ["store", "Base", "Expected", "8453"],
-            ["Node", "eth_chainId", "Reply", "0x1"],
+            ["Node", "blockNumber + chainId", "Replies", "0x69 · 0x1"],
             ["test", ["1", "8453"], "Chain", "Mismatch", true],
           ],
         },
-        names: ["Check", "Mainnet", "Reject"],
+        names: ["Build", "Read", "Reject"],
         steps: [
-          ["Transport", "Check the node configured for Base with `eth_chainId`.", "eth_chainId"],
-          ["Node", "Answer `0x1` for Ethereum mainnet instead of Base.", "Mainnet: 0x1"],
+          ["Program", "Build the layer for Base. Nothing is sent.", "Transport.layer(base)"],
           [
-            "Program",
-            "Fail with `TransportUnknownChain` before asking for the height.",
-            "TransportUnknownChain",
+            "Node",
+            "Answer the read, and `0x1` to `eth_chainId`: this is Ethereum mainnet.",
+            "Mainnet: 0x1",
+          ],
+          [
+            "Transport",
+            "Fail the read with `TransportError`. The height of mainnet is not given.",
+            "TransportError",
           ],
         ],
       },
       {
         label: "No answer",
-        summary: "See how an unchecked transport proceeds when the initial check gets no reply.",
+        summary: "Read from a node that is away for a second: the read is asked again.",
         demo: {
           api: "Transport.layer(base)",
           moves: [
-            ["Node", "eth_chainId", "Reply", "Timeout", true],
-            ["store", "8453", "Chain", "Unchecked"],
-            ["Node", "blockNumber", "Height", "No reply", true],
+            ["Node", "blockNumber + chainId", "Replies", "None", true],
+            ["wait", "250 ms", "Tries left", "2"],
+            ["Node", "blockNumber + chainId", "Replies", "0x69 · 0x2105"],
           ],
         },
-        names: ["Failure", "Continue", "Read"],
+        names: ["Failure", "Wait", "Again"],
         steps: [
           [
             "Transport",
-            "Fail to reach the node for the initial `eth_chainId` check.",
+            "Send the first read and `eth_chainId`, and find the node unreachable.",
             "Node unreachable",
           ],
           [
-            "Program",
-            "Keep the transport with Base’s settings, but without a verified ID.",
-            "Unchecked transport",
+            "Transport",
+            "Wait about 250 ms, the first pause of `Transport.Retries`.",
+            "Transport.Retries",
           ],
           [
-            "Transport",
-            "Try `eth_blockNumber` and fail that read if the node is still down.",
+            "Node",
+            "Answer both. The height is given, and the program saw no failure.",
             "eth_blockNumber",
           ],
         ],
@@ -2287,12 +2295,88 @@ export const network = {
       },
     ],
   },
+  "reference/transport/retries": {
+    question: "Which requests are sent again, and when does it stop?",
+    paths: [
+      {
+        label: "A read",
+        summary: "Ask a node that is over its rate for a balance, until it answers.",
+        demo: {
+          api: "Transport.Retries",
+          moves: [
+            ["Node", "eth_call", "Reply", "429", true],
+            ["wait", "250 ms", "Tries left", "2"],
+            ["Node", "eth_call", "Reply", "429", true],
+            ["wait", "500 ms", "Tries left", "1"],
+            ["Node", "eth_call", "Reply", "0x2a"],
+            ["decode", "0x2a", "Balance", "42n"],
+          ],
+        },
+        names: ["Refused", "Wait", "Refused", "Wait", "Reply", "Balance"],
+        steps: [
+          ["Node", "Refuse `eth_call` with HTTP 429. It did not run it.", "RateLimited"],
+          ["Transport", "Wait about 250 ms.", "250 ms"],
+          ["Node", "Refuse the same `eth_call` a second time.", "RateLimited"],
+          ["Transport", "Wait twice as long, about 500 ms.", "500 ms"],
+          ["Node", "Answer the third request.", "eth_call"],
+          ["Program", "Receive the balance. It saw no failure.", "42n"],
+        ],
+      },
+      {
+        label: "A transaction",
+        summary: "Lose the connection while a transaction is sent, and stop there.",
+        demo: {
+          api: "Eth.sendRawTransaction",
+          moves: [
+            ["Node", "0x02…ab", "Reply", "Lost", true],
+            ["store", "ConnectionLost", "Tries left", "0", true],
+          ],
+        },
+        names: ["Send", "Stop"],
+        steps: [
+          [
+            "Node",
+            "The connection drops before the answer. The transaction may have arrived.",
+            "ConnectionLost",
+          ],
+          [
+            "Program",
+            "Receive the failure at once. Whether to send again is for the program to say.",
+            "Not sent again",
+          ],
+        ],
+      },
+      {
+        label: "The server says when",
+        summary: "Wait as long as the header `Retry-After` asks for.",
+        demo: {
+          api: "Transport.Retries",
+          moves: [
+            ["Node", "eth_call", "Reply", "429 · 3 s", true],
+            ["wait", "3 s", "Tries left", "2"],
+            ["Node", "eth_call", "Reply", "0x2a"],
+          ],
+        },
+        names: ["Refused", "Wait", "Reply"],
+        steps: [
+          ["Node", "Refuse with HTTP 429 and `Retry-After: 3`.", "Retry-After: 3"],
+          [
+            "Transport",
+            "Wait 3 seconds, and not 250 ms. More than 10 seconds would fail at once.",
+            "3 seconds",
+          ],
+          ["Node", "Answer the same request.", "eth_call"],
+        ],
+      },
+    ],
+  },
   "reference/transport/wrap": {
     question: "When does a request wrapper call the next transport?",
     paths: [
       {
         label: "Forward and log",
-        summary: "Forward both the chain check and the block read while logging their methods.",
+        summary:
+          "Forward the first read and the chain check it takes with it, and log their methods.",
         demo: {
           api: "Transport.wrap → logged",
           moves: [
@@ -2312,7 +2396,7 @@ export const network = {
           ],
           [
             "Transport",
-            "Pass the layer’s `eth_chainId` check through `next(request)`.",
+            "Pass `eth_chainId`, asked with the first request, through `next(request)`.",
             "next(request)",
           ],
           [

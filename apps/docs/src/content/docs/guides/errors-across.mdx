@@ -73,7 +73,7 @@ export const messageOf = (error: unknown) =>
     // by its tag
     Effect.catchTag("EnforcedPause", () => Effect.succeed("The vault is paused")),
     // by the reason of a failure that has several
-    Effect.catchReason("RpcError", "LimitExceeded", () => Effect.succeed("The node is busy")),
+    Effect.catchReason("RpcError", "RateLimited", () => Effect.succeed("The node is busy")),
     // every failure has a message, and data that is no failure is a `SchemaError`
     Effect.catch((failure) => Effect.succeed(failure.message)),
   );
@@ -224,7 +224,7 @@ A failure that holds another crosses with what can be written of it.
 
 | Field | Where it was made | After a trip |
 | --- | --- | --- |
-| `TransportError.cause` | the HTTP client's or the socket's own error, which holds the URL | absent: it is never written |
+| `TransportError.cause` | the messages of the HTTP client, the socket and the system, without the URL | absent: it is never written |
 | `SignerError.cause` | an `RpcError` or a `CodecError` | the same class, with its fields |
 | `TxReverted.cause` | an `RpcError` | the same class |
 | `CodecError.cause` | the `SchemaError` of an answer that does not decode | an `Error` with the same name and message, and no `issue` |
@@ -256,10 +256,10 @@ export const Node = Layer.unwrap(
 ```
 
 - **Read the URL with `Config.Redacted`.** A failure of a `Redacted` URL names it
-  `<redacted>`: its message, the body of an `HttpStatus`, nothing holds it. A plain string URL
-  is written in the message as it is.
-- **The `cause` of a `TransportError` is never written.** It is the HTTP client's own error,
-  which holds the URL.
+  `<redacted>`: its message, the body of an `HttpStatus`, nothing holds it. The host of a plain
+  string URL is in the message.
+- **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
+  client and the system, which can contain an internal address.
 - **What a node sent is passed on.** The `data` of an `RpcError` and the `value` of a
   `CodecError` are what the node answered, as JSON. A node that echoes a secret in its answer
   puts it there: point a server at a node you trust.

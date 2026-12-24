@@ -334,6 +334,7 @@ export const parts = [
               { label: "ipc", slug: "reference/transport/ipc" },
               { label: "eip1193", slug: "reference/transport/eip1193" },
               { label: "fallback, weighted, custom", slug: "reference/transport/fallback" },
+              { label: "Retries, Timeout", slug: "reference/transport/retries" },
               { label: "wrap", slug: "reference/transport/wrap" },
               { label: "wrapSubscriptions", slug: "reference/transport/wrap-subscriptions" },
               { label: "measured", slug: "reference/transport/measured" },

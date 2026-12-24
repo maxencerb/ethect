@@ -152,6 +152,37 @@ describe("types", () => {
     >();
   });
 
+  it("a condition gives what both of its sides give, and needs what either needs", () => {
+    const url = undefined as string | undefined;
+    const maybe = url ? mainnet.pipe(Transport.webSocket(url)) : mainnet;
+    type Given<Provided> = Layer.Layer<
+      Provided,
+      Transport.UnknownChain,
+      HttpClient.HttpClient | Socket.WebSocketConstructor
+    >;
+    // with no URL, nothing pushes
+    expectTypeOf(Transport.bare(maybe)).toEqualTypeOf<Given<Transport.Transport>>();
+    expectTypeOf(Transport.layer(maybe)).toEqualTypeOf<Given<Transport.Transport | Call.Reader>>();
+    expectTypeOf(Transport.layer(maybe.pipe(Transport.measured))).toEqualTypeOf<
+      Given<Transport.Transport | Call.Reader>
+    >();
+    // two that push, whichever is taken
+    const either = url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.ipc());
+    expectTypeOf(Transport.bare(either)).toEqualTypeOf<
+      Layer.Layer<
+        Transport.Transport | Transport.Subscriptions,
+        Transport.UnknownChain,
+        Socket.WebSocketConstructor | Socket.Socket
+      >
+    >();
+    // and so for a member of several
+    const http = Transport.http("http://localhost:8545");
+    const member = url ? Transport.webSocket(url) : http;
+    expectTypeOf(Transport.fallback([http, member])).toEqualTypeOf<
+      Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor>
+    >();
+  });
+
   it("several transports as one need what their members need, and push when one of them does", () => {
     type Pushing = Transport.Transport | Transport.Subscriptions;
     const http = Transport.http("http://localhost:8545");
@@ -595,9 +626,10 @@ describe("types of the main APIs", () => {
     >();
     // one transport of the list, as its layer
     const [, second] = list;
+    // it may be the one over HTTP: nothing says that it pushes
     expectTypeOf(Transport.layer(second!)).toEqualTypeOf<
       Layer.Layer<
-        Transport.Transport | Transport.Subscriptions | Call.Reader,
+        Transport.Transport | Call.Reader,
         Transport.UnknownChain,
         HttpClient.HttpClient | Socket.WebSocketConstructor
       >

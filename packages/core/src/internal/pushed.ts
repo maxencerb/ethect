@@ -4,6 +4,8 @@
  */
 import { Data, Effect, Stream } from "effect";
 import type * as Subscription from "../rpc/Subscription.ts";
+import { isGone, isRateLimited } from "../transport/failures.ts";
+import { hereOf, onceHere } from "../transport/here.ts";
 import type { Error, Subscriptions } from "../transport/service.ts";
 import { ask } from "./ask.ts";
 import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
@@ -11,10 +13,10 @@ import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
 /**
  * Whether a failure of `eth_subscribe` says that the node does not push: it answered with an
  * error, or with what is no answer. Most wallets do, behind a provider that takes
- * subscriptions and has none.
+ * subscriptions and has none. One that is over its rate said nothing of it.
  */
 export const refusesToPush = (error: Error): boolean =>
-  error._tag === "RpcError" || error.reason._tag === "MalformedResponse";
+  (error._tag === "RpcError" && !isRateLimited(error)) || error.reason._tag === "MalformedResponse";
 
 /** How the subscription of a node that does not push ends: whoever watches asks instead. */
 export class Refused extends Data.TaggedError("Refused") {}
@@ -37,6 +39,7 @@ export const opened = <Kind extends Subscription.Any>(
     Effect.map(ask(encode(trimEnd(args))), (params: ReadonlyArray<unknown>) =>
       subscriptions.opened([kind.kind, ...params]).pipe(
         Stream.catchIf(refusesToPush, () => Stream.fail(new Refused())),
+        onceHere(hereOf(subscriptions)),
         // an item that does not read is a failure of the transport, as for a call
         Stream.map(({ items }) => Stream.mapEffect(items, (item) => ask(decode(item)))),
       ),
@@ -51,8 +54,4 @@ export const opened = <Kind extends Subscription.Any>(
  */
 export const untilItGoes = <A, R>(
   onOneConnection: Stream.Stream<A, Error, R>,
-): Stream.Stream<A, Error, R> =>
-  Stream.catchReasons(onOneConnection, "TransportError", {
-    ConnectionLost: () => Stream.never,
-    Unreachable: () => Stream.never,
-  });
+): Stream.Stream<A, Error, R> => Stream.catchIf(onOneConnection, isGone, () => Stream.never);

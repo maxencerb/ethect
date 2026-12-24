@@ -43,9 +43,10 @@ Three things make the layer of `main.ts`.
 | `mainnet.pipe(Transport.http(url))` | mainnet, reached at that URL |
 | `Transport.layer(…)` | the `Layer` the program is provided with: the transport, and the [reader](/reference/call/reader/) that sends reads |
 
-- **The node is asked which chain it is on, once.** When the layer is built, with
-  `eth_chainId`. The URL of another chain fails there with `TransportUnknownChain`, before
-  anything is read from it.
+- **The node is asked which chain it is on, once.** With the first request, by `eth_chainId`.
+  Building the layer asks nothing, so a node that is away does not stop a program from
+  starting. With a URL of another chain, every request fails. No answer of it reaches your
+  program, and no transaction is sent to it.
 - **The chain says what is true of every node of it**: where Multicall3 is, and how often a
   block comes. The transport starts with that, and does not have to find it out. See
   [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
@@ -68,6 +69,32 @@ const Public = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer
 
 A public URL is rate limited. It is for trying something: an application gives its own.
 
+### A URL from the environment
+
+A page often has a URL in production and none on a new machine. When the URL is absent, leave
+the transport out: the chain is then read at its public URL.
+
+```ts {10}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// Vite:    import.meta.env.VITE_RPC_URL
+// Next.js: process.env.NEXT_PUBLIC_RPC_URL
+declare const url: string | undefined;
+
+const chain = url ? mainnet.pipe(Transport.http(url)) : mainnet;
+
+const Node = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+By default, Vite types its variables as `any`, so the code compiles without the condition. An
+absent URL then fails the layer with `TransportUnknownChain`, and the message says what to do.
+A URL in a page is public, with its key: restrict the key to your domain where the provider
+allows it. On a server, read a URL with a key as a secret, so that no failure or log shows it:
+[`Config.Redacted`](/reference/transport/http/#a-url-with-a-key-in-it).
+
 ## Choosing one
 
 | You have | Use | Subscriptions |
@@ -83,9 +110,12 @@ Start with HTTP. Move to a socket when you need events pushed, or a
 ### HTTP
 
 `main.ts` above. The transport POSTs each call with the `HttpClient` you give it, and
-`FetchHttpClient.layer` uses the global `fetch`. Headers, retries and
+`FetchHttpClient.layer` uses the global `fetch`. Headers and
 [batching](/rpc/guides/batching/) are on the [`Transport.http`](/reference/transport/http/)
 page.
+
+The same line works in a page. Public nodes accept requests from any site. Your own Geth node
+needs `--http.corsdomain`, and `--ws.origins` for a WebSocket.
 
 ### WebSocket
 
@@ -178,11 +208,49 @@ const Mainnet = Transport.layer(
   an HTTP error, it is over its limit), the second is asked, and the first is asked after it
   for 30 seconds.
 - **A revert is an answer.** The second node would say the same: it is not asked.
+- **Signed bytes go to the second node, and `eth_sendTransaction` does not.** The first one may
+  have signed and sent it: see
+  [what is given to a second node](/reference/transport/fallback/#what-is-given-to-a-second-node).
 - **Two more ways.** `Transport.weighted` shares the requests between the nodes, and
   `Transport.custom` sends each request where a function says.
 
 An app on several chains gives them all at once, with
 [`Transport.chains`](/reference/transport/chains/): see [Several chains](/guides/multi-chain/).
+
+## When a node fails
+
+A public node refuses a request now and then, and a connection drops. The layer of a chain deals
+with the common cases.
+
+| What happened | What the layer does |
+| --- | --- |
+| a read: the node is over its rate, is not reached, or answers HTTP 408 or 5xx | asks again, up to 3 times: after 250 ms, 500 ms and 1 s. A `Retry-After` of up to 10 seconds is waited for |
+| the node says nothing for 30 seconds | fails with `Timeout`. The node may still be working on it |
+| a transaction, a signature or a prompt fails | does not ask that node again: the first one may have arrived |
+| a revert, or another answer of the node | gives it to you: it would be the same |
+| the node is on another chain | fails every request with `WrongChain`: it is a mistake in the URL |
+| there are several nodes | asks the next one at once. The pauses come when all of them failed |
+
+**When both nodes are down**, a read fails after about 2 seconds, with the last failure. When they
+say nothing, each one takes its 30 seconds, and the read is not asked again. Give them less time
+with `Transport.Timeout`, and the whole call a limit with `Effect.timeout`.
+
+```ts {9-10}
+import { Effect } from "effect";
+import { type Address, Erc20, Transport } from "@ethect/core";
+
+// a number on a page: shown within 2 seconds, or not at all
+const supplyOf = (token: Address.Address) =>
+  Erc20(token)
+    .totalSupply()
+    .pipe(
+      Effect.provideService(Transport.Retries, { when: () => false }),
+      Effect.provideService(Transport.Timeout, "2 seconds"),
+    );
+```
+
+[`Transport.Retries`](/reference/transport/retries/) sets both for a program, and lists the
+methods that count as reads.
 
 ## The program does not change
 
@@ -239,28 +307,6 @@ await runtime.dispose();
 | one script | once, around the whole program, before `Effect.runPromise` |
 | an app that runs effects from event handlers | in a `ManagedRuntime`, and run every effect through it |
 | a test | in the test's layer: see [Testing](/guides/testing/) |
-
-## Timeouts and retries
-
-No transport gives up on a slow call, or sends a failed one again to the same node. Both are
-one line on the call, where you know whether repeating is safe.
-
-```ts {6-11}
-import { Effect, Schedule } from "effect";
-import { supply } from "./supply";
-
-const patient = supply.pipe(
-  // a read: safe to repeat
-  Effect.retry({
-    while: (error) => error._tag === "TransportError",
-    schedule: Schedule.exponential("200 millis"),
-    times: 3,
-  }),
-  Effect.timeoutOption("5 seconds"), // None when the node took too long
-);
-```
-
-A timeout interrupts the call: over HTTP the request is aborted.
 
 ## Measure a transport
 
