@@ -5,7 +5,7 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { Chain, KEY_FILE, PAYER } from "../contracts/local.ts";
 import { parse } from "../src/file.ts";
-import { ALICE, holdings, setUp } from "./support.ts";
+import { ALICE, holdings, setUp, silentNode } from "./support.ts";
 
 const HEADER = "to,amount,token\n";
 
@@ -58,6 +58,33 @@ bob.eth,1,USDC
       assert.include(run.output(), "a text of 66 characters");
       assert.notInclude(run.output(), "ac09");
     }),
+  );
+
+  it.effect(
+    "does not show a secret that is in another column, and does not ask the node of it",
+    () =>
+      Effect.gen(function* () {
+        const digits = "ac09".repeat(16);
+        const phrase = "test test test test test test test test test test test junk";
+        const { start } = yield* setUp(
+          `${HEADER}0x${digits},1,USDC\n${digits},1,USDC\n${phrase},1,USDC\nalice.eth,1,0x${digits}\nalice.eth,1,${digits}\n`,
+        );
+        const { url, asked } = yield* silentNode({ takes: true });
+        const run = yield* start({ url });
+        assert.strictEqual(yield* run.ended, 1);
+        const lines = run.output().trim().split("\n");
+        const numbers = lines.map((line) => Number(/^line (\d+):/.exec(line)?.[1]));
+        assert.deepStrictEqual(numbers, [2, 3, 4, 5, 6], run.output());
+        assert.notInclude(run.output(), "ac09");
+        assert.notInclude(run.output(), "junk");
+        // the names were asked, as text in hex: a name goes to the node as it is
+        const inHex = (text: string) => Buffer.from(text).toString("hex");
+        assert.include(asked(), inHex("alice"));
+        for (const secret of ["ac09ac09", "junk"]) {
+          assert.notInclude(asked(), secret);
+          assert.notInclude(asked(), inHex(secret));
+        }
+      }),
   );
 
   it.effect("shows who gets what, and stops there with --dry-run", () =>

@@ -117,11 +117,12 @@ export const setUp = (payroll: string) =>
 
 /**
  * A node that leaves each transaction it is sent without an answer, after it took it or not. Reads
- * are answered.
+ * are answered. `asked` is all it was sent.
  */
 export const silentNode = ({ takes }: { readonly takes: boolean }) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
+    const bodies: Array<string> = [];
     let hear = () => {};
     const heard = new Promise<void>((resolve) => (hear = resolve));
     const server = yield* Effect.acquireRelease(
@@ -130,6 +131,7 @@ export const silentNode = ({ takes }: { readonly takes: boolean }) =>
           const chunks: Array<Buffer> = [];
           for await (const chunk of request) chunks.push(chunk);
           const body = Buffer.concat(chunks).toString();
+          bodies.push(body);
           const isSend = body.includes("eth_sendRawTransaction");
           if (!isSend || takes) {
             const headers = { "content-type": "application/json" };
@@ -148,7 +150,11 @@ export const silentNode = ({ takes }: { readonly takes: boolean }) =>
         }),
     );
     const { port } = server.address() as AddressInfo;
-    return { url: `http://127.0.0.1:${port}`, heard: Effect.promise(() => heard) };
+    return {
+      url: `http://127.0.0.1:${port}`,
+      heard: Effect.promise(() => heard),
+      asked: () => bodies.join("\n"),
+    };
   });
 
 /** What an account has. */
