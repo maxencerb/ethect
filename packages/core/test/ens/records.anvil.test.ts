@@ -148,20 +148,25 @@ anvil("the records of a name", (it) => {
     }),
   );
 
-  it.effect("a name whose records are kept elsewhere fails, and says so, before any call", () =>
-    Effect.gen(function* () {
-      const { alice, names, node, registry } = yield* setup;
-      const offchain = yield* deploy(Offchain);
-      yield* as(alice)([Registry(registry).setResolver(node, offchain)]);
-      const found = yield* Ens.resolver("alice.eth").pipe(Effect.provide(names));
-      assert.deepStrictEqual(found, Option.some({ address: offchain, takes: "nothing" } as const));
-      const error = yield* Ens.records("alice.eth").pipe(Effect.provide(names), Effect.flip);
-      assert.strictEqual(error._tag, "EnsError");
-      assert.strictEqual(
-        error.message,
-        `The resolver of alice.eth, ${offchain}, takes no record on this chain: they are kept elsewhere`,
-      );
-    }),
+  it.effect(
+    "a name whose resolver has no function to write with fails, and says so, before any call",
+    () =>
+      Effect.gen(function* () {
+        const { alice, names, node, registry } = yield* setup;
+        const offchain = yield* deploy(Offchain);
+        yield* as(alice)([Registry(registry).setResolver(node, offchain)]);
+        const found = yield* Ens.resolver("alice.eth").pipe(Effect.provide(names));
+        assert.deepStrictEqual(
+          found,
+          Option.some({ address: offchain, takes: "nothing" } as const),
+        );
+        const error = yield* Ens.records("alice.eth").pipe(Effect.provide(names), Effect.flip);
+        assert.strictEqual(error._tag, "EnsError");
+        assert.strictEqual(
+          error.message,
+          `The resolver of alice.eth, ${offchain}, has no function Ens.records can write with: give the name another resolver in the ENS app, or change the record where it is kept`,
+        );
+      }),
   );
 });
 

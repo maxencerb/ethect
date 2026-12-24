@@ -24,7 +24,7 @@ export const read = ({ call }: Following) => {
         Effect.fail(by === "gateway" ? gateway(message) : resolver(message)),
       ),
   };
-  const reading = readBy(how as Call.How);
+  const reading = readBy(how as Pick<Call.Reader, "call">);
   return <A, E>(
     call: Call.View<A, E>,
   ): Effect.Effect<A, E | Call.Error | EnsError, Transport.Transport> => unpiped(reading(call));

@@ -5,7 +5,8 @@
  * takes "node"     a resolver of ENSv1: setText(bytes32 node, ...), setAddr(bytes32 node, address)
  * takes "name"     a resolver of ENSv2: setText(bytes name, ...), setAddress(bytes name, ...),
  *                  the name as DNS writes it
- * takes "nothing"  a resolver that has neither: its records are kept elsewhere
+ * takes "nothing"  a resolver that has neither: its records are kept elsewhere, or it is from
+ *                  before 2020
  * ```
  */
 import { Effect, Option } from "effect";
@@ -65,7 +66,7 @@ export interface Resolver {
   readonly address: Address.Address;
   /**
    * `"node"`: by the hash of the name (`Ens.namehash`), as the resolvers of ENSv1 do. `"name"`:
-   * by the name itself, as those of ENSv2 do. `"nothing"`: it takes none on this chain.
+   * by the name itself, as those of ENSv2 do. `"nothing"`: it has no function `Ens.records` knows.
    */
   readonly takes: "node" | "name" | "nothing";
 }
@@ -109,7 +110,7 @@ export const resolverOf = (
     for (let relays = 0; ; relays++) {
       if (Option.isNone(address) || isZero(address.value)) return Option.none();
       const to = address.value;
-      const [behind, name, node] = yield* Effect.all(
+      const [behind, takesName, takesNode] = yield* Effect.all(
         [
           asked({ to, data: Universal.getResolver(encoded) }),
           has(to, SET_TEXT_BY_NAME),
@@ -119,7 +120,7 @@ export const resolverOf = (
       );
       // the address of a resolver on another chain is none on this one
       if (Option.isNone(behind) || behind.value.offchain || relays === MAX_RELAYS) {
-        const takes = name ? "name" : node ? "node" : "nothing";
+        const takes = takesName ? "name" : takesNode ? "node" : "nothing";
         return Option.some<Resolver>({ address: to, takes });
       }
       address = Option.some(behind.value.resolver);
@@ -137,7 +138,7 @@ export const recordsOf = Effect.fnUntraced(function* (
     return yield* Effect.fail(failed(`${name} has no resolver: it has to be given one first`));
   const { address: to, takes } = found.value;
   if (takes === "nothing") {
-    const message = `The resolver of ${name}, ${to}, takes no record on this chain: they are kept elsewhere`;
+    const message = `The resolver of ${name}, ${to}, has no function Ens.records can write with: give the name another resolver in the ENS app, or change the record where it is kept`;
     return yield* Effect.fail(failed(message));
   }
   const encoded = dnsEncoded(name);

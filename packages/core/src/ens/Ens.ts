@@ -94,7 +94,7 @@ export const resolver = (
  * ```
  *
  * It fails with an `EnsError` `"Resolver"` for a name that has no resolver, and for one whose
- * resolver has no function that writes on this chain.
+ * resolver has no function this can write with.
  *
  * ```text
  * service   Ens
