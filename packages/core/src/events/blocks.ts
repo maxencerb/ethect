@@ -6,7 +6,7 @@
  * another one took its place, or the node has none at that height yet. The
  * last one says nothing of the chain, and is waited for.
  */
-import { Effect, Schedule } from "effect";
+import { Duration, Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
@@ -54,15 +54,23 @@ export const bound = (
   typeof block === "object" ? numberOf(block) : Effect.succeed(block);
 
 /**
- * The block at a height. A node that has none there yet, as one of several behind a URL that is
- * behind the others, is asked again each second, for half a minute. None when it never came.
+ * How long a node is given to get what another one behind the same URL has: a block, or its logs.
+ * It is five blocks of Ethereum.
+ */
+export const patience = Duration.seconds(60);
+
+/** When it is asked again meanwhile: after 250 ms, after 500 ms, then each second. */
+const waiting = Schedule.min([
+  Schedule.exponential("250 millis"),
+  Schedule.spaced("1 second"),
+]).pipe(Schedule.upTo({ duration: patience }));
+
+/**
+ * The block at a height. A node that has none there yet is asked again, for {@link patience}. None
+ * when it never came.
  */
 export const arrived = (number: bigint): Effect.Effect<Head | undefined, Error, Transport> =>
-  Effect.repeat(byNumber(number), {
-    while: (head) => head === undefined,
-    schedule: Schedule.spaced("1 second"),
-    times: 30,
-  });
+  Effect.repeat(byNumber(number), { while: (head) => head === undefined, schedule: waiting });
 
 /** What a watcher fails with when a node never gets to a block that was read before. */
 export const isBehind = (read: string): Effect.Effect<never, Error, Transport> =>
@@ -75,44 +83,44 @@ export const isBehind = (read: string): Effect.Effect<never, Error, Transport> =
     ),
   );
 
-/** How long a node is given to get a block that another one already has: 250 ms, 500 ms, 1 s. */
-const arrival = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3)]);
+/**
+ * What a node answers when it will never read a block, however long it is given: it does not have
+ * the method, it could not read the request, or the block holds more logs than it gives. What is
+ * not sure is left out. `InvalidInput` is "header not found", and `InvalidParams` was seen with
+ * "requested block range is in the future".
+ */
+const forGood: ReadonlySet<string> = new Set([
+  "MethodNotFound",
+  "MethodNotSupported",
+  "UnsupportedMethod",
+  "ParseError",
+  "InvalidRequest",
+  "JsonRpcVersionNotSupported",
+  "LimitExceeded",
+]);
+
+/** Whether a node that refused a block may read it in a moment: it may not have it yet. */
+const mayHaveIt = (error: Error): boolean =>
+  error._tag === "RpcError" && !forGood.has(error.reason._tag) && !refusesAll(error);
 
 /**
- * What the read of one block by its hash gave, or `undefined` when the node refused it and has
- * another block at its height: the chain replaced it, and the block that took its place comes
- * with a next head.
+ * What the read of one block by its hash gave, or `undefined` when the chain replaced the block:
+ * the one that took its place comes with a next head.
  *
  * A block that is refused may not have reached the node that was asked: behind one URL there are
- * often several, and the one that showed the block is ahead of the others. It is asked for
- * again, for about two seconds. Then a block that no node has is taken for replaced. A refusal
- * that no block changes, and one that lasts for a block that is there, is the failure.
+ * often several, and the one that showed the block is ahead of the others. While the block is
+ * on the chain, or none is at its height, it is asked for again for {@link patience}. Then a block
+ * that no node has is taken for replaced, and one that is there fails with the refusal.
  */
 export const onChain = <A, R>(
   block: Block,
   read: Effect.Effect<A, Error, R>,
 ): Effect.Effect<A | undefined, Error, R | Transport> =>
-  Effect.suspend(() => {
-    let isThere = true;
-    return Effect.catchTag(read, "RpcError", (refusal) =>
-      Effect.flatMap(byNumber(block.number), (now) => {
-        isThere = now !== undefined;
-        return isThere && now?.hash !== block.hash
-          ? Effect.succeed(undefined)
-          : Effect.fail(refusal);
-      }),
-    ).pipe(
-      Effect.retry({
-        while: (error) =>
-          error._tag === "RpcError" && error.reason._tag !== "LimitExceeded" && !refusesAll(error),
-        schedule: arrival,
-      }),
-      Effect.catchIf(
-        () => !isThere,
-        () => Effect.succeed(undefined),
-      ),
-    );
-  });
+  Effect.catchIf(read, mayHaveIt, (refusal) =>
+    Effect.flatMap(arrived(block.number), (now) =>
+      now?.hash === block.hash ? Effect.fail(refusal) : Effect.succeed(undefined),
+    ),
+  ).pipe(Effect.retry({ while: mayHaveIt, schedule: waiting }));
 
 /** The blocks with one more, in order. A height that is remembered keeps the block it has. */
 export const remember = (blocks: Blocks, block: Block): Blocks => {
