@@ -295,6 +295,7 @@ The `Signer` is asked. What it sends is its own: see
     <Case when="a wallet, one call" gives="a hash">
       <Request to="wallet" method="eth_chainId" />
       <Request to="wallet" method="eth_sendTransaction" />
+      <Request to="node" method="eth_getTransactionByHash(hash)">its nonce and what it carries, kept in what is given. Once, 2 s at most: when the node does not have it yet, nothing is kept</Request>
     </Case>
     <Case when="a wallet, several" gives="a handle">
       <Request to="wallet" method="eth_chainId" />

@@ -375,7 +375,7 @@ On a chain with a block time, the receipt is not there yet. The wait goes on at 
   <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first, until it is in a block" />
 </Requests>
 
-One call, with a wallet. Three requests to the wallet and two to your node, then the heads as
+One call, with a wallet. Three requests to the wallet and three to your node, then the heads as
 above while it is in no block:
 
 <Requests>
@@ -383,6 +383,7 @@ above while it is in no block:
   <Request to="node" method="eth_chainId">once per transport, each time on a wallet given for no chain</Request>
   <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
   <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
+  <Request to="node" method="eth_getTransactionByHash">once: its nonce and what it carries, to find what replaces it</Request>
   <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>
 </Requests>
 

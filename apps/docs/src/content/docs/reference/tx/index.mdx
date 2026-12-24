@@ -99,6 +99,7 @@ page.
   <Phase when="`Tx.submit(step)`, with a wallet">
     <Request to="wallet" method="eth_chainId">is the wallet on the chain of the step?</Request>
     <Request to="wallet" method="eth_sendTransaction">one call: a hash</Request>
+    <Request to="node" method="eth_getTransactionByHash">for that hash, once: its nonce and what it carries</Request>
     <Request to="wallet" method="wallet_sendCalls">several calls: the id of a batch</Request>
   </Phase>
   <Phase when="`Tx.submit(step)`, with a local key">
