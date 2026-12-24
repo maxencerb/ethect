@@ -198,6 +198,38 @@ describe("Transport.Retries, and what is never sent twice", () => {
   const always = Effect.provideService(Transport.Retries, { when: () => true });
 
   it.effect.each([
+    "eth_accounts",
+    "eth_blobBaseFee",
+    "eth_blockNumber",
+    "eth_call",
+    "eth_createAccessList",
+    "eth_estimateGas",
+    "eth_feeHistory",
+    "eth_gasPrice",
+    "eth_getFilterLogs",
+    "eth_getLogs",
+    // the one name with `send` in it: it is listed, and reads
+    "eth_getTransactionBySenderAndNonce",
+    "eth_getSomethingNew",
+    "eth_maxPriorityFeePerGas",
+    "eth_simulateV1",
+    "eth_syncing",
+    "net_version",
+    "web3_clientVersion",
+    "web3_sha3",
+    "txpool_status",
+    "trace_replayTransaction",
+    "debug_traceCall",
+    "debug_getRawBlock",
+  ])("%s reads: it is asked again", (method) =>
+    Effect.gen(function* () {
+      const a = node(() => Effect.fail(down));
+      yield* run(asks(method), a.connector);
+      assert.lengthOf(a.asked, 4);
+    }),
+  );
+
+  it.effect.each([
     "eth_sendRawTransaction",
     "eth_sendTransaction",
     "eth_signTypedData_v4",
@@ -207,6 +239,22 @@ describe("Transport.Retries, and what is never sent twice", () => {
     "wallet_sendCalls",
     "anvil_mine",
     "acme_order",
+    // a name nobody listed, in each namespace that reads
+    "eth_unknown",
+    "eth_getUnknownSend",
+    "eth_getUserSignature",
+    "net_unknown",
+    "web3_sendRawTransaction",
+    "txpool_sendTransaction",
+    "trace_unknown",
+    "debug_setHead",
+    "debug_getUnknown",
+    "debug_traceUnknown",
+    // and what ends as the methods of filters do
+    "eth_unknownFilter",
+    "acme_newFilter",
+    "wallet_newFilter",
+    "personal_signFilter",
   ])("%s is sent once, whatever `when` says", (method) =>
     Effect.gen(function* () {
       for (const error of [down, busy()]) {
