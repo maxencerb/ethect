@@ -9,10 +9,10 @@ import { AnvilNode, TestWallet } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { alice as aliceKey } from "../signer/local/kit.ts";
-import { asked, type Ethect, ethect, user } from "./ethect.ts";
+import { alice as aliceKey, bob as bobKey } from "../signer/local/kit.ts";
+import { type Ethect, ethect, eventually, user } from "./ethect.ts";
 
-// The guide `guides/sign-in`, run without React and without a browser: its `SignIn.tsx`, its
+// The guide `guides/sign-in`, run without React and without a browser: its browser files, its
 // routes and its `server.ts`, as the page has them. The wallet is a `TestWallet` over the
 // anvil of the harness, `location` is the one of `https://app.example.com`, and `fetch` hands
 // the request to the route.
@@ -53,10 +53,10 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
     };
 
     const nonce = (): Promise<Response> =>
-      Siwe.nonce.pipe(
-        Effect.map((nonce) => Response.json({ nonce })),
-        runtime.runPromise,
-      );
+      Effect.gen(function* () {
+        const chainId = yield* Transport.chainId;
+        return Response.json({ nonce: yield* Siwe.nonce, chainId });
+      }).pipe(runtime.runPromise);
 
     const refuse = (status: number, refused: string) =>
       Effect.succeed(Response.json({ refused }, { status }));
@@ -75,7 +75,9 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
           { headers: { "set-cookie": open(address) } },
         );
       }).pipe(
-        Effect.catchTag("SiweRefused", ({ message }) => refuse(401, message)),
+        Effect.catchTag("SiweRefused", ({ reason, message }) =>
+          refuse(401, reason === "Nonce" ? "That took too long. Sign in again" : message),
+        ),
         Effect.catchTags({
           SiweMalformed: ({ message }) => refuse(400, message),
           SchemaError: () => refuse(400, "The body is no signed message"),
@@ -128,7 +130,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
   });
 type Server = Effect.Success<ReturnType<typeof serverOf>>;
 
-// --- `SignIn.tsx` and `onPick.ts` ------------------------------------------------------------
+// --- `ask.ts`, `SignIn.tsx`, `useMoved.ts` and `onPick.ts` ------------------------------------
 
 const askOf =
   ({ fetch }: Server) =>
@@ -138,6 +140,22 @@ const askOf =
         (answer): Promise<any> => answer.json(),
       ),
     );
+
+const fieldsOf = (server: Server) =>
+  Effect.map(askOf(server)("POST", "/api/nonce"), ({ nonce, chainId }) => ({
+    domain: location.host,
+    uri: location.origin,
+    statement: "Sign in to Example.",
+    nonce: nonce as string,
+    chainId: chainId as number,
+  }));
+
+const keepOnly = (server: Server, account: string) =>
+  Effect.gen(function* () {
+    const ask = askOf(server);
+    const open = yield* ask("GET", "/api/account");
+    return open.address === account ? open : yield* ask("POST", "/api/sign-out");
+  });
 
 interface User {
   readonly address: string | null;
@@ -149,16 +167,7 @@ const button = (app: Ethect, server: Server) =>
   Effect.gen(function* () {
     const ask = askOf(server);
     const signIn = Effect.gen(function* () {
-      const wallet = yield* Connection.get;
-      if (wallet.status !== "connected") return { refused: "Connect a wallet first" };
-      const { nonce } = yield* ask("POST", "/api/nonce");
-      const signed = yield* Siwe.signIn({
-        domain: location.host,
-        uri: location.origin,
-        chainId: wallet.chainId,
-        nonce,
-        statement: "Sign in to Example.",
-      });
+      const signed = yield* Siwe.signIn(yield* fieldsOf(server));
       return yield* ask("POST", "/api/session", signed);
     }).pipe(Effect.catch((error) => Effect.succeed({ refused: error.message })));
 
@@ -169,33 +178,45 @@ const button = (app: Ethect, server: Server) =>
         ...(Exit.isSuccess(exit) ? exit.value : { refused: "The server did not answer" }),
       });
     show(yield* app.click(ask("GET", "/api/account")));
+    /** The account of the wallet, when it is another than the one signed in. */
+    const moved = Effect.promise(async () => {
+      const wallet = await app.runtime.runPromise(Connection.get);
+      const account = wallet.status === "connected" && Address.checksum(wallet.accounts[0]);
+      return !!user!.address && !!account && account !== user!.address ? account : undefined;
+    });
     return {
       user: () => user!,
+      moved,
+      /** The effect of `useMoved`: what the component renders with after it. */
+      settle: Effect.flatMap(moved, (account) =>
+        account === undefined
+          ? Effect.succeed(user!)
+          : Effect.map(app.click(keepOnly(server, account)), show),
+      ),
       /** A click, and what the component then renders with. */
-      click: Effect.suspend(() =>
-        Effect.map(app.click(user!.address ? ask("POST", "/api/sign-out") : signIn), show),
+      click: Effect.flatMap(moved, (account) =>
+        Effect.map(
+          app.click(user!.address && !account ? ask("POST", "/api/sign-out") : signIn),
+          show,
+        ),
       ),
     };
   });
 
-const onPick = (server: Server, wallet: Wallets.Wallet, nonce: string) =>
+const onPick = (
+  server: Server,
+  wallet: Wallets.Wallet,
+  signingIn: Effect.Success<ReturnType<typeof fieldsOf>>,
+) =>
   Effect.gen(function* () {
-    const signed = yield* Siwe.connect(wallet, {
-      domain: location.host,
-      uri: location.origin,
-      chainId: local.id,
-      nonce,
-    });
+    const signed = yield* Siwe.connect(wallet, signingIn);
     return yield* askOf(server)("POST", "/api/session", signed);
   });
 
 /** A page with one wallet, connected when `connected` says so. */
-const page = (approve?: ReturnType<typeof user>["approve"], connected = true) =>
+const page = (options: Partial<TestWallet.Options> = {}, connected = true) =>
   Effect.gen(function* () {
-    const testWallet = yield* TestWallet.make({
-      accounts: [aliceKey.address],
-      ...(approve && { approve }),
-    });
+    const testWallet = yield* TestWallet.make({ accounts: [aliceKey.address], ...options });
     const wallet: Wallets.Wallet = {
       id: "test",
       name: "Test",
@@ -248,10 +269,10 @@ anvil("guides/sign-in", (it) => {
   it.effect("asks for a wallet first", () =>
     Effect.gen(function* () {
       const server = yield* serverOf();
-      const { app } = yield* page(undefined, false);
+      const { app } = yield* page({}, false);
       assert.deepStrictEqual(yield* (yield* button(app, server)).click, {
         address: null,
-        refused: "Connect a wallet first",
+        refused: "No wallet is connected",
       });
     }),
   );
@@ -260,7 +281,7 @@ anvil("guides/sign-in", (it) => {
     Effect.gen(function* () {
       const server = yield* serverOf();
       const someone = user("personal_sign");
-      const { app } = yield* page(someone.approve);
+      const { app } = yield* page({ approve: someone.approve });
       const signIn = yield* button(app, server);
       const { address, refused } = yield* signIn.click;
       assert.isNull(address);
@@ -302,6 +323,8 @@ anvil("guides/sign-in", (it) => {
       // None of them took the nonce. The one that passes does.
       assert.strictEqual(yield* statusOf(signed), 200);
       assert.strictEqual(yield* statusOf(signed), 401);
+      const twice = yield* askOf(server)("POST", "/api/session", JSON.parse(signed));
+      assert.deepStrictEqual(twice, { refused: "That took too long. Sign in again" });
       assert.strictEqual(server.accountOf(server.cookies()), aliceKey.address);
 
       // Another site does not sign its visitor out either.
@@ -313,17 +336,56 @@ anvil("guides/sign-in", (it) => {
     }),
   );
 
-  it.effect("connects and signs in from the picker", () =>
+  it.effect("connects and signs in from the picker, in one prompt or in two", () =>
+    Effect.gen(function* () {
+      const wallets = [
+        { signIn: true, prompts: ["wallet_connect"] },
+        { signIn: false, prompts: ["eth_requestAccounts", "personal_sign"] },
+      ];
+      for (const { signIn, prompts } of wallets) {
+        const server = yield* serverOf();
+        const someone = user();
+        const { app, wallet } = yield* page({ approve: someone.approve, signIn }, false);
+        const signingIn = yield* fieldsOf(server);
+        assert.strictEqual(signingIn.chainId, local.id);
+        const exit = yield* app.click(onPick(server, wallet, signingIn));
+        assert.deepStrictEqual(exit, Exit.succeed({ address: alice }));
+        assert.strictEqual(server.accountOf(server.cookies()), aliceKey.address);
+        const state = yield* Effect.promise(() => app.runtime.runPromise(Connection.get));
+        assert.strictEqual(state.status, "connected");
+        assert.deepStrictEqual(someone.prompts, prompts);
+      }
+    }),
+  );
+
+  it.effect("closes the session of the account the wallet has left, and no other", () =>
     Effect.gen(function* () {
       const server = yield* serverOf();
-      const { app, wallet, testWallet } = yield* page(undefined, false);
-      const { nonce } = yield* askOf(server)("POST", "/api/nonce");
-      const exit = yield* app.click(onPick(server, wallet, nonce));
-      assert.deepStrictEqual(exit, Exit.succeed({ address: alice }));
-      assert.strictEqual(server.accountOf(server.cookies()), aliceKey.address);
-      const state = yield* Effect.promise(() => app.runtime.runPromise(Connection.get));
-      assert.strictEqual(state.status, "connected");
-      assert.include(yield* asked(testWallet), "personal_sign");
+      const { app, testWallet } = yield* page();
+      const states = app.useConnection({ status: "disconnected" });
+      const [tab, asleep] = [yield* button(app, server), yield* button(app, server)];
+      yield* tab.click;
+      yield* asleep.click;
+      assert.isUndefined(yield* tab.moved);
+      const { address: before } = tab.user();
+
+      yield* testWallet.setAccounts([bobKey.address]);
+      yield* eventually(() => {
+        const state = states.renders.at(-1)!;
+        return state.status === "connected" && state.accounts[0] === bobKey.address;
+      });
+      // From now on it renders as signed out, though the server has not answered.
+      const bob = Address.checksum(bobKey.address);
+      assert.strictEqual(yield* tab.moved, bob);
+      assert.deepStrictEqual(yield* tab.settle, { address: null });
+      assert.strictEqual(server.cookies(), "theme=dark");
+
+      // The user signs in with the new account. The other tab wakes up after that.
+      assert.deepStrictEqual(yield* tab.click, { address: bob });
+      assert.deepStrictEqual(asleep.user(), { address: before });
+      assert.strictEqual(yield* asleep.moved, bob);
+      assert.deepStrictEqual(yield* asleep.settle, { address: bob });
+      assert.strictEqual(server.accountOf(server.cookies()), bobKey.address);
     }),
   );
 
