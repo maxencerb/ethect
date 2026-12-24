@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { RpcError, type Transport, TransportError } from "../../src/index.ts";
+import { Effect, Layer } from "effect";
+import { Erc20, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import * as Range from "../../src/events/range.ts";
+import { chain } from "../harness/chains.ts";
 
 /** An error in JSON-RPC, which came with an HTTP status. */
 const answered = (status: number, message: string, code = -32000) =>
@@ -207,7 +208,13 @@ describe("a range read in pieces", () => {
     ["a node over its rate", RpcError.fromWire({ code: -32005, message: "rate limit exceeded" })],
     ["a server that asks for a key", answered(401, "invalid api key")],
     ["a server that refuses the plan", answered(403, "not in your plan")],
-    ["a server that is down", answered(503, "no backend is healthy")],
+    [
+      "a server that is down",
+      new TransportError.TransportError({
+        reason: { _tag: "HttpStatus", status: 503, body: "" },
+        message: "node.test answered with HTTP status 503",
+      }),
+    ],
   ])("does not halve for %s: fewer blocks would be refused too", ([, error]) =>
     Effect.gen(function* () {
       let asked = 0;
@@ -227,6 +234,32 @@ describe("a range read in pieces", () => {
         const node = limited(5n, "query exceeds max block range 5", -32000, status);
         yield* all(node.read, 0n, 9n);
         assert.deepStrictEqual(widths(node.asked), [10, 5, 5], String(status));
+      }
+    }),
+  );
+
+  it.effect("halves for an answer with a 408 or a 5xx, and asks once for each width", () =>
+    Effect.gen(function* () {
+      for (const status of [408, 500, 503, 504]) {
+        const node = limited(1000n, "the request took too long", -32000, status);
+        const layer = Transport.bare(
+          chain(1).pipe(
+            Transport.fromLayer(
+              Layer.succeed(Transport.Transport)({
+                request: (method, params) => {
+                  if (method === "eth_chainId") return Effect.succeed("0x1");
+                  const [{ fromBlock, toBlock }] = params as any;
+                  return Effect.as(node.read(BigInt(fromBlock), BigInt(toBlock)), []);
+                },
+              }),
+            ),
+          ),
+        );
+        const reading = Ev.logs([Erc20.Transfer], { fromBlock: 0n, toBlock: 9999n });
+        // on the clock of the test, which does not move: a pause would hang
+        assert.deepStrictEqual(yield* reading.pipe(Effect.provide(layer)), []);
+        assert.deepStrictEqual(widths(node.asked).slice(0, 5), [10000, 5000, 2500, 1250, 625]);
+        assert.isTrue(node.asked.length < 25, String(node.asked.length));
       }
     }),
   );

@@ -3,7 +3,8 @@ import { Effect } from "effect";
 import type { RpcError } from "../errors/RpcError.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Log from "../rpc/shapes/chain/Log.ts";
-import { refusesAll } from "../transport/failures.ts";
+import { isServerError, isTransient, refusesAll } from "../transport/failures.ts";
+import { Retries } from "../transport/retries.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import { numberOf } from "./blocks.ts";
 import { type Criteria, logsIn } from "./criteria.ts";
@@ -63,11 +64,26 @@ export const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => 
 
 /**
  * Whether a refusal is of the range: fewer blocks may be read. A node that is over its rate, or
- * whose server refuses any request, would refuse them too, one request for each. What it says
- * of blocks in words is believed, whatever the HTTP status.
+ * whose server asks for a key, would refuse them too, one request for each. What it says of
+ * blocks in words is believed, whatever the HTTP status. So is an answer that came with a 5xx: a
+ * node that ran out of time over a range says it so.
  */
 const isOfRange = (error: Error): error is RpcError =>
-  error._tag === "RpcError" && (!refusesAll(error) || Refusals.of(error) !== undefined);
+  error._tag === "RpcError" &&
+  (!refusesAll(error) || isServerError(error) || Refusals.of(error) !== undefined);
+
+const isWorthAsking = (error: Error): boolean =>
+  isTransient(error) && !(error._tag === "RpcError" && isServerError(error));
+
+/**
+ * Reads several blocks. An answer with a 5xx is not asked for again as it is, unless the program
+ * says so: it is asked for in fewer blocks, which is the better guess.
+ */
+const several = <A, R>(read: Effect.Effect<A, Error, R>): Effect.Effect<A, Error, R> =>
+  Effect.updateService(read, Retries, ({ when = isWorthAsking, schedule }) => ({
+    when,
+    ...(schedule !== undefined && { schedule }),
+  }));
 
 /** A piece that was read: what it holds, its last block, and how wide the next one is. */
 export interface Piece<A> {
@@ -92,7 +108,7 @@ export const piece = <A, R>(
   const end = pace.width === undefined ? to : least(from + pace.width - 1n, to);
   // a piece the end of the range cut short says nothing of what the node reads
   const full = pace.width !== undefined && end - from + 1n === pace.width;
-  return read(from, end).pipe(
+  return (end > from ? several(read(from, end)) : read(from, end)).pipe(
     Effect.map((value) => ({ value, toBlock: end, pace: full ? widened(pace) : pace })),
     Effect.catchIf(isOfRange, (refusal) =>
       end > from
@@ -113,10 +129,12 @@ export const between = (
   fromBlock: bigint | BlockId.Tag | undefined,
   toBlock: bigint | BlockId.Tag | undefined,
 ): Effect.Effect<ReadonlyArray<Log.Log>, Error, Transport> =>
-  logsIn(criteria, {
-    ...(fromBlock !== undefined && { fromBlock }),
-    ...(toBlock !== undefined && { toBlock }),
-  }).pipe(
+  several(
+    logsIn(criteria, {
+      ...(fromBlock !== undefined && { fromBlock }),
+      ...(toBlock !== undefined && { toBlock }),
+    }),
+  ).pipe(
     Effect.catchIf(
       isOfRange,
       Effect.fnUntraced(function* (refusal) {

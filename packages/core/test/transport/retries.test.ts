@@ -117,6 +117,14 @@ describe("Transport.Retries, by default", () => {
     ["an answer that is not JSON-RPC", failed({ _tag: "MalformedResponse", body: "" })],
     ["a request that cannot be written", failed({ _tag: "Unserializable" })],
     ["a revert", RpcError.fromWire({ code: 3, message: "execution reverted" }, { status: 500 })],
+    [
+      "a revert with an HTTP 408",
+      RpcError.fromWire({ code: 3, message: "execution reverted" }, { status: 408 }),
+    ],
+    [
+      "a call that ran out of time, with an HTTP 408",
+      RpcError.fromWire({ code: -32603, message: "Timeout expired" }, { status: 408 }),
+    ],
     ["wrong params", RpcError.fromWire({ code: -32602, message: "Invalid params" })],
     ["an internal error", RpcError.fromWire({ code: -32603, message: "Internal error" })],
   ] as const;

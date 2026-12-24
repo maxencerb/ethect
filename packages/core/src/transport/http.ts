@@ -30,15 +30,19 @@ interface Call extends Request.Request<unknown, Error> {
 }
 const Call = Request.of<Call>();
 
+/** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
+const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
 /**
- * The wait a `Retry-After` header asks for: a number of seconds, or the date it ends. Nothing
- * when there is none, or when it is neither.
+ * The wait a `Retry-After` header asks for: a number of seconds, in digits, or the date it ends.
+ * Nothing when there is none, or when it is anything else.
  */
 const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
   if (header === undefined) return Effect.succeed({});
-  const seconds = Number(header);
-  if (seconds >= 0) return Effect.succeed({ retryAfter: Duration.seconds(seconds) });
-  const date = Date.parse(header);
+  if (/^\d{1,10}$/.test(header)) {
+    return Effect.succeed({ retryAfter: Duration.seconds(Number(header)) });
+  }
+  const date = httpDate.test(header) ? Date.parse(header) : NaN;
   if (Number.isNaN(date)) return Effect.succeed({});
   return Effect.map(Clock.currentTimeMillis, (now) => ({
     retryAfter: Duration.millis(Math.max(0, date - now)),

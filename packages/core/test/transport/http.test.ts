@@ -94,7 +94,16 @@ describe("http", () => {
   it.effect.each([
     ["seconds", "120", Duration.minutes(2)],
     ["a date", "Thu, 01 Jan 1970 00:01:00 GMT", Duration.minutes(1)],
-    ["neither", "soon", undefined],
+    ["a word", "soon", undefined],
+    ["no number of seconds", "Infinity", undefined],
+    ["an exponent", "1e2", undefined],
+    ["hex", "0x10", undefined],
+    ["a sign", "+5", undefined],
+    ["a fraction", "1.5", undefined],
+    ["nothing", "", undefined],
+    ["more digits than a wait has", "9".repeat(400), undefined],
+    ["a date of another kind", "1970-01-01T00:01:00Z", undefined],
+    ["a date that is none", "Thu, 99 Jan 1970 00:01:00 GMT", undefined],
   ] as const)("keeps how long a server asks to wait: %s", ([, header, wait]) =>
     Effect.gen(function* () {
       const said = { status: 429, headers: { "retry-after": header } };

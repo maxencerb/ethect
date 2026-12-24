@@ -82,14 +82,29 @@ describe("RpcError", () => {
     ["Nethermind, for logs", -32005, "Too many logs requested. Max logs per response is 20000."],
     ["Besu, for a range", -32005, "Requested range exceeds maximum RPC range limit"],
     ["a range over the limit of a request", -32005, "eth_getLogs request limit is 1000 blocks"],
+    [
+      "a range, with a link",
+      -32005,
+      "block range too large, see https://node.test/docs/rate-limits",
+    ],
+    ["a range, in many words", -32005, "query exceeds max block range 5: too many requests"],
   ])("a limit on something else is not a rate: %s", (_, code, message) => {
     assert.deepStrictEqual(reason(code, message), { _tag: "LimitExceeded" });
+  });
+
+  it("an HTTP 429 that speaks of a range is not a rate either", () => {
+    const wide = RpcError.fromWire(
+      { code: -32000, message: "block range too large" },
+      { status: 429 },
+    );
+    assert.strictEqual(wide.reason._tag, "InvalidInput");
   });
 
   it("a revert that speaks of a rate is a revert", () => {
     assert.strictEqual(reason(3, "execution reverted: rate limit")._tag, "ExecutionReverted");
     const relayed = "Error: VM Exception while processing: revert too many requests";
-    assert.strictEqual(reason(-32603, relayed)._tag, "InternalError");
+    assert.strictEqual(reason(-32603, relayed)._tag, "ExecutionReverted");
+    assert.strictEqual(reason(-32099, relayed)._tag, "ExecutionReverted");
     const status = RpcError.fromWire({ code: 3, message: "execution reverted" }, { status: 429 });
     assert.strictEqual(status.reason._tag, "ExecutionReverted");
   });
@@ -120,6 +135,11 @@ describe("RpcError", () => {
   it("does not take every server error for a revert", () => {
     assert.strictEqual(reason(-32000, "nonce too low")._tag, "InvalidInput");
     assert.strictEqual(reason(-32015, "VM execution error.", "out of gas")._tag, "ExecutionError");
+    // a code that says what is wrong is believed before the words
+    assert.strictEqual(
+      reason(4001, "The user would not sign a revert")._tag,
+      "UserRejectedRequest",
+    );
   });
 
   it("keeps the message of an error that is an Error, as wallets reject with", () => {

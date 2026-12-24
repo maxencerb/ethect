@@ -30,7 +30,7 @@ const vague: ReadonlySet<string> = new Set([
  * Whether an HTTP 5xx is what a failure is about. JSON-RPC over HTTP gives 500 to errors of the
  * request too: one whose code names what is wrong is an answer.
  */
-const isServerError = (error: Error): boolean =>
+export const isServerError = (error: Error): boolean =>
   (statusOf(error) ?? 0) >= 500 &&
   (error._tag === "TransportError" || vague.has(error.reason._tag));
 
@@ -60,7 +60,7 @@ export const isGone = (error: Error): boolean =>
  * ```text
  * yes   the node is over its rate, by its HTTP status, its code or its words
  *       it was not reached, or the connection was lost: Unreachable, ConnectionLost
- *       HTTP 408, 429, and any 5xx but 501
+ *       HTTP 429, any 5xx but 501, and a 408 that is no answer of JSON-RPC
  * no    any other answer of the node, a revert first
  *       no answer in time: the node may still be working on it
  *       a transport on another chain, or whose layer was released
@@ -69,5 +69,7 @@ export const isGone = (error: Error): boolean =>
 export const isTransient: When = (error: Error): boolean => {
   if (isRateLimited(error) || isGone(error)) return true;
   const status = statusOf(error);
-  return status === 408 || (isServerError(error) && status !== 501);
+  // a node that says why with a 408 ran out of the time it gives a call: it would again
+  if (status === 408) return error._tag === "TransportError";
+  return isServerError(error) && status !== 501;
 };

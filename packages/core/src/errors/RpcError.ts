@@ -78,12 +78,16 @@ const isWire = Schema.is(Wire);
 
 const REVERTED = "Reverted ";
 
+// The codes under which a node says in words what happened: they mean nothing by themselves.
+const saysInWords = (code: number): boolean =>
+  code === -32000 || code === -32015 || code === codes.InternalError || !byCode.has(code);
+
 // geth, anvil and reth answer a revert with code 3. Others say so in the
-// message of a -32000 or of a -32015 (Rootstock: "transaction reverted"), or
-// in the data of a -32015 (Nethermind, OpenEthereum).
+// message of a -32000, of a -32015 (Rootstock: "transaction reverted") or of
+// a code of their own, or in the data of a -32015 (Nethermind, OpenEthereum).
 const isRevert = ({ code, message, data }: Wire): boolean =>
   code === 3 ||
-  ((code === -32000 || code === -32015) && /\breverted\b/i.test(message)) ||
+  (saysInWords(code) && /\brevert(?:ed)?\b/i.test(message)) ||
   (code === -32015 && Predicate.isString(data) && data.startsWith(REVERTED));
 
 // The revert data is `data` itself, with or without that prefix, or sits one
@@ -98,12 +102,15 @@ const revertData = (data: unknown): Hex.Hex | undefined => {
 // A node says that it is over its rate by the HTTP status 429, by the code 429 (Alchemy, Infura,
 // QuickNode, BlockRazor), or in words alone, under a code of its own or one that means something
 // else: Base has -32011 and -32007, OnFinality -32029, and most -32005, which is any limit. The
-// words are all there is on a socket. "request limit" alone is said of a range of blocks too.
+// words are all there is on a socket. "request limit" alone is said of a range of blocks too,
+// and what is about a range comes first: it may link the page of the limits, and be a 429.
 const rateWords =
   /\brate.?limit|\brequest rate\b|\brequest limit (?:reached|exceeded)|\btoo many requests\b|\brequests per second\b/i;
 
+const rangeWords = /\b(?:block|query|requested) range\b|\branges over\b|_getlogs is limited\b/i;
+
 const isRateLimit = ({ code, message }: Wire, http: Http | undefined): boolean =>
-  http?.status === 429 || code === 429 || (rateWords.test(message) && !/\brevert/i.test(message));
+  !rangeWords.test(message) && (http?.status === 429 || code === 429 || rateWords.test(message));
 
 const classify = (error: Wire, http: Http | undefined): Reason =>
   isRevert(error)
