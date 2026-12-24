@@ -18,3 +18,4 @@ export { default as NonceLock } from "./diagrams/NonceLock.astro";
 export { default as SendPlan } from "./diagrams/SendPlan.astro";
 export { default as ThreeLayers } from "./diagrams/ThreeLayers.astro";
 export { default as TwoServices } from "./diagrams/TwoServices.astro";
+export { default as WithdrawalDays } from "./diagrams/WithdrawalDays.astro";

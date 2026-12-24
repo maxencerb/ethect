@@ -1,0 +1,232 @@
+---
+title: Withdrawals (Withdrawal)
+description: Ether, ERC-20 tokens and calls, from a chain of the OP Stack to Ethereum. Started on the L2, proved on Ethereum, finalised there days later.
+---
+
+import { Phase, Request, Requests, Trace, WithdrawalDays } from '~/components/docs';
+
+Ether, ERC-20 tokens and calls, from a chain of the OP Stack to Ethereum. A withdrawal is three
+transactions over several days. Between them you keep a `Withdrawal`, which is plain data. The last
+two are sent on Ethereum, and their gas is paid there.
+
+```ts {9,10,16}
+import { Effect } from "effect";
+import { type Address, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+// day 1, on Base
+export const start = (to: Address.Address, value: bigint) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.send(Withdrawal.ether({ to, value }));
+    return yield* Withdrawal.of(base, receipt); // one per withdrawal of the receipt: keep it
+  }).pipe(Transport.on(base));
+
+// any day after: where it stands, on Ethereum
+export const next = (withdrawal: Withdrawal.Withdrawal) =>
+  Effect.gen(function* () {
+    const status = yield* Withdrawal.status(withdrawal);
+    return status._tag; // "WaitingToProve", "ReadyToProve", "ChallengePeriod"…
+  }).pipe(Transport.on(mainnet));
+```
+
+<WithdrawalDays />
+
+The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the three steps.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Withdrawal.ether(options)`](#ether) | function | The call that starts a withdrawal of ether, or of a call. |
+| [`Withdrawal.erc20(options)`](#erc20) | function | The call that starts a withdrawal of a token. |
+| [`Withdrawal.of(chain, receipt)`](#of) | function | The withdrawals a receipt of the L2 started. |
+| [`Withdrawal.status(withdrawal)`](/reference/op-stack/withdrawal/status/) | function | Where it stands, and what the next step needs. |
+| [`Withdrawal.watch(withdrawal, options?)`](/reference/op-stack/withdrawal/status/#watch) | function | The status as a stream. |
+| [`Withdrawal.prove(withdrawal, games)`](/reference/op-stack/withdrawal/prove/) | function | The call that proves it on Ethereum. |
+| [`Withdrawal.finalize(withdrawal, proof)`](#finalize) | function | The call that finalises it on Ethereum. |
+| [`Withdrawal.toJson(withdrawal)`](#withdrawaltojson), [`Withdrawal.fromJson(text)`](#withdrawalfromjson) | function | A withdrawal as text, and back. |
+| [`Withdrawal.schema`](#withdrawalschema) | schema | A withdrawal in data of your own. |
+| [`Withdrawal.Withdrawal`](#the-withdrawal) | type | What the later steps need. |
+| [`Withdrawal.Status`](/reference/op-stack/withdrawal/status/#status) | type | Where a withdrawal stands. |
+| [`Withdrawal.Game`](/reference/op-stack/withdrawal/status/#game), [`Withdrawal.Proof`](/reference/op-stack/withdrawal/status/#proof) | type | A claim it can be proved with, and a proof. |
+| [`Withdrawal.NoGame`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove` and `status` fail with. |
+
+## ether
+
+- **Type:** `(options) => Call.Write<void, never, "payable">`
+
+The call that starts a withdrawal of ether. It is for the L2, and carries the ether.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `to` | [`Address`](/reference/primitives/address/) | who receives it on Ethereum |
+| `value` | `bigint` | the ether, in wei |
+| `data` (optional) | [`Hex`](/reference/primitives/hex/) | a call to make on `to` |
+| `gas` (optional) | `bigint` | the least gas that call has on Ethereum. Default 100,000 |
+
+:::caution[The call to `to` is made once]
+When it fails, the withdrawal is finalised all the same, and its ether is lost. Send it to an
+address that takes ether, with enough `gas`.
+:::
+
+## erc20
+
+- **Type:** `(options) => Call.Write<void, never, "payable">`
+
+The call that starts a withdrawal of a token that was deposited. It is for the L2. The bridge
+minted the token and burns it, so it needs no allowance.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `token` | `Address` | the token on the L2. It knows its token on Ethereum |
+| `to` | `Address` | who receives it on Ethereum |
+| `amount` | `bigint` | how much, in the unit of the token |
+| `gas` (optional) | `bigint` | the least gas the transfer has on Ethereum. Default 200,000 |
+
+## of
+
+- **Type:** `(chain: Chain.OpStack, from: { logs }) => Effect<ReadonlyArray<Withdrawal.Withdrawal>, Transport.UnknownChain | Transport.Error, Transport>`
+
+The withdrawals that logs of the L2 started: those of a receipt, or of
+[`Eth.getLogs`](/rpc/eth/get-logs/). Other logs are left out. It runs on `chain`, and fails on
+another one.
+
+A withdrawal started elsewhere is found by the hash of its transaction on the L2:
+
+```ts {8-9}
+import { Effect } from "effect";
+import { type Hash, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+export const find = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.wait(hash);
+    return yield* Withdrawal.of(base, receipt);
+  }).pipe(Transport.on(base));
+```
+
+## finalize
+
+- **Type:** `(withdrawal: Withdrawal.Withdrawal, proof: Pick<Withdrawal.Proof, "submitter">) => Call.Write<void, OptimismPortal.FinalizeError>`
+
+The call that finalises a withdrawal, for Ethereum. `proof` is the one of a
+`ReadyToFinalize` status. No node is asked.
+
+Anyone can send it, with the proof of anyone. What it gives goes to the target of the
+withdrawal.
+
+```ts {8}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+const finish = (withdrawal: Withdrawal.Withdrawal, proof: Withdrawal.Proof) =>
+  Withdrawal.finalize(withdrawal, proof).pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "OptimismPortal_AlreadyFinalized", () => Effect.void),
+  );
+```
+
+### Whether the ether arrived
+
+A [`Finalized`](/reference/op-stack/withdrawal/status/#status) status says that a withdrawal is
+over. The receipt of `finalize` says whether the call to its target succeeded, in an event of
+[the portal](/reference/op-stack/optimism-portal/).
+
+```ts {7}
+import { Ev } from "@ethect/core";
+import type { Receipt } from "@ethect/core/rpc";
+import { OptimismPortal } from "@ethect/core/op-stack";
+
+/** Of the receipt of `Withdrawal.finalize`. */
+export const arrived = (receipt: Receipt.Receipt) =>
+  Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).every(({ success }) => success);
+```
+
+## The withdrawal
+
+A `Withdrawal.Withdrawal` is plain data.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `chainId`, `sourceId` | `number` | the chain it leaves, and the one it goes to |
+| `portal` | `Address` | the portal it comes out of, on Ethereum |
+| `transactionHash` | [`Hash`](/reference/primitives/hash/) | the transaction that started it |
+| `blockNumber`, `timestamp` | `bigint` | its block on the L2, and the time of that block in Unix seconds |
+| `nonce` | `bigint` | its number among those of the chain |
+| `sender` | `Address` | who started it. For a token, the bridge's contract on the L2 |
+| `target` | `Address` | what is called at the end. For a token, the bridge's contract on Ethereum |
+| `value`, `gasLimit`, `data` | `bigint`, `bigint`, `Hex` | the call made at the end |
+| `hash` | `Hash` | what both chains know it by. It is the hash of no transaction |
+
+### Withdrawal.toJson
+
+- **Type:** `(withdrawal: Withdrawal.Withdrawal) => string`
+
+A withdrawal as text, for a database or local storage. It cannot fail.
+
+### Withdrawal.fromJson
+
+- **Type:** `(text: string | null | undefined) => Option<Withdrawal.Withdrawal>`
+
+The withdrawal a text holds. Nothing stored, and text that holds no withdrawal, give none. So does
+one whose call was edited: `hash` is computed again, and has to be the same.
+
+### Withdrawal.schema
+
+The schema of a withdrawal, for a field of data of your own. Encoded, a `bigint` is a hex
+quantity and an address is in its EIP-55 form.
+
+```ts {5,8}
+import { Schema } from "effect";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+// a row of a database
+const Row = Schema.Struct({ user: Schema.String, withdrawal: Withdrawal.schema });
+
+const write = (user: string, withdrawal: Withdrawal.Withdrawal) =>
+  Schema.encodeEffect(Row)({ user, withdrawal });
+```
+
+## Behavior
+
+- **There is no deadline.** A withdrawal can be proved and finalised at any time after.
+- **Nothing is kept for you.** Lost data is found again with [`of`](#of), from the hash of the
+  first transaction.
+- **A smart account can start one.** `status` and `finalize` do not ask who signs, so another
+  account can do the last two steps.
+
+## Errors
+
+| Error | From | When |
+| --- | --- | --- |
+| `WithdrawalNoGame` (`Withdrawal.NoGame`) | `prove` | each claim is of another state than the one the node of the L2 has, or of one it has not reached. It has `withdrawal`, the hash, and `games` |
+| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `status`, `watch` | the portal is older than version 4. It has `portal` |
+| `TransportUnknownChain` | `of`, `status`, `watch`, `prove` | the program is on another chain. Nothing was asked |
+| `TxReverted` | `Tx.send` | the portal refused. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors) |
+| [`Call.Error`](/reference/call/#what-a-read-fails-with) | `status`, `watch` | the node of Ethereum did not answer, or answered an error |
+| [`Transport.Error`](/reference/transport/) | `of`, `prove` | the same, for the node of the L2 |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Withdrawal.ether({ to, value })`">
+    <Request to="program">no request: the call `initiateWithdrawal(to, gas, data)`, at `0x4200…0016` on the L2</Request>
+  </Phase>
+  <Phase when="`Withdrawal.erc20({ token, to, amount })`">
+    <Request to="program">no request: the call `withdrawTo(token, to, amount, gas, 0x)`, at `0x4200…0010` on the L2</Request>
+  </Phase>
+  <Phase when="`Withdrawal.of(base, receipt)`">
+    <Request to="program">reads the events `MessagePassed` of the logs</Request>
+    <Request to="node" label="node of the L2" method="eth_getBlockByNumber">only when the node leaves the time of the block out of its logs</Request>
+  </Phase>
+  <Phase when="`Withdrawal.finalize(withdrawal, proof)`">
+    <Request to="program">no request: the call `finalizeWithdrawalTransactionExternalProof(withdrawal, submitter)`, at the portal</Request>
+  </Phase>
+</Requests>
+
+[`status`](/reference/op-stack/withdrawal/status/#under-the-hood) and
+[`prove`](/reference/op-stack/withdrawal/prove/#under-the-hood) have the requests of the two
+others.

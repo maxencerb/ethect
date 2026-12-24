@@ -4,6 +4,7 @@ import * as Chains from "@ethect/core/chains";
 import * as Names from "@ethect/core/ens";
 import * as Phrases from "@ethect/core/mnemonic";
 import * as English from "@ethect/core/mnemonic/english";
+import * as OpStack from "@ethect/core/op-stack";
 import * as Rpc from "@ethect/core/rpc";
 import * as Safes from "@ethect/core/safe";
 import * as SignIn from "@ethect/core/siwe";
@@ -37,6 +38,7 @@ type Mainnets =
   | "mainnet"
   | "base"
   | "optimism"
+  | "unichain"
   | "arbitrum"
   | "polygon"
   | "bsc"
@@ -64,6 +66,7 @@ type Testnets =
   | "hoodi"
   | "baseSepolia"
   | "optimismSepolia"
+  | "unichainSepolia"
   | "arbitrumSepolia"
   | "polygonAmoy"
   | "bscTestnet"
@@ -90,6 +93,11 @@ expectType<Same<Extract<keyof typeof Core, keyof typeof SignIn>, never>>();
 // and so are Safe accounts. `Safe` is types only, and no value
 expectType<Same<keyof typeof Safes, "Safe" | "SafeApp">>();
 expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp">, never>>();
+// and so is what a chain of the OP Stack adds: three modules, and its contracts
+type Crossing = "Deposit" | "Withdrawal" | "Fee";
+type Predeployed = "OptimismPortal" | "GasPriceOracle" | "MintableErc20";
+expectType<Same<keyof typeof OpStack, Crossing | Predeployed>>();
+expectType<Same<Extract<keyof typeof Core, keyof typeof OpStack>, never>>();
 
 type Doubles = "AnvilNode" | "MockProvider" | "TestSafe" | "TestSigner" | "TestWallet";
 expectType<Same<keyof typeof Testing, Doubles>>();

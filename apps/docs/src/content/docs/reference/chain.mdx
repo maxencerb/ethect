@@ -37,6 +37,8 @@ that is not there is written as above.
 | [`Chain.Any`](#any) | type | A chain, alone or with a transport: what reads a chain whichever way it is reached is given one. |
 | [`Chain.Fields`](#fields) | type | What `Chain.make` is given. |
 | [`Chain.Deployment`](#deployment) | type | A contract of a chain: its `address`, and the block it was deployed in. |
+| [`Chain.OpStack`](#opstack) | type | A chain of the OP Stack: it says which chain it settles on, and its contracts there. |
+| [`Chain.OpStackContracts`](#opstack) | type | Those contracts: `portal` and `l1StandardBridge`. |
 
 ## make
 
@@ -100,6 +102,7 @@ A chain with its transport is no `Chain.Chain`. That is what lets a list of both
 | `testnet` (optional) | `boolean` | whether what is on it has no value |
 | `local` (optional) | `boolean` | whether its id names no one chain: a node for development, started again from nothing under the same id. See [A local chain](#a-local-chain) |
 | `sourceId` (optional) | `number` | for a chain that settles on another one: the id of that chain |
+| `opStack` (optional) | [`OpStackContracts`](#opstack) | for a chain of the OP Stack: its contracts on the chain of `sourceId` |
 
 What reads each field:
 
@@ -111,6 +114,7 @@ What reads each field:
 | `blockTime` | [`Block.watch`](/reference/block/) | how often a transport that cannot push is asked, before two blocks were seen |
 | `contracts.multicall3` | [`Call.all`](/reference/call/all/) and every merged read | where reads are merged, and from which block |
 | `local` | [the memory of a read](/reference/call/caching/#where-a-memory-lives) | answers kept per transport, never by chain |
+| `sourceId`, `opStack` | [`Deposit`, `Withdrawal`](/reference/op-stack/) | where deposits go in, and where withdrawals come out |
 
 The other fields are for your application: nothing in the library reads them.
 
@@ -169,3 +173,38 @@ length of the call. For the chains of `@ethect/core/chains`, each block is
 A chain with no `multicall3` is taken to have none: its reads are merged with the code of
 Multicall3 placed for the length of each call. See
 [`Transport.layer`](/reference/transport/layer/#what-the-chain-sets).
+
+## OpStack
+
+- **Type:** `Chain.Chain & { sourceId: number, opStack: Chain.OpStackContracts }`
+
+A chain of the OP Stack, such as Base: what [`@ethect/core/op-stack`](/reference/op-stack/)
+takes. `Chain.make` gives one when the fields have both `sourceId` and `opStack`.
+
+```ts {10-13}
+import { Address, Chain } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const ink = Chain.make({
+  id: 57_073,
+  name: "Ink",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: ["https://rpc-gel.inkonchain.com"] },
+  sourceId: mainnet.id,
+  opStack: {
+    portal: Address.makeUnsafe("0x5d66C1782664115999C47c9fA5cd031f495D3e4F"),
+    l1StandardBridge: Address.makeUnsafe("0x88FF1e5b602916615391F55854588EFcBB7663f0"),
+  },
+});
+```
+
+Both contracts of `Chain.OpStackContracts` are on the chain of `sourceId`, not on this one.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `portal` | [`Address`](/reference/primitives/address/) | the `OptimismPortalProxy`: deposits go in, withdrawals come out |
+| `l1StandardBridge` | `Address` | the `L1StandardBridgeProxy`: it takes the tokens that are deposited |
+
+The [registry](https://github.com/ethereum-optimism/superchain-registry) of the OP Stack has
+those of many chains. The contracts of the L2 are at the same address on every chain, so
+you do not give them.

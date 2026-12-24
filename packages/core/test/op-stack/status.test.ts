@@ -1,0 +1,298 @@
+import { assert, describe, it } from "@effect/vitest";
+import { DateTime, Effect, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { optimism, unichain } from "../../src/chains.ts";
+import type { Hash } from "../../src/index.ts";
+import { Withdrawal } from "../../src/op-stack.ts";
+import * as L1 from "./l1.ts";
+
+const { account, DAY, HOUR, NOW } = L1;
+
+// The rules of the portal a recorded block does not show, on contracts a test writes.
+
+/** A withdrawal of OP Mainnet, started two hours ago. */
+const withdrawal: Withdrawal.Withdrawal = {
+  chainId: optimism.id,
+  sourceId: 1,
+  portal: optimism.opStack.portal,
+  transactionHash: `0x${"aa".repeat(32)}` as Hash.Hash,
+  blockNumber: 1_000n,
+  timestamp: NOW - 2n * HOUR,
+  nonce: 1n,
+  sender: account(1),
+  target: account(1),
+  value: 1n,
+  gasLimit: 100_000n,
+  data: "0x",
+  hash: `0x${"bb".repeat(32)}` as Hash.Hash,
+};
+
+/** The kind of game OP Mainnet trusts, which is about a time, and the kind of Base, about a block. */
+const SUPER = 9;
+const BASE = 621;
+
+const seconds = (moment: DateTime.Utc | undefined) =>
+  moment === undefined ? undefined : BigInt(DateTime.toEpochMillis(moment)) / 1000n;
+
+/** The places in the list of the games a status gives, in its order. */
+const placesOf = (status: Withdrawal.Status) => {
+  assert(status._tag === "ReadyToProve", status._tag);
+  return status.games.map(({ index }) => Number(index));
+};
+
+const waitOf = (status: Withdrawal.Status) => {
+  assert(status._tag === "ChallengePeriod", status._tag);
+  return { by: status.proof.submitter, until: seconds(status.until), resolved: status.resolved };
+};
+
+describe("a game is one to prove with", () => {
+  const cases: ReadonlyArray<readonly [name: string, game: L1.Game]> = [
+    ["of a type that was not trusted when it was made", { respected: false }],
+    ["made before the last retirement", { retired: true }],
+    ["that another factory made", { registered: false }],
+    ["the guardian blacklisted", { blacklisted: true }],
+    ["whose claim was proved false", { status: 1 }],
+    ["too old to say whether its type was trusted", { respected: "reverts" }],
+  ];
+
+  it.effect.each(cases)("not one %s", ([, game]) =>
+    Effect.gen(function* () {
+      // alone, there is none to prove with, and beside a sound one, it is left out
+      const alone = yield* L1.make({ type: SUPER, games: [game], proofs: [] }).status(withdrawal);
+      assert.strictEqual(alone._tag, "WaitingToProve");
+      const both = L1.make({ type: SUPER, games: [{}, game], proofs: [] });
+      assert.deepStrictEqual(placesOf(yield* both.status(withdrawal)), [0]);
+    }),
+  );
+
+  it.effect.each(cases)("and a proof made with it does not count: %s", ([, game]) =>
+    Effect.gen(function* () {
+      const proofs = [{ by: account(1), game: 0, at: NOW - HOUR }];
+      const l1 = L1.make({ type: SUPER, games: [game, {}], proofs });
+      assert.deepStrictEqual(placesOf(yield* l1.status(withdrawal)), [1]);
+    }),
+  );
+
+  it.effect("each type that covers several chains is about a time, and the others a block", () =>
+    Effect.gen(function* () {
+      for (const type of [4, 5, 7, 9, 10]) {
+        // the time of the withdrawal, which is far past its block
+        const l1 = L1.make({ type, games: [{ sequence: withdrawal.timestamp }], proofs: [] });
+        const status = yield* l1.status(withdrawal);
+        assert(status._tag === "ReadyToProve", `type ${type}`);
+        const [{ at, root }] = status.games;
+        assert.deepStrictEqual(at, { _tag: "Timestamp", timestamp: withdrawal.timestamp });
+        assert.strictEqual(root, L1.rootOf(optimism.id));
+        const early = L1.make({
+          type,
+          games: [{ sequence: withdrawal.timestamp - 1n }],
+          proofs: [],
+        });
+        assert.strictEqual((yield* early.status(withdrawal))._tag, "WaitingToProve");
+      }
+      for (const type of [0, 1, 6, 8, BASE]) {
+        const l1 = L1.make({ type, games: [{ sequence: withdrawal.blockNumber }], proofs: [] });
+        const status = yield* l1.status(withdrawal);
+        assert(status._tag === "ReadyToProve", `type ${type}`);
+        assert.deepStrictEqual(status.games[0].at, { _tag: "Block", number: 1_000n });
+      }
+    }),
+  );
+
+  it.effect("not one that covers other chains, which fails nobody else", () =>
+    Effect.gen(function* () {
+      const games = [{ chains: [optimism.id, unichain.id] }, { chains: [optimism.id] }];
+      const l1 = L1.make({ type: SUPER, games, proofs: [] });
+      const onUnichain = { ...withdrawal, chainId: unichain.id };
+      assert.deepStrictEqual(placesOf(yield* l1.status(onUnichain)), [0]);
+      assert.deepStrictEqual(placesOf(yield* l1.status(withdrawal)), [1, 0]);
+    }),
+  );
+
+  it.effect("not one about a time that is still to come, nor does it hide the wait", () =>
+    Effect.gen(function* () {
+      const late = { ...withdrawal, timestamp: NOW - 60n };
+      // one an hour, each about half an hour before it is made
+      const games = [4n, 3n, 2n, 1n].map((ago) => ({
+        createdAt: NOW - ago * HOUR,
+        sequence: NOW - ago * HOUR - HOUR / 2n,
+      }));
+      const lie = { sequence: 2_100_000_000n };
+      const honest = yield* L1.make({ type: SUPER, games, proofs: [] }).status(late);
+      const lied = yield* L1.make({ type: SUPER, games: [...games, lie], proofs: [] }).status(late);
+      assert(honest._tag === "WaitingToProve");
+      assert.strictEqual(seconds(honest.until), NOW + HOUR);
+      assert.deepStrictEqual(lied, honest);
+      // one about now is about the past already
+      const now = L1.make({ type: SUPER, games: [{ sequence: NOW }], proofs: [] });
+      assert.deepStrictEqual(placesOf(yield* now.status(late)), [0]);
+    }),
+  );
+
+  it.effect("one between the two ends of the list, when no other is sound", () =>
+    Effect.gen(function* () {
+      const games = Array.from({ length: 12 }, (_, index) => ({ blacklisted: index !== 5 }));
+      const l1 = L1.make({ type: SUPER, games, proofs: [] });
+      assert.deepStrictEqual(placesOf(yield* l1.status(withdrawal)), [5]);
+      const none = games.map(() => ({ blacklisted: true }));
+      const blocked = L1.make({ type: SUPER, games: none, proofs: [] });
+      assert.deepStrictEqual(yield* blocked.status(withdrawal), { _tag: "WaitingToProve" });
+    }),
+  );
+
+  it.effect("an older one that ends sooner, though the newest of the list lies", () =>
+    Effect.gen(function* () {
+      const games = Array.from({ length: 60 }, (_, index) => ({
+        createdAt: NOW - BigInt(60 - index) * DAY,
+        sequence: NOW - BigInt(60 - index) * DAY - HOUR,
+        clock: 60n * DAY,
+      }));
+      const old = { ...withdrawal, timestamp: NOW - 50n * DAY };
+      const l1 = L1.make({ type: SUPER, games: [...games, { sequence: NOW + DAY }], proofs: [] });
+      // the first game made after it is in front, and the newest true one is last
+      const places = placesOf(yield* l1.status(old));
+      assert.strictEqual(places[0], 11);
+      assert.strictEqual(places.at(-1), 59);
+    }),
+  );
+});
+
+describe("the end of a game", () => {
+  const until = (game: L1.Game) =>
+    Effect.gen(function* () {
+      const type = game.expected === undefined ? SUPER : BASE;
+      const proofs = [{ by: account(1), game: 0, at: NOW - 6n * DAY }];
+      return waitOf(yield* L1.make({ type, games: [game], proofs }).status(withdrawal)).until;
+    });
+
+  it.effect("is said while nobody is against its claim, and not during a dispute", () =>
+    Effect.gen(function* () {
+      // the clock, then the delay after a game, and a second more
+      assert.strictEqual(yield* until({ moves: 1n }), NOW - HOUR + 2n * 84n * HOUR + 1n);
+      assert.isUndefined(yield* until({ moves: 2n }));
+      const expected = NOW + 5n * DAY;
+      const challenged = { expected, countered: 1n };
+      assert.strictEqual(yield* until({ expected }), expected + 84n * HOUR + 1n);
+      assert.strictEqual(yield* until({ expected, countered: 0n }), expected + 84n * HOUR + 1n);
+      assert.isUndefined(yield* until(challenged));
+      // settled, it has a date again
+      const resolvedAt = NOW - HOUR;
+      assert.strictEqual(
+        yield* until({ ...challenged, status: 2, resolvedAt }),
+        resolvedAt + 84n * HOUR + 1n,
+      );
+    }),
+  );
+
+  it.effect("is not said by a game that answers with the last number there is, for never", () =>
+    Effect.gen(function* () {
+      assert.isUndefined(yield* until({ expected: 2n ** 64n - 1n }));
+    }),
+  );
+
+  it.effect("puts one that is disputed after all the others", () =>
+    Effect.gen(function* () {
+      const expected = NOW + 5n * DAY;
+      const games = [
+        { sequence: 2_000n, expected: expected + DAY },
+        { sequence: 2_000n, expected, countered: 1n },
+        { sequence: 2_000n, expected: expected + 2n * DAY },
+      ];
+      const status = yield* L1.make({ type: BASE, games, proofs: [] }).status(withdrawal);
+      assert.deepStrictEqual(placesOf(status), [0, 2, 1]);
+      assert(status._tag === "ReadyToProve");
+      assert.notProperty(status.games[2], "finalizableAt");
+    }),
+  );
+});
+
+describe("the proofs", () => {
+  /** Settled long ago: a proof of eight days is one the portal takes. */
+  const settled: L1.Game = { createdAt: NOW - 9n * DAY, status: 2, resolvedAt: NOW - 5n * DAY };
+
+  it.effect("are all looked at: an account that proves again hides nobody", () =>
+    Effect.gen(function* () {
+      const alice = { by: account(1), game: 0, at: NOW - 8n * DAY };
+      const bob = { by: account(2), game: 1, at: NOW - HOUR };
+      const proofs = [alice, ...Array.from({ length: 250 }, () => bob)];
+      const l1 = L1.make({ type: SUPER, games: [settled, {}], proofs });
+      const status = yield* l1.status(withdrawal);
+      assert(status._tag === "ReadyToFinalize", status._tag);
+      assert.strictEqual(status.proof.submitter, account(1));
+      // each account once
+      assert.strictEqual(l1.asked.filter((name) => name === "proofSubmitters").length, 251);
+      assert.strictEqual(l1.asked.filter((name) => name === "provenWithdrawals").length, 2);
+    }),
+  );
+
+  it.effect("that were deleted are none, and their game is asked nothing", () =>
+    Effect.gen(function* () {
+      const deleted = { by: account(1), game: 0, at: NOW - 8n * DAY, deleted: true };
+      const alone = L1.make({ type: SUPER, games: [{ status: 1 }, {}], proofs: [deleted] });
+      assert.deepStrictEqual(placesOf(yield* alone.status(withdrawal)), [1]);
+      assert.notInclude(alone.asked, "checkWithdrawal");
+      const bob = { by: account(2), game: 1, at: NOW - HOUR };
+      const both = L1.make({ type: SUPER, games: [{ status: 1 }, {}], proofs: [deleted, bob] });
+      assert.strictEqual(waitOf(yield* both.status(withdrawal)).by, account(2));
+    }),
+  );
+
+  it.effect("of one account alone count when it is named, and the others are not even listed", () =>
+    Effect.gen(function* () {
+      const mine = { by: account(1), game: 0, at: NOW - DAY };
+      const stranger = { by: account(2), game: 0, at: NOW - 3n * DAY };
+      // its game ends before either proof is old enough
+      const games = [{ clock: HOUR }];
+      const l1 = L1.make({ type: SUPER, games, proofs: [mine, stranger] });
+      assert.strictEqual(waitOf(yield* l1.status(withdrawal)).by, account(2));
+
+      const named = L1.make({ type: SUPER, games, proofs: [mine, stranger] });
+      const status = waitOf(yield* named.status(withdrawal, { submitter: account(1) }));
+      assert.deepStrictEqual(status, {
+        by: account(1),
+        until: NOW - DAY + 7n * DAY + 1n,
+        resolved: false,
+      });
+      assert.notInclude(named.asked, "proofSubmitters");
+      // one that made none has it to prove
+      const other = yield* named.status(withdrawal, { submitter: account(3) });
+      assert.strictEqual(other._tag, "ReadyToProve");
+    }),
+  );
+});
+
+describe("watch", () => {
+  it.effect("gives a status once, though the end of the games moves with the clock", () =>
+    Effect.gen(function* () {
+      let now = NOW;
+      const proofs: Array<L1.State["proofs"][number]> = [];
+      const l1 = L1.make({ type: SUPER, games: [{ clock: HOUR }], proofs, now: () => now });
+      const seen: Array<Withdrawal.Status> = [];
+      yield* l1.watch(withdrawal, { interval: "1 minute", submitter: account(1) }).pipe(
+        Stream.runForEach((status) => Effect.sync(() => seen.push(status))),
+        Effect.forkScoped,
+      );
+      const minutes = Effect.fnUntraced(function* (count: number) {
+        for (let minute = 0; minute < count; minute++) {
+          now += 60n;
+          yield* TestClock.adjust("1 minute");
+        }
+      });
+      yield* minutes(6);
+      assert.deepStrictEqual(
+        seen.map(({ _tag }) => _tag),
+        ["ReadyToProve"],
+      );
+      // a stranger's proof is no difference for whoever named an account, and theirs is one
+      proofs.push({ by: account(2), game: 0, at: now });
+      yield* minutes(2);
+      assert.strictEqual(seen.length, 1);
+      proofs.push({ by: account(1), game: 0, at: now });
+      yield* minutes(6);
+      assert.deepStrictEqual(
+        seen.map(({ _tag }) => _tag),
+        ["ReadyToProve", "ChallengePeriod"],
+      );
+    }).pipe(Effect.scoped),
+  );
+});

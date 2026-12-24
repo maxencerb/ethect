@@ -3,7 +3,7 @@ import { Duration, Pipeable } from "effect";
 import * as viem from "viem/chains";
 import { address as MULTICALL3 } from "../src/call/batching/multicall3.ts";
 import * as chains from "../src/chains.ts";
-import { Chain } from "../src/index.ts";
+import { type Address, Chain } from "../src/index.ts";
 import { deployedAt, make as remember } from "../src/call/batching/memory.ts";
 
 const names = [
@@ -14,6 +14,8 @@ const names = [
   "baseSepolia",
   "optimism",
   "optimismSepolia",
+  "unichain",
+  "unichainSepolia",
   "arbitrum",
   "arbitrumSepolia",
   "polygon",
@@ -61,6 +63,15 @@ const ported = (chain: viem.Chain) => {
       };
     }
   }
+  // viem says where a contract of the chain it settles on is by the id of that chain
+  const onSource = (name: "portal" | "l1StandardBridge") => {
+    const byChain = chain.contracts?.[name] as
+      | { readonly [id: number]: { readonly address: string } }
+      | undefined;
+    return byChain?.[chain.sourceId ?? 0]?.address.toLowerCase() as Address.Address | undefined;
+  };
+  const portal = onSource("portal");
+  const l1StandardBridge = onSource("l1StandardBridge");
   const webSocket = chain.rpcUrls.default.webSocket;
   const explorer = chain.blockExplorers?.default;
   return {
@@ -76,6 +87,9 @@ const ported = (chain: viem.Chain) => {
     ...(Object.keys(contracts).length === 0 ? {} : { contracts }),
     ...(chain.testnet === true ? { testnet: true } : {}),
     ...(chain.sourceId === undefined ? {} : { sourceId: chain.sourceId }),
+    ...(portal === undefined || l1StandardBridge === undefined
+      ? {}
+      : { opStack: { portal, l1StandardBridge } }),
   };
 };
 
@@ -239,6 +253,8 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
 
 /** Where Multicall3 is in the state the chain started from. */
 const fromTheStart: ReadonlyArray<Chain.Chain> = [
+  chains.unichain,
+  chains.unichainSepolia,
   chains.celoSepolia,
   chains.worldchain,
   chains.ink,
@@ -257,7 +273,7 @@ describe("the chains of @ethect/core/chains", () => {
 
   it.each(names)("%s says what viem says of it", (name) => {
     const chain = chains[name];
-    assert.deepStrictEqual({ ...chain }, { ...ported(viem[name]), ...beside[name] });
+    assert.deepStrictEqual<Chain.Fields>({ ...chain }, { ...ported(viem[name]), ...beside[name] });
   });
 
   it.each(names)("%s is plain data that pipes", (name) => {
@@ -327,7 +343,10 @@ describe("the chains of @ethect/core/chains", () => {
         .filter((chain) => chain.testnet === true)
         .map((chain) => chain.id)
         .sort((a, b) => a - b),
-      [97, 43_113, 59_141, 80_002, 84_532, 421_614, 560_048, 11_142_220, 11_155_111, 11_155_420],
+      [
+        97, 1301, 43_113, 59_141, 80_002, 84_532, 421_614, 560_048, 11_142_220, 11_155_111,
+        11_155_420,
+      ],
     );
   });
 });

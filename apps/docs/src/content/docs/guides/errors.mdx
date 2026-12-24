@@ -260,6 +260,10 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
 | `PermitUnsupported` | [`Permit`](/reference/standards/permit/#permitunsupported) | The token has no permit, or refuses the signature: approve in a transaction. `reason` says why |
 | `SafeAppError` | [`SafeApp`](/reference/safe/app/#failures) | The page is in no Safe, or Safe\{Wallet} did not answer |
+| `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
+| `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum |
+| `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
+| `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
 | `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none |
 | `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |

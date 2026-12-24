@@ -39,6 +39,7 @@ program ships the chains it imports and no other.
 | `mainnet` | 1 | ETH | 12 s |
 | `base` | 8453 | ETH | 200 ms |
 | `optimism` | 10 | ETH | 2 s |
+| `unichain` | 130 | ETH | 1 s |
 | `arbitrum` | 42161 | ETH | 250 ms |
 | `polygon` | 137 | POL | 1.5 s |
 | `bsc` | 56 | BNB | 450 ms |
@@ -70,6 +71,7 @@ program ships the chains it imports and no other.
 | `hoodi` | 560048 | ETH | 12 s |
 | `baseSepolia` | 84532 | ETH | 200 ms |
 | `optimismSepolia` | 11155420 | ETH | 2 s |
+| `unichainSepolia` | 1301 | ETH | 1 s |
 | `arbitrumSepolia` | 421614 | ETH | 250 ms |
 | `polygonAmoy` | 80002 | POL | 1 s |
 | `bscTestnet` | 97 | tBNB | 450 ms |
@@ -97,6 +99,13 @@ average.
 [`local`](/reference/chain/#a-local-chain): every anvil is chain 31337, so the answers read on
 one are kept by its transport, never by chain. A test that starts its own anvil reads its own
 contracts, at an address an earlier test used too.
+
+### The OP Stack
+
+`base`, `optimism`, `unichain` and their test networks are each a
+[`Chain.OpStack`](/reference/chain/#opstack): they hold the addresses of their portal and of
+their bridge on the chain they settle on. That is what
+[deposits and withdrawals](/reference/op-stack/) need.
 
 ### A chain that is not here
 
@@ -193,6 +202,9 @@ vp run @ethect/core#verify:chains
     <Case when="deployed in block 0">
       <Request to="other" label="a node of the chain" method="eth_getTransactionCount(sender, 0)">an account that sent a transaction since had sent none: the node knows that block, and does not answer with the state of today</Request>
     </Case>
+  </Phase>
+  <Phase when="for each chain of the OP Stack, on the chain it settles on">
+    <Request to="other" label="a node of that chain" method="eth_call">the portal names its `SystemConfig`, which names the portal, the bridge and the id of the chain: each has to be the one that is here</Request>
   </Phase>
   <Phase when="for the block time">
     <Request to="other" label="a node of the chain" method="eth_getBlockByNumber">the latest block, and the one of a day before: the time between two blocks, within 15 %, or within a half where the pace changes with the traffic</Request>

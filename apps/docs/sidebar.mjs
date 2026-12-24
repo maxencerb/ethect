@@ -93,6 +93,7 @@ export const parts = [
               { label: "An app inside Safe{Wallet}", slug: "guides/inside-a-safe" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Approve with a signature", slug: "guides/signed-approvals" },
+              { label: "Bridge to an L2", slug: "guides/bridge" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
@@ -425,6 +426,34 @@ export const parts = [
               { label: "name", slug: "reference/ens/name" },
               { label: "text", slug: "reference/ens/text" },
               { label: "avatar", slug: "reference/ens/avatar" },
+            ],
+          },
+          // An entry point of its own, with several modules: each row is one, with its badge.
+          {
+            label: "OP Stack",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/op-stack" },
+              { label: "Deposits", badge: "Deposit", slug: "reference/op-stack/deposit" },
+              { label: "Withdrawals", badge: "Withdrawal", slug: "reference/op-stack/withdrawal" },
+              { label: "Withdrawal.status", slug: "reference/op-stack/withdrawal/status" },
+              { label: "Withdrawal.prove", slug: "reference/op-stack/withdrawal/prove" },
+              { label: "Transaction costs", badge: "Fee", slug: "reference/op-stack/fee" },
+              {
+                label: "The portal",
+                badge: "OptimismPortal",
+                slug: "reference/op-stack/optimism-portal",
+              },
+              {
+                label: "The fee oracle",
+                badge: "GasPriceOracle",
+                slug: "reference/op-stack/gas-price-oracle",
+              },
+              {
+                label: "A bridged token",
+                badge: "MintableErc20",
+                slug: "reference/op-stack/mintable-erc20",
+              },
             ],
           },
         ],

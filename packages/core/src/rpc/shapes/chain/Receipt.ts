@@ -16,7 +16,8 @@ export type Status = typeof statusSchema.Type;
  * A receipt. `status` is absent before Byzantium, where `root` is the state
  * root instead; `contractAddress` is set when the transaction created a
  * contract. `effectiveGasPrice` is absent from nodes that predate London, and
- * from zkSync when it has none to report.
+ * from zkSync when it has none to report. The last four are of the OP Stack: what
+ * publishing the transaction on the L1 cost, and what the operator's fee is made of.
  */
 export const schema = Schema.Struct({
   type: nullish(Transaction.anyTypeSchema),
@@ -36,5 +37,9 @@ export const schema = Schema.Struct({
   blobGasPrice: nullish(Quantity.schema),
   logs: Schema.Array(Log.schema),
   logsBloom: Hex.schema,
+  l1Fee: nullish(Quantity.schema),
+  operatorFeeScalar: nullish(Quantity.schema),
+  operatorFeeConstant: nullish(Quantity.schema),
+  daFootprintGasScalar: nullish(Quantity.schema),
 });
 export type Receipt = typeof schema.Type;

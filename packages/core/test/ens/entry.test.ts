@@ -4,13 +4,24 @@ import { importsOf, reachedFrom, src } from "../harness/modules.ts";
 
 // A bundler cannot ship what no import leads to: this holds whatever it shakes off.
 describe("the entry points", () => {
-  it.each(["index.ts", "mnemonic.ts", "rpc.ts", "siwe.ts", "testing.ts"])(
+  it.each(["index.ts", "mnemonic.ts", "op-stack.ts", "rpc.ts", "siwe.ts", "testing.ts"])(
     "%s reaches nothing of the names: neither the tables nor the lookups",
     (entry) => {
       const reached = [...reachedFrom(entry)];
       assert.isAbove(reached.length, 10);
       assert.deepStrictEqual(
         reached.filter((file) => file.startsWith("ens")),
+        [],
+      );
+    },
+  );
+
+  it.each(["index.ts", "chains.ts", "ens.ts", "rpc.ts", "testing.ts"])(
+    "%s reaches nothing of the bridges: an application that crosses none ships none of them",
+    (entry) => {
+      const reached = [...reachedFrom(entry)];
+      assert.deepStrictEqual(
+        reached.filter((file) => file.startsWith("op-stack")),
         [],
       );
     },

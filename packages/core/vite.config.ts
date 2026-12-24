@@ -200,6 +200,7 @@ const gathering = [
   "chains",
   "ens",
   "mnemonic",
+  "op-stack",
   "rpc",
   "safe",
   "siwe",

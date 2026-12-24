@@ -14,17 +14,12 @@
  * before still reads.
  */
 import { Option, Predicate, Schema, SchemaTransformation } from "effect";
+import { Count, textOf } from "../internal/json.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type { Pending, pendingSchema } from "./Tx.ts";
-
-/** A count that JSON holds as a number: a nonce, a chain id. */
-const Count = Schema.Number.check(
-  Schema.isInt(),
-  Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-);
 
 /**
  * A key that may be absent. A key set to `undefined` is an absent key both ways: a program
@@ -82,23 +77,14 @@ const checked: Schema.Codec<typeof Stored.Type, pendingSchema.Encoded> = Stored;
  */
 export const schema = checked as pendingSchema;
 
-const Text = Schema.fromJsonString(schema);
-const read = Schema.decodeUnknownOption(Text);
-const write = Schema.encodeOption(Text);
-
-/** What the schema refuses as it is, written all the same: `JSON.stringify` with hex quantities. */
-const asItIs = (pending: Pending) =>
-  JSON.stringify(pending, (_key, value: unknown) =>
-    typeof value === "bigint" ? `0x${value.toString(16)}` : value,
-  );
+const text = textOf(schema);
 
 /**
  * A pending as text: `JSON.stringify` of what the schema encodes it to. It cannot fail. What
  * the schema refuses, such as a chain id that is no count or a negative fee, which no signer
  * gives, is written as it is, and {@link fromJson} reads none from it.
  */
-export const toJson = (pending: Pending): string =>
-  Option.getOrElse(write(pending), () => asItIs(pending));
+export const toJson = (pending: Pending): string => text.toJson(pending);
 
 /**
  * The pending a text holds. It never fails: nothing stored, and what is no
@@ -106,4 +92,5 @@ export const toJson = (pending: Pending): string =>
  * addresses were checksummed, and what `JSON.stringify` wrote of a pending
  * before one held its fees. Its addresses are lowercase, read in any case.
  */
-export const fromJson = (text: string | null | undefined): Option.Option<Pending> => read(text);
+export const fromJson = (stored: string | null | undefined): Option.Option<Pending> =>
+  text.fromJson(stored);
