@@ -1,0 +1,31 @@
+{
+  "name": "@ethect/example-portfolio",
+  "private": true,
+  "description": "What several accounts hold on several chains: rendered on a server, hydrated, and read in few requests",
+  "type": "module",
+  "scripts": {
+    "dev": "vpx dev/main.ts",
+    "build": "vp build --outDir dist/client && vp build --ssr src/server.tsx --outDir dist/server",
+    "start": "vp node server.ts",
+    "contracts": "vpx scripts/contracts.ts && vp fmt dev/contracts.ts",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@ethect/core": "workspace:*",
+    "effect": "catalog:",
+    "react": "catalog:docs",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:docs",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "1.66.1",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
