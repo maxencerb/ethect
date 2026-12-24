@@ -50,6 +50,26 @@ anvil("Tx.wait: a handle", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
+  // A wallet says a batch is in a moment after its block, and is asked again at the next one: on a
+  // chain that makes a block for a transaction alone, as anvil does, there is none. To be made an
+  // `it.effect` once a wait asks again without one.
+  it.effect.fails("is heard of when no block comes after its own", () =>
+    Effect.gen(function* () {
+      const { pending } = yield* deposit(40n);
+      const signer = yield* Signer.Sender;
+      let asked = 0;
+      const late = Signer.Sender.of({
+        ...signer,
+        status: (handle) =>
+          asked++ === 0 ? Effect.succeed({ _tag: "pending" }) : signer.status(handle),
+      });
+      yield* Tx.wait(pending).pipe(
+        Effect.provideService(Signer.Sender, late),
+        Effect.timeout("2 seconds"),
+      );
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
   it.effect("its hashes are followed on the node for the depth", () =>
     Effect.gen(function* () {
       const { pending } = yield* deposit(40n);
