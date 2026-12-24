@@ -25,7 +25,7 @@ USDC, USDT and DAI. Try a swap with both:
 | ------------------------------------ | ------------------------------------------------------------------------------ |
 | [`src/quote.ts`](src/quote.ts)       | twenty paths between two tokens asked in one request, and the best one         |
 | [`src/swap.ts`](src/swap.ts)         | the approvals, the Permit2 signature, the router's commands, what was received |
-| [`src/market.ts`](src/market.ts)     | a price that follows what is typed and each block, and says when it is old     |
+| [`src/market.ts`](src/market.ts)     | a price that follows what is typed and each block, and is never an old one     |
 | [`src/pending.ts`](src/pending.ts)   | a transaction kept from the signature to its block, and how it can end         |
 | [`src/activity.ts`](src/activity.ts) | what the page is doing, found again after a reload and in another tab          |
 | [`src/errors.ts`](src/errors.ts)     | each failure in words, down to the error of a pool inside that of the router   |
