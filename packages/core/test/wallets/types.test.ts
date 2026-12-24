@@ -55,6 +55,7 @@ describe("types of Wallets", () => {
     >();
     const all = Wallets.all(needy, failing).pipe(
       Wallets.map((wallet) => ({ ...wallet, host: true })),
+      Wallets.map(Wallets.revoking),
     );
     expectTypeOf(all).toEqualTypeOf<
       Layer.Layer<Wallets.Wallets, Signer.Error, Transport.Transport>

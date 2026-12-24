@@ -150,6 +150,9 @@ wallet can say that it is connected.
   [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional).
 - **A disconnection is stored too.** After `Connection.disconnect` the cookie names the wallet
   the user left, so the next visit does not connect it again behind their back.
+- **Another tab can erase that name.** With [`Wallets.revoking`](/reference/wallets/#revoking) every
+  tab is disconnected, and the others write `{"v":1}` in the same cookie. In a wallet's own browser,
+  the next visit may then prompt again.
 - **A server does not know that a page opens inside a wallet.** On a first visit inside a wallet,
   the server's HTML says `Not connected`. The browser then connects the wallet: see [Inside a wallet's browser](/guides/inside-a-wallet/).
 - **Nothing signs on a server.** A send or a signature fails at once with `SignerError`

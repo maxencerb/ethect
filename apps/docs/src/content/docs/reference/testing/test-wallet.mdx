@@ -213,7 +213,7 @@ else.
 | `wallet` | [`Wallets.Wallet`](/reference/wallets/) | The same, as a wallet of a list: its id is `"test.wallet"`. |
 | `requests` | `Effect<ReadonlyArray<{ method, params? }>>` | Every request received, in order. |
 | `listenerCount(event)` | `Effect<number>` | How many listeners an event has. |
-| `setAccounts(accounts)` | `Effect<void>` | Changes the accounts, and emits `accountsChanged`. |
+| `setAccounts(accounts)` | `Effect<void>` | Changes the accounts, and emits `accountsChanged` if the page may read them. |
 | `setChain(chainId)` | `Effect<void>` | Changes the chain, which it then knows, and emits `chainChanged`. |
 | `disconnect` | `Effect<void>` | Emits `disconnect`. Every request is refused with `4900` until `setChain`. |
 | `unlock` | `Effect<void>` | Answers the requests held for `silent`, and every request from then on. Done once those are answered. |
@@ -336,6 +336,8 @@ Ambire v7.0.2: extension `93b1edbf`, ambire-common `f3167486`.
 | `wallet_sendCalls` | Needs `from`: without it, `4100`. Its id is `Transaction:` and the hash of the transaction it sent. The id the app gave is not read. |
 | `wallet_getCallsStatus` | `{ status: 100 }` while pending, `{ status: 400 }` once dropped: the status alone. In a block, `200` whether it reverted or not: its receipt's `status` is `"0x0"` or `"0x1"`. `id` is the object `{ type, identifier, bundler }`, there is no `chainId`, `blockNumber` is a JSON number, `gasUsed` is hex in whole bytes and `logs` is empty. |
 | the same, after a switch | `-32602` "invalid identifier passed": a status is looked up under the chain and the account the app is on now. |
+| `wallet_getPermissions` | Only what the page asked for with `wallet_requestPermissions`: nothing after a plain connection. |
+| `wallet_requestPermissions` | From a page that reads the accounts already, the answer without a prompt. |
 
 Read in [`ProviderController.ts`](https://github.com/AmbireTech/extension/blob/93b1edbf05aee3c797aefcd469dd2f6cee528030/src/common/modules/provider/ProviderController.ts#L489-L743),
 [`requests.ts`](https://github.com/AmbireTech/ambire-common/blob/f31674861f8e43ac3817ad6e8b22b542bd62c610/src/controllers/requests/requests.ts#L2636-L2665),
@@ -375,6 +377,8 @@ delegation, and has EIP-5792 behind a remote flag.
 | `wallet_sendCalls` | Needs `version`, `chainId`, `calls`, `from` and `atomicRequired`: without one, `-32602`. |
 | `wallet_getCapabilities`, `wallet_sendCalls`, for an account it cannot delegate | `-32004`, its "method not supported", where EIP-5792 says `unsupported`: `atomic: "unsupported"` is that account. |
 | all three, `atomic: "none"` | `-32004`: its flag is off. |
+| `wallet_getPermissions`, `wallet_requestPermissions` | `-32004`: it has neither. |
+| `wallet_revokePermissions` | It does it, then answers the error `-32603` "next". |
 
 Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and
 [`errorCodes.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/references/errorCodes.ts#L39-L42) of the provider, and in the extension's
@@ -386,10 +390,11 @@ and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/5c
 Rabby v0.94.18. It has no EIP-5792: `-32601` for `wallet_getCapabilities`,
 `wallet_sendCalls` and `wallet_getCallsStatus`, whatever `atomic` says. Brave and Frame have
 none either, and answer the same. A token the user took is answered with nothing, where
-EIP-747 says `true`.
+EIP-747 says `true`. A permission is `{ parentCapability: "eth_accounts" }` and no more, and
+`wallet_requestPermissions` asks nothing of a user whose accounts the page reads already.
 
 Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/rpcFlow.ts#L67-L92)
-and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/controller.ts#L1645-L1830).
+and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/controller.ts#L1645-L1839).
 
 ### `safe`
 
@@ -403,6 +408,7 @@ here, and the transaction is mined at once.
 | `wallet_sendCalls` | The same, as the `id`. The id the app gave is not read. Another chain, or a `from` that is not its address in EIP-55 form: `-32000`. |
 | `wallet_getCallsStatus` | `receipts` only once a transaction ran the calls: one per call, all of that transaction. An id it does not know: `-32000`, not `5730`. |
 | `wallet_getCapabilities` | Its address in EIP-55 form, and no other case: `{}` in lowercase. |
+| `wallet_watchAsset`, and the three methods of permissions | `-32000`: it has none of them. |
 
 The accounts have code for as long as the wallet lives, as a contract has.
 
@@ -414,7 +420,10 @@ Read in [`safe-wallet-provider/index.ts`](https://github.com/safe-global/safe-wa
 | --- | --- |
 | `eth_requestAccounts` | Asks `approve`. Yes: the accounts. After a `wallet_connect`, it gives them without asking. |
 | `wallet_connect`, with `signIn` | Asks `approve`, then gives the accounts. With the capability `signInWithEthereum`, the first one comes with the message, signed. Without `signIn`, the node answers: `-32601` on anvil. |
-| `eth_accounts`, `eth_chainId` | Answers without asking. |
+| `eth_accounts`, `eth_chainId` | Answers without asking. The page may read the accounts from the start. |
+| `wallet_getPermissions` | `eth_accounts`, with the accounts, while the page may read them. |
+| `wallet_requestPermissions` | Asks `approve`, then answers as `wallet_getPermissions`. |
+| `wallet_revokePermissions` | With `eth_accounts`: the page reads no account and signs nothing, until `eth_requestAccounts` or `wallet_requestPermissions` is approved. Emits `accountsChanged` with none. |
 | `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
 | `wallet_switchEthereumChain` | A chain it knows: asks `approve`, switches and emits `chainChanged`. |

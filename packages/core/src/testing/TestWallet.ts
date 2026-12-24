@@ -128,6 +128,8 @@ export const make = (
 
     let accounts = options.accounts;
     let connected = true;
+    /** Whether the page may read the accounts: until it gives that back. */
+    let permitted = true;
     /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
     const upgraded = new Set<Address.Address>();
     /** The batches sent, by id. */
@@ -155,9 +157,22 @@ export const make = (
       events.emit("chainChanged", `0x${id.toString(16)}`);
     };
 
-    /** The account a request is for: the one it names, which the wallet must hold, or the first. */
-    const holding = (account: Address.Address | undefined = accounts[0]) =>
-      account !== undefined && accounts.includes(account)
+    /** The accounts the page may read. */
+    const shown = () => (permitted ? accounts : []);
+    /** What the page may do, as EIP-2255 writes it. */
+    const permissions = () =>
+      permitted
+        ? [
+            {
+              parentCapability: "eth_accounts",
+              caveats: [{ type: "restrictReturnedAccounts", value: accounts }],
+            },
+          ]
+        : [];
+
+    /** The account a request is for: the one it names, which the page must be given, or the first. */
+    const holding = (account: Address.Address | undefined = shown()[0]) =>
+      account !== undefined && shown().includes(account)
         ? Effect.succeed(account)
         : refusal(4100, `The wallet does not hold ${account ?? "any account"}`);
 
@@ -256,11 +271,13 @@ export const make = (
     let shared = false;
     const connecting = serve(Wallet.connect, (asked, { capabilities }) =>
       Effect.gen(function* () {
-        const account = yield* holding();
+        const [account] = accounts;
+        if (account === undefined) return yield* refusal(4100, "The wallet holds no account");
         const signIn = capabilities?.signInWithEthereum;
         const text = signIn === undefined ? undefined : yield* SignIn.textOf(signIn, account);
         yield* asked;
         shared = true;
+        permitted = true;
         const signed =
           text === undefined
             ? {}
@@ -281,8 +298,28 @@ export const make = (
 
     const handlers: ReadonlyArray<MockProvider.Handler> = [
       ...(options.signIn ? [connecting] : []),
-      serve(Wallet.requestAccounts, (asked) => Effect.as(shared ? Effect.void : asked, accounts)),
-      serve(Wallet.accounts, () => Effect.succeed(accounts)),
+      serve(Wallet.requestAccounts, (asked) =>
+        Effect.map(shared ? Effect.void : asked, () => {
+          permitted = true;
+          return accounts;
+        }),
+      ),
+      serve(Wallet.accounts, () => Effect.sync(shown)),
+      serve(Wallet.getPermissions, () => Effect.sync(permissions)),
+      serve(Wallet.requestPermissions, (asked, wanted) =>
+        Effect.map(asked, () => {
+          permitted ||= "eth_accounts" in wanted;
+          return permissions();
+        }),
+      ),
+      serve(Wallet.revokePermissions, (_asked, given) =>
+        Effect.sync(() => {
+          if (!permitted || !("eth_accounts" in given)) return;
+          permitted = false;
+          shared = false;
+          events.emit("accountsChanged", []);
+        }),
+      ),
       serve(Wallet.chainId, () => chain),
       serve(Wallet.sendTransaction, (asked, request) =>
         Effect.gen(function* () {
@@ -350,7 +387,7 @@ export const make = (
         ? []
         : Quirks.of(options.like, {
             atomic,
-            accounts: () => accounts,
+            accounts: shown,
             chain,
             known,
             statusOf,
@@ -403,7 +440,8 @@ export const make = (
       setAccounts: (next) =>
         Effect.sync(() => {
           accounts = next;
-          events.emit("accountsChanged", next);
+          // A page that gave its permission back is told nothing.
+          if (permitted) events.emit("accountsChanged", next);
         }),
       setChain: (id) =>
         Effect.sync(() => {

@@ -180,7 +180,7 @@ a picker with the ethect side of this table.
 | `EthereumProvider` of WalletConnect, its `display_uri` event | [`WalletConnect.connect`](/walletconnect/connect/): `uri`, and a [session](/walletconnect/session/) that is a provider |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
 | wagmi `useAccount`, `watchAccount` | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
-| wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
+| wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect). wagmi also has the wallet forget the page: [`Wallets.revoking`](/reference/wallets/#revoking) does |
 | wagmi `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/guides/inside-a-wallet/), even on a first visit |
 | wagmi `safe()` | [`SafeApp.wallets`](/reference/safe/app/wallets/): see [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
 | wagmi `shimDisconnect` | nothing to set: the state you store names the wallet the user [`left`](/reference/connection/state/#the-four-states) |

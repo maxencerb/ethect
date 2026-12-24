@@ -82,7 +82,9 @@ const disconnect = Effect.gen(function* () {
   permissions to give back, by method name.
 - **Returns:** nothing. Whatever the wallet answers is ignored, and the effect succeeds with
   `void`.
-- Not served by every wallet.
+- Not served by every wallet, and Rainbow answers an error once it has done it.
+  [`Wallets.revoking`](/reference/wallets/#revoking) sends it when the user disconnects, and
+  ignores what comes back.
 
 ## grantPermissions
 

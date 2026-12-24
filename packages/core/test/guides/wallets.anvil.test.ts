@@ -239,7 +239,7 @@ anvil("guide: talk to a wallet directly", (it) => {
           reasonOf(Wallet.personalSign(message, bob)).pipe(over), // 4100
           reasonOf(Eth.subscribe.newHeads().pipe(Stream.runDrain)).pipe(over), // 4200
           reasonOf(Wallet.switchEthereumChain({ chainId: 10 })).pipe(over), // 4902
-          reasonOf(Wallet.getPermissions()).pipe(over), // -32601, from the node behind the wallet
+          reasonOf(Wallet.disconnect()).pipe(over), // -32601, from the node behind the wallet
         ]),
         [
           "UserRejectedRequest",
