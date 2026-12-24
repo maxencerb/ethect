@@ -11,9 +11,9 @@ export const ethect = ({ chains }: Settings) => {
     const url = chains.find(({ id }) => id === chain.id)?.url;
     return url ? chain.pipe(Transport.http(url)) : chain;
   };
-  const names = Transport.layer(node(mainnet));
-  return Layer.merge(
-    Transport.chains(known.map(node)),
-    Ens.layer().pipe(Layer.provide(names)),
-  ).pipe(Layer.provideMerge(FetchHttpClient.layer));
+  return Ens.layer().pipe(
+    Layer.provide(Transport.fromChains(mainnet)),
+    Layer.provideMerge(Transport.chains(known.map(node))),
+    Layer.provideMerge(FetchHttpClient.layer),
+  );
 };
