@@ -596,6 +596,20 @@ anvil("an estimate with Tx.delegate around it", (it) => {
   );
 });
 
+anvil("a submit whose fields give an account its code", (it) => {
+  it.effect("calls it at once, as a send does", () =>
+    Effect.gen(function* () {
+      const probe = yield* deploy(ProbeCode);
+      const authorizationList = [
+        yield* Signer.signAuthorization(probe).pipe(Effect.provide(Signer.privateKey(keyOf(bob)))),
+      ];
+      const call = Probe(bob.address).set(7n);
+      yield* Tx.wait(yield* Tx.submit(call, { fields: { authorizationList } }));
+      assert.strictEqual(yield* Probe(bob.address).value(), 7n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
 anvil("a preview with Tx.delegate around it", (it) => {
   it.effect("says what the batch moves, on an account that has the code", () =>
     Effect.gen(function* () {

@@ -1,6 +1,6 @@
 /**
  * Sending calls as transactions, in four functions: {@link plan} says how many
- * signatures the calls take, {@link submit} asks for one, {@link wait} follows
+ * steps the calls take, {@link submit} has the signer do one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
  * {@link receipt} says where one transaction stands now, without waiting, and
@@ -145,7 +145,7 @@ export interface PlanOptions {
   readonly from?: Address.Address;
 }
 
-/** What one signature is asked with. */
+/** What a step is submitted with. */
 export interface SubmitOptions {
   readonly from?: Address.Address;
   /** The id given to a wallet batch. Chosen here, it can be asked about after a reload. */
@@ -158,6 +158,9 @@ export interface SubmitOptions {
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
+
+/** What calls are submitted with: they are planned first. A step of {@link plan} is grouped already. */
+export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
 
 /** How long to wait, and what a revert may be. */
 export interface WaitOptions<Errors extends Constructors = readonly []> {
@@ -396,6 +399,9 @@ export type Failure<E, F = never> =
  * on the transport. `send` fails as a method of the JSON-RPC layer does, so
  * one written with such a method needs nothing more: the signer reads a
  * `CodecError` as it reads the two others.
+ *
+ * With a `send` of one's own, a wait sends nothing again. Only what went out with the default is
+ * sent once more when the node forgets it: the signer does not know that the node had the rest.
  */
 export interface Broadcast {
   readonly send: (
