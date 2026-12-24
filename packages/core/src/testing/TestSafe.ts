@@ -52,6 +52,11 @@ export interface TestSafe {
   readonly refuseNext: Effect.Effect<void>;
   /** The user leaves the next prompt open, until `sign` or `close`. */
   readonly leaveNext: Effect.Effect<void>;
+  /**
+   * The user chooses "Add to batch" for the next transaction: the window closes, and the app hears
+   * nothing. The calls are in no transaction of the Safe.
+   */
+  readonly batchNext: Effect.Effect<void>;
   /** The user signs in the window that is open. With none, they wait for the next one. */
   readonly sign: Effect.Effect<void>;
   /** The user closes the window that is open. With none, they wait for the next one. */

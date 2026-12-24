@@ -163,7 +163,7 @@ export const make: (
             Effect.flatMap((code) => {
               if (code === "0x") {
                 return refuse(
-                  codes.TransactionRejected,
+                  codes.InvalidRequest,
                   "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
                 );
               }
@@ -197,8 +197,9 @@ export const make: (
     const prompt = Effect.fnUntraced(function* <A>(
       question: Effect.Effect<A, SafeAppError, SafeApp>,
     ): Effect.fn.Return<A, Refusal, SafeApp> {
-      yield* ready;
+      // From when it is asked for, as whoever asks counts it.
       const since = yield* Clock.currentTimeMillis;
+      yield* ready;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
         return yield* refuse(

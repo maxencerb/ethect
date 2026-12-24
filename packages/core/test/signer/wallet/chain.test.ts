@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import {
   alice,
   asked,
@@ -15,6 +16,11 @@ import {
   tagged,
   wallet,
 } from "./scripted.ts";
+
+/** Lets what was asked reach the wallet, and what follows from it be done. */
+const turn = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
+  Effect.repeat({ times: 5 }),
+);
 
 /** What a wallet that sends transactions and batches answers. */
 const sending = { eth_sendTransaction: gives(HASH), wallet_sendCalls: gives({ id: "0x01" }) };
@@ -248,6 +254,81 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       assert.strictEqual(tagged(yield* Effect.flip(signer.accounts)), "SignerError Unsupported");
       yield* Fiber.interrupt(first);
       assert.strictEqual((yield* Fiber.join(second))._tag, "Transactions");
+      assert.strictEqual(paramsOf(provider, "eth_sendTransaction").length, 2);
+    }).pipe(node()),
+  );
+
+  it.effect("hold the next one back for a minute, and still hear their own answer", () =>
+    Effect.gen(function* () {
+      const answers: Array<(answer: unknown) => void> = [];
+      const state = { chainId: 1 };
+      const provider = wallet({
+        eth_chainId: () => Effect.sync(() => `0x${state.chainId.toString(16)}`),
+        wallet_switchEthereumChain: ([{ chainId }]) =>
+          Effect.sync(() => {
+            state.chainId = Number(chainId);
+            return null;
+          }),
+        eth_sendTransaction: () =>
+          Effect.promise(() => new Promise((resolve) => void answers.push(resolve))),
+      });
+      const signer = yield* over(provider);
+      const submitting = (chainId: number) =>
+        Effect.forkChild(signer.submit({ ...submission, chainId }));
+      /** How many prompts the wallet was given, once everything that can run has. */
+      const prompts = Effect.map(turn, () => answers.length);
+
+      const first = yield* submitting(1);
+      assert.strictEqual(yield* prompts, 1);
+      const second = yield* submitting(10);
+      const third = yield* submitting(10);
+      yield* TestClock.adjust("1 minute");
+      // for that minute the wallet is not moved under the prompt it shows
+      assert.strictEqual(yield* prompts, 1);
+      assert.strictEqual(state.chainId, 1);
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(yield* prompts, 2);
+      assert.strictEqual(state.chainId, 10);
+
+      // the phone is taken up again: the first is answered, and lets nobody in a second time
+      answers[0]!(HASH);
+      assert.strictEqual((yield* Fiber.join(first))._tag, "Transactions");
+      assert.strictEqual(yield* prompts, 2);
+      answers[1]!(HASH);
+      yield* Fiber.join(second);
+      assert.strictEqual(yield* prompts, 3);
+      yield* Fiber.interrupt(third);
+
+      // one that is given up late lets nobody in either
+      const fourth = yield* submitting(10);
+      yield* turn;
+      yield* TestClock.adjust("61 seconds");
+      const fifth = yield* submitting(10);
+      assert.strictEqual(yield* prompts, 5);
+      yield* Fiber.interrupt(fourth);
+      const sixth = yield* submitting(10);
+      assert.strictEqual(yield* prompts, 5);
+      yield* Fiber.interrupt(fifth);
+      assert.strictEqual(yield* prompts, 6);
+      yield* Fiber.interrupt(sixth);
+    }).pipe(node()),
+  );
+
+  it.effect("give up their turn when they are given up while they wait for it", () =>
+    Effect.gen(function* () {
+      const provider = wallet({
+        eth_chainId: gives("0x1"),
+        eth_sendTransaction: () => Effect.never,
+      });
+      const signer = yield* over(provider);
+      const first = yield* Effect.forkChild(signer.submit(submission));
+      yield* turn;
+      const second = yield* Effect.forkChild(signer.submit(submission));
+      yield* turn;
+      yield* Fiber.interrupt(second);
+      yield* Fiber.interrupt(first);
+      yield* Effect.forkChild(signer.submit(submission));
+      yield* turn;
       assert.strictEqual(paramsOf(provider, "eth_sendTransaction").length, 2);
     }).pipe(node()),
   );

@@ -11,6 +11,8 @@
  *                   the window opens, and the first owner signs in it
  *                   the user closes it        "Transaction was rejected". The window of a message
  *                                             signed on chain closes with no answer
+ *                   "Add to batch", for transactions   the window closes, and nothing is said: the
+ *                                             page keeps the calls for later
  * sendTransactions  { safeTxHash } at once. Executed at once when one signature is enough
  * a message         { messageHash, signature } when enough owners have signed: the window is open
  *                   until then
@@ -110,6 +112,8 @@ interface Window {
   readonly id: string;
   /** Whether the page says that it was closed. */
   readonly answers: boolean;
+  /** Whether it has "Add to batch": it shows transactions. */
+  readonly batches: boolean;
   /** Has the first owner sign. It is done when the app can be told. */
   readonly sign: Effect.Effect<object, TestSafeError>;
 }
@@ -401,7 +405,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   /** The request the page answers for: the last one, until its window is closed. */
   let current: string | undefined;
   /** What the user does with the next prompt, and with the next question whether to discard one. */
-  let then: "sign" | "refuse" | "leave" = "sign";
+  let then: "sign" | "refuse" | "leave" | "batch" = "sign";
   let keeps = false;
 
   const close = () => {
@@ -440,9 +444,12 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
         close();
       }
       turnTo(own);
-      const does = readOnly ? "refuse" : then;
-      then = "sign";
+      // the window of a message has no "Add to batch": that is for the transaction after it
+      const later = then === "batch" && !own.batches;
+      const does = readOnly ? "refuse" : later ? "sign" : then;
+      if (!later) then = "sign";
       if (does === "refuse") close();
+      if (does === "batch") turnTo(undefined);
       return does === "sign" ? signIn(own) : Effect.void;
     });
 
@@ -450,7 +457,8 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     Effect.suspend(() => {
       const sign = prompts[method]?.(params);
       if (sign !== undefined) {
-        return show({ id, answers: method === "sendTransactions" || !signsOnChain, sign });
+        const batches = method === "sendTransactions";
+        return show({ id, answers: batches || !signsOnChain, batches, sign });
       }
       return Effect.match(answers[method]?.(params) ?? Effect.succeed(undefined), {
         onSuccess: (data) => {
@@ -494,6 +502,9 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     }),
     leaveNext: Effect.sync(() => {
       then = "leave";
+    }),
+    batchNext: Effect.sync(() => {
+      then = "batch";
     }),
     sign: Effect.andThen(
       isOpen.await,
