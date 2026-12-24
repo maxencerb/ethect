@@ -1,19 +1,47 @@
 ---
-title: Make a wallet that WalletConnect apps can reach
+title: Make a wallet for WalletConnect apps
 description: The user scans the code of an app, says yes, and your wallet signs and sends what the app asks. What is shown is what is signed, and nothing is done twice.
 ---
 
+import { TabItem, Tabs } from '@astrojs/starlight/components';
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Every app with a WalletConnect button can use your wallet. The user scans the code of the app and says
-yes. From then on, your wallet signs and sends what the app asks, with the
-[signer](/reference/signer/) you give it.
+yes. From then on, your wallet signs and sends what the app asks.
 
-You need the package `@ethect/walletconnect`, and a project id, made on
-[dashboard.reown.com](https://dashboard.reown.com).
+You need four things:
 
-```ts title="wallet.ts" {15-16,24-28,33-34,55}
-import { Effect, Layer, ManagedRuntime, type Redacted, Stream } from "effect";
+- **The package**, `@ethect/walletconnect`.
+- **A project id**, made on [dashboard.reown.com](https://dashboard.reown.com). It lets your wallet use
+  Reown's relay, the server that carries messages between apps and wallets. It cannot read them.
+- **A signer**: what holds the key of the account. Here, a [private key](/reference/signer/private-key/).
+- **A place to keep the sessions**. A session is the connection to one app. Here, `localStorage`.
+
+<Tabs syncKey="pm">
+  <TabItem label="npm">
+    ```sh
+    npm install @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="bun">
+    ```sh
+    bun add @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+</Tabs>
+
+```ts title="wallet.ts" {19,27,31,55}
+import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
@@ -22,32 +50,28 @@ import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 declare const key: Redacted.Redacted<string>;
-// Your screen: shows a question, and gives the answer of the user.
-declare const confirm: (question: string | Wallet.Ask) => Effect.Effect<boolean>;
+// Your screens. `confirm` shows two buttons, and closes when it is interrupted.
+declare const confirm: (question: Wallet.Proposal | Wallet.Request) => Effect.Effect<boolean>;
+declare const tell: (text: string) => Effect.Effect<void>;
 
+// An app wants to connect.
 const onProposal = (proposal: Wallet.Proposal) =>
   Effect.gen(function* () {
-    if (!(yield* confirm(`Connect to ${proposal.app.name}?`))) return yield* proposal.reject;
+    const yes = yield* confirm(proposal);
+    if (yes !== true) return yield* proposal.reject;
     yield* proposal.approve({ chains: [mainnet, base], accounts: yield* Signer.accounts });
-  }).pipe(
-    // Nothing in common with this app, or no network: say it.
-    Effect.catch((error) => Effect.logError(error.message)),
-  );
+  }).pipe(Effect.catch((error) => tell(error.message)));
 
+// A connected app wants a signature, or a transaction.
 const onRequest = (request: Wallet.Request) =>
   Effect.gen(function* () {
-    // A `Read` signs nothing and sends nothing: nobody has to be asked.
-    const yes = request.ask._tag === "Read" || (yield* confirm(request.ask));
-    if (!yes) return yield* request.reject;
+    const yes = yield* confirm(request);
     // Signs or sends with the signer below, then tells the app.
-    yield* Wallet.answer(request);
+    yield* yes === true ? Wallet.answer(request) : request.reject;
   });
 
 const App = Layer.effectDiscard(
-  Effect.gen(function* () {
-    yield* Effect.forkScoped(Stream.runForEach(Wallet.proposals, onProposal));
-    yield* Effect.forkScoped(Stream.runForEach(Wallet.requests, onRequest));
-  }),
+  Effect.forkScoped(Wallet.run({ onProposal, onRequest })),
 ).pipe(
   Layer.provideMerge(
     Wallet.layer({
@@ -67,83 +91,109 @@ const App = Layer.effectDiscard(
 );
 
 export const runtime = ManagedRuntime.make(App);
+runtime.runFork(Effect.void); // opens the wallet now: apps may have asked while it was closed
 
 // The text of the code the user scanned, or of the link they tapped.
-export const scanned = (text: string) => runtime.runPromise(Wallet.pair(text));
+export const scanned = (text: string) =>
+  runtime.runPromise(Wallet.pair(text).pipe(Effect.catch((error) => tell(error.message))));
 ```
 
-That is a whole wallet. The rest of this page is about your screens, and about what can go wrong.
+That is a whole wallet. Three rules protect the person who uses it. The code above follows them, so keep
+them when you change it.
+
+- **Show `request.ask`.** It is exactly what gets signed. `request.params` is what the app wrote, and it can
+  hold text that is not signed.
+- **Ask first, then answer.** Once `Wallet.answer` has begun, the request is never asked again and never done
+  again, even if the phone closes your wallet in the middle.
+- **Reject only when the user said no.** An app that reads "refused" may offer to pay again. If your screen
+  fails, run neither: the request still waits.
 
 ## What the user does
 
+[`Wallet.run`](/walletconnect/wallet/#run) shows one question of each kind at a time, and closes it when nobody
+waits for the answer any more.
+
 | The user | Your wallet |
 | --- | --- |
-| scans a code | runs `Wallet.pair`, then shows one of `Wallet.proposals` |
+| scans a code | runs `Wallet.pair`, then your `onProposal` |
 | scans a code that was used, or is too old | `Wallet.pair` fails: "Show a new code in the app" |
 | says yes to an app | runs `proposal.approve`. The session lasts seven days |
-| is asked for a signature | shows one of `Wallet.requests`. The app waits 15 minutes |
+| is asked for a signature | runs your `onRequest`. The app waits until `request.expiresAt`, often 15 minutes |
 | says yes | runs `Wallet.answer`, which signs or sends, and tells the app |
 | says no | runs `reject`. The app reads that the user refused |
-| closes the wallet before answering | asks the same question at its next start |
+| takes too long, or closes the app | the question closes, and nothing is signed |
+| closes the wallet before answering | asks the same question at its next start, if the app still waits |
+
+An app also asks which account and which chain it has. Nobody has to see that: `Wallet.run` answers it at once,
+also while a question is open.
 
 ## What to show
 
-`request.ask` is what the app asks, read and checked. **It is what gets signed, so it is what to show.** Do
-not show `request.params`: an app writes what it likes there.
+`request.ask` is what the app asks, read and checked. It is the object that gets signed.
 
 | `ask._tag` | It holds | Show |
 | --- | --- | --- |
-| `Message` | `message` in hex, and its `text` | The text. There is no `text` when the bytes are not text, or when it would show as another one: then show the hex. |
+| `Message` | `message` in hex, and its `text` | The text. There is none when the bytes are not text: then show the hex. |
 | `TypedData` | `data`, with only the fields that are signed | The domain, and every field of the message. |
-| `Transaction` | `call`, and the `fields` the app set | The address, the ether, and what the data does. With a `nonce`, it may replace a transaction that is still pending. |
+| `Transaction` | `call`, and `sends` | The address, the ether, and what the data does. |
 | `Calls` | `calls`, and `atomicRequired` | Each call, in order. |
-| `Read` | | Nothing: answer it. |
 | `Other` | | A method you added yourself. Check `params` first. |
 
 `ask.from` is the account that signs, and `request.chainId` the chain. Show both, with
 `request.session.app`. The name and the address of an app are what it says of itself: nobody has checked
 them.
 
-```ts {6-18}
-import { Address } from "@ethect/core";
-import type { Wallet } from "@ethect/walletconnect/wallet";
+```ts {16,19,22,29,32}
+import { BigDecimal } from "effect";
+import { Address, type Call } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
 
-// One line to put above the two buttons.
-export const title = ({ ask, chainId }: Wallet.Request): string => {
+const ether = (wei: bigint) => `${BigDecimal.format(BigDecimal.make(wei, 18))} ETH`;
+
+const describe = ({ data, to, value }: Call.Encoded) => {
+  const where = to === undefined ? "a new contract" : Address.checksum(to);
+  return `Send ${ether(value)} to ${where}${data === "0x" ? "" : `, with ${data}`}`;
+};
+
+// The text to put above the two buttons.
+export const title = ({ ask }: Wallet.Request): string => {
   switch (ask._tag) {
     case "Message":
       return `Sign: ${ask.text ?? ask.message}`;
-    case "TypedData":
-      return `Sign ${ask.data.primaryType} for ${JSON.stringify(ask.data.domain)}`;
-    case "Transaction":
-      return ask.call.to === undefined
-        ? `Create a contract on chain ${chainId}`
-        : `Send ${ask.call.value} wei to ${Address.checksum(ask.call.to)} on chain ${chainId}`;
+    case "TypedData": {
+      const { domain, message, primaryType } = ask.data;
+      return Wallet.visible(`Sign ${primaryType}: ${JSON.stringify({ domain, message }, null, 2)}`);
+    }
+    case "Transaction": {
+      if (ask.sends) return describe(ask.call);
+      // The app sends it itself, with the fee it set: say the most it costs. A rollup adds its data fee.
+      const { gas, gasPrice, maxFeePerGas = gasPrice } = ask.fields;
+      const most =
+        gas === undefined || maxFeePerGas === undefined
+          ? "with the fee your signer finds"
+          : `for ${ether(ask.call.value + gas * maxFeePerGas)} at most, fee included`;
+      return `Sign, and do not send: ${describe(ask.call)}, ${most}`;
+    }
     case "Calls":
-      return `Do ${ask.calls.length} things at once on chain ${chainId}`;
+      return ask.calls.map(describe).join("\n");
     default:
       return "Answer the app";
   }
 };
 ```
 
-A question can outlive its request: the time is over, the app disconnects, or another tab answers.
-`request.over` is done as soon as nobody waits for the answer. Race it with your screen, so that the
-question goes away.
+`data` is the function the app calls, in hex. Decode the ones you know, such as `approve`, and say what they
+allow: "Let 0x7099… spend all your USDC".
 
-```ts {8}
-import { Effect } from "effect";
-import { Wallet } from "@ethect/walletconnect/wallet";
-
-declare const confirm: (question: Wallet.Ask) => Effect.Effect<boolean>;
-
-const onRequest = (request: Wallet.Request) =>
-  Effect.gen(function* () {
-    const said = yield* Effect.raceFirst(confirm(request.ask), Effect.as(request.over, undefined));
-    if (said === undefined) return; // nobody waits any more
-    yield* said ? Wallet.answer(request) : request.reject;
-  });
-```
+- **A text hides nothing.** A character that is not seen, or that turns the others around, is written out, such
+  as `⟨U+202E⟩`. This is done for `ask.text` and for the name of an app. For the strings of typed data, do it with
+  [`Wallet.visible`](/walletconnect/wallet/#visible).
+- **The fee and the nonce are your wallet's.** What an app wrote of them for a transaction you send is not used,
+  and not in `ask`. Otherwise a person could pay a fee nobody showed them, or have a pending transaction
+  replaced.
+- **Some requests never reach your screen.** ethect refuses an account, a chain or a method that is not in the
+  session, typed data for another chain, and `eth_sign`, which signs bytes nobody can read.
+  [The full list](/walletconnect/wallet/request/#what-an-app-cannot-do).
 
 ## Nothing is done twice
 
@@ -156,52 +206,34 @@ writes down that it begins, and only then signs.
 | The wallet closes once it has sent, before the app was told | At the next start: the hash. |
 | The network is away when the answer is ready | The answer, once the network is back. |
 | The relay gives a request a second time | Nothing new: it was answered. |
-| The user says yes after the 15 minutes | Nothing, and nothing is signed. The app may have asked again. |
+| The user says yes too late | Nothing, and nothing is signed. The app may have asked again. |
 | Your node does not answer while a transaction is sent | "It may have been sent". Never that the user refused. |
-
-:::caution[Ask first, then answer]
-Put the question before `Wallet.answer`, and never inside the work. Once it began, a request is never asked
-again.
-:::
-
-## What an app cannot do
-
-What an app sends is not to be trusted. Some of it never reaches your screen.
-
-| An app that | Gets |
-| --- | --- |
-| names an account, a chain or a method the session does not have | `4100` |
-| asks for `eth_sign`, which signs bytes nobody can read | `4200` |
-| hides text beside the typed data that is signed | that text is not in `ask.data` |
-| sends typed data for another chain than the one it asks on | `-32602` |
-| writes two different `data` in one transaction | `-32602` |
-| adds an authorization or a blob, which the wallet would drop | `4200` |
-| has 20 requests that wait | `-32005`, for the next one |
 
 ## The sessions
 
-A list of connected apps, with a button to disconnect each:
+Each session has the name of its app, `session.app.name`, and `session.disconnect` for a button. Two things are
+yours to do: keep the sessions alive, and tell the apps when the user picks another account.
 
-```ts {7-8,11,15-16}
+```ts {8,14}
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// Each time the wallet is opened: seven more days for every app.
-const opened = Effect.gen(function* () {
-  for (const session of yield* Wallet.sessions) yield* session.extend;
-}).pipe(Effect.catch((error) => Effect.logDebug(error.message)));
+// Seven more days for every app. Run it when the wallet opens: fork it in `App`, beside `Wallet.run`.
+export const stayConnected = Effect.gen(function* () {
+  for (const session of yield* Wallet.sessions) yield* Effect.ignore(session.extend);
+}).pipe(Effect.ignore);
 
-const disconnect = (session: Wallet.Session) => session.disconnect;
-
-// The user picks another account, then another chain.
-const changed = Effect.fnUntraced(function* (session: Wallet.Session, account: Address.Address) {
-  yield* session.update({ chains: [mainnet, base], accounts: [account] });
-  yield* session.emit({ name: "chainChanged", data: base.id, chainId: base.id });
+// The user picked another account: every app is told.
+export const switchAccount = Effect.fnUntraced(function* (account: Address.Address) {
+  for (const session of yield* Wallet.sessions) {
+    yield* Effect.ignore(session.update({ chains: [mainnet, base], accounts: [account] }));
+  }
 });
 ```
 
+A session ends seven days after the last extension, which the app may ask for too.
 [`Wallet.changes`](/walletconnect/wallet/#changes) is the same list as a stream, for a screen that stays
 open. [A session](/walletconnect/wallet/session/) has the rest.
 
@@ -210,11 +242,11 @@ open. [A session](/walletconnect/wallet/session/) has the rest.
 `Wallet.answer` works with any [`Signer`](/reference/signer/): a key, a hardware wallet, a smart account.
 It uses the one in context.
 
-- **The account must be one the signer holds.** An offer names the accounts, and the signer signs for them.
+- **The account must be one the signer holds.** The accounts you give to `proposal.approve` must be accounts of
+  the signer.
 - **A signer that takes several calls as one** does so for the app as well. Otherwise the calls go one by
   one, if the app allows it.
-- **A signer that gives a handle**, as a smart account does, is waited for until the transaction hash is
-  known. Apps expect a hash.
+- **A smart account takes longer.** The app is answered once the transaction has a hash.
 - **Every chain you offer needs a transport** in `Transport.chains`: the wallet sends through your node, and
   not through the app's.
 
@@ -224,7 +256,7 @@ Name it in the offer, next to those of [`Wallet.methods`](/walletconnect/wallet/
 [`request.answerWith`](/walletconnect/wallet/request/#answerwith), which gives your work the same
 guarantees.
 
-```ts {8,14-16}
+```ts {8,15-17}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -244,13 +276,15 @@ const answer = (request: Wallet.Request) =>
     : Wallet.answer(request);
 ```
 
+To refuse, fail with `new Wallet.Refusal({ code: 4001, message: "The user refused" })`.
+
 ## Test it with no network
 
 Both sides run in one program over [`Relay.memory`](/walletconnect/relay/#memory).
 [`Wallet.unattended`](/walletconnect/wallet/#unattended) says yes to everything, which also gives an app a
 wallet for its tests.
 
-```ts {13-16,20}
+```ts {11-14,17}
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Signer } from "@ethect/core";
@@ -273,8 +307,10 @@ const test = Effect.gen(function* () {
   const session = yield* approval;
   return yield* Signer.signMessage("Hello").pipe(Effect.provide(session.signer));
 }).pipe(Effect.scoped, Effect.provide(BothSides));
-// Still to provide: the wallet's `Signer`, and `Transport.chains([anvil])`.
 ```
+
+Still to provide: `Signer.privateKey(key)`, `Transport.chains([anvil])` and `FetchHttpClient.layer`. No node is
+needed to sign a message.
 
 ## What it was tried with
 

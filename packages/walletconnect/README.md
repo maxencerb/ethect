@@ -22,7 +22,7 @@ with the wallet on their phone, and your app signs and sends with that wallet.
 It is written from the [WalletConnect specifications](https://specs.walletconnect.com/2.0/), with no
 part of the WalletConnect SDK in it. It is not affiliated with WalletConnect or Reown.
 
-It has the other side too: [make a wallet](#a-wallet) that such apps can reach.
+You can also [make a wallet](#a-wallet) that any app with a WalletConnect button can connect to.
 
 ## Install
 
@@ -80,38 +80,37 @@ A session works for as long as its layer is open: a page keeps the layer in a `M
 asks. A key, a hardware wallet or a smart account signs: any `Signer` of ethect.
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
-// Your screen: shows a question, and gives the answer of the user.
-declare const confirm: (question: string | Wallet.Ask) => Effect.Effect<boolean>;
+// Your screen: shows two buttons, and closes when it is interrupted.
+declare const confirm: (question: Wallet.Proposal | Wallet.Request) => Effect.Effect<boolean>;
 
 const onProposal = Effect.fnUntraced(function* (proposal: Wallet.Proposal) {
-  if (!(yield* confirm(`Connect to ${proposal.app.name}?`))) return yield* proposal.reject;
+  const yes = yield* confirm(proposal);
+  if (yes !== true) return yield* proposal.reject;
   yield* proposal.approve({ chains: [mainnet, base], accounts: yield* Signer.accounts });
 });
 
 const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
-  const yes = request.ask._tag === "Read" || (yield* confirm(request.ask));
-  yield* yes ? Wallet.answer(request) : request.reject;
+  const yes = yield* confirm(request);
+  yield* yes === true ? Wallet.answer(request) : request.reject;
 });
 
-const wallet = Effect.all(
-  [Stream.runForEach(Wallet.proposals, onProposal), Stream.runForEach(Wallet.requests, onRequest)],
-  { concurrency: 2 },
-);
+const wallet = Wallet.run({ onProposal, onRequest });
 // `Wallet.pair(uri)`, with the text of the code that was scanned, does the rest.
 ```
 
 - **What is shown is what is signed.** `request.ask` is read and checked, and it is the object that gets
-  signed. What an app hides beside it is taken out.
+  signed. What an app hides beside it is taken out, and what it hides in a text is written out.
 - **Nothing is done twice.** A wallet that is closed while it sends does not send again: the app is told to
   look first.
-- **An app only gets what it asked for**, and only of what the wallet offers.
+- **A question closes when nobody waits for its answer**: the app is gone, or the time is over.
+- **An app gets only the chains and methods it asked for**, and only those your wallet has.
 
-[The guide](https://ethect.dev/guides/walletconnect-wallet/) has the layers, and each screen.
+[The guide](https://ethect.dev/guides/walletconnect-wallet/) has the whole program, and each screen.
 
 ## What it does
 
@@ -151,8 +150,8 @@ the current versions of the two. If one misbehaves,
 
 - [Connect with WalletConnect](https://ethect.dev/guides/walletconnect/): a code, a wallet picker, a
   phone, the next visit, and what others can read.
-- [Make a wallet that WalletConnect apps can reach](https://ethect.dev/guides/walletconnect-wallet/): the screens
-  of a wallet, and what can go wrong.
+- [Make a wallet for WalletConnect apps](https://ethect.dev/guides/walletconnect-wallet/): the screens of a
+  wallet, and what can go wrong.
 - [The reference](https://ethect.dev/walletconnect/) of each function.
 
 ## Status

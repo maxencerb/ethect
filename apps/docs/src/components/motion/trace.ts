@@ -40,6 +40,8 @@ export interface Exchange {
 
 export interface Trace {
   question: string;
+  // What the reader's own program is, in a demo. Default: "App".
+  program?: "Wallet";
   family?: "exchange" | "guide" | "batch";
   paths: {
     label: string;
