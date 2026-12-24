@@ -110,10 +110,10 @@ A file of geth or of ethers opens the same way. A wrong password fails the layer
 
 ## Under the hood
 
-With a local key, the script makes nine requests on the path shown here, including the
+With a local key, the script makes ten requests on the path shown here, including the
 chain check, which goes with the first of them. That assumes both receipts are already available
 when the script first asks for them. On a chain that runs the Glamsterdam fork, the two calls are
-simulated once more: ten requests.
+simulated once more: eleven requests.
 
 <Trace />
 
@@ -122,6 +122,7 @@ simulated once more: ten requests.
 
 <Requests>
   <Request to="node" method="eth_chainId">once per node</Request>
+  <Request to="node" method='eth_getCode(usdc, "pending")'>is there a contract at the first call? Once per contract</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
   <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, and whether an earlier one is missing</Request>
@@ -202,6 +203,7 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | `TxDropped` | Another transaction took its nonce | It is over: send again if it is still wanted. `error.reason` says why |
 | `TxLost` | Nobody knows how it ended. It may still be mined | With a `pending` and the reason `"unanswered"`, wait for it again. With a key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce). Otherwise look in the wallet before you send again |
 | `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |
+| `TxNoContract` | There is no contract at `error.to`. That call was not sent | Check the address, and the chain in `error.chainId` |
 | `TxPartial` | A list stopped half way. `error.cause` says why | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |
 | `SignerError` | The key or the wallet cannot sign: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low | Read `error.reason`. [When a send fails](/guides/send-errors/) has a sentence for each |
 | `AbiError` | An argument is not a value of its type. Nothing was signed | Fix the argument |

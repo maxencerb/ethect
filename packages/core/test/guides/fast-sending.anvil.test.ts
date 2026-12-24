@@ -208,7 +208,7 @@ anvil("guides/fast-sending", (it) => {
       const program = Effect.gen(function* () {
         const gas = yield* measure(calls, alice);
         const from = requests.requests.length;
-        // nothing is asked before the sends
+        // only whether the first contract is there, the first time
         const pending = yield* fire(calls, gas, fields);
         const submitting = asked(requests.requests, from);
         // The receipts afterwards, for both.
@@ -221,6 +221,7 @@ anvil("guides/fast-sending", (it) => {
       assert.deepStrictEqual(nonces, [nonces![0]!, nonces![0]! + 1]);
       assert.deepStrictEqual(submitting, [
         "eth_chainId",
+        "eth_getCode",
         "eth_getTransactionCount",
         "eth_sendRawTransaction",
         "eth_sendRawTransaction",

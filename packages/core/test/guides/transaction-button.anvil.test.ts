@@ -165,6 +165,10 @@ const page = (localStorage: ReturnType<typeof storage>) => {
   ) => {
     let batch: "auto" | "never" = "auto";
     let rows: ReadonlyArray<Row> | undefined;
+    let problem: string | undefined; // why there is nothing to sign
+    const setProblem = (next: string | undefined) => {
+      problem = next;
+    };
     /** Every list of rows the component rendered, as it shows them. */
     const seen: Array<string> = [];
     const shown = () => rows?.map((row) => `${label(row)}: ${row.status}`);
@@ -183,6 +187,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
     const effect = () => {
       cleanup();
       setRows(undefined);
+      setProblem(undefined);
       const planned = Effect.gen(function* () {
         const left = stored(account);
         if (left) {
@@ -194,7 +199,16 @@ const page = (localStorage: ReturnType<typeof storage>) => {
         const steps = yield* Tx.plan(calls, { batch });
         const todo = steps.map((step) => rowOf({ step, status: "todo" }));
         setRows((rows) => [...(rows ?? []), ...todo]);
-      }).pipe(Effect.ignore); // no wallet is connected: nothing to sign
+      }).pipe(
+        // no contract at the first address: said before anyone clicks
+        Effect.catchTag("TxNoContract", (error) =>
+          Effect.sync(() => {
+            setProblem(error.message);
+            setRows((rows) => rows ?? []);
+          }),
+        ),
+        Effect.ignore, // no wallet is connected: nothing to sign
+      );
       const fiber = fork(planned);
       cleanup = () => void runtime.runFork(Fiber.interrupt(fiber));
     };
@@ -210,7 +224,8 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       const row = rows?.find((row) => !isOver(row)); // the one the buttons are for
       const unsure = row?.status === "unsure";
       const busy = !rows || row?.status === "signing" || row?.status === "pending";
-      const text = !row ? "Done" : unsure ? "Check again" : label(row);
+      const over = problem ? "Cannot deposit" : "Done";
+      const text = !row ? over : unsure ? "Check again" : label(row);
       const disabled = busy || !row || (unsure && !row.sent);
       return { row, unsure, busy, text, disabled };
     };
@@ -265,6 +280,10 @@ const page = (localStorage: ReturnType<typeof storage>) => {
       },
       get rows() {
         return rows;
+      },
+      /** What the page says under the button, when there is nothing to sign. */
+      get problem() {
+        return problem;
       },
       get busy() {
         return rendered().busy;
@@ -356,6 +375,9 @@ const depositing = (
     return { ...kit, usdc, wallet, app, localStorage, stored, calls, flow };
   });
 
+/** The row an earlier visit left, and those of the plan made after it: it asks the node once. */
+const planned = (rows: ReadonlyArray<Row> | undefined) => rows !== undefined && rows.length > 1;
+
 /** What the wallet was asked since the connection. */
 const since = (wallet: TestWallet.TestWallet) =>
   Effect.map(asked(wallet), (methods) => methods.slice(2));
@@ -396,6 +418,22 @@ anvil("guide: a button with steps", (it) => {
       assert.deepStrictEqual([...new Set(methods.slice(3))], ["wallet_getCallsStatus"]);
       // Nothing is left to wait for.
       assert.isUndefined(stored(alice));
+    }),
+  );
+
+  it.effect("no contract at the first address: the page says so, and nobody clicked", () =>
+    Effect.gen(function* () {
+      const { alice, vault, wallet, flow } = yield* depositing({ atomic: "supported" });
+      const nowhere = `0x${"9b".repeat(20)}` as Address.Address;
+      flow.render(callsOf(nowhere, vault, 40n, alice), alice);
+      yield* eventually(() => flow.problem !== undefined);
+      assert.include(flow.problem, `There is no contract at ${nowhere} on chain 31337`);
+      assert.deepStrictEqual([flow.shown, flow.button], [[], "Cannot deposit, disabled"]);
+      assert.notInclude(yield* since(wallet), "wallet_sendCalls");
+      // the right address: the button works again
+      flow.render(callsOf(vault, vault, 40n, alice), alice);
+      yield* eventually(() => flow.rows !== undefined);
+      assert.deepStrictEqual([flow.problem, flow.button], [undefined, "approve + deposit"]);
     }),
   );
 
@@ -616,7 +654,7 @@ anvil("guide: a button with steps", (it) => {
       yield* Chain.mine();
       yield* eventually(() => stored(alice) === undefined);
       assert.notInclude((yield* asked(wallet)).slice(before.length), "wallet_getCallsStatus");
-      yield* eventually(() => !again.busy);
+      yield* eventually(() => planned(again.rows));
       assert.deepStrictEqual(again.shown, [
         "Your earlier transaction: done",
         "approve: todo",
@@ -655,7 +693,7 @@ anvil("guide: a button with steps", (it) => {
       yield* eventually(() => stored(alice) === undefined);
       assert.include(yield* asked(wallet), "wallet_getCallsStatus");
       assert.strictEqual(yield* sharesOf(vault, alice), 40n);
-      yield* eventually(() => !again.busy);
+      yield* eventually(() => planned(again.rows));
       // the user is told, and decides whether to deposit once more
       assert.deepStrictEqual(again.shown, [
         "Your earlier transaction: done",
@@ -687,7 +725,7 @@ anvil("guide: a button with steps", (it) => {
       yield* reloaded.click(Connection.connect(wallet.wallet));
       yield* Chain.mine();
       yield* eventually(() => stored(alice) === undefined);
-      yield* eventually(() => !again.busy);
+      yield* eventually(() => planned(again.rows));
       assert.deepStrictEqual(again.shown, [
         "Your earlier transaction: done",
         "approve + deposit: todo",
@@ -711,7 +749,7 @@ anvil("guide: a button with steps", (it) => {
       const reloaded = yield* ethect(Wallets.of([wallet.wallet]));
       yield* reloaded.click(Connection.connect(wallet.wallet));
       const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
-      yield* eventually(() => !again.busy);
+      yield* eventually(() => planned(again.rows));
       assert.isUndefined(stored(alice));
       assert.deepStrictEqual(again.shown, [
         "Your earlier transaction: failed",
@@ -774,7 +812,7 @@ anvil("guide: a button with steps", (it) => {
       yield* reloaded.click(Connection.connect(second));
       const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
       // Said at once: this wallet will not know the batch later either.
-      yield* eventually(() => !again.busy);
+      yield* eventually(() => planned(again.rows));
       const shown = ["Your earlier transaction: unsure", "approve + deposit: todo"];
       assert.deepStrictEqual(again.shown, shown);
       const error = again.rows![0]!.error!;
@@ -917,7 +955,7 @@ anvil("guide: a button with steps", (it) => {
         const reloaded = yield* ethect(Wallets.of([second]));
         yield* reloaded.click(Connection.connect(second));
         const again = page(localStorage).useFlow(reloaded, calls(alice), alice);
-        yield* eventually(() => !again.busy);
+        yield* eventually(() => planned(again.rows));
         yield* again.click;
         const left = "Your earlier transaction";
         assert.deepStrictEqual(again.shown, [`${left}: unsure`, "approve: todo", "deposit: todo"]);
