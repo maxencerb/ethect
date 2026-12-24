@@ -89,8 +89,18 @@ export interface EstimateOptions {
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
 
-/** What calls cost to send, in wei. What they transfer, their `value`, is not in it. */
-export interface Cost {
+/** The {@link Fields} an estimate gives for one call: the gas limit is always there. */
+export interface EstimatedFields extends Fields {
+  readonly gas: bigint;
+}
+
+/**
+ * What calls cost to send, in wei. What they transfer, their `value`, is not in it. `F` is one
+ * set of fields for one call, and an array of them for an array of calls.
+ */
+export interface Cost<
+  out F extends ReadonlyArray<EstimatedFields> = ReadonlyArray<EstimatedFields>,
+> {
   /** What they cost at the price of the latest block. A label shows this one. */
   readonly fee: bigint;
   /**
@@ -103,7 +113,7 @@ export interface Cost {
    * was set. For the `fields` of a send. A signer with a key uses them as they are. A wallet may
    * show its user other fees, and takes none for several calls as one.
    */
-  readonly fields: ReadonlyArray<Fields>;
+  readonly fields: F;
 }
 
 /** How calls are grouped into signatures. */

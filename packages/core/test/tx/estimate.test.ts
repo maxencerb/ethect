@@ -290,7 +290,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
           isFunded(overrides) ? Effect.succeed("0x186a0") : refuses(-32000, "no"),
       });
       const { fields } = yield* answering.provide(Tx.estimate(pay, { from: poor }));
-      assert.strictEqual(fields[0]?.gas, 110_000n);
+      assert.strictEqual(fields[0].gas, 110_000n);
     }),
   );
 });

@@ -71,6 +71,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
 | [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |
+| [`Tx.EstimatedFields`](/reference/tx/estimate/#returns) | type | The `Tx.Fields` of one call in a `Tx.Cost`: its `gas` is always there. |
 
 ## Failures
 

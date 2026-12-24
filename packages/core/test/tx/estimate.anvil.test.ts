@@ -52,15 +52,15 @@ anvil("Tx.estimate: what calls cost", (it) => {
       const ether = yield* requests.provide(
         Tx.estimate({ to: bob, value: 10n ** 18n }, { from: poor }),
       );
-      assert.strictEqual(ether.fields[0]?.gas, 21_000n);
+      assert.strictEqual(ether.fields[0].gas, 21_000n);
       assert.isTrue(ether.fee > 0n && ether.fee <= ether.maxFee);
       assert.strictEqual(requests.count("eth_estimateGas"), 2);
 
       const cost = yield* Tx.estimate(call, { from: poor });
       yield* Anvil.setBalance(poor, 10n ** 18n);
       assert.strictEqual(
-        (yield* Tx.estimate(call, { from: poor })).fields[0]?.gas,
-        cost.fields[0]?.gas,
+        (yield* Tx.estimate(call, { from: poor })).fields[0].gas,
+        cost.fields[0].gas,
       );
     }),
   );
@@ -147,7 +147,7 @@ anvil("Tx.estimate: the fields of a send", (it) => {
     Effect.gen(function* () {
       const { maxFee, fields } = yield* Tx.estimate({ to: poor, value: 1n }, { from: alice });
       const value = (yield* Call.balance(alice)) - maxFee;
-      yield* Anvil.setNextBlockBaseFeePerGas(fields[0]!.maxFeePerGas! - GWEI);
+      yield* Anvil.setNextBlockBaseFeePerGas(fields[0].maxFeePerGas! - GWEI);
       yield* Tx.send({ to: poor, value }, { fields });
       assert.strictEqual(yield* Call.balance(poor), value);
 

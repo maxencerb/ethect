@@ -34,7 +34,7 @@ import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
 import type { TxReverted, TxUnsupported } from "./errors.ts";
 import { Options } from "./options.ts";
-import type { Cost, EstimateOptions, Fields } from "./Tx.ts";
+import type { Cost, EstimatedFields, EstimateOptions, Fields } from "./Tx.ts";
 import { measured } from "./why.ts";
 
 /** What a node says of an account it would not run the calls for: a refusal, or a revert that says nothing. */
@@ -70,7 +70,11 @@ const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market)
  * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
  * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
- * calls is in neither.
+ * calls is in neither. The gas limit alone, for one call:
+ *
+ * ```ts
+ * const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
+ * ```
  *
  * The sender is `from`, else the one of `Tx.from`, else the zero address. The `fields` that are
  * set are kept, and the node says the rest.
@@ -93,7 +97,8 @@ export const estimate: <
   calls: I,
   options?: EstimateOptions,
 ) => Effect.Effect<
-  Cost,
+  // one call has one set of fields: `const { fields: [{ gas }] } = yield* Tx.estimate(call)`
+  Cost<I extends ReadonlyArray<any> ? ReadonlyArray<EstimatedFields> : readonly [EstimatedFields]>,
   // the errors the calls declare
   | TxReverted<
       (I extends ReadonlyArray<infer C> ? C : I) extends infer U

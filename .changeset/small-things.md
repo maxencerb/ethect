@@ -21,3 +21,11 @@ const Transfer = Schema.Struct({ to: Address.schema, amount: Amount.schema(6) })
 ```
 
 A program that only parses and formats keeps its size. With esbuild, import from `@ethect/core/Amount`: esbuild keeps all of a namespace taken from `@ethect/core`, and with it Effect's Schema, 42 kB minified when nothing else in the program uses it.
+
+**`Tx.estimate` says that the gas limit is there.** Its `fields` hold a `gas` that is a `bigint`, and for one call they are a tuple of one:
+
+```ts
+const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
+```
+
+`Tx.Cost` is still the cost of any calls. Its `fields` are `Tx.EstimatedFields`, which `Tx.send` takes as before.
