@@ -9,7 +9,18 @@ import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { mined } from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
-import { between, bob, funded, giving, key, Mine, Owned, recorded, setup } from "./kit.ts";
+import {
+  between,
+  betweenNode,
+  bob,
+  funded,
+  giving,
+  key,
+  Mine,
+  Owned,
+  recorded,
+  setup,
+} from "./kit.ts";
 import { deploySimple, simple } from "./simple.ts";
 
 /** A bundler that keeps the operations until a test has it send them. */
@@ -24,6 +35,9 @@ const refused = <A, E, R>(sending: Effect.Effect<A, E, R>) =>
   );
 
 const ascending = (a: bigint, b: bigint) => Number(a - b);
+
+/** The selector of `getNonce(address,uint192)`. */
+const GET_NONCE = "0x35567e1a";
 
 /** The lane of a nonce: its key. */
 const laneOf = ({ nonce }: { readonly nonce: string }) => BigInt(nonce) >> 64n;
@@ -165,28 +179,62 @@ anvil("A smart account: operations at the same time", (it) => {
     }),
   );
 
-  it.effect("of two programs: the one whose nonce was taken goes out on another lane", () =>
+  it.effect("of two programs: the one whose nonce was used is signed again on another lane", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      let stale: unknown;
+      // a machine of the node that is a block behind, asked once
+      const lagging = betweenNode((request) => (method, params) => {
+        const [{ data = "" } = {}] = params as ReadonlyArray<{ data?: string }>;
+        if (stale === undefined || !data.startsWith(GET_NONCE)) return request(method, params);
+        const answer = stale;
+        stale = undefined;
+        return Effect.succeed(answer);
+      });
+      yield* Effect.gen(function* () {
+        // the same account, in two programs that know nothing of each other
+        const [here, there] = [Mine(), Mine()];
+        const me = yield* Effect.provide(funded, here);
+        const give = (amount: bigint) => Tx.send(Token(token).transfer(bob, amount));
+        yield* Effect.provide(Tx.send(giving(token, me, 0n)), here);
+        yield* Effect.gen(function* () {
+          yield* give(1n);
+          const used = BigInt(operations.at(-1)!.nonce) + 1n;
+          yield* Effect.provide(give(2n), here);
+          stale = `0x${used.toString(16).padStart(64, "0")}`;
+          yield* give(3n);
+        }).pipe(Effect.provide(there));
+      }).pipe(lagging, provide);
+      // the last one was refused, and signed again
+      assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 0n, 0n, 1n]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 6n);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("of two programs: the one whose nonce is only taken waits, and is told", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
       const { operations, provide } = recorded();
       yield* Effect.gen(function* () {
-        // the same account, in two programs that know nothing of each other
-        const [here, there] = [Mine(), Mine()];
+        // built once each: what a program knows of its operations is in its signer
+        const [here, there] = [yield* Layer.build(Mine()), yield* Layer.build(Mine())];
         const me = yield* Effect.provide(funded, here);
         const first = yield* Effect.provide(Tx.submit(giving(token, me, 0n)), here);
         yield* TestBundler.bundle;
         yield* Effect.provide(Tx.wait(first), here);
         const give = (amount: bigint) => Tx.submit(Token(token).transfer(bob, amount));
-        const sent = [
-          [here, yield* Effect.provide(give(1n), here)],
-          [there, yield* Effect.provide(give(2n), there)],
-        ] as const;
+        const one = yield* Effect.provide(give(1n), here);
+        // refused, since another operation is waiting with its nonce. Which one may run is not
+        // known yet, and nothing is signed again
+        const two = yield* Effect.provide(give(2n), there);
         yield* TestBundler.bundle;
-        yield* Effect.forEach(sent, ([layer, pending]) => Effect.provide(Tx.wait(pending), layer));
+        yield* Effect.provide(Tx.wait(one), here);
+        const error = yield* Effect.provide(Effect.flip(Tx.wait(two)), there);
+        assert.strictEqual(error._tag, "TxDropped");
       }).pipe(provide);
-      // the third was refused, and sent again
-      assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 0n, 1n]);
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
+      assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 0n]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),
   );
 });
@@ -235,30 +283,7 @@ anvil("A smart account: a bundler that does not answer", (it) => {
     }),
   );
 
-  it.effect("an operation whose nonce another one used is dropped", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      yield* Effect.gen(function* () {
-        const me = yield* funded;
-        const pending = yield* Tx.submit(giving(token, me));
-        assert(pending._tag === "Handle");
-        const { status } = yield* Signer.Sender;
-        // the same account, through a bundler that was not given that operation
-        yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
-        // two looks: the nonce and the logs may come from two nodes, one a block behind
-        assert.deepStrictEqual(
-          [yield* status(pending), yield* status(pending)],
-          [{ _tag: "pending" }, { _tag: "dropped" }],
-        );
-        // whoever waits for it is told, each time
-        for (const _ of [1, 2]) {
-          assert.strictEqual((yield* Effect.flip(Tx.wait(pending)))._tag, "TxDropped");
-        }
-      }).pipe(Effect.provide(Mine()));
-    }).pipe(Effect.provide(Manual)),
-  );
-
-  it.effect("and so it is when another operation has its lane before anybody asks", () =>
+  it.effect("an operation is dropped, when the next one has its lane before anybody asks", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
       const { operations, provide } = recorded();
@@ -270,7 +295,6 @@ anvil("A smart account: a bundler that does not answer", (it) => {
         yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
         const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n]);
-        assert.strictEqual((yield* status(pending))._tag, "pending");
         assert.strictEqual((yield* status(pending))._tag, "dropped");
         // the operation that has the lane now is on its way: the next one is signed once, beside it
         yield* Tx.submit(Token(token).transfer(bob, 1n));

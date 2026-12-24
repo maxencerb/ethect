@@ -6,7 +6,7 @@
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
  *   sent             the hash of the operation is the handle Tx.wait is given
- *     its nonce was taken by an operation of another program → once more, on another key
+ *     the chain says an operation of another program used its nonce → once more, on another key
  * Tx.wait(handle)    account/status.ts
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
@@ -19,23 +19,23 @@ import { set } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
-import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { SignerError } from "../../signer/errors.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
-import {
-  type Both,
-  both,
-  type Capabilities,
-  type Sender,
-  type Signer,
-} from "../../signer/service.ts";
+import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { ask } from "../../internal/ask.ts";
 import { Bundler } from "../bundler/service.ts";
-import { type Arrival, arrivalOf, executions, prepared } from "../operation/prepare.ts";
-import { heldBy } from "../operation/reads.ts";
-import { asSignerError, type UserOperationRefused } from "../operation/refused.ts";
+import { deploys } from "../operation/forms.ts";
+import {
+  type Arrival,
+  arrivalOf,
+  executions,
+  type Failure,
+  prepared,
+} from "../operation/prepare.ts";
+import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
 import { sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
 import { Paymaster } from "../Paymaster.ts";
@@ -158,11 +158,7 @@ const make = Effect.fnUntraced(function* (
     calls: ReadonlyArray<Execution>,
     given: Given,
     passing?: Lanes.Lane,
-  ): Effect.Effect<
-    Hash.Hash,
-    Effect.Error<ReturnType<typeof prepared>> | SignerRejected | SignerError,
-    Bundler | Transport.Transport
-  > => {
+  ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
     return lanes
       .on(
@@ -184,20 +180,20 @@ const make = Effect.fnUntraced(function* (
             { concurrency: "unbounded" },
           );
           const operation = yield* sign(account, unsigned);
-          const hash = yield* sent(entryPoint, operation, heldBy(address, entryPoint));
-          lanes.sent(hash, { lane, nonce: operation.nonce, since });
+          const hash = yield* sent(entryPoint, operation, Effect.succeed(since));
+          lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: deploys(operation) });
           return hash;
         }),
         passing,
       )
       .pipe(
-        // An operation of another program has the nonce: this one is not on its way, and is
-        // prepared again, once, where that other one is not.
-        Effect.catchTag("UserOperationRefused", (refusal) =>
-          refusal.reason === "Nonce" && passing === undefined && tried !== undefined
-            ? operate(calls, given, tried)
-            : Effect.fail(refusal),
-        ),
+        Effect.catchTag("UserOperationRefused", (refusal) => {
+          if (refusal.reason !== "Nonce" || tried === undefined) return Effect.fail(refusal);
+          lanes.refused(tried);
+          // The chain says that an operation of another program used the nonce: this one can never
+          // run, and is prepared again, once, where that other one is not.
+          return passing === undefined ? operate(calls, given, tried) : Effect.fail(refusal);
+        }),
       );
   };
 
@@ -256,7 +252,7 @@ const make = Effect.fnUntraced(function* (
         asSigner,
         Effect.provideService(Bundler, bundler),
       );
-      return { _tag: "Handle", kind: KIND, id, from, chainId } as const;
+      return { _tag: "Handle", kind: KIND, id, from, chainId: bundler.chainId };
     }),
     status: (handle) =>
       handle.kind !== KIND

@@ -1,7 +1,7 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
-import { Effect, Layer, Redacted } from "effect";
+import { Clock, Duration, Effect, Layer, Redacted } from "effect";
 import { Bundler, SmartAccount } from "../../src/erc4337.ts";
-import { type Address, Signer, Transport } from "../../src/index.ts";
+import { type Address, Signer, Transport, TransportError } from "../../src/index.ts";
 import { chainOf, register } from "../../src/internal/chain.ts";
 import { Anvil } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
@@ -72,3 +72,42 @@ export const recorded = () => {
     }),
   };
 };
+
+/** The same between a program and its node. */
+export const betweenNode = (change: (request: Request) => Request) =>
+  Effect.updateService(Transport.Transport, (node) => {
+    const changed = { ...node, request: change(node.request) };
+    const chain = chainOf(node);
+    if (chain !== undefined) register(changed, chain);
+    return changed;
+  });
+
+/** No answer: what was sent may have arrived, or not. */
+export const silence = Effect.fail(
+  new TransportError.TransportError({
+    reason: { _tag: "ConnectionLost" },
+    message: "The connection was lost before the answer",
+  }),
+);
+
+/** A clock on which every wait is over at once: minutes of patience take no time in a test. */
+export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.suspend(() => {
+    let now = Date.now();
+    const nanos = () => BigInt(now) * 1_000_000n;
+    return Effect.provideService(effect, Clock.Clock, {
+      currentTimeMillisUnsafe: () => now,
+      currentTimeMillis: Effect.sync(() => now),
+      currentTimeNanosUnsafe: nanos,
+      currentTimeNanos: Effect.sync(nanos),
+      monotonicTimeNanosUnsafe: nanos,
+      monotonicTimeNanos: Effect.sync(nanos),
+      sleep: (duration) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            now += Duration.toMillis(duration);
+          }),
+          Effect.yieldNow,
+        ),
+    } as Clock.Clock);
+  });

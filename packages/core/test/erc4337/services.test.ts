@@ -165,12 +165,19 @@ describe("What stays secret", () => {
     ),
   ).layer;
 
-  it.effect("the URL of a bundler, in what a refused operation says", () =>
+  it.effect("the URL of a bundler, in the warning about an operation it may have taken", () =>
     Effect.gen(function* () {
       const entryPoint = { version: "0.7", address: operation.sender } as const;
-      const seen = yield* observed(UserOperation.send(entryPoint, operation)).pipe(
-        Effect.provide(Bundler.layer(anvil.pipe(Transport.http(url))).pipe(Layer.provide(Failing))),
+      const sending = Effect.andThen(
+        UserOperation.send(entryPoint, operation),
+        Effect.fail(new Error("The end")),
       );
+      const seen = yield* observed(sending).pipe(
+        Effect.provide(Bundler.layer(anvil.pipe(Transport.http(url))).pipe(Layer.provide(Failing))),
+        Effect.provide(Transport.layer(anvil.pipe(Transport.http(url)))),
+        Effect.provide(Failing),
+      );
+      assert.include(seen.logs, "Nobody can say whether the operation");
       assertSealed(seen);
     }),
   );

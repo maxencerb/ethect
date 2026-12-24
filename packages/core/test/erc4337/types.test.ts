@@ -108,7 +108,7 @@ describe("types of smart accounts", () => {
       Effect.Effect<
         Hash.Hash,
         UserOperation.Refused | AbiError.AbiError | Transport.Error,
-        Bundler.Bundler
+        Bundler.Bundler | Transport.Transport
       >
     >();
     // nobody signed it: it is not one that is sent

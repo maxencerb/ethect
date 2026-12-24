@@ -37,7 +37,7 @@ import { heldBy, isDeployed, nonceOf } from "./reads.ts";
 import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
 
-type Failure =
+export type Failure =
   | UserOperationRefused
   | Reverted
   | SignerRejected

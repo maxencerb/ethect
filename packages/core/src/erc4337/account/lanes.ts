@@ -16,26 +16,23 @@
  */
 import { Effect } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import * as Bounded from "../../internal/bounded.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import type { Given } from "../operation/fate.ts";
 import { nonceOf } from "../operation/reads.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
 
 export interface Lane {
-  readonly key: bigint;
+  key: bigint;
   taken: boolean;
   /** The nonce after the last one that was used here: a node may be a block behind. */
   next: bigint;
 }
 
-/** An operation on its way. */
-export interface Flight {
+/** An operation this program sent: what the chain is asked about it. */
+export interface Flight extends Pick<Given, "nonce" | "since" | "deploys"> {
   readonly lane: Lane;
-  readonly nonce: bigint;
-  /** The block at which it was sent: what it logs is not before. */
-  readonly since: bigint;
-  /** Whether its nonce was seen used, with no trace of it, at the last look. */
-  missing: boolean;
 }
 
 type Asked<A> = Effect.Effect<A, AbiError | Error, Transport>;
@@ -46,25 +43,33 @@ export interface Lanes {
     use: (lane: Lane) => Effect.Effect<A, E, R>,
     passing?: Lane,
   ) => Effect.Effect<A, E | AbiError | Error, R | Transport>;
-  /** The nonce the chain expects next on a lane: an operation that has a lower one is over. */
-  readonly expected: (lane: Lane) => Asked<bigint>;
   /** The nonce of the next operation of a lane. */
   readonly nonce: (lane: Lane) => Asked<bigint>;
-  readonly sent: (hash: Hash.Hash, flight: Omit<Flight, "missing">) => void;
+  /** The nonce of a lane was refused: what was known of it is forgotten, and the chain is read. */
+  readonly refused: (lane: Lane) => void;
+  readonly sent: (hash: Hash.Hash, flight: Flight) => void;
   readonly flight: (hash: Hash.Hash) => Flight | undefined;
-  /** It is over: its lane is free. `dropped` is remembered, for who asks again. */
-  readonly settled: (hash: Hash.Hash, dropped?: boolean) => void;
-  readonly dropped: (hash: Hash.Hash) => boolean;
+  /**
+   * It is over: its lane is free. When nobody used its nonce, the bundler may still hold it, and
+   * takes no other with that nonce: the lane goes on with another key.
+   */
+  readonly settled: (hash: Hash.Hash, spent?: boolean) => void;
 }
+
+/** How many of the operations that are over are kept, for who asks about one of them again. */
+const REMEMBERED = 1_024;
 
 export const make = (account: SmartAccount, first: bigint): Lanes => {
   const { address, entryPoint, nonceKey = (lane: bigint) => lane } = account;
   const lanes: Array<Lane> = [];
+  let keys = first;
+  const newKey = () => nonceKey(keys++);
   // The operations whose end nobody has seen, and among them those that still have their lane.
   const flights = new Map<Hash.Hash, Flight>();
   const holding = new Map<Hash.Hash, Flight>();
-  const gone = new Set<Hash.Hash>();
+  const over = Bounded.make<Hash.Hash, Flight>(REMEMBERED);
 
+  /** The nonce the chain expects next on a lane: an operation that has a lower one is over. */
   const expected = ({ key }: Lane): Asked<bigint> => nonceOf(entryPoint, address, key);
 
   /**
@@ -97,13 +102,12 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
       if (read > flight.nonce) return flight.lane;
       back();
     }
-    const lane = { key: nonceKey(first + BigInt(lanes.length)), taken: true, next: 0n };
+    const lane = { key: newKey(), taken: true, next: 0n };
     lanes.push(lane);
     return lane;
   });
 
   return {
-    expected,
     nonce: (lane) => Effect.map(expected(lane), (read) => (read > lane.next ? read : lane.next)),
     on: (use, passing) =>
       Effect.uninterruptibleMask((restore) =>
@@ -115,22 +119,23 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
           ),
         ),
       ),
-    sent: (hash, sent) => {
-      const flight = { ...sent, missing: false };
+    refused: (lane) => {
+      lane.next = 0n;
+    },
+    sent: (hash, flight) => {
       flight.lane.next = flight.nonce + 1n;
       flights.set(hash, flight);
       holding.set(hash, flight);
     },
-    flight: (hash) => flights.get(hash),
-    dropped: (hash) => gone.has(hash),
-    settled: (hash, dropped = false) => {
-      if (dropped) gone.add(hash);
-      flights.delete(hash);
-      const flight = holding.get(hash);
-      // another operation may have its lane by now
+    flight: (hash) => flights.get(hash) ?? Bounded.get(over, hash),
+    settled: (hash, spent = true) => {
+      const flight = flights.get(hash);
       if (flight === undefined) return;
-      holding.delete(hash);
-      flight.lane.taken = false;
+      flights.delete(hash);
+      Bounded.set(over, hash, flight);
+      // another operation may have its lane by now
+      if (!spent) Object.assign(flight.lane, { key: newKey(), next: 0n });
+      if (holding.delete(hash)) flight.lane.taken = false;
     },
   };
 };

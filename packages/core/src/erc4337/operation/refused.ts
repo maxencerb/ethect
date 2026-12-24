@@ -110,7 +110,7 @@ const byNumber: ReadonlyArray<readonly [Reason, RegExp]> = [
   ["CannotPay", /sender balance/i],
   ["Nonce", /underpriced|account nonce/i],
   ["Gas", /verificationGas|callGas|gas limit/i],
-  ["Fees", /feePerGas/i],
+  ["Fees", /feePerGas|maximum cost/i],
 ];
 
 /** What they write of the rest, where the code of the answer says nothing. */
@@ -119,6 +119,8 @@ const byWords: ReadonlyArray<readonly [Reason, RegExp]> = [
   ["Deployment", /initCode|factory|is not a contract/i],
   ["Signature", /signature/i],
   ["Expired", /expire/i],
+  // what Rundler looks at before it runs an operation: nothing better is known of the rest
+  ["Other", /precheck failed/i],
 ];
 
 const matching = (rows: typeof byWords, message: string): Reason | undefined =>
@@ -126,13 +128,14 @@ const matching = (rows: typeof byWords, message: string): Reason | undefined =>
 
 const codeIn = (message: string): string | undefined => /\bAA\d\d\b/.exec(message)?.[0];
 
-const reasonOf = ({ message, reason }: RpcError, code: string | undefined): Reason =>
+/** What is wrong, by what a bundler is known to say. `undefined` when it says something else. */
+const reasonOf = ({ message, reason }: RpcError, code: string | undefined): Reason | undefined =>
   (code === undefined ? undefined : byCode[code]) ??
   matching(byNumber, message) ??
   byAnswer[reason._tag] ??
   matching(byWords, message) ??
   // what is left of the answers that say validation failed, and no more
-  (reason._tag === "EntryPointRejected" ? "Validation" : "Other");
+  (reason._tag === "EntryPointRejected" ? "Validation" : undefined);
 
 /** The words of the bundler. Some say what is wrong in the data, and "Invalid params" before it. */
 const wordsOf = ({ message, data }: RpcError): string =>
@@ -216,7 +219,7 @@ type Said = Pick<UserOperationRefused, "reason" | "code">;
 /** The refusal an answer is, once it is known to be one. */
 export const read = (cause: RpcError, about: About, held?: bigint): UserOperationRefused => {
   const code = codeIn(cause.message);
-  const reason = reasonOf(cause, code);
+  const reason = reasonOf(cause, code) ?? "Other";
   const data = revertedWith(cause);
   return new UserOperationRefused({
     reason,
@@ -229,12 +232,39 @@ export const read = (cause: RpcError, about: About, held?: bigint): UserOperatio
 
 /**
  * Whether an answer is about the operation. A bundler that lacks the method, that has too many
- * requests or that is broken says nothing of it.
+ * requests or that is broken says nothing of it, unless it repeats what the entry point said.
  */
 export const isRefusal = (error: RpcError): boolean =>
-  !unserved(error) &&
-  error.reason._tag !== "LimitExceeded" &&
-  error.reason._tag !== "InternalError";
+  codeIn(error.message) !== undefined ||
+  (!unserved(error) &&
+    error.reason._tag !== "LimitExceeded" &&
+    error.reason._tag !== "InternalError");
+
+/** The codes that say an operation was not taken: those of ERC-7769, and of a request it cannot be. */
+const CERTAIN: ReadonlySet<RpcError["reason"]["_tag"]> = new Set([
+  "EntryPointRejected",
+  "PaymasterRejected",
+  "ForbiddenOpcode",
+  "OperationExpired",
+  "Throttled",
+  "StakeTooLow",
+  "AggregatorNotSupported",
+  "OperationSignatureInvalid",
+  "PaymasterDepositTooLow",
+  "ExecutionReverted",
+  "ParseError",
+  "InvalidRequest",
+  "InvalidParams",
+]);
+
+/**
+ * Whether the answer to an operation that was sent says that it was not taken. A bundler that
+ * breaks, or that says what nobody knows, may have taken it first.
+ */
+export const isCertain = (error: RpcError): boolean =>
+  unserved(error) ||
+  CERTAIN.has(error.reason._tag) ||
+  (isRefusal(error) && reasonOf(error, codeIn(error.message)) !== undefined);
 
 /** The failure of a signer whose operation was refused: a `SignerError`, that holds why. */
 class SignerRefused extends SignerError {

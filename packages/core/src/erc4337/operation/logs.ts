@@ -30,6 +30,14 @@ import type { EntryPoint } from "../EntryPoint.ts";
 export const RAN = Hash.keccak256Utf8(
   "UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)",
 );
+
+/** The words of its data: the nonce, whether the calls succeeded, the cost, the gas. */
+const word = (data: Hex.Hex, index: number) =>
+  BigInt(`0x${data.slice(2 + index * 64, 66 + index * 64)}`);
+
+/** The nonce an event {@link RAN} says is used. */
+export const nonceIn = (data: Hex.Hex): bigint => word(data, 0);
+
 const BEFORE = Hash.keccak256Utf8("BeforeExecution()");
 const REVERTED = Hash.keccak256Utf8("UserOperationRevertReason(bytes32,address,uint256,bytes)");
 
@@ -71,8 +79,7 @@ export const outcomeOf = (
 ): Outcome | undefined => {
   const range = rangeOf(logs, entryPoint, hash);
   if (range === undefined) return undefined;
-  // UserOperationEvent(hash, sender, paymaster; nonce, success, cost, gas): the second word
-  const success = BigInt(`0x${logs[range.to - 1]!.data.slice(2 + 64, 2 + 128)}`) !== 0n;
+  const success = word(logs[range.to - 1]!.data, 1) !== 0n;
   const reverted = logs
     .slice(range.from, range.to)
     .find(

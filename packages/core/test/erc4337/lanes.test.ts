@@ -22,7 +22,7 @@ const node = (nonce: bigint, wait: Effect.Effect<void> = Effect.void) =>
 const send = (lanes: Lanes.Lanes, index: number) =>
   lanes.on((lane) =>
     Effect.sync(() => {
-      lanes.sent(hash(index), { lane, nonce: 0n, since: 0n });
+      lanes.sent(hash(index), { lane, nonce: 0n, since: 0n, deploys: false });
       return lane.key;
     }),
   );

@@ -93,7 +93,8 @@ const answers: ReadonlyArray<
   ["Rundler", -32500, "validation reverted: AA23 reverted", "Validation"],
   ["Rundler", -32500, "validation simulation failed: something new", "Validation"],
   ["Rundler", -32502, "account uses banned opcode: SELFBALANCE", "Rules"],
-  ["Rundler", -32000, "UO's maximum cost is 3 but must be at most 2", "Other"],
+  ["Rundler", -32000, "UO's maximum cost is 3 but must be at most 2", "Fees"],
+  ["Rundler", -32000, "precheck failed: something new", "Other"],
 ];
 
 describe("UserOperation.Refused", () => {

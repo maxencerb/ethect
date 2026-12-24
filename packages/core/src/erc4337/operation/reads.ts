@@ -1,7 +1,6 @@
 /**
- * What an operation needs to know of the chain. Each is one request to the node, always at the
- * latest block, whatever the program piped around its own reads, and never kept: a nonce is read
- * to be used.
+ * What an operation needs to know of the chain. Each is one request to the node, whatever the
+ * program piped around its own reads, and never kept: a nonce is read to be used.
  */
 import { Effect } from "effect";
 import { uint192, uint256 } from "../../abi/types/integers.ts";
@@ -30,21 +29,36 @@ export const balanceOf = Fn.view<[account: _]>()("balanceOf", {
 const read = readBy(direct);
 const latest = { cache: false } as const;
 
-/** The next nonce of an account on one of its keys: the key is in the nonce, above its 64 low bits. */
+/**
+ * The next nonce of an account on one of its keys: the key is in the nonce, above its 64 low
+ * bits. At the latest block, or at the one that is said.
+ */
 export const nonceOf = (
   { address, version }: EntryPoint,
   account: Address.Address,
   key: bigint,
+  block?: bigint,
 ): Effect.Effect<bigint, AbiError | Transport.Error, Transport.Transport> =>
-  unpiped(read(getNonce(account, key).at(address), latest)).pipe(
-    Effect.catchTags({
-      // no contract there answers with nothing, and another one with a revert
-      AbiError: () => noEntryPoint(version, address),
-      RevertReason: () => noEntryPoint(version, address),
-      RevertPanic: () => noEntryPoint(version, address),
-      RevertUnknown: () => noEntryPoint(version, address),
-    }),
-  );
+  key < 0n || key >= 1n << 192n
+    ? Effect.fail(
+        new AbiError({
+          message: `${key} is no key of a nonce: a key is from 0 to 2^192 - 1`,
+        }),
+      )
+    : unpiped(
+        read(getNonce(account, key).at(address), {
+          ...latest,
+          ...(block !== undefined && { block }),
+        }),
+      ).pipe(
+        Effect.catchTags({
+          // no contract there answers with nothing, and another one with a revert
+          AbiError: () => noEntryPoint(version, address),
+          RevertReason: () => noEntryPoint(version, address),
+          RevertPanic: () => noEntryPoint(version, address),
+          RevertUnknown: () => noEntryPoint(version, address),
+        }),
+      );
 
 const noEntryPoint = (version: EntryPoint["version"], address: Address.Address) =>
   Transport.Transport.use((transport) =>
@@ -71,8 +85,9 @@ export const heldBy = (
     Effect.catch(() => Effect.succeed(undefined)),
   );
 
-/** Whether there is code at an address. */
+/** Whether there is code at an address, at the latest block or at the one that is said. */
 export const isDeployed = (
   account: Address.Address,
+  block?: bigint,
 ): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
-  Effect.map(ask(getCode(account)), (code) => code !== "0x");
+  Effect.map(ask(getCode(account, block)), (code) => code !== "0x");
