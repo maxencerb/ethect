@@ -34,4 +34,7 @@ export * from "./chains/sonic.ts";
 export * from "./chains/monad.ts";
 export * from "./chains/hyperEvm.ts";
 export * from "./chains/plasma.ts";
+export * from "./chains/robinhood.ts";
+export * from "./chains/arc.ts";
+export * from "./chains/stable.ts";
 export * from "./chains/anvil.ts";

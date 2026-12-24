@@ -39,6 +39,9 @@ const names = [
   "monad",
   "hyperEvm",
   "plasma",
+  "robinhood",
+  "arc",
+  "stable",
   "anvil",
 ] as const;
 
@@ -94,8 +97,11 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
   polygonAmoy: {
     // the node viem names alone times out on most `eth_getLogs`
     rpc: {
-      http: ["https://polygon-amoy-bor-rpc.publicnode.com", "https://polygon-amoy.drpc.org"],
-      webSocket: ["wss://polygon-amoy.drpc.org"],
+      http: [
+        "https://polygon-amoy.gateway.tenderly.co",
+        "https://polygon-amoy-bor-rpc.publicnode.com",
+      ],
+      webSocket: ["wss://polygon-amoy-bor-rpc.publicnode.com"],
     },
     blockTime: Duration.seconds(1),
   },
@@ -109,22 +115,34 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
   },
   bscTestnet: {
     rpc: {
-      http: [
-        "https://bsc-prebsc-dataseed.bnbchain.org",
-        "https://bsc-testnet-dataseed.bnbchain.org",
-      ],
+      http: ["https://bsc-testnet-rpc.publicnode.com", "https://bsc-prebsc-dataseed.bnbchain.org"],
+      webSocket: ["wss://bsc-testnet-rpc.publicnode.com"],
     },
     blockTime: Duration.millis(450),
   },
   avalanche: {
+    // the nodes viem names take 100 blocks of logs in a request, here and on Fuji
+    rpc: {
+      http: [
+        "https://avalanche-c-chain-rpc.publicnode.com",
+        "https://api.avax.network/ext/bc/C/rpc",
+      ],
+      webSocket: ["wss://avalanche-c-chain-rpc.publicnode.com"],
+    },
     explorers: [{ name: "SnowScan", url: "https://snowscan.xyz" }],
     blockTime: Duration.seconds(1),
   },
   avalancheFuji: {
     nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
     rpc: {
-      http: ["https://api.avax-test.network/ext/bc/C/rpc"],
-      webSocket: ["wss://api.avax-test.network/ext/bc/C/ws"],
+      http: [
+        "https://avalanche-fuji-c-chain-rpc.publicnode.com",
+        "https://api.avax-test.network/ext/bc/C/rpc",
+      ],
+      webSocket: [
+        "wss://avalanche-fuji-c-chain-rpc.publicnode.com",
+        "wss://api.avax-test.network/ext/bc/C/ws",
+      ],
     },
     blockTime: Duration.millis(1500),
   },
@@ -150,19 +168,25 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
   },
   mantle: {
     nativeCurrency: { name: "Mantle", symbol: "MNT", decimals: 18 },
-    rpc: { http: ["https://rpc.mantle.xyz"], webSocket: ["wss://wss.mantle.xyz"] },
+    rpc: { http: ["https://rpc.mantle.xyz"], webSocket: ["wss://mantle-rpc.publicnode.com"] },
     explorers: [{ name: "Mantlescan", url: "https://mantlescan.xyz" }],
     blockTime: Duration.seconds(2),
     sourceId: 1,
   },
   celo: {
-    rpc: { http: ["https://forno.celo.org"], webSocket: ["wss://forno.celo.org/ws"] },
+    rpc: { http: ["https://forno.celo.org"], webSocket: ["wss://celo-rpc.publicnode.com"] },
     explorers: [{ name: "Celoscan", url: "https://celoscan.io" }],
     sourceId: 1,
   },
   celoSepolia: {
     name: "Celo Sepolia",
     nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+    rpc: {
+      http: [
+        "https://celo-sepolia.gateway.tenderly.co",
+        "https://forno.celo-sepolia.celo-testnet.org",
+      ],
+    },
     explorers: [{ name: "Blockscout", url: "https://celo-sepolia.blockscout.com" }],
     sourceId: 11_155_111,
   },
@@ -182,14 +206,32 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
   },
   sonic: {
     explorers: [{ name: "SonicScan", url: "https://sonicscan.org" }],
-    blockTime: Duration.seconds(2),
+    blockTime: Duration.millis(1700),
   },
   hyperEvm: {
     // the node viem names answers for any past block with the state of the latest one
-    rpc: {
-      http: ["https://hyperliquid-rpc.publicnode.com", "https://rpc.hyperliquid.xyz/evm"],
-    },
+    rpc: { http: ["https://hyperliquid-rpc.publicnode.com"] },
     blockTime: Duration.seconds(1),
+  },
+  robinhood: {
+    rpc: {
+      http: ["https://rpc.mainnet.chain.robinhood.com"],
+      webSocket: ["wss://robinhood-rpc.publicnode.com"],
+    },
+    // viem names no block, and no parent chain
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 0n } },
+    sourceId: 1,
+  },
+  arc: {
+    rpc: { http: ["https://rpc.mainnet.arc.io"], webSocket: ["wss://rpc.mainnet.arc.io"] },
+    blockTime: Duration.millis(500),
+  },
+  stable: {
+    // the WebSocket viem names refuses a page
+    rpc: {
+      http: ["https://rpc.stable.xyz", "https://stable-evm-rpc.publicnode.com"],
+      webSocket: ["wss://stable-evm-rpc.publicnode.com"],
+    },
   },
   // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
   anvil: { local: true },
@@ -204,6 +246,8 @@ const fromTheStart: ReadonlyArray<Chain.Chain> = [
   chains.katana,
   chains.berachain,
   chains.plasma,
+  chains.robinhood,
+  chains.arc,
 ];
 
 describe("the chains of @ethect/core/chains", () => {

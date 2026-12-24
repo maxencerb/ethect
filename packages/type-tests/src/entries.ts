@@ -48,7 +48,10 @@ type Mainnets =
   | "sonic"
   | "monad"
   | "hyperEvm"
-  | "plasma";
+  | "plasma"
+  | "robinhood"
+  | "arc"
+  | "stable";
 type Testnets =
   | "sepolia"
   | "hoodi"

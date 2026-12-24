@@ -6,8 +6,9 @@
  *
  * For each chain that has a public URL:
  *
- * - every public URL it names answers, and is on that chain (`eth_chainId`), over HTTP and over
- *   a WebSocket;
+ * - every public URL it names answers, and is on that chain (`eth_chainId`);
+ * - a WebSocket is opened as a page opens it, with an `Origin`. It gives the latest block, then
+ *   the new ones, and is still open after 45 seconds;
  * - each contract was deployed in its `blockCreated`. The reader trusts this: it asks Multicall3
  *   nothing before that block, and does not ask whether it is there from that block on. One of
  *   these proves it:
@@ -16,12 +17,14 @@
  *     keeps no old state still has it;
  *   - for a contract that is there from block 0, there is code in block 0, on a node that knows
  *     the past: the account that sent the last transaction had sent none at block 0;
- * - the time between blocks, measured over the last thousand, is near the `blockTime` of the
- *   chain. The block time only sets how often a watcher asks before it has seen two blocks.
+ * - the time between blocks, measured over a day of them, is the `blockTime` of the chain within
+ *   15 %, or within a half for the chains of `MOVING`. The block time only sets how often a
+ *   watcher asks before it has seen two blocks.
  *
- * When a node can prove none of them, the next node of the chain is asked. When none can answer, the contract is reported as not verified, and the
- * check fails as it does for a wrong block: nothing was proved. `ETHECT_RPC_<id>` gives other
- * nodes for a chain, separated by commas, and they are asked first:
+ * When a node can prove nothing, the next node of the chain is asked. When none can, all of them
+ * are asked once more, since a public node refuses a request now and then. Then the fact is
+ * reported as not verified, and the check fails as it does for a wrong one. `ETHECT_RPC_<id>`
+ * gives other nodes for a chain, separated by commas, and they are asked first:
  *
  *   ETHECT_RPC_1=https://an-archive-node.example node packages/core/scripts/verify-chains.ts
  *
@@ -80,8 +83,10 @@ const hostOf = (url: string): string => {
 const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
   [chains.arbitrum.id]: ["https://arbitrum-one.public.blastapi.io"],
   [chains.arbitrumSepolia.id]: ["https://arbitrum-sepolia.drpc.org"],
+  [chains.bscTestnet.id]: ["https://bsc-testnet-dataseed.bnbchain.org"],
   [chains.celoSepolia.id]: ["https://celo-sepolia.drpc.org"],
-  [chains.polygonAmoy.id]: ["https://polygon-amoy.gateway.tenderly.co"],
+  [chains.robinhood.id]: ["https://robinhood.drpc.org"],
+  [chains.stable.id]: ["https://stable-mainnet.rpc.sentio.xyz"],
 };
 
 /** The nodes asked for a chain: the ones of the environment, its public URLs, the archives. */
@@ -91,11 +96,35 @@ const nodesOf = (chain: Chain): ReadonlyArray<string> => [
   ...(ARCHIVES[chain.id] ?? []),
 ];
 
+/** The chains whose pace follows the traffic: a day of blocks is half, or twice, as long as another. */
+const MOVING: ReadonlySet<number> = new Set(
+  [
+    chains.arbitrum,
+    chains.arbitrumSepolia,
+    chains.avalanche,
+    chains.avalancheFuji,
+    chains.linea,
+    chains.lineaSepolia,
+    chains.robinhood,
+    chains.sonic,
+  ].map((chain) => chain.id),
+);
+
 /** One line of the report: `failed` says that the check does not pass. */
 interface Line {
   readonly text: string;
   readonly failed: boolean;
 }
+
+const pause = (millis: number) => new Promise<void>((resolve) => setTimeout(resolve, millis));
+
+/** A check, made once more when it fails: a public node refuses a request now and then. */
+const twice = async (check: () => Promise<Line>): Promise<Line> => {
+  const line = await check();
+  if (!line.failed) return line;
+  await pause(5000);
+  return check();
+};
 
 /** Whether there is code at an address in a block, as one node says it. */
 const codeAt = async (
@@ -192,67 +221,105 @@ const deployment = async (
   return { text: `${label}NOT VERIFIED (${unanswered.join("; ")})`, failed: true };
 };
 
-const SPAN = 1000n;
+const DAY = 86_400;
 
-/** The seconds between two blocks, over the last `SPAN` of them. */
-const pace = async (url: string): Promise<Answer<number>> => {
-  const timeOf = async (block: string): Promise<Answer<readonly [bigint, bigint]>> => {
-    const answer = await ask(url, "eth_getBlockByNumber", [block, false]);
-    if (!answer.ok) return answer;
-    const header = answer.value as { readonly number?: string; readonly timestamp?: string } | null;
-    if (typeof header?.number !== "string" || typeof header.timestamp !== "string")
-      return { ok: false, why: `no block ${block}` };
-    return { ok: true, value: [BigInt(header.number), BigInt(header.timestamp)] };
-  };
-  const last = await timeOf("latest");
-  if (!last.ok) return last;
-  const span = last.value[0] < SPAN ? last.value[0] : SPAN;
-  if (span === 0n) return { ok: false, why: "one block" };
-  const first = await timeOf(hex(last.value[0] - span));
-  if (!first.ok) return first;
-  return { ok: true, value: Number(last.value[1] - first.value[1]) / Number(span) };
+/** The number of a block and its time, in seconds. */
+const headerAt = async (url: string, block: string): Promise<Answer<readonly [number, number]>> => {
+  const answer = await ask(url, "eth_getBlockByNumber", [block, false]);
+  if (!answer.ok) return answer;
+  const header = answer.value as { readonly number?: string; readonly timestamp?: string } | null;
+  return typeof header?.number === "string" && typeof header.timestamp === "string"
+    ? { ok: true, value: [Number(header.number), Number(header.timestamp)] }
+    : { ok: false, why: `no block ${block}` };
 };
 
 /**
- * A measure is the block time of a chain when it is within a half of it. The time between
- * blocks is not one number: Arbitrum makes a block when there is a transaction, and a
- * timestamp is in whole seconds.
+ * The seconds between two blocks, over the last day. How many blocks a day has is read from the
+ * last thousand, and not from what the chain says: that is what is checked.
  */
-const near = (measured: number, said: number): boolean => Math.abs(measured - said) <= said / 2;
-
-const blocks = async (chain: Chain, url: string): Promise<Line> => {
-  const label = "blocks".padEnd(22);
-  const measured = await pace(url);
-  if (!measured.ok) return { text: `${label}NOT MEASURED (${measured.why})`, failed: true };
-  const every = `one every ${measured.value.toFixed(2)} s`;
-  if (chain.blockTime === undefined)
-    return { text: `${label}${every}, and the chain says nothing`, failed: false };
-  const said = Duration.toMillis(chain.blockTime) / 1000;
-  return near(measured.value, said)
-    ? { text: `${label}${every}, the chain says ${said} s`, failed: false }
-    : { text: `${label}WRONG: ${every}, the chain says ${said} s`, failed: true };
+const pace = async (url: string): Promise<Answer<number>> => {
+  const last = await headerAt(url, "latest");
+  if (!last.ok) return last;
+  const [number, time] = last.value;
+  const since = async (blocks: number): Promise<Answer<number>> => {
+    const first = await headerAt(url, hex(BigInt(number - blocks)));
+    return first.ok ? { ok: true, value: (time - first.value[1]) / blocks } : first;
+  };
+  const recent = await since(1000);
+  return recent.ok ? since(Math.min(number, Math.round(DAY / recent.value))) : recent;
 };
 
-/** The id of the chain a WebSocket is on. */
+const blocks = async (chain: Chain, nodes: ReadonlyArray<string>): Promise<Line> => {
+  const label = "blocks".padEnd(22);
+  const unanswered: Array<string> = [];
+  for (const url of nodes) {
+    const measured = await pace(url);
+    if (!measured.ok) {
+      unanswered.push(`${hostOf(url)}: ${measured.why}`);
+      continue;
+    }
+    const every = `one every ${measured.value.toFixed(3)} s`;
+    if (chain.blockTime === undefined)
+      return { text: `${label}${every}, and the chain says nothing`, failed: true };
+    const said = Duration.toMillis(chain.blockTime) / 1000;
+    const margin = said * (MOVING.has(chain.id) ? 0.5 : 0.15);
+    return Math.abs(measured.value - said) <= margin
+      ? { text: `${label}${every}, the chain says ${said} s`, failed: false }
+      : { text: `${label}WRONG: ${every}, the chain says ${said} s`, failed: true };
+  }
+  return { text: `${label}NOT MEASURED (${unanswered.join("; ")})`, failed: true };
+};
+
+/** How long a WebSocket is watched, in seconds: some nodes close it after 30. */
+const WATCHED = 45;
+
+/**
+ * The id of the chain a WebSocket is on, when it does what `Block.watch` needs of it: it gives
+ * the latest block, then the new ones, and stays open.
+ */
 const chainIdOver = (url: string): Promise<Answer<unknown>> =>
   new Promise((resolve) => {
-    const socket = new WebSocket(url);
+    // A page always sends its origin, and some nodes refuse one they do not know. Node takes
+    // headers there, which the type of a browser does not say.
+    const options = { headers: { origin: "https://example.com" } } as unknown as string[];
+    const socket = new WebSocket(url, options);
+    const asked = ["eth_chainId", "eth_blockNumber", "eth_subscribe"];
+    const results: Array<unknown> = [];
+    let heads = 0;
+    let opened = false;
     const done = (answer: Answer<unknown>) => {
       clearTimeout(late);
-      socket.close();
       resolve(answer);
+      socket.close();
     };
-    const late = setTimeout(() => done({ ok: false, why: "no answer in 20 s" }), 20_000);
-    socket.onopen = () =>
-      socket.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }));
+    const late = setTimeout(() => {
+      const missing = asked.find((_, id) => results[id] === undefined);
+      if (missing !== undefined) done({ ok: false, why: `no answer to ${missing}` });
+      else if (heads === 0) done({ ok: false, why: `no new block in ${WATCHED} s` });
+      else done({ ok: true, value: results[0] });
+    }, WATCHED * 1000);
+    socket.onopen = () => {
+      opened = true;
+      for (const [id, method] of asked.entries()) {
+        const params = method === "eth_subscribe" ? ["newHeads"] : [];
+        socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      }
+    };
     socket.onmessage = ({ data }) => {
-      const { result, error } = JSON.parse(String(data)) as {
+      const { id, result, error } = JSON.parse(String(data)) as {
+        readonly id?: number;
         readonly result?: unknown;
         readonly error?: { readonly message: string };
       };
-      done(error === undefined ? { ok: true, value: result } : { ok: false, why: error.message });
+      // a message without an id is a new block
+      if (typeof id !== "number") heads++;
+      else if (error === undefined) results[id] = result;
+      else done({ ok: false, why: `${asked[id]}: ${error.message}` });
     };
-    socket.onerror = () => done({ ok: false, why: "does not open" });
+    const closed = () =>
+      done({ ok: false, why: opened ? `closes before ${WATCHED} s` : "does not open" });
+    socket.onerror = closed;
+    socket.onclose = closed;
   });
 
 /** Whether a URL is of a node of the chain. */
@@ -279,9 +346,9 @@ const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {
     .map(({ url }) => url);
   if (nodes.length === 0) return [...lines, { text: "NO NODE to ask the rest", failed: true }];
   const contracts = Object.entries(chain.contracts ?? {}).flatMap(([name, given]) =>
-    given === undefined ? [] : [deployment(name, given, nodes)],
+    given === undefined ? [] : [twice(() => deployment(name, given, nodes))],
   );
-  return [...lines, ...(await Promise.all([...contracts, blocks(chain, nodes[0]!)]))];
+  return [...lines, ...(await Promise.all([...contracts, twice(() => blocks(chain, nodes))]))];
 };
 
 let failures = 0;
