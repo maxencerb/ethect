@@ -4,7 +4,7 @@ import { type Log, size, slice } from "viem";
 import { getL2TransactionHashes, getSourceHash, serializeTransaction } from "viem/op-stack";
 import { base, mainnet, optimism, unichain } from "../../src/chains.ts";
 import { Address, Erc20, Ev, Transport, Tx } from "../../src/index.ts";
-import { Deposit, MintableErc20, OptimismPortal } from "../../src/op-stack.ts";
+import { Deposit, MintableErc20, OptimismPortal, Withdrawal } from "../../src/op-stack.ts";
 import {
   GasLimitTooLow,
   OutOfGas,
@@ -203,6 +203,39 @@ local(
     const none = yield* Effect.flip(Deposit.wait(Deposit.of(base, receipt)));
     assert(none._tag === "DepositMissing");
     assert.strictEqual(none.chainId, base.id);
+  }).pipe(Transport.on(base)),
+);
+
+local(
+  "on the wrong chain a token is not deposited and nothing is withdrawn: nothing is sent",
+  Effect.gen(function* () {
+    const { l1StandardBridge: token } = base.opStack;
+    const wrong = [
+      [base, Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 1n })],
+      [mainnet, Withdrawal.ether({ to: TO, value: 1n })],
+      [mainnet, Withdrawal.erc20({ token: CBETH, to: TO, amount: 1n })],
+    ] as const;
+    for (const [chain, call] of wrong) {
+      yield* Effect.gen(function* () {
+        const before = yield* Eth.getBalance(alice.address, "latest");
+        const refused = yield* Effect.flip(Tx.send(call));
+        assert(refused._tag === "TxNoContract");
+        assert.strictEqual(refused.chainId, chain.id);
+        assert.strictEqual(yield* Eth.getBalance(alice.address, "latest"), before);
+      }).pipe(Transport.on(chain));
+    }
+  }),
+);
+
+local(
+  "where the L2 has another contract at the address of the portal, its revert keeps the ether",
+  Effect.gen(function* () {
+    yield* Anvil.setCode(base.opStack.portal, "0x5f5ffd"); // it reverts whatever it is asked
+    const before = yield* Eth.getBalance(alice.address, "latest");
+    const refused = yield* Effect.flip(Tx.send(Deposit.ether(base, { to: TO, value: 1n })));
+    assert(refused._tag === "TxReverted");
+    assert.deepStrictEqual(refused.receipts, []);
+    assert.strictEqual(yield* Eth.getBalance(alice.address, "latest"), before);
   }).pipe(Transport.on(base)),
 );
 

@@ -70,6 +70,8 @@ export const inWords = (error: Failure, chain: Chain.Any): string => {
       }
     case "TxReverted":
       return refused(error.reason);
+    case "TxNoContract":
+      return "The bridge is not on the network you are on. Nothing was sent";
     case "TxDropped":
       return "You replaced this transaction in your wallet, or the network lost it. Nothing was moved";
     case "TxLost":

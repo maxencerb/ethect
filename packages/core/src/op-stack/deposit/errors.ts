@@ -5,7 +5,7 @@ import { L2_MESSENGER } from "../predeploys.ts";
 
 /**
  * There is no deposit to wait for: the receipt that was read holds none to the chain. A deposit
- * is sent on the L1. Sent on the L2, it succeeds there and deposits nothing.
+ * is sent on the L1. On the L2 it deposits nothing, even when its transaction succeeds there.
  */
 export class DepositMissing extends Data.TaggedError("DepositMissing")<{
   /** The chain nothing was deposited to. */
