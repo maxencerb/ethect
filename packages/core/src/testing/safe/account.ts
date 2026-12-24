@@ -7,6 +7,9 @@
  * execute    eth_accounts. An owner the node has not unlocked: anvil_impersonateAccount, and an
  *            ether to pay the gas with when they have less
  *            eth_sendTransaction { from: the owner, to: the Safe, data: execute(hash, calls, keep) }
+ *            eth_getTransactionReceipt, until it is in a block: the node answers with the hash
+ *            before that. Not waited for on a node that does not mine by itself, which
+ *            anvil_getAutomine and anvil_getMiningPaused say
  * standing   eth_getTransactionReceipt, and what the account told in its logs
  * sign       anvil_setStorageAt: the account says the signature of a digest is good
  * ```
@@ -19,6 +22,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { impersonateAccount } from "../../rpc/namespaces/anvil/accounts.ts";
+import { getAutomine, getMiningPaused } from "../../rpc/namespaces/anvil/mining.ts";
 import { setBalance, setCode, setStorageAt } from "../../rpc/namespaces/anvil/state.ts";
 import { accounts } from "../../rpc/namespaces/eth/client.ts";
 import { sendTransaction } from "../../rpc/namespaces/eth/sending.ts";
@@ -48,21 +52,56 @@ export const place = (
     (own) => Effect.ignore(ask(setCode(address, own))),
   );
 
-/** Has an owner run calls as the Safe. `keep`: calls that fail are in a transaction that succeeds. */
+/** A node that mines by itself, and did not put a transaction in a block. */
+interface NotMined {
+  readonly message: string;
+}
+
+/** Whether the node puts a transaction in a block as soon as it has it. */
+const minesByItself = Effect.gen(function* () {
+  return (yield* ask(getAutomine())) && !(yield* ask(getMiningPaused()));
+});
+
+/** 20 milliseconds of real time, as the node counts it: a test may hold the `Clock`. */
+const pause = Effect.callback<void>((resume) => {
+  const timer = setTimeout(() => resume(Effect.void), 20);
+  return Effect.sync(() => clearTimeout(timer));
+});
+
+/** Waits for the block of a transaction, 5 seconds at least, on a node that mines by itself. */
+const mined = Effect.fnUntraced(function* (
+  hash: Hash.Hash,
+): Effect.fn.Return<void, Error | NotMined, Transport> {
+  for (let asked = 0; asked < 250; asked++) {
+    if ((yield* ask(getTransactionReceipt(hash))) !== null) return;
+    if (!(yield* minesByItself)) return;
+    yield* pause;
+  }
+  return yield* Effect.fail({
+    message: `The node mines by itself, and the transaction ${hash} is in no block after 5 seconds`,
+  });
+});
+
+/**
+ * Has an owner run calls as the Safe. `keep`: calls that fail are in a transaction that succeeds.
+ * It is in a block when this is done, or in the pool of a node that does not mine by itself.
+ */
 export const execute = Effect.fnUntraced(function* (
   safe: Address.Address,
   owner: Address.Address,
   safeTxHash: Hash.Hash,
   calls: ReadonlyArray<Packed>,
   keep: boolean,
-): Effect.fn.Return<Hash.Hash, Error, Transport> {
+): Effect.fn.Return<Hash.Hash, Error | NotMined, Transport> {
   if (!(yield* ask(accounts())).includes(owner)) yield* ask(impersonateAccount(owner));
   if ((yield* ask(getBalance(owner, "latest"))) < ETHER) yield* ask(setBalance(owner, ETHER));
   const packed = pack(calls);
   const bytes = packed.slice(2).padEnd(Math.ceil(Hex.size(packed) / 32) * 64, "0");
   const head = [safeTxHash, 96, keep ? 1 : 0, Hex.size(packed)].map(word).join("");
   const data: Hex.Hex = `0x${EXECUTE.slice(2)}${head}${bytes}`;
-  return yield* ask(sendTransaction({ from: owner, to: safe, data, gas: GAS }));
+  const hash = yield* ask(sendTransaction({ from: owner, to: safe, data, gas: GAS }));
+  yield* mined(hash);
+  return hash;
 });
 
 /** What became of the transaction of an execution. One that reverted, or is not mined, used nothing up. */

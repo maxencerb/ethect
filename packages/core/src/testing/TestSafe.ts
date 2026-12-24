@@ -38,11 +38,12 @@ export interface TestSafe {
   /**
    * The last owner who signed executes a transaction, and it gives the hash of the one that ran it.
    * Calls that revert take the whole of it with them: the transaction waits still, as in a Safe.
+   * It is in a block by then, unless the node does not mine by itself (`anvil_setAutomine`).
    */
   readonly execute: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
   /**
    * Executes a transaction whose calls fail, and whose nonce is used all the same: what becomes
-   * of one that has a gas limit of its own.
+   * of one that has a gas limit of its own. It is in a block by then, as with `execute`.
    */
   readonly fail: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
   /** The owners execute another transaction in the place of this one. */
