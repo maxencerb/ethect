@@ -7,6 +7,10 @@ src = "."
 out = "out"
 cache_path = "cache"
 libs = []
+# The parts of OpenZeppelin that some fixtures are made of, as a dapp has them. Nothing of them is
+# shipped: `src/` holds the bytecode of the sources at the root alone, which import nothing.
+remappings = ["@openzeppelin/contracts/=../node_modules/@openzeppelin/contracts/"]
+allow_paths = ["../node_modules", "../../../node_modules"]
 # The same compiler and settings for everyone, so that compiling again gives the same bytes.
 solc = "0.8.30"
 # The library places this code on chains it does not know: no opcode newer than the merge.
