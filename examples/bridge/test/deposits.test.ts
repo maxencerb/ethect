@@ -105,7 +105,7 @@ describe.concurrent("deposits", () => {
         { intervals: [500] },
       )
       .toBe(1);
-    await expect(alert).toContainText("the network lost it");
+    await expect(alert).toContainText("took the place of this one");
   });
 
   test("shows a transfer in another tab", async ({ app }) => {

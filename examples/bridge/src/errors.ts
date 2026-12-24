@@ -73,7 +73,9 @@ export const inWords = (error: Failure, chain: Chain.Any): string => {
     case "TxDropped":
       return "You replaced this transaction in your wallet, or the network lost it. Nothing was moved";
     case "TxLost":
-      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
+      return error.reason === "nonceTaken"
+        ? "Another transaction took the place of this one. Look at your wallet's activity"
+        : "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "WithdrawalNoGame":
       return "The claims there are do not hold your withdrawal yet. Try again in half an hour";
     case "WithdrawalUndone":
