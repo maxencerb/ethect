@@ -28,13 +28,15 @@
             <dd id="weth">…</dd>
           </div>
         </dl>
-        <label
-          >Amount <input id="amount" inputmode="decimal" placeholder="0.0" autocomplete="off"
-        /></label>
-        <div class="buttons">
-          <button value="wrap">Wrap</button>
-          <button value="unwrap">Unwrap</button>
-        </div>
+        <fieldset id="fields">
+          <label
+            >Amount <input id="amount" inputmode="decimal" placeholder="0.0" autocomplete="off"
+          /></label>
+          <div class="buttons">
+            <button type="button" id="wrap">Wrap</button>
+            <button type="button" id="unwrap">Unwrap</button>
+          </div>
+        </fieldset>
       </form>
 
       <p id="network" role="alert" hidden>The network does not answer. Trying again…</p>

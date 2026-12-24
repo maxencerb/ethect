@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { describe } from "vite-plus/test";
 import { Erc20 } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
 
@@ -86,6 +86,48 @@ describe.concurrent("weth", () => {
     await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
     await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: 10n ** 18n }));
     await expect(app.page.locator("#ether")).toHaveText("10,001");
+  });
+
+  test("shows no balance of one account under the address of another", async ({ app }) => {
+    await connect(app);
+    await expect(app.page.locator("#ether")).toHaveText("10,000");
+    const [, , carol] = await app.run(Eth.accounts());
+    app.node("silent");
+    await app.run(app.wallets.plain.setAccounts([carol!]));
+    await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
+    // At once, not when the node is given up on.
+    await expect(app.page.locator("#ether")).toHaveText("…", { timeout: 3000 });
+    await expect(app.page.locator("#weth")).toHaveText("…");
+  });
+
+  test("says at once that it was clicked, and takes no second click", async ({ app }) => {
+    await connect(app);
+    app.node("silent");
+    await submit(app, "1", "Wrap");
+    await expect(status(app)).toHaveText("Checking…");
+    await expect(app.page.getByRole("button", { name: "Wrap", exact: true })).toBeDisabled();
+  });
+
+  test("says that it was sent, and waits for its block while the node is away", async ({ app }) => {
+    await connect(app);
+    await app.run(Anvil.setAutomine(false));
+    await submit(app, "1", "Wrap");
+    await expect(status(app)).toHaveText("Confirm in your wallet…");
+    await app.approve();
+    await expect(status(app)).toHaveText("Sent. Waiting for its block…");
+    app.node("down");
+    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
+    await app.run(Anvil.mine());
+    app.node("up");
+    await expect(status(app)).toHaveText("Wrapped 1 ether");
+  });
+
+  test("asks which of the two when the user presses Enter", async ({ app }) => {
+    await connect(app);
+    await app.page.getByLabel("Amount").fill("1");
+    await app.page.getByLabel("Amount").press("Enter");
+    await expect(status(app)).toHaveText("Press Wrap or Unwrap");
+    await expect(app.page.locator("dialog[data-wallet]")).toHaveCount(0);
   });
 
   test("waits for a node that is down, and goes on when it is back", async ({ app }) => {

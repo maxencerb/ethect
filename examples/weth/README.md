@@ -14,17 +14,16 @@ leaves your machine.
 
 ## What to look at
 
-| File                               | Shows                                                                    |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| [`src/ethect.ts`](src/ethect.ts)   | the whole setup: a node, the wallets, the connection, the signer         |
-| [`src/weth.ts`](src/weth.ts)       | a contract from two signatures, a balance at each block, ether in a call |
-| [`src/main.ts`](src/main.ts)       | the page: a list of wallets, a form, and each failure in words           |
-| [`src/chain.ts`](src/chain.ts)     | the chain, and the node the page reads from                              |
-| [`src/amounts.ts`](src/amounts.ts) | wei to text, and what a person typed to wei                              |
+| File                               | Shows                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| [`src/ethect.ts`](src/ethect.ts)   | the whole setup: a chain and its node, the wallets, the signer                              |
+| [`src/weth.ts`](src/weth.ts)       | a contract from two signatures, balances at each block, a transaction followed to its block |
+| [`src/main.ts`](src/main.ts)       | the page: a list of wallets, a form, and each failure in words                              |
+| [`src/amounts.ts`](src/amounts.ts) | wei to text, and what a person typed to wei                                                 |
 
 ## What it leaves out
 
-- A transaction is forgotten when the page is loaded again. [`morpho-deposit`](../morpho-deposit)
+- A transaction is forgotten when the page is loaded again: look at your wallet's activity then. [`morpho-deposit`](../morpho-deposit)
   finds it again.
 - Only the first account of a wallet is used.
 

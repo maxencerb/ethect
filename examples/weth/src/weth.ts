@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Schedule, Stream } from "effect";
 import {
   Abi,
   Address,
@@ -24,31 +24,38 @@ const Weth = Contract.extend(
   Abi.parse(["function deposit() payable", "function withdraw(uint256 amount)"]),
 );
 
-export interface Balances {
-  readonly ether: bigint;
-  readonly weth: bigint;
-}
-
 const balancesOf = (account: Address.Address) =>
   Call.all({ ether: Call.balance(account), weth: Weth(WETH).balanceOf(account) });
 
-/** The balances of the connected account, at each block. `offline`: the node did not answer. */
-export const balances = Connection.changes.pipe(
+/** What the page shows of the connected account. */
+export interface Holdings {
+  readonly account?: Address.Address;
+  /** Absent until the node answered. */
+  readonly held?: { readonly ether: bigint; readonly weth: bigint };
+  readonly isOffline: boolean;
+}
+
+/** The connected account and its balances, at each block. */
+export const holdings = Connection.changes.pipe(
   Stream.map((state) => (state.status === "connected" ? state.accounts[0] : undefined)),
   Stream.changes, // a wallet that changes chain keeps its account
-  Stream.switchMap((account) => (account === undefined ? Stream.empty : follow(account))),
+  Stream.switchMap((account): ReturnType<typeof follow> => {
+    if (account === undefined) return Stream.succeed({ isOffline: false });
+    return Stream.concat(Stream.succeed({ account, isOffline: false }), follow(account));
+  }),
 );
 
 const follow = (
   account: Address.Address,
-): Stream.Stream<Balances | "offline", never, Transport.Transport | Call.Reader> =>
+): Stream.Stream<Holdings, never, Transport.Transport | Call.Reader> =>
   Block.watch.pipe(
     // A page that slept finds every block it missed: the last one is enough.
     Stream.buffer({ capacity: 1, strategy: "sliding" }),
     Stream.mapEffect(() => balancesOf(account)),
+    Stream.map((held) => ({ account, held, isOffline: false })),
     Stream.catch(() =>
       Stream.concat(
-        Stream.succeed("offline" as const),
+        Stream.succeed({ account, isOffline: true }),
         Stream.unwrap(
           Effect.as(
             Effect.sleep("2 seconds"),
@@ -59,18 +66,32 @@ const follow = (
     ),
   );
 
-export const wrap = (amount: bigint) =>
+/** Signs a call, says each step, and waits for the block. The node may be away for a while. */
+const send = <A, E>(call: Call.Call<A, E>, say: (text: string) => void) =>
+  Effect.gen(function* () {
+    say("Confirm in your wallet…");
+    const pending = yield* Tx.submit(call);
+    say("Sent. Waiting for its block…");
+    yield* Tx.wait(pending).pipe(
+      Effect.retry({
+        while: (error) => !Tx.isOutcome(error),
+        schedule: Schedule.spaced("3 seconds"),
+      }),
+    );
+  });
+
+export const wrap = (amount: bigint, say: (text: string) => void) =>
   Effect.gen(function* () {
     const { ether } = yield* balancesOf(yield* Signer.address);
     if (amount > ether) return `You hold ${show(ether, DECIMALS)} ether only`;
-    yield* Weth(WETH).deposit().pipe(Tx.value(amount), Tx.send);
+    yield* send(Weth(WETH).deposit().pipe(Tx.value(amount)), say);
     return `Wrapped ${show(amount, DECIMALS)} ether`;
   });
 
-export const unwrap = (amount: bigint) =>
+export const unwrap = (amount: bigint, say: (text: string) => void) =>
   Effect.gen(function* () {
     const { weth } = yield* balancesOf(yield* Signer.address);
     if (amount > weth) return `You hold ${show(weth, DECIMALS)} wrapped ether only`;
-    yield* Weth(WETH).withdraw(amount).pipe(Tx.send);
+    yield* send(Weth(WETH).withdraw(amount), say);
     return `Unwrapped ${show(amount, DECIMALS)} ether`;
   });
