@@ -84,7 +84,7 @@ const person = (hands: Hands, unlock: () => Promise<void>) => {
       if ("pick" in gesture) return next(() => hands.pick(gesture.pick));
       answer = gesture.answer;
       // Nothing more is clicked once the page goes on.
-      return next(async () => undefined);
+      return next(async () => (answer === "nothing" ? hands.settled?.() : undefined));
     },
     leave: () => {
       gone = true;

@@ -22,6 +22,8 @@ export interface Hands {
   readonly pick: (account: 0 | 1) => Promise<void>;
   /** Looks for a prompt, and answers it when there is one. Called again and again. */
   readonly answer: (answer: "yes" | "no") => Promise<void>;
+  /** Waits for the wallet to be done with what was answered, when the app must not go on before. */
+  readonly settled?: () => Promise<void>;
 }
 
 export interface Extension {

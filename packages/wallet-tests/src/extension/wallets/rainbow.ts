@@ -187,6 +187,10 @@ const opened = async ({ context, url }: Browser) => {
   return page;
 };
 
+/** The windows it opened for the requests of a site. */
+const prompts = ({ context }: Browser) =>
+  context.pages().filter((page) => page.url().includes("popup.html?tabId="));
+
 export const rainbow: Extension = {
   id: "me.rainbow",
   name: "Rainbow",
@@ -315,22 +319,35 @@ export const rainbow: Extension = {
       }
       await page.close();
     },
+    // It closes its window once the last request is answered, and drops every request of the site
+    // then: one that comes in between is lost, and never answered. An app that goes on at once
+    // meets it from time to time, and no test can count on it.
+    settled: async () => {
+      const closing = prompts(browser).map((page) =>
+        page.waitForEvent("close", { timeout: 3_000 }).catch(() => undefined),
+      );
+      await Promise.all(closing);
+      // Answered after its worker has heard of the closing.
+      await browser.context.serviceWorkers()[0]?.evaluate("chrome.windows.getAll()");
+    },
     answer: async (answer) => {
-      for (const page of browser.context.pages()) {
-        if (!page.url().includes("popup.html?tabId=")) continue;
+      for (const page of prompts(browser)) {
         // What it could not send, it says in an alert, and the request stays: all that is left to
         // do is to refuse it.
         // The text can be longer than the window, its button out of reach: a key closes it.
         if (await page.getByRole("button", { name: "Ok", exact: true }).isVisible()) {
+          // Signed before the fee it shows has reached its background, a batch fails there with no
+          // reason of its own: it is signed again.
+          const again = await page.getByText("Internal server error", { exact: true }).isVisible();
           await page.keyboard.press("Escape");
-          await clickAny(page, ["reject-request-button"]);
+          if (!again) await clickAny(page, ["reject-request-button"]);
           continue;
         }
-        // A request that comes while the window of the one before closes is not shown in it. Loaded
-        // again, it shows its home first and then the request: reloaded before that, it never would.
+        // A request that comes while the window of the one before closes is not shown in it. It is
+        // once the window is opened again, at the address it had before it went to its home.
         if (await byTestId(page, MENU).isVisible()) {
-          await page.reload();
-          await shows(byTestId(page, "accept-request-button"), 5_000);
+          await page.goto(page.url().replace(/#.*/, ""));
+          await shows(byTestId(page, "accept-request-button"), 2_000);
           continue;
         }
         await clickAny(page, [
