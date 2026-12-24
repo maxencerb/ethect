@@ -185,7 +185,7 @@ describe("types of Tx.preview", () => {
     expectTypeOf<Given["results"]>().toEqualTypeOf<readonly [boolean, bigint]>();
     expectTypeOf<Given["gas"]>().toEqualTypeOf<readonly [bigint, bigint]>();
     expectTypeOf<Given["changes"]>().toEqualTypeOf<ReadonlyArray<Tx.Change>>();
-    expectTypeOf<Given["unread"]>().toEqualTypeOf<ReadonlyArray<Address.Address>>();
+    expectTypeOf<Given["unread"]>().toEqualTypeOf<ReadonlyArray<Tx.Unread>>();
     expectTypeOf<Effect.Error<typeof preview>>().toEqualTypeOf<Tx.Reverted<VaultError> | Failure>();
     expectTypeOf<Effect.Services<typeof preview>>().toEqualTypeOf<Transport.Transport>();
     // one call, and calls whose number is not known
@@ -197,7 +197,7 @@ describe("types of Tx.preview", () => {
 
   it("gives a symbol and decimals only when they are asked for", () => {
     type Token<P> = Extract<
-      P extends Effect.Effect<infer A extends Tx.Preview<any>, any, any>
+      P extends Effect.Effect<infer A extends Tx.Preview<any, any>, any, any>
         ? A["changes"][number]
         : never,
       { readonly _tag: "Token" }

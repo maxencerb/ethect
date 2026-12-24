@@ -9,6 +9,7 @@ import { ask } from "../../internal/ask.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
+import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
 
@@ -34,29 +35,38 @@ const outcome = ({ status, returnData, error, logs }: Simulate.Call): Outcome =>
  */
 const limit = ({ gasUsed }: Simulate.Call): bigint => (gasUsed * 3n) / 2n;
 
-/** Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. */
-export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride, around }) {
-    const beside = around ? [around] : [];
-    const requests = [...beside, ...calls.map((encoded) => transaction(from, encoded)), ...beside];
-    const blockStateCalls = [
-      { ...(stateOverride && { stateOverrides: stateOverride }), calls: requests },
-    ];
-    const [simulated] = yield* ask(simulateV1({ blockStateCalls }, block)).pipe(
-      Effect.catchIf(unserved, (error) =>
-        Effect.fail(
-          new NotServed({
-            why: `the node does not serve eth_simulateV1 (${error.message})`,
-            lasting: true,
-          }),
-        ),
+/**
+ * Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. `around` is
+ * run before them and again after them, and the answer then holds its two outcomes too, the first
+ * and the last.
+ */
+export const run: (
+  simulated: Simulated,
+  around?: TransactionRequest.TransactionRequest,
+) => Effect.Effect<Answer, NotServed | Error, Transport> = Effect.fnUntraced(function* (
+  { from, calls, block, stateOverride },
+  around,
+) {
+  const beside = around ? [around] : [];
+  const requests = [...beside, ...calls.map((encoded) => transaction(from, encoded)), ...beside];
+  const blockStateCalls = [
+    { ...(stateOverride && { stateOverrides: stateOverride }), calls: requests },
+  ];
+  const [simulated] = yield* ask(simulateV1({ blockStateCalls }, block)).pipe(
+    Effect.catchIf(unserved, (error) =>
+      Effect.fail(
+        new NotServed({
+          why: `the node does not serve eth_simulateV1 (${error.message})`,
+          lasting: true,
+        }),
       ),
-    );
-    if (simulated?.calls.length !== requests.length) {
-      return yield* new NotServed({
-        why: "eth_simulateV1 did not answer for each call",
-        lasting: true,
-      });
-    }
-    return { outcomes: simulated.calls.map(outcome), gas: simulated.calls.map(limit) };
-  });
+    ),
+  );
+  if (simulated?.calls.length !== requests.length) {
+    return yield* new NotServed({
+      why: "eth_simulateV1 did not answer for each call",
+      lasting: true,
+    });
+  }
+  return { outcomes: simulated.calls.map(outcome), gas: simulated.calls.map(limit) };
+});

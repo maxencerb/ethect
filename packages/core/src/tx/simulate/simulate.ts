@@ -138,6 +138,24 @@ const answerOf = (
   return simulated.calls.length === 1 ? Single.run(call, simulated) : several(simulated);
 };
 
+/**
+ * The calls encoded, and what they run on: the options, else what is piped around, else the zero
+ * address, the latest block and its state. `Call.from` and `Call.gas` speak of reads.
+ */
+export const simulatedOf = Effect.fnUntraced(function* (
+  calls: ReadonlyArray<Call<unknown, any>>,
+  options: SimulateOptions | undefined,
+) {
+  const reading = yield* Reading;
+  const simulated: Simulated = {
+    from: options?.from ?? (yield* Sending).from ?? Address.zero,
+    calls: yield* Effect.forEach(calls, encode),
+    block: options?.block ?? reading.block ?? "latest",
+    stateOverride: options?.stateOverride ?? reading.stateOverride,
+  };
+  return simulated;
+});
+
 /** The function of a call that returned no bytes, when that says it worked (`Erc20.approve`). */
 const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
   returned === "0x" && typeof data === "object" && data.fn[TypeId].outputs.empty !== undefined
@@ -293,14 +311,7 @@ export const simulate: {
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
 ): Effect.fn.Return<any, unknown, any> {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-  // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
-  const reading = yield* Reading;
-  const simulated: Simulated = {
-    from: options?.from ?? (yield* Sending).from ?? Address.zero,
-    calls: yield* Effect.forEach(list, encode),
-    block: options?.block ?? reading.block ?? "latest",
-    stateOverride: options?.stateOverride ?? reading.stateOverride,
-  };
+  const simulated = yield* simulatedOf(list, options);
   const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
   const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
   return { results: yield* settle(list, outcomes, missing), gas };

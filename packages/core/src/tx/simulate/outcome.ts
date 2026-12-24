@@ -15,12 +15,6 @@ export interface Simulated {
   readonly calls: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
   readonly stateOverride: StateOverride.StateOverride | undefined;
-  /**
-   * Run before the calls and again after them, from the zero address: the sender's nonce, which
-   * makes the address of a contract it creates, stays as it is. Only `eth_simulateV1` runs it,
-   * and the answer then holds its two outcomes too, the first and the last.
-   */
-  readonly around?: TransactionRequest.TransactionRequest;
 }
 
 /** What one call did. */

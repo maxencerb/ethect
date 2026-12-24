@@ -27,9 +27,15 @@ contract Wrapped {
     }
 }
 
-/// Calls {Wrapped} for somebody: the token is not the target of their call, and no event names them.
+/// Calls a token for somebody: it is not the target of their call.
 contract Desk {
     function buy(Wrapped token) external payable {
         token.deposit{value: msg.value}(msg.sender);
+    }
+
+    /// Mints 50 of a token. {Taxed} logs nothing of it.
+    function grant(address token) external {
+        (bool ok,) = token.call(abi.encodeWithSignature("mint(address,uint256)", msg.sender, 50));
+        require(ok);
     }
 }

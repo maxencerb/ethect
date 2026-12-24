@@ -15,6 +15,7 @@ import {
 import { Anvil, Eth } from "../../../src/rpc.ts";
 import { Token, Vault } from "../../contract/definitions.ts";
 import * as CompiledDesk from "../../fixtures/contracts/Desk.ts";
+import * as CompiledHybrid from "../../fixtures/contracts/Hybrid.ts";
 import * as CompiledItems from "../../fixtures/contracts/Items.ts";
 import * as CompiledNft from "../../fixtures/contracts/Nft.ts";
 import * as CompiledSilent from "../../fixtures/contracts/Silent.ts";
@@ -26,13 +27,18 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
-import { known } from "../../../src/tx/simulate/preview.ts";
+import { known } from "../../../src/tx/simulate/assets.ts";
 import { alice, bob, made, send } from "./kit.ts";
 
 const Wrapped = Contract.make(
   Abi.parse(["function deposit(address to) payable", "function sell(uint256 value)"]),
 );
-const Desk = Contract.make(Abi.parse(["function buy(address token) payable"]));
+const Desk = Contract.make(
+  Abi.parse(["function buy(address token) payable", "function grant(address token)"]),
+);
+const Hybrid = Contract.make(
+  Abi.parse(["function give(address to, uint256 tokenId, uint256 value, bool both)"]),
+);
 const Taxed = Contract.make(
   Abi.parse([
     "function mint(address to, uint256 value)",
@@ -61,6 +67,13 @@ const token = (address: Address.Address, before: bigint, after: bigint): Tx.Chan
   after,
   diff: after - before,
 });
+
+const nft = (
+  address: Address.Address,
+  id: bigint,
+  before: bigint,
+  after: bigint,
+): Tx.Change.Nft => ({ _tag: "Nft", token: address, id, before, after, diff: after - before });
 
 /** Runs a preview, and gives it with the methods it asked the node for. */
 const counted = <A, E, R>(preview: Effect.Effect<A, E, R>) => {
@@ -115,36 +128,45 @@ anvil("Tx.preview", (it) => {
     }),
   );
 
-  it.effect("a swap that gives ether back, and one that no event tells of", () =>
-    Effect.gen(function* () {
-      const wrapped = yield* deploy(CompiledWrapped);
-      const desk = yield* deploy(CompiledDesk);
-      const eth = yield* Eth.getBalance(alice, "latest");
-      const ether = (diff: bigint): Tx.Change.Ether => ({
-        _tag: "Ether",
-        before: eth,
-        after: eth + diff,
-        diff,
-      });
+  it.effect(
+    "a swap that gives ether back, one through another contract, and one with no event",
+    () =>
+      Effect.gen(function* () {
+        const wrapped = yield* deploy(CompiledWrapped);
+        const desk = yield* deploy(CompiledDesk);
+        const eth = yield* Eth.getBalance(alice, "latest");
+        const ether = (diff: bigint): Tx.Change.Ether => ({
+          _tag: "Ether",
+          before: eth,
+          after: eth + diff,
+          diff,
+        });
 
-      const bought = yield* Tx.preview(Wrapped(wrapped).deposit(alice).pipe(Tx.value(50n)), {
-        from: alice,
-      });
-      assert.deepStrictEqual(bought.changes, [ether(-50n), token(wrapped, 0n, 50n)]);
-      const both = [
-        Wrapped(wrapped).deposit(alice).pipe(Tx.value(50n)),
-        Wrapped(wrapped).sell(20n),
-      ];
-      const { changes } = yield* Tx.preview(both, { from: alice });
-      assert.deepStrictEqual(changes, [ether(-30n), token(wrapped, 0n, 30n)]);
+        const bought = yield* Tx.preview(Wrapped(wrapped).deposit(alice).pipe(Tx.value(50n)), {
+          from: alice,
+        });
+        assert.deepStrictEqual(bought.changes, [ether(-50n), token(wrapped, 0n, 50n)]);
+        const both = [
+          Wrapped(wrapped).deposit(alice).pipe(Tx.value(50n)),
+          Wrapped(wrapped).sell(20n),
+        ];
+        const { changes } = yield* Tx.preview(both, { from: alice });
+        assert.deepStrictEqual(changes, [ether(-30n), token(wrapped, 0n, 30n)]);
 
-      // through another contract, no event names the account: the token has to be named
-      const buy = Desk(desk).buy(wrapped).pipe(Tx.value(50n));
-      const silent = yield* Tx.preview(buy, { from: alice });
-      assert.deepStrictEqual(silent.changes, [ether(-50n)]);
-      const named = yield* Tx.preview(buy, { from: alice, tokens: [wrapped] });
-      assert.deepStrictEqual(named.changes, [ether(-50n), token(wrapped, 0n, 50n)]);
-    }),
+        // the token is not the target: `Deposit` names it, as that of WETH does
+        const buy = Desk(desk).buy(wrapped).pipe(Tx.value(50n));
+        const found = yield* counted(Tx.preview(buy, { from: alice }));
+        assert.deepStrictEqual(found.changes, [ether(-50n), token(wrapped, 0n, 50n)]);
+        assert.deepStrictEqual(found.asked, TWICE);
+
+        // no event at all: the token has to be named
+        const taxed = yield* deploy(CompiledTaxed);
+        const grant = Desk(desk).grant(taxed);
+        const silent = yield* Tx.preview(grant, { from: alice });
+        assert.deepStrictEqual([silent.changes, silent.unread], [[], []]);
+        const named = yield* Tx.preview(grant, { from: alice, tokens: [taxed] });
+        assert.deepStrictEqual(named.changes, [token(taxed, 0n, 50n)]);
+      }),
   );
 
   it.effect("a token with a fee: what arrives, and not what its event says", () =>
@@ -163,46 +185,47 @@ anvil("Tx.preview", (it) => {
 
   it.effect("NFTs, by their id: given, got, and several of one id", () =>
     Effect.gen(function* () {
-      const nft = yield* deploy(CompiledNft);
+      const art = yield* deploy(CompiledNft);
       const items = yield* deploy(CompiledItems);
-      yield* send(alice, Nft(nft).mint(alice, 7n));
-      const change = (
-        address: Address.Address,
-        id: bigint,
-        before: bigint,
-        after: bigint,
-      ): Tx.Change.Nft => ({
-        _tag: "Nft",
-        token: address,
-        id,
-        before,
-        after,
-        diff: after - before,
-      });
+      yield* send(alice, Nft(art).mint(alice, 7n));
       const calls = [
-        Nft(nft).transferFrom(alice, bob, 7n),
-        Nft(nft).mint(alice, 8n),
+        Nft(art).transferFrom(alice, bob, 7n),
+        Nft(art).mint(alice, 8n),
         // minted and given: nothing is left of it
-        Nft(nft).mint(alice, 9n),
-        Nft(nft).transferFrom(alice, bob, 9n),
+        Nft(art).mint(alice, 9n),
+        Nft(art).transferFrom(alice, bob, 9n),
         Items(items).mint(alice, 4n, 5n),
         Items(items).mintBatch(alice, [1n, 2n, 3n], [1n, 20n, 0n]),
       ];
       const { changes, unread } = yield* Tx.preview(calls, { from: alice });
       // and the balance of the contract, a count of them, is no token
       assert.deepStrictEqual(changes, [
-        change(nft, 7n, 1n, 0n),
-        change(nft, 8n, 0n, 1n),
-        change(items, 4n, 0n, 5n),
-        change(items, 1n, 0n, 1n),
-        change(items, 2n, 0n, 20n),
+        nft(art, 7n, 1n, 0n),
+        nft(art, 8n, 0n, 1n),
+        nft(items, 4n, 0n, 5n),
+        nft(items, 1n, 0n, 1n),
+        nft(items, 2n, 0n, 20n),
       ]);
       assert.deepStrictEqual(unread, []);
       const received = yield* Tx.preview(calls, { from: alice, account: bob, metadata: true });
       assert.deepStrictEqual(received.changes, [
-        { ...change(nft, 7n, 0n, 1n), symbol: "TNFT" },
-        { ...change(nft, 9n, 0n, 1n), symbol: "TNFT" },
+        { ...nft(art, 7n, 0n, 1n), symbol: "TNFT" },
+        { ...nft(art, 9n, 0n, 1n), symbol: "TNFT" },
       ]);
+    }),
+  );
+
+  it.effect("a token whose units are NFTs too: the amount and the id, however it logs them", () =>
+    Effect.gen(function* () {
+      const hybrid = yield* deploy(CompiledHybrid);
+      const unit = 10n ** 18n;
+      for (const both of [false, true]) {
+        const { changes, unread } = yield* Tx.preview(Hybrid(hybrid).give(alice, 7n, unit, both), {
+          from: alice,
+        });
+        assert.sameDeepMembers([...changes], [token(hybrid, 0n, unit), nft(hybrid, 7n, 0n, 1n)]);
+        assert.deepStrictEqual(unread, []);
+      }
     }),
   );
 
@@ -287,7 +310,10 @@ anvil("Tx.preview", (it) => {
       ];
       const { changes, unread } = yield* Tx.preview(calls, { from: alice, tokens: [nobody] });
       assert.deepStrictEqual(changes, [token(asset, 1_000n, 999n)]);
-      assert.sameMembers([...unread], [nobody, ...hostile]);
+      assert.sameDeepMembers(
+        [...unread],
+        [nobody, ...hostile].map((address) => ({ token: address })),
+      );
       // the target of a call that moved nothing for the account is not a token: nothing is said
       const plain = yield* Tx.preview({ to: bob, value: 1n }, { from: alice, account: bob });
       assert.deepStrictEqual(plain.unread, []);
@@ -295,6 +321,23 @@ anvil("Tx.preview", (it) => {
         plain.changes.map(({ diff }) => diff),
         [1n],
       );
+    }),
+  );
+
+  it.effect("a token that takes half a million gas is read, and forty that burn all are said", () =>
+    Effect.gen(function* () {
+      const [heavy, burning] = [made(11), made(12)];
+      // counts down from 20,000, 26 gas each time, then returns 5
+      yield* Anvil.setCode(heavy, "0x614e205b6001900380600357600560005260206000f3");
+      const read = yield* Tx.preview({ to: bob, value: 1n }, { from: alice, tokens: [heavy] });
+      assert.deepStrictEqual(read.unread, []);
+      const many = Array.from({ length: 40 }, (_, index) => made(100 + index));
+      yield* Effect.forEach(many, (address) => Anvil.setCode(address, "0x5b600056"));
+      const failure = yield* Effect.flip(
+        Tx.preview({ to: burning, data: "0x" }, { from: alice, tokens: many }),
+      );
+      assert(failure._tag === "TxUnsupported");
+      assert.match(failure.message, /takes more gas than the node gives/);
     }),
   );
 
@@ -314,7 +357,13 @@ anvil("Tx.preview", (it) => {
         { _tag: "Ether", before: 5n, after: 2n, diff: -3n },
       ]);
       const nothing = yield* counted(Tx.preview([], { from: alice }));
-      assert.deepStrictEqual(nothing, { results: [], gas: [], changes: [], unread: [], asked: [] });
+      assert.deepStrictEqual(nothing, {
+        results: [],
+        gas: [],
+        changes: [],
+        unread: [],
+        asked: [],
+      });
     }),
   );
 

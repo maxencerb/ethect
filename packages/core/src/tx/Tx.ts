@@ -312,7 +312,7 @@ export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit
    * expect, which then takes no second request.
    */
   readonly tokens?: ReadonlyArray<Address.Address>;
-  /** Also reads the `symbol` and the `decimals` of what changed, in the same request. */
+  /** Also reads the `symbol` and the `decimals` of the tokens, in the same request. */
   readonly metadata?: Metadata;
 }
 
@@ -359,13 +359,21 @@ export declare namespace Change {
   type Described = Ether | DescribedToken | DescribedNft;
 }
 
+/**
+ * What may have changed and could not be read: a balance of `token`, or of its `id`.
+ */
+export interface Unread {
+  readonly token: Address.Address;
+  readonly id?: bigint;
+}
+
 /** What previewed calls did: what each returned, its gas, and what they changed for an account. */
 export interface Preview<
   C extends ReadonlyArray<Call.Call<any, any, any>>,
-  A extends Change = Change,
+  Metadata extends boolean = false,
 > extends Simulation<C, never> {
   /** What the account holds more or less of: ether first. What did not change is not in it. */
-  readonly changes: ReadonlyArray<A>;
-  /** The tokens that moved, or that were named, and whose balance could not be read. */
-  readonly unread: ReadonlyArray<Address.Address>;
+  readonly changes: ReadonlyArray<Metadata extends true ? Change.Described : Change>;
+  /** What the calls lead to and nobody could read. Say it: the list above is not complete. */
+  readonly unread: ReadonlyArray<Unread>;
 }
