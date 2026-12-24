@@ -1,0 +1,83 @@
+---
+title: Safe accounts (Safe)
+description: Accounts that several owners sign for, from the @ethect/core/safe entry point. What a Safe is on its chain, and where one of its transactions stands.
+---
+
+A Safe is an account that is a contract. It has owners, and a transaction runs once enough of them
+have signed it: two of three, for example.
+
+The import is `@ethect/core/safe`, an entry point of its own. It holds two modules:
+
+| Module | For |
+| --- | --- |
+| `Safe`, on this page | what is true of a Safe wherever it is read from |
+| [`SafeApp`](/reference/safe/app/) | an app opened inside Safe\{Wallet} |
+
+```ts
+import type { Safe } from "@ethect/core/safe";
+
+// What a page says of a transaction that waits for its owners.
+export const label = (status: Safe.Status): string => {
+  const { confirmedBy, nonce, required } = status;
+  switch (status._tag) {
+    case "Confirming":
+      return `#${nonce}: ${confirmedBy.length} of ${required} signed`;
+    case "Confirmed":
+      return `#${nonce}: ready to execute`;
+    case "Executed":
+      return `#${nonce}: done in ${status.hash}`;
+    case "Failed":
+      return `#${nonce}: reverted in ${status.hash}`;
+    case "Replaced":
+      return `#${nonce}: the owners did something else`;
+  }
+};
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Safe.Status`](#safestatus) | type | Where a transaction stands, from the first signature to its execution. |
+| [`Safe.Progress`](#safeprogress) | type | What every state of it says: its hash, its nonce, who signed. |
+| [`Safe.Info`](#safeinfo) | type | A Safe: its owners, its threshold, its nonce, and what acts for it. |
+
+## Safe.Status
+
+A [`Safe.Progress`](#safeprogress) with a `_tag`. The last three states are for good.
+
+| `_tag` | Means | It has |
+| --- | --- | --- |
+| `"Confirming"` | owners still have to sign: `required - confirmedBy.length` of them | |
+| `"Confirmed"` | enough have signed. Someone has to execute it, once those before it are | |
+| `"Executed"` | its calls ran | `hash`, the transaction that ran them |
+| `"Failed"` | it was executed, and its calls reverted. Nothing of them is kept, and its nonce is used | `hash`, the transaction |
+| `"Replaced"` | the owners executed another transaction with its nonce. This one never will be | |
+
+An execution that reverts is rarely `"Failed"`. The whole transaction reverts with the calls, the
+nonce is not used, and an owner can try again: the state stays `"Confirmed"`. `"Failed"` is for a
+Safe transaction that was given a gas limit of its own.
+
+## Safe.Progress
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `safeTxHash` | `Hash.Hash` | What the owners sign. It is no transaction hash: no node knows it. |
+| `nonce` | `number` | Its place in the queue. A Safe executes its transactions in this order. |
+| `required` | `number` | How many owners have to sign it. |
+| `confirmedBy` | `ReadonlyArray<Address.Address>` | The owners who have. |
+| `notYet` | `ReadonlyArray<Address.Address>` | The owners who have not. Only some of them may have to. |
+
+## Safe.Info
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `address`, `chainId` | `Address.Address`, `number` | Where it is. The same address on another chain is another Safe, or none. |
+| `version` | `string`, optional | `"1.4.1"`. Absent for a contract that is not one of Safe's own. |
+| `owners` | `ReadonlyArray<Address.Address>` | Who can sign. |
+| `threshold` | `number` | How many of them have to. |
+| `nonce` | `number` | The nonce of the next transaction it executes. |
+| `modules` | `ReadonlyArray<Address.Address>` | Contracts that can act for it without the owners. |
+| `guard` | `Address.Address`, optional | The contract that checks each transaction before and after. |
+| `fallbackHandler` | `Address.Address`, optional | The contract that answers what the Safe does not answer itself, such as whether it signed a message. |
+
+In an app opened in Safe\{Wallet}, [`SafeApp.info`](/reference/safe/app/info/) gives it, and
+[`SafeApp.status`](/reference/safe/app/status/) gives a `Safe.Status`.

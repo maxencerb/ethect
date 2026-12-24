@@ -1,0 +1,101 @@
+---
+title: SafeApp.status
+description: Where what was submitted stands. Which owners have signed, which have not, and the transaction once there is one. SafeApp.changes follows it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Where what was submitted stands: which owners have signed, which have not, and the transaction once
+there is one. [`SafeApp.changes`](#changes) follows it.
+
+## Usage
+
+```ts {8}
+import { Effect } from "effect";
+import type { Tx } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+// `pending` is what `Tx.submit` gave, or what `Tx.fromJson` read back.
+const missing = (pending: Tx.Pending) =>
+  Effect.gen(function* () {
+    const status = yield* SafeApp.status(pending);
+    return status._tag === "Confirming" ? status.required - status.confirmedBy.length : 0;
+  });
+```
+
+[`Tx.wait`](/reference/tx/wait/) is still what gives the receipt. This says what happens until then.
+
+## Returns
+
+`Effect<Safe.Status, SafeApp.Error, SafeApp.SafeApp>`
+
+A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Executed`, `Failed` or
+`Replaced`.
+
+## Parameters
+
+### pending
+
+- **Type:** [`Tx.Pending`](/reference/tx/wait/#txpending)
+
+What `Tx.submit` gave in this Safe. That of another Safe, or of another wallet, is not known here:
+Safe\{Wallet} refuses it.
+
+## changes
+
+- **Type:** `(pending: Tx.Pending, options?: { every?: Duration.Input }) => Stream<Safe.Status, SafeApp.Error, SafeApp.SafeApp>`
+
+The status now, then each time it changes. The stream ends with the last state: `Executed`,
+`Failed` or `Replaced`.
+
+```ts {6}
+import { Effect, Stream } from "effect";
+import type { Tx } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+const follow = (pending: Tx.Pending, show: (text: string) => void) =>
+  SafeApp.changes(pending).pipe(
+    Stream.runForEach(({ _tag, confirmedBy, required }) =>
+      Effect.sync(() => show(`${_tag}, ${confirmedBy.length} of ${required}`)),
+    ),
+  );
+// "Confirming, 1 of 2"
+// "Confirmed, 2 of 2"
+// "Executed, 2 of 2"
+```
+
+`every` is how often it is asked. The default is 5 seconds. Safe\{Wallet} tells a page nothing by
+itself, so it has to be asked.
+
+## Behavior
+
+- **One bad moment loses nothing.** A question that is refused or not answered is asked again, four
+  times over 7.5 seconds, before it fails.
+- **`Confirmed` may last.** An owner has to execute the transaction, and those before it first.
+- **An execution that reverts leaves it `Confirmed`.** Nothing is used up, and an owner can try
+  again. See [`Safe.Status`](/reference/safe/#safestatus).
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `SafeAppError` | `"Outside"` | the page is in no Safe |
+| `SafeAppError` | `"Refused"` | Safe\{Wallet} does not know the transaction, or Safe's service failed. Its answer does not say which |
+| `SafeAppError` | `"NoAnswer"` | it did not answer |
+| `SafeAppError` | `"Unreadable"` | it answered in another shape |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`SafeApp.status(pending)`">
+    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash">by the `id` of the handle</Request>
+    <Case when="refused, or no answer in 10 s">
+      <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5, 1, 2 and 4 s">again</Request>
+    </Case>
+  </Phase>
+  <Phase when="`SafeApp.changes(pending)`">
+    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s">a state that did not change is not said again</Request>
+  </Phase>
+</Requests>

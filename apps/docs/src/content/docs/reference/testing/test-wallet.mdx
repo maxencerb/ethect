@@ -1,6 +1,6 @@
 ---
 title: TestWallet
-description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what its user answers and which account and chain it is on set by the test, as EIP-5792 writes it or as Ambire, MetaMask, Rainbow or Rabby answer.
+description: A wallet a test controls, over a node. An EIP-1193 provider that behaves as a browser wallet does, with what its user answers and which account and chain it is on set by the test, as EIP-5792 writes it or as Ambire, MetaMask, Rainbow, Rabby or a Safe answer.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -10,7 +10,8 @@ does. The test says what the user answers to each prompt, and changes the accoun
 as a user would. It holds no key: it uses the accounts the node has unlocked.
 
 It answers as EIP-5792 writes it, or, with `like`, as one real wallet does: Ambire, MetaMask,
-Rainbow or Rabby, each read in its source.
+Rainbow, Rabby or a Safe over WalletConnect, each read in its source. For an app opened inside
+Safe\{Wallet}, use [`TestSafe`](/reference/testing/test-safe/).
 
 ```ts
 import { TestWallet } from "@ethect/core/testing";

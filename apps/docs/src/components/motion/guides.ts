@@ -1864,4 +1864,53 @@ export const guides = {
       },
     ],
   },
+  "guides/inside-a-safe": {
+    question: "What happens between a click and the receipt, in a Safe?",
+    paths: [
+      {
+        label: "Pay",
+        summary: "Submit in the Safe, show who signs, then give the receipt.",
+        demo: {
+          api: "Tx.submit(salaries)",
+          moves: [
+            ["Wallet", "getSafeInfo", "Account", "0x5afe…5afe"],
+            ["Wallet", "sendTransactions", "Payment", "1 of 2"],
+            ["Wallet", "getTxBySafeTxHash", "Payment", "Executed"],
+            ["Node", "receipt 0x3c…07", "Payment", "Paid"],
+          ],
+        },
+        names: ["Open", "Submit", "Follow", "Paid"],
+        steps: [
+          ["Wallet", "The page opens, and `reconnect` connects the Safe around it.", "getSafeInfo"],
+          ["Wallet", "The owner signs. The page shows who has not.", "sendTransactions"],
+          [
+            "Wallet",
+            "A day later, the second owner has signed and executed it.",
+            "getTxBySafeTxHash",
+          ],
+          ["Node", "`Tx.wait` reads the receipt of the real transaction.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "Come back",
+        summary: "Open the page again, and find the payment where it stands.",
+        demo: {
+          api: "SafeApp.changes(pending)",
+          moves: [
+            ["decode", "localStorage", "Pending", "0x91…4e"],
+            ["Wallet", "getTxBySafeTxHash", "Payment", "1 of 2"],
+            ["Wallet", "getTxBySafeTxHash", "Payment", "Executed"],
+            ["store", "nothing", "Pending", "Forgotten"],
+          ],
+        },
+        names: ["Restore", "Ask", "Follow", "Forget"],
+        steps: [
+          ["Program", "Read the pending kept under the address of this Safe.", "Tx.fromJson"],
+          ["Wallet", "Say where it stands: one owner is still missing.", "getTxBySafeTxHash"],
+          ["Wallet", "The second owner has signed and executed it.", "getTxBySafeTxHash"],
+          ["Program", "It is over: forget it, and show the button again.", "Remove the pending"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

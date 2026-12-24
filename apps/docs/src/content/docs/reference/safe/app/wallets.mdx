@@ -1,0 +1,112 @@
+---
+title: SafeApp.wallets
+description: The Safe around the page, as a wallet of the list. Connection.reconnect connects it with no click.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The Safe around the page, as a wallet of the list. It is the `host` of the page, so
+[`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it with no click.
+
+## Usage
+
+Put it first in [`Wallets.all`](/reference/wallets/#all). It needs
+[`SafeApp.layer`](/reference/safe/app/layer/).
+
+```ts {6}
+import { Layer } from "effect";
+import { Wallets } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+// In Safe{Wallet}: the Safe, then what the browser has. Anywhere else: what the browser has.
+const Sources = Wallets.all(SafeApp.wallets, Wallets.browser).pipe(
+  Layer.provideMerge(SafeApp.layer()),
+);
+```
+
+### With an icon
+
+The wallet has no icon: the mark of Safe is not in the library. Give it yours.
+
+```ts {5-7}
+import { Wallets } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+const Safe = SafeApp.wallets.pipe(
+  Wallets.map((wallet) => ({
+    ...wallet,
+    icon: "/safe.svg",
+  })),
+);
+```
+
+## Returns
+
+`Layer<Wallets.Wallets, never, SafeApp.SafeApp>`
+
+| The page around | The list |
+| --- | --- |
+| is a Safe, or has not said yet | `[{ id: "safe", name: "Safe", host: true, provider }]` |
+| is anything else, or there is none | `[]` |
+
+## What it answers
+
+The wallet says what [EIP-5792](https://eips.ethereum.org/EIPS/eip-5792) says, so the rest of the
+library works with it unchanged.
+
+| Your program | In a Safe |
+| --- | --- |
+| `Tx.submit` of one call | goes as a batch of one, since the account is a contract. It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle) |
+| `Tx.submit` of several | one transaction, all or nothing, signed once by each owner |
+| `Tx.wait` | goes on until the transaction is executed, and gives its receipt |
+| `Tx.wait`, when the owners executed another one | `TxDropped` |
+| `Signer.signMessage`, `Signer.signTypedData` | the signature of the Safe, once enough owners have signed. `"0x"` for a Safe that signs with a transaction |
+| `Connection.switchChain` | fails: a Safe is on one chain |
+
+[`Signature.verifyMessage`](/reference/signature/verify-message/) reads each of these signatures,
+`"0x"` included.
+
+## Behavior
+
+- **A handle is no transaction hash.** Its `id` is the hash the owners sign.
+- **A Safe that is not activated signs nothing.** Its contract is not on the chain yet. A submit is
+  refused before the owner is asked, and says to activate the Safe first.
+- **Closing the window is a refusal.** `SignerRejected`, also when the owner has signed a message
+  and the others have not. That signature is kept:
+  [`SafeApp.signedMessage`](/reference/safe/app/signed-message/) finds it.
+- **A signature made with a transaction may never come.** Safe\{Wallet} does not say that its
+  window was closed. Use `Effect.timeout`.
+- **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message
+  than yours. Both are refused before the owner is asked.
+- **A deployment is refused**, with `TxUnsupported` `"creation"`: a Safe calls contracts, and
+  creates none. Call a factory contract.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.submit(call)`">
+    <Request to="node" method="eth_getCode">the account is a contract: the call goes by `wallet_sendCalls`</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">is the Safe on the chain? Asked until it is</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="`safeTxHash`">the owner signs</Request>
+    <Case when='"Transaction was rejected"' fails="`SignerRejected`" />
+  </Phase>
+  <Phase when="`Tx.wait(handle)`, at each new block">
+    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most">where it stands</Request>
+    <Case when="executed">
+      <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getTransactionReceipt">its receipt</Request>
+    </Case>
+  </Phase>
+  <Phase when="`Signer.signMessage(text)`">
+    <Request to="wallet" label="Safe{Wallet}" method="signMessage">the owner signs</Request>
+    <Case when="the hash alone">
+      <Request to="wallet" label="Safe{Wallet}" method="getOffChainSignature" repeat="every 5 s">until the signature is complete</Request>
+    </Case>
+    <Case when="a transaction">
+      <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s" gives='`"0x"`'>until it is executed</Request>
+    </Case>
+  </Phase>
+</Requests>
+
+The accounts, the chain and the capabilities are answered from the handshake, with no question.

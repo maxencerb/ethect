@@ -23,7 +23,11 @@ interface Options {
   readonly reconnectTimeout?: Duration.Input;
 }
 
-export const ethect = (wallets: Layer.Layer<Wallets.Wallets>, options: Options = {}) =>
+/** `Also` is what the layer of the wallets gives beside them: `SafeApp`, in the guide of a Safe. */
+export const ethect = <Also = never>(
+  wallets: Layer.Layer<Wallets.Wallets | Also>,
+  options: Options = {},
+) =>
   Effect.gen(function* () {
     const node = yield* AnvilNode.AnvilNode;
     // The app, read from the bottom up.
@@ -71,7 +75,7 @@ export const ethect = (wallets: Layer.Layer<Wallets.Wallets>, options: Options =
   });
 
 /** What `ethect` gives: the runtime of a page, and its hooks. */
-export type Ethect = Effect.Success<ReturnType<typeof ethect>>;
+export type Ethect<Also = never> = Effect.Success<ReturnType<typeof ethect<Also>>>;
 
 /** What a component rendered with last. */
 export const last = <A>(renders: ReadonlyArray<A>) => renders[renders.length - 1]!;

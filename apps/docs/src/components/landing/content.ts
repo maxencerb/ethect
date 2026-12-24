@@ -101,10 +101,17 @@ export const entries = [
     href: "/reference/ens/",
   },
   {
+    path: `${pkg.name}/safe`,
+    title: "Safe accounts",
+    detail: "Open your app inside Safe{Wallet}, and show who has signed what it submitted.",
+    names: "SafeApp · Safe",
+    href: "/reference/safe/",
+  },
+  {
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",
-    names: "AnvilNode · MockProvider · TestWallet · TestSigner",
+    names: "AnvilNode · MockProvider · TestWallet · TestSafe",
     href: "/reference/testing/",
   },
 ] as const;

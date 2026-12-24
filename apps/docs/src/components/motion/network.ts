@@ -2488,4 +2488,55 @@ export const network = {
       },
     ],
   },
+  "reference/testing/test-safe": {
+    question: "What happens on the node when owners sign in a test?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "Submit from the app, sign as the second owner, and execute.",
+        demo: {
+          api: "TestSafe.make({ threshold: 2 })",
+          moves: [
+            ["Wallet", "sendTransactions", "Status", "1 of 2"],
+            ["sign", ["safeTxHash", "bob"], "Status", "2 of 2"],
+            ["Anvil", "execute(calls)", "Tx", "0x3c…07"],
+            ["test", ["receipt.from", "bob"], "From", "bob ✓"],
+          ],
+        },
+        names: ["Submit", "Confirm", "Execute", "Check"],
+        steps: [
+          [
+            "Wallet",
+            "The app submits, and alice signs: she looks at the page.",
+            "sendTransactions",
+          ],
+          ["Program", "The test signs for bob with `page.confirm`.", "page.confirm"],
+          ["Node", "Bob sends one transaction, and the Safe runs every call.", "page.execute"],
+          ["Program", "`Tx.wait` gives the app the receipt of that transaction.", "Tx.wait"],
+        ],
+      },
+      {
+        label: "Refused",
+        summary: "Close the window, and check what the app says.",
+        demo: {
+          api: "page.refuseNext",
+          moves: [
+            ["store", "refuse", "Next prompt", "Refused"],
+            ["Wallet", "sendTransactions", "Answer", "Rejected", true],
+            ["test", ["page.waiting", "0"], "Waiting", "0"],
+          ],
+        },
+        names: ["Refuse", "Submit", "Check"],
+        steps: [
+          ["Program", "Have the user close the next prompt.", "page.refuseNext"],
+          [
+            "Wallet",
+            "Answer as Safe{Wallet} does. The app has `SignerRejected`.",
+            "sendTransactions",
+          ],
+          ["Program", "Check that nothing waits for the owners.", "page.waiting"],
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, Trace>;

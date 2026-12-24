@@ -89,6 +89,7 @@ export const parts = [
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
+              { label: "An app inside Safe{Wallet}", slug: "guides/inside-a-safe" },
               { label: "A button with steps", slug: "guides/transaction-button" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
@@ -317,6 +318,20 @@ export const parts = [
               { label: "toJson", slug: "reference/connection/json" },
             ],
           },
+          {
+            label: "Safe accounts",
+            badge: "Safe",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "reference/safe" },
+              { label: "Inside Safe{Wallet}", slug: "reference/safe/app" },
+              { label: "SafeApp.layer", slug: "reference/safe/app/layer" },
+              { label: "SafeApp.wallets", slug: "reference/safe/app/wallets" },
+              { label: "SafeApp.info", slug: "reference/safe/app/info" },
+              { label: "SafeApp.status", slug: "reference/safe/app/status" },
+              { label: "SafeApp.signedMessage", slug: "reference/safe/app/signed-message" },
+            ],
+          },
         ],
       },
       {
@@ -400,6 +415,7 @@ export const parts = [
           { label: "AnvilNode.placeMulticall3", slug: "reference/testing/place-multicall3" },
           { label: "MockProvider", slug: "reference/testing/mock-provider" },
           { label: "TestWallet", slug: "reference/testing/test-wallet" },
+          { label: "TestSafe", slug: "reference/testing/test-safe" },
           { label: "TestSigner", slug: "reference/testing/test-signer" },
         ],
       },

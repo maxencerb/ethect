@@ -99,7 +99,8 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/chains`  | `mainnet`, `base` and eight more chains, each with its public URLs and where Multicall3 is          |
 | `@ethect/core/ens`     | `Ens`: names                                                                                        |
 | `@ethect/core/rpc`     | 161 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSigner`                                             |
+| `@ethect/core/safe`    | `SafeApp`: an app opened inside Safe{Wallet}. `Safe`: what is known of a Safe                       |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestSigner`                                 |
 
 ## Documentation
 
