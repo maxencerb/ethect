@@ -54,9 +54,14 @@ export const declined = () =>
 
 /** Runs the calls with the executor, when it {@link runs} them. */
 export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride }) {
+  Effect.fnUntraced(function* ({ from, calls, block, stateOverride, authorizationList }) {
     if (!runs(calls)) return yield* declined();
-    const request = { from, to: from, data: pack(calls) };
+    const request = {
+      from,
+      to: from,
+      data: pack(calls),
+      ...(authorizationList && { authorizationList }),
+    };
     // the answer is read digit by digit below (`unpack`): its hex is checked in full first
     const answer = yield* ask(call(request, block, withExecutor(from, stateOverride))).pipe(
       Hex.withCheck("strict"),

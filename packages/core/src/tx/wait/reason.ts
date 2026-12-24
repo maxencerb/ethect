@@ -8,10 +8,13 @@
  *   it reverts          → the revert data                                    declared.ts reads it
  *   anything else       → a revert with no data
  * ```
+ *
+ * One that carried authorizations (EIP-7702) is run with them, and with the nonce its sender had:
+ * without the code they give, the call does something else.
  */
 import { Effect } from "effect";
+import { type Opened, opened } from "../../delegation/batch.ts";
 import { ask } from "../../internal/ask.ts";
-import type * as Hex from "../../primitives/Hex.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
@@ -19,45 +22,64 @@ import type { Transport } from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
 
-/** The data of a revert nothing is known of. */
-const unknown = (): Hex.Hex => "0x";
+/** A revert nothing is known of. */
+const unknown: Opened = { data: "0x" };
 
-/** A reverted transaction, run again on the block before its own: it fails as that run does. */
-const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt) {
+/**
+ * A reverted transaction, run again on the block before its own: what that run reverts with.
+ * That of calls an account ran as one is opened: it says which call reverted, or holds its data.
+ */
+const ranAgain = Effect.fnUntraced(function* (receipt: Receipt.Receipt, atomic: boolean) {
   const sent = yield* ask(getTransactionByHash(receipt.transactionHash));
-  if (sent === null) return unknown();
-  const { from, to, input, value, gas } = sent;
-  const request = { from, data: input, value, gas, ...(to !== null && { to }) };
-  return yield* Effect.as(ask(call(request, receipt.blockNumber - 1n)), unknown());
+  if (sent === null) return unknown;
+  const { from, to, input, value, gas, nonce } = sent;
+  const list = "authorizationList" in sent ? sent.authorizationList : undefined;
+  const request = {
+    from,
+    data: input,
+    value,
+    gas,
+    ...(to !== null && { to }),
+    ...(list && { authorizationList: list }),
+  };
+  const block = receipt.blockNumber - 1n;
+  const again =
+    list === undefined ? call(request, block) : call(request, block, { [from]: { nonce } });
+  return yield* ask(again).pipe(
+    Effect.as(unknown),
+    Effect.catchReason("RpcError", "ExecutionReverted", ({ data = "0x" }) =>
+      Effect.succeed(atomic ? opened(input, data) : { data }),
+    ),
+  );
 });
 
 /**
- * The data a reverted transaction reverted with. It never fails. A run that does not revert
- * again, a node that no longer has that state and a node that does not answer all leave it empty:
- * the receipt has said what matters.
+ * What a reverted transaction reverted with. It never fails. A run that does not revert again, a
+ * node that no longer has that state and a node that does not answer all leave it empty: the
+ * receipt has said what matters.
  */
-const dataOf = (receipt: Receipt.Receipt): Effect.Effect<Hex.Hex, never, Transport> =>
-  ranAgain(receipt).pipe(
-    Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-      Effect.succeed(data ?? unknown()),
-    ),
-    Effect.catch(() => Effect.succeed(unknown())),
-  );
+const foundOf = (
+  receipt: Receipt.Receipt,
+  atomic: boolean,
+): Effect.Effect<Opened, never, Transport> =>
+  Effect.catch(ranAgain(receipt, atomic), () => Effect.succeed(unknown));
 
 /**
  * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
  * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
- * transaction was, by its place among them, when that is known.
+ * transaction was, by its place among them, when that is known. In an `atomic` one it is what
+ * the account gave that says it.
  */
 export const succeeded: (
   receipts: ReadonlyArray<Receipt.Receipt>,
   source: Declared.Source,
   callOf: (transaction: number) => number | undefined,
+  atomic?: boolean,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport> =
-  Effect.fnUntraced(function* (receipts, source, callOf) {
+  Effect.fnUntraced(function* (receipts, source, callOf, atomic = false) {
     const index = receipts.findIndex((receipt) => receipt.status === "reverted");
     const reverted = receipts[index];
     if (reverted === undefined) return receipts;
-    const known = { call: callOf(index), data: yield* dataOf(reverted) };
+    const known = { call: callOf(index), ...(yield* foundOf(reverted, atomic)) };
     return yield* Declared.reverted(known, source, receipts);
   });

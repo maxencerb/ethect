@@ -43,9 +43,9 @@ import { first as firstOf, ticks } from "./wait/ticks.ts";
 
 type Options = WaitOptions<Constructors>;
 
-/** Transactions by their hashes, one per call: only the node is asked. */
+/** Transactions by their hashes, one per call or one for all: only the node is asked. */
 const ofHashes = (
-  { hashes, nonces, fields, from }: Transactions,
+  { hashes, nonces, fields, from, atomic }: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
@@ -55,7 +55,10 @@ const ofHashes = (
     return followed(hash, nonce === undefined ? undefined : { from, nonce });
   });
   return Effect.flatMap(follow(transactions, confirmations), (receipts) =>
-    succeeded(receipts, source, (transaction) => transaction),
+    // of calls run as one, what the account gave says which reverted
+    atomic === true
+      ? succeeded(receipts, source, () => undefined, true)
+      : succeeded(receipts, source, (transaction) => transaction),
   );
 };
 

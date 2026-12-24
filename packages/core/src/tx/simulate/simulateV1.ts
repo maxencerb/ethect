@@ -36,8 +36,10 @@ const limit = ({ gasUsed }: Simulate.Call): bigint => (gasUsed * 3n) / 2n;
 
 /** Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. */
 export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride }) {
-    const requests = calls.map((encoded) => transaction(from, encoded));
+  Effect.fnUntraced(function* ({ from, calls, block, stateOverride, authorizationList }) {
+    const requests = calls.map((encoded, index) =>
+      transaction(from, encoded, index === 0 ? authorizationList : undefined),
+    );
     const blockStateCalls = [
       { ...(stateOverride && { stateOverrides: stateOverride }), calls: requests },
     ];

@@ -11,6 +11,7 @@
  *   no code                       the executor's answer
  *   code                          eth_simulateV1, or else TxUnsupported "simulation"
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
+ *   authorizations                eth_simulateV1: the sender may be one of those that take code
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
  * ```
  */
@@ -62,6 +63,13 @@ const refusals = new WeakMap<Transport.Transport["Service"], NotServed>();
 const hasCode = () =>
   new NotServed({ why: "the sender has code, which the executor would replace", lasting: false });
 
+/** What is said of a list of authorizations: a chain passes over one of an account with other code. */
+const authorizes = () =>
+  new NotServed({
+    why: "an authorization of the sender would not apply under the executor",
+    lasting: false,
+  });
+
 /**
  * Several calls, with the first way that runs them as the transaction would:
  * the executor for a sender without code, and `eth_simulateV1` for a sender
@@ -92,6 +100,7 @@ const several = (simulated: Simulated) =>
     const refusal = refusals.get(transport);
     if (refusal !== undefined) return otherwise(refusal);
     if (!Executor.runs(simulated.calls)) return otherwise(Executor.declined());
+    if (simulated.authorizationList !== undefined) return otherwise(authorizes());
     const given = stateOverride?.[from]?.code;
     if (given !== undefined) {
       return given === "0x" ? executed(Executor.run(simulated)) : otherwise(hasCode());
@@ -235,6 +244,7 @@ export const simulate: {
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
+    authorizationList: options?.authorizationList,
   });
   return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
 });
