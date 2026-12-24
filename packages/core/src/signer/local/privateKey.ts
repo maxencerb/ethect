@@ -1,11 +1,9 @@
 import { Effect, type Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
-import type * as Hash from "../../primitives/Hash.ts";
 import { SignerError } from "../errors.ts";
-import { type Authorizer, type Sender, type Signer, three } from "../service.ts";
-import { authorizing } from "./local.ts";
+import type { Authorizer, Digests, Sender, Signer } from "../service.ts";
+import { type OfDigests, ofDigests, sending } from "./digests.ts";
 import type { LocalOptions } from "./nonces.ts";
-import type { Authorizations, Signatures } from "./signs.ts";
 
 /** What a value that is no key fails with. Its message is always the same: it quotes nothing. */
 const invalid = () =>
@@ -40,24 +38,15 @@ const withKey = <A>(
  * it: the signature is the account's, so it is not recovered, as an answer from elsewhere is
  * for `make` and `fromSign`. Recovery costs thrice a signing.
  */
-export const signatures = (
-  key: Redacted.Redacted<string>,
-): Effect.Effect<Signatures & Authorizations, SignerError> =>
+export const signatures = (key: Redacted.Redacted<string>): Effect.Effect<OfDigests, SignerError> =>
   Effect.map(
     Effect.fromResult(
       withKey(key, (bytes) => Result.flatMap(Secp256k1.publicKey(bytes), Secp256k1.address)),
     ),
-    (address) => {
-      const signed = (_: unknown, digest: Hash.Hash) =>
-        Effect.fromResult(withKey(key, (bytes) => Secp256k1.sign(digest, bytes)));
-      return {
-        address,
-        transaction: signed,
-        message: signed,
-        typedData: signed,
-        authorization: signed,
-      };
-    },
+    (address) =>
+      ofDigests(address, (digest) =>
+        Effect.fromResult(withKey(key, (bytes) => Secp256k1.sign(digest, bytes))),
+      ),
   );
 
 /**
@@ -68,5 +57,5 @@ export const signatures = (
 export const privateKey = (
   key: Redacted.Redacted<string>,
   options?: LocalOptions,
-): Layer.Layer<Signer | Sender | Authorizer, SignerError> =>
-  three(Effect.map(signatures(key), (signatures) => authorizing(signatures, options)));
+): Layer.Layer<Signer | Sender | Authorizer | Digests, SignerError> =>
+  sending(signatures(key), options);

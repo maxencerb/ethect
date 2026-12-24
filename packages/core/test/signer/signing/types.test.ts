@@ -29,12 +29,15 @@ const account: Signing.Account = {
 describe("types of the signers that only sign", () => {
   it("each provides what signs and not what sends, and fails and needs as its Signer.* twin does", () => {
     type Signs = Signer.Signer | Signer.Authorizer;
-    expectTypeOf(Signing.privateKey(key)).toEqualTypeOf<Layer.Layer<Signs, Signer.Error>>();
+    // what signs any digest says so: a key and a KMS, and neither an account nor a wallet
+    expectTypeOf(Signing.privateKey(key)).toEqualTypeOf<
+      Layer.Layer<Signs | Signer.Digests, Signer.Error>
+    >();
     const kms = Signing.fromSign({
       address: Address.zero,
       sign: (digest) => Effect.succeed(digest),
     });
-    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signs>>();
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signs | Signer.Digests>>();
     // an account, by what it signs: an authorization too, or not
     expectTypeOf(Signing.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
     const authorizing = Signing.make({ ...account, signAuthorization: never });

@@ -37,7 +37,9 @@ const remote = Layer.empty as unknown as Layer.Layer<
 // The assertions are checked by `vp check`.
 describe("types of the local signers", () => {
   it("a key is a secret, and its layer can fail to be built", () => {
-    expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<Layer.Layer<Local, Signer.Error>>();
+    expectTypeOf(Signer.privateKey(key)).toEqualTypeOf<
+      Layer.Layer<Local | Signer.Digests, Signer.Error>
+    >();
     expectTypeOf(Signer.privateKey).toBeCallableWith(key, { nonces: Signer.Nonces.serial });
     // @ts-expect-error a private key is never a plain string
     void Signer.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
@@ -53,7 +55,7 @@ describe("types of the local signers", () => {
       address: Address.zero,
       sign: (digest) => Effect.succeed(digest),
     });
-    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Local>>();
+    expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Local | Signer.Digests>>();
     expectTypeOf(Signer.fromSign)
       .parameter(0)
       .toHaveProperty("sign")
@@ -96,12 +98,15 @@ describe("types of the local signers", () => {
     expectTypeOf(Signer.all(Signer.make(account))).toEqualTypeOf<
       Layer.Layer<Signer.Signer | Signer.Sender>
     >();
-    // one of them authorizes: so do they together
+    // one of them authorizes, and signs digests: so do they together
     expectTypeOf(Signer.all(Signer.privateKey(key), Signer.make(account))).toEqualTypeOf<
-      Layer.Layer<Local, Signer.Error>
+      Layer.Layer<Local | Signer.Digests, Signer.Error>
+    >();
+    expectTypeOf(Signer.all(Signer.make(authorizing), Signer.make(account))).toEqualTypeOf<
+      Layer.Layer<Local>
     >();
     expectTypeOf(Signer.all(Signer.privateKey(key), remote)).toEqualTypeOf<
-      Layer.Layer<Local, Signer.Error | "down", Transport.Transport>
+      Layer.Layer<Local | Signer.Digests, Signer.Error | "down", Transport.Transport>
     >();
     expectTypeOf(Signer.all(remote, Signer.make(account))).toEqualTypeOf<
       Layer.Layer<Signer.Signer | Signer.Sender, "down", Transport.Transport>

@@ -23,7 +23,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Authorizer, Sender, Signer } from "../signer/service.ts";
+import type { Authorizer, Digests, Sender, Signer } from "../signer/service.ts";
 import type { UnsignedAuthorization } from "../signer/Signer.ts";
 import type * as Transport from "../transport/service.ts";
 import { delegate as delegateIn } from "../tx/options.ts";
@@ -164,6 +164,10 @@ export const calibur: Delegate = {
  */
 export const batching: (
   delegate: Delegate,
-) => <E, R>(
-  signer: Layer.Layer<Signer | Sender | Authorizer, E, R>,
-) => Layer.Layer<Signer | Sender | Authorizer, E, R> = batchingOf;
+) => <L extends Layer.Layer<Signer | Sender | Authorizer, any, any>>(
+  signer: L,
+) => Layer.Layer<
+  Signer | Sender | Authorizer | Extract<Layer.Success<L>, Digests>,
+  Layer.Error<L>,
+  Layer.Services<L>
+> = batchingOf;

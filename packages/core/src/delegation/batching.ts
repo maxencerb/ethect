@@ -22,7 +22,7 @@ import * as Address from "../primitives/Address.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { hashed } from "../signer/local/signs.ts";
-import { Authorizer, Sender, type Signer } from "../signer/service.ts";
+import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { opened } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
@@ -139,11 +139,16 @@ const through = (
   };
 };
 
+/** A signer that batches: what it was, with a sender of its own. */
+type Batching<L extends Layer.Layer<Signer | Sender | Authorizer, any, any>> = Layer.Layer<
+  Signer | Sender | Authorizer | Extract<Layer.Success<L>, Digests>,
+  Layer.Error<L>,
+  Layer.Services<L>
+>;
+
 export const batching =
   (delegate: Delegate) =>
-  <E, R>(
-    signer: Layer.Layer<Signer | Sender | Authorizer, E, R>,
-  ): Layer.Layer<Signer | Sender | Authorizer, E, R> =>
+  <L extends Layer.Layer<Signer | Sender | Authorizer, any, any>>(signer: L): Batching<L> =>
     Layer.effectContext(
       Effect.map(Layer.build(signer), (context) =>
         Context.add(
@@ -152,4 +157,4 @@ export const batching =
           through(delegate, Context.get(context, Sender), Context.get(context, Authorizer)),
         ),
       ),
-    );
+    ) as never;
