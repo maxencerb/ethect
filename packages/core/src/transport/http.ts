@@ -1,7 +1,18 @@
-import { Clock, Effect, Exit, Layer, References, Request, RequestResolver, Tracer } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  References,
+  Request,
+  RequestResolver,
+  Tracer,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
+import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Connector, located } from "./connector.ts";
@@ -18,6 +29,21 @@ interface Call extends Request.Request<unknown, Error> {
 }
 const Call = Request.of<Call>();
 
+/**
+ * The wait a `Retry-After` header asks for: a number of seconds, or the date it ends. Nothing
+ * when there is none, or when it is neither.
+ */
+const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
+  if (header === undefined) return Effect.succeed({});
+  const seconds = Number(header);
+  if (seconds >= 0) return Effect.succeed({ retryAfter: Duration.seconds(seconds) });
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) return Effect.succeed({});
+  return Effect.map(Clock.currentTimeMillis, (now) => ({
+    retryAfter: Duration.millis(Math.max(0, date - now)),
+  }));
+};
+
 /** Sends a request, and says of its span what came back. */
 type Send = (
   request: HttpClientRequest.HttpClientRequest,
@@ -27,6 +53,8 @@ type Send = (
 /** What came back, as JSON, and the failure of whatever in it is not a JSON-RPC answer. */
 interface Answer {
   readonly json: unknown;
+  /** Reads a message of it, with the HTTP status it came with. */
+  readonly read: (message: unknown) => JsonRpc.Message;
   readonly unanswered: () => Error;
 }
 
@@ -101,11 +129,9 @@ export const layer = (
       // is not a JSON-RPC answer: the HTTP status when it is an error status, the body itself
       // otherwise. That failure is made once, when there is one: a batch shares it.
       const send: Send = Effect.fnUntraced(function* (request, answered) {
-        const [status, text] = yield* client.execute(request).pipe(
+        const [{ status, headers }, text] = yield* client.execute(request).pipe(
           Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-          Effect.flatMap((response) =>
-            Effect.all([Effect.succeed(response.status), response.text]),
-          ),
+          Effect.flatMap((response) => Effect.all([Effect.succeed(response), response.text])),
           Effect.mapError((cause) =>
             seal(
               new TransportError({
@@ -116,19 +142,24 @@ export const layer = (
             ),
           ),
         );
+        // An error status, kept with whatever error the body holds.
+        const http =
+          status >= 200 && status < 300
+            ? undefined
+            : { status, ...(yield* retryAfter(headers["retry-after"])) };
         let failure: Error | undefined;
         const unanswered = (): Error =>
           (failure ??= seal(
-            status >= 200 && status < 300
+            http === undefined
               ? JsonRpc.malformed(text)
               : new TransportError({
-                  reason: { _tag: "HttpStatus", status, body: text },
+                  reason: { _tag: "HttpStatus", body: text, ...http },
                   message: `${name} answered with HTTP status ${status}`,
                 }),
           ));
         answered(status, unanswered);
         const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
-        return { json, unanswered };
+        return { read: (message: unknown) => JsonRpc.read(message, http), json, unanswered };
       });
       const post = inSpan(attributesOf(url), options.traceHeaders === true, send);
 
@@ -147,8 +178,8 @@ export const layer = (
       const single: Transport["Service"]["request"] = (method, params) =>
         written(JsonRpc.request(nextId++, method, params)).pipe(
           Effect.flatMap(exchange),
-          Effect.flatMap(({ json, unanswered }) => {
-            const message = JsonRpc.read(json);
+          Effect.flatMap(({ read, json, unanswered }) => {
+            const message = read(json);
             return message._tag === "Answer"
               ? Effect.mapError(message.outcome, seal)
               : Effect.fail(unanswered());
@@ -157,10 +188,10 @@ export const layer = (
       if (options.batch === undefined) return Transport.of({ request: single });
 
       // The outcome of each call of a batch, by its id as text.
-      const outcomes = ({ json, unanswered }: Answer) => {
+      const outcomes = ({ read, json, unanswered }: Answer) => {
         if (!Array.isArray(json)) {
           // An error in place of the batch is the answer to every call in it.
-          const message = JsonRpc.read(json);
+          const message = read(json);
           const refusal: JsonRpc.Outcome =
             message._tag === "Answer" && Exit.isFailure(message.outcome)
               ? Exit.mapError(message.outcome, seal)
@@ -171,7 +202,7 @@ export const layer = (
         // that is not JSON-RPC only fails the call it names.
         const byId = new Map<string, JsonRpc.Outcome>();
         for (const element of json) {
-          const message = JsonRpc.read(element);
+          const message = read(element);
           if (message._tag === "Answer") {
             byId.set(String(message.id), Exit.mapError(message.outcome, seal));
           }

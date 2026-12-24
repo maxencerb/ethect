@@ -2,21 +2,32 @@
  * A call that produced no JSON-RPC answer: the node could not be reached, the
  * connection dropped, or what came back was not JSON-RPC.
  */
-import { Data } from "effect";
+import { Data, type Duration } from "effect";
 
 /**
  * Why no answer came back.
  *
  * - `Unreachable`: no connection could be made, or the request could not be sent.
- * - `HttpStatus`: the server answered with a non-2xx status.
+ * - `HttpStatus`: the server answered with a non-2xx status. `retryAfter` is how long it asks to
+ *   wait, when it says so.
  * - `ConnectionLost`: the socket closed while the call was in flight.
+ * - `Timeout`: the node did not answer within `Transport.Timeout`. It may still run the request.
+ * - `Closed`: the layer the transport comes from was released. Nothing was sent, or the answer
+ *   will never be read.
  * - `MalformedResponse`: the answer is not valid JSON-RPC, or is missing.
  * - `Unserializable`: the request cannot be written as JSON, so nothing was sent.
  */
 export type Reason =
   | { readonly _tag: "Unreachable" }
-  | { readonly _tag: "HttpStatus"; readonly status: number; readonly body: string }
+  | {
+      readonly _tag: "HttpStatus";
+      readonly status: number;
+      readonly body: string;
+      readonly retryAfter?: Duration.Duration;
+    }
   | { readonly _tag: "ConnectionLost" }
+  | { readonly _tag: "Timeout" }
+  | { readonly _tag: "Closed" }
   | { readonly _tag: "MalformedResponse"; readonly body: unknown }
   | { readonly _tag: "Unserializable" };
 

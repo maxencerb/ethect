@@ -73,7 +73,9 @@ export const connect = (provider: Provider): Stream.Stream<number, Error> =>
 
 /** The reason, each time the provider loses every chain. */
 export const disconnect = (provider: Provider): Stream.Stream<RpcError.RpcError, Error> =>
-  decoded(provider, "disconnect", RpcError.Wire).pipe(Stream.map(RpcError.fromWire));
+  decoded(provider, "disconnect", RpcError.Wire).pipe(
+    Stream.map((error) => RpcError.fromWire(error)),
+  );
 
 /**
  * The wallet as the `Transport` of a program, on whichever chain its user has it on, with

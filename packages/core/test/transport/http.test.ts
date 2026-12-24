@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
+import { Duration, Effect, Fiber, Layer, Redacted, Schedule } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
@@ -83,10 +83,52 @@ describe("http", () => {
   it.effect("reads a JSON-RPC error sent with an error status", () =>
     Effect.gen(function* () {
       const { run } = against((body) =>
-        Effect.succeed(MockHttp.json(MockHttp.error(body, -32005, "Rate limited"), 429)),
+        Effect.succeed(MockHttp.json(MockHttp.error(body, -32005, "Slow down"), 429)),
       );
       const error = yield* run(failure(Eth.chainId()));
-      assert.isTrue(error._tag === "RpcError" && error.reason._tag === "LimitExceeded");
+      assert.isTrue(error._tag === "RpcError" && error.reason._tag === "RateLimited");
+      assert.deepStrictEqual(error._tag === "RpcError" && error.http, { status: 429 });
+    }),
+  );
+
+  it.effect.each([
+    ["seconds", "120", Duration.minutes(2)],
+    ["a date", "Thu, 01 Jan 1970 00:01:00 GMT", Duration.minutes(1)],
+    ["neither", "soon", undefined],
+  ] as const)("keeps how long a server asks to wait: %s", ([, header, wait]) =>
+    Effect.gen(function* () {
+      const said = { status: 429, headers: { "retry-after": header } };
+      const expected = wait === undefined ? { status: 429 } : { status: 429, retryAfter: wait };
+      const page = against(() => Effect.succeed(new Response("Slow down", said)));
+      const refused = yield* page.run(failure(Eth.chainId()));
+      assert.deepStrictEqual(refused._tag === "TransportError" && refused.reason, {
+        _tag: "HttpStatus",
+        body: "Slow down",
+        ...expected,
+      });
+      const node = against((body) =>
+        Effect.succeed(
+          new Response(JSON.stringify(MockHttp.error(body, -32005, "Slow down")), said),
+        ),
+      );
+      const limited = yield* node.run(failure(Eth.chainId()));
+      assert.deepStrictEqual(limited._tag === "RpcError" && limited.http, expected);
+    }),
+  );
+
+  it.effect.each([
+    [
+      "a page of HTML",
+      `<html>\n  <body>${"x".repeat(200)}`,
+      `is not valid JSON-RPC: <html> <body>${"x".repeat(87)}…`,
+    ],
+    ["another JSON", `{"hello":"world"}`, `is not valid JSON-RPC: {"hello":"world"}`],
+    ["nothing", "", "is empty, and not JSON-RPC"],
+  ])("says the start of an answer it cannot read: %s", ([, body, said]) =>
+    Effect.gen(function* () {
+      const { run } = against(() => Effect.succeed(new Response(body)));
+      const error = yield* run(failure(Eth.chainId()));
+      assert.strictEqual(error.message, `The answer ${said}`);
     }),
   );
 

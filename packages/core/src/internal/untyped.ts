@@ -17,7 +17,7 @@ const replacer = (_key: string, value: unknown): unknown =>
       : value;
 
 /** A value as JSON. What JSON cannot hold at all is `null`, and a value that loops is its text. */
-const toJson = (value: unknown): Schema.Json => {
+export const toJson = (value: unknown): Schema.Json => {
   try {
     const text = JSON.stringify(value, replacer);
     return text === undefined ? null : (JSON.parse(text) as Schema.Json);
