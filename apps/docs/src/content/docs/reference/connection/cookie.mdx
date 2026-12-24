@@ -195,8 +195,8 @@ Whether another site that links to yours, or embeds it, has the cookie sent.
   say that it is connected: [`reconnect`](/reference/connection/connect/#reconnect) asks it.
 - **Neither function fails, and neither throws**, whatever text and whatever options it is
   given.
-- **Accounts are written in EIP-55, and read in any case.** A cookie written in lowercase,
-  as ethect wrote them before, reads as it did.
+- **Accounts are written in EIP-55, and read in any case.** A cookie written in lowercase
+  reads as well.
 - **The cookie is never `HttpOnly`.** The page has to read it with `document.cookie`, to know
   which wallet to ask. It holds nothing to hide: the id of a wallet, its accounts and its
   chain. No provider, no permission, no key and no signature.

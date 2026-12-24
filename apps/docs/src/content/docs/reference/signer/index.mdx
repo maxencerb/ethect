@@ -80,7 +80,7 @@ import { Signer } from "@ethect/core";
 declare const signs: Signer.Signer["Service"]; // signs messages as the owner
 declare const sends: Signer.Sender["Service"]; // sends from the smart account
 
-// Before: one `Layer.succeed(Signer.Signer)` with every member. Now: one layer per service.
+// One layer per service.
 const Smart = Layer.merge(Layer.succeed(Signer.Signer)(signs), Layer.succeed(Signer.Sender)(sends));
 
 // `Signer.address` is the owner. A send is from the smart account.
@@ -92,8 +92,8 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`
 and nothing else. It is a plain class, and
 [`Err.schema(Signer.Rejected)`](/reference/err/schema/) is its Schema, written as
-`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new` checks nothing: with fields of their types, it never throws. Its
-tag was `"Rejected"` in 0.1.0-alpha.0.
+`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new`
+checks nothing: with fields of their types, it never throws.
 
 Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`. It is
 a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is written as its own class, an

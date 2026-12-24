@@ -100,7 +100,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `deployContract` | [`Tx.send({ data: bytecode })`](/reference/tx/send/): a call without `to` | The arguments of the constructor go after the code, encoded with [`Abi.encode`](/reference/abi/encode/) |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
-| `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
+| `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])`. Outside an effect, [`Abi.encodeResult`](/reference/abi/encode/#encoderesult) gives a `Result` |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | Its message says the function, the arguments and the contract. [`Call.askedOf`](/reference/call/#callaskedof) gives them as data |
 

@@ -156,13 +156,6 @@ export const label = (token: Address.Address) =>
   symbolOf().at(token).pipe(Effect.map(Option.getOrElse(() => token)));
 ```
 
-### What changed
-
-| A program reads | Before | Now |
-| --- | --- | --- |
-| `Erc20(MKR).symbol()`, `name()` | an `AbiError`: 32 bytes are no string | `"MKR"`, `"Maker"` |
-| `symbol()` or `name()` of a token that answers neither a string nor text in 32 bytes | an `AbiError` of a string | an `AbiError` that says the 32 bytes are no text either: "No text in 32 bytes", and the word |
-
 ## At an address
 
 `Erc20(token)` gives the functions of the EIP bound to the address of a token. Nothing is asked:
@@ -217,8 +210,8 @@ Each is a [function](/reference/fn/#what-a-function-holds), with its `signature`
 `decimals`, `symbol` and `name` never change on a token: their definitions say
 `cache: { timeToLive: "Infinity" }`. Each is asked once per token and chain, and kept for good,
 on any reader. Through a wallet given for no chain, each read asks: see
-[What a wallet keeps](/reference/eip1193/#what-it-keeps). Every other function has no rule: it is read past the cache, as before, and a
-`balanceOf` costs what it cost.
+[What a wallet keeps](/reference/eip1193/#what-it-keeps). Every other function has no rule: it is read past
+the cache, and each read of a `balanceOf` asks the node.
 
 ```ts {8,9}
 import { Effect } from "effect";

@@ -64,6 +64,10 @@
  *   opens the file of the module. It has no place of its own on the site: the pages of the
  *   module cover it. A path that opens anything else fails, a file under `internal` first of all;
  * - no page names an import path the package does not export (`@ethect/core/Eth`);
+ * - a field a sentence names as `fields.gas` is one of a public type: some property
+ *   `fields` has a `gas`. What is not ours (`window.ethereum`) is listed in {@link ELSEWHERE};
+ * - a row of a table is under its table: after an empty line, it is shown as text;
+ * - no page says what was true in a version of the package: a changeset does;
  * - every page under src/content/docs is in the sidebar, and none is a placeholder.
  *
  * Requires `@ethect/core` to be built first (`vp run -r build` at the repo root). Run via
@@ -848,6 +852,102 @@ function checkDemo(name: string, demo: Demo, count: number) {
   }
 }
 
+// --- the fields the sentences name -----------------------------------------
+
+/**
+ * What a sentence may write as `a.b` with no public type behind it, by its first name or whole:
+ * the objects of a platform, of Solidity, of viem or of a test runner, the keys of ENS records,
+ * and the variables of the examples whose type has another name.
+ */
+const ELSEWHERE = new Set([
+  ...["window", "document", "it", "client", "abi", "msg", "tx", "org", "cb"],
+  ...["batch.multicall", "error.walk", "data.errorName"],
+  // read off a Schema, whose fields the declarations name in an `Encoded` or a `Type`
+  ...["blockOverrides.number", "head.number", "deleteStrategy.retentionBlocks"],
+  ...["logs.deleteStrategy", "transaction.type"],
+  // the options a page is about, and the name of any function
+  ...["options", "data.fn", "fn.name"],
+  // what a node nests, and the field `message` an error keeps as `message_`
+  ...["data.data", "error.message_"],
+  // a `TestWallet`, the item of an `Ev` stream, a token an example reads, a `Transport.Connected`
+  ...["wallet", "deposit", "approval", "token", "connected"],
+]);
+
+/**
+ * The names of the properties and values the package declares, each with its fields. A param is
+ * none of them: its name is not written by who calls.
+ */
+const fieldsOf = new Map<string, Set<string>>();
+const addFields = (name: string, symbols: ReadonlyArray<ts.Symbol>) => {
+  const fields = fieldsOf.get(name) ?? new Set();
+  fieldsOf.set(name, fields);
+  for (const symbol of symbols) fields.add(symbol.name);
+};
+const declaresFields = (node: ts.Node): void => {
+  if (
+    (ts.isPropertySignature(node) ||
+      ts.isPropertyDeclaration(node) ||
+      ts.isMethodSignature(node) ||
+      ts.isVariableDeclaration(node)) &&
+    ts.isIdentifier(node.name)
+  ) {
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
+    // of a union, what any of its types has
+    for (const each of type.isUnion() ? type.types : [type]) {
+      addFields(node.name.text, checker.getPropertiesOfType(each));
+    }
+  }
+  // `error.call`: a field of one of the errors
+  if (ts.isClassDeclaration(node) && node.name !== undefined) {
+    const properties = checker.getPropertiesOfType(checker.getTypeAtLocation(node));
+    if (properties.some(({ name }) => name === "cause" || name === "stack")) {
+      addFields("error", properties);
+    }
+  }
+  // `Eth.subscribe.logs`: a module in a module
+  if (ts.isNamespaceExport(node)) {
+    const symbol = checker.getSymbolAtLocation(node.name);
+    if (symbol !== undefined) {
+      addFields(node.name.text, checker.getExportsOfModule(resolved(symbol)));
+    }
+  }
+  ts.forEachChild(node, declaresFields);
+};
+for (const file of program.getSourceFiles()) {
+  if (file.fileName.startsWith(join(coreRoot, "dist"))) declaresFields(file);
+}
+
+/** The code of the sentences and the tables of a page: what is in a fence is type-checked. */
+const outsideFences = (source: string) =>
+  source.replace(/^( *)(`{3,})[\s\S]*?^\1\2 *$/gm, (fence) => fence.replace(/[^\n]/g, ""));
+
+/** Why a page is wrong in its sentences and its tables, one line each. */
+function slips(source: string): string[] {
+  const text = outsideFences(source);
+  const found: string[] = [];
+  for (const [code, path = ""] of text.matchAll(/`([a-z]\w*(?:\.[a-z]\w*)+)`/g)) {
+    // the name of a file, or what an example of the page writes: it is type-checked there
+    if (/\.(?:tsx?|json|sol|eth)$/.test(path) || source.replaceAll(code, "").includes(path))
+      continue;
+    const names = path.split(".");
+    const wrong = names.some(
+      (name, index) =>
+        index > 0 &&
+        !fieldsOf.get(names[index - 1]!)?.has(name) &&
+        !ELSEWHERE.has(`${names[index - 1]}.${name}`),
+    );
+    if (wrong && !ELSEWHERE.has(names[0]!))
+      found.push(`names the field ${code}, which no public type has`);
+  }
+  for (const [, row = ""] of text.matchAll(/^\|.*\n\n(\|.*)\n(?!\| *:?-)/gm)) {
+    found.push(`has a row of a table after an empty line: ${row.slice(0, 60)}`);
+  }
+  for (const [version] of text.matchAll(/\b\d+\.\d+\.\d+-alpha\.\d+\b/g)) {
+    found.push(`says what was true in ${version}: that goes in a changeset`);
+  }
+  return found;
+}
+
 // --- the pages themselves --------------------------------------------------
 
 const specifiers = new Set(opened.map(([subpath]) => specifierOf(subpath)));
@@ -910,6 +1010,7 @@ for (const file of await contentFiles(contentDir)) {
       }
     }
   }
+  for (const slip of slips(source)) fail(`${rel} ${slip}`);
   if (rel !== "index.mdx" && !inSidebar.has(file)) fail(`${rel} is not in the sidebar`);
   if (source.includes("STUB-PAGE")) fail(`${rel} is a placeholder`);
   for (const [path] of source.matchAll(importPath)) {

@@ -49,6 +49,7 @@ const program = Effect.gen(function* () {
 | [`Abi.schema(type)`](#abischema-and-abifromschema) | function | The Effect `Schema` of a type, from the value you use to the plain ABI value. |
 | [`Abi.fromSchema(schema)`](#abischema-and-abifromschema) | function | A type of a `Schema` built on the Schema of a type: a brand, a check, a transformation. |
 | [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
+| [`Abi.encodeResult(type, value)`](/reference/abi/encode/#encoderesult) | function | The same, as a `Result`. |
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
 | [`Abi.parse(signatures)`](/reference/abi/parse/) | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
@@ -60,8 +61,9 @@ const program = Effect.gen(function* () {
 | [`Abi.Fields`](/reference/abi/struct/#fields) | type | Types by name: the fields of a struct, an event or an error. |
 
 Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value, and
-a type of your own made with `Abi.mapOrFail` with its own error beside it. Nothing here throws,
-and nothing here asks a node.
+a type of your own made with `Abi.mapOrFail` with its own error beside it. Nothing here asks a
+node, and nothing here throws, except a function of your own that throws inside
+[`Abi.encodeResult`](/reference/abi/encode/#encoderesult).
 
 ## A type is a codec
 

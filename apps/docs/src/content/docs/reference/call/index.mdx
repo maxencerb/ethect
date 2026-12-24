@@ -146,8 +146,7 @@ contract ships none of it on [`Transport.bare`](/reference/transport/layer/#bare
 
 A definition says how long its answer holds, and every reader follows it. `Erc20.decimals`,
 `symbol` and `name` are kept for good, once per token and chain. A function that says nothing
-has no rule: it is read past the cache, as before rules existed. Each read asks the node, and
-a `balanceOf` costs what it always cost. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
+has no rule: it is read past the cache, and each read of a `balanceOf` asks the node. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
 still makes a read that starts while the same one is on its way wait for its answer.
 
 ```ts {6,11-12,16}

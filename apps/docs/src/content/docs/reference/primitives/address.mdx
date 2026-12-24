@@ -386,6 +386,5 @@ Expected a 0x-prefixed 20-byte hex address, got 0x1234
 - **EIP-55 on the wire.** A method sends every address in its EIP-55 form, whatever case you
   wrote it in: in its params, in the keys of a state override, in a log filter, in typed data.
   What is stored as text, by `Tx.toJson` and `Connection.toJson`, is in that form too.
-- **Read in any case.** What was stored in lowercase before, a cookie or a pending transaction,
-  reads as it did.
+- **Read in any case.** A cookie or a pending transaction stored in lowercase is read as well.
 - **The prefix is `0x`.** An uppercase `0X` is refused.

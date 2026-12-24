@@ -1,6 +1,6 @@
 ---
 title: Abi.encode
-description: Encodes one value, or several, to the bytes abi.encode gives.
+description: Encodes one value, or several, to the bytes abi.encode gives, as an effect or as a Result.
 ---
 
 Encodes one value, or several, to the bytes `abi.encode` gives.
@@ -68,9 +68,36 @@ const data = Abi.encode(Abi.uint8, 256).pipe(
 // succeeds with "Cannot encode uint8: 256 does not fit in uint8"
 ```
 
+## encodeResult
+
+`Abi.encodeResult(type, value)` is the same encoding as a `Result`, for code that is no effect: the id
+of a market or of a pool, taken while a page renders.
+
+```ts {12-15}
+import { Result } from "effect";
+import { Abi, Hash, Hex, type Address } from "@ethect/core";
+
+const PoolKey = Abi.struct({
+  token0: Abi.address,
+  token1: Abi.address,
+  fee: Abi.uint24,
+});
+
+/** The id of a pool: `keccak256(abi.encode(key))`. */
+const poolId = (token0: Address.Address, token1: Address.Address) =>
+  Abi.encodeResult(PoolKey, { token0, token1, fee: 3000 }).pipe(
+    Result.flatMap(Hex.toBytesResult),
+    Result.map(Hash.keccak256),
+  );
+```
+
+It takes the same types and values, and fails with the same errors. In an effect, use
+`Abi.encode`: a function you gave to [`Abi.map`](/reference/abi/#abimap) that throws is a defect
+of the effect there, and is thrown by `Abi.encodeResult`.
+
 ## Returns
 
-`Effect<Hex.Hex, AbiError | E>`
+`Effect<Hex.Hex, AbiError | E>`, and `Result<Hex.Hex, AbiError | E>` for `encodeResult`
 
 The encoding, as lowercase [hex](/reference/primitives/hex/). It needs no service: no node is
 asked. `E` is what a [type of your own](/reference/abi/#abimaporfail) fails with, `never` for every other type.
@@ -109,7 +136,8 @@ const short = Abi.encode([Abi.uint24, Abi.bool], [3000]);
 - **Every value is checked before a byte is written.** What each type checks is in
   [this table](/reference/abi/types/#what-each-type-is).
 - **The message says where.** A value deep in a struct is named by its path:
-  `at ["orders"][1]["amount"]`. In a list it says which value: `value 1 of (address,uint256)`.
+  `at ["orders"][1]["amount"]`. In a list it says which value: `uint256, the second of
+  (address,uint256)`.
 - **One type is a list of one.** `Abi.encode(Abi.string, "one")` and
   `Abi.encode([Abi.string], ["one"])` are the same bytes. A dynamic value starts with its
   offset, `0x20`.
