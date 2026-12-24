@@ -16,7 +16,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
-import { fieldsOf, named, valuesOf } from "./fields.ts";
+import { fieldsOf, named, refusalOf, valuesOf } from "./fields.ts";
 
 /** The key under which a function holds its definition. */
 export const TypeId = "~@ethect/core/Fn";
@@ -28,6 +28,8 @@ export interface Outputs<out F = unknown> {
   readonly result: (values: ReadonlyArray<unknown>) => unknown;
   /** The values a result is made of, in order: `result` the other way. */
   readonly values: (result: unknown) => ReadonlyArray<unknown>;
+  /** The names of several values: a failure says which one is refused. */
+  readonly names?: ReadonlyArray<string>;
   /** Why they are not what a function returns, when they are not. */
   readonly refused: AbiError | undefined;
   /**
@@ -143,6 +145,7 @@ export const several = (outputs: Written): Outputs => {
   const { names, types, refused } = fieldsOf(outputs);
   return {
     types,
+    names,
     result: (values) => named(names, values),
     values: (result) => valuesOf(names, result),
     refused,
@@ -203,8 +206,21 @@ export const decodeOutput = (
 
 /** The bytes a node answers for a call of a function that returned `result`. */
 export const encodeOutput = (fn: Fn.Any, result: unknown): Result.Result<Hex.Hex, Failed> => {
-  const { types, values, refused, encode } = fn[TypeId].outputs;
+  const { types, names = [], values, refused, encode } = fn[TypeId].outputs;
   if (refused !== undefined) return of(fn, Result.fail(refused));
   if (encode !== undefined) return encode(result);
-  return of(fn, Result.map(encodeParameters(types, values(result)), Hex.fromBytes));
+  const given = values(result);
+  return of(
+    fn,
+    Result.mapBoth(encodeParameters(types, given), {
+      onSuccess: Hex.fromBytes,
+      onFailure: (failure) => {
+        const [name, why] = refusalOf({ names, types }, given, failure);
+        // the error of a type of your own is the caller's, as it is
+        return name !== undefined && why instanceof AbiError
+          ? new AbiError({ message: `${name}: ${why.message}` })
+          : why;
+      },
+    }),
+  );
 };

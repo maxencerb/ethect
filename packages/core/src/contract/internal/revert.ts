@@ -1,17 +1,16 @@
 /** Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing reads. */
 import { Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import { decodeParameters, encodeParameters } from "../../abi/codec/parameters.ts";
+import { decodeParameters } from "../../abi/codec/parameters.ts";
 import { string } from "../../abi/types/elementary.ts";
 import { uint256 } from "../../abi/types/integers.ts";
-import { AbiError } from "../../errors/AbiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
 
 /** `Error(string)` */
-const REASON = "0x08c379a0";
+export const REASON = "0x08c379a0";
 /** `Panic(uint256)` */
-const PANIC = "0x4e487b71";
+export const PANIC = "0x4e487b71";
 
 /** The first four bytes of data, when it has four. */
 export const selectorOf = (bytes: Uint8Array): Hex.Hex | undefined =>
@@ -40,25 +39,4 @@ export const plain = (
       : undefined;
   }
   return undefined;
-};
-
-/** The data of a plain revert: `plain` and {@link unknown} the other way. None for another error. */
-export const encodePlain = (error: unknown): Result.Result<Hex.Hex, AbiError> | undefined => {
-  if (error instanceof Revert.Unknown) return Result.succeed(error.data);
-  const [selector, type, value] =
-    error instanceof Revert.Reason
-      ? ([REASON, string, error.message] as const)
-      : error instanceof Revert.Panic
-        ? // a code that is no whole number is left for the type to refuse
-          ([
-            PANIC,
-            uint256,
-            Number.isInteger(error.code) ? BigInt(error.code) : error.code,
-          ] as const)
-        : [];
-  if (selector === undefined) return undefined;
-  return Result.mapBoth(encodeParameters([type], [value]), {
-    onSuccess: (body) => Hex.concat(selector, Hex.fromBytes(body)),
-    onFailure: (failure) => failure as AbiError,
-  });
 };

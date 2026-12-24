@@ -3,7 +3,7 @@
  * event. The same bytes as viem's, which decode to the values they were made of.
  */
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { Arbitrary, Data, Effect, Option, Result, Schema } from "effect";
+import { Arbitrary, Cause, Data, Effect, Exit, Option, Result, Schema } from "effect";
 import {
   type AbiParameter,
   encodeAbiParameters,
@@ -44,6 +44,25 @@ const Percent = Abi.uint8.pipe(
       value > 100 ? Result.fail(new TooMuch({ value })) : Result.succeed(value),
   }),
 );
+
+/** What a message says of {@link TooMuch}, which has no message of its own. */
+const tooMuch = "a type of your own refused a value: TooMuch";
+
+const bug = new TypeError("a bug of its author");
+/** A type of one's own with a bug: it throws. */
+const Throwing = Abi.uint8.pipe(
+  Abi.map({
+    decode: (value: number) => value,
+    encode: (): number => {
+      throw bug;
+    },
+  }),
+);
+/** What the effect of a function dies with. A function that throws fails the test. */
+const defectOf = <A, E>(run: () => Effect.Effect<A, E>) =>
+  Effect.map(Effect.exit(run()), (exit) =>
+    Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined,
+  );
 
 /** One to three types with a value of each, under the names `a`, `b` and `c`. */
 const fields = Arbitrary.schema(Schema.Literals([1, 2, 3])).pipe(
@@ -126,8 +145,15 @@ describe("Fn.encodeOutput", () => {
       for (const wrong of [{ reserve0: 1n }, null, 7]) {
         const failure = yield* Effect.flip(Fn.encodeOutput(reserves, wrong as never));
         assert.strictEqual(failure._tag, "AbiError");
-        assert.include(failure.message, "getReserves: ");
+        assert.include(failure.message, "getReserves: reserve");
       }
+      const second = yield* Effect.flip(Fn.encodeOutput(reserves, { reserve0: 1n, reserve1: -1n }));
+      assert.include(second.message, "getReserves: reserve1: Cannot encode uint112: ");
+
+      // what a type of one's own fails with is the caller's, as it is
+      const share = Fn.view()("shares", { inputs: [], outputs: { a: Abi.uint8, b: Percent } });
+      const own = yield* Effect.flip(Fn.encodeOutput(share, { a: 1, b: 200 }));
+      assert.deepStrictEqual(own, new TooMuch({ value: 200 }));
     }),
   );
 
@@ -143,6 +169,25 @@ describe("Fn.encodeOutput", () => {
     }),
   );
 
+  it.effect("fails for a function whose outputs are none, whatever is given", () =>
+    Effect.gen(function* () {
+      const wrong = Fn.view()("read", {
+        inputs: [],
+        outputs: { "not a name": Abi.uint8 } as Record<string, Abi.Type<any>>,
+      });
+      const failure = yield* Effect.flip(Fn.encodeOutput(wrong, { "not a name": 1 }));
+      assert.include(failure.message, "read: ");
+      assert.include(failure.message, "not a name");
+    }),
+  );
+
+  it.effect("dies with what a function of a type of one's own throws", () =>
+    Effect.gen(function* () {
+      const share = Fn.view()("share", { inputs: [], output: Throwing });
+      assert.strictEqual(yield* defectOf(() => Fn.encodeOutput(share, 1)), bug);
+    }),
+  );
+
   it.effect("gives no byte for the None of Fn.optional", () =>
     Effect.gen(function* () {
       const symbolOf = Fn.optional(Erc20.symbol);
@@ -151,6 +196,17 @@ describe("Fn.encodeOutput", () => {
         assert.strictEqual(data === "0x", Option.isNone(answer));
         assert.deepStrictEqual(yield* Fn.decode(symbolOf, data), answer);
       }
+      for (const wrong of [undefined, null, "DAI"]) {
+        const failure = yield* Effect.flip(Fn.encodeOutput(symbolOf, wrong as never));
+        assert.strictEqual(failure.message, "symbol: Expected an Option");
+      }
+      // over a function that says itself how an answer is written
+      const text = Fn.view()("symbol", { inputs: [], output: Abi.string });
+      const number = Fn.view()("symbol", { inputs: [], output: Abi.uint8 });
+      const either = Fn.optional(Fn.firstOf([text, number]));
+      const data = yield* Fn.encodeOutput(either, Option.some(18));
+      assert.strictEqual(data, word("12"));
+      assert.deepStrictEqual(yield* Fn.decode(either, data), Option.some(18));
     }),
   );
 
@@ -217,6 +273,7 @@ describe("Err.encode", () => {
     Effect.gen(function* () {
       const foreign = yield* Effect.flip(Err.encode(new TooMuch({ value: 1 })));
       assert.include(foreign.message, "Not an error of a contract");
+      assert.include(foreign.message, "For a TxReverted, give its reason");
       assert.strictEqual(
         (yield* Effect.flip(Err.encode(new RpcError.RpcError({ code: 3, message: "" } as never))))
           ._tag,
@@ -225,18 +282,31 @@ describe("Err.encode", () => {
       class Fee extends Err.make("Fee", { share: Percent, limit: Abi.uint8 }) {}
       const refused = Err.encode(new Fee({ share: 200, limit: 1 }));
       expectTypeOf(refused).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
-      assert.include((yield* Effect.flip(refused)).message, "Fee: ");
+      assert.strictEqual((yield* Effect.flip(refused)).message, `Fee: share: ${tooMuch}`);
       const range = yield* Effect.flip(Err.encode(new Fee({ share: 1, limit: 300 })));
-      assert.include(range.message, "Fee: Cannot encode uint8");
+      assert.include(range.message, "Fee: limit: Cannot encode uint8: ");
       const Wrong = Err.make("Wrong", { "not a name": Abi.uint8 } as Record<string, Abi.Type<any>>);
       const wrong = yield* Effect.flip(Err.encode(new Wrong({ "not a name": 1 })));
       assert.include(wrong.message, "Wrong: ");
+      assert.include(wrong.message, "not a name");
       // its tag takes the place of the field, whose value is lost
       const Tagged = Err.make("Tagged", { _tag: Abi.string });
       const tagged = yield* Effect.flip(Err.encode(new Tagged({ _tag: "a value" })));
       assert.include(tagged.message, "_tag");
     }),
   );
+
+  it.effect("dies with what a function of a type of one's own throws", () =>
+    Effect.gen(function* () {
+      class Fee extends Err.make("Fee", { share: Throwing }) {}
+      assert.strictEqual(yield* defectOf(() => Err.encode(new Fee({ share: 1 }))), bug);
+    }),
+  );
+
+  it("takes an instance of any error class, as a helper is given one", () => {
+    const helper = <E extends Err.Any>(error: InstanceType<E>) => Err.encode(error);
+    expectTypeOf(helper).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+  });
 });
 
 describe("Ev.encode", () => {
@@ -314,9 +384,94 @@ describe("Ev.encode", () => {
       assert.deepStrictEqual(yield* Ev.encode(Erc20.Transfer, event!), encoded);
       // @ts-expect-error `value` is missing
       const missing = yield* Effect.flip(Ev.encode(Erc20.Transfer, { from: ALICE, to: TOKEN }));
-      assert.include(missing.message, "Transfer: ");
+      assert.include(missing.message, "Transfer: value: Cannot encode uint256: ");
       const refused = Ev.encode(Erc20.Transfer, { ...fields, from: "alice" as never });
       assert.include((yield* Effect.flip(refused)).message, "Transfer: from: ");
+    }),
+  );
+
+  it.effect("never writes what a decoded event holds in place of a field named _tag or log", () =>
+    Effect.gen(function* () {
+      const Tagged = Ev.make("Tagged", { _tag: Abi.string, value: Abi.uint8 });
+      const Logged = Ev.make("Logged", { log: Abi.uint256 });
+      const tagged = yield* Ev.encode(Tagged, { _tag: "a value", value: 1 });
+      const logged = yield* Ev.encode(Logged, { log: 7n });
+      assert.strictEqual(logged.data, word("7"));
+      const bytes = encodeAbiParameters([{ type: "string" }, { type: "uint8" }], ["a value", 1]);
+      assert.strictEqual(tagged.data, bytes);
+
+      const [one] = Ev.decode(Tagged, [logOf(TOKEN, tagged.topics, tagged.data)]);
+      const [other] = Ev.decode(Logged, [logOf(TOKEN, logged.topics, logged.data)]);
+      const refused = [
+        [Ev.encode(Tagged, one!), "Tagged: the value of its field _tag is not kept"],
+        // a copy of it holds the same tag
+        [Ev.encode(Tagged, { ...one! }), "Tagged: the value of its field _tag is not kept"],
+        [Ev.encode(Logged, other as never), "Logged: the value of its field log is not kept"],
+      ] as const;
+      for (const [encoded, message] of refused) {
+        assert.include((yield* Effect.flip(encoded)).message, message);
+      }
+      // @ts-expect-error the field is a number, and not the log of the event
+      assert.instanceOf(yield* Effect.flip(Ev.encode(Logged, { log: "7" })), Error);
+      // @ts-expect-error an event with no such field is given none
+      yield* Ev.encode(Erc20.Transfer, { from: ALICE, to: TOKEN, value: 7n, log: 7n });
+    }),
+  );
+
+  it.effect("names the field that is refused, and why", () =>
+    Effect.gen(function* () {
+      const Paid = Ev.make("Paid", { by: Abi.indexed(Percent), share: Percent, total: Abi.uint8 });
+      const good = { by: 1, share: 1, total: 1 };
+      const refused = [
+        [{ ...good, by: 200 }, `Paid: by: ${tooMuch}`],
+        [{ ...good, share: 200 }, `Paid: share: ${tooMuch}`],
+        [{ ...good, total: 300 }, "Paid: total: Cannot encode uint8: "],
+      ] as const;
+      for (const [values, message] of refused) {
+        assert.include((yield* Effect.flip(Ev.encode(Paid, values))).message, message);
+      }
+    }),
+  );
+
+  it.effect("says the reason of a type of one's own, whatever it fails with", () =>
+    Effect.gen(function* () {
+      const failing = <E>(error: E) =>
+        Abi.uint8.pipe(
+          Abi.mapOrFail({
+            decode: (value: number) => Result.succeed(value),
+            encode: (value: number) => (value > 0 ? Result.fail(error) : Result.succeed(value)),
+          }),
+        );
+      const reasons = [
+        ["too much", "too much"],
+        [{ limit: 100n }, '{"limit":"100"}'],
+        [new Error("too much"), "too much"],
+        [new RangeError(), "RangeError"],
+      ] as const;
+      for (const [error, reason] of reasons) {
+        const Fee = Ev.make("Fee", { share: failing(error) });
+        const failure = yield* Effect.flip(Ev.encode(Fee, { share: 1 }));
+        assert.strictEqual(
+          failure.message,
+          `Fee: share: a type of your own refused a value: ${reason}`,
+        );
+      }
+    }),
+  );
+
+  it.effect("dies with what a function of a type of one's own throws", () =>
+    Effect.gen(function* () {
+      const Fee = Ev.make("Fee", { share: Throwing });
+      assert.strictEqual(yield* defectOf(() => Ev.encode(Fee, { share: 1 })), bug);
+    }),
+  );
+
+  it.effect("fails for an event whose fields are none, whatever is given", () =>
+    Effect.gen(function* () {
+      const Wrong = Ev.make("Wrong", { "not a name": Abi.uint8 } as Record<string, Abi.Type<any>>);
+      const failure = yield* Effect.flip(Ev.encode(Wrong, { "not a name": 1 }));
+      assert.include(failure.message, "Wrong: ");
+      assert.include(failure.message, "not a name");
     }),
   );
 
@@ -325,8 +480,8 @@ describe("Ev.encode", () => {
       const Fee = Ev.make("Fee", { share: Percent });
       const refused = Ev.encode(Fee, { share: 200 });
       expectTypeOf<Effect.Error<typeof refused>>().toEqualTypeOf<AbiError.AbiError>();
-      assert.include((yield* Effect.flip(refused)).message, "Fee: ");
-      const failure = yield* Effect.flip(Ev.encode(Date as never, {}));
+      assert.strictEqual((yield* Effect.flip(refused)).message, `Fee: share: ${tooMuch}`);
+      const failure = yield* Effect.flip(Ev.encode(Date as never, {} as never));
       assert.include(failure.message, "Not an event");
     }),
   );

@@ -391,7 +391,7 @@ const anything = Loose["anything"];
 // each key is any of the four kinds: `Fn.is` says it is a function, which takes any arguments
 export const called = Fn.is(anything) ? anything(1n, "two", [3]) : undefined;
 expectType<
-  Same<typeof called, Fn.Data<unknown, { readonly _tag: string }, Fn.Mutability> | undefined>
+  Same<typeof called, Fn.Data<unknown, InstanceType<Err.Any>, Fn.Mutability> | undefined>
 >();
 // @ts-expect-error until it is known to be a function, it may be an event or an error
 export const unknownKind = () => anything?.(1n);

@@ -14,7 +14,7 @@ import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Asked, Source as source } from "../events/Source.ts";
-import { encode as emittedOf } from "./internal/emitted.ts";
+import { encode as emittedOf, type Emitted as Encoded } from "./internal/emitted.ts";
 import * as Internal from "./internal/event.ts";
 import { named } from "./internal/fields.ts";
 
@@ -201,8 +201,11 @@ export const decode: {
  * ```
  *
  * A field stored as its hash is that hash, as in a decoded event: `Hash.keccak256Utf8("hello")`
- * for an indexed `string`. The class of an event does not say what a type of your own fails with
- * (`Abi.mapOrFail`): its error is in the message of the `AbiError`.
+ * for an indexed `string`. The instance of a decoded event is taken as it is, unless the event has
+ * a field named `_tag` or `log`: an instance does not keep its value, and that fails.
+ *
+ * It fails with an `AbiError` that names the event and the field. The class of an event does not
+ * say what a type of your own fails with (`Abi.mapOrFail`): its error is in the message.
  *
  * ```text
  * service   none
@@ -211,6 +214,6 @@ export const decode: {
  */
 export const encode = <E extends Any>(
   event: E,
-  fields: Omit<ConstructorParameters<E>[0], "log">,
+  fields: E extends new (value: (infer Fields) & Emitted) => any ? Fields : never,
 ): Effect.Effect<{ readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex }, AbiError> =>
-  effectOf(() => emittedOf(event, fields)) as never;
+  effectOf(() => emittedOf(event, fields)) as Effect.Effect<Encoded, AbiError>;

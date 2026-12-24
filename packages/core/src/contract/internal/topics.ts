@@ -20,7 +20,7 @@ export type Args = { readonly [field: string]: unknown };
 const fail = (message: string) => Result.fail(new AbiError({ message }));
 
 /** The word a topic holds for a value of an indexed field. */
-export const topicOf = (field: string, type: Type<any, any>, value: unknown) =>
+const topicOf = (field: string, type: Type<any, any>, value: unknown) =>
   Result.mapError(Result.map(encodeParameters([type], [value]), Hex.fromBytes), (failure) =>
     failure instanceof AbiError
       ? new AbiError({ message: `${field}: ${failure.message}` })

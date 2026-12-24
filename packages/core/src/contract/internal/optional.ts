@@ -3,6 +3,7 @@
  * be: its answer an `Option`. Shipped only by a program that imports `Fn.optional`.
  */
 import { Duration, Effect, Exit, Option, Result } from "effect";
+import { AbiError } from "../../errors/AbiError.ts";
 import type * as Fn from "../Fn.ts";
 import type * as Revert from "../Revert.ts";
 import { define } from "./define.ts";
@@ -58,11 +59,12 @@ export const optional = <
         data === "0x"
           ? Result.succeed(Option.none())
           : Result.map(decodeOutput(fn, data, to), Option.some),
-      encode: (answer) =>
-        Option.match(answer as Option.Option<unknown>, {
-          onNone: () => Result.succeed("0x"),
-          onSome: (value) => encodeOutput(fn, value),
-        }),
+      encode: (answer) => {
+        if (!Option.isOption(answer)) {
+          return Result.fail(new AbiError({ message: `${fn.name}: Expected an Option` }));
+        }
+        return Option.isNone(answer) ? Result.succeed("0x") : encodeOutput(fn, answer.value);
+      },
     },
     ask,
     // its own: what `fn` said, in an object that is the identity of a memory of its own
