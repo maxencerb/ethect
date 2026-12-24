@@ -208,6 +208,11 @@ describe("Amount", () => {
       }
       // what could not be read back is not written
       assert.isTrue(yield* Effect.isFailure(Schema.encodeEffect(Usdc)(-1n)));
+      for (const decimals of [Number.NaN, -1, 1.5, 256]) {
+        const writing = Schema.encodeEffect(Amount.schema(decimals))(1n);
+        const { message } = yield* Effect.flip(writing);
+        assert.include(message, refused("1", decimals).message);
+      }
     }),
   );
 

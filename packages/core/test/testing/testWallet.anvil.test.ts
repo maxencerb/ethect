@@ -182,6 +182,22 @@ anvil("TestWallet: accounts and chain", (it) => {
     }),
   );
 
+  it.effect("lacks the same methods of a wallet on every chain, and asks no node", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 10] });
+      const connecting = refusal(Wallet.connect({ version: "1", capabilities: {} }));
+      for (const chainId of [ANVIL, 10]) {
+        yield* wallet.setChain(chainId);
+        assert.strictEqual(yield* connecting.pipe(through(wallet)), -32601);
+        assert.strictEqual(
+          yield* refusal(Wallet.showCallsStatus("0x1")).pipe(through(wallet)),
+          -32601,
+        );
+      }
+    }),
+  );
+
   it.effect("waits for a user who takes their time, one window at a time", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
@@ -489,17 +505,15 @@ anvil("TestWallet: signing and sending", (it) => {
       assert.strictEqual(yield* Eth.blockNumber().pipe(through(wallet)), 2n);
       assert.strictEqual(yield* Eth.getBalance(alice, "latest").pipe(through(wallet)), 10n ** 22n);
       // the node's refusal comes back as it gave it
-      assert.strictEqual(
-        yield* refusal(Wallet.showCallsStatus("0x1")).pipe(through(wallet)),
-        -32601,
-      );
+      const over = yield* Effect.flip(Eth.sendRawTransaction("0x02")).pipe(through(wallet));
+      assert.deepStrictEqual(over, yield* Effect.flip(Eth.sendRawTransaction("0x02")));
       // it pushes nothing, and says so: a subscription is not left to a node it could not hear
       const heads = Stream.runHead(Eth.subscribe.newHeads());
       assert.strictEqual(yield* refusal(heads).pipe(through(wallet)), 4200);
       assert.deepStrictEqual(yield* wallet.requests, [
         { method: "eth_blockNumber", params: [] },
         { method: "eth_getBalance", params: [Address.checksum(alice), "latest"] },
-        { method: "wallet_showCallsStatus", params: ["0x1"] },
+        { method: "eth_sendRawTransaction", params: ["0x02"] },
         { method: "eth_subscribe", params: ["newHeads"] },
       ]);
     }),

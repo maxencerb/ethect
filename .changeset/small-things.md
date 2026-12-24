@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**Below one, the `digits` of `Amount.format` count from the first digit that is not zero.** A small balance is shown, and `"0"` is said of zero alone.
+**Below one, the `digits` of `Amount.format` count from the first digit that is not zero.** A small balance is shown: with one digit or more, `"0"` is said of zero alone.
 
 | | Before | After |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
 TestWallet.make({ accounts, approve: (request) => Effect.promise(() => ask(request)) });
 ```
 
-**A `TestWallet` no longer sends on the wrong chain.** It has one node: moved to another chain, it said so and still sent to that node. It now refuses to send and to read there, with `4901`, and so does a `TestCoinbase`. `TestWallet.onChains`, over the nodes of `Transport.chains`, sends on the chain it is on:
+**A `TestWallet` no longer sends on the wrong chain.** It has one node: moved to another chain, it said so and still sent to that node. It now refuses to send and to read there, with `4901`, and so does a `TestCoinbase`. A `wallet_*` method it does not have is `-32601` on every chain. `TestWallet.onChains`, over the nodes of `Transport.chains`, sends on the chain it is on:
 
 ```ts
 const wallet = yield* TestWallet.onChains({ accounts, chains: [mainnet.id, base.id] });

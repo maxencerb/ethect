@@ -274,8 +274,9 @@ For one long call, such as a trace, leave the node as it is and provide
   `Effect.all` and `concurrency: "unbounded"`. Calls run one after the other are one request
   each. See [Batching](/rpc/guides/batching/).
 - **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
-- **The time for an answer is [`timeout`](#less-time-or-more)**, its body included. A call that ran out of it, or that is interrupted, aborts the HTTP request. A
-  batch is aborted once none of its calls is waited for.
+- **The time for an answer is [`timeout`](#less-time-or-more)**, its body included. A call that ran
+  out of it, or that is interrupted, aborts the HTTP request. A batch is aborted once none of its
+  calls is waited for.
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure,
   log or span of the transport holds anything of it: see [`url`](#url).
 - **A member of a merged transport is named by its host.** In

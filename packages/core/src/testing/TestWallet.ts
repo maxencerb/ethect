@@ -540,9 +540,17 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     ];
 
     /** What the first of `among` for the method answers, or the node when none is. */
-    const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
-      among.find((handler) => handler.method === method)?.respond(params) ??
-      Effect.flatMap(here, (node) => ask(node)(node.request(method, params as Params)));
+    const respond = (
+      among: ReadonlyArray<MockProvider.Handler>,
+      method: string,
+      params: unknown,
+    ) => {
+      const handler = among.find((handler) => handler.method === method);
+      if (handler !== undefined) return handler.respond(params);
+      // One of a wallet is no question for a node: the answer is the same on every chain.
+      if (method.startsWith("wallet_")) return absent(-32601)(method).respond(params);
+      return Effect.flatMap(here, (node) => ask(node)(node.request(method, params as Params)));
+    };
 
     /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */
     const contracts = Effect.suspend(() =>
@@ -659,9 +667,9 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
   });
 
 /**
- * Over the node of the transport in context. It sends and reads on the chain of that node: on
- * another one, which a test or its user moved it to, it signs messages and refuses the rest
- * (4901). {@link onChains} gives it a node on each.
+ * Over the node of the transport in context. It sends and reads on the chain of that node. On
+ * another one, which a test or its user moved it to, it refuses to send and to read (4901).
+ * {@link onChains} gives it a node on each.
  *
  * It is on the clock of whoever makes it. Undone when the scope closes: a request that waits is
  * refused, as is any that comes after, and every account it ran a batch from has the code it had.

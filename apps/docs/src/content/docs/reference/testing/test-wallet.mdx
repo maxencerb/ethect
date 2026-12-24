@@ -520,7 +520,7 @@ What each answers, and the files it was read in: [Profiles](/reference/testing/p
 | Request | It does |
 | --- | --- |
 | `eth_requestAccounts` | The accounts at once, for a page that may read them. For another, asks `approve`: a yes gives the accounts, which the page may read from then on. |
-| `wallet_connect`, with `signIn` | Asks `approve`, then gives the accounts, which the page may read from then on. With the capability `signInWithEthereum`, the first one comes with the message, signed. Without `signIn`, the node answers: `-32601` on anvil. |
+| `wallet_connect`, with `signIn` | Asks `approve`, then gives the accounts, which the page may read from then on. With the capability `signInWithEthereum`, the first one comes with the message, signed. Without `signIn`, answers `-32601`. |
 | `eth_accounts`, `eth_chainId` | Answers without asking. The accounts are `[]` for a page that is not permitted. |
 | `wallet_getPermissions` | `eth_accounts`, with the accounts, while the page may read them. |
 | `wallet_requestPermissions` | Asks `approve`, then answers as `wallet_getPermissions`. |
@@ -535,6 +535,7 @@ What each answers, and the files it was read in: [Profiles](/reference/testing/p
 | `wallet_getCallsStatus` | `100` until the transaction is mined, then `200`, or `500` when it reverted, with its receipt. `400` when it left the pool. Every answer has the `id`, the `chainId` and a list of `receipts`, empty until the batch is mined, as EIP-5792 writes them. |
 | `eth_subscribe`, `eth_unsubscribe` | Answers `4200`: the wallet pushes nothing. |
 | `eth_sign`, `eth_signTransaction`, `eth_signTypedData`, `eth_signTypedData_v3`, `eth_sendTransactionSync`, `eth_sendUnsignedTransaction` | Answers `4200`. `anvil` would sign or send them with no prompt, and no wallet does. |
+| any other `wallet_*` | Answers `-32601`, on every chain: the wallet does not have it. |
 | anything else | Sends the request to the node, and answers what the node answers: `anvil_*` and `evm_*` too. |
 
 ### While a prompt is open
@@ -554,7 +555,6 @@ A request is checked again once the user has answered.
 
 | Not there | Instead |
 | --- | --- |
-| permissions (EIP-2255): `wallet_getPermissions`, `wallet_requestPermissions` | the request goes to the node, which does not know it. Use `permitted` and `eth_requestAccounts` |
 | pushing blocks and events: `eth_subscribe` | read through the app's own transport |
 | signing with a key | the node signs, for the accounts it has unlocked |
 
@@ -566,9 +566,9 @@ A request is checked again once the user has answered.
   hash, all or nothing.
 - **The account has code while its batch is pending.** It gets its own back as the batch is
   sent, on a node that mines at once. On another, the next time the wallet is asked anything once
-  the transaction is mined or dropped, and at the latest when the scope closes. With that code the account takes tokens (ERC-721, ERC-1155) and validates its
-  own signatures (ERC-1271), as a wallet that batches does. A contract that refuses callers
-  with code refuses a call of a batch.
+  the transaction is mined or dropped, and at the latest when the scope closes. With that code the
+  account takes tokens (ERC-721, ERC-1155) and validates its own signatures (ERC-1271), as a wallet
+  that batches does. A contract that refuses callers with code refuses a call of a batch.
 - **A batch that reverts is followed by an empty block**, and the account has its own code back
   after it. The batch is [run again](/reference/tx/failures/#txunexplained) after its own block to
   say why, and the code has to be there still. On a chain mined by hand no block is added: the
@@ -611,7 +611,7 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 | `5730` | `UnknownBundleId` | `wallet_getCallsStatus` for an id it does not have |
 | `5750` | `AtomicReadyWalletRejectedUpgrade` | a `"ready"` wallet whose user refused the upgrade |
 | `5760` | `AtomicityNotSupported` | a batch for an `"unsupported"` wallet |
-| `-32601` | `MethodNotFound` | a batch method on a wallet with `atomic: "none"` |
+| `-32601` | `MethodNotFound` | a `wallet_*` method it does not have, such as those of a batch with `atomic: "none"` |
 | `-32004` | `MethodNotSupported` | like Rainbow: an account it cannot delegate, or `atomic: "none"` |
 | `-32602` | `InvalidParams` | params the method does not take, a batch call without a `to`, or a sign-in that makes no message |
 | `-32603` | `InternalError` | the node could not be reached, or `approve` died: the message names it |
@@ -691,6 +691,9 @@ Every request is answered by the wallet or passed to the node of its transport.
   </Phase>
   <Phase when="a method in `silent`">
     <Request to="wallet">holds it until `unlock`, then answers as above</Request>
+  </Phase>
+  <Phase when="any other `wallet_*`">
+    <Request to="wallet">refuses</Request>
   </Phase>
   <Phase when="anything else">
     <Request to="node">the same request</Request>

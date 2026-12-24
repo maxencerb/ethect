@@ -24,6 +24,12 @@ const MOST_DECIMALS = 255;
 const isDecimals = (decimals: number): boolean =>
   Number.isInteger(decimals) && decimals >= 0 && decimals <= MOST_DECIMALS;
 
+/** What is said of decimals that no token has. */
+const noDecimals = (decimals: number): string => {
+  const got = typeof decimals === "number" ? decimals : `a value of type ${typeof decimals}`;
+  return `Expected the decimals of a token, a whole number from 0 to ${MOST_DECIMALS}, got ${got}`;
+};
+
 /** Digits without the zeros they end with. One pass from the end: a text may hold a million. */
 const trimmedEnd = (digits: string): string => {
   let end = digits.length;
@@ -53,13 +59,7 @@ const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;
 export const parseResult = (text: string, decimals: number): Result.Result<bigint, AmountError> => {
   const refused = (reason: AmountError["reason"], message: string) =>
     Result.fail(new AmountError({ reason, value: text, message }));
-  if (!isDecimals(decimals)) {
-    const got = typeof decimals === "number" ? decimals : `a value of type ${typeof decimals}`;
-    return refused(
-      "InvalidDecimals",
-      `Expected the decimals of a token, a whole number from 0 to ${MOST_DECIMALS}, got ${got}`,
-    );
-  }
+  if (!isDecimals(decimals)) return refused("InvalidDecimals", noDecimals(decimals));
   const trimmed = text.trim();
   if (trimmed === "") return refused("Empty", "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
@@ -115,7 +115,7 @@ export const format = (
   const point = digits.length - decimals;
   const whole = digits.slice(0, point);
   let first = point;
-  if (whole === "0" && kept !== 0) while (digits.charCodeAt(first) === 48) first++;
+  if (whole === "0") while (digits.charCodeAt(first) === 48) first++;
   // a number of digits that is no count cuts nothing
   const end = kept !== undefined && isDecimals(kept) ? first + kept : undefined;
   const fraction = trimmedEnd(digits.slice(point, end));
@@ -136,8 +136,8 @@ export interface schema extends Schema.decodeTo<Schema.BigInt, Schema.String> {}
  * Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // Config<bigint>
  * ```
  *
- * It reads what {@link parse} reads, and its failure says the `message` of that one. A negative
- * amount has no text that is read back: it is not written.
+ * It reads what {@link parse} reads, and its failure says the `message` of that one. What has no text
+ * that is read back is not written: a negative amount, or any with decimals that no token has.
  */
 export const schema = (decimals: number): schema =>
   Schema.String.pipe(
@@ -149,7 +149,10 @@ export const schema = (decimals: number): schema =>
             parse(text, decimals),
             ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
           ),
-        encode: (units) => Effect.succeed(format(units, decimals)),
+        encode: (units) =>
+          isDecimals(decimals)
+            ? Effect.succeed(format(units, decimals))
+            : Effect.fail(new SchemaIssue.InvalidValue({ message: noDecimals(decimals) }, units)),
       }),
     ),
   );

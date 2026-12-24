@@ -36,23 +36,24 @@ const REQUEST = "eip6963:requestProvider";
 
 const has = (value: object, flag: string) => Reflect.get(value, flag) === true;
 
-/** What a wallet that says no name is called. */
-const NAMELESS = "Browser wallet";
+/** The app around the page. Many say no name. */
+interface Host {
+  readonly name?: string;
+}
 
 /**
- * The name of the app this wallet is of, when the page is open in its browser. An extension on a
- * phone is no host: one taken for a host would prompt as the page loads, one that is missed costs a
- * click.
+ * The app this wallet is of, when the page is open in its browser. An extension on a phone is no
+ * host: one taken for a host would prompt as the page loads, one that is missed costs a click.
  */
-const hostOf = (page: Window, provider: Eip1193.Provider): string | undefined =>
+const hostOf = (page: Window, provider: Eip1193.Provider): Host | undefined =>
   Option.getOrUndefined(
     // A getter of the page or of the wallet may throw: that wallet says nothing of itself.
     Option.liftThrowable(() => {
-      if (inApp(page, provider)) return "Coinbase Wallet";
-      if ("ReactNativeWebView" in page) return NAMELESS;
+      if (inApp(page, provider)) return { name: "Coinbase Wallet" };
+      if ("ReactNativeWebView" in page) return {};
       const agent = page.navigator?.userAgent ?? "";
       const onPhone = /Android|iPhone|iPad|iPod/.test(agent);
-      return has(provider, "isTrust") && onPhone ? "Trust Wallet" : undefined;
+      return has(provider, "isTrust") && onPhone ? { name: "Trust Wallet" } : undefined;
     })(),
   );
 
@@ -72,7 +73,7 @@ const found = (
     provider,
     wallet: {
       id: info.id,
-      name: info.name ?? host ?? NAMELESS,
+      name: info.name ?? host?.name ?? "Browser wallet",
       ...(Predicate.isString(info.icon) ? { icon: info.icon } : {}),
       provider: Effect.succeed(provider),
       ...(host === undefined ? {} : { host: true }),
