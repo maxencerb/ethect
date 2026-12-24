@@ -10,8 +10,8 @@
  *   not in a frame, or the browser names a page around that is not trusted   "other", for good
  *   no site is trusted   the same: what is no URL of a site, such as "*", names none
  *   otherwise            getSafeInfo, to each origin that is trusted. Asked again after 100 ms,
- *                        then after twice as long each time: a page that is loading drops what it
- *                        is sent
+ *                        then after twice as long each time, up to 5 s: a page that is loading
+ *                        drops what it is sent
  *   an answer            "safe". Everything after it goes to that origin, and is taken from it alone
  *   none in `timeout`    "other". The questions go on: an answer that comes later makes it "safe"
  *
@@ -132,20 +132,26 @@ export const make: (
     (stop) => Effect.sync(stop),
   );
 
-  /** Posts a question. A value that cannot be given to another page fails with what the browser throws. */
+  /** Posts a question, and gives its id. None when the browser cannot give its params to another page. */
   const ask = (
     method: string,
     params: unknown,
     to: ReadonlyArray<string>,
     resume: (answer: Answer, origin: string) => void,
+    id = `${session}-${asked++}`,
   ) => {
-    const id = `${session}-${asked++}`;
     waiting.set(id, resume);
     return Result.try(() => {
       for (const origin of to) {
         frame.post({ id, method, params, env: { sdkVersion: SDK_VERSION } }, origin);
       }
-    }).pipe(Result.match({ onSuccess: () => id, onFailure: () => undefined }));
+      return id;
+    }).pipe(
+      Result.getOrElse(() => {
+        waiting.delete(id);
+        return undefined;
+      }),
+    );
   };
 
   // --- the handshake --------------------------------------------------------------
@@ -155,12 +161,20 @@ export const make: (
   /** Done when a request no longer has to wait: a Safe answered, or it is late. */
   const known = yield* Deferred.make<void>();
 
+  // One question, asked again under one id: an answer to any of them will do.
   const handshake = Effect.sync(() =>
-    ask("getSafeInfo", undefined, trusted, (answer, origin) => {
-      if (answer.success) Deferred.doneUnsafe(found, Effect.succeed(origin));
-    }),
+    ask(
+      "getSafeInfo",
+      undefined,
+      trusted,
+      (answer, origin) => {
+        if (answer.success) Deferred.doneUnsafe(found, Effect.succeed(origin));
+      },
+      `${session}-hello`,
+    ),
   );
-  yield* Effect.repeat(handshake, Schedule.exponential("100 millis")).pipe(
+  const again = Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced("5 seconds")]);
+  yield* Effect.repeat(handshake, again).pipe(
     Effect.andThen(Effect.never),
     Effect.raceFirst(Deferred.await(found)),
     Effect.flatMap((origin) => {

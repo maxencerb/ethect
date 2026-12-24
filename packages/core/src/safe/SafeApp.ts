@@ -42,10 +42,11 @@ export { wallets } from "./app/wallets.ts";
 /** Who may be the page around, and how long it has to say that it is a Safe. */
 export interface Options {
   /**
-   * The sites that may be the page around. Default: `["https://app.safe.global"]`. Whoever is
-   * named here says which Safe the app works for: name only sites you trust.
+   * The sites that may be the page around, each with its scheme. Default:
+   * `["https://app.safe.global"]`. Whoever is named here says which Safe the app works for: name
+   * only sites you trust.
    */
-  readonly origins?: ReadonlyArray<string>;
+  readonly origins?: ReadonlyArray<`https://${string}` | `http://${string}`>;
   /**
    * How long the page around has to answer. Default: 2 seconds. Nothing but what needs the Safe
    * waits for it, and nothing waits at all when the page is not in a frame.

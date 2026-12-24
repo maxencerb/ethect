@@ -25,6 +25,8 @@ expectType<
 
 // @ts-expect-error the page around is trusted by the address of its site
 SafeApp.layer({ origins: [/safe\.global/] });
+// @ts-expect-error with its scheme: this one names no site, and nobody would be trusted
+SafeApp.layer({ origins: ["app.safe.global"] });
 
 // --- the Safe, and what it has ---
 expectType<Same<typeof SafeApp.info, Asking<SafeApp.Info>>>();

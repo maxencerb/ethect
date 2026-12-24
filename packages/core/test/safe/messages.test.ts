@@ -68,7 +68,22 @@ describe("the handshake", () => {
       assert.strictEqual(page.sent.length, 5);
       assert.isTrue(page.sent.every(({ to }) => to === SITE));
       assert.isTrue(page.sent.every(({ env }) => env.sdkVersion === "9.1.0"));
-      assert.strictEqual(new Set(page.sent.map(({ id }) => id)).size, 5);
+      // one question, asked again
+      assert.strictEqual(new Set(page.sent.map(({ id }) => id)).size, 1);
+    }),
+  );
+
+  it.effect("goes on asking every 5 seconds a page that says nothing for an hour", () =>
+    Effect.gen(function* () {
+      const page = around();
+      const app = yield* speaking(page);
+      yield* TestClock.adjust("1 hour");
+      const asked = page.sent.length;
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(page.sent.length, asked + 1);
+      page.answer("getSafeInfo", {});
+      yield* turn;
+      assert.strictEqual(yield* app.around, "safe");
     }),
   );
 
