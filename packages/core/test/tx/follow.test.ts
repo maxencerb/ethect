@@ -2366,14 +2366,16 @@ describe("Tx.wait: a signer that says that something took the place of its calls
         after(1),
       );
       const isOver = () => waiting.pollUnsafe() !== undefined;
-      /** What the wait gave: the receipts, or the failure and what it names. */
-      const ended = Effect.map(Fiber.join(waiting), (result): ReadonlyArray<unknown> => {
+      /** What the wait gave by now: the receipts, or the failure and what it names. */
+      const ended = Effect.gen(function* () {
+        assert.isTrue(isOver(), "the wait goes on");
+        const result = yield* Fiber.join(waiting);
         if (result._tag === "Success") return result.success.map((one) => one.transactionHash);
         const error = result.failure;
         return error._tag === "TxDropped"
           ? [error._tag, error.reason._tag, error.replacedBy, error.handle, error.receipts]
           : [error._tag, error.message];
-      });
+      }).pipe(Effect.map((all): ReadonlyArray<unknown> => all));
       return { node, says, after, mine, isOver, ended };
     });
   const dropped = (replacedBy: Hash.Hash | undefined) => [

@@ -178,6 +178,10 @@ the same. With a signer that sends calls one by one, refuse before the question:
 When some went out and one was refused, the app gets the id of the batch, whose status is then `600`: some of
 it is done. It is not told that you refused.
 
+When another program uses the nonce of your smart account first, the status of the batch is `100` until that
+one is 10 blocks deep. It is then `400`. An app that hears `400` asks for its calls again, and a reorg could
+otherwise have both of them run.
+
 The id an app gives to its calls stays between the app and this wallet: your signer never gets it, and one app
 cannot ask about the calls of another.
 
