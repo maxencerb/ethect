@@ -59,6 +59,8 @@ export const make = (chainId = 31337) => {
     always: undefined as Fate | undefined,
     /** Whether nobody answers any more. */
     down: false,
+    /** How many times more it does not count for an account. */
+    drops: 0,
     /** Whether its blocks leave the pool alone. */
     stuck: false,
     /** What it does not say of its pool: asked for a hash, or for the count of an account too. */
@@ -126,6 +128,10 @@ export const make = (chainId = 31337) => {
       case "eth_sendRawTransaction":
         return send(first as Hex.Hex);
       case "eth_getTransactionCount": {
+        if (state.drops > 0) {
+          state.drops--;
+          return Effect.fail(unreachable);
+        }
         let next = state.mined;
         const isTold = second === "pending" && state.hides !== "all";
         while (isTold && pool.has(next)) next++;
