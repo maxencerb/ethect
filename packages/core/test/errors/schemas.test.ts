@@ -16,7 +16,6 @@ import {
   Err,
   Fn,
   type Hex,
-  Permit,
   Revert,
   RpcError,
   Signer,
@@ -32,7 +31,6 @@ const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
-const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 /** A receipt as a node writes it: quantities in hex, addresses in EIP-55. */
 const wire = {
@@ -110,21 +108,6 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Ens.Error,
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
     { _tag: "EnsError", reason: "InvalidName", message: "A label is empty" },
-  ],
-  [
-    Permit.Unsupported,
-    new Permit.Unsupported({ reason: "domain", token: usdc, message: "No domain fits" }),
-    {
-      _tag: "PermitUnsupported",
-      reason: "domain",
-      token: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-      message: "No domain fits",
-    },
-  ],
-  [
-    Permit.DeadlineError,
-    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
-    { _tag: "PermitDeadlineError", reason: "past", message: "The deadline is past" },
   ],
   [
     Transport.UnknownChain,

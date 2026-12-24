@@ -41,8 +41,7 @@ const signature = await sell(1_000_000n, inAnHour).pipe(Effect.provide(Script), 
 ```
 
 It needs a signer and no node. [`TypedData.make`](/reference/signer/typed-data/) declares the
-struct, and the compiler checks the message. To approve a token with a signature, use
-[`Permit`](/reference/standards/permit/).
+struct, and the compiler checks the message.
 
 Typed data that comes as JSON goes to `Signer.signTypedData` as it is.
 

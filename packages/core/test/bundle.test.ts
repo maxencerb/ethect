@@ -150,7 +150,6 @@ describe("bundle", { timeout: 60_000 }, () => {
       Erc721: `"tokenOfOwnerByIndex"`,
       Erc1155: `"safeBatchTransferFrom"`,
       Erc4626: `"previewRedeem"`,
-      Erc2612: `"DOMAIN_SEPARATOR"`,
     };
     const using = (name: string) =>
       bundled(`import { ${name} } from ${entry("index")}; console.log(${name});`);
@@ -158,7 +157,7 @@ describe("bundle", { timeout: 60_000 }, () => {
       Object.entries(only).flatMap(([name, definition]) =>
         code.includes(definition) ? [name] : [],
       );
-    // a contract made by hand, and one parsed: none of the five
+    // a contract made by hand, and one parsed: none of the four
     const none = await bundled(
       `import { Abi, Contract, Fn } from ${entry("index")};
        const balanceOf = Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
@@ -183,24 +182,20 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
     // a vault is its share token: ERC-4626 holds the functions of ERC-20
     assert.deepStrictEqual(holds(await using("Erc4626")), ["Erc20", "Erc4626"]);
-    assert.deepStrictEqual(holds(await using("Erc2612")), ["Erc2612"]);
-    // a permit asks a token for its name: that function of ERC-20 alone comes with it
-    assert.deepStrictEqual(holds(await using("Permit")), ["Erc2612"]);
     assert.deepStrictEqual(holds(await using("TypedData")), []);
   });
 
-  it("a permit signed by a wallet ships no curve", async () => {
-    // a wallet signs elsewhere: only a local key, and what recovers a signer, need the curve
+  it("a program that reads a signature ships no curve", async () => {
     const curve = "@noble/curves";
-    const permit = await bundled(
-      `import { Permit, Signer } from ${entry("index")};
-       console.log(Permit.prepare, Permit.sign, Permit.call, Signer.wallet);`,
+    const reading = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.fromHex, Signature.toHex);`,
     );
-    assert.notInclude(permit, curve);
-    const key = await bundled(
-      `import { Permit, Signer } from ${entry("index")}; console.log(Permit.sign, Signer.privateKey);`,
+    assert.notInclude(reading, curve);
+    // what recovers a signer does
+    const recovering = await bundled(
+      `import { Signature } from ${entry("index")}; console.log(Signature.recover);`,
     );
-    assert.include(key, curve);
+    assert.include(recovering, curve);
   });
 
   it("a program ships the reader of signatures when it parses signatures, and only then", async () => {

@@ -1,5 +1,14 @@
 /** The signers that sign here, as a script or a bot writes them against the built package. */
-import { Address, type Call, type Hex, Signer, Signing, Transport, Tx } from "@ethect/core";
+import {
+  Address,
+  type Call,
+  type Hex,
+  Signer,
+  Signing,
+  Transport,
+  Tx,
+  type TypedData,
+} from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { Config, Effect, Layer, type Redacted } from "effect";
@@ -10,6 +19,8 @@ declare const treasury: Address.Address;
 declare const kmsSign: (digest: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Error>;
 declare const call: Call.Call<unknown, never>;
 declare const permit: Signer.TypedData;
+// the data to sign has its name in both modules
+expectType<Same<TypedData.TypedData, Signer.TypedData>>();
 
 // --- a key from the environment --------------------------------------------------------------
 // a key is read as a secret and given as it is: the layer fails on a value that is no key

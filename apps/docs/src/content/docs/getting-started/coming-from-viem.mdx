@@ -90,7 +90,6 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `erc721Abi` | [`Erc721`](/reference/standards/erc721/) | `safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
 | `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`Contract.extend`](/reference/contract/extend/) adds those of a token. `ApprovalForAll` has `owner` |
 | `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/) | The same items. `Deposit` has `owner`, as the EIP names it |
-| a permit written by hand: its ABI, its types, its nonce | [`Permit`](/reference/standards/permit/) | It reads the nonce and finds the domain of the token. [`Erc2612`](/reference/standards/erc2612/) is the contract. [Approve with a signature](/guides/signed-approvals/) is a whole program |
 | `getContract` | a [contract](/reference/contract/) called with an address: `Vault(address)` | It holds no client: the node comes from the layer |
 | `readContract` | [`yield* Erc20(address).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`read.pipe(Call.block(n), Call.from(account), Call.stateOverride(state))`](/reference/call/options/) | Piped on a whole program, they hold for every read inside it |

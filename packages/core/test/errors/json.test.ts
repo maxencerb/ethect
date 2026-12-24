@@ -14,7 +14,6 @@ import {
   CodecError,
   Err,
   type Hex,
-  Permit,
   Revert,
   RpcError,
   Signer,
@@ -29,7 +28,6 @@ const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const hash = `0x${"ab".repeat(32)}` as const;
 const other = `0x${"cd".repeat(32)}` as const;
-const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const wire = {
   type: "0x2",
   status: "0x1",
@@ -200,16 +198,6 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     new Ens.Error({ reason: "InvalidName", message: "A label is empty" }),
   ],
   [
-    "Permit.Unsupported",
-    Err.schema(Permit.Unsupported),
-    new Permit.Unsupported({ reason: "none", token: usdc, message: "The token has no permit" }),
-  ],
-  [
-    "Permit.DeadlineError",
-    Err.schema(Permit.DeadlineError),
-    new Permit.DeadlineError({ reason: "past", message: "The deadline is past" }),
-  ],
-  [
     "Transport.UnknownChain",
     Err.schema(Transport.UnknownChain),
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
@@ -336,14 +324,6 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Ens.Error": ['{"_tag":"EnsError","reason":"InvalidName","message":"A label is empty"}', "same"],
-  "Permit.Unsupported": [
-    '{"_tag":"PermitUnsupported","reason":"none","token":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","message":"The token has no permit"}',
-    "same",
-  ],
-  "Permit.DeadlineError": [
-    '{"_tag":"PermitDeadlineError","reason":"past","message":"The deadline is past"}',
-    "same",
-  ],
   "Transport.UnknownChain": [
     '{"_tag":"TransportUnknownChain","chainId":10,"message":"No transport was given for chain 10"}',
     "same",
