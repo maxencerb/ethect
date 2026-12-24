@@ -436,6 +436,31 @@ describe("the cooldown of a member that failed", () => {
     }),
   );
 
+  it.effect("is not for a member that lacks the method: the reads stay with it", () =>
+    Effect.gen(function* () {
+      for (const error of [rpcError(-32601), rpcError(-32004)]) {
+        for (const merged of [
+          Transport.fallback,
+          ([a, b]: readonly [Transport.Connector, Transport.Connector]) =>
+            Transport.weighted([
+              [a, 1],
+              [b, 1],
+            ]),
+        ]) {
+          const [a, b] = [node(1), node(2)];
+          yield* Effect.gen(function* () {
+            a.fails = error;
+            assert.strictEqual(yield* Eth.blockNumber(), 2n);
+            // what it lacks is one method: it has the others
+            a.fails = undefined;
+            assert.strictEqual(yield* Eth.blockNumber(), 1n);
+            assert.deepStrictEqual(asked(a, b), [2, 1]);
+          }).pipe(over(merged([a.connector, b.connector])), drawing(0));
+        }
+      }
+    }),
+  );
+
   it.effect("skips nobody when every member cools down: they are asked in order", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1), node(2)];

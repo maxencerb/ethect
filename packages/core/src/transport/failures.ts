@@ -8,6 +8,7 @@
  * isGone          the connection went, or was not made: the next one may be there
  * isTransient     the same request may be answered in a moment
  * isUntaken       the node certainly did not take this request
+ * isTaken         it has the transaction, and no block had it in time
  * ```
  */
 import type { Error } from "./service.ts";
@@ -60,6 +61,10 @@ export const isUntaken = (error: Error): boolean => {
   const status = statusOf(error);
   return isRateLimited(error) || status === 401 || status === 403;
 };
+
+/** Whether the node has the transaction, and waited for its block in vain (EIP-7966). */
+export const isTaken = (error: Error): boolean =>
+  error._tag === "RpcError" && error.reason._tag === "TransactionNotMinedInTime";
 
 /** Whether the connection of a socket went, or could not be made. */
 export const isGone = (error: Error): boolean =>

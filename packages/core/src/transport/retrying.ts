@@ -6,6 +6,7 @@
  * ```text
  * a member fails, and      it cools down, and the next one is asked
  * `when` says so
+ * it lacks the method      the next one is asked, and it does not cool down: it is there for the rest
  * a member cooling down    is asked after those that are not, and still asked when no
  *                          other answers
  * a member answers         it cools down no more
@@ -29,12 +30,13 @@
  * given is in the pool: nobody else is asked.
  */
 import { Clock, Duration, Effect, Option } from "effect";
-import { isUntaken } from "./failures.ts";
+import { isTaken, isUntaken } from "./failures.ts";
 import { hereOf } from "./here.ts";
 import type { Strategy } from "./merged.ts";
 import { isForAny } from "./methods.ts";
 import { isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { unserved } from "../internal/unserved.ts";
 import { isRefusal, isUnknown } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";
@@ -48,10 +50,6 @@ const sends: ReadonlySet<string> = new Set([
   "eth_sendRawTransactionSync",
   "eth_sendUserOperation",
 ]);
-
-/** Whether the member has the transaction, and waited for its block in vain (EIP-7966). */
-const isTaken = (error: Error): boolean =>
-  error._tag === "RpcError" && error.reason._tag === "TransactionNotMinedInTime";
 
 const defaultCooldown = Duration.seconds(30);
 
@@ -97,8 +95,8 @@ export const retrying = (
           return Effect.fail((isSend ? last : undefined) ?? error);
         }
         return Effect.flatMap(Clock.currentTimeMillis, (now) => {
-          // a node that refuses in its own words answers all the same
-          if (cooldown > 0 && !(isLost && isUnknown(error))) {
+          // a node that refuses in its own words, or lacks the method, answers all the same
+          if (cooldown > 0 && !(isLost && isUnknown(error)) && !unserved(error)) {
             until.set(member.index, now + cooldown);
           }
           if (taken) return Effect.fail(error);
