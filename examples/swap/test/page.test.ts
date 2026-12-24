@@ -120,13 +120,13 @@ describe.concurrent("swap", () => {
   });
 
   test("keeps what was filled in when a wallet connects", async ({ app }) => {
-    await fill(app, "123", "DAI", "USDC");
+    await fill(app, "123", "USDT", "ETH");
     await app.page.getByLabel("Slippage").selectOption("0.1%");
     await button(app, "Plain Wallet").click();
     await app.approve();
     await expect(button(app, "Swap")).toBeEnabled();
     await expect(app.page.getByLabel("You pay")).toHaveValue("123");
-    await expect(app.page.getByLabel("Token to pay")).toHaveValue("DAI");
+    await expect(app.page.getByLabel("Token to pay")).toHaveValue("USDT");
     await expect(app.page.getByLabel("Slippage")).toHaveValue("10");
   });
 
