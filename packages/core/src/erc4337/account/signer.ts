@@ -7,7 +7,8 @@
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
  *   sent             the hash of the operation is the handle Tx.wait is given
- *     the chain says an operation of another program used its nonce → once more, on another key
+ *     the chain says an operation of another program used its nonce,
+ *     or deployed the account                                       → once more, on another key
  * Tx.wait(handle)    account/status.ts
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
@@ -33,7 +34,7 @@ import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
 import { arrivalOf, executions, prepared } from "../operation/prepare.ts";
 import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
-import { sent } from "../operation/send.ts";
+import { isSpent, sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
 import { Paymaster } from "../Paymaster.ts";
 import type { Execution, Options, SmartAccount } from "../SmartAccount.ts";
@@ -207,10 +208,10 @@ const make = Effect.fnUntraced(function* (
       ),
     ).pipe(
       Effect.catchTag("UserOperationRefused", (refusal) => {
-        if (refusal.reason !== "Nonce" || tried === undefined) return Effect.fail(refusal);
+        if (!isSpent(refusal) || tried === undefined) return Effect.fail(refusal);
         lanes.refused(tried);
-        // The chain says that an operation of another program used the nonce: this one can never
-        // run, and is prepared again, once, where that other one is not.
+        // The chain says that an operation of another program used the nonce, or deployed the
+        // account: this one can never run, and is prepared again, once, where that one is not.
         return passing === undefined ? operate(calls, given, tried) : Effect.fail(refusal);
       }),
     );

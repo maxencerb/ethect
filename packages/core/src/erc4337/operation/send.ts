@@ -44,7 +44,7 @@ const passing = (error: UserOperationRefused | Transport.Error): boolean =>
     : error._tag === "RpcError" && error.reason._tag === "LimitExceeded";
 
 /** What an operation that ran is refused with: its nonce is used, or its account is there. */
-const isSpent = (error: UserOperationRefused | RpcError) =>
+export const isSpent = (error: UserOperationRefused | RpcError) =>
   error._tag === "UserOperationRefused" && (error.reason === "Nonce" || error.code === "AA10");
 
 /** The same as {@link send}, for an operation that was prepared at the block `since`. */

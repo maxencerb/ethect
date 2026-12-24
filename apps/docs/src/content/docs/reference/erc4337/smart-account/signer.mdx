@@ -111,7 +111,8 @@ For two programs that send from one account at the same time. Give each a range 
   operation, `submit` gives the handle, with a warning in the log. The wait then says what became
   of it.
 - **It signs again once, on a proof.** When the chain shows that another program used the nonce,
-  the operation is prepared and signed again. With a passkey, a second dialog opens.
+  or created the account first, the operation is prepared and signed again. With a passkey, a
+  second dialog opens.
 - **A signature works before the account exists.** `Signer.signMessage` then says how to deploy
   the account ([ERC-6492](https://eips.ethereum.org/EIPS/eip-6492)), and
   [`Signature.verifyMessage`](/reference/signature/verify-message/) reads it.
@@ -167,7 +168,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/#after-a-fail
       <Request to="node" method="eth_call">was its nonce used?</Request>
       <Request to="node" method="eth_getLogs">then by which operation. By this one: a `Tx.Handle` all the same</Request>
     </Case>
-    <Case when="another program used the nonce">prepared and signed again, once, in another series</Case>
+    <Case when="another program used the nonce, or created the account">prepared and signed again, once, in another series</Case>
   </Phase>
   <Phase when="`status(handle)`, which `Tx.wait` asks at each head">
     <Request to="other" label="the bundler" method="eth_getUserOperationReceipt">the transaction it is in</Request>

@@ -2,13 +2,13 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option } from "effect";
 import { Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { Delegation, Signer, Tx } from "../../src/index.ts";
+import { Delegation, Signer, type Transport, Tx } from "../../src/index.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import { chain } from "./delegated.ts";
-import { bob, funded, giving, hurried, key, Mine, recorded, setup } from "./kit.ts";
+import { between, bob, funded, giving, hurried, key, Mine, recorded, setup } from "./kit.ts";
 
 const Manual = TestBundler.layer({ manual: true });
 const together = { concurrency: "unbounded" } as const;
@@ -126,6 +126,39 @@ anvil("The first operation of an account", (it) => {
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),
   );
+
+  for (const [name, firstNonceKey] of [
+    ["the same nonce", 0n],
+    ["a lane of its own", 9n],
+  ] as const) {
+    it.effect(`is signed again, once, when another program was there first, with ${name}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const There = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey }).pipe(
+          Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
+        );
+        const context = yield* Effect.context<Transport.Transport>();
+        const { operations, provide } = recorded();
+        const overtaken = between((request) => (method, params) => {
+          if (method !== "eth_sendUserOperation" || operations.length > 1) {
+            return request(method, params);
+          }
+          // it is signed, and on its way to the bundler
+          return Effect.flatMap(Signer.address, (me) => Tx.send(giving(token, me, 1n))).pipe(
+            Effect.provide(There),
+            Effect.provideContext(context),
+            Effect.orDie,
+            Effect.andThen(request(method, params)),
+          );
+        });
+        yield* Effect.gen(function* () {
+          yield* Tx.send(giving(token, yield* funded));
+        }).pipe(Effect.provide(Mine()), provide, overtaken, Effect.provide(TestBundler.layer()));
+        assert.deepStrictEqual(deploying(operations), [true, false]);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      }),
+    );
+  }
 
   it.effect("is waited for two minutes: the next one is then refused, and was not sent", () =>
     Effect.gen(function* () {
