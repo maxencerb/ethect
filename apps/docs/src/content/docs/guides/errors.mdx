@@ -76,6 +76,96 @@ A failure you do not handle reaches whoever runs the program: `Effect.runPromise
 the error value itself. To look at both outcomes yourself, `Effect.result(effect)` gives the
 failure as a value.
 
+## Skip a contract that refuses
+
+A list of tokens holds some that are paused, broken or no token at all. Leave those out, and
+still fail when the node does not answer: `Call.refusals` is the list of tags to catch.
+
+```ts title="holdings.ts" {10-11}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+const holding = (token: Address.Address, owner: Address.Address) =>
+  Call.all({
+    symbol: Erc20(token).symbol(),
+    units: Erc20(token).balanceOf(owner),
+  }).pipe(
+    // the contract answered: it reverted, or what it returned is no symbol and no balance
+    Effect.catchTag(Call.refusals, () => Effect.succeed(undefined)),
+  );
+// Effect<{ symbol, units } | undefined, RpcError | TransportError, …>: the node is left to fail
+```
+
+An error the contract declares keeps its own tag. Add it to the list to skip it too:
+`Effect.catchTag([...Call.refusals, "EnforcedPause"], …)`.
+
+## Find the read that failed
+
+Reads run together leave in one request, and each still fails on its own. The message says
+which one it was: the function, its arguments and the contract.
+
+```text
+RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted without data
+    at symbol() (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
+    at symbolOf (/app/portfolio.ts:6:15)
+```
+
+The first line under the message is the read. The line after it is yours: `Effect.fn` puts it
+there. Name the functions of your app with it, and `Cause.pretty` shows who called what.
+
+```ts title="portfolio.ts" {5,10-12}
+import { Cause, Effect, Option } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+// `Effect.fn` with a name: a failure inside shows this function, and the line that called it
+const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
+  return yield* Erc20(token).symbol();
+});
+
+const report = (token: Address.Address) =>
+  symbolOf(token).pipe(
+    Effect.tapCause((cause) => Effect.logError(Cause.pretty(cause))),
+    // the read as data, for a service that groups errors: { to, function, args }
+    Effect.tapError((error) => Effect.logError(Option.getOrUndefined(Call.askedOf(error)))),
+  );
+```
+
+- **`Effect.gen` leaves no line.** A function written with it alone is not in the trace.
+- **The words of a contract stay as they are.** `require(…, "paused")` has the message
+  `paused`, to show to a person. The line under it says the read.
+- **A send says its call too:** `The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
+- **A failure of the node names no read.** Every read of the request failed with it.
+
+## An error inside an error
+
+A router runs commands, and wraps what one of them reverted with in an error of its own, as
+bytes. `Err.decode` reads those bytes with the errors they may be.
+
+```ts title="swap.ts" {15}
+import { Effect } from "effect";
+import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
+
+const Router = Abi.parse([
+  "function execute(bytes commands, bytes[] inputs) payable",
+  "error ExecutionFailed(uint256 commandIndex, bytes message)",
+]);
+class TooLittleReceived extends Err.make("V3TooLittleReceived", {}) {}
+
+const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<Hex.Hex>) =>
+  Router(router).execute(commands, inputs).pipe(
+    Tx.send,
+    Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
+      const inner = Err.decode([TooLittleReceived], outer.message_);
+      return Effect.succeed(
+        inner._tag === "V3TooLittleReceived" ? "The price moved: try again" : inner.message,
+      );
+    }),
+  );
+```
+
+The field is `message_`, with an underscore: `message` is the error in words, and these are
+bytes. A field named `message` that is a `string` of Solidity is the message itself.
+
 ## Calls passed to a function
 
 The type of a revert's `reason` comes from the type of the calls. A function that takes any

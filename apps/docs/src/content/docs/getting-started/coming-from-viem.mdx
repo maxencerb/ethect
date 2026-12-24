@@ -102,7 +102,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
 | `encodeAbiParameters`, `decodeAbiParameters` | [`Abi.encode`](/reference/abi/encode/), [`Abi.decode`](/reference/abi/decode/) | The types are values: `Abi.encode([Abi.address, Abi.uint256], [to, 1n])` |
 | `decodeErrorResult` | [`Err.decode(errors, data)`](/reference/err/decode/) | It never fails: unknown data is a `RevertUnknown` |
-| `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | |
+| `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | Its message says the function, the arguments and the contract. [`Call.askedOf`](/reference/call/#callaskedof) gives them as data |
 
 See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/).
 
