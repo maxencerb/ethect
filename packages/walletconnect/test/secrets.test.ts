@@ -8,7 +8,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 import { Relay } from "../src/relay.ts";
-import { chains, start, store } from "./harness/app.ts";
+import { start, store } from "./harness/app.ts";
 import { memory, requested } from "./harness/ask.ts";
 import * as LiveRelay from "./harness/liveRelay.ts";
 import { approving, scan } from "./harness/wallet.ts";
@@ -72,7 +72,7 @@ describe("secrets", () => {
       yield* Effect.gen(function* () {
         const relay = yield* relayOf(own);
         const service = yield* start(relay, own);
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         secrets.push(/symKey=(\w+)/.exec(uri)![1]!);
         const phone = yield* relayOf(theirs);
         const wallet = yield* (yield* scan(phone, uri)).approve({
@@ -105,10 +105,10 @@ describe("secrets", () => {
         live.refusal = "Project not found";
         yield* TestClock.adjust("1 second");
         note(yield* Effect.exit(requested(session, { method: "personal_sign", params: [] })));
-        note(yield* Effect.exit(service.connect({ chains })));
+        note(yield* Effect.exit(service.connect()));
         live.refusal = undefined;
         live.unreachable = true;
-        const failing = yield* Effect.forkChild(Effect.exit(service.connect({ chains })));
+        const failing = yield* Effect.forkChild(Effect.exit(service.connect()));
         yield* Effect.yieldNow;
         yield* TestClock.adjust("6 minutes");
         note(yield* Fiber.join(failing));
@@ -135,11 +135,11 @@ describe("secrets", () => {
       yield* Effect.gen(function* () {
         const relay = yield* memory;
         const service = yield* start(relay, leaking);
-        const { approval, uri } = yield* service.connect({ chains });
+        const { approval, uri } = yield* service.connect();
         yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
         note(yield* Effect.exit(approval));
         const failing = yield* start(yield* relayOf(leaking), leaking);
-        note(yield* Effect.exit(failing.connect({ chains })));
+        note(yield* Effect.exit(failing.connect()));
       }).pipe(Effect.provide(layer));
       for (const text of written) {
         // the identity, or the keys of a record: its topic is public
