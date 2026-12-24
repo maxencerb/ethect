@@ -278,6 +278,30 @@ describe("Tx.submit: what the signer answers", () => {
     }),
   );
 
+  it.effect("two errors of one selector, with other fields: those of the call that failed", () =>
+    Effect.gen(function* () {
+      class TakenBy extends Err.make("Taken", { owner: Abi.address }) {}
+      class TakenAt extends Err.make("Taken", { place: Abi.address }) {}
+      const take = (error: typeof TakenBy | typeof TakenAt) => ({
+        to: TOKEN,
+        data: Fn.nonpayable()("take", { inputs: [], errors: [error] })(),
+      });
+      const data = `${TakenBy.selector}${bob.slice(2).padStart(64, "0")}` as Hex.Hex;
+      const failingAt = (call: number) =>
+        Tx.submit([take(TakenBy), take(TakenAt)]).pipe(
+          Effect.flip,
+          scripted({
+            capabilities: () => Effect.succeed({ ...none, unattended: true }),
+            submit: () => Effect.fail(new Reverted({ call, data })),
+          }).provide,
+          onChain(1),
+          Effect.map((error) => (error._tag === "TxReverted" ? error.reason : error)),
+        );
+      assert.propertyVal(yield* failingAt(0), "owner", bob);
+      assert.propertyVal(yield* failingAt(1), "place", bob);
+    }),
+  );
+
   it.effect("a revert the node gave no data for is a plain one, with no data", () =>
     Effect.gen(function* () {
       const signer = scripted({

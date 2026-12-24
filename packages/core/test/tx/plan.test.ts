@@ -124,6 +124,108 @@ describe("Tx.plan: a deployment among other calls", () => {
   );
 });
 
+describe("Tx.plan: a signer that deploys nothing", () => {
+  const calling = (more: Partial<Signer.Capabilities> = {}) =>
+    scripted({
+      capabilities: () =>
+        Effect.succeed({
+          atomic: "supported",
+          unattended: false,
+          all: {},
+          creates: false,
+          ...more,
+        } as const),
+    });
+  const create = { data: "0x6000" } as const;
+  const refusal = <A, R>(effect: Effect.Effect<A, { readonly _tag: string }, R>) =>
+    Effect.map(Effect.flip(effect), (error) => {
+      assert.instanceOf(error, Tx.Unsupported);
+      assert.include(error.message, "Deploy.deterministic");
+      return error.reason;
+    });
+
+  it.effect("a list with a deployment is refused before any of it goes out", () =>
+    Effect.gen(function* () {
+      const signers = [
+        calling(),
+        calling({ atomic: "unsupported" }),
+        calling({ unattended: true }),
+      ];
+      for (const signer of signers) {
+        for (const batch of ["auto", "atomic", "never"] as const) {
+          const list = [approve, create, pay] as const;
+          const given = [signer.provide, onChain(1)] as const;
+          assert.strictEqual(yield* refusal(Tx.plan(list, { batch }).pipe(...given)), "creation");
+          assert.strictEqual(yield* refusal(Tx.send(list, { batch }).pipe(...given)), "creation");
+        }
+        assert.strictEqual(
+          yield* refusal(Tx.submit([approve, create]).pipe(signer.provide, onChain(1))),
+          "creation",
+        );
+        assert.deepStrictEqual(signer.asked.submits, []);
+      }
+    }),
+  );
+
+  it.effect("calls to contracts are planned as they are for any signer", () =>
+    Effect.gen(function* () {
+      const signer = calling();
+      const steps = yield* Tx.plan(calls).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(shape(steps), together);
+      // one deployment alone is for the signer to refuse: nothing goes out before it
+      const alone = yield* Tx.plan(create).pipe(signer.provide, onChain(1));
+      assert.strictEqual(alone.length, 1);
+    }),
+  );
+});
+
+describe("Tx.submit: several calls that take several signatures", () => {
+  const wallet = () => scripted({ capabilities: () => Effect.succeed(batching) });
+  const batching = { atomic: "supported", unattended: false, all: {} } as const;
+  const asking = { atomic: "unsupported", unattended: false, all: {} } as const;
+
+  it.effect("are refused, for the deployment when there is one", () =>
+    Effect.gen(function* () {
+      const reasonOf = (input: ReadonlyArray<Call.Call>, signer: ReturnType<typeof scripted>) =>
+        Tx.submit(input).pipe(
+          Effect.flip,
+          Effect.map((error) => error._tag === "TxUnsupported" && error.reason),
+          signer.provide,
+          onChain(1),
+        );
+      assert.strictEqual(yield* reasonOf([pay, { data: "0x6000" }], wallet()), "creation");
+      const apart = scripted({ capabilities: () => Effect.succeed(asking) });
+      assert.strictEqual(yield* reasonOf([pay, pay], apart), "atomic");
+    }),
+  );
+});
+
+describe("Tx.send: when a list is split", () => {
+  it.effect("for calls the signer does not take together, and for no other refusal", () =>
+    Effect.gen(function* () {
+      const splits = (reason: Tx.Unsupported["reason"]) =>
+        Effect.gen(function* () {
+          const signer = scripted({
+            capabilities: () => Effect.succeed({ atomic: "supported", unattended: false, all: {} }),
+            submit: () => Effect.fail(new Tx.Unsupported({ reason, message: "No" })),
+          });
+          const error = yield* Tx.send(calls).pipe(Effect.flip, signer.provide, onChain(1));
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, reason);
+          // asked for the three together, and then for the first alone when they are split
+          const sizes = signer.asked.submits.map(({ calls }) => calls.length);
+          assert.deepStrictEqual(sizes.slice(0, 1), [3]);
+          return sizes.length === 2 && sizes[1] === 1;
+        });
+      for (const reason of ["atomic", "upgradeRejected", "gas"] as const) {
+        assert.isTrue(yield* splits(reason), reason);
+      }
+      for (const reason of ["capability", "signing", "simulation", "creation"] as const) {
+        assert.isFalse(yield* splits(reason), reason);
+      }
+    }),
+  );
+});
+
 describe("Tx.plan: what a step holds", () => {
   const capable: Signer.Capabilities = { atomic: "supported", unattended: false, all: {} };
 

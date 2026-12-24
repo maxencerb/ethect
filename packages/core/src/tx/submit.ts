@@ -21,10 +21,10 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import { creation, type TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
-import { origin, plan } from "./plan.ts";
+import { creates, origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
 import { why } from "./why.ts";
 
@@ -41,7 +41,10 @@ const notAsOne = () =>
 /** The one step the calls make together. A signer that would take several signatures cannot. */
 const together = Effect.fnUntraced(function* (input: Input, from: Address.Address | undefined) {
   const [step, ...more] = yield* plan(input, from === undefined ? {} : { from });
-  if (more.length > 0) return yield* notAsOne();
+  if (more.length > 0) {
+    const deploys = [step!, ...more].some(({ calls }) => calls.some(creates));
+    return yield* deploys ? creation() : notAsOne();
+  }
   // no call: a step of nothing, which asks no signature
   return step ?? { _tag: "Calls" as const, calls: [], atomic: true, ...(yield* origin(from)) };
 });

@@ -87,9 +87,11 @@ const creates = ({ to }: Submission["calls"][number]): boolean => to === undefin
  * Whether nothing is asked that only a batch can carry: no capability, and one call. A
  * deployment goes in no batch: a capability asked as optional is left out of it.
  */
-const isPlain = ({ calls, capabilities = {} }: Submission) =>
-  calls.length === 1 &&
-  Object.values(capabilities).every(({ optional }) => optional === true && calls.some(creates));
+const isPlain = ({ calls, capabilities = {} }: Submission) => {
+  const asked = Object.values(capabilities);
+  const carried = calls.some(creates) ? asked.filter(({ optional }) => optional !== true) : asked;
+  return calls.length === 1 && carried.length === 0;
+};
 
 export const make = (wallet: Link, chain: Chain): Submit => {
   /** One call as a transaction of its own: its hash. */
