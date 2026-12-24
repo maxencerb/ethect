@@ -64,9 +64,20 @@ const endingOf = (
 const foundIn = (type: Type, list: Rlp.Item): string => {
   if (list instanceof Uint8Array) return "bytes";
   // a node is given a transaction with its blobs beside it: the first item is the transaction
-  return type === "eip4844" && list[0] !== undefined && !(list[0] instanceof Uint8Array)
+  return type === "eip4844" && alone(list) !== undefined
     ? "the transaction with its blobs beside it, as a node takes it: Blob.detach takes them apart"
     : `a list of ${list.length}`;
+};
+
+/**
+ * The transaction of a list that holds its blobs beside it, as a node takes it: the bytes that were
+ * signed and hashed. `undefined` for any other list.
+ */
+export const alone = (list: Rlp.Item): Uint8Array | undefined => {
+  const [transaction] = list instanceof Uint8Array ? [] : list;
+  return transaction === undefined || transaction instanceof Uint8Array
+    ? undefined
+    : Rlp.encode(transaction, layouts.eip4844.envelope);
 };
 
 /** The transaction `bytes` are: `encode` of what this gives is `bytes` again. */

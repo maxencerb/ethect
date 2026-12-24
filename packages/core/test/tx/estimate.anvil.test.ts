@@ -209,4 +209,21 @@ anvil("a send the node refuses", (it) => {
       assert.strictEqual(error._tag === "SignerError" && error.reason, "InsufficientFunds");
     }).pipe(Effect.provide(TestSigner.layer())),
   );
+
+  it.effect("is on the state that Call.stateOverride says", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const call = { to: token, data: Token.transfer(bob, 10n) } as const;
+      // it holds nothing: the transfer reverts, and works once the token is one that takes all
+      const failure = yield* Effect.flip(Tx.estimate(call, { from: poor }));
+      assert.isTrue(failure._tag === "TxReverted" && failure.reason instanceof InsufficientBalance);
+      const { fields } = yield* Tx.estimate(call, { from: poor }).pipe(
+        // it returns true, whatever it is sent
+        Call.stateOverride({ [token]: { code: "0x600160005260206000f3" } }),
+      );
+      assert.isTrue(fields[0]!.gas! > 21_000n && fields[0]!.gas! < 40_000n);
+      const [listed] = [yield* Effect.flip(Tx.estimate(call, { from: poor, fields: [{}, {}] }))];
+      assert.strictEqual(listed._tag === "TxUnsupported" && listed.reason, "signing");
+    }),
+  );
 });

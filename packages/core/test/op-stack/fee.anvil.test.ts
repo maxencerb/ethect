@@ -13,9 +13,10 @@ import {
 import { base as viemBase } from "viem/chains";
 import { publicActionsL2 } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
-import { type Address, type Call, Erc20, Transport, Tx } from "../../src/index.ts";
+import { type Address, Call, Delegation, Erc20, Transport, Tx } from "../../src/index.ts";
 import { Fee, GasPriceOracle } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
+import { AnvilNode } from "../../src/testing.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { Token } from "../contract/definitions.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -41,12 +42,12 @@ const aggregateAbi = parseAbi([
   "function aggregate3(Call[]) payable",
 ]);
 
-/** The nonces of the transactions that a request, of several reads, gives to the oracle. */
-const noncesOf = (request: Hex) =>
+/** The transactions that a request, of several reads, gives to the oracle. */
+const givenIn = (request: Hex) =>
   decodeFunctionData({ abi: aggregateAbi, data: request })
     .args[0].filter(({ callData }) => callData.startsWith("0x49948e0e"))
     .map(({ callData }) => decodeFunctionData({ abi: oracleAbi, data: callData }).args[0])
-    .map((serialized) => parseTransaction(serialized).nonce);
+    .map((serialized) => parseTransaction(serialized));
 
 /** The contract that holds what the L2 knows of the L1, and what its operator asks for. */
 const L1_BLOCK = "0x4200000000000000000000000000000000000015" as Address.Address;
@@ -195,7 +196,8 @@ local(
     assert.strictEqual(counting.count("eth_call"), 1);
     const asked = counting.requests.find(({ method }) => method === "eth_call")!;
     const [{ data }] = asked.params as readonly [{ readonly data: Hex }];
-    assert.deepStrictEqual(noncesOf(data), [nonce, nonce + 1]);
+    const nonces = givenIn(data).map((transaction) => transaction.nonce);
+    assert.deepStrictEqual(nonces, [nonce, nonce + 1]);
     const [first, second] = yield* Effect.forEach(calls, (call, index) =>
       Fee.estimate(call, {
         from: alice.address,
@@ -208,6 +210,33 @@ local(
     // with the limits set, what is used at most is what is used
     assert.strictEqual(both.maxFee, first!.maxFee + second!.maxFee);
     assert.isBelow(Number(both.fee), Number(first!.fee + second!.fee));
+  }).pipe(Transport.on(base)),
+);
+
+local(
+  "Tx.delegate holds: the account runs the code, and the authorization is published too",
+  Effect.gen(function* () {
+    yield* AnvilNode.placeDelegate(Delegation.simple7702);
+    const { address } = Delegation.simple7702;
+    const pay = { to: bob.address, value: 1n };
+    const data = Delegation.simple7702.encode(yield* Effect.forEach([pay, pay], Call.encode));
+    const batch = { to: alice.address, data };
+    const counting = Counting.make();
+    const fee = yield* Fee.estimate(batch, { from: alice.address }).pipe(
+      Tx.delegate(address),
+      counting.provide,
+    );
+    const gas = yield* Tx.estimate(batch, { from: alice.address }).pipe(Tx.delegate(address));
+    assert.strictEqual(fee.execution, gas.fee);
+    assert.deepStrictEqual(fee.fields, gas.fields);
+
+    const asked = counting.requests.find(({ method }) => method === "eth_call")!;
+    const [{ data: request }] = asked.params as readonly [{ readonly data: Hex }];
+    const [given] = givenIn(request);
+    assert.strictEqual(given!.authorizationList?.[0]?.address.toLowerCase(), address);
+    // some hundred bytes more than without it
+    const without = yield* Fee.estimate(batch, { from: alice.address });
+    assert.isAbove(Number(fee.l1), Number(without.l1));
   }).pipe(Transport.on(base)),
 );
 

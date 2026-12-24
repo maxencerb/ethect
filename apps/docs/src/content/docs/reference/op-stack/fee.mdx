@@ -51,7 +51,9 @@ A `Fee.Fee` is in wei.
 
 What calls would cost, sent now. The program is on the L2. It takes what
 [`Tx.estimate`](/reference/tx/estimate/) takes, one call or a list, and gives the same shape with the
-parts beside. It needs no signer, and answers for an account that cannot pay.
+parts beside. It needs no signer, and answers for an account that cannot pay. `Tx.delegate` and
+`Call.stateOverride` piped around it [hold as they do there](/reference/tx/estimate/#options-piped-around-it),
+and the bytes of the authorization are counted.
 
 | Option | Type | Is |
 | --- | --- | --- |

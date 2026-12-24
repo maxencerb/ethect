@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, type Option } from "effect";
+import { Effect, type Option, pipe } from "effect";
 import {
   type AbiError,
   type Address,
@@ -305,6 +305,12 @@ describe("types of Tx.plan and Tx.submit", () => {
     expectTypeOf(step).toEqualTypeOf<Tx.Step<OfVault>>();
     expectTypeOf(Tx.submit(step)).toEqualTypeOf<Submitted<OfVault>>();
     expectTypeOf(Tx.submit).toBeCallableWith(step, { id: "0x01", fields: { nonce: 1 } });
+    // calls are grouped by the submit, and a step was by Tx.plan
+    expectTypeOf(Tx.submit).toBeCallableWith([approve, pay], { batch: "atomic", id: "0x01" });
+    // @ts-expect-error a step has no batch
+    void Tx.submit(step, { batch: "atomic" });
+    // read whole where it is given as a value
+    expectTypeOf(pipe(deposit, Tx.submit)).toEqualTypeOf<Submitted<OfVault>>();
     expectTypeOf<
       Extract<Of<Submitted<never>>["e"], { _tag: "TxDropped" }>
     >().toEqualTypeOf<never>();

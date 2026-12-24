@@ -102,6 +102,39 @@ const gasFor = Effect.fnUntraced(function* (call: Call.Call<unknown, unknown>, f
 });
 ```
 
+### A batch from a key
+
+`fee` above is for one transaction per call, which is how a key alone sends them. A key with
+[`Delegation.batching`](/reference/delegation/batching/) sends several calls as one transaction, and
+its price is another one. Price the one call it makes: the account calls itself, with the calls in
+the data.
+
+```ts {6-9}
+import { Effect } from "effect";
+import { type Address, Call, Delegation, Tx } from "@ethect/core";
+
+const priceOfBatch = (calls: ReadonlyArray<Call.Call<unknown, unknown>>, me: Address.Address) =>
+  Effect.gen(function* () {
+    const data = Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
+    return yield* Tx.estimate({ to: me, data }, { from: me }).pipe(
+      Tx.delegate(Delegation.simple7702.address),
+    );
+  });
+```
+
+`Tx.delegate` is for an account that does not delegate yet: the first batch pays for it. Leave it out
+once [`Delegation.of`](/reference/delegation/of/) says that it does.
+
+### Options piped around it
+
+| Piped | Does it hold? |
+| --- | --- |
+| `Tx.from`, `Tx.fields` | yes: `options.from` and `options.fields` win |
+| `Tx.delegate` | yes: the account runs the code of the contract from the first call on, and the first transaction pays for the authorization. `fields` holds none, since nobody signed one: pipe `Tx.delegate` after the send too |
+| `Call.stateOverride` | yes: the calls are measured on that state |
+| `Call.block`, `Call.blockOverride` | no: what a send costs is measured on the latest block |
+| `Call.from`, `Call.gas`, `Call.unbatched` | no: they speak of reads |
+
 ## An account that cannot pay
 
 The cost is asked most often by someone who cannot pay it, and that is when a node refuses to
@@ -180,6 +213,8 @@ counted with that limit, and one that is too low is found in its block.
 | Error | Reason | When |
 | --- | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `call` says which, `reason` is typed |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"signing"` | `fields` is a list, and not one set per call |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"creation"` | a deployment that carries authorizations or blobs, those of `Tx.delegate` included |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `"gas"` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing |
 | [`Signer.Error`](/reference/signer/#failures) | `"InsufficientFunds"` | the account cannot pay, on a node that takes no override |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |

@@ -13,6 +13,7 @@ import { chainId } from "../internal/chainId.ts";
 import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError } from "../signer/errors.ts";
+import { carrying, unsigned } from "../signer/local/authorizations.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { costs, summed } from "../tx/estimate.ts";
@@ -59,12 +60,22 @@ const operatorFee = Fn.optional(getOperatorFee);
 /** What the L1 may cost more before the transaction is in a block: twice. */
 const RISE = 2n;
 
+/**
+ * As long as a signature, and as hard to compress: the authorization that `Tx.delegate` adds is not
+ * signed yet, and its bytes are charged as those of the signed one.
+ */
+const SIGNATURE = {
+  r: "0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+  s: "0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+} as const;
+
 const sum = (parts: ReadonlyArray<bigint>): bigint =>
   parts.reduce((total, part) => total + part, 0n);
 
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
- * an L2. Sends nothing, needs no signer, and works even when the account cannot pay.
+ * an L2. Sends nothing, needs no signer, and works even when the account cannot pay. `Tx.delegate`
+ * and `Call.stateOverride` piped around it hold.
  *
  * ```text
  * service   Call.Reader, Transport
@@ -106,7 +117,7 @@ export const estimate: <
   | Call.Error,
   Call.Reader | Transport.Transport
 > = Effect.fnUntraced(function* (input: Input, options?: Tx.EstimateOptions) {
-  const { from, each } = yield* costs(input, options);
+  const { from, each, delegate } = yield* costs(input, options);
   const isNumbered = each.every(({ fields }) => fields.nonce !== undefined);
   const { chain, first } = yield* Effect.all(
     {
@@ -116,12 +127,16 @@ export const estimate: <
     { concurrency: "unbounded" },
   );
   // The oracle is given the transactions as they would be signed: their size is what is charged.
-  const serialized = yield* Effect.forEach(each, ({ call, fields }, index) =>
-    Effect.mapError(
-      Transaction.serialize({ ...call, nonce: first + index, ...fields, chainId: chain }),
+  const serialized = yield* Effect.forEach(each, ({ call, fields }, index) => {
+    const sent =
+      delegate === undefined || index > 0
+        ? fields
+        : carrying(fields, { ...unsigned(delegate, chain), ...SIGNATURE });
+    return Effect.mapError(
+      Transaction.serialize({ ...call, nonce: first + index, ...sent, chainId: chain }),
       ({ message }) => new TxUnsupported({ reason: "signing", message }),
-    ),
-  );
+    );
+  });
   const chargedFor = (gas: bigint) =>
     Effect.map(
       operatorFee(gas).at(GAS_PRICE_ORACLE),

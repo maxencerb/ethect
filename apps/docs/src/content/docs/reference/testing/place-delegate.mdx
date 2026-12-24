@@ -1,0 +1,86 @@
+---
+title: AnvilNode.placeDelegate
+description: Puts the contract a key batches through on an anvil chain, where every public chain has it. Several calls from a key are then one transaction in a test too.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Puts the contract a key batches through on an anvil chain, where every public chain has it. Several
+calls from a key are then one transaction in a test too.
+
+## Usage
+
+```ts {9}
+import { Effect, type Redacted } from "effect";
+import { type Call, Delegation, Signer, Tx } from "@ethect/core";
+import { AnvilNode } from "@ethect/core/testing";
+
+/** In a test: the calls as one transaction, from a key of the test. */
+const batched = (key: Redacted.Redacted, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.gen(function* () {
+    // a fresh anvil has no contract: without this line the batch is refused
+    yield* AnvilNode.placeDelegate(Delegation.simple7702);
+    const Payer = Signer.privateKey(key).pipe(Delegation.batching(Delegation.simple7702));
+    return yield* Tx.send(calls, { batch: "atomic" }).pipe(Effect.provide(Payer));
+  });
+```
+
+It acts on the node of the [`Transport`](/reference/transport/) in context: an anvil started
+with [`AnvilNode.layer`](/reference/testing/anvil-node/#layer), or any other. An anvil that forks a
+public chain has the contract already.
+
+### Another contract
+
+The code of [the other contracts](/reference/delegation/batching/#the-contracts) is not in ethect: the
+types refuse them here. Read it once from a chain that has it, keep it beside the test, and place it
+with [`Anvil.setCode`](/rpc/anvil/state/#setcode).
+
+```ts {8}
+import { Effect } from "effect";
+import { Delegation, type Hex } from "@ethect/core";
+import { Anvil, Eth } from "@ethect/core/rpc";
+
+const { address } = Delegation.metaMask;
+/** Once, on Ethereum: what to keep. */
+const read = Eth.getCode(address, "latest");
+const place = (code: Hex.Hex) => Anvil.setCode(address, code);
+```
+
+## Returns
+
+`Effect<void, Transport.Error, Transport>`
+
+Nothing. When it ends, the address of the delegate holds its code.
+
+## Parameters
+
+### delegate
+
+- **Type:** `Delegation.Simple7702`
+
+[`Delegation.simple7702`](/reference/delegation/batching/#the-contracts), and no other.
+
+## Behavior
+
+- **It deploys nothing.** The code is written at the address: no transaction, no block, and
+  no nonce is used.
+- **It lasts as long as the chain.** A node per test starts without it.
+- **It is the code Ethereum has at that address**: `Simple7702Account` 0.8 of eth-infinitism, under
+  the MIT licence.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`RpcError`](/reference/errors/rpc-error/) | the node refused: one that is not anvil has no `anvil_setCode` |
+| [`TransportError`](/reference/errors/transport-error/) | the node could not be reached |
+
+## Under the hood
+
+<Trace />
+
+One request to the node of the `Transport` in context.
+
+<Requests>
+  <Request to="node" method="anvil_setCode(delegate.address, its code)" />
+</Requests>
