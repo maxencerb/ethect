@@ -7,8 +7,11 @@
  * | `Transfer`, `Deposit` and `Withdrawal` of WETH9 | `balanceOf(account)` |
  * | `Transfer` of an ERC-721 | `ownerOf(id)`, and `balanceOf(account)`, which counts them |
  * | `TransferSingle`, `TransferBatch`, `Transfer` of an ERC-6909 | `balanceOf(account, id)` |
- * | `Approval` | `allowance(account, spender)`, or `getApproved(id)` |
+ * | `Approval` | `allowance(account, spender)`, and `getApproved` of the amount, an id in an ERC-404 |
+ * | `Approval` of an ERC-721 | `getApproved(id)`, and `ownerOf(id)`: it may have been of another owner |
  * | `ApprovalForAll` | `isApprovedForAll(account, operator)` |
+ * | `AuthorizedOperator` of an ERC-777 | `isOperatorFor(operator, account)` |
+ * | `OperatorSet` of an ERC-6909 | `isOperator(account, operator)` |
  */
 import { Result } from "effect";
 import { ether } from "../../contract/Ev.ts";
@@ -32,6 +35,10 @@ export const known = {
   allowance: "0xdd62ed3e",
   getApproved: "0x081812fc",
   isApprovedForAll: "0xe985e9c5",
+  /** `isOperatorFor(address,address)`, of ERC-777: the operator comes first. */
+  isOperatorFor: "0xd95b6371",
+  /** `isOperator(address,address)`, of ERC-6909. */
+  isOperator: "0xb6363cf2",
   approve: "0x095ea7b3",
   symbol: "0x95d89b41",
   decimals: "0x313ce567",
@@ -45,6 +52,10 @@ export const known = {
   Withdrawal: "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65",
   Approval: "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
   ApprovalForAll: "0x17307eab39ab6107e8899845ad3d59bd9653f200f220920489ca2b5937696c31",
+  /** `AuthorizedOperator(address,address)`, of ERC-777: the operator, then the holder. */
+  AuthorizedOperator: "0xf4caeb2d6ca8932a215a353d0703c326ec2d81fc68170f320eb2ab49e9df61f9",
+  /** `OperatorSet(address,address,bool)`, of ERC-6909. */
+  OperatorSet: "0xceb576d9f15e4e200fdb5096d64d5dfd667e16def20c1eefd14256d8e3faa267",
 } as const;
 
 /** The most gas one read may use: a contract that burns what it is given leaves gas for some more. */
@@ -57,7 +68,15 @@ const LITTLE = 100_000n;
  * take. `id` and `spender` are words, as the logs have them, and empty where there is none.
  */
 export interface Item {
-  readonly kind: "erc20" | "erc721" | "ids" | "allowance" | "approved" | "operator";
+  readonly kind:
+    | "erc20"
+    | "erc721"
+    | "ids"
+    | "allowance"
+    | "approved"
+    | "isApprovedForAll"
+    | "isOperatorFor"
+    | "isOperator";
   readonly token: Address.Address;
   readonly id: string;
   readonly spender: string;
@@ -116,8 +135,7 @@ export const namedBy =
     // the fields in their order, where those that are topics come first
     const fields = [...topics.slice(1).map((topic) => topic.slice(2)), ...words];
     if (token === ether || !fields.includes(account)) return [];
-    const [owner, spender] = fields;
-    const allowed = (kind: Item["kind"], id?: string) =>
+    const allowed = (kind: Item["kind"], id?: string, [owner, spender] = fields) =>
       owner === account && isOther(account, spender) ? [item(kind, token, id, spender)] : [];
     const isNft = topics.length === 4;
     switch (topics[0]) {
@@ -133,24 +151,42 @@ export const namedBy =
       case known.TransferBatch:
         return idsOf(words).map((id) => item("ids", token, id));
       case known.Approval:
-        return isNft ? allowed("approved", fields[2]) : allowed("allowance");
+        return isNft
+          ? allowed("approved", fields[2]).flatMap((each) => [each, held(each)])
+          : [...allowed("allowance"), ...allowed("approved", fields[2]).flatMap(doubted)];
       case known.ApprovalForAll:
-        return allowed("operator");
+        return allowed("isApprovedForAll");
+      case known.AuthorizedOperator:
+        return allowed("isOperatorFor", "", [fields[1]!, fields[0]!]);
+      case known.OperatorSet:
+        return allowed("isOperator");
       default:
         return [];
     }
   };
 
+/** Who has the id that is approved: what the owner before allowed is no right over the account's. */
+const held = ({ token, id }: Item): Item => ({ ...item("erc721", token, id), maybe: true });
+
+/** An approval of what may be an id: an ERC-404 takes one, and logs it, where an ERC-20 has an amount. */
+const doubted = (approved: Item): ReadonlyArray<Item> => [
+  { ...approved, maybe: true },
+  held(approved),
+];
+
+const approving = new RegExp(`^${known.approve}(.{64})(.{64})`);
+
 /** What an `approve` allows, before any log says so: an approval alone then takes one request. */
 export const allowedBy =
   (account: string) =>
   ({ to, data }: Encoded): ReadonlyArray<Item> => {
-    const spender = data.slice(10, 74);
-    return to &&
-      data.startsWith(known.approve) &&
-      spender.length === 64 &&
-      isOther(account, spender)
-      ? [{ ...item("allowance", to, "", spender), maybe: true }]
+    // data written by hand, or by the app of somebody else, may have capitals
+    const [, spender, id] = approving.exec(data.toLowerCase()) ?? [];
+    return to && isOther(account, spender)
+      ? [
+          { ...item("allowance", to, "", spender), maybe: true },
+          ...doubted(item("approved", to, id, spender)),
+        ]
       : [];
   };
 
@@ -164,7 +200,9 @@ export const readOf =
       ids: `${known.balanceOfId}${account}${id}`,
       allowance: `${known.allowance}${account}${spender}`,
       approved: `${known.getApproved}${id}`,
-      operator: `${known.isApprovedForAll}${account}${spender}`,
+      isApprovedForAll: `${known.isApprovedForAll}${account}${spender}`,
+      isOperatorFor: `${known.isOperatorFor}${spender}${account}`,
+      isOperator: `${known.isOperator}${account}${spender}`,
     };
     return { to: token, data: data[kind], value: MOST };
   };
@@ -180,7 +218,9 @@ export const describe = (to: Address.Address): ReadonlyArray<Packed> => [
  * that turns the text around. None when nothing is left.
  */
 const shown = (text: string): string | undefined => {
-  const characters = Array.from(text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim());
+  const characters = Array.from(
+    text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, "").trim(),
+  );
   const cut = characters.length > 32 ? `${characters.slice(0, 32).join("")}…` : characters.join("");
   return cut === "" ? undefined : cut;
 };
@@ -245,25 +285,38 @@ export const tell = (
   const unread: Array<Unread> = [];
   // the balance of a contract of NFTs counts them: how far each contract's ids move it
   const counted = new Set<Address.Address>();
+  const nfts = new Set<Address.Address>();
   const sums = new Map<Address.Address, bigint>();
   for (const reading of readings) {
     const { kind, token } = reading.item;
     const amounts = movedIn(reading);
     if (amounts === undefined) continue;
     if (kind === "erc20") counted.add(token);
+    if (kind === "approved") nfts.add(token);
     if (kind === "erc721" || kind === "ids") {
       sums.set(token, (sums.get(token) ?? 0n) + amounts.diff);
     }
   }
-  for (const reading of readings) {
-    const { item, before, after } = reading;
+  const owned = new Map(
+    readings.flatMap(({ item, before }) =>
+      item.kind === "erc721" ? [[item.token + item.id, before] as const] : [],
+    ),
+  );
+  for (const read of readings) {
+    const { item, after } = read;
     const { kind, token } = item;
+    // an id that was of somebody else: whom they allowed could take nothing from the account
+    const others = kind === "approved" && read.before === 1n && !owned.get(token + item.id);
+    const reading = others ? { ...read, before: 0n } : read;
+    const { before } = reading;
     const amounts = movedIn(reading);
     if (amounts === undefined) {
       const half = typeof before === "bigint" || typeof after === "bigint";
       // an id that nobody has, before or after: made and destroyed, or an amount that is a topic
       const told = kind === "erc721" && before === after && before === null && counted.has(token);
-      if (half || (!item.maybe && !told)) unread.push(unreadOf(item));
+      // an `approve` that no event tells of, in what has balances and approves no id
+      const silent = kind === "allowance" && counted.has(token) && !nfts.has(token);
+      if (half || silent || (!item.maybe && !told)) unread.push(unreadOf(item));
       continue;
     }
     const { symbol, decimals } = described.get(token) ?? {};
@@ -278,7 +331,7 @@ export const tell = (
           ? { _tag: "Token", ...right, amount: amounts.after, ...name, ...scale }
           : id !== ""
             ? { _tag: "Nft", ...right, id, ...name }
-            : { _tag: "Nfts", ...right, ...name },
+            : { _tag: "All", ...right, ...name },
       );
     } else if (amounts.diff !== 0n) {
       if (id !== "") changes.push({ _tag: "Nft", token, id, ...amounts, ...name });

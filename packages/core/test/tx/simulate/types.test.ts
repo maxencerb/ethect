@@ -225,7 +225,7 @@ describe("types of Tx.preview", () => {
         : never;
     const plain = Tx.preview(calls, { from: user });
     expectTypeOf<Approvals<typeof plain>>().toEqualTypeOf<
-      Tx.Approval.Token | Tx.Approval.Nft | Tx.Approval.Nfts
+      Tx.Approval.Token | Tx.Approval.Nft | Tx.Approval.All
     >();
     const described = Tx.preview(calls, { metadata: true });
     expectTypeOf<Approvals<typeof described>>().toEqualTypeOf<Tx.Approval.Described>();

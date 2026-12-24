@@ -134,7 +134,13 @@ const pay = { to: bob, value: 1n };
 /** What the node knows moves, 1 before and 3 after, but not ether, nor the target of the call. */
 const still: Finds = ({ to }) => (to === first || to === second ? undefined : word(5n));
 
-const ofId = Abi.parse([
+const erc777 = Abi.parse([
+  "function isOperatorFor(address operator, address tokenHolder) view returns (bool)",
+  "event AuthorizedOperator(address indexed operator, address indexed holder)",
+]);
+const erc6909 = Abi.parse([
+  "function isOperator(address owner, address spender) view returns (bool)",
+  "event OperatorSet(address indexed owner, address indexed spender, bool approved)",
   "event Transfer(address caller, address indexed sender, address indexed receiver, uint256 indexed id, uint256 amount)",
 ]);
 const weth = Abi.parse([
@@ -151,17 +157,21 @@ describe("Tx.preview: what a node answers", () => {
       allowance: Erc20.allowance.selector,
       getApproved: Erc721.getApproved.selector,
       isApprovedForAll: Erc721.isApprovedForAll.selector,
+      isOperatorFor: erc777.isOperatorFor.selector,
+      isOperator: erc6909.isOperator.selector,
       approve: Erc20.approve.selector,
       symbol: Erc20.symbol.selector,
       decimals: Erc20.decimals.selector,
       Transfer: Erc20.Transfer.topic,
       TransferSingle: Erc1155.TransferSingle.topic,
       TransferBatch: Erc1155.TransferBatch.topic,
-      TransferOfId: ofId.Transfer.topic,
+      TransferOfId: erc6909.Transfer.topic,
       Deposit: weth.Deposit.topic,
       Withdrawal: weth.Withdrawal.topic,
       Approval: Erc20.Approval.topic,
       ApprovalForAll: Erc721.ApprovalForAll.topic,
+      AuthorizedOperator: erc777.AuthorizedOperator.topic,
+      OperatorSet: erc6909.OperatorSet.topic,
     });
     assert.strictEqual(Erc721.Transfer.topic, known.Transfer);
     assert.strictEqual(Erc721.Approval.topic, known.Approval);
@@ -213,10 +223,30 @@ describe("Tx.preview: what a node answers", () => {
         logs: () => [log(first, topics, word(bob) + word(2n))],
         finds: still,
       }).provide(Tx.preview(pay, { from: alice }));
-      assert.deepStrictEqual(changes, [
-        { _tag: "Nft", token: first, id: 9n, before: 1n, after: 3n, diff: 2n },
-      ]);
+      const id = { _tag: "Nft", token: first, id: 9n, before: 1n, after: 3n, diff: 2n } as const;
+      assert.deepStrictEqual(changes, [id]);
       assert.deepStrictEqual(unread, []);
+      // a contract that counts them for `balanceOf(account)`: the count is no token
+      const counting = yield* node({
+        logs: () => [log(first, topics, word(bob) + word(2n))],
+        finds: still,
+      }).provide(Tx.preview({ to: first, data: "0x" }, { from: alice }));
+      assert.deepStrictEqual(counting.changes, [id]);
+    }),
+  );
+
+  it.effect("a contract that is no token is not said, unless it was named as one", () =>
+    Effect.gen(function* () {
+      const finds: Finds = ({ to }) => (to === first ? "reverts" : word(5n));
+      // a `Deposit` that names the account, of what has no balance
+      const logs = () => [log(first, [known.Deposit, word(alice)])];
+      const call = { to: first, data: "0x" } as const;
+      const vault = yield* node({ logs, finds }).provide(Tx.preview(call, { from: alice }));
+      assert.deepStrictEqual(vault.unread, []);
+      const named = yield* node({ logs, finds }).provide(
+        Tx.preview(call, { from: alice, tokens: [first] }),
+      );
+      assert.deepStrictEqual(named.unread, [{ token: first }]);
     }),
   );
 
@@ -324,6 +354,64 @@ describe("Tx.preview: what a node answers", () => {
         call: { returnData: `0x${word(1n)}` },
       }).provide(Tx.preview(Erc20(second).approve(bob, 1n), { from: alice }));
       assert.deepStrictEqual(unread, []);
+      // and of one that has balances, which says nothing of what it allows
+      const quiet = yield* node({
+        logs: () => [],
+        finds: ({ data }) => (held(data) ? word(5n) : "reverts"),
+        call: { returnData: `0x${word(1n)}` },
+      }).provide(Tx.preview(Erc20(second).approve(bob, 1n), { from: alice }));
+      assert.deepStrictEqual(quiet.unread, [{ token: second, spender: bob }]);
+    }),
+  );
+
+  it.effect("an approval of an id that only its event tells of, as a permit gives one", () =>
+    Effect.gen(function* () {
+      // what may be taken before the calls and after them, and who had the id before
+      const permitted = (topics: ReadonlyArray<string>, before: string, owner: string) =>
+        node({
+          logs: () => [log(first, topics, topics.length === 4 ? "" : word(7n))],
+          finds: ({ to, data }, after) =>
+            to !== first
+              ? word(5n)
+              : data.startsWith(known.getApproved)
+                ? after
+                  ? word(bob)
+                  : before
+                : data.startsWith(known.ownerOf)
+                  ? after
+                    ? word(alice)
+                    : owner
+                  : word(0n),
+        }).provide(Tx.preview(pay, { from: alice }));
+      const right = { _tag: "Nft", token: first, spender: bob, id: 7n } as const;
+      const nft = [known.Approval, word(alice), word(bob), word(7n)];
+      // it was there already, and it was there of another owner
+      assert.deepStrictEqual((yield* permitted(nft, word(bob), word(alice))).approvals, []);
+      assert.deepStrictEqual((yield* permitted(nft, word(bob), word(second))).approvals, [right]);
+      // an ERC-404 has the id where an ERC-20 has the amount
+      const hybrid = [known.Approval, word(alice), word(bob)];
+      assert.deepStrictEqual((yield* permitted(hybrid, word(0n), word(alice))).approvals, [right]);
+    }),
+  );
+
+  it.effect("an `approve` written with capitals, and one for the account itself", () =>
+    Effect.gen(function* () {
+      const approving = (spender: Address.Address) =>
+        node({
+          logs: () => [],
+          finds: ({ to, data }, after) =>
+            to === second && data.startsWith(known.allowance) ? word(after ? 9n : 0n) : word(5n),
+        }).provide(
+          Tx.preview(
+            { to: second, data: `0x095EA7B3${word(spender).toUpperCase()}${word(9n)}` },
+            { from: alice },
+          ),
+        );
+      const { approvals } = yield* approving(bob);
+      assert.deepStrictEqual(approvals, [
+        { _tag: "Token", token: second, spender: bob, amount: 9n },
+      ]);
+      assert.deepStrictEqual((yield* approving(alice)).approvals, []);
     }),
   );
 
@@ -422,11 +510,9 @@ describe("Tx.preview: what a node answers", () => {
       assert.deepStrictEqual(yield* nameOf("00".repeat(32), word(0n)), [none, 0]);
       assert.deepStrictEqual(yield* nameOf(text(" \n"), word(0n)), [none, 0]);
       // a line of its own, text that runs the other way, and a character that shows nothing
-      const [line, reversed, joiner] = [0x0a, 0x202e, 0x200b].map((code) =>
-        String.fromCodePoint(code),
-      );
-      const tricky = `US${line}${reversed}${joiner}DC`;
-      assert.deepStrictEqual(yield* nameOf(text(tricky), word(6n)), ["USDC", 6]);
+      const unseen = String.fromCodePoint(0x0a, 0x202e, 0x200b, 0x3164, 0x34f, 0xfe0f, 0x2800);
+      assert.deepStrictEqual(yield* nameOf(text(`US${unseen}DC`), word(6n)), ["USDC", 6]);
+      assert.deepStrictEqual(yield* nameOf(text(unseen), word(6n)), [none, 6]);
       const long = yield* nameOf(text("🦄".repeat(33)), word(6n));
       assert.deepStrictEqual(long, [`${"🦄".repeat(32)}…`, 6]);
     }),

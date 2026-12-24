@@ -305,7 +305,7 @@ export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit
   SimulateOptions,
   "method"
 > {
-  /** Whose balances are read. Default: the sender. */
+  /** Whose balances and approvals are read. Default: the sender. */
   readonly account?: Address.Address;
   /**
    * Tokens to read besides those the calls lead to: one that moves with no event, or one you
@@ -363,7 +363,7 @@ export declare namespace Change {
  * What somebody else may take from the account once the calls are done, and could not before.
  * What the calls use up or take back themselves is no approval.
  */
-export type Approval = Approval.Token | Approval.Nft | Approval.Nfts;
+export type Approval = Approval.Token | Approval.Nft | Approval.All;
 export declare namespace Approval {
   /** `spender` may take up to `amount` of an ERC-20 token, in its smallest unit. */
   interface Token {
@@ -379,9 +379,12 @@ export declare namespace Approval {
     readonly spender: Address.Address;
     readonly id: bigint;
   }
-  /** `spender` may take every NFT of a contract, those that come later too: an ERC-721 or an ERC-1155. */
-  interface Nfts {
-    readonly _tag: "Nfts";
+  /**
+   * `spender` may take all the account has in a contract, what comes later too: every NFT of an
+   * ERC-721, every id of an ERC-1155 or an ERC-6909, the balance of an ERC-777.
+   */
+  interface All {
+    readonly _tag: "All";
     readonly token: Address.Address;
     readonly spender: Address.Address;
   }
@@ -394,12 +397,12 @@ export declare namespace Approval {
   interface DescribedNft extends Nft {
     readonly symbol: string | undefined;
   }
-  /** Of every NFT, with what the contract says of itself: `undefined` when it does not say. */
-  interface DescribedNfts extends Nfts {
+  /** Of all of them, with what the contract says of itself: `undefined` when it does not say. */
+  interface DescribedAll extends All {
     readonly symbol: string | undefined;
   }
   /** An approval read with `metadata: true`. */
-  type Described = DescribedToken | DescribedNft | DescribedNfts;
+  type Described = DescribedToken | DescribedNft | DescribedAll;
 }
 
 /**

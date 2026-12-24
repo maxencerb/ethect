@@ -161,7 +161,7 @@ export const lines = Effect.gen(function* () {
           return `${approval.spender}: ${approval.amount} ${approval.symbol ?? approval.token}`;
         case "Nft":
           return `${approval.spender}: ${approval.symbol ?? approval.token} #${approval.id}`;
-        case "Nfts":
+        case "All":
           return `${approval.spender}: all of ${approval.symbol ?? approval.token}`;
       }
     }),

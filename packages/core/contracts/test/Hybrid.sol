@@ -9,8 +9,19 @@ contract Hybrid {
 
     mapping(address account => uint256) public balanceOf;
     mapping(uint256 tokenId => address) public ownerOf;
+    mapping(address owner => mapping(address spender => uint256)) public allowance;
+    mapping(uint256 tokenId => address) public getApproved;
 
     event Transfer(address indexed from, address indexed to, uint256 indexed tokenId);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    /// Allows an id when there is one of that number, and an amount otherwise, with one event for both.
+    function approve(address spender, uint256 value) external returns (bool) {
+        if (ownerOf[value] == msg.sender) getApproved[value] = spender;
+        else allowance[msg.sender][spender] = value;
+        emit Approval(msg.sender, spender, value);
+        return true;
+    }
 
     /// Gives `to` an amount and an id. Logs the id, and the amount too when `both`, with the event of an
     /// ERC-20: the same name and types as the other, and one topic less.
