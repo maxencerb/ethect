@@ -47,6 +47,11 @@ import * as Refusals from "../refusals.ts";
 export type Kept = {
   /** What it does, as one hash: `internal/content.ts`. */
   readonly content?: Hash.Hash;
+  /**
+   * What was there before, when this one was cut short: the node may have refused this one, and still
+   * have that.
+   */
+  readonly before?: ReadonlyArray<Hash.Hash>;
 } & (
   | {
       readonly hash: Hash.Hash;
@@ -334,6 +339,20 @@ const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined 
   return undefined;
 };
 
+/** What is kept at a nonce, or was before the one on its way. */
+const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
+  sent.get(nonce) ?? taken.get(nonce);
+
+/** The hashes of a transaction, and of what may be there in its place. */
+const hashesOf = (kept: Kept | undefined): ReadonlyArray<Hash.Hash> =>
+  kept === undefined
+    ? []
+    : [...(kept.hash === undefined ? [] : [kept.hash]), ...(kept.before ?? [])];
+
+/** The hashes the node may have at a nonce, of what was sent there from here. */
+export const hashesAt = (counter: Counter, nonce: number): ReadonlyArray<Hash.Hash> =>
+  hashesOf(keptAt(counter, nonce));
+
 /**
  * How long what the node said of a transaction is good for: two looks of a wait, in milliseconds.
  */
@@ -343,7 +362,8 @@ const SAID_FOR = 30_000;
  * What is known of a transaction that is in no block. What is at its nonce answers for it, itself
  * or what was sent in its place: one of the two is mined there, and that says what became of it.
  *
- * It answers for 30 seconds after the node took it or counted it. Then the wait asks the node
+ * It answers for as long as something is on its way to that nonce: the node may have it before it
+ * says so. Then for 30 seconds after the node took it or counted it. Then the wait asks the node
  * itself, by the hashes it has and by what is pending at the nonce: tx/wait/known.ts.
  */
 export const word = (
@@ -354,9 +374,10 @@ export const word = (
   const { missing } = counter;
   const at = nonceOf(counter, hash) ?? nonce;
   if (at === undefined) return undefined;
+  if (counter.taken.has(at)) return "here";
   if (missing?.nonce === at && missing.refused !== undefined) return missing.refused.error;
   const isRecent = (time: number) => now - time < SAID_FOR;
-  const kept = counter.sent.get(at) ?? counter.taken.get(at);
+  const kept = counter.sent.get(at);
   if (kept?.raw === undefined) {
     if (kept?.isTaken) return "elsewhere";
   } else if (isRecent(kept.at)) return "here";
@@ -372,9 +393,10 @@ export const word = (
  */
 export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
   // Lost, it takes what is kept at its nonce along, whatever that is: a wait that does not know of
-  // a raise asked for the first one, and the program may now sign the payment again. Not an
+  // a raise asked for the first one, and the program may now sign the payment again. What another
+  // raise on its way is to replace is kept too: it would be back when that one is refused. Not an
   // authorization: it is no payment, and the transaction it is in still waits.
-  const there = nonce === undefined ? undefined : counter.sent.get(nonce);
+  const there = nonce === undefined ? undefined : keptAt(counter, nonce);
   const isLost = became === "lost" && there !== undefined && !("of" in there);
   const kept = nonceOf(counter, hash) ?? (isLost ? nonce : undefined);
   const at = nonce ?? kept;
@@ -484,7 +506,8 @@ const place = <A extends Kept, E, R>(
           counter.taken.set(at, counter.sent.get(at));
           counter.sent.delete(at);
         }
-        return { holes, free, signed: undefined as Kept | undefined };
+        const had = nonces.filter((at) => counter.taken.get(at) !== undefined);
+        return { holes, free, had, signed: undefined as Kept | undefined };
       }),
       (going): Effect.Effect<A | undefined, E, R> =>
         going === undefined
@@ -507,17 +530,21 @@ const place = <A extends Kept, E, R>(
             // if the node has not got it: at this nonce it is no second payment, and the first one
             // must not come back. Anything else is not: a program whose timeout cut a payment may
             // sign it again at the next nonce, and both would be paid.
-            if (isInstead) return keep(counter, nonce, signed, count);
+            if (isInstead) {
+              const cut = { ...signed, before: hashesOf(before[0]![1]) };
+              return keep(counter, nonce, cut, count);
+            }
             // nor does anybody know which authorizations are there: the node says what follows
             for (const at of authorizedIn(counter, nonce)) counter.sent.delete(at);
             return;
           }
           if (isOut) mined(counter, nonce);
           // it went nowhere: refused, cut short before it was signed, or the nonce was used by then
-          for (const [at, kept] of before) if (kept !== undefined) counter.sent.set(at, kept);
-          for (const at of going.free) {
+          for (const [at, kept] of before) {
+            if (kept !== undefined) counter.sent.set(at, kept);
+            const isForgotten = kept === undefined && going.had.includes(at);
             // one above those handed out is still that
-            if (at >= counter.next) continue;
+            if (!(going.free.includes(at) || isForgotten) || at >= counter.next) continue;
             release(counter, at);
             // The counter never handed it out: another program, or this one before a reload, may
             // have something there. The node says so.

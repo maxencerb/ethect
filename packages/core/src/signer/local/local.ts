@@ -248,6 +248,7 @@ export const sender = (
           chainId: transaction.chainId,
           look: Look.ofWaits(counter),
           word: (asked, now) => Counter.word(counter, asked, now),
+          at: (nonce) => Counter.hashesAt(counter, nonce),
           quiet: Look.quiet(counter),
           over: (over) => Counter.over(counter, over),
         });

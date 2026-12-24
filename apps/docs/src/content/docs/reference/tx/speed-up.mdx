@@ -91,8 +91,10 @@ const cancel = pressed(Tx.cancel);
 
 - **Store what they give.** It has every hash that was sent, so a wait finds the one that is mined
   at once. With the pending of before, a wait finds it 10 seconds after it is mined. It goes on
-  while the node counts something at that nonce. A node counts nothing above a nonce it misses: the
-  wait can then end in a `Tx.Lost`, with the other one still out.
+  while the node has the other one: the signer that sent it from this program says its hash. After a
+  reload, or on another transport, it goes on while the node counts something at that nonce. A node
+  counts nothing above a nonce it misses: the wait can then end in a `Tx.Lost`, with the other one
+  still out.
 - **A page closed before it stored a cancellation does not know of it.** Press cancel again, not
   speed up.
 - **The text is trusted.** What it says was sent is what is sent again: keep it where only your
