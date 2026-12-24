@@ -382,6 +382,9 @@ anvil("a local signer signs a transaction", (it) => {
         _tag: "ExecutionReverted",
         data: "0xdeadbeef",
       });
+      // a refusal says why, as one of a send does
+      const poor = yield* Effect.flip(sign({ ...pay(bob.address), value: 10n ** 30n }));
+      assert.strictEqual(poor._tag === "SignerError" && poor.reason, "InsufficientFunds");
       const unsigned = yield* Effect.flip(sign(pay(bob.address), { type: "eip7702" }));
       assert.strictEqual(unsigned._tag === "TxUnsupported" && unsigned.reason, "signing");
       const other = yield* Effect.flip(sign(pay(bob.address), {}, bob.address));

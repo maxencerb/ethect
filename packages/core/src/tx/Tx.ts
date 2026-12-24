@@ -78,7 +78,7 @@ export interface EstimateOptions {
 
 /** What calls cost to send, in wei. What they transfer, their `value`, is not in it. */
 export interface Cost {
-  /** What they would cost in the next block. A label shows this one. */
+  /** What they cost at the price of the latest block. A label shows this one. */
   readonly fee: bigint;
   /**
    * The most they can cost when they are sent with `fields`: the gas limits at the fee caps.

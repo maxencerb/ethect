@@ -54,6 +54,13 @@ export const FEE = { maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: 0n };
 const SENDER = "0x0000000000000000000000000000000000000000" as Address.Address;
 
 /**
+ * What a pretended account holds: {@link FEE_CAP} for as much gas as a node can count, which is
+ * what Geth asks for where its operator set no limit. No more than that: a contract that reads
+ * the balance can still multiply it by 1e18 twice.
+ */
+export const BALANCE = 2n ** 128n;
+
+/**
  * The override that pays for a call that offers a fee: its sender has a balance
  * that pays any gas at any fee, for the length of that call. Whatever else
  * `under` says of that account stays.
@@ -61,7 +68,7 @@ const SENDER = "0x0000000000000000000000000000000000000000" as Address.Address;
 export const funding = (
   from: Address.Address = SENDER,
   under: StateOverride.StateOverride = {},
-): StateOverride.StateOverride => ({ ...under, [from]: { ...under[from], balance: 2n ** 200n } });
+): StateOverride.StateOverride => ({ ...under, [from]: { ...under[from], balance: BALANCE } });
 
 /** Whether a call reads the base fee: the call that carries it has to offer a fee. */
 export const readsFee = ({ state }: Request) => state?._tag === "baseFee";

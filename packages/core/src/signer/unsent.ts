@@ -14,11 +14,14 @@ import type { RpcError } from "../errors/RpcError.ts";
 import { SignerError } from "./errors.ts";
 import * as Refusals from "./refusals.ts";
 
-const said: Partial<Record<Refusals.Refusal, readonly [SignerError["reason"], string]>> = {
+/** A nonce that is used is the signer's to read, or stays the answer of the node. */
+type Said = Exclude<Refusals.Refusal, "nonceTooLow">;
+
+const said: Readonly<Record<Said, readonly [SignerError["reason"], string]>> = {
   insufficientFunds: ["InsufficientFunds", "The account cannot pay for the transaction"],
   feeTooLow: ["FeeTooLow", "The fee of the transaction is below what the network takes"],
   gasTooLow: ["GasTooLow", "The gas limit of the transaction is too low for it to start"],
-  alreadyKnown: ["AlreadyKnown", "The network already has this transaction"],
+  alreadyKnown: ["AlreadyKnown", "The network says it has this transaction"],
   replacementUnderpriced: [
     "ReplacementUnderpriced",
     "Another transaction waits at this nonce, and this one does not pay enough more to replace it",
@@ -27,10 +30,10 @@ const said: Partial<Record<Refusals.Refusal, readonly [SignerError["reason"], st
 
 /** Why a transaction was not taken, or `undefined` when the answer does not say it. */
 export const unsent = (error: RpcError): SignerError | undefined => {
-  const row = said[Refusals.of(error) ?? "nonceTooLow"];
-  return (
-    row && new SignerError({ reason: row[0], message: `${row[1]}: ${error.message}`, cause: error })
-  );
+  const refusal = Refusals.of(error);
+  if (refusal === undefined || refusal === "nonceTooLow") return undefined;
+  const [reason, message] = said[refusal];
+  return new SignerError({ reason, message: `${message}: ${error.message}`, cause: error });
 };
 
 /** A failure of a send, said as {@link unsent} says it when it is a node's refusal, and as it was otherwise. */

@@ -149,21 +149,21 @@ describe("Connection.connect", () => {
       assert.strictEqual(yield* failing(Effect.fail(unloaded)), unloaded);
       // what a wallet answers, by its code
       const codes = [
-        [4100, "SignerError Unauthorized"],
-        [4900, "SignerError Disconnected"],
-        [-32002, "SignerError RequestPending"],
-        [4200, "SignerError Unsupported"],
-        [-32000, "SignerError Unknown"],
+        [4100, "SignerError Unauthorized", "The wallet could not connect"],
+        [4900, "SignerError Disconnected", "The wallet could not connect"],
+        [-32002, "SignerError RequestPending", "The wallet could not connect"],
+        [4200, "SignerError Unsupported", "The wallet, or the network it uses, cannot connect"],
+        [-32000, "SignerError Unknown", "The wallet could not connect"],
       ] as const;
-      for (const [code, expected] of codes) {
+      for (const [code, expected, message] of codes) {
         const error = yield* failing(scripted({ eth_requestAccounts: refuses(code) }));
         assert.strictEqual(tagged(error), expected);
-        assert.include(error.message, "The wallet could not connect");
+        assert.include(error.message, message);
       }
       // accounts, and then no chain
       const chainless = yield* failing(scripted({ eth_requestAccounts: gives([alice]) }));
       assert.strictEqual(tagged(chainless), "SignerError Unsupported");
-      assert.include(chainless.message, "The wallet could not say which chain it is on");
+      assert.include(chainless.message, "cannot say which chain it is on");
       // what is no JSON-RPC at all: a provider that throws, one that answers nonsense
       const throwing = yield* failing({
         request: () => {
