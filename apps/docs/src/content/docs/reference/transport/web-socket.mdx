@@ -173,8 +173,10 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 
 - **One connection.** Every call and every subscription of the transport share it. Answers
   are matched to calls by id, compared as text: a node may echo `1` as `"1"`.
-- **A dropped connection fails the calls in flight** with `ConnectionLost`. They are not sent
-  again.
+- **A dropped connection fails the calls in flight** with `ConnectionLost`. The layer of the
+  chain [asks a read again](/reference/transport/retries/), on the next connection.
+- **A call has 30 seconds**, the wait for a connection included.
+  [`Transport.Timeout`](/reference/transport/retries/#timeout) sets it. The connection stays.
 - **A connection that lasted 5 seconds or more is replaced at once.** New calls wait for the
   new connection, and the `reconnect` schedule starts over.
 - **A failed attempt, or a connection that ended within 5 seconds of opening, is paced** by
@@ -196,7 +198,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 - **An error with no id goes to the call in flight** when there is exactly one. With several
   waiting, it is ignored.
 - **Closed with its scope.** The connection closes when the program the layer was provided to
-  ends.
+  ends. A call in flight then fails with `Closed`, and a subscription too.
 
 [Connection lifecycle](/concepts/connection-lifecycle/) walks through these cases in order.
 
@@ -206,5 +208,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 | --- | --- | --- |
 | `TransportError` | `Unreachable` | the connection cannot be opened, the last one ended within 5 seconds of opening and the next is not open yet, or the reconnect schedule has ended |
 | `TransportError` | `ConnectionLost` | the connection closed while the call was in flight, or the keep-alive went unanswered |
+| `TransportError` | `Timeout` | the node did not answer the call within `Transport.Timeout` |
+| `TransportError` | `Closed` | the layer was released while the call was in flight, or before it |
 | `TransportError` | `MalformedResponse` | the node answered the call with something that is not JSON-RPC, or sent text that is not JSON while the call was in flight |
 | `TransportError` | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |

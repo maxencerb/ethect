@@ -4,7 +4,7 @@ description: A transport that POSTs each call to a URL, with optional JSON-RPC b
 ---
 
 A transport that POSTs each call to a URL, with optional JSON-RPC batching. It uses the
-`HttpClient` in context, so headers, retries and proxies are set on that client.
+`HttpClient` in context, so headers and proxies are set on that client.
 
 ## Usage
 
@@ -108,36 +108,23 @@ const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.co
 Every request of the transport now carries `Authorization: Bearer my-api-key`.
 
 ### Retries
+A read that fails is asked again by the layer of the chain, up to three times over two seconds.
+What sends a transaction is not. [`Transport.Retries`](/reference/transport/retries/) changes it,
+for one call or for a program:
 
-`HttpClient.retryTransient` sends a request again when it fails in a way Effect considers
-transient, such as a `429` status.
-
-```ts {7-12}
-import { Effect, Layer, Schedule } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+```ts {5-7}
+import { Layer, Schedule } from "effect";
 import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
 
-const Retrying = Layer.effect(HttpClient.HttpClient)(
-  Effect.map(
-    HttpClient.HttpClient,
-    HttpClient.retryTransient({
-      schedule: Schedule.max([Schedule.exponential("200 millis"), Schedule.recurs(3)]),
-    }),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
-
-const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.com"))).pipe(
-  Layer.provide(Retrying),
-);
+// up to 5 more tries, one second apart
+const Slowly = Layer.succeed(Transport.Retries, {
+  schedule: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(5)]),
+});
 ```
 
-The retry happens below the transport: the call only fails when the schedule ends.
-
-:::caution[A retried request is sent twice]
-A node that received `eth_sendRawTransaction` and answered too late gets it again. Retry at
-this level only when every call of the transport is safe to repeat. Otherwise use
-`Effect.retry` on the read calls.
+:::caution[Not on the HTTP client]
+`HttpClient.retryTransient` works below the transport, which does not see it: it sends
+`eth_sendRawTransaction` again as it does a read, and each of the tries above makes its own.
 :::
 
 ## Returns
@@ -266,7 +253,8 @@ request is not sent.
 - **Ids count up from 0** for each transport that is built.
 - **An error status can still be an answer.** When a response has a non-2xx status and its
   body is a JSON-RPC response, the body is used: a `429` that carries a JSON-RPC error fails
-  with `RpcError`, not with `HttpStatus`.
+  with an `RpcError`, whose `http` keeps the status and the wait of `Retry-After`. Its reason is
+  `RateLimited`, whatever its code.
 - **An error that names no request is still the node's error.** A body whose `error` comes
   with a `null` id, or with none, fails the call with that `RpcError`.
 - **Batch answers are matched by id**, in any order. A call whose answer is missing from the
@@ -279,8 +267,8 @@ request is not sent.
   `Effect.all` and `concurrency: "unbounded"`. Calls run one after the other are one request
   each. See [Batching](/rpc/guides/batching/).
 - **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
-- **No timeout.** Interrupting the call, for example with `Effect.timeout`, aborts the HTTP
-  request.
+- **30 seconds for an answer**, its body included. [`Transport.Timeout`](/reference/transport/retries/#timeout)
+  sets it. A call that ran out of it, or that is interrupted, aborts the HTTP request.
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure,
   log or span of the transport holds anything of it: see [`url`](#url).
 - **A member of a merged transport is named by its host.** In
@@ -295,8 +283,9 @@ Their `reason` says which:
 | Reason | When |
 | --- | --- |
 | `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port |
-| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status` and `body`. |
-| `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`. |
+| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
+| `Timeout` | the node did not answer within `Transport.Timeout`: `rpc.example.com did not answer eth_call within 30s` |
+| `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`, and the message says how it starts. |
 | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |
 
 The `cause` of an `Unreachable` holds what the system said, such as `ECONNREFUSED` for a local

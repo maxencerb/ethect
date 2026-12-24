@@ -184,10 +184,8 @@ Two services are asked. The `Signer` signs in your program. The `Transport` give
 and takes the bytes unless `Tx.Broadcast` says otherwise.
 
 <Requests>
-  <Phase when="building the transport layer">
-    <Request to="node" method="eth_chainId">check that the node serves the configured chain</Request>
-  </Phase>
   <Phase when="`Block.watch`, over a WebSocket">
+    <Request to="node" method="eth_chainId">once, before the first subscription: the node serves the configured chain</Request>
     <Request to="node" method='eth_subscribe("newHeads")'>once: then each block is pushed</Request>
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>
   </Phase>

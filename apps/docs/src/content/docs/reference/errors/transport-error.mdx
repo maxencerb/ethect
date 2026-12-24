@@ -33,9 +33,11 @@ const head = Eth.blockNumber().pipe(
 | Reason | Fields | Means | Raised by |
 | --- | --- | --- | --- |
 | `Unreachable` | | No connection could be made, or the request could not be sent. | every transport |
-| `HttpStatus` | `status`, `body` | The server answered with a non-2xx status and a body that is not JSON-RPC. | HTTP |
+| `Timeout` | | The node did not answer within [`Transport.Timeout`](/reference/transport/retries/#timeout), 30 seconds by default. | HTTP, WebSocket, IPC |
+| `HttpStatus` | `status`, `body`, `retryAfter` (optional) | The server answered with a non-2xx status and a body that is not JSON-RPC. `retryAfter` is the wait it asks for, a `Duration`. | HTTP |
 | `ConnectionLost` | | The socket closed while the call was in flight. | WebSocket, IPC |
 | `MalformedResponse` | `body` | The answer is not valid JSON-RPC, or is missing. | every transport |
+| `Closed` | | The layer the transport comes from was released. | the layer of a chain, WebSocket, IPC |
 | `Unserializable` | | The request cannot be written as JSON, so nothing was sent. | HTTP, WebSocket, IPC |
 
 ```ts {6-11}
@@ -80,8 +82,13 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 ## Behavior
 
 - **Was the call executed?** `Unreachable` and `Unserializable` mean the node never received
-  it. After `ConnectionLost`, `HttpStatus` or `MalformedResponse` it may have: do not repeat a
-  call that sends a transaction without checking.
+  it. After `Timeout`, `ConnectionLost`, `Closed`, `HttpStatus` or `MalformedResponse` it may
+  have: do not repeat a call that sends a transaction without checking.
+- **A node on another chain is `Unreachable`.** Its message is
+  `The transport rpc.example.com given for chain 1 is on chain 8453`, and its `cause` a
+  [`TransportUnknownChain`](/reference/transport/chains/#unknownchain).
+- **The message of a `MalformedResponse` says how the answer starts**, by its first 100
+  characters: an HTML page shows as one.
 - **An error status with a JSON-RPC body is not `HttpStatus`.** The body is read, and a
   JSON-RPC error in it is an [`RpcError`](/reference/errors/rpc-error/).
 - **EIP-1193.** A provider that rejects with something other than a JSON-RPC error object is
@@ -96,18 +103,20 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 
 ### Retrying
 
-Retry on the reasons that are safe for the call at hand.
+The layer of a chain asks a read again after `Unreachable`, `ConnectionLost` and the statuses of
+a server in trouble: see [`Transport.Retries`](/reference/transport/retries/). For anything
+beyond that, retry on the reasons that are safe for the call at hand.
 
 ```ts {6-10}
 import { Effect, Schedule } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-// A read: repeating it cannot do harm.
+// A node that is slow today: a read that ran out of time is asked again, twice.
 const head = Eth.blockNumber().pipe(
   Effect.retry({
-    while: (error) => error._tag === "TransportError",
-    schedule: Schedule.exponential("200 millis"),
-    times: 3,
+    while: (error) => error._tag === "TransportError" && error.reason._tag === "Timeout",
+    schedule: Schedule.spaced("5 seconds"),
+    times: 2,
   }),
 );
 ```

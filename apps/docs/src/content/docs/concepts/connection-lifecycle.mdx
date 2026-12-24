@@ -42,11 +42,17 @@ ends. Each request carries an id, so answers can come back in any order.
 | a connection drops within 5 seconds of opening | fails with `ConnectionLost` | fails at once with `Unreachable` | waits, then is issued again |
 | an attempt to connect fails | | fails at once with `Unreachable` | waits |
 | the reconnect schedule has ended | | fails with `Unreachable` | fails with `Unreachable` |
+| the layer is released | fails with `Closed` | fails with `Closed` | fails with `Closed` |
 
-- **A call is never sent twice.** One that was in flight when the connection dropped fails.
-  The transport cannot know whether the node executed it, so repeating it is your decision.
-- **Calls do not queue while the node is away.** They fail at once, so a program finds out
-  instead of hanging. A URL the socket cannot use counts as a node that is away.
+- **The connection never repeats a call.** One that was in flight when it dropped fails: the
+  node may have executed it. The layer of the chain then asks a read again, up to three times
+  over two seconds, on the new connection. What sends, signs or asks a person is not sent
+  again. See [what a transport does by default](/guides/transports/#what-a-transport-does-by-default).
+- **Calls do not queue while the node is away.** They fail at once, and after those tries the
+  program finds out instead of hanging. A URL the socket cannot use counts as a node that is
+  away.
+- **A call has 30 seconds**, the wait for a connection included. It then fails with `Timeout`,
+  and the connection stays. [`Transport.Timeout`](/reference/transport/retries/#timeout) sets it.
 - **Subscriptions do wait.** A stream stays open across the outage and carries on when the
   connection is back. One whose `eth_subscribe` was not answered yet is issued again too.
 

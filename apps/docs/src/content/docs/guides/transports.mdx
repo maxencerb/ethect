@@ -43,9 +43,10 @@ Three things make the layer of `main.ts`.
 | `mainnet.pipe(Transport.http(url))` | mainnet, reached at that URL |
 | `Transport.layer(…)` | the `Layer` the program is provided with: the transport, and the [reader](/reference/call/reader/) that sends reads |
 
-- **The node is asked which chain it is on, once.** When the layer is built, with
-  `eth_chainId`. The URL of another chain fails there with `TransportUnknownChain`, before
-  anything is read from it.
+- **The node is asked which chain it is on, once.** With the first request, by `eth_chainId`.
+  Building the layer asks nothing, so a node that is away does not stop a program from
+  starting. The URL of another chain fails that request and every other one: nothing read from
+  it reaches the program, and nothing is sent to it.
 - **The chain says what is true of every node of it**: where Multicall3 is, and how often a
   block comes. The transport starts with that, and does not have to find it out. See
   [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
@@ -108,7 +109,7 @@ Start with HTTP. Move to a socket when you need events pushed, or a
 ### HTTP
 
 `main.ts` above. The transport POSTs each call with the `HttpClient` you give it, and
-`FetchHttpClient.layer` uses the global `fetch`. Headers, retries and
+`FetchHttpClient.layer` uses the global `fetch`. Headers and
 [batching](/rpc/guides/batching/) are on the [`Transport.http`](/reference/transport/http/)
 page.
 
@@ -268,27 +269,55 @@ await runtime.dispose();
 | an app that runs effects from event handlers | in a `ManagedRuntime`, and run every effect through it |
 | a test | in the test's layer: see [Testing](/guides/testing/) |
 
-## Timeouts and retries
+## What a transport does by default
 
-No transport gives up on a slow call, or sends a failed one again to the same node. Both are
-one line on the call, where you know whether repeating is safe.
+A public node refuses a request now and then, and a connection drops. The layer of a chain
+asks a read again, and gives up on a node that says nothing.
 
-```ts {6-11}
-import { Effect, Schedule } from "effect";
+| What happened | Asked again | How many times | Over |
+| --- | --- | --- | --- |
+| a read, and the node is over its rate | yes | up to 3 more | about 2 seconds: 250 ms, 500 ms, 1 s |
+| a read, and the node was not reached, or the connection was lost | yes | up to 3 more | the same |
+| a read, and the server is in trouble: HTTP 408, or 500 and more | yes | up to 3 more | the same |
+| any of the three, and the server says how long to wait | yes, after that wait | up to 3 more | up to 10 seconds each. A longer wait fails at once |
+| several nodes, and one of them failed | yes, [the next node](#several-nodes-for-a-chain) | once for each | at once. The pauses come when all of them failed |
+
+| Never asked again | Why |
+| --- | --- |
+| a transaction, a signature, a prompt of a wallet | the first one may have arrived: a second may be a second payment, or a second prompt. [`Signer.privateKey`](/reference/signer/private-key/) sends its signed bytes again itself: they are one transaction, however often they arrive |
+| a revert, bad params, any other answer of the node | the answer would be the same |
+| a node that said nothing for 30 seconds | it may still be working on it. The failure is `Timeout` |
+| a node on another chain | it is a mistake in the URL |
+
+| To change it | Write |
+| --- | --- |
+| ask once | `Effect.provideService(Transport.Retries, { when: () => false })` |
+| ask more, or at another pace | `Effect.provideService(Transport.Retries, { schedule })` |
+| give a node more time, or less | `Effect.provideService(Transport.Timeout, "2 minutes")` |
+
+Each line is for what it is piped on: a call, or a part of a program.
+
+```ts {8-9}
+import { Effect, Layer, Schedule } from "effect";
+import { Transport } from "@ethect/core";
 import { supply } from "./supply";
 
-const patient = supply.pipe(
-  // a read: safe to repeat
-  Effect.retry({
-    while: (error) => error._tag === "TransportError",
-    schedule: Schedule.exponential("200 millis"),
-    times: 3,
-  }),
-  Effect.timeoutOption("5 seconds"), // None when the node took too long
+// a number on a page: shown now, or not at all
+const quick = supply.pipe(
+  // the two lines of the table
+  Effect.provideService(Transport.Timeout, "2 seconds"),
+  Effect.provideService(Transport.Retries, { when: () => false }),
 );
+
+// a job that runs at night: up to 8 more tries, over two minutes. As a layer, for all of it
+const Stubborn = Layer.succeed(Transport.Retries, {
+  schedule: Schedule.max([Schedule.exponential("500 millis"), Schedule.recurs(8)]),
+});
 ```
 
-A timeout interrupts the call: over HTTP the request is aborted.
+[`Transport.Retries`](/reference/transport/retries/) has the methods that count as reads, and
+which failures are worth another try. A limit on everything, pauses included, is
+`Effect.timeout`: it interrupts the call, and over HTTP the request is aborted.
 
 ## Measure a transport
 

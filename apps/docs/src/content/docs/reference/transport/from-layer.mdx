@@ -137,10 +137,15 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
 ## Behavior
 
 - **The layer is asked which chain it is on.** `Transport.layer` and `Transport.chains` send
-  it `eth_chainId` once. A layer that answers another chain is refused with
-  [`TransportUnknownChain`](/reference/transport/chains/#unknownchain).
-- **A layer that does not answer `eth_chainId` is not refused.** A mock that fails every
-  method it does not know is used unchecked.
+  it `eth_chainId` once, with the first request. One that answers another chain fails every
+  request, [as a node does](/reference/transport/layer/#behavior).
+- **A layer that has no `eth_chainId` is not refused.** A mock that answers it with an
+  `RpcError`, as any method it does not know, is used.
+- **It has the retries of its chain, and no time limit.** A read it fails with a
+  [transient](/reference/transport/retries/#istransient) failure is asked again. A mock that
+  must be asked once is provided with
+  [`Transport.Retries`](/reference/transport/retries/#usage). `Transport.Timeout` is of the
+  transports that reach a node: yours has its own.
 - **What the chain sets applies to it.** The layer is the transport of the chain: reads
   through it know [where Multicall3 is and how often blocks come](/reference/transport/layer/#what-the-chain-sets).
   A wrapper put around the built `Transport`, after the chain, is another transport: it knows
@@ -156,11 +161,11 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
 <Trace />
 
 <Requests>
-  <Phase when="the layer of the chain is built">
+  <Phase when="the first request">
     <Request to="other" label="your layer" method="eth_chainId" />
     <Case when="the id of the chain">kept: the chain of your layer is known</Case>
-    <Case when="another id" fails="`TransportUnknownChain`" />
-    <Case when="a failure">your layer is used unchecked</Case>
+    <Case when="another id" fails="`TransportError`, for every request" />
+    <Case when="an `RpcError`">your layer cannot say its chain: it is used</Case>
   </Phase>
   <Phase when="every request after that">
     <Request to="other" label="your layer" method="request(method, params)">as the program sent it</Request>

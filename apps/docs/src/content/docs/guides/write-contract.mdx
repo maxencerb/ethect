@@ -65,7 +65,7 @@ transaction. The receipt tells you which block included it, and
 
 <Requests>
   <Phase when="Read the balance">
-    <Request to="node" method="eth_chainId">once when checking the chain</Request>
+    <Request to="node" method="eth_chainId">once, with the first read</Request>
     <Request to="node" method='eth_call({ to, data }, "latest")' />
   </Phase>
   <Phase when="Prepare and submit the transfer">

@@ -60,7 +60,7 @@ layers come from.
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` when the layer is built, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). A chain given without a transport is asked over HTTP at its public URL. |
+| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` with the first request, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). A chain given without a transport is asked over HTTP at its public URL. |
 | [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app on several, as a list. See [Several chains](#several-chains). |
 | [`Transport.bare(chain)`](/reference/transport/layer/#bare) | layer | The transport alone, without the reader. For a program that reads no contract, or picks its reader. |
 | [`Transport.bareChains(chains)`](/reference/transport/chains/#barechains) | layer | The chains alone, without the reader. |
@@ -186,6 +186,15 @@ at once, and each part of the program says which chain it is on.
 | [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
 
+## When a request fails
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Transport.Retries`](/reference/transport/retries/) | reference | Which failed requests are sent again, and after which pauses. A read is, up to 3 more times over two seconds. What sends or signs never is. |
+| [`Transport.Timeout`](/reference/transport/retries/#timeout) | reference | How long a node has to answer one request: 30 seconds. |
+| [`Transport.isTransient`](/reference/transport/retries/#istransient) | function | Whether the same request may be answered in a moment: the default `when` of `Transport.Retries`. |
+| [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | function | Whether another node may answer: the default `when` of `Transport.fallback` and `Transport.weighted`. |
+
 ## Types
 
 | Type | Is |
@@ -201,7 +210,7 @@ at once, and each part of the program says which chain it is on.
 | `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.custom`](/reference/transport/fallback/#custom) is given |
 | `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) and `Transport.wrapSubscriptions` give: a function of a chain, alone or with its transport, that gives the chain with its transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs. It is no `Transport.Connector` |
 | `Transport.Self` | what the `request` of a wrap and the `subscribe` of a wrap of subscriptions [are told](/reference/transport/wrap/#self): `{ chain, transport, model }` |
-| `Transport.When` | whether a failure is worth asking another member: `(error: Transport.Error) => boolean` |
+| `Transport.When` | whether a failure is worth asking again, of another member or of the same node: `(error: Transport.Error) => boolean` |
 | `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `when` and `cooldown` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
 | `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) |
@@ -223,10 +232,8 @@ at once, and each part of the program says which chain it is on.
   [Transports](/guides/transports/#provide-it-once).
 - **A transport is scoped.** A socket transport closes its connection when the scope that
   built its layer closes, which is when the program it was provided to ends.
-- **No timeout.** No transport gives up on a slow call. Use `Effect.timeout` on the call.
-- **No retry.** A failed call is not sent again to the same node. Use `Effect.retry` on the
-  calls that are safe to repeat, and [`Transport.fallback`](/reference/transport/fallback/) to
-  ask another node.
+- **A read that fails is asked again, and what sends is not.** The table of all that a transport
+  does by default is in [the guide](/guides/transports/#what-a-transport-does-by-default).
 
 [Custom transports](/guides/custom-transports/) shows how to write a layer that provides these
 services, and [`Transport.fromLayer`](/reference/transport/from-layer/) gives it to a chain.
