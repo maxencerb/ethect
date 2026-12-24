@@ -45,13 +45,6 @@ const feeOf = (execution: bigint, l1: bigint, operator: bigint): Fee => ({
   total: execution + l1 + operator,
 });
 
-/** The price of a unit of gas now, under these fees. */
-const priceOf = (fees: Fees.Fees, base: bigint): bigint => {
-  if (fees.gasPrice !== undefined) return fees.gasPrice;
-  const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
-  return base + tip < cap ? base + tip : cap;
-};
-
 /** The oracles made before a chain could have a fee of its operator do not have this. */
 const operatorFee = Fn.optional(getOperatorFee);
 
@@ -109,7 +102,7 @@ export const estimate: <A, E, F>(
     operator: operatorFee(asked.gas).at(GAS_PRICE_ORACLE),
   });
   const asks = Option.getOrElse(operator, () => 0n);
-  return { gas: asked.gas, ...feeOf(asked.gas * priceOf(fees, base), l1, asks) };
+  return { gas: asked.gas, ...feeOf(asked.gas * Fees.priceOf(fees, base), l1, asks) };
 });
 
 /**

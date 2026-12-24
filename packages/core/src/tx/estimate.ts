@@ -60,10 +60,9 @@ const gasOf = (
 /** What a transaction pays for one unit of gas: now, and at most. */
 const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market) {
   const fees = yield* Fees.of(fields, market);
-  if (fees.gasPrice !== undefined) return { fees, price: fees.gasPrice, cap: fees.gasPrice };
-  const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
-  const base = yield* market.base;
-  return { fees, price: base === undefined || base + tip > cap ? cap : base + tip, cap };
+  // a transaction with one price does not read the base fee
+  const base = fees.gasPrice === undefined ? yield* market.base : undefined;
+  return { fees, price: Fees.priceOf(fees, base), cap: fees.gasPrice ?? fees.maxFeePerGas ?? 0n };
 });
 
 /**

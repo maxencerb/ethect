@@ -145,12 +145,6 @@ export const measurable = (
     ? Effect.fail(unsupported("on this chain it gives the limit of a call as what the call used"))
     : Effect.void;
 
-/**
- * What a frame needs, from what it used: half as much again. A refund lowers what is used below
- * what had to be there, and a call passes on 63/64 of what it has at most.
- */
-export const enough = (used: bigint): bigint => (used * 3n) / 2n;
-
 /** What one simulated call used, or why it failed. */
 export const usedBy = (
   call: Simulate.Call,
