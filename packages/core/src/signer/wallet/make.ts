@@ -70,16 +70,17 @@ export const make = (
 ): Effect.Effect<Both, never, Scope.Scope> =>
   Effect.gen(function* () {
     const { wallet, chain, accounts } = yield* linked(provider, options.onWrongChain);
+    const capabilities = yield* Capabilities.make(
+      provider,
+      wallet,
+      options.capabilitiesRequestTimeout ?? "3 seconds",
+    );
     return {
       signer: { accounts, ...Signing.messages(wallet, chain) },
       sender: {
         accounts,
-        capabilities: yield* Capabilities.make(
-          provider,
-          wallet,
-          options.capabilitiesRequestTimeout ?? "3 seconds",
-        ),
-        submit: Submit.make(wallet, chain),
+        capabilities,
+        submit: Submit.make(wallet, chain, capabilities),
         status: Status.make(wallet),
         signTransaction: Signing.transaction(wallet, chain),
       },

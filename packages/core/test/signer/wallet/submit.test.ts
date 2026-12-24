@@ -311,13 +311,15 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const script = {
         eth_sendTransaction: refuses(4200, said),
         wallet_sendCalls: refuses(4200, said),
+        wallet_getCapabilities: gives({ "0x1": { atomic: { status: "supported" } } }),
       };
       const alone = yield* outcome(script, { ...submission, calls: [creation] });
       const batched = yield* outcome(script, { ...several, calls: [transfer, creation] });
       for (const { as, error } of [alone, batched]) {
         assert.strictEqual(as, "TxUnsupported creation");
-        assert.include(error.message, "Deploy.deterministic");
-        assert.include(error.message, said);
+        assert.isTrue(error.message.startsWith(said), error.message);
+        assert.include(error.message, "may create no contract");
+        assert.include(error.message, "deploy through a factory contract");
       }
       // any other refusal is what it was
       const other = { eth_sendTransaction: refuses(-32000), wallet_sendCalls: refuses(5760) };
@@ -328,12 +330,34 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
+  it.effect("4200 to it in a batch is atomic, from a wallet that is not known to batch", () =>
+    Effect.gen(function* () {
+      // it creates contracts, and has no wallet_sendCalls
+      const able = { eth_sendTransaction: gives(HASH), wallet_sendCalls: refuses(4200) };
+      const optional = { paymasterService: { url: "https://example.com", optional: true } };
+      const deployment = { ...submission, calls: [creation], capabilities: optional };
+      const answers = [
+        {},
+        { wallet_getCapabilities: gives({}) },
+        { wallet_getCapabilities: gives({ "0x1": { atomic: { status: "unsupported" } } }) },
+        { wallet_getCapabilities: refuses(4100) },
+      ];
+      for (const answer of answers) {
+        const failed = yield* outcome({ ...able, ...answer }, deployment);
+        assert.strictEqual(failed.as, "TxUnsupported atomic");
+        assert.notInclude(failed.error.message, "contract");
+      }
+    }),
+  );
+
   it.effect("4200 to a transaction with fields set is TxUnsupported atomic", () =>
     Effect.gen(function* () {
-      const script = { eth_sendTransaction: refuses(4200) };
+      const script = { eth_sendTransaction: refuses(4200, "the wallet's own words") };
       const fields = { nonce: 4, gas: undefined };
       const failed = yield* outcome(script, { ...submission, fields });
       assert.strictEqual(failed.as, "TxUnsupported atomic");
+      assert.isTrue(failed.error.message.startsWith("the wallet's own words"));
+      assert.include(failed.error.message, "may decide the fields of a transaction itself");
       assert.include(failed.error.message, "nonce is set");
       // fields that are all left to the wallet are no fields
       const unset = yield* outcome(script, { ...submission, fields: { gas: undefined } });
