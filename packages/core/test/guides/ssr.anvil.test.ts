@@ -1,10 +1,12 @@
+import { NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
-import { Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { anvil as local } from "../../src/chains.ts";
+import { Effect, Exit, Layer, ManagedRuntime, Option, Redacted, Stream } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { base, mainnet } from "../../src/chains.ts";
+import { Ens } from "../../src/ens.ts";
 import { Address, Call, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { AnvilNode, TestWallet } from "../../src/testing.ts";
+import { AnvilNode, TestSigner, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import { announcing } from "../wallets/app.ts";
 import { asked, type Ethect, ethect, eventually, last, reasonOf } from "./ethect.ts";
@@ -113,30 +115,76 @@ const account = (app: Ethect, initial: Connection.State) => {
 
 // --- `server.ts` -----------------------------------------------------------------------------
 
-const server = (url: string) => {
-  // The layers of one request: the cookie is the state, and there is no wallet.
-  const Server = (cookies: string | null) =>
-    Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
-      Layer.provideMerge(Wallets.of([])),
-      Layer.provideMerge(Transport.layer(local.pipe(Transport.http(url)))),
-      Layer.provide(FetchHttpClient.layer),
-    );
+/** Every request of a server, by the node it goes to. */
+type Sent = Array<{ readonly url: string; readonly method: string }>;
 
-  // The account of the cookie and its balance, or nothing.
-  const header = Effect.gen(function* () {
-    const state = yield* Connection.get;
-    const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
-    return account && { account, balance: yield* Call.balance(account) };
-  });
+/** The nodes of a server, with what is sent to them. The page has URLs, one of them a secret. */
+const nodes = (urls: { readonly mainnet: string; readonly base: string }, sent: Sent) => {
+  // The names of a visitor can lead to a server they chose: no redirect is followed.
+  const Client = FetchHttpClient.layer.pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+  );
+  const Http = Layer.effect(HttpClient.HttpClient)(
+    Effect.map(HttpClient.HttpClient, (client) =>
+      HttpClient.mapRequest(client, (request) => {
+        const { body } = request;
+        if (body._tag === "Uint8Array") {
+          for (const { method } of [JSON.parse(new TextDecoder().decode(body.body))].flat()) {
+            sent.push({ url: request.url, method });
+          }
+        }
+        return request;
+      }),
+    ),
+  ).pipe(Layer.provide(Client));
 
+  // What lives as long as the server: its nodes, the names, and what their reads keep.
+  return Ens.layer().pipe(
+    Layer.provide(Transport.fromChains(mainnet)),
+    Layer.provideMerge(
+      Transport.chains([
+        mainnet.pipe(Transport.http(Redacted.make(urls.mainnet))),
+        base.pipe(Transport.http(urls.base)),
+      ]),
+    ),
+    Layer.provide(Http),
+  );
+};
+
+// What lives as long as a request: its visitor. The cookie is the state, and there is no wallet.
+const Visitor = (cookies: string | null) =>
+  Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
+    Layer.provideMerge(Wallets.of([])),
+  );
+
+// The account of the cookie, its name and what it holds, or nothing.
+const header = Effect.gen(function* () {
+  const state = yield* Connection.get;
+  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
+  if (account === undefined) return undefined;
+  const [name, onMainnet, onBase] = yield* Effect.all(
+    [
+      Ens.name(account).pipe(Effect.orElseSucceed(() => Option.none<string>())),
+      Call.balance(account).pipe(Transport.on(mainnet)),
+      Call.balance(account).pipe(Transport.on(base)),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return { account, name: Option.getOrUndefined(name), onMainnet, onBase };
+});
+
+/** `load`, on a server that started: its runtime is made once, and stops with the test. */
+const server = Effect.fnUntraced(function* (urls: Parameters<typeof nodes>[0], sent: Sent = []) {
+  const runtime = ManagedRuntime.make(nodes(urls, sent));
+  yield* Effect.addFinalizer(() => runtime.disposeEffect);
   return (request: Request) =>
-    Effect.runPromise(
+    runtime.runPromise(
       header.pipe(
-        Effect.provide(Server(request.headers.get("cookie"))),
-        Effect.orElseSucceed(() => undefined), // the node did not answer: render without it
+        Effect.provide(Visitor(request.headers.get("cookie"))),
+        Effect.orElseSucceed(() => undefined), // a node did not answer: render without it
       ),
     );
-};
+});
 
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
 
@@ -403,32 +451,57 @@ anvil("guide: render on the server", (it) => {
     }),
   );
 
-  it.effect("server.ts: the account of the cookie and its balance, one request at a time", () =>
+  it.effect("server.ts: nodes for the life of the server, and a visitor for each request", () =>
     Effect.gen(function* () {
-      const { alice, bob, document } = yield* visited;
-      const load = server((yield* AnvilNode.AnvilNode).httpUrl);
-      const first = yield* Effect.promise(() => load(requestOf(document.cookie)));
-      assert.deepStrictEqual(first, {
-        account: alice,
-        balance: yield* Eth.getBalance(alice, "latest"),
+      const [alice, bob] = TestSigner.accounts;
+      const [one, two] = yield* Effect.all(
+        ["1", "8453"].map((id) => AnvilNode.make({ args: ["--chain-id", id] })),
+        { concurrency: "unbounded" },
+      );
+      const urls = { mainnet: one!.httpUrl, base: two!.httpUrl };
+      const sent: Sent = [];
+      const load = yield* server(urls, sent);
+      const cookieFor = (account: Address.Address) =>
+        Connection.toCookie({
+          status: "reconnecting",
+          wallet: "io.metamask",
+          accounts: [account],
+          chainId: 1,
+        });
+      const shownTo = (account: Address.Address) => ({
+        account,
+        name: undefined, // these nodes have no names
+        onMainnet: 10n ** 22n,
+        onBase: 10n ** 22n,
       });
-      // Another visitor, at the same time: the layers of a request are its own.
-      const other = `{"v":1,"wallet":"io.metamask","accounts":["${bob}"],"chainId":1}`;
+      const asking = (method: string) => sent.filter((request) => request.method === method);
+
+      // Nothing is read for a visitor who was never here.
+      assert.isUndefined(yield* Effect.promise(() => load(requestOf(undefined))));
+      assert.deepStrictEqual(sent, asking("eth_chainId"));
+
+      const first = yield* Effect.promise(() => load(requestOf(cookieFor(alice))));
+      assert.deepStrictEqual(first, shownTo(alice));
+      assert.sameDeepMembers(
+        asking("eth_chainId"),
+        Object.values(urls).map((url) => ({ url, method: "eth_chainId" })),
+      );
+
+      // Visitors at the same time: each has the account of their own cookie.
       const [mine, theirs, nobody] = yield* Effect.promise(() =>
         Promise.all([
-          load(requestOf(document.cookie)),
-          load(requestOf(`connection=${encodeURIComponent(other)}`)),
-          // a request with no cookie has no header
+          load(requestOf(cookieFor(alice))),
+          load(requestOf(cookieFor(bob))),
           load(requestOf(undefined)),
         ]),
       );
-      assert.deepStrictEqual(
-        [mine && mine.account, theirs && theirs.account, nobody],
-        [alice, bob, undefined],
-      );
-      // A node that does not answer: the page renders without the balance.
-      const down = server("http://127.0.0.1:1");
-      assert.isUndefined(yield* Effect.promise(() => down(requestOf(document.cookie))));
-    }),
+      assert.deepStrictEqual([mine, theirs, nobody], [shownTo(alice), shownTo(bob), undefined]);
+      // The nodes are those of before: no request asked them again where they are.
+      assert.lengthOf(asking("eth_chainId"), 2);
+
+      // A node that does not answer: the page renders without what it shows.
+      const down = yield* server({ ...urls, base: "http://127.0.0.1:1" });
+      assert.isUndefined(yield* Effect.promise(() => down(requestOf(cookieFor(alice)))));
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

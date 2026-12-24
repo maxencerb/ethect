@@ -42,6 +42,7 @@ export {
   bareChains,
   Chains,
   chains,
+  fromChains,
   layer,
   on,
   TransportUnknownChain as UnknownChain,

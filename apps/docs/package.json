@@ -25,9 +25,11 @@
     "@ethect/core": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:docs",
+    "@types/react-dom": "catalog:examples",
     "cf": "catalog:docs",
     "effect": "catalog:",
     "react": "catalog:docs",
+    "react-dom": "catalog:examples",
     "typescript": "catalog:docs",
     "typescript-7": "catalog:docs",
     "viem": "catalog:"

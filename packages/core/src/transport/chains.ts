@@ -158,6 +158,22 @@ export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Con
     }),
   ) as Layer.Layer<Chains, never, Needs<Entries[number]>>;
 
+/**
+ * Layer: the node of one chain of `Transport.chains`, for a layer that takes a transport, as
+ * `Ens.layer` does. It is the transport the rest of the program has on that chain: one node,
+ * one HTTP client, and reads that leave together. The chain is said by itself or by its id, as
+ * for `Transport.on`.
+ *
+ * One that is not in the list fails the layer with `TransportUnknownChain`. The node is asked
+ * `eth_chainId` when nothing used that chain before.
+ */
+export const fromChains = (
+  chain: Chain.Any | number,
+): Layer.Layer<Transport, TransportUnknownChain, Chains> =>
+  Layer.effectContext(
+    Chains.use((chains) => chains.get(typeof chain === "number" ? chain : chain.id)),
+  );
+
 // Declared in the file of their module, `Transport`.
 export type { Needs, On, Provides } from "./Transport.ts";
 
