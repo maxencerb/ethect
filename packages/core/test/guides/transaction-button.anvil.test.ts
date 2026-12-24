@@ -259,6 +259,7 @@ anvil("guide: a button with steps", (it) => {
       const asking = user();
       const { alice, vault, wallet, stored, flow } = yield* depositing({
         atomic: "supported",
+        permitted: false,
         approve: asking.approve,
       });
       assert.deepStrictEqual(flow.shown, ["approve + deposit: todo"]);
@@ -296,6 +297,7 @@ anvil("guide: a button with steps", (it) => {
       const asking = user();
       const { alice, vault, wallet, flow } = yield* depositing({
         atomic: "unsupported",
+        permitted: false,
         approve: asking.approve,
       });
       assert.deepStrictEqual(flow.shown, ["approve: todo", "deposit: todo"]);
@@ -360,6 +362,7 @@ anvil("guide: a button with steps", (it) => {
       const declining = user("upgrade");
       const { alice, vault, flow } = yield* depositing({
         atomic: "ready",
+        permitted: false,
         approve: declining.approve,
       });
       // A wallet that is ready to batch says so: one row.

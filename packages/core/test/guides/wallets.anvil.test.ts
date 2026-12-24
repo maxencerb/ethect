@@ -84,7 +84,11 @@ anvil("guide: talk to a wallet directly", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const asking = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asking.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: asking.approve,
+      });
       const signedIn = yield* signIn(wallet.provider);
       assert.strictEqual(signedIn?.account, alice);
       const signer = yield* Effect.promise(() =>
@@ -143,6 +147,7 @@ anvil("guide: talk to a wallet directly", (it) => {
       ]) {
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: false,
           approve: user(refused).approve,
         });
         assert.isUndefined(yield* signIn(wallet.provider), refused);

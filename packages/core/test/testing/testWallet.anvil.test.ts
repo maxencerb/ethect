@@ -2,7 +2,7 @@ import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
 import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
-import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
+import { Anvil, Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -78,13 +78,19 @@ anvil("TestWallet: accounts and chain", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice, bob] });
       assert.deepStrictEqual(yield* Wallet.requestAccounts().pipe(through(wallet)), [alice, bob]);
 
+      const asking = user();
       const refusing = user("eth_requestAccounts");
-      const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      const stranger = { accounts: [alice], permitted: false };
+      const closed = yield* TestWallet.make({ ...stranger, approve: refusing.approve });
       assert.strictEqual(yield* refusal(Wallet.requestAccounts()).pipe(through(closed)), 4001);
-      // what it holds and where it is are said without asking
-      assert.deepStrictEqual(yield* Wallet.accounts().pipe(through(closed)), [alice]);
       assert.strictEqual(yield* Wallet.chainId().pipe(through(closed)), ANVIL);
       assert.deepStrictEqual(refusing.prompts, ["eth_requestAccounts"]);
+
+      // A page that was given the accounts has them again: the user is asked once.
+      const open = yield* TestWallet.make({ ...stranger, approve: asking.approve });
+      yield* Wallet.requestAccounts().pipe(through(open));
+      assert.deepStrictEqual(yield* Wallet.requestAccounts().pipe(through(open)), [alice]);
+      assert.deepStrictEqual(asking.prompts, ["eth_requestAccounts"]);
     }),
   );
 
@@ -699,6 +705,41 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
 });
 
 anvil("TestWallet: a page it does not know", (it) => {
+  it.effect("cannot have the node sign or send for it", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = TestSigner.accounts;
+      const refusing = user("eth_requestAccounts");
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: refusing.approve,
+      });
+      const transaction = { from: alice, to: bob, value: "0x1" };
+      const typedData = { types: {}, primaryType: "Mail", domain: {}, message: {} };
+      for (const [method, ...params] of [
+        ["eth_sendTransactionSync", transaction],
+        ["eth_sendUnsignedTransaction", transaction],
+        ["eth_signTransaction", transaction],
+        ["eth_sign", alice, "0x68656c6c6f"],
+        ["eth_signTypedData", alice, typedData],
+        ["eth_signTypedData_v3", alice, typedData],
+      ] as const) {
+        const answer = wallet.provider.request({ method, params });
+        const code = yield* Effect.promise(() =>
+          answer.then(
+            () => "answered",
+            (error: { readonly code: number }) => error.code,
+          ),
+        );
+        assert.strictEqual(code, 4200, method);
+      }
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+      // what drives the node itself is no request of a wallet
+      yield* Anvil.mine().pipe(through(wallet));
+      assert.strictEqual(yield* Eth.blockNumber(), 1n);
+    }),
+  );
+
   it.effect("shares no account until the user connects it", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;

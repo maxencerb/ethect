@@ -53,7 +53,11 @@ describe("Connection.connect", () => {
   it.effect("asks the wallet for its accounts and its chain, and is connected", () =>
     Effect.gen(function* () {
       const asking = user();
-      const wallet = yield* testWallet({ accounts: [alice, bob], approve: asking.approve });
+      const wallet = yield* testWallet({
+        accounts: [alice, bob],
+        permitted: false,
+        approve: asking.approve,
+      });
       const states = yield* watched;
       const state = yield* Connection.connect(wallet.wallet);
       yield* turn;
@@ -86,7 +90,10 @@ describe("Connection.connect", () => {
 
   it.effect("is SignerRejected when the user refuses, and the state is as before", () =>
     Effect.gen(function* () {
-      const wallet = yield* testWallet({ approve: user("eth_requestAccounts").approve });
+      const wallet = yield* testWallet({
+        permitted: false,
+        approve: user("eth_requestAccounts").approve,
+      });
       const states = yield* watched;
       const error = yield* Effect.flip(Connection.connect(wallet.wallet));
       yield* turn;
@@ -107,6 +114,7 @@ describe("Connection.connect", () => {
       const first = yield* testWallet();
       const second = yield* testWallet({
         accounts: [bob],
+        permitted: false,
         approve: user("eth_requestAccounts").approve,
       });
       const before = yield* Connection.connect(first.wallet);
@@ -839,7 +847,7 @@ describe("Connection.switchChain", () => {
         { method: "wallet_switchEthereumChain", params: [{ chainId: "0xa" }] },
         { method: "eth_chainId", params: [] },
       ]);
-      assert.deepStrictEqual(asking.prompts, ["eth_requestAccounts", "wallet_switchEthereumChain"]);
+      assert.deepStrictEqual(asking.prompts, ["wallet_switchEthereumChain"]);
       // a `Chain` the wallet knows is not offered to it
       yield* Connection.switchChain(Chain.make({ ...optimism, id: 1 }));
       assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 1));

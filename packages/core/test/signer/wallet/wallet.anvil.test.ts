@@ -550,11 +550,13 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.notInclude(yield* asked(elsewhere), "eth_signTypedData_v4");
     }),
   );
+});
 
+everyPushTransport("Signer.wallet over a provider that relays to a node", (it) => {
   it.effect("signs a transaction that the node then takes, with the nonce it has", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const signer = yield* over(wallet.provider);
+      // most wallets have no `eth_signTransaction`, `TestWallet` included: the node signs here
+      const signer = yield* over(yield* WalletProvider.make);
       yield* Chain.transfer;
       const signed = yield* signer.signTransaction(
         alice,
@@ -577,9 +579,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.strictEqual((yield* Chain.mined(signed.hash)).from, alice);
     }),
   );
-});
 
-everyPushTransport("Signer.wallet over a provider that relays to a node", (it) => {
   it.effect("sends a transaction that is mined, and signs a message", () =>
     Effect.gen(function* () {
       const signer = yield* over(yield* WalletProvider.make);

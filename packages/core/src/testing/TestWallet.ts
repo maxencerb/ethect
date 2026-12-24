@@ -54,8 +54,8 @@ export interface Options {
   /** What `wallet_getCapabilities` says. `"none"`: the wallet has no EIP-5792. */
   readonly atomic?: "supported" | "ready" | "unsupported" | "none";
   /**
-   * What the user answers to a prompt, for as long as they take: the request waits. Default:
-   * yes to everything.
+   * What the user answers to a prompt, for as long as they take: the request waits. A page that
+   * may read the accounts already is given them again without one. Default: yes to everything.
    */
   readonly approve?: (request: Request) => Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -165,6 +165,19 @@ const absent =
     method,
     respond: () => refusal(code, `The wallet does not have the method ${method}`),
   });
+
+/**
+ * What a test node answers and a wallet does not: it would sign and send with no prompt, for a
+ * page the user did not connect.
+ */
+const unasked = [
+  "eth_sendTransactionSync",
+  "eth_sendUnsignedTransaction",
+  "eth_sign",
+  "eth_signTransaction",
+  "eth_signTypedData",
+  "eth_signTypedData_v3",
+];
 
 /**
  * Over the node of the transport in context, on the clock of whoever makes it. Undone when the
@@ -348,10 +361,12 @@ export const make = (
 
     const handlers: ReadonlyArray<MockProvider.Handler> = [
       serve(Wallet.requestAccounts, (asked) =>
-        Effect.map(asked(), () => {
-          permitted = true;
-          return accounts;
-        }),
+        shown().length > 0
+          ? Effect.sync(shown)
+          : Effect.map(asked(), () => {
+              permitted = true;
+              return accounts;
+            }),
       ),
       serve(Wallet.accounts, () => Effect.sync(shown)),
       serve(Wallet.chainId, () => chain),
@@ -399,7 +414,7 @@ export const make = (
           )
         : batching),
       // It pushes nothing: a subscription passed on to the node would never be heard of again.
-      ...["eth_subscribe", "eth_unsubscribe"].map(absent(4200)),
+      ...["eth_subscribe", "eth_unsubscribe", ...unasked].map(absent(4200)),
     ];
 
     /** What the first of `among` for the method answers, or the node when none is. */

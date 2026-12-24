@@ -118,6 +118,7 @@ anvil("guide: let the user pick a wallet", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const refusing = yield* TestWallet.make({
         accounts: [alice],
+        permitted: false,
         approve: () => Effect.succeed(false),
       });
       const { run, click, useConnection } = yield* ethect(Wallets.of([wallet.wallet]));

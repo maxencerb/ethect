@@ -211,6 +211,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: false,
         approve: () => Effect.succeed(false),
       });
       yield* Effect.gen(function* () {
