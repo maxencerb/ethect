@@ -25,7 +25,7 @@ const transaction = { gas: 21_000n, maxFeePerGas: 2n * 10n ** 9n, maxPriorityFee
 const node = (script: {
   readonly send: (raw: Hex.Hex) => Effect.Effect<unknown, Transport.Error>;
   readonly count?: () => number;
-  readonly knows?: () => boolean;
+  readonly knows?: () => boolean | Transport.Error;
 }) => {
   const sends: Array<{ readonly raw: Hex.Hex; readonly at: number }> = [];
   const asked: Array<string> = [];
@@ -39,8 +39,11 @@ const node = (script: {
             return "0x7a69";
           case "eth_getTransactionCount":
             return `0x${(script.count?.() ?? 0).toString(16)}`;
-          case "eth_getTransactionByHash":
-            return script.knows?.() ? { hash: first } : null;
+          case "eth_getTransactionByHash": {
+            const knows = script.knows?.() ?? false;
+            if (typeof knows !== "boolean") return yield* Effect.fail(knows);
+            return knows ? { hash: first } : null;
+          }
           case "eth_sendRawTransaction": {
             const raw = first as Hex.Hex;
             sends.push({ raw, at: yield* Clock.currentTimeMillis });
@@ -146,35 +149,77 @@ describe("a node that does not answer", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect(
-    "and is refused the second time: the first may be in a block, so it is looked for",
-    () =>
+  describe("and then answers: the first may be in a block", () => {
+    const busy = RpcError.fromWire({ code: -32005, message: "rate limited" });
+    const refusals = [
+      refusal("insufficient funds for gas * price + value"),
+      refusal("nonce too low: next nonce 1, tx nonce 0"),
+      refusal("transaction underpriced"),
+      refusal("a sentence nobody knows"),
+      busy,
+    ];
+
+    /** A node that takes the bytes and loses the answer, then answers `then`. */
+    const losing = (then: Transport.Error, knows: () => boolean | Transport.Error) => {
+      let answers = 0;
+      return node({
+        send: () => Effect.fail(answers++ === 0 ? unreachable : then),
+        knows,
+        count: () => 1,
+      });
+    };
+
+    it.effect("whatever it says, the node that has the transaction gives its hash", () =>
       Effect.gen(function* () {
-        for (const mined of [true, false]) {
-          let answers = 0;
-          const flaky = node({
-            // Nethermind reads the balance first: the transaction that is mined has spent it
-            send: () =>
-              answers++ === 0
-                ? Effect.fail(unreachable)
-                : Effect.fail(refusal("insufficient funds for gas * price + value")),
-            knows: () => mined,
-          });
-          const fiber = yield* Effect.forkChild(Effect.result(send).pipe(flaky.provide));
+        for (const then of refusals) {
+          const flaky = losing(then, () => true);
+          const fiber = yield* Effect.forkChild(send.pipe(flaky.provide));
           yield* TestClock.adjust("200 millis");
-          const result = yield* Fiber.join(fiber);
+          const pending = yield* Fiber.join(fiber);
+          assert.deepStrictEqual(pending.hashes, [keccak256(flaky.sends[0]!.raw)], then.message);
           assert.strictEqual(flaky.sends.length, 2);
-          assert.strictEqual(flaky.count("eth_getTransactionByHash"), 1);
-          if (mined) {
-            assert(result._tag === "Success");
-            assert.deepStrictEqual(result.success.hashes, [keccak256(flaky.sends[0]!.raw)]);
-          } else {
-            assert(result._tag === "Failure" && result.failure._tag === "SignerError");
-            assert.strictEqual(result.failure.reason, "InsufficientFunds");
-          }
         }
       }).pipe(Effect.provide(Alice)),
-  );
+    );
+
+    it.effect(
+      "a node that does not have it may be behind: the lost answer, and no other nonce",
+      () =>
+        Effect.gen(function* () {
+          for (const then of refusals) {
+            for (const lookup of [false, busy, unreachable]) {
+              const flaky = losing(then, () => lookup);
+              yield* Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(Effect.flip(send));
+                yield* TestClock.adjust("200 millis");
+                assert.strictEqual(yield* Fiber.join(fiber), unreachable, then.message);
+                // the same bytes both times: nothing was signed again
+                assert.strictEqual(flaky.sends.length, 2);
+                assert.strictEqual(new Set(flaky.sends.map(({ raw }) => raw)).size, 1);
+                // the counter is in doubt: the next send asks for the count
+                const before = flaky.count("eth_getTransactionCount");
+                yield* Effect.flip(send);
+                assert.isAbove(flaky.count("eth_getTransactionCount"), before);
+              }).pipe(flaky.provide);
+            }
+          }
+        }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("the first answer that was lost is the one said, when two are", () =>
+      Effect.gen(function* () {
+        let answers = 0;
+        const later = new TransportError.TransportError({
+          reason: { _tag: "HttpStatus", status: 429, body: "" },
+          message: "Too many requests",
+        });
+        const flaky = node({ send: () => Effect.fail(answers++ === 0 ? unreachable : later) });
+        const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(flaky.provide));
+        yield* TestClock.adjust("3 minutes");
+        assert.strictEqual(yield* Fiber.join(fiber), unreachable);
+      }).pipe(Effect.provide(Alice)),
+    );
+  });
 
   it.effect("a send that is cut short leaves a doubt too", () =>
     Effect.gen(function* () {
@@ -204,6 +249,7 @@ describe("a node that answers", () => {
       const relay = node({
         send: () =>
           answers++ === 0 ? Effect.succeed("accepted") : Effect.fail(refusal("already known")),
+        knows: () => true,
       });
       // `Eth.sendRawTransaction` and nothing around it: its `CodecError` is the signer's to read.
       const plain = Tx.Broadcast.of({ send: (raw) => Eth.sendRawTransaction(raw) });
@@ -221,12 +267,66 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect('"already known" is accepted: the hash is the one of the bytes', () =>
+  it.effect('"already known" is believed of a node that has the transaction', () =>
     Effect.gen(function* () {
-      const has = node({ send: () => Effect.fail(refusal("already known")) });
+      const has = node({ send: () => Effect.fail(refusal("already known")), knows: () => true });
       const pending = yield* send.pipe(has.provide);
       assert.deepStrictEqual(pending.hashes, [keccak256(has.sends[0]!.raw)]);
       assert.deepStrictEqual(pending.nonces, [0]);
+      assert.strictEqual(has.sends.length, 1);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect(
+    '"already known" of what it does not show: the same bytes for 15 s, then the hash',
+    () =>
+      Effect.gen(function* () {
+        // a private relay hides it, and one that cannot be asked says nothing of it
+        for (const lookup of [false, unreachable]) {
+          const relay = node({
+            send: () => Effect.fail(refusal("already known")),
+            knows: () => lookup,
+          });
+          const start = yield* Clock.currentTimeMillis;
+          const fiber = yield* Effect.forkChild(send.pipe(relay.provide));
+          yield* TestClock.adjust("14 seconds");
+          assert.isUndefined(fiber.pollUnsafe());
+          yield* TestClock.adjust("10 seconds");
+          const pending = yield* Fiber.join(fiber);
+          assert.deepStrictEqual(pending.hashes, [keccak256(relay.sends[0]!.raw)]);
+          assert.strictEqual(new Set(relay.sends.map(({ raw }) => raw)).size, 1);
+          const times = relay.sends.map(({ at }) => at - start);
+          const waits = times.slice(1).map((at, index) => at - times[index]!);
+          assert.deepStrictEqual(waits.slice(0, 6), [200, 400, 800, 1600, 3200, 5000]);
+          assert.isAbove(times.at(-1)!, 11_000);
+        }
+      }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect('"already known" of what it has just refused: the refusal, once it says it again', () =>
+    Effect.gen(function* () {
+      const nethermind = (then: string, knows: () => boolean | Transport.Error = () => false) => {
+        let blocks = 0;
+        return node({
+          send: () => Effect.fail(refusal(blocks++ < 3 ? "already known" : then)),
+          knows,
+        });
+      };
+      const outcome = Effect.fnUntraced(function* (chain: ReturnType<typeof node>) {
+        const fiber = yield* Effect.forkChild(Effect.result(send).pipe(chain.provide));
+        yield* TestClock.adjust("20 seconds");
+        return yield* Fiber.join(fiber);
+      });
+      const poor = yield* outcome(nethermind("insufficient funds"));
+      assert(poor._tag === "Failure" && poor.failure._tag === "SignerError");
+      assert.strictEqual(poor.failure.reason, "InsufficientFunds");
+      // its nonce is used by then: what the node had is in a block
+      const used = yield* outcome(nethermind("nonce too low"));
+      assert.strictEqual(used._tag, "Success");
+      // and a node that cannot be asked says nothing
+      const deaf = yield* outcome(nethermind("insufficient funds", () => unreachable));
+      assert(deaf._tag === "Failure");
+      assert.strictEqual(deaf.failure._tag, "TransportError");
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -240,6 +340,23 @@ describe("a node that answers", () => {
       assert.deepStrictEqual(pending.nonces, [0]);
       assert.strictEqual(mined.sends.length, 1);
       assert.strictEqual(mined.count("eth_getTransactionByHash"), 1);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect('"nonce too low", and nobody says whose it is: a lost answer, and no other nonce', () =>
+    Effect.gen(function* () {
+      for (const lookup of [unreachable, refusal("rate limited")]) {
+        const vague = node({
+          send: () => Effect.fail(refusal("nonce too low")),
+          knows: () => lookup,
+          count: () => 5,
+        });
+        const error = yield* Effect.flip(send).pipe(vague.provide);
+        assert(error._tag === "TransportError");
+        assert.strictEqual(error.cause, lookup);
+        assert.include(error.message, "nonce too low");
+        assert.strictEqual(vague.sends.length, 1);
+      }
     }).pipe(Effect.provide(Alice)),
   );
 
