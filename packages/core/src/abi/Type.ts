@@ -64,12 +64,17 @@ export const within = <S extends Refusal | Failure<unknown>>(stop: S, at: string
 };
 
 /**
- * Where a type comes from: what `Abi.schema` reads to build its Schema. A codec
- * never reads it.
+ * Where a type comes from: what `Abi.schema` reads to build its Schema, and `TypedData.make` to
+ * name its types. A codec never reads it.
  */
 export type Source =
   | { readonly kind: "elementary" }
-  | { readonly kind: "struct"; readonly fields: { readonly [name: string]: Type<any, any> } }
+  /** `name`: a struct of `TypedData.make`, which EIP-712 writes under its name. */
+  | {
+      readonly kind: "struct";
+      readonly fields: { readonly [name: string]: Type<any, any> };
+      readonly name?: string;
+    }
   | { readonly kind: "tuple"; readonly items: ReadonlyArray<Type<any, any>> }
   | {
       readonly kind: "array";

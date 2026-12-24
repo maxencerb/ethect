@@ -21,7 +21,10 @@ export const signMessage = (
     ),
   );
 
-/** Signs EIP-712 typed data. */
+/**
+ * Signs EIP-712 typed data: what a struct of `TypedData.make` writes, whose message the compiler
+ * checks, or data that came as JSON. To approve a token with a signature, use `Permit`.
+ */
 export const signTypedData = (
   data: TypedData,
   options: { readonly from?: Address.Address } = {},
