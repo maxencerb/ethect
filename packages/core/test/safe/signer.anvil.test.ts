@@ -341,6 +341,20 @@ anvil("Safe.signer", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
+  it.effect("sends several calls one by one on a chain with nothing to run them as one", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, missing: ["multiSendCallOnly"] });
+      yield* Effect.gen(function* () {
+        const calls = [pay(1n), pay(2n)];
+        const asOne = yield* Effect.flip(Tx.submit(calls));
+        expect(asOne).toMatchObject({ _tag: "TxUnsupported", reason: "atomic" });
+        expect((asOne as Error).message).toContain("has no MultiSendCallOnly");
+        expect(yield* Tx.send(calls)).toHaveLength(2);
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect((yield* Safe.info(safe)).nonce).toBe(2);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("refuses what a Safe has no place for, before anything is signed", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
@@ -349,14 +363,23 @@ anvil("Safe.signer", (it) => {
       const refused = <A, E>(effect: Effect.Effect<A, E, any>) =>
         Effect.flip(effect.pipe(Effect.provide(signer)) as Effect.Effect<A, E>);
       const one = Tx.submit([pay(1n)]);
-      expect(yield* refused(one.pipe(Tx.fields({ gas: 50_000n })))).toMatchObject({
-        _tag: "TxUnsupported",
-        reason: "atomic",
-      });
-      expect(yield* refused(one.pipe(Tx.fields({ nonce: 0, maxFeePerGas: 1n })))).toMatchObject({
-        _tag: "TxUnsupported",
-        reason: "atomic",
-      });
+      const two = Tx.submit([pay(1n), pay(2n)]);
+      // a field it never takes, alone or not
+      for (const asked of [
+        one.pipe(Tx.fields({ gas: 50_000n })),
+        one.pipe(Tx.fields({ nonce: 0, maxFeePerGas: 1n })),
+        two.pipe(Tx.fields([{ nonce: 0 }, { gas: 50_000n }])),
+      ]) {
+        expect(yield* refused(asked)).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+      }
+      // two places in the queue: each call may go to its own
+      for (const fields of [
+        [{ nonce: 0 }, { nonce: 1 }],
+        [{ nonce: 0 }, {}],
+      ]) {
+        const nonces = yield* refused(two.pipe(Tx.fields(fields)));
+        expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: "atomic" });
+      }
       expect(yield* refused(one.pipe(Tx.capabilities({ paymasterService: {} })))).toMatchObject({
         _tag: "TxUnsupported",
         reason: "capability",

@@ -78,25 +78,34 @@ const ofSigner = <A, E, R>(effect: Effect.Effect<A, E | Failure | Transport.Erro
     TransportError: ({ message }) => Effect.fail(new SignerError({ reason: "Unknown", message })),
   }) as Effect.Effect<A, Exclude<E, Failure | Transport.Error> | SignerError, R>;
 
-/** The nonce among the fields a program set: nothing else of them has a place in a Safe. */
+/**
+ * The nonce among the fields a program set. Any other field is refused with `"signing"`: a Safe
+ * takes it for one call no more than for several. Calls of different nonces are refused with
+ * `"atomic"`: they are one transaction here, and each may be one of its own.
+ */
 const nonceIn = (
   fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
 ): Effect.Effect<number | undefined, TxUnsupported> => {
   const each = (Array.isArray(fields) ? fields : [fields]).map((one) => set(one as Tx.Fields));
   const other = each.flatMap(Object.keys).find((key) => key !== "nonce");
-  const nonces = new Set(each.flatMap(({ nonce }) => (nonce === undefined ? [] : [nonce])));
-  if (other === undefined && nonces.size <= 1) {
-    return Effect.succeed([...nonces][0] as number | undefined);
+  if (other !== undefined) {
+    return Effect.fail(
+      new TxUnsupported({
+        reason: "signing",
+        message: `A transaction of a Safe has no place for the field ${other}: its calls are run later, by whoever executes it. The nonce is the one field it takes`,
+      }),
+    );
   }
-  return Effect.fail(
-    new TxUnsupported({
-      reason: "atomic",
-      message:
-        other === undefined
-          ? "The calls are one transaction of a Safe, which has one nonce: several were given"
-          : `A transaction of a Safe has no place for the field ${other}: its calls are run later, by whoever executes it. The nonce is the one field it takes`,
-    }),
-  );
+  const [nonce, ...others] = new Set(each.map((one) => one.nonce));
+  return others.length === 0
+    ? Effect.succeed(nonce)
+    : Effect.fail(
+        new TxUnsupported({
+          reason: "atomic",
+          message:
+            "The calls are one transaction of a Safe, which has one nonce: give the same to each call, or submit each on its own",
+        }),
+      );
 };
 
 /** The two services of a Safe. With no sender, its owner signs and executes nothing. */
@@ -150,7 +159,14 @@ const build = Effect.fnUntraced(function* (
     }
     const now = yield* standing(safe);
     const nonce = given ?? (yield* unlessGiven(after(safe, now)));
-    const transaction = yield* make(safe, calls, { standing: now, nonce });
+    const transaction = yield* Effect.mapError(
+      make(safe, calls, { standing: now, nonce }),
+      (error) =>
+        // each call on its own needs no contract to run them all
+        error._tag === "SafeError" && error.reason === "NoMultiSend"
+          ? new TxUnsupported({ reason: "atomic", message: error.message })
+          : error,
+    );
     if (sender === undefined || now.threshold > 1 || nonce !== now.nonce) {
       return yield* propose(yield* signedAs(signer, transaction, now, owner));
     }

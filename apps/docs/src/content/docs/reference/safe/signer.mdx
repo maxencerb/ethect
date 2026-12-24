@@ -186,10 +186,10 @@ const hashOf = (pending: Tx.Pending) =>
 | `SignerError` | `"Unauthorized"` | the signer holds no owner of the Safe. For a message: the threshold is more than one |
 | `SignerError` | `"ChainMismatch"` | the `Transport` is on another chain |
 | `SignerError` | `"Unknown"` | the address is no Safe, or the queue failed. The message says it. When the queue cannot tell the next nonce, give one |
-| `TxUnsupported` | `"atomic"` | a field other than the nonce, or several nonces |
+| `TxUnsupported` | `"atomic"` | several calls that cannot be one transaction: they have different nonces, or the chain has no contract of Safe that runs several. [`Tx.send`](/reference/tx/send/) sends them one by one |
 | `TxUnsupported` | `"creation"` | a call that deploys a contract |
 | `TxUnsupported` | `"capability"` | a capability that is not optional: a Safe has none |
-| `TxUnsupported` | `"signing"` | `Signer.signTransaction`: a Safe signs no transaction of a node |
+| `TxUnsupported` | `"signing"` | a field other than the nonce, for one call or several. `Signer.signTransaction`: a Safe signs no transaction of a node |
 | `TxDropped` | | from `Tx.wait`: the owners executed another transaction with its nonce |
 
 ## Under the hood
