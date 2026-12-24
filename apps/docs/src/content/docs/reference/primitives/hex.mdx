@@ -41,7 +41,7 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`trimStart`, `trimEnd`](#trimstart-and-trimend) | function | Removes the zero bytes of one side. |
 | [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
 | [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
-| [`InvalidHexError`](#invalidhexerror) | error | What `toBytes` and `toUtf8` fail with. |
+| [`InvalidHexError`](#invalidhexerror) | error | What `toBytes`, `toUtf8` and `Address.fromCreate2` fail with. |
 
 ## Hex
 
@@ -296,7 +296,8 @@ const text = Hex.padEnd(Hex.fromUtf8("MKR"), 32); // "0x4d4b5200…00", as a tex
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`), then `size` (`number`), in bytes.
-- **Returns:** `Hex.Hex`. A value that is as long, or longer, is given back as it is.
+- **Returns:** `Hex.Hex`. A value that is as long, or longer, is given back as it is. A fraction
+  of a byte does not count: `1.5` is 1.
 
 ## trimStart and trimEnd
 

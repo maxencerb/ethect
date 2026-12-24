@@ -16,6 +16,15 @@ describe("Hex: parts of a value", () => {
     assert.strictEqual(Hex.padEnd("0x123456", 2), "0x123456");
   });
 
+  it("pads by whole bytes, and leaves a value as it is for a size that is none", () => {
+    for (const pad of [Hex.padStart, Hex.padEnd]) {
+      assert.strictEqual(pad("0x", 1.5), "0x00");
+      for (const size of [-1, Number.NaN, 2 ** 30, Number.POSITIVE_INFINITY]) {
+        assert.strictEqual(pad("0x01", size), "0x01");
+      }
+    }
+  });
+
   it("takes bytes from the start or from the end", () => {
     const topic = "0x000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
     assert.strictEqual(Hex.slice(topic, -20), "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2");
@@ -26,6 +35,9 @@ describe("Hex: parts of a value", () => {
     assert.strictEqual(Hex.slice("0x1122", 4), "0x");
     assert.strictEqual(Hex.slice("0x1122", 1, 9), "0x22");
     assert.strictEqual(Hex.slice("0x1122", 2, 1), "0x");
+    // half a byte is none, on either side: the bytes are never cut in two
+    assert.strictEqual(Hex.slice("0x11223344", 1.5, 2.9), "0x22");
+    assert.strictEqual(Hex.slice("0x11223344", -1.5), "0x44");
   });
 
   it("removes the zeros of either side", () => {
