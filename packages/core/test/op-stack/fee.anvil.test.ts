@@ -1,6 +1,15 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { createPublicClient, custom, encodeFunctionData, erc20Abi } from "viem";
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeFunctionData,
+  erc20Abi,
+  type Hex,
+  parseAbi,
+  parseTransaction,
+} from "viem";
 import { base as viemBase } from "viem/chains";
 import { publicActionsL2 } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
@@ -25,6 +34,19 @@ const viem = Effect.map(Transport.Transport, ({ request }) =>
     }),
   }).extend(publicActionsL2()),
 );
+
+const oracleAbi = parseAbi(["function getL1Fee(bytes) view returns (uint256)"]);
+const aggregateAbi = parseAbi([
+  "struct Call { address target; bool allowFailure; bytes callData; }",
+  "function aggregate3(Call[]) payable",
+]);
+
+/** The nonces of the transactions that a request, of several reads, gives to the oracle. */
+const noncesOf = (request: Hex) =>
+  decodeFunctionData({ abi: aggregateAbi, data: request })
+    .args[0].filter(({ callData }) => callData.startsWith("0x49948e0e"))
+    .map(({ callData }) => decodeFunctionData({ abi: oracleAbi, data: callData }).args[0])
+    .map((serialized) => parseTransaction(serialized).nonce);
 
 /** The contract that holds what the L2 knows of the L1, and what its operator asks for. */
 const L1_BLOCK = "0x4200000000000000000000000000000000000015" as Address.Address;
@@ -171,6 +193,9 @@ local(
     // a simulation of the two together, and the oracle
     assert.strictEqual(counting.count("eth_getTransactionCount"), 1);
     assert.strictEqual(counting.count("eth_call"), 1);
+    const asked = counting.requests.find(({ method }) => method === "eth_call")!;
+    const [{ data }] = asked.params as readonly [{ readonly data: Hex }];
+    assert.deepStrictEqual(noncesOf(data), [nonce, nonce + 1]);
     const [first, second] = yield* Effect.forEach(calls, (call, index) =>
       Fee.estimate(call, {
         from: alice.address,
