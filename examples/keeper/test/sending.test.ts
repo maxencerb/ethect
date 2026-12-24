@@ -122,8 +122,8 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
     Effect.gen(function* () {
       const world = yield* setUp();
       let isDown = false;
-      /** The last block whose events were read. */
-      let read: unknown;
+      /** The blocks whose events were read, by their hash. */
+      const read = new Set<string | null | undefined>();
       const down = new TransportError.TransportError({
         reason: { _tag: "ConnectionLost" },
         message: "The node is down",
@@ -136,7 +136,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
               Effect.suspend(() => (isDown ? Effect.fail(down) : next(request))).pipe(
                 Effect.tap(() => {
                   const [filter] = (request.params ?? []) as [{ blockHash?: string }?];
-                  if (request.method === "eth_getLogs") read = filter?.blockHash;
+                  if (request.method === "eth_getLogs") read.add(filter?.blockHash);
                   return Effect.void;
                 }),
               ),
@@ -147,7 +147,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("sending", (it
         yield* minedBy(KEEPER).pipe(eventually((count) => count === 1));
         yield* Anvil.mine(10);
         const head = yield* Eth.getBlockByNumber("latest", false);
-        yield* Effect.sync(() => read).pipe(eventually((hash) => hash === head?.hash));
+        yield* Effect.sync(() => read.has(head?.hash)).pipe(eventually((isRead) => isRead));
         isDown = true;
         yield* Anvil.rollback(10);
         yield* atRisk(world, ALICE);

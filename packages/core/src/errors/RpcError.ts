@@ -103,16 +103,24 @@ const saysInWords = (code: number): boolean =>
 
 // geth, anvil and reth answer a revert with code 3. Others say so in the
 // message of a -32000, of a -32015 (Rootstock: "transaction reverted") or of
-// a code of their own, or in the data of a -32015 (Nethermind, OpenEthereum).
+// a code of their own, or in the data of a -32015 (Nethermind, OpenEthereum). A bundler answers
+// -32521 for the calls of an operation (ERC-7769).
+const OPERATION_REVERTED = -32521;
 const isRevert = ({ code, message, data }: Wire): boolean =>
   code === 3 ||
+  code === OPERATION_REVERTED ||
   (saysInWords(code) && /\brevert(?:ed)?\b/i.test(message)) ||
   (code === -32015 && Predicate.isString(data) && data.startsWith(REVERTED));
 
 // The revert data is `data` itself, with or without that prefix, or sits one
-// level down as `data.data` (Hardhat, some hosted providers).
+// level down as `data.data` (Hardhat, some hosted providers) or as
+// `data.revertData` (the bundler Rundler).
 const revertData = (data: unknown): Hex.Hex | undefined => {
-  const value = Predicate.hasProperty(data, "data") ? data.data : data;
+  const value = Predicate.hasProperty(data, "data")
+    ? data.data
+    : Predicate.hasProperty(data, "revertData")
+      ? data.revertData
+      : data;
   if (!Predicate.isString(value)) return undefined;
   const hex = value.startsWith(REVERTED) ? value.slice(REVERTED.length) : value;
   return Hex.isHex(hex) ? hex : undefined;
@@ -138,9 +146,16 @@ const isRateLimit = ({ code, message, data }: Wire, http: Http | undefined): boo
   (!rangeWords.test(Predicate.isString(data) ? `${message} ${data}` : message) &&
     (http?.status === 429 || code === 429 || rateWords.test(message)));
 
+// The bundler Alto gives no data for the calls of an operation: its message ends with it, as
+// "UserOperation reverted during simulation with reason: 0x…".
+const reverted = ({ code, message, data }: Wire): Hex.Hex | undefined =>
+  revertData(
+    code === OPERATION_REVERTED && data === undefined ? /0x[0-9a-f]*$/i.exec(message)?.[0] : data,
+  );
+
 const classify = (error: Wire, http: Http | undefined): Reason =>
   isRevert(error)
-    ? { _tag: "ExecutionReverted", data: revertData(error.data) }
+    ? { _tag: "ExecutionReverted", data: reverted(error) }
     : isRateLimit(error, http)
       ? { _tag: "RateLimited" }
       : ({ _tag: byCode.get(error.code) ?? "Unknown" } as Reason);

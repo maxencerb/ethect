@@ -29,6 +29,9 @@ dist-ssr
 *.sln
 *.sw?
 
+# The programs of a documentation page, while a test runs them
+packages/core/test/.pages
+
 # What `forge build` leaves: the bytecode it gives is written elsewhere
 packages/core/contracts/out
 packages/core/contracts/cache

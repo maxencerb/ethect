@@ -1,0 +1,93 @@
+/**
+ * Passkeys for tests: keys of the P-256 curve held in memory, that sign what a browser would have
+ * signed. No dialog opens, and the test says what the person answers.
+ */
+import { p256 } from "@noble/curves/nist.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { Effect, Layer } from "effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Bytes from "../crypto/bytes.ts";
+import type { Credential } from "../erc4337/Passkey.ts";
+import { Passkey } from "../erc4337/passkey/service.ts";
+import * as Hex from "../primitives/Hex.ts";
+import { SignerRejected } from "../signer/errors.ts";
+
+/** What the person of a test does. */
+export interface Options {
+  /** What they answer to each dialog. Default: yes. */
+  readonly approve?: (request: {
+    readonly kind: "create" | "sign";
+    /** The passkey that signs. Absent when one is made. */
+    readonly credential?: Credential;
+  }) => boolean;
+  /** The page the passkeys sign on. Default `"https://example.com"`. */
+  readonly origin?: string;
+}
+
+const utf8 = new TextEncoder();
+
+const rejected = (message: string) => Effect.fail(new SignerRejected({ message }));
+
+/**
+ * Passkeys that a test holds. They are gone with the layer, as those of a browser that was
+ * cleared: a credential of another layer signs nothing here.
+ *
+ * ```text
+ * service   gives Passkey.Passkey
+ * RPC       none
+ * ```
+ */
+export const layer = ({
+  approve = () => true,
+  origin = "https://example.com",
+}: Options = {}): Layer.Layer<Passkey> =>
+  Layer.sync(Passkey, () => {
+    const keys = new Map<string, Uint8Array>();
+    return {
+      create: ({ rpId }) =>
+        Effect.suspend(() => {
+          if (!approve({ kind: "create" })) return rejected("The person of the test said no");
+          const { secretKey, publicKey } = p256.keygen();
+          const point = p256.Point.fromBytes(publicKey).toBytes(false);
+          const id = Base64Url.encode(sha256(point).subarray(0, 16));
+          keys.set(id, secretKey);
+          return Effect.succeed({
+            id,
+            publicKey: Hex.fromBytes(point.subarray(1)),
+            ...(rpId !== undefined && { rpId }),
+          });
+        }),
+      sign: (credential, challenge) =>
+        Effect.suspend(() => {
+          const key = keys.get(credential.id);
+          if (key === undefined) {
+            return rejected(`This TestPasskey never made the passkey ${credential.id}`);
+          }
+          if (!approve({ kind: "sign", credential })) {
+            return rejected("The person of the test said no");
+          }
+          const clientDataJson = JSON.stringify({
+            type: "webauthn.get",
+            challenge: Base64Url.encode(Bytes.fromDigits(challenge, 2)),
+            origin,
+            crossOrigin: false,
+          });
+          const authenticatorData = Bytes.concat([
+            sha256(utf8.encode(credential.rpId ?? new URL(origin).hostname)),
+            // the person was there, and showed who they are; then how many times the key signed
+            Uint8Array.of(0b101, 0, 0, 0, 0),
+          ]);
+          const { r, s } = p256.Signature.fromBytes(
+            p256.sign(Bytes.concat([authenticatorData, sha256(utf8.encode(clientDataJson))]), key, {
+              lowS: false,
+            }),
+          );
+          return Effect.succeed({
+            authenticatorData: Hex.fromBytes(authenticatorData),
+            clientDataJson,
+            r,
+            s,
+          });
+        }),
+    };
+  });

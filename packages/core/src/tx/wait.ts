@@ -12,6 +12,7 @@
  *                       → that SignerError. "UnknownBatch", a wallet that does not know it, or
  *                       gave up on it: → TxLost, at once
  *   included, reverted  its transactions are waited for on the node, for the receipts and the depth
+ *                       It may say which logs are of these calls: the receipt has those alone
  *     none named        asked again. 3 heads in a row, and for 10 seconds → SignerError
  *     reverted, and     → TxLost, unless the signer says which call reverted, or with what: it has
  *     none did          read that on the chain
@@ -246,11 +247,19 @@ const settledAs = Effect.fnUntraced(function* (
   // Its transactions are not one per call: which call reverted is the signer's to say, or that of
   // the account that ran them.
   const { call, data } = status._tag === "reverted" ? status : {};
+  // The logs of others in the same transaction are not those of these calls.
+  const { logs } = status;
+  const found =
+    logs === undefined
+      ? ended.receipts
+      : ended.receipts.map(
+          (receipt) => receipt && { ...receipt, logs: receipt.logs.slice(logs.from, logs.to) },
+        );
   // A signer that says what it reverted with is believed, and nothing is run again.
   const receipts =
     data === undefined
-      ? yield* succeeded(ended.receipts, source, () => ({ call }), true)
-      : ended.receipts.flatMap((receipt) => receipt ?? []);
+      ? yield* succeeded(found, source, () => ({ call }), true)
+      : found.flatMap((receipt) => receipt ?? []);
   if (status._tag === "included") return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);

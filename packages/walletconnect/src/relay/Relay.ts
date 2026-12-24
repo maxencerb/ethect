@@ -7,6 +7,7 @@ import { type Duration, Effect, Layer, Option, type Redacted, Scope } from "effe
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import { make as inMemory } from "./memory.ts";
+import { reown as onReown } from "./reown.ts";
 import { Relay } from "./service.ts";
 import { make as overSocket } from "./socket.ts";
 import { make as overTabs } from "./tabs.ts";
@@ -47,10 +48,6 @@ export interface Options {
   readonly requestTimeout?: Duration.Input;
 }
 
-/** The layer over a WebSocket, with the name its identity is kept under. */
-const kept = (options: Options & { readonly keptAs: string }) =>
-  Layer.effect(Relay)(overSocket(options));
-
 /**
  * A relay over a WebSocket. The socket opens for the first topic and closes with the last one,
  * and is opened again when it is lost. The identity this program has at the relay is drawn once,
@@ -59,13 +56,13 @@ const kept = (options: Options & { readonly keptAs: string }) =>
 export const webSocket = (
   options: Options,
 ): Layer.Layer<Relay, never, WebSocketConstructor | KeyValueStore> =>
-  kept({ ...options, keptAs: "walletconnect/relay" });
+  Layer.effect(Relay)(overSocket({ ...options, keptAs: "walletconnect/relay" }));
 
 /** The relay every existing wallet is on: Reown's. It asks for the id of a project. */
 export const reown = (options: {
   readonly projectId: string;
 }): Layer.Layer<Relay, never, WebSocketConstructor | KeyValueStore> =>
-  webSocket({ url: "wss://relay.walletconnect.org", projectId: options.projectId });
+  onReown({ projectId: options.projectId, keptAs: "walletconnect/relay" });
 
 /** A relay in this process: for tests, and for two sides in one program. */
 export const memory: Layer.Layer<Relay> = Layer.effect(Relay)(inMemory);

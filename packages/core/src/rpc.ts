@@ -14,6 +14,8 @@ export * as Web3 from "./rpc/namespaces/Web3.ts";
 export * as Txpool from "./rpc/namespaces/Txpool.ts";
 export * as Debug from "./rpc/namespaces/Debug.ts";
 export * as Wallet from "./rpc/namespaces/Wallet.ts";
+export * as BundlerRpc from "./rpc/namespaces/BundlerRpc.ts";
+export * as PaymasterRpc from "./rpc/namespaces/PaymasterRpc.ts";
 export * as Anvil from "./rpc/namespaces/Anvil.ts";
 export * as Evm from "./rpc/namespaces/Evm.ts";
 
@@ -64,3 +66,7 @@ export * as WalletAsset from "./rpc/shapes/wallet/WalletAsset.ts";
 export * as WalletCapabilities from "./rpc/shapes/wallet/WalletCapabilities.ts";
 export * as WalletChain from "./rpc/shapes/wallet/WalletChain.ts";
 export * as WatchAsset from "./rpc/shapes/wallet/WatchAsset.ts";
+
+// What an ERC-4337 bundler and a paymaster take and answer.
+export * as PaymasterData from "./rpc/shapes/bundler/PaymasterData.ts";
+export * as UserOperation from "./rpc/shapes/bundler/UserOperation.ts";

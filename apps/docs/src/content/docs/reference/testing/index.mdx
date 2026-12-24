@@ -39,6 +39,8 @@ const refused = Effect.gen(function* () {
 | [`TestSafe`](/reference/testing/test-safe/) | module | A Safe\{Wallet} page around an app, whose owners are the test. |
 | [`TestSigner`](/reference/testing/test-signer/) | module | A `Signer` over the accounts a node has unlocked. |
 | [`TestCoinbase`](/reference/testing/test-coinbase/) | module | [Coinbase Wallet](/reference/coinbase/) over a node: its popup, and the user in it. |
+| [`TestBundler`](/reference/testing/test-bundler/) | module | A bundler that runs the operations of [smart accounts](/guides/smart-accounts/) on a node. |
+| [`TestPasskey`](/reference/testing/test-passkey/) | module | Passkeys that sign as a browser does. |
 
 ## Which one
 
@@ -53,6 +55,8 @@ const refused = Effect.gen(function* () {
 | an app opened in Safe\{Wallet}, and what its owners do | `TestSafe`, over an `AnvilNode` |
 | a popup the browser blocks, or the user closes | `TestCoinbase`, over an `AnvilNode` |
 | sending, without a wallet and without a key | `TestSigner`, over an `AnvilNode` |
+| a program that runs on a smart account, without a service | `TestBundler`, over an `AnvilNode` |
+| an account owned by a passkey, without a browser | `TestPasskey`, with `TestBundler` |
 | a method anvil does not serve, or an answer of a precise shape | `MockProvider` |
 | the exact request your code sends | `TestWallet` or `MockProvider`, through `requests` |
 | provider events: `accountsChanged`, `chainChanged`, `disconnect` | `TestWallet`, through `setAccounts`, `setChain` and `disconnect` |
@@ -70,6 +74,8 @@ node. `MockProvider` answers what its handlers say, and nothing happens anywhere
 | `TestSafe` | a `Transport` to anvil, and a `Scope`. |
 | `TestSigner` | nothing to be built. To send, the same node as `TestWallet`. |
 | `TestCoinbase` | what `TestWallet` needs. |
+| `TestBundler` | a `Transport` to anvil. The contracts of the account have to be on it: on a fork, they are. |
+| `TestPasskey` | nothing. |
 
 The entry point is separate from `@ethect/core` so that an application bundle never contains
 it.

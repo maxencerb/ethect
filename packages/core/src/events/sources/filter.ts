@@ -7,10 +7,8 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import { isRateLimited } from "../../transport/failures.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { remembered } from "../blocks.ts";
 import type { Asked, Source } from "../Source.ts";
 import * as Given from "./given.ts";
-import { polled } from "./polling.ts";
 
 /** How a filter ends when the node does not have it: it has no filters, or it stopped answering for this one. */
 class Lost extends Data.TaggedError("Lost")<{
@@ -33,10 +31,8 @@ const logsOf = (changes: ReadonlyArray<Hash.Hash | Log.Log>) =>
 /**
  * The logs a filter of the node collects, asked for at every tick.
  *
- * - Each filter starts with what it did not see, asked for once the node has
- *   the filter: the logs that were given and that the chain replaced
- *   meanwhile, taken back, then the logs of the last blocks read and of every
- *   block since.
+ * - Each filter starts with what it did not see, read once the node has the
+ *   filter.
  * - A filter the node forgets is replaced by a new one.
  * - A node that has no filters, or that forgets one before answering for it
  *   once, is polled from then on.
@@ -44,7 +40,7 @@ const logsOf = (changes: ReadonlyArray<Hash.Hash | Log.Log>) =>
 export const installed = (
   asked: Asked,
   given: Given.Given,
-): Stream.Stream<Log.Log, Error, Transport> => {
+): Stream.Stream<Given.Told, Error, Transport> => {
   const { fromBlock: _, ...criteria } = asked;
 
   /** One filter, removed from the node when the stream leaves it. */
@@ -75,18 +71,12 @@ export const installed = (
         ),
         Stream.flattenIterable,
       );
-      return Stream.concat(Stream.fromIterableEffect(given.missed(criteria)), changes);
+      return Given.readThen(asked, given, changes);
     }),
   );
 
-  // Polling takes over a little before where the filter left: it then knows the logs that were
-  // just given, and takes them back if a reorg replaces their blocks. None is given twice.
-  const polling = Stream.suspend(() => {
-    const back = given.next() - BigInt(remembered);
-    return polled({ ...asked, fromBlock: back < asked.fromBlock ? asked.fromBlock : back });
-  });
-  const filters: Stream.Stream<Log.Log, Error, Transport> = one.pipe(
-    Stream.catchTag("Lost", (lost) => (lost.kept ? filters : polling)),
+  const filters: Stream.Stream<Given.Told, Error, Transport> = one.pipe(
+    Stream.catchTag("Lost", (lost) => (lost.kept ? filters : Given.read(asked, given))),
   );
   return filters;
 };
@@ -96,6 +86,6 @@ export const filter: Source = {
   logs: (asked) =>
     Stream.suspend(() => {
       const given = Given.from(asked.fromBlock);
-      return Stream.filter(installed(asked, given), given.fresh);
+      return Given.each(installed(asked, given), given);
     }),
 };

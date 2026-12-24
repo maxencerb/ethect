@@ -13,7 +13,7 @@ The site follows the packages, which have one entry point per part.
 | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Introduction, Guides, Concepts                                                                                                 | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                                                                                                                                   |
 | **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing, Experimental | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `Mnemonic` of `@ethect/core/mnemonic`, `Safe` and `SafeApp` of `@ethect/core/safe`, `Siwe` of `@ethect/core/siwe`, `@ethect/core/testing` and `@ethect/core/experimental` |
-| **WalletConnect**: WalletConnect in an app, WalletConnect relay                                                                | `/walletconnect/`                             | `@ethect/walletconnect`                                                                                                                                                                                                     |
+| **WalletConnect**: WalletConnect in an app, WalletConnect in a wallet, WalletConnect relay                                     | `/walletconnect/`                             | `@ethect/walletconnect`                                                                                                                                                                                                     |
 | **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                                             | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                                                                                                                                        |
 
 - **Two navigation trees** share one rail. Guides contains learning material. Reference
@@ -147,8 +147,8 @@ what they need. Open the nearest existing page next to yours and match it.
   `@ethect/core/siwe`. The chains come from `@ethect/core/chains`. The namespaces, the wire
   types, `Method` and `Subscription` come from `@ethect/core/rpc`. The test tools come from
   `@ethect/core/testing`, and frame transactions from `@ethect/core/experimental`.
-  `WalletConnect` comes from `@ethect/walletconnect`, and `Relay` from
-  `@ethect/walletconnect/relay`. The gates refuse anything else.
+  `WalletConnect` comes from `@ethect/walletconnect`, `Wallet` from `@ethect/walletconnect/wallet`,
+  and `Relay` from `@ethect/walletconnect/relay`. The gates refuse anything else.
 - **What is experimental says so** in the first sentence of its page, with what runs it today.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.

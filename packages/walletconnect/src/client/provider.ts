@@ -1,9 +1,6 @@
-/**
- * What an EIP-1193 provider is made of, whatever is behind it: the errors it rejects with, how it
- * answers a request, and its listeners.
- */
-import { Cause, type Context, Effect, Exit } from "effect";
-import type * as Eip1193 from "@ethect/core/Eip1193";
+/** What an EIP-1193 provider is made of, whatever is behind it, and the errors it rejects with. */
+import { type Context, Effect, Scope } from "effect";
+import * as Eip1193 from "@ethect/core/Eip1193";
 import type * as Signer from "@ethect/core/Signer";
 import type { WalletConnectError } from "../protocol/errors.ts";
 import * as Read from "../protocol/read.ts";
@@ -20,22 +17,11 @@ export const codes = {
   internal: -32603,
 } as const;
 
-/** What a request is rejected with: an `Error` with the `code` EIP-1193 asks for. */
-export class ProviderError extends Error {
+/** What a request is rejected with: core makes an `Error` of it. */
+export interface Rejection {
   readonly code: number;
+  readonly message: string;
   readonly data?: unknown;
-  constructor(
-    code: number,
-    message: string,
-    { data, ...options }: { readonly data?: unknown; readonly cause?: unknown } = {},
-  ) {
-    super(message, options);
-    this.code = code;
-    if (data !== undefined) this.data = data;
-  }
-  override get name() {
-    return "ProviderError";
-  }
 }
 
 type Failure = WalletConnectError | RelayError;
@@ -54,15 +40,12 @@ const codeOf = ({ reason }: Failure): number => {
   }
 };
 
-/**
- * A failure of ours as the error of a provider. What reads a provider keeps the `data` of an error,
- * and drops its `cause`: the reason is in both.
- */
-export const failure = (error: Failure, code = codeOf(error)): ProviderError =>
-  new ProviderError(code, error.message, {
-    data: { _tag: error._tag, reason: error.reason },
-    cause: error,
-  });
+/** A failure of ours as the error of a provider, with its reason in what a caller can read. */
+export const failure = (error: Failure, code = codeOf(error)): Rejection => ({
+  code,
+  message: error.message,
+  data: { _tag: error._tag, reason: error.reason },
+});
 
 /**
  * Why WalletConnect failed, of a failure that came through `Connection` or a signer: `"NoAnswer"`,
@@ -79,46 +62,13 @@ export const reasonOf = ({
 };
 
 /**
- * `request` of a provider. A page gives up a request by not reading its answer: a wallet cannot be
- * told to stop asking.
+ * A provider of `answer`. It is never closed: a request that comes, or still waits, once the layer
+ * is closed is for `answer` to say why it has no answer, and whether the wallet may have it.
  */
-export const answering =
-  (
-    context: Context.Context<never>,
-    answer: (method: string, params: unknown) => Effect.Effect<unknown, unknown>,
-  ): Eip1193.Provider["request"] =>
-  ({ method, params }) =>
-    Effect.runPromiseExitWith(context)(answer(method, params)).then((exit) => {
-      if (Exit.isSuccess(exit)) return exit.value;
-      throw Cause.squash(exit.cause);
-    });
-
-export interface Listeners extends Pick<Eip1193.Provider, "on" | "removeListener"> {
-  readonly emit: (event: string, payload: unknown) => void;
-}
-
-export const listeners = (): Listeners => {
-  const byEvent = new Map<string, Set<(payload: any) => void>>();
-  return {
-    on: (event, listener) => {
-      byEvent.set(event, (byEvent.get(event) ?? new Set()).add(listener));
-    },
-    removeListener: (event, listener) => {
-      byEvent.get(event)?.delete(listener);
-    },
-    // A listener may leave, or make another one leave, while it is called. One that throws keeps
-    // nothing from the others: its error is the page's to see, as for any event of a browser.
-    emit: (event, payload) => {
-      const called = Array.from(byEvent.get(event) ?? []);
-      for (const listener of called) {
-        try {
-          listener(payload);
-        } catch (error) {
-          queueMicrotask(() => {
-            throw error;
-          });
-        }
-      }
-    },
-  };
-};
+export const make = (
+  context: Context.Context<never>,
+  answer: (method: string, params: unknown) => Effect.Effect<unknown, Rejection>,
+) =>
+  Effect.runSyncWith(context)(
+    Effect.provideService(Eip1193.make(answer), Scope.Scope, Scope.makeUnsafe()),
+  );

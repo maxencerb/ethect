@@ -2,8 +2,8 @@
  * Signers: what holds accounts and makes them sign. A local key, a wallet, or
  * the wallet an app is connected to, each a `Layer` providing {@link Signer},
  * which signs, and {@link Sender}, which sends. A key provides {@link Authorizer} too, which
- * signs that an account runs the code of a contract (EIP-7702). The signers of the `Signing`
- * module send nothing.
+ * signs that an account runs the code of a contract (EIP-7702), and {@link Digests}, which signs
+ * any 32 bytes. The signers of the `Signing` module send nothing.
  */
 import type { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -27,7 +27,7 @@ export { generatePrivateKey } from "./local/generatePrivateKey.ts";
 export { privateKey } from "./local/privateKey.ts";
 export { address } from "./local/sender.ts";
 export { signAuthorization, signMessage, signTransaction, signTypedData } from "./local/signing.ts";
-export { Authorizer, Sender, Signer } from "./service.ts";
+export { Authorizer, Digests, Sender, Signer } from "./service.ts";
 export { wallet } from "./wallet/wallet.ts";
 
 /** What a signer can do for an account on a chain. */
