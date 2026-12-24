@@ -5,6 +5,10 @@ import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import { nullish } from "../../../internal/schema.ts";
+import { ProofInvalid } from "./proof/errors.ts";
+
+export { ProofInvalid as Invalid };
+export { verify } from "./proof/verify.ts";
 
 /** The proof of one storage slot. */
 export const storageSchema = Schema.Struct({

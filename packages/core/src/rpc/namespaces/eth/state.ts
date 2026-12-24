@@ -1,5 +1,6 @@
 /** `eth_` methods that read the state of accounts: balance, nonce, code, storage and proofs. */
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { CodecError } from "../../../errors/CodecError.ts";
 import * as Account from "../../shapes/chain/Account.ts";
 import * as Address from "../../../primitives/Address.ts";
 import * as BlockId from "../../shapes/BlockId.ts";
@@ -51,11 +52,36 @@ export const getStorageValues = Method.make<[slots: _, block?: _]>()(
   record(Address.wireSchema, Schema.Array(Hex.schema)),
 );
 
-/** The Merkle proof of an account and of the given storage slots (EIP-1186). */
-export const getProof = Method.make<[address: _, slots: _, block?: _]>()(
+const proofOf = Method.make<[address: _, slots: _, block?: _]>()(
   "eth_getProof",
   [Address.wireSchema, Schema.Array(Word.schema), optional(BlockId.schema)],
   Proof.schema,
+);
+
+/** The digits of a slot that count: a node may write it short, or in full. */
+const digitsOf = (slot: string | undefined) => slot?.toLowerCase().replace(/^0x0*/, "");
+
+/**
+ * The Merkle proof of an account and of the given storage slots (EIP-1186).
+ *
+ * An answer about another account or about other slots is refused, as one of another shape is: a
+ * proof holds for what it names, and `Proof.verify` cannot tell what was asked.
+ */
+export const getProof: typeof proofOf = Object.assign(
+  (...args: Parameters<typeof proofOf>) =>
+    Effect.flatMap(proofOf(...args), (proof) => {
+      const [address, slots] = args;
+      const { storageProof } = proof;
+      const isOfThese =
+        proof.address === address.toLowerCase() &&
+        storageProof.length === slots.length &&
+        slots.every((slot, index) => digitsOf(slot) === digitsOf(storageProof[index]?.key));
+      if (isOfThese) return Effect.succeed(proof);
+      const cause = new Error("it is about another account, or about other slots, than was asked");
+      const { method } = proofOf;
+      return Effect.fail(new CodecError({ method, on: "result", value: proof, cause }));
+    }),
+  { method: proofOf.method, params: proofOf.params, result: proofOf.result },
 );
 
 /** An account's nonce, balance, storage root and code hash. Not served by every client. */
