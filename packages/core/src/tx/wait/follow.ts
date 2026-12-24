@@ -17,7 +17,8 @@
  *   no receipt yet
  *     its receipt                        eth_getTransactionReceipt, or the receipts of the head
  *     none, and nobody said who sent it  eth_getTransactionByHash: its sender, its nonce
- *       unknown to the node at 3 heads in a row, two minutes into the wait   → TxDropped
+ *       unknown to the node at 3 heads in a row, and for 2 minutes     → TxDropped
+ *       known, and it does not say its nonce or what it carries: only its receipt settles it
  *     none, and its nonce is taken       eth_getTransactionCount(sender, "latest")
  *       2 heads in a row: what took it, in the blocks since the nonce was last seen free
  *         itself                         it is in a block: its receipt is asked for again
@@ -60,6 +61,8 @@ export interface Followed {
   readonly absentAt: Hash.Hash | undefined;
   /** Heads in a row at which it looked gone: unknown to the node, or its nonce taken. */
   readonly strikes: number;
+  /** How long the wait had gone on when the node last knew it, in milliseconds. */
+  readonly heard: number;
   /** The block what took its nonce is looked for from: the last one its nonce was seen free at. */
   readonly since: bigint | undefined;
   /**
@@ -77,6 +80,7 @@ export const followed = (hash: Hash.Hash, sent?: Sent): Followed => ({
   settled: false,
   absentAt: undefined,
   strikes: 0,
+  heard: 0,
   since: undefined,
   fresh: false,
 });
@@ -198,13 +202,20 @@ const missing = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Followed, TxDropped | Error, Transport> {
   const { head } = look;
   const absent = { ...tx, receipt: undefined, settled: false, absentAt: head.hash, fresh: false };
-  const again = (sent: Sent) => advance({ ...tx, sent, fresh: false }, look, deep);
+  const again = (sent: Sent | undefined) => advance({ ...tx, sent, fresh: false }, look, deep);
   const known = tx.sent === undefined ? yield* knownOf(tx.hash) : undefined;
   const sent = tx.sent ?? known?.sent;
+  if (known !== undefined && sent === undefined) {
+    // It names no nonce another could take. It is waited for as long as the node has it.
+    if (tx.fresh && known.mined) return yield* again(undefined);
+    // in a block, and no receipt yet: the next block is not the one to look in
+    const absentAt = known.mined ? undefined : head.hash;
+    return { ...absent, absentAt, strikes: 0, heard: look.waited };
+  }
   if (sent === undefined) {
     // The node has neither the transaction nor its receipt. It may not have heard of it yet.
     const strikes = tx.strikes + 1;
-    const given = strikes < UNHEARD || look.waited < UNHEARD_FOR;
+    const given = strikes < UNHEARD || look.waited - tx.heard < UNHEARD_FOR;
     // its receipt was not asked for at this head: nothing says this block does not hold it
     const absentAt = tx.fresh ? undefined : head.hash;
     return given ? { ...absent, absentAt, strikes } : yield* dropped(tx.hash, look);
@@ -227,7 +238,8 @@ const missing = Effect.fnUntraced(function* (
   // Itself: it is in a block after all, and its receipt is asked for again by its hash.
   if (taker.hash === tx.hash) return { ...absent, sent, absentAt: undefined, strikes: 0, since };
   const other = sentBy(taker);
-  if (other.carries !== sent.carries) return yield* dropped(tx.hash, look, taker.hash);
+  if (other === undefined || other.carries !== sent.carries)
+    return yield* dropped(tx.hash, look, taker.hash);
   // The same call with other fees: the wallet sped it up, and it is in a block already.
   return yield* advance(followed(taker.hash, other), look, deep);
 });

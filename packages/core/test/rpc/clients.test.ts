@@ -110,6 +110,32 @@ describe("answers of other clients", () => {
     }),
   );
 
+  it.effect("the OP Stack's own record at the end of a block has no nonce and no target", () =>
+    Effect.gen(function* () {
+      // ethereum-optimism/specs a372bef1, protocol/lagoon/post-exec.md, and op-alloy, the test
+      // `can_serialize_post_exec_rpc_transaction`: nobody sends it, so most fields are left out
+      const postExec = {
+        type: "0x7d",
+        hash: legacy.hash,
+        from: `0x${"00".repeat(20)}`,
+        gas: "0x0",
+        value: "0x0",
+        input: "0x01c0",
+        blockHash: legacy.blockHash,
+        blockNumber: legacy.blockNumber,
+        transactionIndex: "0x1",
+      };
+      const [first, last] = (yield* read(blockByNumber, {
+        ...block,
+        transactions: [legacy, postExec],
+      }))!.transactions;
+      assert.strictEqual(first!.type, "legacy");
+      assert.strictEqual(last!.type, "0x7d");
+      for (const key of ["nonce", "to", "r", "s"]) assert.notProperty(last, key);
+      assert.deepStrictEqual([last!.gas, last!.value, last!.input], [0n, 0n, "0x01c0"]);
+    }),
+  );
+
   it.effect("a receipt may come without an effective gas price", () =>
     Effect.gen(function* () {
       // zksync-era, api::TransactionReceipt: an `Option`, so `null`; absent before London
@@ -250,6 +276,53 @@ describe("answers recorded from the nodes themselves", () => {
         recordedFrom("zksync-era/eth_getTransactionByHash-eip712.io"),
       );
       assert.strictEqual(own!.type, "0x71");
+    }),
+  );
+
+  it.effect("Tempo: a transaction that holds a list of calls has no target, value or input", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("tempo/eth_getTransactionByHash-batch.io");
+      const batch = (yield* read(Eth.getTransactionByHash, answer))!;
+      assert.strictEqual(batch.type, "0x76");
+      assert.typeOf(batch.gas, "bigint");
+      for (const key of ["to", "value", "input", "r", "s"]) assert.notProperty(batch, key);
+      const receipt = yield* read(
+        Eth.getTransactionReceipt,
+        recordedFrom("tempo/eth_getTransactionReceipt-batch.io"),
+      );
+      assert.deepStrictEqual([receipt!.type, receipt!.status], ["0x76", "success"]);
+    }),
+  );
+
+  it.effect("a frame transaction: each client leaves out its own fields, and all are read", () =>
+    Effect.gen(function* () {
+      const absent = {
+        // geth writes what the type does not have: no target, no data, no value
+        geth: ["r", "s", "v"],
+        reth: ["to", "input", "value", "gas", "r", "s", "v"],
+        ethrex: ["to", "input", "value", "gas", "r", "s", "v"],
+      };
+      for (const [client, keys] of Object.entries(absent)) {
+        const answer = recordedFrom(`${client}/eth_getTransactionByHash-frames.io`);
+        const transaction = (yield* read(Eth.getTransactionByHash, answer))!;
+        assert.deepStrictEqual([transaction.type, transaction.nonce], ["0x6", 0]);
+        for (const key of keys) assert.notProperty(transaction, key);
+        if (client === "geth")
+          assert.deepStrictEqual([transaction.to, transaction.input], [null, "0x"]);
+        const receipt = yield* read(
+          Eth.getTransactionReceipt,
+          recordedFrom(`${client}/eth_getTransactionReceipt-frames.io`),
+        );
+        assert.deepStrictEqual([receipt!.type, receipt!.to], ["0x6", null]);
+      }
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("reth/eth_getBlockByNumber-frames.io"),
+      ))!;
+      assert.include(
+        block.transactions.map(({ type }) => type),
+        "0x6",
+      );
     }),
   );
 

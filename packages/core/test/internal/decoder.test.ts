@@ -19,12 +19,13 @@ let byShapeAlone = 0;
 
 /**
  * A value with its hex mended: in every string that starts as hex does, each
- * character after the prefix that is no hex digit becomes a zero.
+ * character after the prefix that is no hex digit becomes a seven: a zero would make a
+ * transaction type that is no hex, which has no name, into the one of a legacy transaction.
  */
 const mended = (value: unknown): unknown => {
   if (typeof value === "string") {
     return /^0x/i.test(value)
-      ? value.slice(0, 2) + value.slice(2).replace(/[^0-9a-f]/gi, "0")
+      ? value.slice(0, 2) + value.slice(2).replace(/[^0-9a-f]/gi, "7")
       : value;
   }
   if (Array.isArray(value)) return value.map(mended);

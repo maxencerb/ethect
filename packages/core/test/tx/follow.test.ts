@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Block, type Hash, Transport, Tx } from "../../src/index.ts";
+import { type Address, Block, type Hash, Revert, Transport, Tx } from "../../src/index.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 // The cases a real node does not give on demand: an answer that is late, a node that has the
@@ -78,6 +78,8 @@ const scriptedNode = () => {
         return Effect.succeed(state.transactions.get(String(first)) ?? null);
       case "eth_getTransactionCount":
         return Effect.succeed(hex(state.count));
+      case "eth_call":
+        return Effect.succeed("0x");
       case "eth_getBlockReceipts":
         return Effect.succeed(state.blockReceipts(first));
       case "eth_getBlockByNumber": {
@@ -402,6 +404,155 @@ describe("Tx.wait: a nonce that is taken, and no receipt", () => {
         assert.instanceOf(error, Tx.Dropped);
         assert.deepStrictEqual([error.transaction, error.replacedBy], [A, undefined]);
       }).pipe(node.provide);
+    }),
+  );
+});
+
+// Such a type may hold a list of calls, and count its nonces its own way.
+describe("Tx.wait: a transaction of a type with no name", () => {
+  const B = hashOf(0xbb);
+  const looks = (node: Node) => node.count("eth_getTransactionByHash");
+
+  /** One that leaves out the fields named, as its chain does. */
+  const strange = (
+    hash: Hash.Hash,
+    leftOut: ReadonlyArray<string>,
+    block?: MockChain.WireBlock,
+    fields?: object,
+  ) => ({
+    ...Object.fromEntries(
+      Object.entries(transaction(hash, 5, block)).filter(([key]) => !leftOut.includes(key)),
+    ),
+    type: "0x76",
+    ...fields,
+  });
+  const calls = ["to", "value", "input", "r", "s"];
+
+  it.effect.each([
+    ["it does not say its nonce", strange(A, ["nonce", "to"])],
+    ["it does not say what it carries", strange(A, calls)],
+    ["it is written as a contract made from no code", strange(A, [], undefined, { to: null })],
+  ] as const)("%s: only its receipt settles it, whatever the count of its sender", ([, sent]) =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.transactions.set(A, sent);
+      node.state.count = 6;
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => looks(node) === 1);
+        for (const look of [2, 3, 4]) yield* nextHead(node, () => looks(node) === look);
+        assert.isUndefined(waiting.pollUnsafe());
+        // its nonce is not the one the node counts: it is not asked for
+        assert.strictEqual(node.count("eth_getTransactionCount"), 0);
+        node.chain.mine();
+        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Fiber.join(waiting)).transactionHash, A);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("mined before the first head: its receipt is asked for at once", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.answered = Effect.sync(() => {
+        node.state.answered = Effect.void;
+        node.chain.mine();
+        const block = node.chain.wireAt();
+        node.state.receipts.set(A, receipt(A, block));
+        node.state.transactions.set(A, strange(A, calls, block));
+      });
+      // no second head comes: the clock of the test does not move
+      const got = yield* Tx.wait(A).pipe(node.provide);
+      assert.strictEqual(got.blockHash, node.chain.wireAt().hash);
+    }),
+  );
+
+  it.effect("forgotten by the node: dropped three heads and two minutes after it last had it", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.transactions.set(A, strange(A, calls));
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => looks(node) === 1);
+        yield* TestClock.adjust("5 minutes");
+        yield* nextHead(node, () => looks(node) === 2);
+        node.state.transactions.delete(A);
+        for (const look of [3, 4, 5, 6]) yield* nextHead(node, () => looks(node) === look);
+        // more than three heads without it, and five minutes into the wait
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* TestClock.adjust("2 minutes");
+        node.chain.mine();
+        yield* TestClock.adjust("1 second");
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Tx.Dropped);
+        assert.deepStrictEqual([error.transaction, error.replacedBy], [A, undefined]);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("that reverted and does not say what it carries is not run again: no reason", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const block = node.chain.wireAt();
+      const reason = Effect.gen(function* () {
+        node.asked.length = 0;
+        const error = yield* Effect.flip(Tx.wait(A));
+        assert.instanceOf(error, Tx.Reverted);
+        return error.reason;
+      }).pipe(node.provide);
+      node.state.receipts.set(A, { ...receipt(A, block), status: "0x0" });
+      node.state.transactions.set(A, strange(A, calls, block));
+      assert.instanceOf(yield* reason, Revert.Unknown);
+      assert.deepStrictEqual(node.asked, ["eth_getTransactionReceipt", "eth_getTransactionByHash"]);
+      // one that leaves out its gas alone says enough to be run again
+      node.state.transactions.set(A, strange(A, ["gas"], block));
+      yield* reason;
+      assert.strictEqual(node.asked.at(-1), "eth_call");
+    }),
+  );
+
+  /** A transaction of a known type whose nonce is taken, and what the block that took it holds. */
+  const taken = (inBlock: (block: MockChain.WireBlock) => ReadonlyArray<unknown>) =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.transactions.set(A, transaction(A, 5));
+      return yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        node.state.count = 6;
+        node.chain.mine();
+        const block = node.chain.wireAt();
+        node.state.blocks.set(Number(block.number), inBlock(block));
+        yield* TestClock.adjust("1 second");
+        yield* until(() => node.count("eth_getTransactionCount") === 2);
+        yield* nextHead(node, () => waiting.pollUnsafe() !== undefined);
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Tx.Dropped);
+        return error.replacedBy;
+      }).pipe(node.provide);
+    });
+
+  it.effect("one that took the nonce of another is what replaced it", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* taken((block) => [strange(B, calls, block)]), B);
+    }),
+  );
+
+  it.effect("one with a nonce of its own that has the same number is not taken for it", () =>
+    Effect.gen(function* () {
+      const C = hashOf(0xcc);
+      assert.strictEqual(
+        yield* taken((block) => [
+          strange(B, calls, block),
+          { ...transaction(C, 5, block), value: "0x2" },
+        ]),
+        C,
+      );
+      // two that cannot be told apart: neither is named
+      assert.isUndefined(
+        yield* taken((block) => [strange(B, calls, block), strange(C, calls, block)]),
+      );
     }),
   );
 });

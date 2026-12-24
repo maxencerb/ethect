@@ -74,24 +74,25 @@ const price = (transaction: Transaction.Transaction): string => {
 
 ## Common fields
 
-Every shape has these.
+Every named type has these. On `Transaction.Unknown`, the ones marked † may be absent: see
+[a type ethect does not know](#a-type-ethect-does-not-know).
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `type` | see [Types](#types) | |
 | `hash` | `Hash` | |
 | `from` | `Address` | the sender |
-| `to` | `Address \| null` | `null` when the transaction creates a contract |
-| `nonce` | `number` | |
-| `gas` | `bigint` | the gas limit |
-| `value` | `bigint` | in wei |
-| `input` | `Hex` | the calldata, or the code that creates a contract |
+| `to` † | `Address \| null` | `null` when the transaction creates a contract |
+| `nonce` † | `number` | |
+| `gas` † | `bigint` | the gas limit |
+| `value` † | `bigint` | in wei |
+| `input` † | `Hex` | the calldata, or the code that creates a contract |
 | `blockHash` | `Hash \| null` | `null` while pending |
 | `blockNumber` | `bigint \| null` | `null` while pending |
 | `transactionIndex` | `number \| null` | the position in the block, `null` while pending |
 | `blockTimestamp` | `bigint` (optional) | not sent by every node |
-| `r` | `Hex` | the signature. Optional on `Transaction.Unknown`. |
-| `s` | `Hex` | the signature. Optional on `Transaction.Unknown`. |
+| `r` † | `Hex` | the signature |
+| `s` † | `Hex` | the signature |
 | `v` | `bigint` (optional) | the signature's recovery value |
 
 ## Fields by type
@@ -116,8 +117,7 @@ has none, decodes with `accessList: []`.
 An empty cell means the field does not exist on that shape. In `eip4844` and `eip7702`, `to`
 is an `Address` and never `null`: neither type can create a contract.
 
-`Transaction.Unknown` has the common fields only, and its `r` and `s` are optional: a chain's
-own transaction type is not always signed.
+`Transaction.Unknown` has the common fields only, and the ones marked † above are optional.
 
 ## Unsigned transactions
 
@@ -163,6 +163,39 @@ It has no `hash`, `from`, `blockHash`, `blockNumber`, `blockTimestamp`, `transac
 
 A transaction whose type byte has no name, such as the deposit transaction of a rollup,
 decodes to `Transaction.Unknown`: the common fields, and `type` as the byte the node sent.
+
+A chain defines such a type as it likes, so it may not have every common field. These are the
+ones a node leaves out today:
+
+| Type | Where | What it is | Absent |
+| --- | --- | --- | --- |
+| `0x76` | Tempo | a list of calls in one transaction | `to`, `value`, `input`, `r`, `s` |
+| `0x6` | test networks | a [frame transaction](https://eips.ethereum.org/EIPS/eip-8141) | `r`, `s`, and with most clients `to`, `value`, `input`, `gas` |
+| `0x7d` | OP Stack, from the Lagoon upgrade | what the sequencer adds at the end of a block | `nonce`, `to`, `r`, `s` |
+| `0xff` | zkSync Era | a transaction sent from L1 | `r`, `s` |
+| `0x7e` | OP Stack | a deposit from L1 | nothing |
+| `0x7b` | Celo | fees paid in a token | nothing |
+
+So `nonce`, `to`, `gas`, `value` and `input` can be `undefined` until `type` is compared with a
+name. A total over a block has to say what it does with a transaction that has no value:
+
+```ts {6-7}
+import type { Block } from "@ethect/core/rpc";
+
+const moved = (block: Block.Full): bigint =>
+  block.transactions.reduce(
+    (sum, transaction) =>
+      // absent on a type whose calls each have a value of their own
+      sum + (transaction.value ?? 0n),
+    0n,
+  );
+```
+
+`to` keeps two meanings apart. `null` is what the node sent, as for a deposit that creates a
+contract. `undefined` is a type that has no single target. Geth is the exception: it writes
+`to: null`, `input: "0x"` and `value: "0x0"` for a frame transaction.
+
+The fields a chain adds of its own are not in the result:
 
 ```ts {6,19,22}
 import { Effect, Schema } from "effect";
