@@ -39,9 +39,10 @@ import { FrameTx } from "@ethect/core/experimental";
 | [`FrameTx.submit(transaction)`](#submit) | function | Hands it to the network, and gives its hash. |
 | [`FrameTx.get(hash)`](#get) | function | The transaction a node has. |
 | [`FrameTx.receipt(hash)`](#receipt) | function | What became of each frame. |
-| [`FrameTx.encode(transaction)`](#encode), [`FrameTx.decode(bytes)`](#decode) | function | The bytes, and back. |
+| [`FrameTx.serialize(transaction)`](#serialize), [`FrameTx.parse(raw)`](#parse) | function | The bytes, and back. |
 | [`FrameTx.hash(transaction)`](#hash) | function | What is signed, and what a node knows it by. |
 | [`FrameTx.check(transaction)`](#check) | function | Whether the rules of the text hold. |
+| [`FrameTx.serializeResult`, `FrameTx.parseResult`, `FrameTx.hashResult`, `FrameTx.checkResult`](#as-a-result) | function | The same four, as a `Result`. |
 | [`FrameTx.maxGas(transaction)`](#maxgas) | function | The most gas it can use. |
 | [`FrameTx.Unsigned`, `FrameTx.Signed`, `FrameTx.Fields`](#frametxunsigned-frametxsigned-frametxfields) | type | A transaction before and after its proofs, and what both have. |
 | [`FrameTx.Proof`](#frametxproof) | type | A proof, as a transaction carries it. |
@@ -108,70 +109,76 @@ minutes. On another chain than the one the transaction names, it fails with `Sig
 
 ## get
 
-`(hash: Hash.Hash) => Effect<FrameTx.Signed | null, FrameTx.Invalid | Transport.Error, Transport>`
+`(hash: Hash.Hash) => Effect<Option<FrameTx.Signed>, FrameTx.Invalid | Transport.Error, Transport>`
 
-The transaction, pending or in a block. `null` when the node does not know it. A transaction
-of another type fails with `FrameTx.Invalid`.
+The transaction, pending or in a block. `Option.none()` when the node does not know it. A
+transaction of another type fails with `FrameTx.Invalid`.
 
 What a later text may add is read as its number, so that no transaction in a block fails: a
 mode, a flag, nonce keys. [`check`](#check) refuses them.
 
 ## receipt
 
-`(hash: Hash.Hash) => Effect<FrameTx.Receipt | null, FrameTx.Invalid | Transport.Error, Transport>`
+`(hash: Hash.Hash) => Effect<Option<FrameTx.Receipt>, FrameTx.Invalid | Transport.Error, Transport>`
 
-The receipt, with what became of each frame. `null` when the transaction is in no block. A
-transaction that failed is given too, where `Tx.receipt` and `Tx.wait` fail.
+The receipt, with what became of each frame. `Option.none()` when the transaction is in
+no block. A transaction that failed is given too, where `Tx.receipt` and `Tx.wait` fail.
 
 ```ts {6-9}
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Hash } from "@ethect/core";
 import { FrameTx } from "@ethect/core/experimental";
 
 const failed = Effect.fnUntraced(function* (hash: Hash.Hash) {
-  const transaction = yield* FrameTx.get(hash);
-  const receipt = yield* FrameTx.receipt(hash);
-  // receipt.frames[i] is what became of transaction.frames[i]
-  return transaction?.frames.filter((_, i) => receipt?.frames[i]?.outcome === "failed") ?? [];
+  const both = Option.all([yield* FrameTx.get(hash), yield* FrameTx.receipt(hash)]);
+  return Option.map(both, ([transaction, receipt]) =>
+    // receipt.frames[i] is what became of transaction.frames[i]
+    transaction.frames.filter((_, i) => receipt.frames[i]?.outcome === "failed"),
+  );
 });
 ```
 
-## encode
+## serialize
 
-`(transaction: FrameTx.Signed) => Result<Hex.Hex, FrameTx.Invalid>`
+`(transaction: FrameTx.Signed) => Effect<Hex.Hex, FrameTx.Invalid>`
 
 The bytes a node takes, for one you do not send through [`submit`](#submit).
 
-## decode
+## parse
 
-`(bytes: Hex.Hex) => Result<FrameTx.Signed, FrameTx.Invalid>`
+`(raw: Hex.Hex) => Effect<FrameTx.Signed, FrameTx.Invalid>`
 
-Reads bytes. `encode` gives the same bytes back.
+Reads bytes. `serialize` gives the same bytes back.
 
 ```ts {6}
 import { Effect } from "effect";
 import type { Hex } from "@ethect/core";
 import { FrameTx } from "@ethect/core/experimental";
 
-const senderOf = Effect.fnUntraced(function* (bytes: Hex.Hex) {
-  const transaction = yield* Effect.fromResult(FrameTx.decode(bytes));
+const senderOf = Effect.fnUntraced(function* (raw: Hex.Hex) {
+  const transaction = yield* FrameTx.parse(raw);
   return transaction.sender;
 });
 ```
 
 ## hash
 
-`(transaction: FrameTx.Unsigned | FrameTx.Signed) => Result<Hash.Hash, FrameTx.Invalid>`
+`(transaction: FrameTx.Unsigned | FrameTx.Signed) => Effect<Hash.Hash, FrameTx.Invalid>`
 
 What the provers sign, and what a node knows the transaction by. It is the same before the
 transaction is signed and after: the proofs are left out of it.
 
 ## check
 
-`(transaction: T) => Result<T, FrameTx.Invalid>`
+`(transaction: T) => Effect<T, FrameTx.Invalid>`
 
-The transaction, when every rule of the text that needs no node holds. `prepare`, `encode` and
+The transaction, when every rule of the text that needs no node holds. `prepare`, `serialize` and
 `hash` check it for you.
+
+## As a Result
+
+`FrameTx.serializeResult`, `FrameTx.parseResult`, `FrameTx.hashResult` and `FrameTx.checkResult`
+give a `Result`, for code that is not inside an `Effect`.
 
 ## maxGas
 
