@@ -1,6 +1,6 @@
 {
   "name": "@ethect/walletconnect",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.0",
   "description": "WalletConnect on Effect: connect a phone's wallet to an app with a QR code, or make a wallet that such apps can reach. No WalletConnect SDK.",
   "homepage": "https://ethect.dev",
   "bugs": {
