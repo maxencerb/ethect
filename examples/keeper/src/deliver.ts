@@ -116,6 +116,7 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
       Effect.catchTags({
         TxReverted: (error) => Effect.succeed(reverted(error)),
         TxDropped: () => minedOf(note),
+        TxLost: () => minedOf(note),
       }),
       // A node that is down says nothing of the transaction: the wait starts again.
       Effect.tapError(nodeFails),

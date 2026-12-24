@@ -30,9 +30,9 @@ export function DepositButton({ vault, me, amount }: Props) {
     );
     setText("Your deposit is on its way");
     yield* Tx.wait(pending).pipe(
-      // Reverted or dropped: it is over. Anything else says nothing of it: ask again.
+      // Over, or lost: asking again changes nothing. After anything else, it does.
       Effect.retry({
-        while: (error) => !Tx.isOutcome(error),
+        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
         schedule: Schedule.spaced("5 seconds"),
       }),
     );

@@ -4,7 +4,8 @@
  *
  * ```text
  * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208",
- *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],"from":"0x…","chainId":1}
+ *  "maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"}],
+ *  "contents":["0x…"],"from":"0x…","chainId":1}
  * {"_tag":"Handle","kind":"eip5792","id":"0x…","from":"0x…","chainId":1}
  * ```
  *
@@ -55,6 +56,7 @@ const Stored = Schema.Union([
     hashes: Schema.Array(Hash.schema),
     nonces: absent(Schema.Array(Count)),
     fields: absent(Schema.Array(Fields)),
+    contents: absent(Schema.Array(Hash.schema)),
     from: Address.wireSchema,
     chainId: Count,
     atomic: absent(Schema.Literal(true)),

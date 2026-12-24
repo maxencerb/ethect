@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Result, Schedule } from "effect";
+import { Deferred, Effect, Exit, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
@@ -9,7 +9,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { alice, Alice, keyOf } from "../signer/local/kit.ts";
-import { quickly } from "../tx/kit.ts";
+import { afterwards, quickly } from "../tx/kit.ts";
 
 // The programs of `guides/nonces`, run as the page has them. Only the node and the key differ:
 // the node is the anvil of the test, and the key is the one anvil publishes for its first account.
@@ -155,22 +155,21 @@ anvil("guides/nonces", (it) => {
       assert.strictEqual(next.nonce, stuck.nonce! + 1);
       const cancelled = yield* cancel(me, next);
 
-      const waits = yield* Effect.forkChild(
-        Effect.all([Effect.flip(Tx.wait(first)), Effect.flip(Tx.wait(second))], {
-          concurrency: "unbounded",
-        }),
-      );
       const balance = yield* Eth.getBalance(to, "latest");
-      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
+      yield* Chain.mine(3);
       const [bumped] = yield* Tx.wait(again);
       const [nothing] = yield* Tx.wait(cancelled);
       // one transfer went through, not two
       assert.strictEqual(yield* Eth.getBalance(to, "latest"), balance + 1n);
-      // a wait on what was replaced fails, and names what took its place
-      const [dropped, gone] = yield* Fiber.join(waits);
-      assert.strictEqual(dropped._tag, "TxDropped");
-      assert.strictEqual((dropped as Tx.Dropped).replacedBy, bumped!.transactionHash);
-      assert.strictEqual((gone as Tx.Dropped).replacedBy, nothing!.transactionHash);
+      // a wait on the first gives the receipt of the same call, sent again
+      assert.deepStrictEqual(yield* afterwards(Tx.wait(first)), [bumped!]);
+      // a wait on what was cancelled fails, and names what took its place
+      const gone = yield* Effect.flip(afterwards(Tx.wait(second)));
+      assert.instanceOf(gone, Tx.Dropped);
+      assert.deepStrictEqual(
+        [gone.reason, gone.replacedBy],
+        ["cancelled", nothing!.transactionHash],
+      );
     }).pipe(Effect.provide(Alice), quickly),
   );
 

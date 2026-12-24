@@ -379,16 +379,20 @@ anvil("TestSigner: several calls as one", (it) => {
     }).pipe(Effect.provide(Batching)),
   );
 
-  it.effect("says a batch whose transaction left the pool is dropped", () =>
-    Effect.gen(function* () {
-      const { alice } = yield* users;
-      const probe = yield* deploy(Probe);
-      yield* Chain.automine(false);
-      const handle = yield* submit(alice, [call(probe, set(7n)), call(probe, set(8n))]);
-      yield* Chain.drop((handle as Tx.Handle).id as Hex.Hex);
-      assert.deepStrictEqual(yield* status(handle), { _tag: "dropped" });
-      assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
-    }).pipe(Effect.provide(Batching)),
+  it.effect(
+    "does not know a batch whose transaction left the pool, and gives the account its code back",
+    () =>
+      Effect.gen(function* () {
+        const { alice } = yield* users;
+        const probe = yield* deploy(Probe);
+        yield* Chain.automine(false);
+        const handle = yield* submit(alice, [call(probe, set(7n)), call(probe, set(8n))]);
+        yield* Chain.drop((handle as Tx.Handle).id as Hex.Hex);
+        const error = yield* Effect.flip(status(handle));
+        assert(error._tag === "SignerError");
+        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
+      }).pipe(Effect.provide(Batching)),
   );
 
   it.effect("does not answer for a handle it did not give, nor deploy in a batch", () =>
@@ -403,7 +407,7 @@ anvil("TestSigner: several calls as one", (it) => {
         chainId: ANVIL,
       };
       const error = yield* Effect.flip(status(foreign));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason, "UnknownBatch");
       assert.include(error.message, "eip5792");
 
       const deployment: Call.Encoded = { to: undefined, data: Probe.creation, value: 0n };

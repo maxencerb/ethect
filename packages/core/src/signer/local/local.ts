@@ -21,6 +21,7 @@ import type { TransactionError } from "../../crypto/errors.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
+import { contentOf } from "../../internal/content.ts";
 import { beyond, set, uncreatable } from "../../internal/fields.ts";
 import { callAt } from "../../internal/place.ts";
 import * as Hash from "../../primitives/Hash.ts";
@@ -296,6 +297,7 @@ export const sender = (
         nonces: [...used],
         // what each one went out with: enough to send another one in its place
         fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
+        contents: used.map((_, index) => contentOf(prepared[index]!)),
         from,
         chainId,
       });
@@ -327,7 +329,7 @@ export const sender = (
     status: (handle) =>
       Effect.fail(
         failed(
-          "Unknown",
+          "UnknownBatch",
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),

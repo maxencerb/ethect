@@ -17,10 +17,9 @@ const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error):
     case "SignerRejected":
       return "You refused in your wallet";
     case "TxDropped":
-      // Until the library tells a transaction that was sped up from one that is gone.
-      return error.replacedBy === undefined
-        ? "The network does not know this transaction. Look at your wallet's activity"
-        : "You replaced the transaction in your wallet";
+      return "You replaced the transaction in your wallet";
+    case "TxLost":
+      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "TransportError":
       return "The network does not answer. Try again in a moment";
     case "SignerError":

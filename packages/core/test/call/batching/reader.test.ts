@@ -859,7 +859,8 @@ describe("the state of the chain, in a group", () => {
       );
       assert.deepStrictEqual(
         node.requests.find(
-          ({ params }) => (params[0] as { to?: string } | undefined)?.to === ARBSYS,
+          ({ method, params }) =>
+            method === "eth_call" && (params[0] as { to?: string } | undefined)?.to === ARBSYS,
         )?.params,
         [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
       );

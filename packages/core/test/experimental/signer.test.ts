@@ -712,7 +712,7 @@ describe("a signer of frame transactions: where one stands", () => {
         const { id } = pending as Tx.Handle;
         assert.strictEqual(
           error.message,
-          `What was submitted (eip8141 ${id}) was dropped: nothing of it will be in a block`,
+          `What was submitted (eip8141 ${id}) will not be mined: something else took its nonce, or its time is over`,
         );
         // the program may sign another now: what is over does not go out again
         assert.lengthOf(node.taken(), 1);

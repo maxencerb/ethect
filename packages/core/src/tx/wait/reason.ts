@@ -36,7 +36,8 @@ import type { Error } from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
 import { why } from "../why.ts";
-import { type Carried, carriedBy } from "./carried.ts";
+import type { Carried } from "../../internal/content.ts";
+import { carriedBy } from "./known.ts";
 
 /** A revert nothing is known of. */
 const unknown = (): Declared.Why => ({ reason: Err.decode([], "0x") });
@@ -60,15 +61,15 @@ interface Again {
  * data, `"0x"` when it failed with none, and `undefined` when it passed.
  */
 const ranAgain = (
-  { from, carried: { to, input, value }, block, delegating }: Again,
+  { from, carried: { to, data, value }, block, delegating }: Again,
   gas?: bigint,
 ): Effect.Effect<Hex.Hex | undefined, Error, Transport.Transport> => {
   const request = {
     from,
-    data: input,
+    ...(to !== undefined && { to }),
+    data,
     value,
     ...(gas !== undefined && { gas }),
-    ...(to !== null && { to }),
     ...(delegating && { authorizationList: delegating.list }),
   };
   return ask(
@@ -123,13 +124,13 @@ const explained = Effect.fnUntraced(function* (
   const again: Again = { from, carried, block, delegating: list && { list, nonce } };
   const hidden = {
     from,
-    call: { to: carried.to ?? undefined, data: carried.input, value: carried.value },
+    call: { to: carried.to, data: carried.data, value: carried.value },
     before: [],
     block,
     stateOverride: undefined,
   };
   const open = (data: Hex.Hex): Opened =>
-    atomic && carried.to === from ? opened(carried.input, data) : { data };
+    atomic && carried.to === from ? opened(carried.data, data) : { data };
   const at = ({ call }: Opened): Found["known"] =>
     known.call === undefined && call !== undefined ? { ...known, call } : known;
   const read = (found: Opened, mined?: bigint) =>
@@ -168,20 +169,22 @@ const foundOf = (
   );
 
 /**
- * The receipts when every transaction succeeded. One that reverted is a failure, with why: a
- * receipt that is given is always of a transaction that succeeded. `callOf` says which call a
- * transaction was, by its place among them, and whether it was alone, when that is known. In an
- * `atomic` one, which may carry several calls, what the account gave may say which call it was.
+ * The receipts when no transaction reverted. One that did is a failure, with why: a receipt that
+ * is given is always of a transaction that succeeded. `places` are those of the transactions, in
+ * order, with nothing for one that is in no block. `callOf` says which call a transaction was, by
+ * its place among them, and whether it was alone, when that is known. In an `atomic` one, which
+ * may carry several calls, what the account gave may say which call it was.
  */
 export const succeeded: (
-  receipts: ReadonlyArray<Receipt.Receipt>,
+  places: ReadonlyArray<Receipt.Receipt | undefined>,
   source: Declared.Source,
   callOf: (transaction: number) => Omit<Declared.Known, "data">,
   atomic?: boolean,
 ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, TxReverted<unknown>, Transport.Transport> =
-  Effect.fnUntraced(function* (receipts, source, callOf, atomic = false) {
-    const index = receipts.findIndex((receipt) => receipt.status === "reverted");
-    const reverted = receipts[index];
+  Effect.fnUntraced(function* (places, source, callOf, atomic = false) {
+    const receipts = places.flatMap((receipt) => receipt ?? []);
+    const index = places.findIndex((receipt) => receipt?.status === "reverted");
+    const reverted = places[index];
     if (reverted === undefined) return receipts;
     const { known, why } = yield* foundOf(reverted, source, callOf(index), atomic);
     return yield* Declared.reverted(known, source, receipts, why);

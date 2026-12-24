@@ -1937,25 +1937,25 @@ export const guides = {
           moves: [
             ["decode", "storage", "Batch", "ID 0x7"],
             ["Wallet", "status 0x7", "Status", "Unknown", true],
-            ["store", "ID 0x7", "Retry", "Check again"],
+            ["store", "ID 0x7", "Next", "Ask the user"],
           ],
         },
         names: ["Restore", "Lookup", "Pending"],
         steps: [
           [
             "Program",
-            "After a reload, `resume` reads this account’s pending batch from storage.",
+            "After a reload, the page reads this account’s pending batch from storage.",
             "Restore pending",
           ],
           [
             "Wallet",
-            "The wallet cannot identify the batch. `Tx.wait` reports `UnknownBatch`.",
-            "UnknownBatch",
+            "The wallet cannot identify the batch. `Tx.wait` fails with `TxLost`.",
+            "TxLost",
           ],
           [
             "Program",
-            "Keep the pending data. A click checks again before any new signature.",
-            "Keep pending",
+            "Keep the pending data. Sign again only when the user says it is not in their wallet.",
+            "Ask the user",
           ],
         ],
       },

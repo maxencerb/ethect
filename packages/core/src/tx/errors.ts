@@ -7,6 +7,7 @@ import * as Beside from "../internal/beside.ts";
 import { callAt } from "../internal/place.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type { SignerError } from "../signer/errors.ts";
 import { txRevertedOf } from "./schemas.ts";
 import type { RevertedSchema, Transactions } from "./Tx.ts";
 
@@ -96,37 +97,96 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
 }
 
 /**
- * Error: a transaction left the mempool, or another one took its nonce. Or the signer said, of a handle,
- * that nothing of what it names will be in a block.
+ * Error: what was sent will not be mined, and a chain proves it: another transaction took its nonce, in a
+ * block as deep as `confirmations` asks. What `receipts` does not show as a success can be signed
+ * again, and is then sent once.
+ *
+ * - `"replaced"`: what took its nonce does something else.
+ * - `"cancelled"`: what took its nonce does nothing: no ether and no data, to the account itself.
+ *
  * It is no Schema: `Err.schema(Tx.Dropped)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
  */
 export class TxDropped extends Data.TaggedError("TxDropped")<{
+  readonly reason: "replaced" | "cancelled";
+  /** Its hash. Absent for a handle, which has none. */
   readonly transaction?: Hash.Hash;
+  /** What took its nonce, and is in a block. Absent for a handle. */
   readonly replacedBy?: Hash.Hash;
-  /** What was submitted, when it is a handle. */
+  /** What was submitted, when it is a handle. Its signer proved that it will not be mined. */
   readonly handle?: { readonly kind: string; readonly id: string };
-  /** What was mined before it. */
+  /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
 }> {
   override get message(): string {
     if (this.transaction === undefined) {
-      const named = this.handle === undefined ? "" : ` (${this.handle.kind} ${this.handle.id})`;
-      return `What was submitted${named} was dropped: nothing of it will be in a block`;
+      return this.handle === undefined
+        ? "What was submitted was replaced: something else took its nonce"
+        : `What was submitted (${this.handle.kind} ${this.handle.id}) will not be mined: something else took its nonce, or its time is over`;
     }
-    return this.replacedBy === undefined
-      ? `The transaction ${this.transaction} left the mempool, or was never in it: the wallet of a contract account, such as a Safe, can answer a hash that is no transaction's`
+    return this.reason === "cancelled"
+      ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
       : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;
+  }
+}
+
+/** Why what was sent was lost, as a sentence. */
+const lostBecause = ({ reason, transaction, replacedBy, cause }: TxLost): string => {
+  const said = cause === undefined ? "" : `: ${cause.message}`;
+  if (reason === "unknownBatch") return `The signer cannot say where the batch stands${said}`;
+  if (reason === "unknownTransaction") {
+    return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it. A contract account, such as a Safe, can answer a hash that is no transaction's`;
+  }
+  if (replacedBy !== undefined) {
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that one does the same`;
+  }
+  return cause === undefined
+    ? `The nonce of the transaction ${transaction} is taken, and what took it was not found`
+    : `The nonce of the transaction ${transaction} is taken, and the node could not look for what took it. It may no longer have the state of older blocks${said}`;
+};
+
+/**
+ * Error: nobody knows how it ended. What was sent may still be mined, or be in a block already under
+ * another hash, sped up in the wallet. Signing again may send it twice: look in the wallet first.
+ *
+ * - `"unknownTransaction"`: the node never heard of the transaction, or forgot it.
+ * - `"nonceTaken"`: another transaction took its nonce. Which one is not known, or whether that one
+ *   does the same.
+ * - `"unknownBatch"`: the signer does not know the batch, gave up on it, or cannot be asked for one.
+ *   Or it says that the calls reverted, and the transactions it names are successes.
+ *
+ * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
+ * writes them. `new` checks nothing, and never throws.
+ */
+export class TxLost extends Data.TaggedError("TxLost")<{
+  readonly reason: "unknownTransaction" | "nonceTaken" | "unknownBatch";
+  /** Its hash. Absent for a batch, which has none. */
+  readonly transaction?: Hash.Hash;
+  /** What took its nonce, when that was found and nothing says whether it does the same. */
+  readonly replacedBy?: Hash.Hash;
+  /** The receipts of the others, for a list: all that is in a block. */
+  readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  /** What the node answered instead of looking, or what the signer said of the batch. */
+  readonly cause?: RpcError | SignerError;
+}> {
+  override get message(): string {
+    const maybe =
+      this.reason === "unknownBatch"
+        ? "It may have gone through, or still do"
+        : "It may still be mined, or have been sped up";
+    return `${lostBecause(this)}. ${maybe}: look in the wallet before you sign again`;
   }
 }
 
 /**
  * Tells whether a failure of a wait says how it ended: reverted in a block (`TxReverted`), or never
- * to be in one (`TxDropped`). Anything else means nobody could tell: a node or a wallet that did
- * not answer, or a wallet that does not know the batch. What was sent may still be mined, and
- * waiting again can see it.
+ * to be in one (`TxDropped`). Then nothing is on its way. Several transactions may have ended each
+ * in its own way: sign again only what `receipts` does not show as a success.
+ *
+ * Anything else is no end. After `TxLost` nobody knows, and the person looks in their wallet.
+ * After any other failure nobody answered: waiting again can see it.
  */
-export const isOutcome = (error: unknown): error is TxReverted<unknown> | TxDropped =>
+export const isOutcome = <E>(error: E): error is E & (TxReverted<unknown> | TxDropped) =>
   Predicate.isTagged(error, "TxReverted") || Predicate.isTagged(error, "TxDropped");
 
 /**

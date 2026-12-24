@@ -1495,6 +1495,66 @@ export const operations = {
         ],
       },
       {
+        label: "Sped up",
+        summary: "Find the same call under another hash, and give its receipt.",
+        demo: {
+          api: "Tx.wait(pending)",
+          moves: [
+            ["Node", "0x9f…1a", "Receipt", "null"],
+            ["Node", "count", "Nonce 7", "Taken"],
+            ["Node", "block 104", "Taker", "0xc2…5d"],
+            ["Node", "0xc2…5d", "Receipt", "#104"],
+          ],
+        },
+        names: ["Pending", "Nonce", "Taker", "Receipt"],
+        steps: [
+          [
+            "Node",
+            "Return no receipt: the wallet sent the call again with more fees.",
+            "No receipt",
+          ],
+          [
+            "Node",
+            "`eth_getTransactionCount` is past the nonce, at two heads and for 10 seconds.",
+            "Nonce taken",
+          ],
+          [
+            "Node",
+            "Return the block that took the nonce. It holds the same call under another hash.",
+            "Same call",
+          ],
+          ["Node", "Return the receipt of the new hash. The wait gives it.", "Mined receipt"],
+        ],
+      },
+      {
+        label: "Another call",
+        summary: "Another call took the nonce: this one is over, and can be signed again.",
+        demo: {
+          api: "Tx.wait(pending)",
+          moves: [
+            ["Node", "0x9f…1a", "Receipt", "null"],
+            ["Node", "count", "Nonce 7", "Taken"],
+            ["Node", "block 104", "Taker", "0xe7…30"],
+            ["test", ["call A", "call B"], "Receipt", "TxDropped", true],
+          ],
+        },
+        names: ["Pending", "Nonce", "Taker", "Dropped"],
+        steps: [
+          ["Node", "Return no receipt for the hash.", "No receipt"],
+          [
+            "Node",
+            "`eth_getTransactionCount` is past the nonce, at two heads and for 10 seconds.",
+            "Nonce taken",
+          ],
+          ["Node", "Return the block that took the nonce. It holds another call.", "Another call"],
+          [
+            "Program",
+            "Once that one is deep enough, fail with `TxDropped` and its hash in `replacedBy`.",
+            "TxDropped",
+          ],
+        ],
+      },
+      {
         label: "Batch handle",
         summary: "Resolve the wallet’s batch ID to receipts and wait for the required depth.",
         demo: {

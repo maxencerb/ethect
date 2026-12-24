@@ -78,6 +78,9 @@ const shared = ["nonce", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
 
 const unknown = (message: string) => failed("Unknown", message);
 
+/** How long a chain may give no block before the node is asked again all the same. */
+const QUIET = "4 seconds";
+
 /** What the node could not say, as the failure of the signer that asked. */
 const unreadable = (error: FrameTxInvalid | Error) =>
   new SignerError({
@@ -294,7 +297,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
       now
         ? Effect.void
         : first(
-            ticks.pipe(
+            ticks(QUIET).pipe(
               Stream.mapEffect(() => gone),
               Stream.filter(Boolean),
             ),
@@ -378,7 +381,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     status: Effect.fnUntraced(function* ({ kind, id }) {
       const hash = id as Hash.Hash;
       if (kind !== KIND) {
-        return yield* unknown(`This signer knows no handle of the kind "${kind}"`);
+        return yield* failed("UnknownBatch", `This signer knows no handle of the kind "${kind}"`);
       }
       const { sent } = yield* lane;
       const known = sent.get(hash);

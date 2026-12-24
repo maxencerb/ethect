@@ -76,13 +76,28 @@ describe("Signer.wallet: where a batch stands", () => {
     }).pipe(node()),
   );
 
-  for (const status of [400, 401, 499]) {
-    it.effect(`${status} is dropped`, () =>
+  for (const status of [400, 401, 499, 500, 600]) {
+    it.effect(`${status} with no receipt is no status: the batch may still be on its way`, () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* standing(status), { _tag: "dropped" });
+        const error = yield* Effect.flip(standing(status));
+        assert.strictEqual(error._tag, "SignerError");
+        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(
+          error.message,
+          `The wallet says it gave up on the batch 0xfeed (status ${status}). Some wallets say so of one that is still on its way`,
+        );
       }).pipe(node()),
     );
   }
+
+  it.effect("-32602 for an id the wallet gave: it does not know it", () =>
+    Effect.gen(function* () {
+      const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(-32602) }));
+      const error = yield* Effect.flip(signer.status(handle));
+      assert.strictEqual(error.reason, "UnknownBatch");
+      assert.include(error.message, "The wallet does not know the batch 0xfeed");
+    }).pipe(node()),
+  );
 
   for (const status of [500, 599, 600, 699]) {
     it.effect(`${status} is reverted, with the hashes`, () =>
@@ -142,7 +157,9 @@ describe("Signer.wallet: where a batch stands", () => {
     [4100, "Unauthorized"],
     [4900, "Disconnected"],
     [4901, "Disconnected"],
-    [-32601, "Unsupported"],
+    [-32601, "UnknownBatch"],
+    [-32004, "UnknownBatch"],
+    [4200, "UnknownBatch"],
     [4001, "Unknown"],
   ] as const) {
     it.effect(`${code} from the wallet is SignerError ${reason}`, () =>
@@ -160,7 +177,7 @@ describe("Signer.wallet: where a batch stands", () => {
       const provider = answering(200);
       const signer = yield* over(provider);
       const error = yield* Effect.flip(signer.status({ ...handle, kind: "batch" }));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason, "UnknownBatch");
       assert.include(error.message, '"batch"');
       assert.deepStrictEqual(provider.requests, []);
     }).pipe(node()),

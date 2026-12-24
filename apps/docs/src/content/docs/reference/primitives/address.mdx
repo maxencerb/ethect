@@ -46,7 +46,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | Where | Form | Why |
 | --- | --- | --- |
 | in memory: every `Address` | lowercase | two addresses compare with `===`, and key a `Map` or a `Set` |
-| written out: every request, to a node or a wallet, and [`Tx.toJson`](/reference/tx/wait/#txtojson), [`Connection.toJson`](/reference/connection/json/) and [`Connection.toCookie`](/reference/connection/cookie/) | EIP-55 | the one form every wallet takes |
+| written out: every request, to a node or a wallet, and [`Tx.toJson`](/reference/tx/storing/#txtojson), [`Connection.toJson`](/reference/connection/json/) and [`Connection.toCookie`](/reference/connection/cookie/) | EIP-55 | the one form every wallet takes |
 | read in: every result, and what was stored | any case, made lowercase | a node writes either; the case is not read as a checksum |
 
 A checksum is a keccak, about 2 µs. An address read in is lowercased, which costs no hash: a

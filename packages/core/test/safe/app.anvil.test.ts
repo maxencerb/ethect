@@ -299,7 +299,7 @@ anvil("An app in a Safe", (it) => {
         // it is followed in the Safe: the wallet connected now does not know it
         assert.strictEqual((yield* SafeApp.status(pending))._tag, "Confirming");
         const unknown = yield* Effect.flip(Tx.wait(pending));
-        assert.strictEqual(unknown._tag, "SignerError");
+        assert.strictEqual(unknown._tag === "TxLost" && unknown.reason, "unknownBatch");
       }).pipe(quickly, Effect.provide(App));
     }),
   );
@@ -345,7 +345,8 @@ anvil("An app in a Safe", (it) => {
           const replaced = yield* Tx.submit({ to: bob });
           yield* page.reject(yield* waiting(page));
           assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Replaced");
-          assert.strictEqual((yield* Effect.flip(Tx.wait(replaced)))._tag, "TxDropped");
+          // Safe{Wallet} says 400 of it, as a wallet does of a batch that is still on its way
+          assert.strictEqual((yield* Effect.flip(Tx.wait(replaced)))._tag, "TxLost");
 
           const failed = yield* Tx.submit({ to: bob });
           const id = yield* waiting(page);
@@ -354,7 +355,8 @@ anvil("An app in a Safe", (it) => {
           const status = yield* SafeApp.status(failed);
           assert.strictEqual(status._tag === "Failed" && status.hash, hash);
           const error = yield* Effect.flip(Tx.wait(failed));
-          assert.strictEqual(error._tag, "TxReverted");
+          // the transaction that ran the calls is a success: the word of the wallet stands alone
+          assert.strictEqual(error._tag === "TxLost" && error.reason, "unknownBatch");
 
           // more than the Safe has: the transaction of the owner reverts, and uses up nothing
           const poor = yield* Tx.submit({ to: bob, value: ETHER });

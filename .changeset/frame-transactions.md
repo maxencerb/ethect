@@ -23,4 +23,4 @@ What changes for every signer:
 
 - `Tx.send` sends a list one by one only when each call may still go alone: `Tx.Unsupported` `"atomic"`, `"upgradeRejected"` or `"gas"`. Before, it did so for any `Tx.Unsupported`, and the calls before the one at fault were sent and paid. Now the send fails and nothing is sent.
 - When an answer of the node is lost and it then refuses the same bytes, `Tx.send` and `Tx.submit` go on with the hash. Before, they failed, and the transaction could be in a block all the same.
-- `Tx.Dropped` of a batch has a `handle`, `{ kind, id }`. Its message was "The wallet gave up on the batch". It is now "What was submitted (eip5792 0x…) was dropped: nothing of it will be in a block".
+- `Tx.Dropped` of a batch has a `handle`, `{ kind, id }`. Its message was "The wallet gave up on the batch". It now names what was submitted: "What was submitted (eip8141 0x…) will not be mined: something else took its nonce, or its time is over".

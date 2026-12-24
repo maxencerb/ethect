@@ -24,7 +24,7 @@ import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
+import { TxDropped, TxLost, TxReverted, TxUnsupported } from "./errors.ts";
 import { lone } from "../internal/beside.ts";
 import { merge } from "../internal/merge.ts";
 import { Delegating, Options } from "./options.ts";
@@ -49,15 +49,8 @@ const fieldsOf = (
   { calls }: Step<unknown, unknown>,
 ) => (Array.isArray(fields) ? fields.slice(first, first + calls.length) : fields);
 
-/**
- * What a failure holds, as the plain data it was made of: every field, whichever they are.
- * Its `cause` is read by name: an `Error` keeps that one out of the keys it lists.
- */
-const held = <Fields>(error: Error): Fields =>
-  ({
-    ...Object.fromEntries(Object.entries(error)),
-    ...(error.cause !== undefined && { cause: error.cause }),
-  }) as Fields;
+/** The failures of a wait that hold receipts. */
+const holders = [TxReverted, TxDropped, TxLost];
 
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
@@ -72,18 +65,19 @@ const placed =
     before: ReadonlyArray<Receipt.Receipt>,
   ) =>
   <E>(error: E): E => {
-    if (error instanceof TxReverted) {
-      const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
-      const call = fields.call === undefined ? {} : { call: first + fields.call };
-      const receipts = [...before, ...fields.receipts];
-      const failure = lone(new TxReverted({ ...fields, ...call, receipts }), of === 1);
-      return about(failure, calls[fields.call ?? -1]) as E;
-    }
-    if (error instanceof TxDropped) {
-      const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
-      return new TxDropped({ ...fields, receipts: [...before, ...fields.receipts] }) as E;
-    }
-    return error;
+    const Failed = holders.find((holder) => error instanceof holder);
+    if (Failed === undefined) return error;
+    const { call, cause, receipts }: TxReverted = error as E & TxReverted;
+    const failure = new (Failed as unknown as new (fields: object) => E & Error)({
+      ...Object.fromEntries(Object.entries(error as object)),
+      receipts: [...before, ...receipts],
+      ...(call !== undefined && { call: first + call }),
+      // read by name: an `Error` keeps this one out of the keys it lists
+      ...(cause !== undefined && { cause }),
+    });
+    return failure instanceof TxReverted
+      ? (about(lone(failure, of === 1), calls[call ?? -1]) as E)
+      : failure;
   };
 
 /**

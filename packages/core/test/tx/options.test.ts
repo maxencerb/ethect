@@ -219,6 +219,8 @@ describe("Tx options piped on Tx.send", () => {
                 return Effect.succeed(receipt);
               case "eth_blockNumber":
                 return Effect.succeed("0x10");
+              case "eth_getTransactionByHash":
+                return Effect.succeed(null);
               default:
                 return Effect.die(new Error(`The node was asked ${method}`));
             }

@@ -12,7 +12,7 @@
 import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
-import { Block, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
+import { Block, Connection, Signer, Transport, TransportError, Wallets } from "../../src/index.ts";
 import { AnvilNode, type TestWallet } from "../../src/testing.ts";
 
 /** What the page builds its connection from: nothing, or what storage held. */
@@ -21,12 +21,14 @@ interface Options {
   readonly initial?: Connection.State;
   /** How long a remembered wallet is waited for. A test of a wallet that is gone waits less. */
   readonly reconnectTimeout?: Duration.Input;
+  /** The methods the node does not answer, asked at each request. */
+  readonly away?: (method: string) => boolean;
 }
 
 /** `Also` is what the layer of the wallets gives beside them: `SafeApp`, in the guide of a Safe. */
 export const ethect = <Also = never>(
   wallets: Layer.Layer<Wallets.Wallets | Also>,
-  options: Options = {},
+  { away = () => false, ...options }: Options = {},
 ) =>
   Effect.gen(function* () {
     const node = yield* AnvilNode.AnvilNode;
@@ -38,7 +40,21 @@ export const ethect = <Also = never>(
       Layer.provide(FetchHttpClient.layer),
     );
     type Services = Layer.Success<typeof App>;
-    const quickly = Effect.provideService(Block.Interval, "10 millis");
+    const silent = new TransportError.TransportError({
+      reason: { _tag: "Unreachable" },
+      message: "The node is away",
+    });
+    const quickly = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+      effect.pipe(
+        Effect.updateService(Transport.Transport, (node) => ({
+          ...node,
+          request: (method, params) =>
+            Effect.suspend(() =>
+              away(method) ? Effect.fail(silent) : node.request(method, params),
+            ),
+        })),
+        Effect.provideService(Block.Interval, "10 millis"),
+      );
 
     // Built once, for the life of the page. Here the page lasts as long as the test.
     const runtime = ManagedRuntime.make(App);

@@ -8,6 +8,7 @@ export type Failure =
   | Signer.Error
   | Tx.Reverted<ContractError>
   | Tx.Dropped
+  | Tx.Lost
   | Tx.Unsupported
   | Tx.Partial
   | Transport.UnknownChain
@@ -39,10 +40,9 @@ export const inWords = (error: Failure): string => {
     case "TxReverted":
       return reverted(error.reason);
     case "TxDropped":
-      // Until the library tells a transaction that was sped up from one that is gone.
-      return error.replacedBy === undefined
-        ? "The network does not know this transaction: replaced, or never passed on. Look at your wallet's activity"
-        : "You replaced the transaction in your wallet. Nothing was moved";
+      return "You replaced the transaction in your wallet. Nothing was moved";
+    case "TxLost":
+      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "SignerError":
       switch (error.reason) {
         case "ChainMismatch":

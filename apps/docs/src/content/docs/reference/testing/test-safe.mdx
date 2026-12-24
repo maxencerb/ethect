@@ -117,8 +117,8 @@ Each of these is what a page has to show one day.
 | --- | --- |
 | `page.refuseNext`, before a submit | `SignerRejected` |
 | `page.leaveNext`, before a submit | the window stays open, until `page.sign` or `page.close` |
-| `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails |
-| `page.fail(id)` | `Failed`, and `Tx.wait` fails with `TxReverted` |
+| `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxLost` |
+| `page.fail(id)` | `Failed`, and `Tx.wait` fails with `TxLost` |
 | `page.execute(id)`, when a call reverts | still `Confirmed`: a Safe can try again |
 | `TestSafe.make({ readOnly: true })` | [`SafeApp.info`](/reference/safe/app/info/) says so, and every submit is refused |
 | `page.layer`, provided again | the page is opened again: what waits is still there |

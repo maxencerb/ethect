@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Schedule } from "effect";
+import { Effect, Schedule } from "effect";
 import {
   Abi,
   type Address,
@@ -18,7 +18,7 @@ import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { CAP, quickly, setup } from "./kit.ts";
+import { afterwards, CAP, quickly, setup } from "./kit.ts";
 
 // The examples of the pages under `reference/tx/`, run as the pages have them. Only what
 // surrounds them differs: the node is the one of the harness, the key is anvil's first, and
@@ -244,17 +244,14 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
 
   const hashOf = (pending: Tx.Pending) => (pending as Tx.Transactions).hashes[0]!;
 
-  it.effect("a stuck transaction: bumped with what Tx.submit gave, and the first names it", () =>
+  it.effect("a stuck transaction: bumped with what Tx.submit gave, and followed by the first", () =>
     Effect.gen(function* () {
       const { to, balance, call, pending, sent } = yield* stuckTransfer();
-      const waiting = yield* Effect.forkChild(Tx.wait(pending));
       const bumped = yield* bump(call, sent);
-      const done = yield* Effect.forkChild(Tx.wait(bumped));
-      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-      assert.strictEqual((yield* Fiber.join(done)).length, 1);
-      const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.replacedBy, hashOf(bumped));
+      yield* Chain.mine(3);
+      const receipts = yield* Tx.wait(bumped);
+      assert.strictEqual(receipts[0]?.transactionHash, hashOf(bumped));
+      assert.deepStrictEqual(yield* afterwards(Tx.wait(pending)), receipts);
       assert.strictEqual(yield* balance(to), 1n);
       // the same nonce and the same gas, and twice both fees
       const [first, second] = [sent, sentOf(bumped)!];
@@ -270,15 +267,13 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
   it.effect("a stuck transaction: cancelled with nothing, sent to yourself", () =>
     Effect.gen(function* () {
       const { me, to, balance, pending, sent } = yield* stuckTransfer();
-      const waiting = yield* Effect.forkChild(Tx.wait(pending));
       const cancelled = yield* cancel(me, sent);
-      const done = yield* Effect.forkChild(Tx.wait(cancelled));
-      yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-      const [receipt] = yield* Fiber.join(done);
+      yield* Chain.mine(3);
+      const [receipt] = yield* Tx.wait(cancelled);
       assert.deepStrictEqual([receipt?.to, receipt?.status], [me, "success"]);
-      const error = yield* Effect.flip(Fiber.join(waiting));
+      const error = yield* Effect.flip(afterwards(Tx.wait(pending)));
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.replacedBy, hashOf(cancelled));
+      assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", hashOf(cancelled)]);
       assert.strictEqual(yield* balance(to), 0n);
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -297,7 +292,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("a wallet says the hash alone: there is nothing to bump with", () =>
+  it.effect("a wallet says no fee: there is nothing to bump with", () =>
     Effect.gen(function* () {
       const { me, usdc, to } = yield* addresses;
       const wallet = yield* TestWallet.make({ accounts: [me] });
@@ -322,8 +317,8 @@ anvil("reference: the failures of Tx", (it) => {
             SignerRejected: () => Effect.succeed("You refused to sign"),
             TxReverted: (error) =>
               Effect.succeed(`Reverted, after ${error.receipts.length} receipts`),
-            TxDropped: (error) =>
-              Effect.succeed(`Replaced by ${error.replacedBy ?? "nothing known"}`),
+            TxDropped: (error) => Effect.succeed(`Will not be mined: ${error.reason}`),
+            TxLost: () => Effect.succeed("Nobody knows: look in your wallet"),
             TxPartial: (error) => Effect.succeed(`Stopped at call ${error.failedAt}`),
           }),
           // every failure has a message

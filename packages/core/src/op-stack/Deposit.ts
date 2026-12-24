@@ -237,5 +237,7 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
     ? Effect.fail(new DepositMissing({ chainId: deposits.chainId }))
     : waitFor(deposits, options).pipe(
         Effect.tap(delivered),
-        Effect.catchTag("TxDropped", () => Effect.suspend(() => wait(deposits, options))),
+        Effect.catchTag(["TxDropped", "TxLost"], () =>
+          Effect.suspend(() => wait(deposits, options)),
+        ),
       );
