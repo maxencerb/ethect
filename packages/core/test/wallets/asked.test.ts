@@ -355,6 +355,8 @@ describe("Signer.connected, while a wallet is being asked", () => {
       const error = yield* Effect.flip(Signer.signMessage("hello"));
       assert.strictEqual(error._tag === "SignerError" && error.reason, "Disconnected");
       assert.strictEqual(error.message, "A wallet is being asked to connect");
+      const none = yield* Effect.flip(Connection.session);
+      assert.strictEqual(none.message, "A wallet is being asked to connect");
       assert.notInclude(asked(before), "personal_sign");
       const shown = yield* Connection.changes.pipe(Stream.take(1), Stream.runCollect);
       assert.deepStrictEqual<ReadonlyArray<unknown>>(shown, [
