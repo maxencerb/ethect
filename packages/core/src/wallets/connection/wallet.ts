@@ -31,7 +31,8 @@ export const over =
   <A, E>(requests: Effect.Effect<A, E, Transport>): Effect.Effect<A, E> =>
     Effect.provide(requests, eip1193(provider));
 
-const chainId = Effect.mapError(Wallet.chainId(), failure("say which chain it is on"));
+/** The chain the wallet is on. */
+export const chainId = Effect.mapError(Wallet.chainId(), failure("say which chain it is on"));
 
 /** `chainId`, given up after `patience`: nobody is prompted for it. */
 const soonChainId = (patience: Duration.Input) =>
