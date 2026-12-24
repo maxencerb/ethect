@@ -13,7 +13,8 @@ cd examples/wallet && vp run dev
 
 You need [Foundry](https://getfoundry.sh). `dev` starts a local chain, a relay, the wallet on
 `localhost:5173` and a flower shop on `localhost:5174`. Make the wallet, take the test ether, then copy
-the link of the shop into the wallet. Nothing you do there leaves your machine.
+the link of the shop into the wallet. Nothing you do there leaves your machine. The pages work on this
+machine alone, also with `--host`: a browser makes no key on a page that comes over plain http from another.
 
 ## What to look at
 
