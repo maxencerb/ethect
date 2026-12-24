@@ -227,9 +227,14 @@ const service = (
             .map((call, index) => uncreatable(call, fields(index)))
             .find(Predicate.isNotUndefined);
           if (refused !== undefined) return yield* refused;
-          return calls.length > 1 && together
-            ? yield* asOne(from, chainId, calls, fields(0))
-            : yield* each(from, chainId, calls, fields);
+          if (calls.length < 2 || !together) return yield* each(from, chainId, calls, fields);
+          if (isList(set)) {
+            return yield* unsupported(
+              "atomic",
+              "Several calls run as one are one transaction: it has one set of fields, and not one per call",
+            );
+          }
+          return yield* asOne(from, chainId, calls, set);
         }),
       status: (handle) =>
         Effect.gen(function* () {

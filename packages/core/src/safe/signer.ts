@@ -201,9 +201,16 @@ const build = Effect.fnUntraced(function* (
     calls,
     capabilities,
     chainId,
+    delegate,
     fields,
     from,
   }: Parameters<Sender["Service"]["submit"]>[0]) {
+    if (delegate !== undefined) {
+      return yield* new TxUnsupported({
+        reason: "signing",
+        message: `The Safe ${safe} is a contract, and cannot take the code of ${delegate.address}: Tx.delegate is for the account of a key`,
+      });
+    }
     yield* isItself(from);
     const asked = required(capabilities);
     if (asked !== undefined) {

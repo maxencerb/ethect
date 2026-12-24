@@ -161,6 +161,7 @@ export const make = ({
   const scripted: Array<readonly [method: string, (answer: Answer) => Answer]> = [];
   let later = false;
   let silent = false;
+  let refuses: { readonly code: number; readonly message: string } | undefined;
   const requests: Array<readonly [method: string, params: ReadonlyArray<any>]> = [];
   let count = nonce;
 
@@ -264,6 +265,9 @@ export const make = ({
     /** The next transactions are refused, one for each. */
     refuse: (refusal: { readonly code: number; readonly message: string }) =>
       node.next("eth_sendRawTransaction", () => Effect.fail(RpcError.fromWire(refusal))),
+    /** From now on, every transaction is refused, or taken again with nothing given. */
+    refuseAll: (refusal?: { readonly code: number; readonly message: string }) =>
+      void (refuses = refusal),
     /** The next transaction is taken, and its answer is lost. */
     lose: () =>
       node.next("eth_sendRawTransaction", (answer) => Effect.andThen(answer, Effect.fail(silence))),
@@ -306,6 +310,9 @@ export const make = ({
                   }),
                 )
               : Effect.sync(() => answer(method, params as ReadonlyArray<unknown>));
+          if (refuses !== undefined && method === "eth_sendRawTransaction") {
+            return Effect.fail(RpcError.fromWire(refuses));
+          }
           if (silent) return Effect.andThen(answered, Effect.fail(silence));
           const at = scripted.findIndex(([name]) => name === method);
           return at === -1 ? answered : scripted.splice(at, 1)[0]![1](answered);
