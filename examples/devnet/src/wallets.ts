@@ -10,17 +10,19 @@ export interface Announced {
   readonly id: string;
   readonly name: string;
   readonly account: string;
+  /** Whether it has `wallet_connect`, to connect and sign in with one prompt. */
+  readonly signIn: boolean;
 }
 
 /**
- * The two wallets of the devnet: one runs several calls as one transaction, the other has never
- * heard of it. They are made here, in Node, so a reload of the page forgets nothing of them. Each has
- * two accounts, and is on the first.
+ * The two wallets of the devnet: one runs several calls as one transaction, and connects and signs
+ * in with one prompt. The other has never heard of either. They are made here, in Node, so a reload
+ * of the page forgets nothing of them. Each has two accounts, and is on the first.
  */
 export const make = Effect.gen(function* () {
   const [alice, bob, carol, dave] = yield* Eth.accounts();
   return {
-    batching: yield* TestWallet.make({ accounts: [alice!, carol!] }),
+    batching: yield* TestWallet.make({ accounts: [alice!, carol!], signIn: true }),
     plain: yield* TestWallet.make({ accounts: [bob!, dave!], atomic: "none" }),
   };
 });
@@ -89,7 +91,7 @@ export const handler = (wallets: Wallets) => {
       const [account] = (await wallets[id].provider.request({ method: "eth_accounts" })) as [
         string,
       ];
-      return { id, name: names[id], account };
+      return { id, name: names[id], account, signIn: id === "batching" };
     });
     json(await Promise.all(announced));
   };

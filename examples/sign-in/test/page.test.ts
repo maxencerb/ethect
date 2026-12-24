@@ -1,9 +1,7 @@
 import { fileURLToPath } from "node:url";
-import { Effect } from "effect";
 import { describe } from "vite-plus/test";
-import { Address, Connection } from "@ethect/core";
+import { Connection } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
-import { Siwe } from "@ethect/core/siwe";
 import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
 
 const test = appTest(fileURLToPath(new URL("..", import.meta.url)));
@@ -13,9 +11,9 @@ type Page = App["page"];
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const status = ({ page }: App) => page.getByRole("status");
 
-/** Two prompts: the wallets of the devnet have no ERC-7846. */
-const signIn = async (app: App, wallet = "Plain Wallet") => {
-  await button(app.page, wallet).click();
+/** Two prompts: this wallet has no ERC-7846. */
+const signIn = async (app: App) => {
+  await button(app.page, "Plain Wallet").click();
   await app.approve();
   await app.approve();
   await expect(button(app.page, "Sign out")).toBeVisible();
@@ -49,38 +47,11 @@ describe.concurrent("sign-in", () => {
   });
 
   test("asks once in a wallet that connects and signs in one prompt", async ({ app }) => {
-    const { page } = app;
-    const { provider } = app.wallets.batching;
-    const asked: Array<string> = [];
-    // Until `TestWallet` has `wallet_connect` with `signInWithEthereum`, of ERC-7846.
-    await page.context().exposeFunction("oneprompt", async (request: Asked) => {
-      asked.push(request.method);
-      if (request.method !== "wallet_connect") return provider.request(request);
-      const { chainId, ...fields } = request.params[0].capabilities.signInWithEthereum;
-      const [address] = (await provider.request({ method: "eth_accounts" })) as [string];
-      const { text: message } = await app.run(
-        Effect.flatMap(Address.make(address), (address) =>
-          Siwe.make({ ...fields, chainId: Number(chainId), address, issuedAt: undefined }),
-        ),
-      );
-      const signature = await provider.request({
-        method: "personal_sign",
-        params: [`0x${Buffer.from(message).toString("hex")}`, address],
-      });
-      const capabilities = { signInWithEthereum: { message, signature } };
-      return { accounts: [{ address, capabilities }] };
-    });
-    await page.context().addInitScript(() => {
-      const info = { uuid: crypto.randomUUID(), name: "One Prompt", rdns: "test.one", icon: "" };
-      const { oneprompt: request } = window as unknown as { oneprompt: unknown };
-      const detail = { info, provider: { request, on: () => {}, removeListener: () => {} } };
-      const announce = () =>
-        window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));
-      window.addEventListener("eip6963:requestProvider", announce);
-    });
-    await page.reload();
-    await button(page, "One Prompt").click();
+    const { page, wallets } = app;
+    await button(page, "Batching Wallet").click();
+    await app.approve();
     await expect(button(page, "Sign out")).toBeVisible();
+    const asked = (await app.run(wallets.batching.requests)).map(({ method }) => method);
     expect(asked).toContain("wallet_connect");
     expect(asked).not.toContain("personal_sign");
   });
@@ -170,9 +141,7 @@ describe.concurrent("sign-in", () => {
     await other.goto("/");
     await button(other, "Sign out").click();
     await button(other, "Batching Wallet").click();
-    for (const _ of ["connect", "sign"]) {
-      await other.locator("dialog").getByRole("button", { name: "Approve" }).click();
-    }
+    await other.locator("dialog").getByRole("button", { name: "Approve" }).click();
     await expect(other.locator("header")).toContainText("0xf39F…2266");
 
     // This window has not heard of it, and still shows the list of the other account.
@@ -242,7 +211,9 @@ describe.concurrent("sign-in", () => {
     await button(page, "Plain Wallet").click();
     await page.locator("dialog").evaluate((dialog) => dialog.remove()); // its window is lost
     await button(page, "Cancel").click();
-    await signIn(app, "Batching Wallet");
+    await button(page, "Batching Wallet").click();
+    await app.approve();
+    await expect(button(page, "Sign out")).toBeVisible();
   });
 
   test("says that the server is away", async ({ app }) => {
@@ -254,8 +225,3 @@ describe.concurrent("sign-in", () => {
     await expect(button(page, "Sign out")).toBeEnabled();
   });
 });
-
-interface Asked {
-  readonly method: string;
-  readonly params: any;
-}
