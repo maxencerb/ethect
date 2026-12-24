@@ -43,8 +43,8 @@ and says so: use the session inside the program, or keep the layer in a `Managed
 
 ## Approved
 
-`WalletConnect.Approved` is what `session.get` gives. The wallet decides of it, and can change it: it
-may hold chains and methods you did not ask for. Read it when you need it.
+`WalletConnect.Approved` is what `session.get` gives. The wallet decides what is in it and can
+change it later: it may hold chains and methods you did not ask for. Read it when you need it.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -80,8 +80,9 @@ A read such as `eth_call` is not among them: it goes to your node, through a
 | the session is over, its layer is closed, or the relay is away | `4900` | `SignerError` `"Disconnected"` |
 | the wallet did not answer in 15 minutes | `-32603` | `SignerError` `"Unknown"` |
 
-Any other error of the wallet is given as it is. [`WalletConnect.reasonOf`](/walletconnect/#reasonof)
-tells the last three rows apart.
+Any other error of the wallet is given as it is. In the last two rows,
+[`WalletConnect.reasonOf`](/walletconnect/#reasonof) says which it was: `"Ended"`, `"Closed"`,
+`"Unreachable"`, `"NoAnswer"`.
 
 :::caution[Who may have paid]
 - **The relay was never reached:** the message says "Nothing was sent", and it is certain.
