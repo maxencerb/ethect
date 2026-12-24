@@ -12,4 +12,6 @@
 
 A character that is not of ASCII is given with its number: `U+00A0` for a space that does not break, `“а” (U+0430)` for the Cyrillic letter that looks like an a. `"Nonce"` is of `Address.fromCreate` alone.
 
+A text longer than an address, which can be a private key in the wrong field, is not quoted: `An address has 40 characters after 0x, and this text has 64`. The `value` of the error is the whole text, so do not log that one.
+
 **Breaking.** The words of the messages are others, those of a `SchemaError` of `Address.schema` included. A test that builds an `InvalidAddressError` gives it a `reason`.

@@ -411,7 +411,7 @@ wrong, and `message` says it in words that can go beside the field where the add
 | | `"Characters"` | it does not start with `0x`, or a character after that is not one of `0` to `9` and `a` to `f` |
 | | `"Checksum"` | its capital letters are not those of its checksum: a character is mistyped |
 | | `"Nonce"` | of `fromCreate` alone: the nonce is not a whole number from 0 |
-| `value` | `string` | the input |
+| `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it, for the person who typed it |
 
 ```ts {6-10,16}
@@ -439,11 +439,15 @@ The messages of ethect:
 | Input | `reason` | `message` |
 | --- | --- | --- |
 | `0x1234` | `"Length"` | `An address has 40 characters after 0x, and 0x1234 has 4` |
+| a private key | `"Length"` | `An address has 40 characters after 0x, and this text has 64` |
 | nothing | `"Length"` | `An address is 0x and 40 characters, and this is empty` |
 | `ada.eth` | `"Characters"` | `An address starts with 0x, and ada.eth does not` |
 | `0x12O4…` | `"Characters"` | `An address has the digits 0 to 9 and the letters a to f after 0x, and 0x12O4… has “O”` |
 | `0xF39Fd6…` | `"Checksum"` | `A character of 0xF39Fd6… is wrong: its capital letters are not those of its checksum. Copy it again` |
 
+- **A text longer than an address is not quoted.** It can be a private key in the wrong field, so
+  the message says how long it is. `value` holds the whole text, and so does the error printed as
+  an object, with `console.log` or `JSON.stringify`. Log `message`.
 - **A character that is not of ASCII is named by its number.** A page or a file can add one that
   does not show to what is copied: a space of no width, `U+200B`, or one that does not break,
   `U+00A0`. The Cyrillic “а” looks like the letter a, and is given as `“а” (U+0430)`.
