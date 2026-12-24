@@ -273,7 +273,9 @@ describe("a wallet that runs", () => {
             publish: (message) =>
               Effect.suspend(() =>
                 away && message.tag === 1102
-                  ? Effect.fail(new RelayError({ reason: "Unreachable", message: "away" }))
+                  ? Effect.fail(
+                      new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }),
+                    )
                   : relay.publish(message),
               ),
           }),
@@ -313,7 +315,9 @@ describe("a wallet that runs", () => {
               message.tag === 1102 && Deferred.isDoneUnsafe(gate) === false
                 ? Effect.andThen(
                     Deferred.await(gate),
-                    Effect.fail(new RelayError({ reason: "Unreachable", message: "away" })),
+                    Effect.fail(
+                      new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }),
+                    ),
                   )
                 : relay.publish(message),
           }),

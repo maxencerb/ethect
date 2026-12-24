@@ -45,10 +45,10 @@ describe("Signer.Digests", () => {
     Effect.gen(function* () {
       const other = Signer.Digests.use(({ signDigest }) => signDigest(third.address, digest));
       const error = yield* Effect.flip(Effect.provide(other, Signer.privateKey(keyOf(first))));
-      assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+      assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
       const wrong = kms((hash) => Effect.promise(() => third.viem.sign({ hash })));
       const refused = yield* Effect.flip(Effect.provide(signed, Signer.fromSign(wrong)));
-      assert.strictEqual(refused._tag === "SignerError" && refused.reason, "InvalidKey");
+      assert.strictEqual(refused._tag === "SignerError" && refused.reason._tag, "InvalidKey");
     }),
   );
 

@@ -72,7 +72,7 @@ describe("Blob.checked", () => {
         Effect.provide(Blob.checked(beacon).pipe(Layer.provide(Recorded))),
         Effect.flip,
       );
-      assert.strictEqual(error.reason, "InvalidBlob");
+      assert.strictEqual(error.reason._tag, "InvalidBlob");
       assert.include(error.message, one);
       assert.include(error.message, two);
     }),
@@ -83,7 +83,7 @@ describe("Blob.checked", () => {
     () =>
       Effect.gen(function* () {
         const [one] = (yield* sidecarOf(first)).versionedHashes as [Hash.Hash];
-        const gone = new Blob.Error({ reason: "NotFound", message: "gone" });
+        const gone = new Blob.Error({ reason: { _tag: "NotFound" }, message: "gone" });
         const giving = (blobs: Effect.Effect<ReadonlyArray<Hex.Hex>, Blob.Error>) =>
           read([one]).pipe(
             Effect.provide(
@@ -95,10 +95,10 @@ describe("Blob.checked", () => {
           );
         const none = yield* giving(Effect.succeed([]));
         const more = yield* giving(Effect.succeed([blobOf(first), blobOf(first)]));
-        for (const error of [none, more]) assert.strictEqual(error.reason, "Unreachable");
+        for (const error of [none, more]) assert.strictEqual(error.reason._tag, "Unreachable");
         assert.strictEqual(more.message, "The source gave 2 blobs for 1 names");
         const short = yield* giving(Effect.succeed(["0x00"]));
-        assert.strictEqual(short.reason, "InvalidBlob");
+        assert.strictEqual(short.reason._tag, "InvalidBlob");
         assert.strictEqual(yield* giving(Effect.fail(gone)), gone);
       }),
   );

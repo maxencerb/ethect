@@ -112,7 +112,7 @@ anvil("CoinbaseWallet", (it) => {
         yield* connect;
         yield* coinbase.forget;
         const error = yield* Effect.flip(Signer.signMessage("hello"));
-        assert.strictEqual(error._tag === "SignerError" && error.reason, "Unauthorized");
+        assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
         assert.strictEqual((yield* Connection.get).status, "disconnected");
         assert.strictEqual((yield* connect).status, "connected");
       }).pipe(Effect.provide(App(coinbase)));
@@ -173,7 +173,7 @@ anvil("CoinbaseWallet", (it) => {
               1,
             );
             if (error._tag !== "TxLost") return assert.fail(`${error._tag}: ${error.message}`);
-            assert.strictEqual(error.reason, "unanswered");
+            assert.strictEqual(error.reason._tag, "Unanswered");
             assert.include(error.message, "If you approved the payment, it may be on its way");
             if (error.pending !== undefined) {
               // the wallet knows the batch by the id of the app
@@ -200,16 +200,16 @@ anvil("CoinbaseWallet", (it) => {
         const sent = { atomic: true, from: alice, chainId } as const;
         const reasonOf = (request: Parameters<typeof submit>[0]) =>
           Effect.map(Effect.flip(submit(request)), (error) =>
-            error._tag === "TxUnsupported" ? [error.reason, error.message] : [error._tag],
+            error._tag === "TxUnsupported" ? [error.reason._tag, error.message] : [error._tag],
           );
         const creation = { to: undefined, data: "0x6000" as Hex.Hex, value: 0n };
         const [alone, why] = yield* reasonOf({ ...sent, calls: [creation] });
-        assert.strictEqual(alone, "creation");
+        assert.strictEqual(alone, "Creation");
         assert.include(why!, "Deploy.deterministic");
         const [batched] = yield* reasonOf({ ...sent, calls: [call, creation] });
-        assert.strictEqual(batched, "creation");
+        assert.strictEqual(batched, "Creation");
         const [reason, said] = yield* reasonOf({ ...sent, calls: [call], fields: { nonce: 4 } });
-        assert.strictEqual(reason, "signing");
+        assert.strictEqual(reason, "Signing");
         assert.include(said!, "nonce");
         assert.strictEqual(yield* coinbase.opened, 1);
       }).pipe(Effect.provide(App(coinbase)));

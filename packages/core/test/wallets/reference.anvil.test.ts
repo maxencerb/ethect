@@ -41,7 +41,8 @@ const sdkWallet = (loadSdk: () => Promise<{ readonly provider: Eip1193.Provider 
     // Run by `Connection.connect`. What it fails with is what `connect` fails with.
     provider: Effect.tryPromise({
       try: () => loadSdk().then((sdk) => sdk.provider),
-      catch: () => new Signer.Error({ reason: "Unknown", message: "The Ledger SDK did not load" }),
+      catch: () =>
+        new Signer.Error({ reason: { _tag: "Unknown" }, message: "The Ledger SDK did not load" }),
     }),
   };
   return ledger;
@@ -169,7 +170,7 @@ const signIn = Signer.signMessage("Sign in to Example").pipe(
   Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)), // the user said no
   // no wallet is connected: show the picker
   Effect.catchIf(
-    (error) => error.reason === "Disconnected",
+    (error) => error.reason._tag === "Disconnected",
     () => Effect.succeed(undefined),
   ),
 );
@@ -279,7 +280,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         yield* onPick(wallet.wallet);
         // only an id, for a chain the wallet does not know
         const error = yield* Effect.flip(toBase);
-        assert.strictEqual(error.reason, "UnknownChain");
+        assert.strictEqual(error.reason._tag, "UnknownChain");
         yield* Connection.switchChain(base);
         const state = yield* toBase;
         assert.strictEqual(state.status === "connected" && state.chainId, 8453);

@@ -41,7 +41,7 @@ describe("Address", () => {
         Address.make("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"),
       );
       assert.strictEqual(badChecksum._tag, "InvalidAddressError");
-      assert.strictEqual(badChecksum.reason, "Checksum");
+      assert.strictEqual(badChecksum.reason._tag, "Checksum");
       assert.strictEqual((yield* Effect.flip(Address.make("0x1234")))._tag, "InvalidAddressError");
       yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)("0xnope"));
     }),
@@ -103,7 +103,7 @@ describe("Address", () => {
       for (const [value, reason, message] of refused) {
         const error = yield* Effect.flip(Address.make(value));
         assert.deepStrictEqual(
-          [error.value, error.reason, error.message],
+          [error.value, error.reason._tag, error.message],
           [value, reason, message],
         );
         const read = yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)(value));
@@ -311,7 +311,10 @@ describe("Address.makeUnsafe", () => {
       assert.strictEqual(error.message, failure.message);
       assert.isAbove(error.message.length, 0);
     }
-    assert.strictEqual(Reflect.get(thrownBy(refused[0]!) as object, "reason"), "Checksum");
+    assert.strictEqual(
+      (thrownBy(refused[0]!) as Address.InvalidAddressError).reason._tag,
+      "Checksum",
+    );
   });
 
   it("throws the same error for what is no text, forced through a cast", () => {

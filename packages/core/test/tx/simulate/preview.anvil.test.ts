@@ -388,7 +388,7 @@ anvil("Tx.preview", (it) => {
         Refusing.over({ methods: ["eth_simulateV1"] }),
       );
       assert(failure._tag === "TxUnsupported");
-      assert.strictEqual(failure.reason, "simulation");
+      assert.strictEqual(failure.reason._tag, "Simulation");
       assert.match(
         failure.message,
         /^The calls cannot be previewed: the node does not serve eth_simulateV1/,

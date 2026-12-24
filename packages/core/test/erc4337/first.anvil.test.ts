@@ -244,7 +244,10 @@ anvil("The first operation of an account", (it) => {
         assert(first._tag === "Handle");
         const error = yield* Effect.flip(hurried(Tx.submit(Token(token).mint(me, 1n))));
         assert(error._tag === "SignerError");
-        assert.strictEqual(Option.getOrThrow(UserOperation.refused(error)).reason, "Deployment");
+        assert.strictEqual(
+          Option.getOrThrow(UserOperation.refused(error)).reason._tag,
+          "Deployment",
+        );
         assert.strictEqual(
           error.message,
           `The account ${me} is not there yet: its first operation, ${first.id}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,

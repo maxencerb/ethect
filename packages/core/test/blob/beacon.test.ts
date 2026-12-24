@@ -93,7 +93,7 @@ describe("Blob.beacon", () => {
         assert.deepStrictEqual(yield* read([one]).pipe(over(older)), [blobOf(first)]);
         const neither = node(blobs, { "/config/spec": () => json({ data: {} }) });
         const error = yield* Effect.flip(read([one]).pipe(over(neither)));
-        assert.strictEqual(error.reason, "Unreachable");
+        assert.strictEqual(error.reason._tag, "Unreachable");
         assert.include(error.message, "does not say how long a slot lasts");
       }),
   );
@@ -117,7 +117,7 @@ describe("Blob.beacon", () => {
       assert.deepStrictEqual(yield* read([one]).pipe(over(twice)), [blobOf(first)]);
       const two = giving(blobOf(first), blobOf(second));
       const error = yield* Effect.flip(read([one]).pipe(over(two)));
-      assert.strictEqual(error.reason, "Unreachable");
+      assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "gave 2 blobs that differ for the name");
     }),
   );
@@ -132,7 +132,7 @@ describe("Blob.beacon", () => {
         assert.isUndefined(fiber.pollUnsafe(), path);
         yield* TestClock.adjust("1 second");
         const error = yield* Fiber.join(fiber);
-        assert.strictEqual(error.reason, "Unreachable", path);
+        assert.strictEqual(error.reason._tag, "Unreachable", path);
         assert.include(error.message, "beacon.example did not answer in 30 seconds", path);
       }
     }),
@@ -151,14 +151,14 @@ describe("Blob.beacon", () => {
       };
       for (const [name, beacon] of Object.entries(nodes)) {
         const error = yield* Effect.flip(read([one]).pipe(over(beacon)));
-        assert.strictEqual(error.reason, "NotFound", name);
+        assert.strictEqual(error.reason._tag, "NotFound", name);
         assert.include(error.message, "beacon.example", name);
       }
       // the block is at the time of no slot of this node: it follows another chain
       const other = yield* Effect.flip(read([one], blockTimestamp + 5n).pipe(over(node(blobs))));
       const before = yield* Effect.flip(read([one], 1n).pipe(over(node(blobs))));
       for (const error of [other, before]) {
-        assert.strictEqual(error.reason, "NotFound");
+        assert.strictEqual(error.reason._tag, "NotFound");
         assert.include(error.message, "is of another chain");
       }
     }),
@@ -185,7 +185,7 @@ describe("Blob.beacon", () => {
           });
           yield* Effect.gen(function* () {
             const error = yield* Effect.flip(read([one]));
-            assert.strictEqual(error.reason, "Unreachable", name);
+            assert.strictEqual(error.reason._tag, "Unreachable", name);
             // a failure is not kept: the node is asked when the chain began once more
             up = true;
             assert.deepStrictEqual(yield* read([one]), [blobOf(first)]);

@@ -110,7 +110,7 @@ anvil("Tx.fromSigned", (it) => {
       const other = { to: bob.address, value: 5n };
       yield* Tx.send(other, { fields: { nonce: signed.nonce } });
       const error = yield* Effect.flip(afterwards(Tx.wait(Tx.fromSigned(signed))));
-      assert.isTrue(error._tag === "TxDropped" && error.reason === "replaced");
+      assert.isTrue(error._tag === "TxDropped" && error.reason._tag === "Replaced");
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -126,7 +126,7 @@ anvil("Tx.fromSigned", (it) => {
       const cancelled = yield* Tx.cancel(faster);
       yield* Anvil.mine();
       const error = yield* Effect.flip(Tx.wait(cancelled));
-      assert.isTrue(error._tag === "TxDropped" && error.reason === "cancelled");
+      assert.isTrue(error._tag === "TxDropped" && error.reason._tag === "Cancelled");
     }).pipe(Effect.provide(Alice), quickly),
   );
 

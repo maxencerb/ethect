@@ -95,14 +95,14 @@ anvil("Safe.signer", (it) => {
           submit: (request) =>
             Effect.andThen(
               sender.submit(request),
-              Effect.fail(new Tx.Lost({ reason: "unanswered", receipts: [] })),
+              Effect.fail(new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] })),
             ),
         })),
       ).pipe(Layer.provideMerge(counted(alice).layer));
       yield* Effect.gen(function* () {
         const lost = yield* Effect.flip(Tx.submit([pay(3n)]));
         const { pending } = lost as Tx.Lost;
-        expect(lost).toMatchObject({ _tag: "TxLost", reason: "unanswered" });
+        expect(lost).toMatchObject({ _tag: "TxLost", reason: { _tag: "Unanswered" } });
         expect(pending).toMatchObject({ kind: "safe", from: safe });
         const [receipt] = yield* Tx.wait(pending!);
         expect(receipt!.to).toBe(safe);
@@ -218,7 +218,7 @@ anvil("Safe.signer", (it) => {
       const used = yield* Effect.flip(
         Tx.submit([pay(1n)]).pipe(Tx.fields({ nonce: 0 }), Effect.provide(safeOf(safe, alice))),
       );
-      expect(used).toMatchObject({ _tag: "SignerError", reason: "Unknown" });
+      expect(used).toMatchObject({ _tag: "SignerError", reason: { _tag: "Unknown" } });
       expect((used as Error).message).toContain("The nonce 0 of");
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
@@ -262,7 +262,7 @@ anvil("Safe.signer", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const list = [pay(1n), { data: "0x6001" as const, value: 0n }];
       const refused = yield* Effect.flip(Tx.send(list).pipe(Effect.provide(safeOf(safe, alice))));
-      expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: "creation" });
+      expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Creation" } });
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
       expect((yield* Safe.info(safe)).nonce).toBe(0);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
@@ -274,10 +274,10 @@ anvil("Safe.signer", (it) => {
       const refused = yield* Effect.flip(
         Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice, { owner: bob.address }))),
       );
-      expect(refused).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
+      expect(refused).toMatchObject({ _tag: "SignerError", reason: { _tag: "Unauthorized" } });
       expect(
         yield* Effect.flip(Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, dan)))),
-      ).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
+      ).toMatchObject({ _tag: "SignerError", reason: { _tag: "Unauthorized" } });
       const both = Signer.all(signerOf(alice), signerOf(bob));
       const [receipt] = yield* Tx.send([pay(1n)]).pipe(
         Effect.provide(Safe.signer(safe, { owner: bob.address }).pipe(Layer.provide(both))),
@@ -441,7 +441,7 @@ anvil("Safe.signer", (it) => {
       const refused = yield* Effect.flip(
         Signer.signMessage("hello").pipe(Effect.provide(safeOf(safe, alice))),
       );
-      expect(refused).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
+      expect(refused).toMatchObject({ _tag: "SignerError", reason: { _tag: "Unauthorized" } });
       expect(refused.message).toContain("Safe.pack");
 
       const digest = digestOf("hello");
@@ -499,7 +499,7 @@ anvil("Safe.signer", (it) => {
       yield* Effect.gen(function* () {
         const calls = [pay(1n), pay(2n)];
         const asOne = yield* Effect.flip(Tx.submit(calls));
-        expect(asOne).toMatchObject({ _tag: "TxUnsupported", reason: "atomic" });
+        expect(asOne).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Atomic" } });
         expect((asOne as Error).message).toContain("has no MultiSendCallOnly");
         expect(yield* Tx.send(calls)).toHaveLength(2);
       }).pipe(Effect.provide(safeOf(safe, alice)));
@@ -512,14 +512,14 @@ anvil("Safe.signer", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const owner = counted(alice);
       const lists = [
-        ["creation", Tx.send([pay(1n), { data: ProbeCode.creation }])],
-        ["signing", Tx.send([pay(1n), pay(2n)]).pipe(Tx.fields([{}, { gas: 50_000n }]))],
+        ["Creation", Tx.send([pay(1n), { data: ProbeCode.creation }])],
+        ["Signing", Tx.send([pay(1n), pay(2n)]).pipe(Tx.fields([{}, { gas: 50_000n }]))],
       ] as const;
       for (const [reason, sending] of lists) {
         const refused = yield* Effect.flip(sending as Effect.Effect<unknown, unknown, any>).pipe(
           Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
         );
-        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason });
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: reason } });
       }
       expect(owner.asked).toEqual([]);
       expect((yield* Safe.info(safe)).nonce).toBe(0);
@@ -545,7 +545,10 @@ anvil("Safe.signer", (it) => {
         one.pipe(Tx.fields({ nonce: 0, maxFeePerGas: 1n })),
         two.pipe(Tx.fields([{ nonce: 0 }, { gas: 50_000n }])),
       ]) {
-        expect(yield* refused(asked)).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+        expect(yield* refused(asked)).toMatchObject({
+          _tag: "TxUnsupported",
+          reason: { _tag: "Signing" },
+        });
       }
       // two places in the queue: each call may go to its own
       for (const fields of [
@@ -553,17 +556,17 @@ anvil("Safe.signer", (it) => {
         [{ nonce: 0 }, {}],
       ]) {
         const nonces = yield* refused(two.pipe(Tx.fields(fields)));
-        expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: "atomic" });
+        expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Atomic" } });
       }
       expect(yield* refused(one.pipe(Tx.capabilities({ paymasterService: {} })))).toMatchObject({
         _tag: "TxUnsupported",
-        reason: "capability",
+        reason: { _tag: "Capability" },
       });
       const creation = yield* refused(Tx.submit([{ data: ProbeCode.creation }]));
-      expect(creation).toMatchObject({ _tag: "TxUnsupported", reason: "creation" });
+      expect(creation).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Creation" } });
       expect(yield* refused(one.pipe(Tx.from(bob.address)))).toMatchObject({
         _tag: "SignerError",
-        reason: "Unauthorized",
+        reason: { _tag: "Unauthorized" },
       });
       const elsewhere = Signer.Sender.use((sender) =>
         sender.submit({
@@ -573,11 +576,14 @@ anvil("Safe.signer", (it) => {
           chainId: 1,
         }),
       );
-      expect(yield* refused(elsewhere)).toMatchObject({ reason: "ChainMismatch" });
+      expect(yield* refused(elsewhere)).toMatchObject({ reason: { _tag: "ChainMismatch" } });
       const signing = Signer.Sender.use((sender) =>
         sender.signTransaction(safe, { to: nobody, data: "0x", value: 0n }, {}),
       );
-      expect(yield* refused(signing)).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+      expect(yield* refused(signing)).toMatchObject({
+        _tag: "TxUnsupported",
+        reason: { _tag: "Signing" },
+      });
       expect(owner.asked).toEqual([]);
       expect((yield* Safe.info(safe)).nonce).toBe(0);
     }).pipe(Effect.provide(SafeQueue.memory)),
@@ -595,7 +601,7 @@ anvil("Safe.signer", (it) => {
           Effect.provide(make(safe).pipe(Layer.provideMerge(owner.layer))),
           Effect.flip,
         );
-        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Signing" } });
       }
       expect(owner.asked).toEqual([]);
       expect((yield* Safe.info(safe)).nonce).toBe(0);
@@ -615,7 +621,7 @@ anvil("Safe.signer", (it) => {
       }
       expect(yield* Effect.flip(Safe.status(yield* other))).toMatchObject({
         _tag: "SafeError",
-        reason: "Unreadable",
+        reason: { _tag: "Unreadable" },
       });
     }).pipe(Effect.provide(SafeQueue.memory)),
   );

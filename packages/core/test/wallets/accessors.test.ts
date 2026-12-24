@@ -102,7 +102,10 @@ describe("Connection", () => {
   it.effect("session is its own too: the wallet to sign with, or why there is none", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* state(Connection.session), signing);
-      const none = new Signer.Error({ reason: "Disconnected", message: "No wallet is connected" });
+      const none = new Signer.Error({
+        reason: { _tag: "Disconnected" },
+        message: "No wallet is connected",
+      });
       const disconnected = Effect.updateService(Connection.Connection, (connection) => ({
         ...connection,
         session: Effect.fail(none),

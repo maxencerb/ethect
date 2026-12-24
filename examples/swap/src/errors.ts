@@ -53,11 +53,11 @@ export const inWords = (error: Failure): string => {
     case "TxDropped":
       return "You replaced the transaction in your wallet. Nothing was swapped";
     case "TxLost":
-      return error.reason === "unknownBatch"
+      return error.reason._tag === "UnknownBatch"
         ? "This wallet does not know the transaction. Connect the one that signed it"
         : "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "SignerError":
-      switch (error.reason) {
+      switch (error.reason._tag) {
         case "ChainMismatch":
         case "UnknownChain":
           return "Your wallet is on another network. Switch it, then try again";

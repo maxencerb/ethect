@@ -184,7 +184,7 @@ anvil("reference: Signer.wallet", (it) => {
       const send = (call: Call.Call<unknown, unknown>) =>
         Tx.send(call).pipe(
           Effect.catchIf(
-            (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+            (error) => error._tag === "SignerError" && error.reason._tag === "ChainMismatch",
             () => Effect.succeed("ask the user to change chain" as const),
           ),
           Effect.provide(Strict),

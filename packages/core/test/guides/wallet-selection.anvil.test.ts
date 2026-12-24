@@ -227,7 +227,7 @@ anvil("guide: let the user pick a wallet", (it) => {
       // Before any click: nothing can sign, and it says so as a value.
       const early = (yield* click(pay)).pipe(failure);
       assert.instanceOf(early, Signer.Error);
-      assert.strictEqual(early.reason, "Disconnected");
+      assert.strictEqual(early.reason._tag, "Disconnected");
 
       yield* click(Connection.connect(wallet.wallet));
       const receipt = (yield* click(pay)).pipe(value);

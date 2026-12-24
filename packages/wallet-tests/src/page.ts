@@ -18,7 +18,7 @@ const yes = { true: "yes", false: "no" };
 const reverted = {
   "TxReverted ERC20InsufficientBalance": "sent, with its reason",
   "TxReverted ERC4626ExceededMaxDeposit": "sent, with its reason",
-  "TxLost unknownBatch": "sent, and the wallet cannot prove it reverted",
+  "TxLost UnknownBatch": "sent, and the wallet cannot prove it reverted",
   SignerRejected: "not sent, the user can only refuse",
 };
 

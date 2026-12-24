@@ -15,9 +15,8 @@ const lookUp = (name: string) =>
       }),
     ),
     // A name that cannot be right is wrong for good. What does not answer is asked again.
-    Effect.catchIf(
-      (error) => error._tag === "EnsError" && error.reason === "InvalidName",
-      () => Effect.succeed<Found>({ status: "problem", problem: `${name} is no valid name` }),
+    Effect.catchReason("EnsError", "InvalidName", () =>
+      Effect.succeed<Found>({ status: "problem", problem: `${name} is no valid name` }),
     ),
   );
 

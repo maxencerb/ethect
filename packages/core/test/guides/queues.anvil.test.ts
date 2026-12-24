@@ -30,7 +30,7 @@ const Authorized = Layer.effect(HttpClient.HttpClient)(
 
 // `mayHaveIt`: a `put` that failed may have kept some of the signatures.
 const failed = ({ message }: { message: string }) =>
-  new SafeQueue.Error({ reason: "Unavailable", message, mayHaveIt: true });
+  new SafeQueue.Error({ reason: { _tag: "Unavailable" }, message, mayHaveIt: true });
 
 const Stored = Layer.effect(SafeQueue.SafeQueue)(
   Effect.gen(function* () {
@@ -60,7 +60,10 @@ const Stored = Layer.effect(SafeQueue.SafeQueue)(
       waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
       get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {
         const [found] = yield* under(`${chainId}/${safe}/${safeTxHash}/`);
-        return found ?? (yield* new SafeQueue.Error({ reason: "NotFound", message: safeTxHash }));
+        return (
+          found ??
+          (yield* new SafeQueue.Error({ reason: { _tag: "NotFound" }, message: safeTxHash }))
+        );
       }),
     };
   }),
@@ -135,7 +138,7 @@ anvil("reference/safe/queue", (it) => {
         const queue = yield* SafeQueue.SafeQueue;
         const none = { safe, chainId: 31337, safeTxHash: `0x${"00".repeat(32)}` } as const;
         const missing = yield* Effect.result(queue.get(none));
-        assert.isTrue(Result.isFailure(missing) && missing.failure.reason === "NotFound");
+        assert.isTrue(Result.isFailure(missing) && missing.failure.reason._tag === "NotFound");
       }).pipe(Effect.provide(Stored), Effect.provide(KeyValueStore.layerMemory));
     }).pipe(quickly),
   );

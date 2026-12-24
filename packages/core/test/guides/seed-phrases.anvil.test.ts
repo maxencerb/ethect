@@ -26,8 +26,8 @@ const Accounts = Layer.unwrap(
 const read = (field: string) =>
   Mnemonic.make(Redacted.make(field), english).pipe(
     Effect.mapError(({ reason, message }) => {
-      if (reason === "UnknownWord") return message;
-      if (reason === "WordCount") return "A phrase has 12, 15, 18, 21 or 24 words.";
+      if (reason._tag === "UnknownWord") return message;
+      if (reason._tag === "WordCount") return "A phrase has 12, 15, 18, 21 or 24 words.";
       return "Not a phrase: a word is wrong, or two are swapped.";
     }),
   );

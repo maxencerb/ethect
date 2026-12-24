@@ -15,7 +15,7 @@ const refused = (text: string) => {
   const read = Uri.read(text, now);
   assert.isTrue(Result.isFailure(read), text);
   const error = Result.getOrThrow(Result.flip(read));
-  assert.strictEqual(error.reason, "InvalidUri");
+  assert.strictEqual(error.reason._tag, "InvalidUri");
   assert.notInclude(JSON.stringify(error) + error.message, secret);
   return error.message;
 };

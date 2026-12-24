@@ -35,7 +35,9 @@ export const OfAnvil = Layer.effect(Blob.Source)(
     blobs: ({ transaction }: { readonly transaction: Hash.Hash }) =>
       Anvil.getBlobsByTransactionHash(transaction).pipe(
         Effect.map((blobs) => blobs ?? []),
-        Effect.mapError(({ message }) => new Blob.Error({ reason: "Unreachable", message })),
+        Effect.mapError(
+          ({ message }) => new Blob.Error({ reason: { _tag: "Unreachable" }, message }),
+        ),
         Effect.provideService(Transport.Transport, transport),
       ),
   })),

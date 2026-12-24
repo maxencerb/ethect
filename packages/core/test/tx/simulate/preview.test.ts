@@ -515,7 +515,7 @@ describe("Tx.preview: what a node answers", () => {
           .pipe(
             Effect.map((error) => {
               assert(error._tag === "TxUnsupported");
-              assert.strictEqual(error.reason, "simulation");
+              assert.strictEqual(error.reason._tag, "Simulation");
               const [, why] =
                 /^The calls cannot be previewed: (.*)\. `Tx\.simulate` runs them without reading what they move$/.exec(
                   error.message,

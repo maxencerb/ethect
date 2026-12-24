@@ -375,7 +375,7 @@ describe("the record itself", () => {
     Effect.gen(function* () {
       const names = Names.make({ answer: () => reverted() });
       const error = yield* Effect.flip(Effect.provide(Ens.avatar("a.eth"), names.layer));
-      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+      assert.strictEqual((error as Ens.Error).reason._tag, "Resolver");
     }),
   );
 });

@@ -63,7 +63,7 @@ describe("Mnemonic.privateKey", () => {
     Effect.gen(function* () {
       const error = yield* Effect.flip(Mnemonic.privateKey(seed, path));
       assert.strictEqual(error._tag, "MnemonicError");
-      assert.strictEqual(error.reason, "InvalidPath");
+      assert.strictEqual(error.reason._tag, "InvalidPath");
       assert.strictEqual(
         error.message,
         `Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got ${path}`,
@@ -82,7 +82,7 @@ describe("Mnemonic.privateKey", () => {
   ])("%s is no path, and is not repeated", (path) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Mnemonic.privateKey(seed, path));
-      assert.strictEqual(error.reason, "InvalidPath");
+      assert.strictEqual(error.reason._tag, "InvalidPath");
       assert.strictEqual(
         error.message,
         "Expected a path such as m/44'/60'/0'/0/0, each index below 2^31, got text with other characters",
@@ -99,7 +99,7 @@ describe("Mnemonic.privateKey", () => {
       assert.deepStrictEqual(bytes, new Uint8Array(64).fill(7));
       bytes.fill(0);
       const error = yield* Effect.flip(key);
-      assert.strictEqual(error.reason, "InvalidSeed");
+      assert.strictEqual(error.reason._tag, "InvalidSeed");
       assert.strictEqual(
         error.message,
         "Every byte of the seed is zero: it was wiped, or never filled",
@@ -123,7 +123,7 @@ describe("Mnemonic.privateKey", () => {
       ];
       for (const value of seeds) {
         const error = yield* Effect.flip(Mnemonic.privateKey(value as never, Mnemonic.path(0)));
-        assert.strictEqual(error.reason, "InvalidSeed");
+        assert.strictEqual(error.reason._tag, "InvalidSeed");
         assert.match(error.message, /^Expected a seed of 16 to 64 bytes, got \d+$/);
       }
     }),

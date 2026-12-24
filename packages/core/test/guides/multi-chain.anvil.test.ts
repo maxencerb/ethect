@@ -192,7 +192,7 @@ live(
       Effect.flip,
     );
     assert.strictEqual(error._tag, "SignerError");
-    assert.strictEqual((error as Signer.Error).reason, "ChainMismatch");
+    assert.strictEqual((error as Signer.Error).reason._tag, "ChainMismatch");
     const requests = (yield* wallet.requests).map((request) => request.method);
     assert.notInclude(requests, "wallet_switchEthereumChain");
     assert.notInclude(requests, "eth_sendTransaction");
@@ -202,7 +202,7 @@ live(
     const send = (call: Call.Call<unknown, unknown>) =>
       Tx.send(call).pipe(
         Effect.catchIf(
-          (error) => error._tag === "SignerError" && error.reason === "ChainMismatch",
+          (error) => error._tag === "SignerError" && error.reason._tag === "ChainMismatch",
           () => Effect.succeed("Switch your wallet to Base" as const),
         ),
         Transport.on(8453),

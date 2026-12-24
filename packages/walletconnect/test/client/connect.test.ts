@@ -164,7 +164,7 @@ describe("connect", () => {
         const wallet = yield* proposal.approve({ namespaces: approving([137]) });
         const error = yield* Effect.flip(approval);
         assert(error._tag === "WalletConnectError");
-        assert.strictEqual(error.reason, "Unsupported");
+        assert.strictEqual(error.reason._tag, "Unsupported");
         assert.include(error.message, "asked for 1, 8453, and got 137");
         // the wallet keeps no session the app does not have
         yield* told(wallet, { code: 5100, message: error.message });
@@ -191,7 +191,7 @@ describe("connect", () => {
         const error = yield* Effect.flip(approval);
         assert.strictEqual(error._tag, tag);
         if (error._tag === "WalletConnectError") {
-          assert.strictEqual(error.reason, "Unsupported");
+          assert.strictEqual(error.reason._tag, "Unsupported");
           assert.include(error.message, "No.");
         }
         assert.isUndefined(yield* Queue.take(codes));
@@ -216,7 +216,7 @@ describe("connect", () => {
       yield* TestClock.adjust("5 seconds");
       const error = yield* Fiber.join(waiting);
       assert(error._tag === "WalletConnectError");
-      assert.strictEqual(error.reason, "NoAnswer");
+      assert.strictEqual(error.reason._tag, "NoAnswer");
       assert.include(error.message, "show a new one");
     }),
   );
@@ -235,7 +235,7 @@ describe("connect", () => {
       yield* TestClock.adjust("1 minute");
       const error = yield* Fiber.join(waiting);
       assert(error._tag === "WalletConnectError");
-      assert.strictEqual(error.reason, "NoAnswer");
+      assert.strictEqual(error.reason._tag, "NoAnswer");
     }),
   );
 
@@ -381,7 +381,7 @@ describe("connect", () => {
   it.effect("tells it too when the relay does not let the app listen to the session", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
-      const refused = new Relay.Error({ reason: "Refused", message: "no" });
+      const refused = new Relay.Error({ reason: { _tag: "Refused" }, message: "no" });
       let topics = 0;
       const service = yield* start(
         {
@@ -430,7 +430,7 @@ describe("connect", () => {
       yield* Effect.yieldNow;
       yield* TestClock.adjust("10 seconds");
       const error = yield* Fiber.join(failing);
-      assert.deepInclude(error, { _tag: "RelayError", reason: "Unreachable" });
+      assert.deepInclude(error, { _tag: "RelayError", reason: { _tag: "Unreachable" } });
       assert.include(error.message, "no code can be shown");
       assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
     }),
@@ -449,7 +449,7 @@ describe("connect", () => {
         ),
       );
       const error = yield* Effect.flip(approval);
-      assert.deepInclude(error, { _tag: "WalletConnectError", reason: "Unsupported" });
+      assert.deepInclude(error, { _tag: "WalletConnectError", reason: { _tag: "Unsupported" } });
       assert.include(error.message, "public key");
     }),
   );
@@ -482,7 +482,7 @@ describe("connect", () => {
         expiry: 1_800_000_000 - 1,
       });
       const error = yield* Effect.flip(approval);
-      assert.deepInclude(error, { _tag: "WalletConnectError", reason: "Unsupported" });
+      assert.deepInclude(error, { _tag: "WalletConnectError", reason: { _tag: "Unsupported" } });
       yield* told(wallet, { code: 1005, message: error.message });
       assert.deepStrictEqual(yield* service.sessions, []);
     }),

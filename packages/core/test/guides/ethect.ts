@@ -135,15 +135,14 @@ export const user = (...refused: ReadonlyArray<string>) => {
 };
 
 /**
- * Why something failed, in one word: the `reason` of the failure when it has one, which is a
- * word for a `SignerError` and a tagged value for an `RpcError`, and its tag otherwise.
+ * Why something failed, in one word: the tag of the `reason` of the failure when it has one, and
+ * its own tag otherwise.
  */
 export const reasonOf = <A, E extends { readonly _tag: string }, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<string, A, R> =>
   Effect.map(Effect.flip(effect), (error) => {
     const reason: unknown = "reason" in error ? error.reason : undefined;
-    if (typeof reason === "string") return reason;
     const tagged = typeof reason === "object" && reason !== null && "_tag" in reason;
     return tagged && typeof reason._tag === "string" ? reason._tag : error._tag;
   });

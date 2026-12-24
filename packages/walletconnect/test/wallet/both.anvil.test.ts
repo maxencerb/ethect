@@ -106,7 +106,7 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
           // more than there is: the node says so, and nothing is out
           const poor = yield* Effect.flip(Tx.send({ to: bob, value: 10n ** 30n }));
           assert.propertyVal(poor, "_tag", "SignerError");
-          assert.propertyVal(poor, "reason", "InsufficientFunds");
+          assert.deepPropertyVal(poor, "reason", { _tag: "InsufficientFunds" });
         }).pipe(Effect.provide(session.signer));
       }),
     );
@@ -151,8 +151,8 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
     it.effect("agree on what was not sent, and on what nobody can say", () =>
       Effect.gen(function* () {
         const anvil = yield* Anvil;
-        const gone = new Signer.Error({ reason: "Disconnected", message: "Gone" });
-        const why = [gone, new Tx.Lost({ reason: "unanswered", receipts: [] })];
+        const gone = new Signer.Error({ reason: { _tag: "Disconnected" }, message: "Gone" });
+        const why = [gone, new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] })];
         const { layer: signer } = scripted({ submit: () => Effect.fail(why.shift()!) });
         yield* Wallet.unattended({ chains: [anvil] }).pipe(
           Effect.provideService(Transport.Chains, yield* Transport.Chains),
@@ -164,13 +164,13 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
         const session = yield* approval;
         for (const [tag, reason] of [
           ["SignerError", "Unknown"],
-          ["TxLost", "unanswered"],
-        ]) {
+          ["TxLost", "Unanswered"],
+        ] as const) {
           const error = yield* Effect.flip(
             Tx.send({ to: bob }).pipe(Effect.provide(session.signer)),
           );
           assert.propertyVal(error, "_tag", tag);
-          assert.propertyVal(error, "reason", reason);
+          assert.deepPropertyVal(error, "reason", { _tag: reason });
         }
         assert.lengthOf(why, 0);
       }),

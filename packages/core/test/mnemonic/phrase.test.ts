@@ -72,7 +72,7 @@ describe("Mnemonic.generate and Mnemonic.make", () => {
           const phrase = [...others.toReversed(), index].map((at) => scure[at]!).join(" ");
           const read = yield* Effect.result(given(phrase, wordlist));
           assert.strictEqual(Result.isSuccess(read), Scure.validateMnemonic(phrase, scure));
-          if (Result.isFailure(read)) assert.strictEqual(read.failure.reason, "Checksum");
+          if (Result.isFailure(read)) assert.strictEqual(read.failure.reason._tag, "Checksum");
         }
       }),
   );
@@ -150,7 +150,7 @@ describe("Mnemonic.generate and Mnemonic.make", () => {
     Effect.gen(function* () {
       const error = yield* Effect.flip(given(phrase, english));
       assert.strictEqual(error._tag, "MnemonicError");
-      assert.strictEqual(error.reason, reason);
+      assert.strictEqual(error.reason._tag, reason);
       assert.strictEqual(error.message, message);
     }),
   );
@@ -169,7 +169,7 @@ describe("Mnemonic.generate and Mnemonic.make", () => {
       const values = [wiped, legal, undefined, Redacted.make(undefined), Redacted.make(12)];
       for (const value of values) {
         const error = yield* Effect.flip(Mnemonic.make(value as never, english));
-        assert.strictEqual(error.reason, "WordCount");
+        assert.strictEqual(error.reason._tag, "WordCount");
       }
       // these would be phrases of few random bits, or of a number of words no wallet reads
       for (const words of [0, 3, 6, 9, 13, 27, 48, Number.NaN]) {

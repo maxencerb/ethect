@@ -78,7 +78,7 @@ describe("a sidecar", () => {
       );
       const short = yield* failing({}, [blob, "0x00"]);
       assert.deepStrictEqual(
-        [none, seven, short].map((error) => ("reason" in error ? error.reason : error)),
+        [none, seven, short].map((error) => ("reason" in error ? error.reason._tag : error)),
         ["InvalidSidecar", "InvalidSidecar", "InvalidBlob"],
       );
       assert.strictEqual(seven.message, "A transaction carries from 1 to 6 blobs, and these are 7");
@@ -97,7 +97,7 @@ describe("a sidecar", () => {
       const single = yield* failing({ proofs: () => [new Uint8Array(48)] });
       const long = yield* failing({ commitment: () => new Uint8Array(49) });
       for (const error of [thrown, single, long]) {
-        assert.strictEqual(error instanceof Blob.Error && error.reason, "Kzg");
+        assert.strictEqual(error instanceof Blob.Error && error.reason._tag, "Kzg");
       }
       assert.strictEqual(thrown.message, "The KZG library failed: bad setup");
       assert.include(
@@ -126,7 +126,7 @@ describe("a sidecar", () => {
       ];
       for (const [library, message] of cases) {
         const error = yield* failing(library);
-        assert.strictEqual(error instanceof Blob.Error && error.reason, "Kzg", message);
+        assert.strictEqual(error instanceof Blob.Error && error.reason._tag, "Kzg", message);
         assert.isTrue(
           error.message.startsWith(`The KZG library failed: ${message}`),
           error.message,
@@ -211,7 +211,7 @@ describe("the bytes a node takes", () => {
       assert.isTrue(whole.startsWith("0x03"));
       // they are no transaction, and the failure says what to do with them
       const error = yield* Effect.flip(Transaction.parse(whole));
-      assert.strictEqual(error.reason, "InvalidBytes");
+      assert.strictEqual(error.reason._tag, "InvalidBytes");
       assert.include(error.message, "with its blobs beside it, as a node takes it: Blob.detach");
       const apart = yield* Blob.detach(whole);
       assert.strictEqual(apart.raw, raw);
@@ -252,7 +252,7 @@ describe("the bytes a node takes", () => {
         ).map(([raw, sidecar]) => Effect.flip(Blob.attach(raw, sidecar))),
       );
       assert.deepStrictEqual(
-        errors.map(({ reason }) => reason),
+        errors.map(({ reason }) => reason._tag),
         [
           "InvalidSidecar",
           "InvalidSidecar",
@@ -302,7 +302,7 @@ describe("the bytes a node takes", () => {
         (raw) => Effect.flip(Blob.detach(raw)),
       );
       assert.deepStrictEqual(
-        errors.map(({ reason }) => reason),
+        errors.map(({ reason }) => reason._tag),
         [
           "InvalidBytes",
           "InvalidBytes",
@@ -337,13 +337,13 @@ describe("the bytes a node takes", () => {
         Result.isFailure(result) ? result.failure : undefined,
       ];
       for (const error of errors) {
-        assert.strictEqual(error?.reason, "InvalidBytes");
+        assert.strictEqual(error?.reason._tag, "InvalidBytes");
         assert.include(error?.message, "is a list 65 deep, and 64 is the most");
       }
       // a signer of one's own gives a sidecar the bytes it signed
       const attached = (yield* sidecarOf(first)).attach(Bytes.concat([envelope, deep]));
       assert(Result.isFailure(attached));
-      assert.strictEqual(attached.failure.reason, "InvalidSidecar");
+      assert.strictEqual(attached.failure.reason._tag, "InvalidSidecar");
       assert.include(attached.failure.message, "is a list 65 deep, and 64 is the most");
     }),
   );

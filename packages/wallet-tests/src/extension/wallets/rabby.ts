@@ -154,7 +154,7 @@ export const rabby: Extension = {
       facts: { atomic: "unsupported", names: [], everyChain: false },
     },
     batch: { because: NO_BATCH, facts: { signatures: 2 } },
-    atomic: { because: NO_BATCH, facts: { ended: "TxUnsupported atomic" } },
+    atomic: { because: NO_BATCH, facts: { ended: "TxUnsupported Atomic" } },
     batchReverts: { because: NO_BATCH, facts: { approvalKept: true } },
     batchReload: { because: NO_BATCH, facts: { kept: "Transactions" } },
     elsewhere: { because: NO_BATCH, facts: { signatures: 2 } },

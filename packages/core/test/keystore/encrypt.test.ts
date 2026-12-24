@@ -94,7 +94,7 @@ describe("Keystore.encrypt", { timeout: 60_000 }, () => {
       ];
       for (const key of keys) {
         const error = yield* Effect.flip(Keystore.encrypt(key, Redacted.make(PASSWORD)));
-        assert.strictEqual(error.reason, "InvalidKey");
+        assert.strictEqual(error.reason._tag, "InvalidKey");
       }
       const unset = Redacted.make(undefined as unknown as string);
       const defect = yield* Keystore.encrypt(Redacted.make(KEY), unset).pipe(

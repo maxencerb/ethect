@@ -36,7 +36,7 @@ const say = (error: Failure): string => {
     case "SignerRejected":
       return ""; // they said no themselves
     case "SignerError":
-      return refused(error.reason);
+      return refused(error);
     case "TxReverted":
       return "The vault did not accept this deposit. Your tokens did not move";
     case "TxDropped":
@@ -55,8 +55,8 @@ const say = (error: Failure): string => {
 };
 
 /** The wallet or the network refused: nothing was sent. */
-const refused = (reason: Signer.Error["reason"]): string => {
-  switch (reason) {
+const refused = ({ reason }: Signer.Error): string => {
+  switch (reason._tag) {
     case "InsufficientFunds":
       return "You do not have enough ETH to pay the network fee";
     case "FeeTooLow":
@@ -309,38 +309,41 @@ anvil("guide: when a send fails", (it) => {
 });
 
 describe("say.ts", () => {
-  const cause = new Signer.Error({ reason: "Unknown", message: "Internal JSON-RPC error." });
+  const cause = new Signer.Error({
+    reason: { _tag: "Unknown" },
+    message: "Internal JSON-RPC error.",
+  });
   const sent = { _tag: "Transactions", hashes: [], from: "0x", chainId: 1 } as never;
 
   it("asks to look in the wallet when something may have been sent, and only then", () => {
     for (const failure of [
-      new Tx.Lost({ reason: "unanswered", receipts: [], cause }),
-      new Tx.Lost({ reason: "nonceTaken", receipts: [] }),
+      new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [], cause }),
+      new Tx.Lost({ reason: { _tag: "NonceTaken" }, receipts: [] }),
       new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }),
     ]) {
       assert.strictEqual(say(failure), LOOK);
     }
     // every reason of a submit: nothing was sent
-    const reasons: Readonly<Record<Signer.Error["reason"], true>> = {
-      InsufficientFunds: true,
-      FeeTooLow: true,
-      GasTooLow: true,
-      RequestPending: true,
-      ReplacementUnderpriced: true,
-      ChainMismatch: true,
-      UnknownChain: true,
-      Unauthorized: true,
-      Unsupported: true,
-      MissingNonce: true,
-      AlreadyKnown: true,
-      UnknownBatch: true,
-      Disconnected: true,
-      Unknown: true,
-      InvalidKey: true,
+    const reasons: Readonly<Record<Signer.Error["reason"]["_tag"], Signer.Error["reason"]>> = {
+      InsufficientFunds: { _tag: "InsufficientFunds" },
+      FeeTooLow: { _tag: "FeeTooLow" },
+      GasTooLow: { _tag: "GasTooLow" },
+      RequestPending: { _tag: "RequestPending" },
+      ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
+      ChainMismatch: { _tag: "ChainMismatch" },
+      UnknownChain: { _tag: "UnknownChain" },
+      Unauthorized: { _tag: "Unauthorized" },
+      Unsupported: { _tag: "Unsupported" },
+      MissingNonce: { _tag: "MissingNonce", nonce: 0 },
+      AlreadyKnown: { _tag: "AlreadyKnown" },
+      UnknownBatch: { _tag: "UnknownBatch" },
+      Disconnected: { _tag: "Disconnected" },
+      Unknown: { _tag: "Unknown" },
+      InvalidKey: { _tag: "InvalidKey" },
     };
-    for (const reason of Object.keys(reasons)) {
-      const text = refused(reason as Signer.Error["reason"]);
-      assert.notInclude(text, "activity", reason);
+    for (const reason of Object.values(reasons)) {
+      const text = say(new Signer.Error({ reason, message: "No" }));
+      assert.notInclude(text, "activity", reason._tag);
     }
   });
 });

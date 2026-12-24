@@ -81,7 +81,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
         );
       }).pipe(
         Effect.catchTag("SiweRefused", ({ reason, message }) =>
-          refuse(401, reason === "Nonce" ? "That took too long. Sign in again" : message),
+          refuse(401, reason._tag === "Nonce" ? "That took too long. Sign in again" : message),
         ),
         Effect.catchTags({
           SiweMalformed: ({ message }) => refuse(400, message),

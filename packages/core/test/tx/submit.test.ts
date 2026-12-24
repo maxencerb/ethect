@@ -123,7 +123,7 @@ describe("Tx.submit: what the signer is asked", () => {
         each.provide,
         onChain(1),
       );
-      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason._tag, "Atomic");
       assert.deepStrictEqual(each.asked.submits, []);
 
       const together = scripted({
@@ -134,7 +134,7 @@ describe("Tx.submit: what the signer is asked", () => {
         together.provide,
         onChain(1),
       );
-      assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason, "atomic");
+      assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason._tag, "Atomic");
       assert.include(alone.message, '"never"');
       assert.deepStrictEqual(together.asked.submits, []);
 
@@ -186,7 +186,11 @@ describe("Tx.submit and Tx.send: the fields of several calls", () => {
       Effect.flip(Effect.asVoid(Tx.send(list, { fields }))),
     ]).pipe(signer.provide, onChain(1));
     for (const error of errors) {
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing", error.message);
+      assert.strictEqual(
+        error._tag === "TxUnsupported" && error.reason._tag,
+        "Signing",
+        error.message,
+      );
     }
     assert.deepStrictEqual(signer.asked.submits, []);
     const [message, ...others] = new Set(errors.map((error) => error.message));

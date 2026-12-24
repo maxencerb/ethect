@@ -190,13 +190,13 @@ describe("a signer that does not do it", () => {
     ["the person refused", new Signer.Rejected({ message: "No" }), 4001, true],
     [
       "it cannot",
-      new Tx.Unsupported({ reason: "signing", message: "It signs no such thing" }),
+      new Tx.Unsupported({ reason: { _tag: "Signing" }, message: "It signs no such thing" }),
       4200,
       true,
     ],
     [
       "it has no such capability",
-      new Tx.Unsupported({ reason: "capability", message: "It has none" }),
+      new Tx.Unsupported({ reason: { _tag: "Capability" }, message: "It has none" }),
       5700,
       true,
     ],
@@ -215,24 +215,24 @@ describe("a signer that does not do it", () => {
         ["ReplacementUnderpriced", "replacement transaction underpriced"],
       ] as const
     ).map(([reason, told]) => {
-      const error = new Signer.Error({ reason, message: "marker" });
+      const error = new Signer.Error({ reason: { _tag: reason }, message: "marker" });
       return [reason, error, -32000, true, told] as const;
     }),
     [
       "it has not this account",
-      new Signer.Error({ reason: "Unauthorized", message: "Not mine" }),
+      new Signer.Error({ reason: { _tag: "Unauthorized" }, message: "Not mine" }),
       4100,
       true,
     ],
     [
       "it is on another chain",
-      new Signer.Error({ reason: "ChainMismatch", message: "Elsewhere" }),
+      new Signer.Error({ reason: { _tag: "ChainMismatch" }, message: "Elsewhere" }),
       4901,
       true,
     ],
     [
       "it was cut off",
-      new Signer.Error({ reason: "Disconnected", message: "Gone." }),
+      new Signer.Error({ reason: { _tag: "Disconnected" }, message: "Gone." }),
       -32603,
       true,
     ],
@@ -244,7 +244,12 @@ describe("a signer that does not do it", () => {
     // a node that says the word of a person
     ["the node says 4001", ofNode(4001, "User rejected", "UserRejectedRequest"), -32603, true],
     ["the node says 5000", ofNode(5000, "User rejected"), -32603, true],
-    ["it says nothing clear", new Signer.Error({ reason: "Unknown", message: "?" }), -32603, true],
+    [
+      "it says nothing clear",
+      new Signer.Error({ reason: { _tag: "Unknown" }, message: "?" }),
+      -32603,
+      true,
+    ],
     [
       "the node is away",
       new TransportError({
@@ -257,14 +262,14 @@ describe("a signer that does not do it", () => {
     // and here nobody knows whether it is out
     [
       "nobody said whether it was sent",
-      new Tx.Lost({ reason: "unanswered", receipts: [] }),
+      new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] }),
       -32603,
       false,
     ],
     [
       "its node did not say, and knows it by its hash",
       new Tx.Lost({
-        reason: "unanswered",
+        reason: { _tag: "Unanswered" },
         receipts: [],
         pending: { _tag: "Transactions", hashes: [hash("1")], from: alice, chainId: 1 },
       }),
@@ -298,7 +303,7 @@ describe("a signer that does not do it", () => {
         signMessage: () =>
           Effect.fail(
             new Signer.Error({
-              reason: "Unknown",
+              reason: { _tag: "Unknown" },
               message: "no answer from https://rpc.example.com/marker",
             }),
           ),
@@ -440,7 +445,9 @@ describe("several calls", () => {
       const { ask, submitted } = yield* answering({
         submit: ({ atomic }) =>
           atomic
-            ? Effect.fail(new Tx.Unsupported({ reason: "atomic", message: "One at a time" }))
+            ? Effect.fail(
+                new Tx.Unsupported({ reason: { _tag: "Atomic" }, message: "One at a time" }),
+              )
             : sent("1", "2"),
       });
       const refusal = yield* Effect.flip(ask("wallet_sendCalls", [{ calls }]));
@@ -474,7 +481,8 @@ describe("several calls", () => {
     Effect.gen(function* () {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
-        status: () => Effect.fail(new Signer.Error({ reason: "Disconnected", message: "Gone" })),
+        status: () =>
+          Effect.fail(new Signer.Error({ reason: { _tag: "Disconnected" }, message: "Gone" })),
       });
       const { id }: any = yield* ask("wallet_sendCalls", [{ calls }]);
       const { code, data } = yield* Effect.flip(ask("wallet_getCallsStatus", [id]));
@@ -563,7 +571,7 @@ describe("the id of a batch", () => {
   it.effect("is known before the calls go out, and after a store that takes nothing", () =>
     Effect.gen(function* () {
       const { ask, close, relay, store, submitted } = yield* answering({
-        submit: () => Effect.fail(new Tx.Lost({ reason: "unanswered", receipts: [] })),
+        submit: () => Effect.fail(new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] })),
       });
       const { set } = store;
       const full = new KeyValueStore.KeyValueStoreError({ method: "set", message: "full" });

@@ -98,7 +98,7 @@ anvil("Tx.submit: one signature", (it) => {
         { to: vault, data: Vault.deposit(40n, alice) },
       ]).pipe(Effect.flip, requests.provide);
       assert.strictEqual(error._tag, "TxUnsupported");
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "atomic");
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
       assert.strictEqual(sent(requests), 0);
     }).pipe(Effect.provide(TestSigner.layer())),
   );

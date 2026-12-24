@@ -75,7 +75,7 @@ export const metamask: Extension = {
     batchReverts: {
       because:
         "It says a batch that reverted failed with status 500, and gives no receipt. It says the same of one that was sped up and mined, so `Tx.wait` ends with `TxLost`: look in the wallet before you send again.",
-      facts: { ended: "TxLost unknownBatch" },
+      facts: { ended: "TxLost UnknownBatch" },
     },
     elsewhere: {
       because:

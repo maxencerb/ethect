@@ -81,7 +81,7 @@ describe("Signer.wallet: where a batch stands", () => {
       Effect.gen(function* () {
         const error = yield* Effect.flip(standing(status));
         assert.strictEqual(error._tag, "SignerError");
-        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(error.reason._tag, "UnknownBatch");
         assert.strictEqual(
           error.message,
           `The wallet says it gave up on the batch 0xfeed (status ${status}). Some wallets say so of one that is still on its way`,
@@ -94,7 +94,7 @@ describe("Signer.wallet: where a batch stands", () => {
     Effect.gen(function* () {
       const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(-32602) }));
       const error = yield* Effect.flip(signer.status(handle));
-      assert.strictEqual(error.reason, "UnknownBatch");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
       assert.include(error.message, "The wallet does not know the batch 0xfeed");
     }).pipe(node()),
   );
@@ -117,7 +117,7 @@ describe("Signer.wallet: where a batch stands", () => {
         const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(5730) }));
         const error = yield* Effect.flip(signer.status(handle));
         assert.strictEqual(error._tag, "SignerError");
-        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(error.reason._tag, "UnknownBatch");
         // what the wallet answered, and a sentence that does not say the batch is over
         assert.strictEqual(
           error.cause?._tag === "RpcError" && error.cause.reason._tag,
@@ -147,7 +147,7 @@ describe("Signer.wallet: where a batch stands", () => {
     it.effect(`${status} is no status of EIP-5792: a SignerError`, () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(standing(status));
-        assert.strictEqual(error.reason, "Unknown");
+        assert.strictEqual(error.reason._tag, "Unknown");
         assert.include(error.message, String(status));
       }).pipe(node()),
     );
@@ -166,7 +166,7 @@ describe("Signer.wallet: where a batch stands", () => {
       Effect.gen(function* () {
         const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(code) }));
         const error = yield* Effect.flip(signer.status(handle));
-        assert.strictEqual(error.reason, reason);
+        assert.strictEqual(error.reason._tag, reason);
         assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, code);
       }).pipe(node()),
     );
@@ -177,7 +177,7 @@ describe("Signer.wallet: where a batch stands", () => {
       const provider = answering(200);
       const signer = yield* over(provider);
       const error = yield* Effect.flip(signer.status({ ...handle, kind: "batch" }));
-      assert.strictEqual(error.reason, "UnknownBatch");
+      assert.strictEqual(error.reason._tag, "UnknownBatch");
       assert.include(error.message, '"batch"');
       assert.deepStrictEqual(provider.requests, []);
     }).pipe(node()),
@@ -264,7 +264,7 @@ describe("Signer.wallet: a status as wallets answer it", () => {
     it.effect(`refuses ${what}, and the failure holds the answer as it was sent`, () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(reading(answer));
-        assert.strictEqual(error.reason, "Unknown");
+        assert.strictEqual(error.reason._tag, "Unknown");
         assert.match(
           error.message,
           /^The wallet answered wallet_getCallsStatus in a shape EIP-5792 does not allow: /,

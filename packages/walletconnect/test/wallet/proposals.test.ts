@@ -50,7 +50,7 @@ describe("a code", () => {
       assert.isUndefined(pairing.pollUnsafe());
       yield* TestClock.adjust("1 second");
       const error = refusalOf(yield* Fiber.join(pairing));
-      assert.strictEqual(error.reason, "NoAnswer");
+      assert.strictEqual(error.reason._tag, "NoAnswer");
       assert.include(error.message, "Show a new code");
       assert.isNotEmpty(relay);
       assert.deepStrictEqual(
@@ -87,7 +87,7 @@ describe("a code", () => {
       for (const pairing of [first, second]) {
         const error = refusalOf(yield* Fiber.join(pairing));
         assert.strictEqual(error._tag, "RelayError");
-        assert.strictEqual(error.reason, "Unreachable");
+        assert.strictEqual(error.reason._tag, "Unreachable");
         assert.notInclude(error.message, "new code");
       }
       assert.deepStrictEqual(
@@ -114,8 +114,8 @@ describe("a code", () => {
       assert.isUndefined(first.pollUnsafe());
       assert.isUndefined(second.pollUnsafe());
       yield* TestClock.adjust("3 seconds");
-      assert.strictEqual(refusalOf(yield* Fiber.join(first)).reason, "NoAnswer");
-      assert.strictEqual(refusalOf(yield* Fiber.join(second)).reason, "NoAnswer");
+      assert.strictEqual(refusalOf(yield* Fiber.join(first)).reason._tag, "NoAnswer");
+      assert.strictEqual(refusalOf(yield* Fiber.join(second)).reason._tag, "NoAnswer");
     }),
   );
 
@@ -126,7 +126,10 @@ describe("a code", () => {
       yield* TestClock.adjust("2 minutes");
       const before = published.length;
       for (const text of ["https://example.com", uri]) {
-        assert.strictEqual(refusalOf(yield* Effect.exit(wallet.pair(text))).reason, "InvalidUri");
+        assert.strictEqual(
+          refusalOf(yield* Effect.exit(wallet.pair(text))).reason._tag,
+          "InvalidUri",
+        );
       }
       assert.strictEqual(published.length, before);
     }),
@@ -185,7 +188,7 @@ describe("a code", () => {
       yield* second.over;
       for (const { approve } of [first, second]) {
         const exit = yield* Effect.exit(approve({ chains: App.chains, accounts: [alice] }));
-        assert.strictEqual(refusalOf(exit).reason, "Ended");
+        assert.strictEqual(refusalOf(exit).reason._tag, "Ended");
       }
       assert.deepStrictEqual(yield* wallet.sessions, []);
       assert.deepStrictEqual(
@@ -299,7 +302,7 @@ describe("a yes", () => {
       yield* wallet.pair(uri);
       const proposal = yield* Phone.next(wallet.proposals);
       const error = yield* Effect.flip(proposal.approve({ chains: App.chains, accounts: [alice] }));
-      assert.strictEqual(error.reason, "Unsupported");
+      assert.strictEqual(error.reason._tag, "Unsupported");
       assert.include(error.message, "it asked for 10, and the wallet has 1, 8453");
       assert.strictEqual((yield* Effect.flip(answer)).code, 5100);
       assert.strictEqual(published.at(-1)!.tag, 1121);
@@ -334,7 +337,7 @@ describe("a yes", () => {
         requiredNamespaces: { solana: { chains: ["solana:mainnet"], methods: [], events: [] } },
       });
       const error = yield* Effect.flip(wallet.pair(uri));
-      assert.strictEqual(error.reason, "Unsupported");
+      assert.strictEqual(error.reason._tag, "Unsupported");
       assert.include(error.message, "solana");
       assert.strictEqual((yield* Effect.flip(answer)).code, 5104);
     }),
@@ -349,7 +352,7 @@ describe("a yes", () => {
         yield* wallet.pair(uri);
         const { approve } = yield* Phone.next(wallet.proposals);
         const error = yield* Effect.flip(approve({ chains: App.chains, accounts: [alice] }));
-        assert.strictEqual(error.reason, "Unsupported");
+        assert.strictEqual(error.reason._tag, "Unsupported");
         assert.strictEqual((yield* Effect.flip(answer)).code, 7000);
       }
       assert.deepStrictEqual(
@@ -368,7 +371,7 @@ describe("a yes", () => {
         publish: (message: Parameters<typeof memoryRelay.publish>[0]) =>
           Effect.suspend(() =>
             message.tag === away
-              ? Effect.fail(new RelayError({ reason: "Unreachable", message: "away" }))
+              ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
               : memoryRelay.publish(message),
           ),
       };
@@ -382,7 +385,7 @@ describe("a yes", () => {
       for (const tag of [1102, 1101]) {
         away = tag;
         const error = yield* Effect.flip(approve(offer));
-        assert.strictEqual(error.reason, "Unreachable");
+        assert.strictEqual(error.reason._tag, "Unreachable");
         assert.deepStrictEqual(yield* wallet.sessions, []);
         assert.deepStrictEqual(
           (yield* store.keys).filter((key) => key.includes("/session/")),
@@ -405,7 +408,9 @@ describe("a yes", () => {
             Effect.andThen(
               near.publish(message),
               message.tag === 1101
-                ? Effect.fail(new RelayError({ reason: "Unconfirmed", message: "who knows" }))
+                ? Effect.fail(
+                    new RelayError({ reason: { _tag: "Unconfirmed" }, message: "who knows" }),
+                  )
                 : Effect.void,
             ),
         },
@@ -416,7 +421,7 @@ describe("a yes", () => {
       const settling = yield* Effect.forkChild(settle());
       const { approve } = yield* Phone.next(wallet.proposals);
       const error = yield* Effect.flip(approve({ chains: App.chains, accounts: [alice] }));
-      assert.strictEqual(error.reason, "Unconfirmed");
+      assert.strictEqual(error.reason._tag, "Unconfirmed");
       const { inbox } = yield* Fiber.join(settling);
       assert.strictEqual((yield* Queue.take(inbox)).method, "wc_sessionDelete");
       assert.deepStrictEqual(yield* wallet.sessions, []);
@@ -443,7 +448,7 @@ describe("a yes", () => {
       const { approve, reject } = yield* Phone.next(wallet.proposals);
       const offer = { chains: App.chains, accounts: [alice] };
       const approving = yield* Effect.forkChild(approve(offer), { startImmediately: true });
-      assert.strictEqual((yield* Effect.flip(approve(offer))).reason, "Ended");
+      assert.strictEqual((yield* Effect.flip(approve(offer))).reason._tag, "Ended");
       yield* reject;
       yield* Fiber.interrupt(approving);
       yield* Deferred.succeed(slow, undefined);

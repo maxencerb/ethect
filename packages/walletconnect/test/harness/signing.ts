@@ -74,7 +74,9 @@ export const scripted = (script: {
   readonly node?: (method: string, params: readonly [string], chainId: number) => unknown;
 }) => {
   const submitted: Array<Submission> = [];
-  const nobody = Effect.fail(new Signer.Error({ reason: "Unknown", message: "not scripted" }));
+  const nobody = Effect.fail(
+    new Signer.Error({ reason: { _tag: "Unknown" }, message: "not scripted" }),
+  );
   const sender: SenderService = {
     accounts: Effect.succeed([alice]),
     capabilities:

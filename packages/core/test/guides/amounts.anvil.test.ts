@@ -60,7 +60,7 @@ describe("guides/amounts", () => {
     const answer = (typed: string) =>
       Result.match(Amount.parseResult(typed, 6), {
         onSuccess: (units) => units,
-        onFailure: ({ reason }) => reason,
+        onFailure: ({ reason }) => reason._tag,
       });
     for (const typed of ["1.5", " 1.5 ", "1.50"]) assert.strictEqual(answer(typed), 1_500_000n);
     assert.strictEqual(answer("1."), 1_000_000n);

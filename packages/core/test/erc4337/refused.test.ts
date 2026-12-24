@@ -24,7 +24,7 @@ const about = { operation, entryPoint: EntryPoint.v07, chainId: 31337, chain: an
 
 /** What Alto and Rundler write, each with the code it has for it. Read in their sources. */
 const answers: ReadonlyArray<
-  readonly [bundler: string, code: number, message: string, reason: UserOperation.Reason]
+  readonly [bundler: string, code: number, message: string, reason: UserOperation.Reason["_tag"]]
 > = [
   [
     "Alto",
@@ -103,14 +103,14 @@ describe("UserOperation.Refused", () => {
       const cause = RpcError.fromWire({ code, message });
       assert.isTrue(isRefusal(cause));
       const refusal = read(cause, about);
-      assert.strictEqual(refusal.reason, reason);
+      assert.strictEqual(refusal.reason._tag, reason);
       assert.isTrue(refusal.message.endsWith(`(the bundler said: ${message})`));
       assert.strictEqual(refusal.code, /AA\d\d/.exec(message)?.[0]);
     });
   }
 
   it("reads every code of the entry point", () => {
-    const codes: { readonly [reason in UserOperation.Reason]?: ReadonlyArray<string> } = {
+    const codes: { readonly [reason in UserOperation.Reason["_tag"]]?: ReadonlyArray<string> } = {
       Deployment: ["AA10", "AA13", "AA14", "AA15", "AA20"],
       CannotPay: ["AA21"],
       Expired: ["AA22", "AA32"],
@@ -123,7 +123,7 @@ describe("UserOperation.Refused", () => {
     for (const [reason, all] of Object.entries(codes)) {
       for (const code of all) {
         const refusal = read(RpcError.fromWire({ code: -32500, message: `${code} no` }), about);
-        assert.deepStrictEqual([refusal.reason, refusal.code], [reason, code]);
+        assert.deepStrictEqual([refusal.reason._tag, refusal.code], [reason, code]);
       }
     }
   });
@@ -198,7 +198,7 @@ describe("UserOperation.Refused", () => {
       assert.strictEqual(back.message, refusal.message);
       assert.deepStrictEqual(UserOperation.refused(back), Option.none());
       assert.deepStrictEqual(
-        UserOperation.refused(new Signer.Error({ reason: "Unknown", message: "no" })),
+        UserOperation.refused(new Signer.Error({ reason: { _tag: "Unknown" }, message: "no" })),
         Option.none(),
       );
     }),
