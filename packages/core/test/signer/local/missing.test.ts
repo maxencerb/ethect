@@ -1461,7 +1461,8 @@ describe("interrupted at any step", () => {
             const isOver = yield* cut(interrupted(counter), steps);
             const next = yield* outcome(send(open, 6n));
             assert.isTrue(Exit.isSuccess(next), `after ${steps} steps`);
-            assert.strictEqual(counter.taken.size, 0, `after ${steps} steps`);
+            const { handed, taken } = counter;
+            assert.deepStrictEqual([handed.size, taken.size], [0, 0], `after ${steps} steps`);
             // every nonce below it is used: what was sent can be mined
             assert.strictEqual(node.paid().at(-1), 6n, `after ${steps} steps`);
             assert.strictEqual(node.paid().length, node.has.size, `after ${steps} steps`);

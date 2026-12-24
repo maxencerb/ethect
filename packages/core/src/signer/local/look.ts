@@ -102,7 +102,7 @@ const search = Effect.fnUntraced(function* (
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
   for (let nonce = count; nonce < end; nonce++) {
-    if (counter.taken.has(nonce) || Counter.isCut(counter, nonce)) continue;
+    if (Counter.isAwaited(counter, nonce) || Counter.isCut(counter, nonce)) continue;
     const before = counter.sent.get(nonce);
     // The transaction it is in may only wait: the node counts that one, and what it authorizes
     // later. Mined, both are counted at once: a count that stops here says that it never will be.

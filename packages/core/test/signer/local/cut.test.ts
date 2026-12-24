@@ -303,6 +303,24 @@ describe("a send that is cut", () => {
     );
   }
 
+  on(
+    false,
+    "and was a raise that was cut twenty times before: each hash is asked for once",
+    (node) =>
+      Effect.gen(function* () {
+        const first = yield* go(send(set, 1n));
+        for (let times = 0; times < 20; times++) {
+          yield* cut(node, Tx.speedUp(first, { fees: more }), true);
+        }
+        yield* cut(node, send({ ...set, ...more, nonce: 0 }, 2n), true);
+        const asked = yield* node.asks(pays(3n, set));
+        // one look for the payment, which is there. Five for each of the two that are not: for three
+        // seconds, they may arrive
+        assert.strictEqual(asked.filter((method) => method === HASH).length, 11);
+        assert.deepStrictEqual(node.paid(), [1n, 3n]);
+      }),
+  );
+
   on(false, "and delegates: what is sent at its second nonce since stays there", (node) =>
     Effect.gen(function* () {
       yield* cut(node, delegating, true);
@@ -310,6 +328,20 @@ describe("a send that is cut", () => {
       assert.strictEqual(yield* pays(1n), 0);
       assert.strictEqual(yield* pays(3n), 2);
       assert.deepStrictEqual(node.paid(), [1n, 2n, 3n]);
+    }),
+  );
+
+  on(false, "at the second nonce of one that delegates, which is raised: it stays there", (node) =>
+    Effect.gen(function* () {
+      const first = yield* go(delegating);
+      yield* cut(node, send(instead(1), 1n));
+      const raised = yield* go(Tx.speedUp(first, { fees: more }));
+      assert.notStrictEqual(raised, first);
+      // another program has the first nonce: the authorization is not used, and what was cut waits
+      yield* Lookout.tell({ hash: raised.hashes[0]!, nonce: 0, became: "outrun" }, alice.address);
+      Object.assign(node.state, { count: 1, mined: 1 });
+      assert.strictEqual(yield* pays(2n, set), 2);
+      assert.strictEqual(valueOf(node.has.get(1)!), 1n);
     }),
   );
 

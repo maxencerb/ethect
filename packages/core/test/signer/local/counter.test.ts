@@ -21,9 +21,14 @@ const take = (counter: Counter.Counter, count?: number) =>
 
 const hashOf = (byte: string) => `0x${byte.repeat(32)}` as Hash.Hash;
 
-/** A node accepted a transaction that takes `count` nonces. */
+/** A node accepted a transaction that takes `count` nonces, and its send is over. */
 const accepted = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
-  Counter.at(counter, nonce, () => Effect.succeed({ hash, raw: undefined, isTaken: false }), count);
+  Counter.at(
+    counter,
+    nonce,
+    () => Effect.succeed({ hash, raw: undefined, isTaken: false }),
+    count,
+  ).pipe(Effect.tap(() => Effect.sync(() => Counter.used(counter, nonce, count))));
 
 /** The nonces something is kept at. */
 const kept = ({ sent }: Counter.Counter) => [...sent.keys()].sort((a, b) => a - b);
@@ -248,6 +253,7 @@ describe("the nonces of a transaction that authorizes", () => {
           const first = { hash: hashOf("aa"), raw: undefined, isTaken: false, content };
           yield* take(counter, 2);
           yield* Counter.at(counter, 5, () => Effect.succeed(first), 2);
+          Counter.used(counter, 5, 2);
           const refused = yield* Deferred.make<never, string>();
           const raise = Counter.instead(counter, 5, [content], () => Deferred.await(refused), 2);
           const raising = yield* Effect.forkChild(Effect.exit(raise));
@@ -324,6 +330,51 @@ describe("the nonces of a transaction that authorizes", () => {
         assert.deepStrictEqual(kept(counter), [5, 6]);
         yield* Effect.flip(Counter.at(counter, 5, refusal));
         assert.deepStrictEqual([kept(counter), counter.holes], [[5, 6], []]);
+      }),
+    ),
+  );
+});
+
+describe("a nonce that a send has, while the program sends something else there", () => {
+  const content = hashOf("cc");
+  /** What the program sends at 5, which another send has: accepted. */
+  const chosen = (counter: Counter.Counter) =>
+    Counter.at(counter, 5, () =>
+      Effect.succeed({ hash: hashOf("aa"), raw: undefined, isTaken: false, content }),
+    );
+  /** More fees for it, on their way until they are refused. */
+  const raised = Effect.fnUntraced(function* (counter: Counter.Counter) {
+    const refused = yield* Deferred.make<never, string>();
+    const raise = Counter.instead(counter, 5, [content], () => Deferred.await(refused));
+    const raising = yield* Effect.forkChild(Effect.exit(raise));
+    yield* Effect.yieldNow;
+    return Effect.andThen(Deferred.fail(refused, "not signed"), Fiber.join(raising));
+  });
+
+  it.effect("ends without it, and more fees for the other one are refused: that one stays", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* take(counter), 5);
+        yield* chosen(counter);
+        const refusing = yield* raised(counter);
+        Counter.release(counter, 5);
+        assert.deepStrictEqual(counter.holes, []);
+        yield* refusing;
+        assert.deepStrictEqual([kept(counter), counter.holes], [[5], []]);
+        assert.strictEqual(yield* take(counter), 6);
+      }),
+    ),
+  );
+
+  it.effect("the other one is refused: nobody else is given it, whatever the node counts", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* take(counter), 5);
+        yield* Effect.flip(Counter.at(counter, 5, () => Effect.fail("refused")));
+        Counter.doubt(counter);
+        assert.strictEqual(yield* take(counter), 6);
+        Counter.release(counter, 5);
+        assert.strictEqual(yield* take(counter), 5);
       }),
     ),
   );

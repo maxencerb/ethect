@@ -56,7 +56,7 @@ const drawnFrom = (steps: Partial<Record<Step, number>>) =>
 const drawn = drawnFrom(steps);
 /** More that are cut, where the count does not say what became of them. */
 const drawnWithoutPool = [...drawn, ...drawnFrom({ submitCut: 6 })];
-/** Half of the seeds are short, and most of what they send is cut. */
+/** A third of the seeds are short, and most of what they send is cut. */
 const drawnCut = drawnFrom({
   submit: 3,
   submitAt: 4,
@@ -66,6 +66,24 @@ const drawnCut = drawnFrom({
   forget: 1,
   mine: 1,
 });
+
+/** Another third are short too, and most of what they do goes at once. */
+const drawnTogether = drawnFrom({ together: 6, submit: 1, submitCut: 1, forget: 1, mine: 1 });
+
+/**
+ * What goes at once, beside the press of a button. One that delegates has its nonce before its gas
+ * is measured.
+ */
+const others = [
+  "press",
+  "pressLast",
+  "pressLast",
+  "submit",
+  "delegate",
+  "delegate",
+  "submitNext",
+  "submitNext",
+] as const;
 
 type Needs = Signer.Sender | Signer.Authorizer | Transport.Transport;
 
@@ -120,8 +138,8 @@ const run = Effect.fnUntraced(function* (
   const payments: Array<Payment> = [];
   /** What was cut short, by its value, and by its nonce when the program chose it. */
   const cut = new Set<bigint | number | undefined>();
-  /** What was signed for a nonce the program chose, and the program that signed each one. */
-  const chosen = new Set<bigint>();
+  /** What was signed for a nonce the program chose, with that nonce, and who signed each one. */
+  const chosen = new Map<bigint, number>();
   const signedBy = new Map<bigint, number>();
   /** Each new send, in order: the call it pays, and what there was when the program asked for it. */
   const signed: Array<{
@@ -198,11 +216,18 @@ const run = Effect.fnUntraced(function* (
       nonce,
       within = 30_000,
       asks = next(2) === 0,
-    }: { readonly nonce?: number; readonly within?: number; readonly asks?: boolean } = {},
+      // it takes the nonce of its authorization too
+      delegates = nonce === undefined && next(4) === 0,
+    }: {
+      readonly nonce?: number;
+      readonly within?: number;
+      readonly asks?: boolean;
+      readonly delegates?: boolean;
+    } = {},
   ) {
     const paid = ++value;
     const more = BigInt(1 + next(4)) * 2n * gwei;
-    if (nonce !== undefined) chosen.add(paid);
+    if (nonce !== undefined) chosen.set(paid, nonce);
     signedBy.set(paid, program);
     signed.push({ call, value: paid, there: node.has() });
     // such a node takes one that pays more in the place of another: here they pay as they please
@@ -219,8 +244,6 @@ const run = Effect.fnUntraced(function* (
     const sending = Tx.submit(pay(bob.address, paid), { fields }).pipe(
       Effect.provideService(Synced, isSynced ? synced : undefined),
     );
-    // it takes the nonce of its authorization too
-    const delegates = nonce === undefined && next(4) === 0;
     if (delegates) said.push("  delegates");
     const exit = yield* (delegates ? sending.pipe(Tx.delegate(simple7702.address)) : sending).pipe(
       Effect.timeoutOption(within),
@@ -233,9 +256,12 @@ const run = Effect.fnUntraced(function* (
     }
     const pending = exit.value.value as Tx.Transactions;
     said.push(`  = ${paid} at nonce ${pending.nonces![0]}`);
-    // Given again after a reload, when the node forgot what was there: the program sees that.
+    // Given again after a reload, when the node forgot what was there: the program sees that. So it
+    // does when two cross, at a nonce that it chose for one of them.
     for (const payment of payments) {
-      if (nonceOf(payment) === pending.nonces![0]) payment.isGivenAway = true;
+      if (nonceOf(payment) !== pending.nonces![0]) continue;
+      payment.isGivenAway = true;
+      payment.isGivenUp ||= nonce !== undefined || chosen.has(payment.value);
     }
     // the wait of the send takes the receipt that came
     const isMined = synced.receipts.size > 0;
@@ -244,15 +270,17 @@ const run = Effect.fnUntraced(function* (
       check(Exit.isSuccess(end), `${paid} is mined, and its wait does not say so`);
       said.push("  mined, in the answer");
     }
+    // or for a later one, that was cut: it says no nonce
+    const isGivenUp = [...chosen].some(([later, at]) => later > paid && at === pending.nonces![0]);
     payments.push({
       call,
       value: paid,
       first: pending,
       last: pending,
       told: isMined ? "mined" : "nothing",
-      isGivenUp: false,
+      isGivenUp,
       isCancelled: false,
-      isGivenAway: false,
+      isGivenAway: isGivenUp,
       isLost: false,
       isCut: false,
       program,
@@ -330,8 +358,11 @@ const run = Effect.fnUntraced(function* (
       const [by, own] = [error.replacedBy, payment.first.hashes[0]].map((hash) =>
         node.taken.findIndex((entry) => entry.hash === hash),
       );
+      // the program chose a nonce that a send on its way had: the node may take either
+      const isCrossed = chosen.has(payment.value) || chosen.has(node.taken[by!]?.value ?? 0n);
       // Nor does a program that was reloaded know of what the node forgot: it gives the nonce again.
       const isAsked =
+        isCrossed ||
         payment.isGivenUp ||
         payment.isLost ||
         payment.program !== program ||
@@ -368,12 +399,13 @@ const run = Effect.fnUntraced(function* (
 
   /**
    * What the node took at each nonce, one after the other. What was replaced there does not come
-   * back, and a cancellation takes the place of what it cancels, and of nothing else.
+   * back, unless the two crossed, and a cancellation takes the place of what it cancels, and of
+   * nothing else.
    */
   const inPlace = () => {
     const last = new Map<number, number>();
     const had = new Set<bigint>();
-    for (const [index, { nonce, value }] of node.taken.entries()) {
+    for (const [index, { nonce, value, left }] of node.taken.entries()) {
       const before = last.get(nonce);
       last.set(nonce, index);
       const old = before === undefined ? value : node.taken[before]!.value;
@@ -387,14 +419,22 @@ const run = Effect.fnUntraced(function* (
         const isRaise = presses.some(
           (press) => press.value === value && press.after > before! && press.after <= index,
         );
+        // the program chose a nonce that a send on its way had: the node may take either
+        const isCrossed =
+          chosen.has(waited) && !signed.find((one) => one.value === value)!.there.has(waited);
         check(
-          chosen.has(value) || isTheirs || isRaise,
+          chosen.has(value) || isTheirs || isCrossed || (isRaise && !cut.has(waited)),
           `${value} took the place of ${waited}, which waited`,
         );
       }
       // one that was cut short leaves nothing here to say what is there
       if (old !== value && !isLost && !cut.has(old) && !cut.has(nonce)) {
-        check(value === 0n || !had.has(value), `${value} came back in the place of ${old}`);
+        // a raise that was cut may still be on its way when the next one is there
+        const isLate = left <= before!;
+        check(
+          value === 0n || !had.has(value) || isLate,
+          `${value} came back in the place of ${old}`,
+        );
         const replaced = payments.find((payment) => payment.value === old);
         // After a reload, nobody knows of what the node forgot there: the nonce may be filled.
         const now = reloads.filter((taken) => taken <= index).length;
@@ -439,9 +479,9 @@ const run = Effect.fnUntraced(function* (
     inPlace();
   };
 
-  const isCutOften = next(2) === 0;
-  const among = isCutOften ? drawnCut : counts ? drawn : drawnWithoutPool;
-  const length = isCutOften ? 3 + next(6) : 6 + next(12);
+  const kind = next(3);
+  const among = [drawnCut, drawnTogether, counts ? drawn : drawnWithoutPool][kind]!;
+  const length = kind < 2 ? 3 + next(6) : 6 + next(12);
   for (let index = 0; index < length; index++) {
     const step = index === 0 ? "submit" : among[next(among.length)]!;
     said.push(step);
@@ -491,13 +531,36 @@ const run = Effect.fnUntraced(function* (
     else if (step === "pressCut") {
       yield* over(Effect.timeoutOption(press(payment), 1 + next(500)), 60);
     } else if (step === "together") {
-      node.state.answersIn = 400;
-      const some = Array.from({ length: 2 + next(2) }, (_, index) => {
-        const what: Effect.Effect<unknown, unknown, Needs> =
-          index === 0 || next(3) > 0
-            ? Effect.suspend(() => press(payment))
-            : Effect.suspend(() => submit(calls++));
-        return Effect.delay(Effect.exit(what), index * next(300));
+      // each one has a fate of its own
+      const some = Array.from({ length: 2 + next(4) }, (_, index) => {
+        const which = index === 0 ? "press" : others[next(others.length)]!;
+        const isCut = next(3) === 0;
+        const within = isCut ? 1 + next(1500) : 30_000;
+        const fate: Ledger.Fate = {
+          measuresIn: next(3) * 700,
+          arrivesIn: next(3) === 0 ? next(6) * 500 : 0,
+          answersIn: next(3) * 400,
+          loses: isCut && next(3) === 0,
+          refuses: next(4) === 0,
+        };
+        const what = Effect.suspend((): Effect.Effect<unknown, unknown, Needs> => {
+          const ends = [isCut && "cut", fate.loses && "lost", fate.refuses && "refused"];
+          said.push(`  ${[which, ...ends.filter(Boolean)].join(", ")}`);
+          if (which === "submit" || which === "delegate") {
+            return submit(calls++, { within, asks: true, delegates: which === "delegate" });
+          }
+          // a program that counts for itself: another send may be about to use that nonce
+          if (which === "submitNext") {
+            const nonce = 1 + Math.max(node.expects() - 1, ...payments.map(nonceOf));
+            return submit(calls++, { nonce, within });
+          }
+          const last = payments.findLast((one) => one.program === program) ?? payment;
+          return Effect.timeoutOption(press(which === "press" ? payment : last), within);
+        });
+        return Effect.exit(what).pipe(
+          Effect.delay(index * next(500)),
+          Effect.provideService(Ledger.OwnFate, fate),
+        );
       });
       yield* over(Effect.all(some, { concurrency: "unbounded" }), 60);
     } else yield* wait(payment, step === "wait" ? 15 : 180, next(2) === 0 ? 12 : 1000);
@@ -511,6 +574,7 @@ const run = Effect.fnUntraced(function* (
   // which one is missing.
   said.push("one more");
   Object.assign(node.state, { answersIn: 0, arrivesIn: 0, late: 0, refuses: false });
+  yield* TestClock.adjust("12 seconds");
   const sent = yield* over(submit(calls++, { asks: true }), 60);
   const refused = sent === undefined ? undefined : yield* sent;
   const isNamed = refused?._tag === "SignerError" && refused.reason === "MissingNonce";
