@@ -4,6 +4,9 @@
 #       on npm yet, with npm's trusted publishing (OIDC), then tags and creates the GitHub
 #       release. At version 0.0.0, which was never released, it publishes nothing.
 #
+# It restores no cache. The other workflows of `main` write to the same ones, and one of them runs
+# the code of wallets: what they leave there must not reach what is published.
+#
 # The filename has to stay `release.yml`: it is the workflow the trusted publisher of the
 # package names (npmjs.com → @ethect/core → Settings → Trusted publishing).
 name: Release
@@ -32,6 +35,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: false
       # Not `changesets/action/select-mode`: it asks npm which versions are published, and npm
       # refuses to run in a project whose `devEngines` names another package manager. What is
       # asked here needs no registry: is there a changeset that is not in a version yet? Those
@@ -60,6 +65,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: false
       - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           # `changeset version`, then the lockfile again: bun.lock records the version of each
@@ -83,6 +90,8 @@ jobs:
           fetch-depth: 0 # with the tags: the plan asks whether this version has one
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: false
 
       # Nothing to do at 0.0.0, and for a version that is on npm and tagged: the rest of the
       # job is skipped, so a push that releases nothing costs a minute.
@@ -94,6 +103,7 @@ jobs:
         if: steps.plan.outputs.todo == 'true'
         with:
           version: v1.9.0 # the same as ci.yml
+          cache: false
 
       - name: Everything CI runs, on what is about to be published
         if: steps.plan.outputs.todo == 'true'
