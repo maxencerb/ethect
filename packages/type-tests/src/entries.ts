@@ -1,7 +1,8 @@
-/** The five entry points, and nothing else, as an application's resolver finds them. */
+/** The six entry points, and nothing else, as an application's resolver finds them. */
 import * as Core from "@ethect/core";
 import * as Chains from "@ethect/core/chains";
 import * as Names from "@ethect/core/ens";
+import * as OpStack from "@ethect/core/op-stack";
 import * as Rpc from "@ethect/core/rpc";
 import * as Testing from "@ethect/core/testing";
 // @ts-expect-error the modules are reached through the entry points, not one by one
@@ -29,8 +30,13 @@ expectType<Same<Extract<keyof typeof Rpc, "Method" | "Subscription">, "Method" |
 expectType<Same<Extract<keyof typeof Rpc, keyof typeof Core>, "Block" | "Transaction">>();
 
 // a few chains, each a constant of its own: a program ships the ones it names
-type Mainnets = "mainnet" | "base" | "optimism" | "arbitrum" | "polygon";
-type Testnets = "sepolia" | "baseSepolia" | "optimismSepolia" | "arbitrumSepolia";
+type Mainnets = "mainnet" | "base" | "optimism" | "arbitrum" | "polygon" | "unichain";
+type Testnets =
+  | "sepolia"
+  | "baseSepolia"
+  | "optimismSepolia"
+  | "arbitrumSepolia"
+  | "unichainSepolia";
 expectType<Same<keyof typeof Chains, Mainnets | Testnets | "anvil">>();
 expectType<Same<(typeof Chains)[keyof typeof Chains], Core.Chain.Chain>>();
 // the chains are an entry of their own: the main one has the module that makes one
@@ -39,6 +45,12 @@ expectType<Same<Extract<keyof typeof Core, keyof typeof Chains>, never>>();
 expectType<Same<keyof typeof Names, "Ens">>();
 // names are an entry of their own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, "Ens">, never>>();
+
+// so is what a chain of the OP Stack adds: three modules, and its contracts
+type Crossing = "Deposit" | "Withdrawal" | "Fee";
+type Predeployed = "OptimismPortal" | "GasPriceOracle" | "MintableErc20";
+expectType<Same<keyof typeof OpStack, Crossing | Predeployed>>();
+expectType<Same<Extract<keyof typeof Core, keyof typeof OpStack>, never>>();
 
 expectType<
   Same<keyof typeof Testing, "AnvilNode" | "MockProvider" | "TestSigner" | "TestWallet">

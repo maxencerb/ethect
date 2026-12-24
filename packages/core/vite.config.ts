@@ -194,8 +194,8 @@ export const effectByModule = {
   },
 };
 
-/** The modules that only gather others under a name: the five entry points, and `Eth` with its `subscribe`. */
-const gathering = ["index", "chains", "ens", "rpc", "testing", "rpc/namespaces/Eth"];
+/** The modules that only gather others under a name: the entry points, and `Eth` with its `subscribe`. */
+const gathering = ["index", "chains", "ens", "op-stack", "rpc", "testing", "rpc/namespaces/Eth"];
 
 /** What such a module is made of: comments, and re-exports of modules or of types. */
 const GATHERS = /^(export (\* (as \w+ )?|\{ \w+ \} )from ".*";|\s*(\/\*|\*|\/\/).*|)$/;
@@ -229,7 +229,7 @@ const namespaces = {
 export default defineConfig({
   pack: {
     // Every module is built to a file of its own, in the folders of `src`.
-    // The entry points of the package are the four `exports` opens at the root of `dist`.
+    // The entry points of the package are those `exports` opens at the root of `dist`.
     // Its other paths each open the file of one module: no entry of the build is for them.
     entry: ["src/**/*.ts", ...gathering.map((module) => `!src/${module}.ts`)],
     unbundle: true,

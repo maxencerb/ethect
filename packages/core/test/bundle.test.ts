@@ -8,7 +8,7 @@ import { effectByModule, pureDefinitions } from "../vite.config.ts";
 const entry = (name: string) =>
   JSON.stringify(fileURLToPath(new URL(`../src/${name}.ts`, import.meta.url)));
 
-const entries = ["index", "ens", "rpc", "testing"].map(entry);
+const entries = ["index", "ens", "op-stack", "rpc", "testing"].map(entry);
 
 /** Where a module of a test is served from: a path in `src`, which the build marks as it marks the package. */
 const served = (name: string) => `/virtual/src/${name}.ts`;
@@ -319,7 +319,7 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(code, "127.0.0.1");
     // a chain is data: it brings no transport
     assert.notInclude(code, "eth_chainId");
-    assert.isBelow(code.length, 1500);
+    assert.isBelow(code.length, 1800);
   });
 
   it("a program that asks who signed ships no validator, and none of the reads", async () => {
