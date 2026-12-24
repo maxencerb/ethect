@@ -10,6 +10,7 @@ import {
   Option,
   PubSub,
   Schema,
+  Scope,
   Stream,
 } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
@@ -98,10 +99,15 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
         );
 
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
-      const listening = yield* Effect.exit(
-        addListener(provider, "message", (message) => {
-          if (isSubscriptionMessage(message)) PubSub.publishUnsafe(items, message.data);
-        }),
+      // From the first subscription on, and not before: the provider Rainbow announces hears
+      // nothing more once it has lost its last listener, which a request would add and remove.
+      const listening = yield* Effect.cached(
+        Scope.provide(
+          addListener(provider, "message", (message) => {
+            if (isSubscriptionMessage(message)) PubSub.publishUnsafe(items, message.data);
+          }),
+          scope,
+        ),
       );
 
       const transport = { request };

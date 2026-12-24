@@ -234,6 +234,28 @@ describe("Eip1193.layer", () => {
       ]);
     }),
   );
+
+  // Listening is what a provider can lose: Rainbow's hears nothing more after its last listener.
+  it.effect("listens once something subscribes: a request adds no listener", () =>
+    Effect.gen(function* () {
+      const provider = MockProvider.make([
+        MockProvider.handler(Eth.blockNumber, () => Effect.succeed(7n)),
+        { method: "eth_subscribe", respond: () => Effect.succeed("0xsub") },
+        { method: "eth_unsubscribe", respond: () => Effect.succeed(true) },
+      ]);
+      yield* Effect.gen(function* () {
+        yield* Eth.blockNumber();
+        assert.strictEqual(provider.listenerCount("message"), 0);
+        for (const _ of [1, 2]) {
+          yield* Stream.runDrain(Eth.subscribe.newPendingTransactions()).pipe(Effect.forkScoped);
+        }
+        yield* Effect.repeat(Effect.yieldNow, { until: () => provider.requests.length === 3 });
+        // one for them all
+        assert.strictEqual(provider.listenerCount("message"), 1);
+      }).pipe(Effect.scoped, Effect.provide(Eip1193.layer(provider)));
+      assert.strictEqual(provider.listenerCount("message"), 0);
+    }),
+  );
 });
 
 describe("Transport.eip1193", () => {

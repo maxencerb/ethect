@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, Chain, Connection, Signer, Wallets } from "../../src/index.ts";
+import { type Address, Chain, Connection, type Eip1193, Signer, Wallets } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
 import {
   alice,
@@ -330,6 +330,33 @@ describe("Connection: what the connected wallet says", () => {
       provider.emit("accountsChanged", [alice.toUpperCase().replace("0X", "0x")]);
       provider.emit("chainChanged", "0xA");
       assert.deepStrictEqual(yield* Connection.get, connectedTo("odd.wallet", [alice], 10));
+    }).pipe(app()),
+  );
+
+  it.effect("hears a wallet that goes deaf once it has lost its last listener, as Rainbow", () =>
+    Effect.gen(function* () {
+      const wallet = scripted({
+        eth_requestAccounts: gives([alice]),
+        eth_chainId: gives("0x1"),
+        wallet_switchEthereumChain: gives(null),
+      });
+      let held = 0;
+      let deaf = false;
+      const provider: Eip1193.Provider = {
+        request: (asked) => wallet.request(asked),
+        on: (event, listener) => {
+          held++;
+          if (!deaf) wallet.on(event, listener);
+        },
+        removeListener: (event, listener) => {
+          deaf ||= --held === 0;
+          wallet.removeListener(event, listener);
+        },
+      };
+      yield* Connection.connect(listed("deaf.wallet", provider));
+      yield* Connection.switchChain(1);
+      wallet.emit("accountsChanged", [carol]);
+      assert.deepStrictEqual(yield* Connection.get, connectedTo("deaf.wallet", [carol], 1));
     }).pipe(app()),
   );
 
