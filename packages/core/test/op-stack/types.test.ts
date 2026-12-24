@@ -11,7 +11,7 @@ import {
 } from "../../src/index.ts";
 import {
   Deposit,
-  type Fee,
+  Fee,
   type MintableErc20,
   type OptimismPortal,
   Withdrawal,
@@ -157,10 +157,14 @@ describe("withdrawals", () => {
 
 describe("fees", () => {
   it("fail with the errors of the call that was estimated", () => {
-    type Estimate = ReturnType<typeof Fee.estimate<void, ProveError, never>>;
-    expectTypeOf<Estimate>().toEqualTypeOf<
-      Effect.Effect<Fee.Estimate, ProveError | Tx.Unsupported | Call.Error, Reads>
-    >();
+    const estimate = (call: Call.Write<void, ProveError>) => Fee.estimate(call, { from: to });
+    type Estimate = ReturnType<typeof estimate>;
+    expectTypeOf<Effect.Success<Estimate>>().toEqualTypeOf<Fee.Estimate>();
+    expectTypeOf<Effect.Services<Estimate>>().toEqualTypeOf<Reads>();
+    // those of `Tx.estimate`: what handles one handles the other
+    type Cost = ReturnType<typeof Tx.estimate<Call.Write<void, ProveError>>>;
+    expectTypeOf<Effect.Error<Estimate>>().toEqualTypeOf<Effect.Error<Cost> | Call.Error>();
+    expectTypeOf<Fee.Estimate>().toExtend<Tx.Cost>();
   });
 });
 

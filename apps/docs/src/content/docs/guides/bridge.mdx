@@ -312,11 +312,11 @@ export const pay = (token: Address.Address, to: Address.Address, amount: bigint)
     const expected = yield* Fee.estimate(transfer, { from: yield* Signer.address });
     yield* Effect.log(`${expected.execution} wei of gas, ${expected.l1} wei for Ethereum`);
 
-    return Fee.paid(yield* Tx.send(transfer)).total;
+    return Fee.paid(yield* Tx.send(transfer)).fee;
   }).pipe(Transport.on(base));
 ```
 
-To send all the ether of an account, leave `total` behind. See
+To send all the ether of an account, leave its `maxFee` behind. See
 [`Fee`](/reference/op-stack/fee/).
 
 ## When something goes wrong

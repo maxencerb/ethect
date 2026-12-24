@@ -10,3 +10,4 @@ A page of a bridge can say more, and needs less code of its own.
 - `Deposit.retry(undelivered)` gives the call that asks again for a token the L2 did not give, and the gas to send it with: `Tx.send(call, { fields })`. `Deposit.wait` succeeds once a retry worked. It failed for ever.
 - A `Finalized` status has `undelivered` when a token did not come out on Ethereum, and `Withdrawal.retry(undelivered)` gives the call that asks for it again. For ether, the event `WithdrawalFinalized` is still the only thing that tells.
 - `Tx.isOutcome` is true for `Deposit.Missing` and `Deposit.Undelivered` too: how a deposit ended is known, and asking again changes nothing. It narrows to what the failure can be.
+- `Fee.estimate` gives what `Tx.estimate` gives, with the parts of an L2 beside: `fee`, `maxFee`, `fields`, `execution`, `l1` and `operator`. It takes a list of calls, and answers for an account that cannot pay.

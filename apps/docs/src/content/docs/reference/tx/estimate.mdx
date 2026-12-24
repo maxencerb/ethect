@@ -152,6 +152,9 @@ counted with that limit, and one that is too low is found in its block.
   under [`Transport.on`](/reference/transport/chains/#on).
 - **Do not give `fields` to a wallet for several calls.** A batch has no place for them, so
   `Tx.send` asks for one signature per call instead.
+- **On an L2 of the OP Stack it is the gas alone.** Base and OP Mainnet also charge for publishing the
+  transaction on Ethereum. [`Fee.estimate`](/reference/op-stack/fee/#estimate) counts that too, takes
+  the same arguments and gives the same shape.
 - **It is a price now.** The base fee moves at each block. `maxFee` leaves room for it.
 
 ## Errors

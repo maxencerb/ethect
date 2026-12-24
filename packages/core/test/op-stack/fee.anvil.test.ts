@@ -4,9 +4,9 @@ import { createPublicClient, custom, encodeFunctionData, erc20Abi } from "viem";
 import { base as viemBase } from "viem/chains";
 import { publicActionsL2 } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
-import { type Address, type Call, Erc20, Transport, type Tx } from "../../src/index.ts";
+import { type Address, type Call, Erc20, Transport, Tx } from "../../src/index.ts";
 import { Fee, GasPriceOracle } from "../../src/op-stack.ts";
-import { Anvil } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { Token } from "../contract/definitions.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -65,12 +65,22 @@ local(
         ]),
       );
       const fee = yield* estimate({ maxPriorityFeePerGas: 1_000_000n });
-      assert.strictEqual(fee.gas, gas);
       // since Jovian: the gas, times the scalar, times a hundred, and the constant
       assert.strictEqual(fee.operator, operator);
       assert.strictEqual(fee.operator, gas * 250_000n + 7n);
       assert.strictEqual(fee.execution, gas * (baseFeePerGas! + 1_000_000n));
-      assert.strictEqual(fee.total, fee.execution + fee.l1 + fee.operator);
+      assert.strictEqual(fee.fee, fee.execution + fee.l1 + fee.operator);
+      // at most: what the fields allow, the operator for all of the gas, and an L1 twice as dear
+      const [{ gas: limit, maxFeePerGas: cap }] = fee.fields as [Required<Tx.Fields>];
+      assert.isAbove(Number(limit), "data" in rest ? Number(gas) : 0);
+      assert.strictEqual(fee.maxFee, limit! * cap! + (limit! * 250_000n + 7n) + 2n * fee.l1);
+      // the part of the gas is the one of `Tx.estimate`
+      const { fee: execution, fields } = yield* Tx.estimate(call as Call.Call<unknown, unknown>, {
+        from: alice.address,
+        fields: { maxPriorityFeePerGas: 1_000_000n },
+      });
+      assert.strictEqual(fee.execution, execution);
+      assert.deepStrictEqual(fee.fields, fields);
       // viem asks the oracle about a transaction with these fields, whatever will be sent
       const same = yield* estimate({
         gas: "data" in rest ? 300_000n : 21_000n,
@@ -99,7 +109,7 @@ local(
     const fee = yield* Fee.estimate(pay, { from: alice.address, fields }).pipe(said.provide);
     assert.strictEqual(said.count("eth_estimateGas"), 0);
     assert.strictEqual(said.count("eth_getTransactionCount"), 0);
-    assert.strictEqual(fee.gas, 21_000n);
+    assert.deepStrictEqual(fee.fields, [fields]);
     assert.strictEqual(fee.execution, 63_000n);
   }).pipe(Transport.on(base)),
 );
@@ -112,18 +122,67 @@ local(
     yield* Anvil.setCode(oracle, answering({ "0x49948e0e": 1_234n }));
     const pay = { to: bob.address, data: "0x", value: 1n } as Call.Encoded;
     const fee = yield* Fee.estimate(pay, { from: alice.address });
-    assert.include(fee, { l1: 1_234n, operator: 0n, total: fee.execution + 1_234n });
+    assert.include(fee, { l1: 1_234n, operator: 0n, fee: fee.execution + 1_234n });
   }).pipe(Transport.on(base)),
 );
 
 local(
-  "a call that would revert fails with its own error, as it does when it is read",
+  "a call that would revert fails as it does when it is sent, with its own error",
   Effect.gen(function* () {
     const token = yield* deploy(TokenCode);
     const error = yield* Fee.estimate(Token(token).transfer(bob.address, 5n), {
       from: alice.address,
     }).pipe(Effect.flip);
-    assert.strictEqual(error._tag, "ERC20InsufficientBalance");
+    assert(error._tag === "TxReverted");
+    assert.strictEqual(error.reason._tag, "ERC20InsufficientBalance");
+  }).pipe(Transport.on(base)),
+);
+
+local(
+  "an account that cannot pay is told the cost all the same",
+  Effect.gen(function* () {
+    const poor = `0x${"9d".repeat(20)}` as Address.Address;
+    const pay = { to: bob.address, data: "0x", value: 10n ** 18n } as Call.Encoded;
+    const [without, rich] = yield* Effect.all([
+      Fee.estimate(pay, { from: poor }),
+      Fee.estimate(pay, { from: alice.address, fields: { nonce: 0 } }),
+    ]);
+    assert.isAbove(Number(without.fee), 0);
+    assert.strictEqual(without.execution, rich.execution);
+    // the nonce of a transaction is no part of what it costs to publish, but for its bytes
+    assert.isAtMost(Math.abs(Number(without.l1 - rich.l1)), Number(rich.l1) / 5);
+  }).pipe(Transport.on(base)),
+);
+
+local(
+  "several calls: the oracle is given each at its own nonce, in one request, and the fees add up",
+  Effect.gen(function* () {
+    const packed = `0x${((2_500n << 64n) | 7n).toString(16).padStart(64, "0")}` as const;
+    yield* Anvil.setStorageAt(L1_BLOCK, OPERATOR_SLOT, packed);
+    const token = yield* deploy(TokenCode);
+    yield* sendNow(alice.address, Token(token).mint(alice.address, 1_000n));
+    const nonce = yield* Eth.getTransactionCount(alice.address, "latest");
+    const calls = [
+      Erc20(token).approve(bob.address, 5n),
+      Erc20(token).transfer(bob.address, 7n),
+    ] as const;
+    const counting = Counting.make();
+    const both = yield* Fee.estimate(calls, { from: alice.address }).pipe(counting.provide);
+    // a simulation of the two together, and the oracle
+    assert.strictEqual(counting.count("eth_getTransactionCount"), 1);
+    assert.strictEqual(counting.count("eth_call"), 1);
+    const [first, second] = yield* Effect.forEach(calls, (call, index) =>
+      Fee.estimate(call, {
+        from: alice.address,
+        fields: { ...both.fields[index]!, nonce: nonce + index },
+      }),
+    );
+    assert.strictEqual(both.fields.length, 2);
+    assert.strictEqual(both.l1, first!.l1 + second!.l1);
+    assert.strictEqual(both.fee, both.execution + both.l1 + both.operator);
+    // with the limits set, what is used at most is what is used
+    assert.strictEqual(both.maxFee, first!.maxFee + second!.maxFee);
+    assert.isBelow(Number(both.fee), Number(first!.fee + second!.fee));
   }).pipe(Transport.on(base)),
 );
 
