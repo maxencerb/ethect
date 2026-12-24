@@ -24,7 +24,7 @@ export const avatar =
         onNone: () => Effect.succeedNone,
         onSome: (uri) =>
           /eip155:/i.test(uri)
-            ? Effect.option(Effect.flatMap(within(ens.client), (http) => image(ens, http, uri)))
+            ? Effect.option(Effect.flatMap(within(ens.servers), (http) => image(ens, http, uri)))
             : Effect.succeed(imageAt(uri, ens.gateways)),
       }),
     );

@@ -237,6 +237,33 @@ describe("an offchain lookup", () => {
   );
 });
 
+describe("the hosts of Ens.layer", () => {
+  const urls = ["https://elsewhere.test/{data}", "https://names.example.com/{data}"];
+
+  it.effect("only those are asked, and a refusal is an EnsError as any other", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => record("found"));
+      const answer = (request: Call.Request, index: number) =>
+        index === 0 ? lookup(urls) : Names.resolved(responseOf(request));
+      const allowed = Names.make({ http, answer, hosts: ["names.example.com"] });
+      const found = yield* Effect.provide(Ens.text("a.eth", "url"), allowed.layer);
+      assert.deepStrictEqual(found, Option.some("found"));
+      assert.deepStrictEqual(
+        http.requests.map(({ url }) => new URL(url).host),
+        ["names.example.com"],
+      );
+      const none = Names.make({ http, answer, hosts: [] });
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), none.layer));
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://names.example.com/{data} gave no answer: names.example.com is not one of the hosts the program allows",
+      );
+      assert.strictEqual(http.requests.length, 1);
+    }),
+  );
+});
+
 describe("what fetch is told of a lookup", () => {
   /** A `fetch` whose server answers every request with a redirect, as the platform's handles one. */
   const redirecting = (asked: Array<RequestInit>) =>

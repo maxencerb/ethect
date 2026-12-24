@@ -31,26 +31,27 @@ interface Budget {
   readonly end: Ref.Ref<number | undefined>;
 }
 
-/** What a lookup asks servers with: a client, what is left of its budget, and which servers. */
-export interface Http {
+/** What the lookups of a layer ask servers with: a client, and which servers. */
+export interface Servers {
   readonly client: HttpClient.HttpClient;
-  readonly budget: Budget;
   /** The only hosts asked, when the program names some. */
   readonly hosts: ReadonlyArray<string> | undefined;
 }
 
-/** A client with the whole budget of one lookup, for any server, or for the `hosts` named. */
-export const within = (
-  client: HttpClient.HttpClient,
-  hosts?: ReadonlyArray<string>,
-): Effect.Effect<Http> =>
+/** What one lookup asks servers with: also what is left of its budget. */
+export interface Http extends Servers {
+  readonly budget: Budget;
+}
+
+/** The servers of a layer, with the whole budget of one lookup. */
+export const within = (servers: Servers): Effect.Effect<Http> =>
   Effect.map(
     Effect.all({
       requests: Ref.make(MAX_REQUESTS),
       bytes: Ref.make(MAX_BYTES),
       end: Ref.make<number | undefined>(undefined),
     }),
-    (budget) => ({ client, budget, hosts }),
+    (budget) => ({ ...servers, budget }),
   );
 
 /** Takes `amount` from what is left, or fails with `reason` when there is not that much. */
@@ -96,7 +97,7 @@ const DOMAIN = /[^.]\.[^.]*[^.\d][^.]*\.?$/;
  * nor to a name of the network the program is in. What the name resolves to is not checked.
  * A gateway on the program's own machine is asked over `http` too, once it is named.
  */
-const refused = (url: string, hosts: Http["hosts"]): string | undefined => {
+const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
   const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
   if (parsed === undefined) return "it is not an https URL";
   const { protocol, host, hostname } = parsed;

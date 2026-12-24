@@ -146,6 +146,12 @@ export const layer = (
     readonly resolver?: Address.Address;
     /** Where `ipfs://` and `ar://` avatars are loaded from. */
     readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
+    /**
+     * The only hosts asked, as `Call.ccipRead` takes them: for the names kept outside the chain,
+     * and for the metadata of an NFT avatar, where a redirect is then not followed. Default: any
+     * host with a domain name.
+     */
+    readonly hosts?: ReadonlyArray<string>;
   } = {},
 ): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader> =>
   Layer.effect(Ens)(
@@ -153,13 +159,13 @@ export const layer = (
       // The names have a transport of their own: every read of a lookup is made on it.
       const transport = yield* Service.Transport;
       const onTransport = Effect.provideService(Service.Transport, transport);
-      const client = yield* HttpClient.HttpClient;
-      const reading = read(following(yield* Call.Reader, client));
+      const servers = { client: yield* HttpClient.HttpClient, hosts: options.hosts };
+      const reading = read(following(yield* Call.Reader, servers));
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,
         read: (call) => onTransport(reading(call)),
         chainId: onTransport(chainId),
-        client,
+        servers,
         gateways: options.gateways ?? {},
       };
       return {

@@ -45,7 +45,8 @@ export const ccipRead = (
   Layer.effect(Reader)(
     Effect.gen(function* () {
       const inner = yield* Reader;
-      const { call, callMany } = following(inner, yield* HttpClient.HttpClient, options.hosts);
+      const client = yield* HttpClient.HttpClient;
+      const { call, callMany } = following(inner, { client, hosts: options.hosts });
       return complete({
         call: (request) => Effect.catchTag(call(request), "Unanswered", failed),
         ...(callMany && {

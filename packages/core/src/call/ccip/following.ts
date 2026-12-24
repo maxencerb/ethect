@@ -7,7 +7,6 @@
  * lookup without an answer, `Unanswered`, as its own error.
  */
 import { Effect, Result } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
 import * as Abi from "../../abi/Abi.ts";
 import * as Err from "../../contract/Err.ts";
 import type * as Revert from "../../contract/Revert.ts";
@@ -16,7 +15,7 @@ import type * as Transport from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import * as Batch from "./batch.ts";
 import { ask, broken, type Unanswered } from "./gateway.ts";
-import { type Http, within } from "../../internal/http.ts";
+import { type Http, type Servers, within } from "../../internal/http.ts";
 
 /** What a contract reverts with to say: ask these servers, then call me back. */
 class OffchainLookup extends Err.make("OffchainLookup", {
@@ -81,8 +80,7 @@ const callback = (lookup: OffchainLookup, response: Hex.Hex): Effect.Effect<Hex.
  */
 export const following = (
   { call, callMany }: Pick<Reader, "call" | "callMany">,
-  client: HttpClient.HttpClient,
-  hosts?: ReadonlyArray<string>,
+  servers: Servers,
 ): Following => {
   type Read = ReturnType<Following["call"]>;
 
@@ -125,14 +123,14 @@ export const following = (
 
   /** One answer of several: a lookup is followed, and any other revert stays the call's own. */
   const settled = (request: Request, revert: Revert.Unknown) =>
-    within(client, hosts).pipe(
+    within(servers).pipe(
       Effect.flatMap((http) => reverted(http, request, 0, revert)),
       Effect.map((data): Result.Result<Hex.Hex, Revert.Unknown> => Result.succeed(data)),
       Effect.catchTag("RevertUnknown", (reverted) => Effect.succeed(Result.fail(reverted))),
     );
 
   return {
-    call: (request) => Effect.flatMap(within(client, hosts), (http) => read(http, request, 0)),
+    call: (request) => Effect.flatMap(within(servers), (http) => read(http, request, 0)),
     ...(callMany && {
       callMany: (requests: ReadonlyArray<Request>) =>
         Effect.flatMap(callMany(requests), (answers) =>

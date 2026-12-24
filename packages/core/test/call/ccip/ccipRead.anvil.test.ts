@@ -1,9 +1,8 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer, Option, Result } from "effect";
+import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { createPublicClient, http } from "viem";
 import { Abi, Address, Call, Fn, type Hex, type TransportError, Tx } from "../../../src/index.ts";
-import { Ens } from "../../../src/ens.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { AnvilNode, TestSigner } from "../../../src/testing.ts";
 import * as Offchain from "../../fixtures/contracts/OffchainResolver.ts";
@@ -414,38 +413,6 @@ anvil("a contract that asks for what it may not", (it) => {
       const error = yield* failure(read.pipe(Effect.provide(Reads(http))));
       assert.strictEqual(error.message, `${to} asked for more than 4 offchain lookups in a row`);
       assert.strictEqual(http.requests.length, 4);
-    }),
-  );
-});
-
-anvil("the names over Call.ccipRead", (it) => {
-  it.effect("only the hosts it allows are asked, once each", () =>
-    Effect.gen(function* () {
-      const resolver = yield* deploy(Offchain);
-      const template = "https://names.example.com/{data}";
-      const configure = Abi.parse([
-        "function configure(string[] urls, uint256 hops, address sender, bool batched)",
-      ]).configure;
-      yield* Tx.send(
-        configure(["https://elsewhere.test/{data}", template], 1n, Address.zero, false).at(
-          resolver,
-        ),
-      ).pipe(Effect.provide(TestSigner.layer()));
-      const data = yield* Abi.encode(Abi.string, "found");
-      const http = FakeHttp.make(() => FakeHttp.json({ data }));
-      const found = yield* Ens.text("name.eth", "url").pipe(
-        Effect.provide(
-          Ens.layer({ resolver }).pipe(
-            Layer.provide(Call.ccipRead({ hosts: ["names.example.com"] })),
-            Layer.provide(http.layer),
-          ),
-        ),
-      );
-      assert.deepStrictEqual(found, Option.some("found"));
-      assert.deepStrictEqual(
-        http.requests.map(({ url }) => new URL(url).host),
-        ["names.example.com"],
-      );
     }),
   );
 });
