@@ -9,7 +9,8 @@ const PATIENCE = "1 second";
 
 /**
  * The same wallet, which also forgets the page when `Connection.disconnect` ends its connection:
- * the next `Connection.connect` asks the user again. For `Wallets.map`:
+ * the next `Connection.connect` asks the user again. It is the `forget` of the wallet, which another
+ * wallet picked in its place does not run. For `Wallets.map`:
  *
  * ```ts
  * Wallets.browser.pipe(Wallets.map(Wallets.revoking))
@@ -43,10 +44,9 @@ export const revoking = (wallet: Wallet): Wallet => {
         given = provider;
       }),
     ),
-    // At once: a page that goes away within the second has ended the wallet's session too.
-    disconnect: Effect.all([revoke, wallet.disconnect ?? Effect.void], {
-      concurrency: "unbounded",
-      discard: true,
-    }),
+    forget:
+      wallet.forget === undefined
+        ? revoke
+        : Effect.all([revoke, wallet.forget], { concurrency: "unbounded", discard: true }),
   };
 };

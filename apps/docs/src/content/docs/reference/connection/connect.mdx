@@ -128,6 +128,7 @@ const onDisconnect = Connection.disconnect.pipe(
 An installed wallet is asked nothing, and keeps the permission it gave: with
 [`Wallets.revoking`](/reference/wallets/#revoking), it forgets the page. A wallet that keeps a
 session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
+Its own [`forget`](/reference/wallets/#wallet) runs at the same time, here and nowhere else.
 A `connect` whose prompt is still open is given up, and its wallet ends what it opened too.
 
 A remembered wallet that did not answer at this visit is forgotten too: the next visit does not ask it.
@@ -211,7 +212,7 @@ Only the wallet is asked. The `Transport` of your program is never used.
 <Requests>
   <Phase when="`connect(wallet)`">
     <Request to="program" gives="`connecting`">the state</Request>
-    <Case when="the wallet's own `disconnect` or `cancel` still runs">it is waited for</Case>
+    <Case when="the wallet's own `disconnect`, `forget` or `cancel` still runs">it is waited for</Case>
     <Request to="program">the wallet's provider</Request>
     <Request to="wallet" method="eth_requestAccounts">the user sees a prompt</Request>
     <Case when="4001" gives="the state it had" fails="`SignerRejected`" />
@@ -220,7 +221,7 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Request to="wallet" method="eth_chainId" />
     <Request to="program" gives="`connected`">the state</Request>
     <Request to="program">listens to `accountsChanged`, `chainChanged` and `disconnect` on that provider</Request>
-    <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs</Request>
+    <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs. Its `forget` does not</Request>
   </Phase>
   <Phase when="`reconnect`">
     <Case when="the state is `connected` or `connecting`" gives="the state, unchanged">nothing is asked</Case>
@@ -263,6 +264,6 @@ Only the wallet is asked. The `Transport` of your program is never used.
   <Phase when="`disconnect`">
     <Request to="program" gives="`disconnected`, with `left`">the state</Request>
     <Request to="program">the listeners are removed</Request>
-    <Case when="the connected wallet, one being asked, or the remembered one has a `disconnect` of its own">it runs, and is waited for</Case>
+    <Case when="the connected wallet, one being asked, or the remembered one has a `disconnect` or a `forget` of its own">they run at the same time, and are waited for</Case>
   </Phase>
 </Requests>
