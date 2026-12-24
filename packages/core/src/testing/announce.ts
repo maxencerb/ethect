@@ -5,11 +5,21 @@
 import { Effect, type Scope } from "effect";
 import type { Announcement, TestWallet } from "./TestWallet.ts";
 
-/** A new id for each session of a wallet, as EIP-6963 wants it. A page over HTTP has no `crypto.randomUUID`. */
-const uuid = () =>
-  "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replaceAll("x", () =>
-    Math.floor(Math.random() * 16).toString(16),
-  );
+const uuids = new WeakMap<TestWallet, string>();
+
+/**
+ * One id for the session of a wallet, however often it is announced, as EIP-6963 wants it. A page
+ * over HTTP has no `crypto.randomUUID`.
+ */
+const uuidOf = (wallet: TestWallet) => {
+  const uuid =
+    uuids.get(wallet) ??
+    "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replaceAll("x", () =>
+      Math.floor(Math.random() * 16).toString(16),
+    );
+  uuids.set(wallet, uuid);
+  return uuid;
+};
 
 const ICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="24" fill="#6b7280"/><path d="M22 32h52v34H22z" fill="#fff"/><circle cx="62" cy="49" r="5" fill="#6b7280"/></svg>',
@@ -27,7 +37,7 @@ export const announce = (
   Effect.suspend(() => {
     if (typeof window === "undefined") return Effect.void;
     const page = window;
-    const info = Object.freeze({ uuid: uuid(), name, icon, rdns: id });
+    const info = Object.freeze({ uuid: uuidOf(wallet), name, icon, rdns: id });
     const detail = Object.freeze({ info, provider: wallet.provider });
     const say = () =>
       void page.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));

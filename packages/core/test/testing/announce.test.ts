@@ -52,6 +52,8 @@ describe("TestWallet.announce", () => {
         assert.lengthOf(details, 2);
         // the same session of the same wallet, as EIP-6963 writes it
         assert.strictEqual(details[0], details[1]);
+        yield* TestWallet.announce(mine, { name: "Again" });
+        assert.strictEqual(details[2]!.info["uuid"], details[0]!.info["uuid"]);
         const { info, provider } = details[0]!;
         assert.isTrue(Object.isFrozen(details[0]) && Object.isFrozen(info));
         assert.strictEqual(provider, mine.provider);
@@ -63,7 +65,7 @@ describe("TestWallet.announce", () => {
       }).pipe(Effect.scoped);
       assert.strictEqual(window.listenerCount(REQUEST), 0);
       window.dispatchEvent(new Event(REQUEST));
-      assert.lengthOf(details, 2);
+      assert.lengthOf(details, 3);
       assert.deepStrictEqual(yield* announced, []);
     }),
   );
