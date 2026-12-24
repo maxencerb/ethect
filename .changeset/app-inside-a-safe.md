@@ -1,0 +1,33 @@
+---
+"@ethect/core": minor
+---
+
+An app opened inside Safe{Wallet} is connected to the Safe around it, and says which owners have signed. It takes two layers of a new entry point, `@ethect/core/safe`.
+
+```ts
+import { SafeApp } from "@ethect/core/safe";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(SafeApp.layer()),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+// What is submitted waits for the owners, for a minute or for days.
+SafeApp.changes(pending); // Confirming 1 of 2 → Confirmed → Executed, with the hash of the transaction
+```
+
+- `SafeApp.info` and `SafeApp.balances` are the Safe around the page and what it holds. `SafeApp.status` and `SafeApp.changes` say where a transaction stands. `SafeApp.signedMessage` and `SafeApp.signedTypedData` find a signature the owners finished later.
+- `Safe.Status`, `Safe.Progress` and `Safe.Info` are the types of a Safe, wherever it is read from.
+- `TestSafe`, in `@ethect/core/testing`, plays Safe{Wallet} around an app on a local node. The test plays the owners: `confirm`, `execute`, `reject`, `fail`, `refuseNext`.
+- `TestWallet.profiles.safe` answers as Safe{Wallet} does over WalletConnect.
+- `Signature.verifyMessage`, `verifyTypedData` and `verify` ask the contract about the empty signature `"0x"`: it is the signature of a message a Safe signed with a transaction.
+
+Breaking changes:
+
+- **One call of a contract account goes by `wallet_sendCalls`** when its wallet says `atomic` is `"supported"`: a Safe over WalletConnect, a smart account of Ambire. `Tx.submit(call)` gives a `Tx.Handle` there. It gave a `Tx.Transactions`, whose hash a Safe has for its owners and no node knows, so `Tx.wait` failed after two minutes. `Tx.fields` are refused there with `Tx.Unsupported` `"atomic"`, as on any batch: leave them out. Nothing changes for the account of a key, upgraded by EIP-7702 or not.
+- **`Tx.Unsupported` has one more `reason`, `"creation"`**: the wallet deploys nothing in a batch. A deployment refused with `-32602` was a `Signer.Error` `"Unknown"`.
+- **The message of `Tx.Dropped`** for a transaction no node knows says that a contract account may have answered a hash that is no transaction's.
+- **`TestWallet.Profile` has one more `_tag`, `"Safe"`.** A `switch` over it needs the case.
