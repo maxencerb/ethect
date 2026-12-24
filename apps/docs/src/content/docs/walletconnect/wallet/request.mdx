@@ -44,7 +44,7 @@ What the app asks, and what gets signed. Show this one. `from` is an account of 
 | `TypedData` | `from`, `data` | Only what the types declare: the rest is not in the signature. |
 | `Transaction` | `from`, `call`, `fields`, `sends` | `call` is `{ to, data, value }`, with no `to` for a new contract. `sends` is `false` when the app only wants it signed. |
 | `Calls` | `from`, `calls`, `atomicRequired`, `capabilities`, `id?` | Several calls ([EIP-5792](/rpc/wallet/send-calls/)). |
-| `Read` | | Nothing is signed and nothing is sent. |
+| `Read` | | Nothing is signed and nothing is sent. It is not kept when the wallet closes. |
 | `Other` | | A method you added in the offer. Nothing of it was checked. |
 
 What cannot be read, or is not of the session, is refused before it gets here. The
