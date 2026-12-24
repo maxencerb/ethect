@@ -194,7 +194,11 @@ const touched = Effect.gen(function* () {
 - **Parameters:** `block` ([`BlockId.BlockId`](/rpc/types/block-id/)): a number, a tag,
   or an object that names the block by number or by hash.
 - **Returns:** [`BlockAccessList.BlockAccessList`](/rpc/types/block-access-list/), or
-  `null` for a block from before the Amsterdam fork, which has no access list.
+  `null` when the node has no such block.
+- For a block from before the Glamsterdam fork, which has no access list, the specification asks
+  for an error, `-32001`: an `RpcError` with the reason `ResourceNotFound`. anvil gives `null`.
+- A node may keep the lists of recent blocks only. For an older one it fails with
+  `PrunedHistoryUnavailable`, `4444`.
 - For a block above its head, anvil 1.9 fails with an `RpcError` whose reason is
   `InvalidParams`.
 - anvil 1.9 started with `--hardfork amsterdam` sends storage slots and values in a short form

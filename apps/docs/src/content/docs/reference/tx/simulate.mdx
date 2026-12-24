@@ -415,3 +415,7 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 
 The `gas` of `"simulateV1"` is what the node says each call used, and half as much again: a
 refund lowers what is used below what had to be there.
+
+On a chain that runs the Glamsterdam fork, the calls are simulated once more with these limits. A
+call that adds slots and clears them again gets the gas of those slots back, and may need far more
+than half as much again. The limit of a call that fails is doubled, until none does.

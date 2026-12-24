@@ -139,6 +139,7 @@ See [Send transactions](/guides/transactions/).
 | `parseEventLogs` | [`Ev.decode(events, logs)`](/reference/ev/decode/) | One event, an array, or a record that sorts them |
 | `decodeEventLog` | `Ev.decode(event, [log])` | A log that does not match is left out, and nothing throws |
 | `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/) | A range the node refuses is read in pieces |
+| no counterpart | [`Ev.ether`](/reference/ev/ether/) | The address the logs of ether come from, since the Glamsterdam fork |
 | `watchContractEvent`, `watchEvent` | [`Ev.watch`](/reference/ev/watch/) | A `Stream`. `fromBlock` gives the past first, `confirmations` waits for depth |
 | `watchBlocks`, `watchBlockNumber` | [`Block.watch`](/reference/block/) | One per transport, shared by everyone who watches |
 | the `unwatch` function | stop reading the stream | |

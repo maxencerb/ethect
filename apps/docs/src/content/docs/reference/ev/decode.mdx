@@ -80,6 +80,9 @@ const both = (receipt: Receipt.Receipt) =>
 
 In an array, both have the tag `"Transfer"`: tell them apart with `instanceof`, or by a field.
 
+Since the Glamsterdam fork, the ether a transaction carries is an `Erc20.Transfer` too, and comes
+first. Its `log.address` is [`Ev.ether`](/reference/ev/ether/).
+
 ## Returns
 
 | `events` is | The result is |

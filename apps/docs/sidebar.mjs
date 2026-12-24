@@ -170,6 +170,7 @@ export const parts = [
               { label: "watch", slug: "reference/ev/watch" },
               { label: "pages", slug: "reference/ev/pages" },
               { label: "Source", slug: "reference/ev/source" },
+              { label: "ether", slug: "reference/ev/ether" },
               { label: "is", slug: "reference/ev/is" },
             ],
           },
