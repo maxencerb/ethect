@@ -15,9 +15,9 @@ const slot0 = "0x000000000000000000000000000000000000000000000000000000000000000
 
 const ADDRESS = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
-const proven = Effect.gen(function* () {
+const answered = Effect.gen(function* () {
   const proof = yield* Eth.getProof(ADDRESS, [slot0], "latest");
-  // proof: Proof.Proof
+  // proof: Proof.Proof. What the node says: nothing is checked yet
   return proof.storageProof.map(({ key, value }) => ({ key, value }));
 });
 // [{ key: "0x0000…0000", value: 7n }]
@@ -33,28 +33,46 @@ Checks a proof against the state root of a block, and gives it back. It asks no 
 The state root has to come from someone else than the proof: a second node, best your own. Both
 would then have to tell the same lie.
 
-```ts {13-16}
+```ts {22-25}
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth, Proof } from "@ethect/core/rpc";
 
-const ADDRESS = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+const ADDRESS = Address.makeUnsafe(
+  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+);
 
-const Trusted = Transport.layer(mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com")));
-const Public = Transport.layer(mainnet.pipe(Transport.http("https://eth.drpc.org")));
+// your own node says which state is the right one
+const Own = Transport.layer(
+  mainnet.pipe(Transport.http("http://localhost:8545")),
+);
+// any node gives the proof
+const Public = Transport.layer(
+  mainnet.pipe(Transport.http("https://eth.drpc.org")),
+);
 
 const balance = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("finalized", false).pipe(Effect.provide(Trusted));
-  if (block === null || block.number === null) return undefined;
-  const proof = yield* Eth.getProof(ADDRESS, [], block.number).pipe(Effect.provide(Public));
+  const block = yield* Eth.getBlockByNumber("finalized", false).pipe(
+    Effect.provide(Own),
+  );
+  if (block === null || block.hash === null) return undefined;
+  const at = { blockHash: block.hash };
+  const proof = yield* Eth.getProof(ADDRESS, [], at).pipe(
+    Effect.provide(Public),
+  );
   return (yield* Proof.verify(proof, block.stateRoot)).balance;
 });
 
-console.log(await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise));
+console.log(
+  await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise),
+);
 // 5992177369643463469n
 ```
+
+The block is named by its hash. A number may be another block a moment later, or on another
+node.
 
 **Returns** `Effect<Proof.Proof, Proof.Invalid>`
 
@@ -63,13 +81,15 @@ console.log(await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.run
 | `proof` | `Proof.Proof` | what [`Eth.getProof`](/rpc/eth/get-proof/) gave |
 | `stateRoot` | `Hash` | the `stateRoot` of the [`Block`](/rpc/types/block/) the proof was asked at |
 
-- **Every field is checked:** `balance`, `nonce`, `codeHash` and `storageHash`, and the `value`
-  of each slot. The slots are followed from the storage root that the account's proof gives.
+- **Every field that came is checked:** `balance`, `nonce`, `codeHash` and `storageHash`, and the
+  `value` of each slot. The slots are followed from the storage root that the account's proof
+  gives. A node may leave `codeHash` out, as Scroll does: it is then `undefined`, and nothing is
+  said of the code.
 - **A zero needs a proof too.** An account or a slot that does not exist is proved absent. A `0n`
   that comes without that proof is refused.
 - **It proves what the answer names.** `Eth.getProof` refuses an answer about another account or
   other slots than you asked. For a proof that comes from elsewhere, compare its `address` and
-  each `key` yourself.
+  each `key` yourself. A node may write a slot short: compare `BigInt(key)`.
 - **It does not check the block.** Nothing here shows that a state root belongs to a block hash
   you know: that is for the node you trust to say.
 
@@ -106,7 +126,7 @@ It fails with one error:
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `key` | `Hex` | the slot |
+| `key` | `Hex` | the slot, as 32 bytes in what `Eth.getProof` gives |
 | `value` | `bigint` | the value of the slot, `0n` when it was never written |
 | `proof` | `ReadonlyArray<Hex>` | the encoded trie nodes from the storage root down to the slot |
 
@@ -116,6 +136,9 @@ It fails with one error:
   the same slot as a 32-byte `Hex` word. A proof carries it as a quantity.
 - **An absent account is proven too.** Its `balance` is `0n` and its `nonce` is `0`. The nodes
   of `accountProof` then show that no account exists at that address.
+- **The hashes of an absent account differ between clients.** They are zeros, or the hashes of
+  nothing. To tell that an account is absent, look at its `nonce`, its `balance` and both forms
+  of `codeHash`.
 - **`codeHash` can be absent.** Scroll names two hashes of its own, `keccakCodeHash` and
   `poseidonCodeHash`, and sends no `codeHash`: the proof decodes without the key.
 - **`storageHash` is `storageRoot` elsewhere.** The same value is named `storageRoot` in an

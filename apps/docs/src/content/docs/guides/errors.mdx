@@ -151,7 +151,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |
 | `InvalidHexError` | `Hex.toBytes` | The text is not hex of even length |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
-| `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | What a node answered is not what its proof proves. `part` says where |
+| `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | The proof does not hold, or is of another block. `part` says where |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
 
 What a function can fail with is in its type, and in the **Errors** table of its reference
@@ -182,7 +182,7 @@ for them. `Call.Error` and `Transport.Error` are Schemas, of the types of the sa
 
 `InvalidAddressError` and `InvalidHexError` are not Schemas: they are what parsing a person's
 input fails with, and a program that only parses ships nothing of Schema. `TransactionError`
-is not one either, nor is `AnvilError`: it stays in the test that starts anvil.
+and `ProofInvalid` are not either, nor is `AnvilError`: it stays in the test that starts anvil.
 
 The one function that throws is
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you

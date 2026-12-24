@@ -49,6 +49,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.Status`](/reference/op-stack/withdrawal/status/#status) | type | Where a withdrawal stands. |
 | [`Withdrawal.Game`](/reference/op-stack/withdrawal/status/#game), [`Withdrawal.Proof`](/reference/op-stack/withdrawal/status/#proof) | type | A claim it can be proved with, and a proof. |
 | [`Withdrawal.NoGame`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove` and `status` fail with. |
+| [`Withdrawal.ProofInvalid`](#errors) | type | [`Proof.Invalid`](/rpc/types/proof/#verify), which `prove` fails with too. |
 
 ## ether
 
@@ -201,6 +202,7 @@ const write = (user: string, withdrawal: Withdrawal.Withdrawal) =>
 | Error | From | When |
 | --- | --- | --- |
 | `WithdrawalNoGame` (`Withdrawal.NoGame`) | `prove` | each claim is of another state than the one the node of the L2 has, or of one it has not reached. It has `withdrawal`, the hash, and `games` |
+| [`ProofInvalid`](/rpc/types/proof/#verify) (`Withdrawal.ProofInvalid`) | `prove` | the proof the node of the L2 gave does not hold in the state it is of. Ask another node |
 | `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `status`, `watch` | the portal is older than version 4. It has `portal` |
 | `TransportUnknownChain` | `of`, `status`, `watch`, `prove` | the program is on another chain. Nothing was asked |
 | `TxReverted` | `Tx.send` | the portal refused. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors) |

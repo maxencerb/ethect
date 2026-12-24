@@ -29,7 +29,7 @@ export const prove = (withdrawal: Withdrawal.Withdrawal) =>
 
 ## Returns
 
-`Effect<Call.Write<void, OptimismPortal.ProveError>, Withdrawal.NoGame | Transport.UnknownChain | Transport.Error, Transport>`
+`Effect<Call.Write<void, OptimismPortal.ProveError>, Withdrawal.NoGame | Withdrawal.ProofInvalid | Transport.UnknownChain | Transport.Error, Transport>`
 
 A call for Ethereum, which [`Tx.send`](/reference/tx/send/) takes. Send it soon: a claim can be
 disputed in the meantime.
@@ -68,7 +68,8 @@ state of no claim, `prove` fails with what the node answered.
 - **A claim is checked before it is used.** A game can claim anything until it is disputed. A
   withdrawal proved with a false claim has to be proved again, and its days start over.
 - **The proof is checked too.** The withdrawal is read in the proof itself, from the storage root
-  the claim is about.
+  the claim is about. One that does not hold is passed over, and is the failure when no other
+  claim is right.
 - **Some claims name a time instead of a block.** On OP Mainnet and Unichain, the last block at
   that time is used.
 - **It sends nothing.** Anyone can send the call it gives.
@@ -78,6 +79,7 @@ state of no claim, `prove` fails with what the node answered.
 | Error | When |
 | --- | --- |
 | `WithdrawalNoGame` | each claim is of another state than the one your node has, or of a block it has not reached. Newer claims come: ask for the status again |
+| [`ProofInvalid`](/rpc/types/proof/#verify) | a claim is of the state your node has, and the proof your node gave does not hold there. No newer claim changes that: ask another node |
 | `TransportUnknownChain` | the program is not on the L2. Nothing was asked |
 | [`Transport.Error`](/reference/transport/) | the node has the state of no claim, or did not answer |
 
