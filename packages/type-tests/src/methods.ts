@@ -86,6 +86,11 @@ expectType<Same<Receipt.Receipt["status"], "success" | "reverted" | undefined>>(
 const blobBaseFee = Eth.blobBaseFee();
 expectType<Same<typeof blobBaseFee, Call<bigint | null>>>();
 expectType<Same<Proof.Proof["codeHash"], Hex.Hex | undefined>>();
+// a proof is checked without a node, and what does not hold is a value
+declare const answered: Proof.Proof;
+const verified = Proof.verify(answered, answered.storageHash);
+expectType<Same<typeof verified, Effect.Effect<Proof.Proof, Proof.Invalid>>>();
+expectType<Same<Proof.Invalid["part"], "account" | "storage">>();
 expectType<Same<ChainConfig.ChainConfig["current"], ChainConfig.Fork | null>>();
 expectType<Same<ChainConfig.Fork["activationTime"], number | undefined>>();
 if (transaction.type === "eip2930") {

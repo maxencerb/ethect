@@ -1,8 +1,8 @@
 import { afterAll, assert, describe, layer } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
-import { type RpcError, Transport } from "../../src/index.ts";
-import { Eth, Method, type Transaction } from "../../src/rpc.ts";
+import { type Address, type RpcError, Transport } from "../../src/index.ts";
+import { Eth, Method, Proof, type Transaction } from "../../src/rpc.ts";
 import {
   type Failure,
   Http,
@@ -43,6 +43,28 @@ const orNote = <A>(what: string, call: Effect.Effect<A, Failure, Transport.Trans
       return undefined;
     }),
   );
+
+/**
+ * Checks the proof of an account against the state root of the same block. Slot 0 is asked twice, beside one that nothing was written in.
+ */
+const proved = Effect.fnUntraced(function* (account: Address.Address) {
+  const head = yield* read(Eth.blockNumber)();
+  const block = yield* read(withHashes)(head, false);
+  // a balanced endpoint may ask a node that has not the block yet
+  if (block === null) return void report.notes.add(`a proof: no block ${head}`);
+  const slots = ["0x0", `0x${"7e57".repeat(16)}`, "0x0"] as const;
+  const proof = yield* orNote("a proof", read(Eth.getProof)(account, slots, head));
+  if (proof === undefined) return;
+  const checked = yield* Effect.orDie(Proof.verify(proof, block.stateRoot));
+  assert.strictEqual(checked.storageProof[1]!.value, 0n);
+  const lie = { ...proof, balance: proof.balance + 1n };
+  const failure = yield* Effect.orDie(Effect.flip(Proof.verify(lie, block.stateRoot)));
+  assert.strictEqual(failure.part, "account");
+  const { length } = proof.storageProof[0]!.proof;
+  report.notes.add(
+    `proved ${account} at ${head}: ${proof.accountProof.length} nodes, and ${length} for a slot`,
+  );
+});
 
 // `PUSH4 0xdeadbeef PUSH1 0 MSTORE PUSH1 4 PUSH1 28 REVERT`, as the code of a
 // contract being created: any EVM reverts with those four bytes.
@@ -186,6 +208,7 @@ describe.skipIf(httpUrl === undefined)("a real node", () => {
           assert.strictEqual(proof.address, account);
           assert.isAbove(proof.accountProof.length, 0);
           assert.strictEqual(proof.storageProof.length, 1);
+          yield* proved(account);
         }),
       );
 
