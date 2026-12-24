@@ -133,9 +133,8 @@ const run = Effect.fnUntraced(function* (seed: number) {
 describe("an indexer behind a gateway whose nodes are up to five seconds apart", () => {
   it.effect("saves every log of the chain once, over reorgs, crashes and late saves", () =>
     Effect.gen(function* () {
-      // Seed 107 loses logs when they are not compared with the block they name, and seeds 90, 104,
-      // 105 and 1136 when what a deep reorg replaced is read again by number.
-      for (const seed of [...Array.from({ length: 29 }, (_, index) => 90 + index), 1136]) {
+      // Seeds 90 and 102 lose logs when what a deep reorg replaced is read again by number.
+      for (const seed of Array.from({ length: 30 }, (_, index) => 90 + index)) {
         const { saved, chain } = yield* run(seed).pipe(Effect.provide(TestClock.layer()));
         assert.deepStrictEqual(saved, chain, `seed ${seed}`);
       }

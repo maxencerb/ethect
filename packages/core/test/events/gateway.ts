@@ -1,39 +1,68 @@
 import { Effect, Layer, Queue, Stream } from "effect";
 import { RpcError, Transport } from "../../src/index.ts";
-import type * as MockNode from "./mockNode.ts";
-
-/** How far behind the first node each one of a gateway is. */
-const lags = [0, 1, 2];
+import * as MockNode from "./mockNode.ts";
 
 type Hashes = ReadonlyArray<string>;
 
+/** A node behind the gateway: how many blocks after the first one it takes each change. */
+interface Member {
+  readonly node: MockNode.MockNode;
+  readonly lag: number;
+  /** Whether it gives the logs it has of a range that goes past its head. Else it refuses the range. */
+  readonly isShort: boolean;
+  /** How many of the changes it took. */
+  taken: number;
+}
+
 /** Who tells of the logs as they come, over a connection or through a filter: one node, from a block on. */
 interface Teller {
-  readonly lag: number;
+  readonly node: MockNode.MockNode;
   had: Hashes;
 }
 
 /**
- * One URL with three nodes behind it, the last of them two blocks behind the first. Which one
- * answers a request is drawn. One that is behind gives the logs it has of a range, and no error.
+ * One URL with a few nodes behind it. Each takes every change of the chain, some blocks after the
+ * first one: one that is late to a reorg is still on the chain of before. Which one answers a
+ * request is drawn.
  *
  * A connection is to one of them, drawn as well, and so is a filter: that one tells of the
  * logs, as it gets the blocks.
  */
-export const make = (node: MockNode.MockNode, draw: () => number) => {
-  let apart = true;
-  const lagOf = () => lags[Math.floor(draw() * lags.length)]!;
-  const headOf = (lag: number) => Number(node.chain.at().number) - (apart ? lag : 0);
+export const make = (lags: ReadonlyArray<number>, draw: () => number) => {
+  const members = lags.map((lag): Member => {
+    const node = MockNode.make({ length: 1 });
+    node.limits.orphans = draw() < 0.5;
+    return { node, lag, isShort: draw() < 0.5, taken: 0 };
+  });
+  const [{ node: first }] = members as [Member];
+  const changes: Array<{ readonly at: number; readonly run: (node: MockNode.MockNode) => void }> =
+    [];
+  let head = 0;
+  const follow = (isLate: (member: Member, at: number) => boolean) => {
+    for (const member of members) {
+      while (member.taken < changes.length && !isLate(member, changes[member.taken]!.at)) {
+        changes[member.taken++]!.run(member.node);
+      }
+    }
+  };
+  const drawn = () => members[Math.floor(draw() * members.length)]!;
 
-  /** The blocks a node has, by hash. */
-  const seenBy = (lag: number): Hashes =>
-    Array.from({ length: headOf(lag) + 1 }, (_, number) => node.chain.at(number).hash);
-  const logsOf = (hash: string) =>
-    node.answer("eth_getLogs", [{ blockHash: hash }]) as ReadonlyArray<object>;
-  const tellerFrom = (lag = lagOf()): Teller => ({ lag, had: seenBy(lag) });
+  const seenBy = (node: MockNode.MockNode): Hashes =>
+    Array.from(
+      { length: Number(node.chain.at().number) + 1 },
+      (_, number) => node.chain.at(number).hash,
+    );
+  // the first node had every block there was
+  const logsOf = (hash: string) => everyLog.get(hash) ?? [];
+  const everyLog = new Map<string, ReadonlyArray<object>>();
+  const note = () => {
+    const { hash } = first.chain.at();
+    everyLog.set(hash, first.answer("eth_getLogs", [{ blockHash: hash }]) as Array<object>);
+  };
+  const tellerFrom = ({ node } = drawn()): Teller => ({ node, had: seenBy(node) });
   /** What a node got since it was last asked, after what it lost. */
   const newsOf = (teller: Teller) => {
-    const has = seenBy(teller.lag);
+    const has = seenBy(teller.node);
     const same = has.findIndex((hash, number) => teller.had[number] !== hash);
     const from = same === -1 ? has.length : same;
     const lost = teller.had.slice(from).flatMap(logsOf);
@@ -48,27 +77,8 @@ export const make = (node: MockNode.MockNode, draw: () => number) => {
 
   const request = (method: string, params: ReadonlyArray<any>) =>
     Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
-      const head = headOf(lagOf());
       const [what] = params;
-      const send = (first: unknown) =>
-        node.transport.request(method, [first, ...params.slice(1)] as never);
-      const isAhead = (hash: string) => Number(BigInt(`0x${hash.slice(4)}`)) > head;
       switch (method) {
-        case "eth_getBlockByNumber":
-          if (what === "latest") return send(`0x${head.toString(16)}`);
-          return Number(what) > head ? Effect.succeed(null) : send(what);
-        case "eth_getBlockByHash":
-          return isAhead(what) ? Effect.succeed(null) : send(what);
-        case "eth_getLogs": {
-          const { blockHash, fromBlock, toBlock } = what as Record<string, string | undefined>;
-          if (blockHash !== undefined) {
-            return isAhead(blockHash) ? refuse("header not found") : send(what);
-          }
-          if (Number(fromBlock) > head) return Effect.succeed([]);
-          return toBlock === "latest" || Number(toBlock) > head
-            ? send({ ...what, toBlock: `0x${head.toString(16)}` })
-            : send(what);
-        }
         case "eth_newFilter": {
           const id = `0x${(++installed).toString(16)}`;
           filters.set(id, tellerFrom());
@@ -82,16 +92,47 @@ export const make = (node: MockNode.MockNode, draw: () => number) => {
         }
         case "eth_uninstallFilter":
           return Effect.succeed(filters.delete(what));
-        default:
-          return node.transport.request(method, params as never);
       }
+      const { node, isShort } = drawn();
+      const last = node.chain.at().number;
+      const isPast = method === "eth_getLogs" && isShort && BigInt(what.toBlock ?? 0) > last;
+      if (isPast && BigInt(what.fromBlock) > last) return Effect.succeed([]);
+      const asked = isPast ? [{ ...what, toBlock: `0x${last.toString(16)}` }] : params;
+      return Effect.try({
+        try: () => node.answer(method, asked),
+        catch: (error) => error as Transport.Error,
+      });
     });
 
-  // the connection of the moment, and those that were made
+  // the connection of the moment
   let open: { readonly teller: Teller; readonly items: Queue.Queue<unknown> } | undefined;
   const opened = Effect.runSync(Queue.unbounded<Transport.Opened>());
 
   return {
+    /** The first node: the chain as it is. */
+    first,
+    /**
+     * Blocks are mined, each with as many logs. After a reorg, which replaces that many of the
+     * last ones, they come at once. The other nodes follow.
+     */
+    mine: (transfers: ReadonlyArray<number>, depth = 0) => {
+      const isReorg = depth > 0;
+      head -= depth;
+      for (const blocks of isReorg ? [transfers] : transfers.map((count) => [count])) {
+        head += blocks.length;
+        changes.push({
+          at: head,
+          run: (node) => {
+            if (isReorg) node.reorg(depth, 0);
+            for (const count of blocks) {
+              node.emit(count);
+              if (node === first) note();
+            }
+          },
+        });
+        follow(({ lag }, at) => at + lag > head);
+      }
+    },
     connect: () => {
       const items = Effect.runSync(Queue.unbounded<unknown>());
       open = { teller: tellerFrom(), items };
@@ -107,9 +148,7 @@ export const make = (node: MockNode.MockNode, draw: () => number) => {
       filters.clear();
     },
     /** The nodes that are behind catch up. */
-    catchUp: () => {
-      apart = false;
-    },
+    catchUp: () => follow(() => false),
     /** Over HTTP it cannot push. */
     http: Layer.succeed(Transport.Transport)({ request } as Transport.Transport["Service"]),
     /** Over a socket it pushes logs, and no heads: those are asked for. */

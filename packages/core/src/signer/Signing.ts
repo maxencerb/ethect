@@ -14,11 +14,11 @@ import { signing } from "./connected.ts";
 import type { SignerError, SignerRejected } from "./errors.ts";
 import { authorizations, authorizes, messages } from "./local/account.ts";
 import { signing as ofDigests } from "./local/digests.ts";
-import { type DigestAccount, signatures as ofSign } from "./local/fromSign.ts";
+import { signatures as ofSign } from "./local/fromSign.ts";
 import { signatures as ofKey } from "./local/privateKey.ts";
 import * as Local from "./local/signs.ts";
 import { type Authorizer, type Digests, Signer } from "./service.ts";
-import type { AuthorizingAccount, TypedData } from "./Signer.ts";
+import type { AuthorizingAccount, DigestAccount, TypedData } from "./Signer.ts";
 import * as Wallet from "./wallet/make.ts";
 
 /**

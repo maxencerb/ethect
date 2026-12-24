@@ -7,13 +7,21 @@ import { Effect, Fiber, Stream } from "effect";
 import * as Block from "../../chain/Block.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { type Block as Known, type Blocks, numberOf, remembered } from "../blocks.ts";
+import {
+  arrived,
+  type Block as Known,
+  type Blocks,
+  isBehind,
+  numberOf,
+  remembered,
+  waiting,
+} from "../blocks.ts";
 import * as Pace from "../range.ts";
-import { near, type Options, type Range, reading, recent } from "../reading.ts";
+import { type Logs, near, type Options, type Range, reading, recent } from "../reading.ts";
 import type { Asked } from "../Source.ts";
 
 /** Blocks that were read once more: with it, the reading that went on from these ends is over. */
-interface Again extends Pick<Range, "fromBlock" | "toBlock" | "logs"> {
+interface Again extends Logs {
   readonly over: Blocks;
 }
 
@@ -33,6 +41,10 @@ export interface Given {
    *   given again, as `removed`, oldest first, then what is new.
    */
   readonly take: (told: Told) => ReadonlyArray<Log.Log>;
+  /** The lowest block with a log that was given and that is not in these. */
+  readonly lacked: (range: Logs) => Known | undefined;
+  /** The lowest block with a log that the reading under way took back. */
+  readonly lowest: () => bigint | undefined;
 }
 
 /** A log that was given, with the block it is in. */
@@ -53,10 +65,10 @@ export const from = (fromBlock: bigint): Given => {
   let read: Blocks = [];
   /** Where the reading under way started, and the logs it took back: a node may tell of them only then. */
   let under: Blocks | undefined;
-  const gone = new Set<string>();
+  const gone = new Map<string, bigint>();
 
-  const reach = (block: bigint) => {
-    done = block;
+  const reach = (number: bigint) => {
+    done = number;
     // not at every block: every log that is held is looked at
     if (done - BigInt(recent + remembered) < floor) return;
     floor = done - BigInt(recent);
@@ -64,44 +76,50 @@ export const from = (fromBlock: bigint): Given => {
     for (const [key, { block }] of held) if (block.number < floor) held.delete(key);
   };
 
-  /** A log with its key and its block. None for a log that is in no block, or before the first one asked for. */
+  /** A log with its key and its block. None for a log that is in no block. */
   const placed = (log: Log.Log): readonly (readonly [string, Held])[] => {
     const { blockHash: hash, blockNumber: number, logIndex } = log;
-    if (hash === null || number === null || logIndex === null || number < fromBlock) return [];
+    if (hash === null || number === null || logIndex === null) return [];
     return [[`${hash}:${logIndex}`, { log, block: { number, hash } }]];
   };
 
   const told = (log: Log.Log) =>
     placed(log).flatMap(([key, item]) => {
       if (log.removed === true ? !held.delete(key) : held.has(key) || gone.has(key)) return [];
+      // before the first block asked for, or given and forgotten
+      if (item.block.number < floor) return [];
       if (log.removed !== true) held.set(key, item);
       // the logs of a block come together: those of the blocks before it were all given
       if (under === undefined) reach(item.block.number - 1n);
       return [log];
     });
 
-  const ranged = ({ fromBlock: from, toBlock, logs, ...range }: Range | Again) => {
-    const now = new Map(logs.flatMap(placed));
-    const absent = [...held].filter(([key, { block }]) => block.number >= from && !now.has(key));
+  /** The logs that were given of the blocks from this one on, and that are not in these. */
+  const absentFrom = (first: bigint, logs: ReadonlyMap<string, Held>) =>
+    [...held].filter(([key, { block }]) => block.number >= first && !logs.has(key));
+
+  const ranged = (range: Range | Again) => {
+    const now = new Map(range.logs.flatMap(placed));
+    const absent = absentFrom(range.fromBlock, now);
     // A block after the range is not known to be gone, unless one before it is: at the head, the
     // node has told nothing of a block after it.
-    const isIn = ([, { block }]: (typeof absent)[number]) => block.number <= toBlock;
-    const isLast = "head" in range && range.head === toBlock;
+    const isIn = ([, { block }]: (typeof absent)[number]) => block.number <= range.toBlock;
+    const isLast = !("over" in range) && range.head === range.toBlock;
     const lost = isLast && absent.some(isIn) ? absent : absent.filter(isIn);
-    for (const [key] of lost) {
+    for (const [key, { block }] of lost) {
       held.delete(key);
-      gone.add(key);
+      gone.set(key, block.number);
     }
     const fresh = [...now].filter(([key, { block }]) => block.number >= floor && !held.has(key));
     for (const [key, item] of fresh) held.set(key, item);
-    if ("hash" in range) {
-      const end = { number: toBlock, hash: range.hash };
-      read = [...read.filter(({ number }) => number < from), end].slice(-remembered);
+    if (!("over" in range)) {
+      const end = { number: range.toBlock, hash: range.hash };
+      read = [...read.filter(({ number }) => number < range.fromBlock), end].slice(-remembered);
     } else if (range.over === under) {
       under = undefined;
       gone.clear();
     }
-    reach(toBlock);
+    reach(range.toBlock);
     return [
       ...lost.map(([, { log }]): Log.Log => ({ ...log, removed: true })),
       ...fresh.map(([, { log }]) => log),
@@ -119,6 +137,16 @@ export const from = (fromBlock: bigint): Given => {
       return under;
     },
     take: (what) => ("logs" in what ? ranged(what) : told(what)),
+    lacked: ({ fromBlock: first, toBlock, logs }) =>
+      absentFrom(first, new Map(logs.flatMap(placed)))
+        .map(([, { block }]) => block)
+        .filter(({ number }) => number <= toBlock)
+        .reduce<Known | undefined>(
+          (lowest, block) => (lowest && lowest.number <= block.number ? lowest : block),
+          undefined,
+        ),
+    lowest: () =>
+      [...gone.values()].reduce<bigint | undefined>((a, b) => Pace.least(b, a), undefined),
   };
 };
 
@@ -139,9 +167,32 @@ const ranges = (
     ),
   );
 
+/**
+ * Reads a range by number until it holds the logs that were given and whose block stands: a node
+ * that is late gives less. When the lowest block that is lacked was replaced, so were all after it.
+ */
+const whole =
+  (given: Given) =>
+  (read: Effect.Effect<Logs, Error, Transport>): typeof read =>
+    Effect.flatMap(read, (range) => {
+      const block = given.lacked(range);
+      if (block === undefined) return Effect.succeed({ range, late: undefined });
+      return Effect.map(arrived(block.number), (now) => ({
+        range,
+        late: now?.hash === block.hash ? block : undefined,
+      }));
+    }).pipe(
+      Effect.repeat({ while: ({ late }) => late !== undefined, schedule: waiting }),
+      Effect.flatMap(({ range, late }) =>
+        late === undefined
+          ? Effect.succeed(range)
+          : isBehind(`it does not give the logs of block ${late.number} any more`),
+      ),
+    );
+
 /** The ranges after what was given, past then live. */
 export const read = (asked: Asked, given: Given): Stream.Stream<Told, Error, Transport> =>
-  Stream.suspend(() => ranges(asked, { after: given.ends() }));
+  Stream.suspend(() => ranges(asked, { after: given.ends(), whole: whole(given) }));
 
 /**
  * What a node tells from now on, after what it did not tell: the ranges up to the head are read
@@ -170,12 +221,19 @@ export const readThen = <E, R>(
         Stream.runHead,
         Effect.forkScoped,
       );
-      const again = Effect.map(
-        Effect.andThen(Fiber.join(isDeep), Pace.between(criteria, fromBlock, toBlock)),
-        (logs): Again => ({ fromBlock, toBlock, logs, over: after }),
-      );
+      const again = Effect.gen(function* () {
+        yield* Fiber.join(isDeep);
+        // what a reorg took back further down may have come back since
+        const from = Pace.least(fromBlock, given.lowest());
+        const read = Effect.map(Pace.between(criteria, from, toBlock), (logs) => ({
+          fromBlock: from,
+          toBlock,
+          logs,
+        }));
+        return { ...(yield* whole(given)(read)), over: after };
+      });
       return Stream.concat(
-        ranges(asked, { after, toBlock: head }),
+        ranges(asked, { after, toBlock: head, whole: whole(given) }),
         Stream.merge(Stream.fromEffect(again), node),
       );
     }),

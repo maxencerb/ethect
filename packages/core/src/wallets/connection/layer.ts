@@ -3,12 +3,13 @@
  *
  * ```text
  * connect(wallet)         state → connecting
- *                         its own `disconnect` or `cancel` that still runs, from an earlier click,
- *                         is waited for
+ *                         its own `disconnect`, `forget` or `cancel` that still runs, from an
+ *                         earlier click, is waited for
  *                         the wallet's provider, eth_requestAccounts or the `accounts` request
- *                         it is given, eth_chainId
+ *                         it is given, eth_chainId. An account change meanwhile is heard
  *                           accounts → connected. Its events are listened to. The wallet before is
- *                             let go, and its own `disconnect` runs: nobody waits for it
+ *                             let go, and its own `disconnect` runs, and not its `forget`: nobody
+ *                             waits for it
  *                           a refusal, a failure, no account → the state it had
  *                         a second connect while one runs: the first is interrupted
  *                         interrupted before the wallet gave its accounts: its own `cancel`
@@ -28,9 +29,9 @@
  * reconnect               see `reconnect.ts`
  *
  * disconnect              the wallet is let go, state → disconnected, `left`
- *                         the own `disconnect` of the connected wallet, of the one that was being
- *                         asked, and of those that were remembered, one that did not answer at this
- *                         visit included
+ *                         the own `disconnect` and `forget` of the connected wallet, of the one
+ *                         that was being asked, and of those that were remembered, one that did
+ *                         not answer at this visit included
  * ```
  */
 import {
@@ -64,10 +65,17 @@ import {
   restored,
   type State,
 } from "./state.ts";
-import { type Answer, answer, type Asks, over, soonChainId, switchTo } from "./wallet.ts";
+import {
+  accountsOf,
+  type Answer,
+  answer,
+  type Asks,
+  over,
+  soonChainId,
+  switchTo,
+} from "./wallet.ts";
 
-// An event carries what the request of the same name answers.
-const accountsOf = Schema.decodeUnknownOption(Wallet.accounts.result);
+// `chainChanged` carries what the request of the chain answers.
 const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
 
 /**
@@ -232,7 +240,7 @@ export const layer = (
        */
       const open = Effect.fnUntraced(function* (
         wallet: Listed,
-        { provider, connected }: Answer,
+        { provider, connected, last }: Answer,
         from: (now: Kept) => Kept | undefined,
       ) {
         const session: Open = {
@@ -257,7 +265,12 @@ export const layer = (
         others.delete(wallet.id);
         // Two entries of the list may speak for one wallet, which was just connected.
         if (before.session?.provider === provider) others.delete(before.session.wallet.id);
-        yield* Effect.forEach(others, ([id, found]) => end(id, found), { discard: true });
+        yield* Effect.forEach(others, ([id, found]) => end("replaced", id, found), {
+          discard: true,
+        });
+        // Said since it answered, and before this session listened.
+        const accounts = last();
+        if (accounts !== connected.accounts) yield* holds(session)(accounts);
         return true;
       }, Effect.uninterruptible);
 
@@ -269,10 +282,14 @@ export const layer = (
       /** The last attempt at each wallet, by id, until it is over. */
       const latest = new Map<string, Fiber.Fiber<unknown, unknown>>();
 
-      /** What a wallet is ending, by id: its own `disconnect`, or its `cancel`. */
+      /**
+       * What a wallet is ending, by id: what it shows, or what it keeps open, since another one took
+       * its place or since its user left.
+       */
+      type Ending = "cancelled" | "replaced" | "left";
       const endings = new Map<
         string,
-        { readonly what: "disconnect" | "cancel"; readonly fiber: Fiber.Fiber<void> }
+        { readonly what: Ending; readonly fiber: Fiber.Fiber<void> }
       >();
 
       /**
@@ -281,12 +298,12 @@ export const layer = (
        */
       const ending = (
         id: string,
-        what: "disconnect" | "cancel",
+        what: Ending,
         work: Effect.Effect<void>,
       ): Effect.Effect<Fiber.Fiber<void>> =>
         Effect.suspend(() => {
           const message =
-            what === "cancel"
+            what === "cancelled"
               ? `The wallet ${id} did not give up its prompt`
               : `The wallet ${id} did not end its connection`;
           return ended(id).pipe(
@@ -312,7 +329,7 @@ export const layer = (
 
       /** Has a wallet take away what it shows. */
       const cancel = (wallet: Listed) =>
-        wallet.cancel === undefined ? Effect.void : ending(wallet.id, "cancel", wallet.cancel);
+        wallet.cancel === undefined ? Effect.void : ending(wallet.id, "cancelled", wallet.cancel);
 
       /** Runs what a wallet is asked, in place of what one was asked before. */
       const attempting = <A, E, R>(wallet: Listed, attempt: Effect.Effect<A, E, R>) =>
@@ -337,7 +354,7 @@ export const layer = (
        */
       const ask = <E>(
         wallet: Listed,
-        given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
+        given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E, Scope.Scope>,
         over?: { readonly from: Reconnecting; readonly settled: Disconnected },
       ) => {
         let asking: Asking | undefined;
@@ -374,7 +391,7 @@ export const layer = (
                     // Overtaken by another wallet: as interrupted, which it is about to be.
                     (opened) => (opened ? Effect.succeed(answer.connected) : Effect.interrupt),
                   ),
-              ),
+              ).pipe(Effect.scoped),
             ),
           // It answered, or was given up: the state it had, unless another wallet is asked by now.
           () => change((now) => (now.asking === asking ? { ...now, asking: undefined } : now)),
@@ -391,18 +408,36 @@ export const layer = (
         ask,
       });
 
-      /** Has a wallet end what it keeps open for the app. */
-      const end = (id: string, found: Effect.Effect<Listed | undefined>) =>
+      /**
+       * Has a wallet end what it keeps open for the app, and forget the page once its user left. It
+       * does both at the same time, and one that dies takes nothing from the other.
+       */
+      const end = (
+        what: "replaced" | "left",
+        id: string,
+        found: Effect.Effect<Listed | undefined>,
+      ) =>
         Effect.suspend(() => {
           // Nothing was opened since: a wallet is asked again once its ending is over.
           const known = endings.get(id);
-          return known?.what === "disconnect"
-            ? Effect.succeed(known.fiber)
-            : ending(
-                id,
-                "disconnect",
-                Effect.flatMap(found, (wallet) => wallet?.disconnect ?? Effect.void),
+          if (known?.what === "left" || known?.what === what) return Effect.succeed(known.fiber);
+          const wasEnded = known?.what === "replaced";
+          return ending(
+            id,
+            what,
+            Effect.flatMap(found, (wallet) => {
+              // `forget` first: the wallet can still be asked something.
+              const both = [
+                what === "left" ? wallet?.forget : undefined,
+                wasEnded ? undefined : wallet?.disconnect,
+              ];
+              const run = (work: Effect.Effect<void> = Effect.void) => Effect.exit(work);
+              return Effect.flatMap(
+                Effect.forEach(both, run, { concurrency: "unbounded" }),
+                Exit.asVoidAll,
               );
+            }),
+          );
         });
 
       const connect = (wallet: Listed, accounts: Asks = Wallet.requestAccounts()) =>
@@ -447,7 +482,9 @@ export const layer = (
           yield* reconnection.stop;
           yield* FiberHandle.clear(attempts);
           if (before.session !== undefined) yield* Scope.close(before.session.scope, Exit.void);
-          const running = yield* Effect.forEach(holders(before), ([id, found]) => end(id, found));
+          const running = yield* Effect.forEach(holders(before), ([id, found]) =>
+            end("left", id, found),
+          );
           yield* restore(Fiber.awaitAll(running));
         }),
       );

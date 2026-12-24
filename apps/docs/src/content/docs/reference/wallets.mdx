@@ -38,7 +38,7 @@ Effect.runFork(picker((wallets) => console.log(wallets.map((wallet) => wallet.na
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
-| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect` and `cancel`. |
+| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect`, `forget` and `cancel`. |
 
 ## Wallet
 
@@ -52,6 +52,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, and so does a [`connect`](/reference/connection/connect/) to another wallet. |
+| `forget` | `Effect<void>`, optional | Has the wallet forget the page, so that the user is asked again the next time. Only [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, at the same time as `disconnect`: a wallet that another one takes the place of keeps its permission. [`Wallets.revoking`](#revoking) sets it. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
 
 An injected wallet's `provider` is already there. A wallet that needs an SDK loads it in that
@@ -304,7 +305,8 @@ const Sources = Wallets.browser.pipe(
 
 A wallet remembers the pages it gave its accounts to. After `Connection.disconnect`, the next
 click on it connects at once, with no prompt. With `revoking`, the wallet forgets the page, and the
-next click asks the user again.
+next click asks the user again. It sets the `forget` of the wallet, and leaves its `disconnect` as it
+is.
 
 ```ts {4}
 import { Wallets } from "@ethect/core";
@@ -318,7 +320,7 @@ const Sources = Wallets.browser.pipe(Wallets.map(Wallets.revoking));
 - **The wallet has one second to answer.** The state is `disconnected` before it is asked. The
   wallet's own `disconnect`, when it has one, runs at the same time.
 - **Only the wallet the user leaves forgets the page.** One they replaced by picking another keeps
-  its permission.
+  its permission, and so does one that gave its place to the wallet around the page.
 - **A prompt that is still open can still be approved.** The wallet then knows the page, and the
   page is not connected.
 - **Every tab of the site is disconnected.** The permission is the site's, and not the tab's.

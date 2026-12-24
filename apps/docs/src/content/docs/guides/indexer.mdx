@@ -178,10 +178,10 @@ The indexer is the one above without `confirmations`. With only the last page in
 reorg while it was stopped makes it read 64 blocks again. With the last 64 pages, it reads what
 changed.
 
-**Is your URL a gateway with several nodes?** They may be a few blocks apart. The last eight
-blocks are read by their hash, so a node that is behind says so, and is asked again. On a chain
-whose blocks come several times a second, eight blocks are not much: use `confirmations`. Use it
-too when a node may have a block a moment before its logs, and give none for it with no error:
+**Is your URL a gateway with several nodes?** They may be a few blocks apart. The last 16
+blocks are read by their hash, so a node that is behind says so, and is asked again. That covers
+how many blocks a node is behind, plus how deep a reorg goes. On a chain whose blocks come
+several times a second, 16 blocks are not much: use `confirmations`. Use it too when a node may have a block a moment before its logs, and give none for it with no error:
 such logs are not seen.
 
 ## Which way to take
@@ -208,7 +208,7 @@ One service is asked: the `Transport`. The pages are driven by the blocks of
     <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the hash of the page</Request>
     <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })" repeat="one request per range the node accepts" />
   </Phase>
-  <Phase when="the last eight blocks, then each new one">
+  <Phase when="the last 16 blocks, then each new one">
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>a new head, polled. Pushed over a WebSocket</Request>
     <Request to="node" method="eth_getLogs({ address, topics, blockHash })" repeat="one request per block">by hash: one version of the block, no other</Request>
   </Phase>

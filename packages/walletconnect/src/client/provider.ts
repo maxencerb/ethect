@@ -40,11 +40,21 @@ const codeOf = ({ reason }: Failure): number => {
   }
 };
 
+/**
+ * Said in the `data` of a request that no wallet can have: core reads it, and a payment that fails
+ * so is one to make again. Without it, core says that it may have been sent.
+ */
+export const unsent = { sent: false } as const;
+
+/** The failures of a request that went out. Every other one comes before it does. */
+const isInDoubt = ({ reason }: Failure): boolean =>
+  reason === "NoAnswer" || reason === "Unconfirmed";
+
 /** A failure of ours as the error of a provider, with its reason in what a caller can read. */
 export const failure = (error: Failure, code = codeOf(error)): Rejection => ({
   code,
   message: error.message,
-  data: { _tag: error._tag, reason: error.reason },
+  data: { _tag: error._tag, reason: error.reason, ...(isInDoubt(error) ? {} : unsent) },
 });
 
 /**

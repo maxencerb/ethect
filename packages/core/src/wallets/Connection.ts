@@ -129,7 +129,8 @@ export const cancel: Effect.Effect<void, never, Connection> = Connection.use(
 
 /**
  * Connects the wallet the page runs inside, or else the remembered one: what an app runs when it
- * opens. It ends as `connected` or as `disconnected`.
+ * opens. It ends as `connected` or as `disconnected`. While the user is asked by a `connect`, the
+ * remembered wallet waits: it is asked once that ended without a connection.
  *
  * The remembered wallet is asked without a prompt, and given up when it does not show up in
  * time. A wallet that hosts the page prompts when it has no account to give yet. One that is late is

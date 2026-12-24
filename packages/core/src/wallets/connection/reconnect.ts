@@ -3,7 +3,10 @@
  * remembered one, is connected without a click.
  *
  * ```text
- * connecting, connected    nothing
+ * connected                nothing
+ *
+ * connecting, by a click   nothing. When storage held a connection that is not confirmed: once the click
+ *                          ended, as below. Connected or disconnected by it, nothing
  *
  * `asked`                  the wallet the user was picking when the page closed, before any other: they may
  *                          have approved since. Waited for as a remembered one, state → connecting
@@ -79,7 +82,7 @@ interface Connection {
   /** Shows a wallet as connecting, and connects it with its answer. */
   readonly ask: <E>(
     wallet: Listed,
-    answer: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E>,
+    answer: (answered: Effect.Effect<void>) => Effect.Effect<Answer, E, Scope.Scope>,
     /** The state it is asked over, in place of `from`. */
     over?: { readonly from: Reconnecting; readonly settled: Disconnected },
   ) => Effect.Effect<Fiber.Fiber<Connected, E>>;
@@ -159,7 +162,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
    */
   const unprompted = <A>(
     wallet: Listed,
-    ask: (provider: Eip1193.Provider) => Effect.Effect<A, SignerRejected | SignerError>,
+    ask: (
+      provider: Eip1193.Provider,
+    ) => Effect.Effect<A, SignerRejected | SignerError, Scope.Scope>,
   ) =>
     Effect.flatMap(wallet.provider, ask).pipe(
       Effect.catchDefect((defect) =>
@@ -203,7 +208,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** Done when the host has answered, or when the user did something else meanwhile. */
   const asked = (
     host: Listed,
-    given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, Failure>,
+    given: (answered: Effect.Effect<void>) => Effect.Effect<Answer, Failure, Scope.Scope>,
     over?: Parameters<Connection["ask"]>[2],
   ) =>
     Effect.flatMap(Effect.flatMap(ask(host, given, over), Fiber.await), (exit) =>
@@ -218,33 +223,32 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     Effect.suspend(() => {
       if (acted || isLeft(from, host)) return Effect.succeed("heard");
       let heard: Host = "late";
-      const given = asked(host, (answered) =>
-        Effect.flatMap(silently(host), ({ provider, connected }) => {
+      const ended = asked(host, (answered) =>
+        Effect.flatMap(silently(host), (given) => {
           heard = "heard";
-          return connected === undefined
-            ? prompting(from, host, provider)(answered)
-            : Effect.succeed({ provider, connected });
+          return given.connected === undefined
+            ? prompting(from, host, given.provider)(answered)
+            : Effect.succeed(given);
         }),
       );
-      return Effect.map(given, () => heard);
+      return Effect.map(ended, () => heard);
     });
 
   /** Confirms the remembered wallet. It is the host as well when the page was here before. */
   const confirm = (from: Reconnecting, wallet: Listed): Effect.Effect<Host> =>
     silently(wallet).pipe(
-      Effect.flatMap(({ provider, connected }) => {
-        if (connected !== undefined) {
-          return open(wallet, { provider, connected }, (now) =>
-            now.settled === from ? now : undefined,
-          );
+      Effect.flatMap((given) => {
+        if (given.connected !== undefined) {
+          return open(wallet, given, (now) => (now.settled === from ? now : undefined));
         }
         return wallet.host && !acted
-          ? asked(wallet, prompting(disconnected, wallet, provider), {
+          ? asked(wallet, prompting(disconnected, wallet, given.provider), {
               from,
               settled: disconnected,
             })
           : settle(from, disconnected);
       }),
+      Effect.scoped,
       Effect.as<Host>("heard"),
       Effect.catch((failed) =>
         Effect.andThen(
@@ -296,7 +300,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       Stream.switchMap((host) =>
         host === undefined || acted || isLeft(from, host)
           ? Stream.empty
-          : Stream.fromEffect(Effect.option(Effect.as(silent(host), host))),
+          : Stream.fromEffect(Effect.option(Effect.as(Effect.scoped(silent(host)), host))),
       ),
       Stream.filter(Option.isSome),
       Stream.runHead,
@@ -360,15 +364,32 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** The reconnection that runs, for whoever waits for it. */
   let running: Fiber.Fiber<State> | undefined;
 
+  /** The reconnection of a connection that is not confirmed, once the click that is asked has ended. */
+  const afterClick = SubscriptionRef.changes(kept).pipe(
+    Stream.filter(({ asking }) => asking === undefined),
+    Stream.runHead,
+    Effect.andThen(now),
+    Effect.flatMap((kept) =>
+      kept.settled.status === "reconnecting"
+        ? reconnection(kept.settled)
+        : Effect.succeed(shown(kept)),
+    ),
+  );
+
   const run = Effect.suspend(() => {
     if (running !== undefined) return Fiber.join(running);
-    const { settled, asking } = SubscriptionRef.getUnsafe(kept);
-    if (asking !== undefined) return Effect.succeed(shown(SubscriptionRef.getUnsafe(kept)));
-    if (settled.status === "connected") return Effect.succeed<State>(settled);
+    const state = SubscriptionRef.getUnsafe(kept);
+    const { settled } = state;
+    const clicked = state.asking !== undefined;
+    if (settled.status === "connected" || (clicked && settled.status === "disconnected")) {
+      return Effect.succeed(shown(state));
+    }
     // It is no caller's own: one who gives up takes it from nobody who waits for it. It starts
     // before the page goes on, which finds the state it leads to.
     return Effect.flatMap(
-      Effect.forkIn(reconnection(settled), scope, { startImmediately: true }),
+      Effect.forkIn(clicked ? afterClick : reconnection(settled), scope, {
+        startImmediately: true,
+      }),
       (fiber) => {
         running = fiber;
         fiber.addObserver(() => (running = undefined));

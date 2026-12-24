@@ -93,9 +93,9 @@ describe("Ev.pages after those of an earlier run", () => {
         const node = MockNode.make({ length: 200 });
         const after = savedAt(node, 199);
         node.reorg(3);
-        // the last 64 blocks are read by their hash then, eight at a time
+        // the last 64 blocks are read by their hash then, sixteen at a time
         assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["135..135"]);
-        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 150n, after }), ["150..157"]);
+        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 150n, after }), ["150..165"]);
         assert.deepStrictEqual(yield* first(node, 1, { after }), ["135..135"]);
       }),
   );
@@ -105,10 +105,10 @@ describe("Ev.pages after those of an earlier run", () => {
       const node = MockNode.make({ length: 20 });
       const after = savedAt(node, 9);
       const options = { fromBlock: "latest", after } as const;
-      assert.deepStrictEqual(yield* first(node, 1, options), ["10..11"]);
+      assert.deepStrictEqual(yield* first(node, 1, options), ["10..19"]);
       node.reorg(12);
       // and block 9 is read again once it was replaced
-      assert.deepStrictEqual(yield* first(node, 1, options), ["0..7"]);
+      assert.deepStrictEqual(yield* first(node, 1, options), ["0..15"]);
     }),
   );
 

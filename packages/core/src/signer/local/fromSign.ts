@@ -1,18 +1,9 @@
 import { Effect, type Layer } from "effect";
-import type * as Address from "../../primitives/Address.ts";
-import type * as Hex from "../../primitives/Hex.ts";
-import type { SignerError } from "../errors.ts";
 import type { Authorizer, Digests, Sender, Signer } from "../service.ts";
+import type { DigestAccount } from "../Signer.ts";
 import { type OfDigests, ofDigests, sending } from "./digests.ts";
 import type { LocalOptions } from "./nonces.ts";
 import { recovered } from "./signs.ts";
-
-/** What signs a digest for an account: a KMS, an HSM, a key. */
-export interface DigestAccount {
-  readonly address: Address.Address;
-  /** The signature of 32 bytes: `r ‖ s ‖ v` in 65 bytes, or `r ‖ s` in 64. */
-  readonly sign: (digest: Hex.Hex) => Effect.Effect<Hex.Hex, SignerError>;
-}
 
 /**
  * The signatures of what signs digests. Each is a digest, signed: the hash of the transaction,
