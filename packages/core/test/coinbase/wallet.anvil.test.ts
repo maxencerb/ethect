@@ -4,7 +4,17 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { recoverMessageAddress } from "viem";
 import { anvil as local, base } from "../../src/chains.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
-import { Address, Connection, Eip1193, type Hex, Signer, Tx, Wallets } from "../../src/index.ts";
+import {
+  Address,
+  Chain,
+  Connection,
+  Eip1193,
+  type Hex,
+  Signer,
+  Transport,
+  Tx,
+  Wallets,
+} from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestCoinbase } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -169,6 +179,50 @@ anvil("CoinbaseWallet", (it) => {
         const balance = yield* through(Eth.getBalance(alice, "latest"));
         assert.strictEqual(balance, yield* Eth.getBalance(alice, "latest"));
       }).pipe(Effect.provide(App(coinbase)));
+    }),
+  );
+
+  it.effect("the nodes the wallet names are the URLs of its chains", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const at = (id: number, ...http: ReadonlyArray<string>) =>
+        Chain.make({ ...local, id, rpc: { http } });
+      const own = "https://node.example.com/v1?name=one";
+      const shared = "https://shared.example.com";
+      const chains = [at(31337, own, shared), at(5, shared), at(6, shared), at(7)] as const;
+      const coinbase = yield* TestCoinbase.make({ accounts: [alice], chains });
+      const kept = store();
+      yield* Effect.gen(function* () {
+        const provider = yield* CoinbaseWallet.provider;
+        const through = Effect.provide(Eip1193.bare(provider));
+        yield* through(Wallet.connect({ version: "1", capabilities: {} }));
+        const session = JSON.parse([...kept.values.values()][0]!);
+        assert.deepStrictEqual(session.chains, [
+          { id: 5, url: shared },
+          { id: 6, url: shared },
+          { id: 31337, url: own },
+        ]);
+        const balance = Eth.getBalance(alice, "latest");
+        assert.strictEqual(yield* through(balance), yield* balance);
+        // the one that two chains share answers for the chain the page is on
+        const answered = Effect.provide(
+          Eth.chainId(),
+          Transport.layer(local.pipe(Transport.http(shared))).pipe(Layer.provide(coinbase.layer)),
+        );
+        assert.strictEqual(yield* answered, 5);
+        yield* through(Wallet.switchEthereumChain({ chainId: 6 }));
+        yield* through(Wallet.personalSign("0x01", alice));
+        assert.strictEqual(yield* answered, 6);
+        yield* through(Wallet.switchEthereumChain({ chainId: 7 }));
+        const { message } = yield* Effect.flip(through(balance));
+        assert.include(message, "named no node for the chain 7");
+      }).pipe(
+        Effect.provide(
+          CoinbaseWallet.onPopup({ ...options, chains }).pipe(
+            Layer.provide([coinbase.layer, kept.layer]),
+          ),
+        ),
+      );
     }),
   );
 });

@@ -1,5 +1,6 @@
 import { describe } from "vite-plus/test";
 import { Address } from "@ethect/core";
+import { AnvilNode } from "@ethect/core/testing";
 import { type App, expect } from "@ethect/examples-devnet/browser";
 import { test } from "./app.ts";
 
@@ -66,6 +67,10 @@ describe.concurrent("every kind of wallet, in one list", () => {
     await expect(account(page, PASSKEY)).toBeVisible();
     await use(page);
     const opened = await standIns.run(standIns.coinbase.opened);
+    // the node it reads from is the one of the test, and no request leaves the machine
+    const { httpUrl } = await app.run(AnvilNode.AnvilNode);
+    const kept = await page.evaluate(() => JSON.stringify(Object.values(localStorage)));
+    expect(kept).toContain(new URL(httpUrl).host);
     await page.reload();
     await expect(account(page, PASSKEY)).toBeVisible();
     expect(await standIns.run(standIns.coinbase.opened)).toBe(opened);

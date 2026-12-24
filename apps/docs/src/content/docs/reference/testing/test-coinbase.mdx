@@ -132,6 +132,25 @@ The accounts of the user. The node must have them unlocked, as anvil's ten are.
 The chains the wallet says it knows. The node of the test is on one of them. While the wallet is
 on another, it signs messages, and refuses to send and to read with `4901`.
 
+The first URL of `rpc.http` is the node it names for each one. A
+chain with no URL has no node, and a read of the page on it fails.
+
+| The page runs | What it reads at these URLs |
+| --- | --- |
+| in the test, over `coinbase.layer` | is answered by the node of the test. Nothing leaves the program |
+| in a real browser | goes to the URL itself. Name a node the page can reach, as below |
+
+```ts
+import { Chain } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+
+const reached = (url: string) => Chain.make({ ...anvil, rpc: { http: [url] } });
+```
+
+That node does not know the batches of the wallet: their status is read through `coinbase.layer` alone.
+[`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) puts `TestCoinbase`
+behind a real popup: copy its `stand-ins`.
+
 ### options.approve (optional)
 
 - **Type:** `(request: { method: string; params?: unknown }) => boolean | Effect<boolean>`

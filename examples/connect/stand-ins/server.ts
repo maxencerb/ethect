@@ -10,7 +10,7 @@ import {
 } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
-import { Signer, Transport } from "@ethect/core";
+import { Chain, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Popup } from "@ethect/core/coinbase";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -90,37 +90,40 @@ const Routes = Layer.mergeAll(
   HttpRouter.add("POST", "/safe", safe),
 );
 
-const People = Layer.effect(StandIns)(
-  Effect.gen(function* () {
-    const [, , , , erin, frank, grace] = yield* Eth.accounts();
-    let refuses = false;
-    const phone = yield* TestWallet.make({ accounts: [erin!], approve: () => !refuses });
-    // The app of the phone. It approves each page that shows it a code.
-    yield* Wallet.unattended({ chains: [anvil] }).pipe(
-      Effect.provide(Signer.wallet(phone.provider)),
-      Effect.forkScoped,
-    );
-    const { pair, sessions } = yield* Wallet.Wallet;
-    const coinbase = yield* TestCoinbase.make({ accounts: [frank!], chains: [anvil] });
-    const safe = yield* TestSafe.make({ owners: [grace!] });
-    yield* Anvil.setBalance(safe.address, 10n ** 19n);
-    return {
-      refuse: Effect.sync(() => void (refuses = true)),
-      scan: pair,
-      sessions: Effect.orDie(sessions),
-      coinbase,
-      safe,
-    };
-  }),
-);
+/** `chain` has the URL of its node: the page reads there what Coinbase Wallet does not answer. */
+const people = (chain: Chain.Chain) =>
+  Layer.effect(StandIns)(
+    Effect.gen(function* () {
+      const [, , , , erin, frank, grace] = yield* Eth.accounts();
+      let refuses = false;
+      const phone = yield* TestWallet.make({ accounts: [erin!], approve: () => !refuses });
+      // The app of the phone. It approves each page that shows it a code.
+      yield* Wallet.unattended({ chains: [chain] }).pipe(
+        Effect.provide(Signer.wallet(phone.provider)),
+        Effect.forkScoped,
+      );
+      const { pair, sessions } = yield* Wallet.Wallet;
+      const coinbase = yield* TestCoinbase.make({ accounts: [frank!], chains: [chain] });
+      const safe = yield* TestSafe.make({ owners: [grace!] });
+      yield* Anvil.setBalance(safe.address, 10n ** 19n);
+      return {
+        refuse: Effect.sync(() => void (refuses = true)),
+        scan: pair,
+        sessions: Effect.orDie(sessions),
+        coinbase,
+        safe,
+      };
+    }),
+  );
 
 /** The stand-ins over the node at `url`, on a port of their own: `HttpServer` says which. */
 export const layer = (url: string) => {
-  const node = anvil.pipe(Transport.http(url));
+  const chain = Chain.make({ ...anvil, rpc: { http: [url] } });
+  const node = chain.pipe(Transport.http(url));
   const Safe = Layer.unwrap(Effect.map(StandIns, ({ safe }) => safe.layer));
   return HttpRouter.serve(Routes, { disableLogger: true, disableListenLog: true }).pipe(
     Layer.provide(Safe),
-    Layer.provideMerge(People),
+    Layer.provideMerge(people(chain)),
     Layer.provide(
       Wallet.onRelay({
         metadata: { name: "Test phone", description: "", url: "https://example.com", icons: [] },
