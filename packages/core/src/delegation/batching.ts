@@ -5,8 +5,9 @@
  * ```text
  * one call, calls that need not go as one, or an account whose key it does not hold
  *                                                the signer it is given, as it is
- * one call of the account to itself, with data   as it is too. An account without code delegates in
- *                                                it: the call would succeed and do nothing
+ * one call of the account to itself, with data   as it is too, by an account that runs the delegate:
+ *                                                one without code delegates in it, and one that runs
+ *                                                another contract is refused as for several calls
  * several calls as one
  *   the code of the account                      eth_getCode(from, "latest")
  *     that of the delegate                       a transaction to itself
@@ -34,7 +35,7 @@ import * as Counter from "../signer/local/counter.ts";
 import { failed, hashed } from "../signer/local/signs.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
-import { opened, SUPPORTS, YES } from "./batch.ts";
+import { encoded, opened, SUPPORTS, YES } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
 import { delegating } from "./request.ts";
@@ -148,16 +149,14 @@ const through = (
 
   /** The call of the account to itself that runs these calls. */
   const asOne = (calls: ReadonlyArray<Execution>) =>
-    Effect.mapError(delegate.encode(calls), ({ message }) => failed("Unknown", message));
+    Effect.mapError(encoded(delegate, calls), ({ message }) => failed("Unknown", message));
 
   /**
-   * One call of the account to itself, sent as it is. An account that runs another contract may
-   * mean that one, and is left as it is.
+   * One call of the account to itself, sent as it is. An account that runs another contract is
+   * refused: many take a function they do not have, and do nothing.
    */
   const itself = Effect.fnUntraced(function* (request: Request, call: Execution) {
-    const asked = yield* Effect.catchTag(delegation(request), "TxUnsupported", () =>
-      Effect.succeed(undefined),
-    );
+    const asked = yield* delegation(request);
     if (asked === undefined) return yield* sender.submit(request);
     yield* able(request.chainId, yield* asOne([call]));
     return yield* sender.submit({ ...request, delegate: asked });

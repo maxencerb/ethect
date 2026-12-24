@@ -100,11 +100,13 @@ export const check = (
 /**
  * The account that sends delegates to a contract, and does nothing else: a transaction to the
  * zero address, with no ether and no data. To run calls in the same transaction, pipe
- * `Tx.delegate` after them. What is said around it holds: `Tx.from`, `Tx.confirmations`.
+ * `Tx.delegate` after them. What is said around it holds: `Tx.from`, `Tx.confirmations`. With no
+ * contract at the address, it fails with `Tx.NoContract` and nothing is sent.
  *
  * ```text
  * service   Sender and Authorizer (a signer with a key), Transport
- * RPC       what Tx.send asks for one call, its gas asked twice
+ * RPC       what Tx.send asks for one call, its gas asked twice. eth_getCode of the contract, the
+ *           first time
  * ```
  */
 export const set = (
@@ -169,9 +171,9 @@ export const simple7702: Simple7702 = {
  * asked whether it has it before the first batch on a chain.
  *
  * Two things to know of it first, since its code can move all the account holds. It has to refuse
- * a batch that does not come from the account itself. And one that has to be told its owner is
- * told in the transaction that delegates to it, `Tx.delegate` with that call: in a later one, a
- * stranger may do it first.
+ * a batch that does not come from the account itself. And if it is given an owner, the function
+ * that names one has to refuse any call but the account's own: whoever has the authorization of the
+ * account may send it alone, and call that function first.
  */
 export const erc7821 = (address: Address.Address): Known => ({
   address,
@@ -201,7 +203,8 @@ export const calibur: Known = {
  * itself.
  *
  * One call of the account to itself, such as a function of your own contract, delegates too when
- * the account runs nothing: it would succeed and do nothing. It is sent as it is.
+ * the account runs nothing: it would succeed and do nothing. It is sent as it is. When the account
+ * runs another contract, it is refused as several calls are.
  *
  * ```text
  * service   those of the signer

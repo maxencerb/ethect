@@ -114,9 +114,10 @@ do nothing, and the transaction would succeed.
 Check two things before you name a contract, since its code can move everything the account holds:
 
 - **It refuses a batch that does not come from the account itself.** Otherwise anyone can send one.
-- **It is given its owner in the transaction that delegates**, when it has to be given one:
-  [`Tx.delegate`](/reference/tx/options/#delegate) piped after that call. In a later
-  transaction, a stranger may do it first.
+- **The function that names an owner checks that the account itself calls it**, when the contract has
+  one. Anybody who has the signature by which the account delegates can send it alone: a bundler, or
+  everybody once another transaction took the nonce of the first batch. If a stranger can call that
+  function first, the account is theirs.
 
 ### Delegate
 
@@ -149,7 +150,8 @@ const Mine: Delegation.Delegate = {
 | `encode` | `(calls: ReadonlyArray<Execution>) => Effect<Hex, AbiError>` | the data of the call of the account to itself. It has to run all the calls, or none |
 
 An `Execution` is what [`Call.encode`](/reference/call/encode/) gives, `{ to, value, data }`, and it
-always has a `to`: an account deploys nothing. The contracts of the library are of the type
+always has a `to`: an account deploys nothing. Fewer than 4 bytes from `encode` call no function, so the
+send fails with `Signer.Error`. The contracts of the library are of the type
 `Delegation.Known`: they take any encoded call, and never fail.
 
 ## Returns
@@ -191,10 +193,13 @@ nothing. So it delegates too:
 
 - **The account runs nothing:** it delegates in the same transaction. The call is sent as it is,
   with no batch around it.
-- **The account runs a contract, this one or another:** the call is sent as before.
+- **The account runs this contract:** the call is sent as it is.
+- **The account runs another contract:** nothing is sent, and the send fails with `Tx.Unsupported`
+  `"atomic"`, as a batch does. Many contracts take a function they do not have, and do nothing. To
+  call the one the account runs, use the signer without `batching`.
 - **The contract is not on this chain:** nothing is sent, and the send fails with `Tx.Unsupported`.
-- **Any data counts,** also bytes you wrote yourself. A payment to itself has none, and delegates
-  nothing.
+- **Any data counts,** also bytes you wrote yourself: a note to yourself goes through the signer without
+  `batching`. A payment to itself has no data, and delegates nothing.
 
 ### A batch
 
@@ -238,8 +243,9 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
   </Phase>
   <Phase when="one call of the account to itself, with data">
     <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
+    <Case when="the delegate">the call as it is</Case>
     <Case when="nothing">the call as it is, in a transaction of type `eip7702`, with the requests of a first batch</Case>
-    <Case when="anything else">the call as it is</Case>
+    <Case when="anything else" fails='`Tx.Unsupported` `"atomic"`' />
   </Phase>
   <Phase when="the first batch on a chain">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>

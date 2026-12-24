@@ -41,7 +41,7 @@ export const delegated = (
     const account: SmartAccount = {
       address,
       entryPoint,
-      encodeCalls: delegate.encode,
+      encodeCalls: (calls) => Batch.encoded(delegate, calls),
       stubSignature: STUB,
       signUserOperation: ({ operation, ...on }) =>
         typedData(operation, on).pipe(

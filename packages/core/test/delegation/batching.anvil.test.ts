@@ -274,16 +274,67 @@ anvil("one call of the account to itself", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("goes to the contract the account runs, or is asked to run, when it is another", () =>
+  it.effect("is refused as a batch is, when the account runs another contract", () =>
+    Effect.gen(function* () {
+      const { alice, address, Own, itself } = yield* probing();
+      // it takes any function it does not have, and does nothing
+      yield* Delegation.set(simple7702.address).pipe(Effect.provide(Alice));
+      const counter = Counting.make();
+      const sends = [
+        Effect.asVoid(Tx.send(itself.set(3n))),
+        Effect.asVoid(Tx.send([itself.set(3n)], { batch: "atomic" })),
+        Effect.asVoid(
+          Tx.send([itself.set(3n), { to: bob.address, value: 1n }], { batch: "atomic" }),
+        ),
+      ];
+      for (const send of sends) {
+        const error = yield* Effect.flip(send).pipe(counter.provide, Effect.provide(Own));
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason, "atomic");
+        assert.include(
+          error.message,
+          `${alice} delegates to ${simple7702.address} already, and not to ${address}`,
+        );
+      }
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      assert.strictEqual(yield* delegateOf(alice), simple7702.address);
+    }).pipe(quickly),
+  );
+
+  it.effect("goes to the other contract when the send says so, or with the signer alone", () =>
     Effect.gen(function* () {
       const { alice, address, itself } = yield* probing();
-      yield* Effect.gen(function* () {
-        yield* Tx.send(itself.set(3n)).pipe(Tx.delegate(address));
-        assert.strictEqual(yield* delegateOf(alice), address);
-        yield* Tx.send(itself.set(4n));
-        assert.strictEqual(yield* delegateOf(alice), address);
-        assert.strictEqual(yield* itself.value(), 4n);
-      }).pipe(Effect.provide(Batching));
+      // the contract of the signer is not even there
+      const Absent = Alice.pipe(
+        Delegation.batching(Delegation.erc7821(`0x${"9b".repeat(20)}` as Address.Address)),
+      );
+      yield* Tx.send(itself.set(3n)).pipe(Tx.delegate(address), Effect.provide(Absent));
+      assert.strictEqual(yield* delegateOf(alice), address);
+      assert.strictEqual(yield* itself.value(), 3n);
+      yield* Tx.send(itself.set(4n)).pipe(Effect.provide(Alice));
+      assert.strictEqual(yield* itself.value(), 4n);
+    }).pipe(quickly),
+  );
+
+  it.effect("by a contract that writes less than a function, fails, and so does a batch", () =>
+    Effect.gen(function* () {
+      const { alice, address, itself } = yield* probing();
+      const counter = Counting.make();
+      for (const data of ["0x", "0x123456"] as const) {
+        const Short = Alice.pipe(
+          Delegation.batching({ address, encode: () => Effect.succeed(data) }),
+        );
+        for (const calls of [[itself.set(1n)], [itself.set(1n), itself.set(2n)]]) {
+          const error = yield* Effect.flip(Tx.send(calls)).pipe(
+            counter.provide,
+            Effect.provide(Short),
+          );
+          assert(error._tag === "SignerError");
+          assert.include(error.message, `the delegate ${address} gave ${data}, which calls no`);
+        }
+      }
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      assert.strictEqual(yield* delegateOf(alice), undefined);
     }).pipe(quickly),
   );
 

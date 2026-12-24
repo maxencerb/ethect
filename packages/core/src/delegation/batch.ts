@@ -13,9 +13,12 @@
  * Written and read by hand: these are the only shapes, and every program that waits for a
  * transaction ships what reads them.
  */
+import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
+import { AbiError } from "../errors/AbiError.ts";
 import { word } from "../internal/integer.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import type { Delegate, Execution } from "./Delegation.ts";
 
 /** `executeBatch((address target, uint256 value, bytes data)[])`, of `Simple7702Account`. */
 export const EXECUTE_BATCH = "0x34fcd5be";
@@ -70,6 +73,24 @@ export const execute = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex => {
   const data = list(calls);
   return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}`;
 };
+
+/**
+ * What `encode` of a delegate gives. Fewer than 4 bytes name no function: an account takes them as
+ * a payment, and the batch would succeed with none of its calls run.
+ */
+export const encoded = (
+  { address, encode }: Delegate,
+  calls: ReadonlyArray<Execution>,
+): Effect.Effect<Hex.Hex, AbiError> =>
+  Effect.flatMap(encode(calls), (data) =>
+    data.length < 10
+      ? Effect.fail(
+          new AbiError({
+            message: `\`encode\` of the delegate ${address} gave ${data}, which calls no function: the calls would not run`,
+          }),
+        )
+      : Effect.succeed(data),
+  );
 
 /**
  * The word at `index` of what follows a selector, as a number. `undefined` for one too large to be
