@@ -1565,21 +1565,21 @@ export const signing = {
     ],
   },
   "reference/signature/from-hex": {
-    question: "How do the signature bytes become the parts a permit takes?",
+    question: "How do the signature bytes become three numbers?",
     paths: [
       {
         label: "Example signature",
-        summary: "Split the signature and convert its parity to the permit’s recovery value.",
+        summary: "Split the signature, check its two numbers and read its parity.",
         demo: {
           api: "Signature.fromHex(signature)",
           moves: [
             ["queue", ["r:32", "s:32", "v:1"], "Bytes", "65"],
             ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
             ["decode", "v = 0x1b", "Parity", "0"],
-            ["pack", ["27", "+ 0"], "Parity", "0 → v = 27"],
+            ["pack", ["r", "s", "0"], "Parity", "yParity: 0"],
           ],
         },
-        names: ["Split", "Check", "Parity", "Permit"],
+        names: ["Split", "Check", "Parity", "Give"],
         steps: [
           [
             "Program",
@@ -1592,7 +1592,7 @@ export const signing = {
             "Check scalars",
           ],
           ["Program", "Read the last byte, `0x1b`, as `yParity: 0`.", "yParity: 0"],
-          ["Program", "For the permit, compute `v` as `27 + yParity`, here `27`.", "Permit v: 27"],
+          ["Program", "Give `r` and `s` as `bigint`, with the parity.", "r · s · yParity"],
         ],
       },
       {
