@@ -33,9 +33,11 @@
  * ```
  *
  * A transaction in which the account authorizes (EIP-7702) takes several nonces: its own, and the
- * ones after it. They are kept with it, and given back when another one takes its place. What was
- * sent at one of them before may wait until then, and be mined after: the node is asked whether it
- * has it, as for what was cut.
+ * ones after it. They are nobody else's until it is over, or another one takes its place. What was
+ * sent at one of them stays kept there: it is mined if that one never is.
+ *
+ * A nonce is given back by whoever has it last: a send that has it, or is on its way there, what is
+ * kept there, one that authorizes there, or what was cut there.
  */
 import { Clock, Effect, Exit, Option, Predicate, Semaphore } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
@@ -66,14 +68,9 @@ interface Known {
  * it did not go to the node: they are not the node's to have. Nor has it a hash when a program sent
  * it itself, at a nonce it had from `Nonces.use`.
  */
-export type Kept = {
+export type Sent = {
   /** What it does, as one hash: `internal/content.ts`. */
   readonly content?: Hash.Hash;
-  /**
-   * What else the node may have there. What was there before, when this one was cut short: the node
-   * may have refused this one. And what was cut before this one: it may arrive after it.
-   */
-  readonly before?: ReadonlyArray<Known>;
 } & (
   | {
       readonly hash: Hash.Hash;
@@ -87,14 +84,18 @@ export type Kept = {
       /** Whether a `Tx.Broadcast` of the program said that it took it. */
       readonly isTaken: boolean;
     }
-  /** An authorization took the nonce: it is in the transaction `of` that nonce. */
-  | {
-      readonly hash: undefined;
-      readonly raw: undefined;
-      readonly isTaken: false;
-      readonly of: number;
-    }
 );
+
+/** The same, as it is kept at its nonce. */
+type Kept = Sent & {
+  /** How many nonces it takes: its own, then those of its authorizations. */
+  count: number;
+  /**
+   * What else the node may have there. What was there before, when this one was cut short: the node
+   * may have refused this one. And what was cut before this one: it may arrive after it.
+   */
+  readonly before: ReadonlyArray<Known>;
+};
 
 /** What left for a node and was cut before its answer, and what it was to replace. */
 interface Cut extends Known {
@@ -114,17 +115,24 @@ export interface Gap {
 export interface Counter {
   readonly account: Address.Address;
   readonly chainId: number;
-  /** The lowest nonce never handed out. */
+  /** The first nonce above all that is known of: nothing was sent there, or it is over. */
   next: number;
-  /** The nonces handed out and given back, lowest first: the next ones handed out. */
+  /**
+   * The nonces handed out and given back, lowest first, until something is sent there. Those below
+   * `next` are the next ones handed out. One above it is free like all of them, and is kept for
+   * when a program sends something above it: nobody else would know that it is free.
+   */
   holes: ReadonlyArray<number>;
   /** The last transaction accepted at each nonce, until it is over. */
   readonly sent: Map<number, Kept>;
   /** What was cut, until it is over, or the node does not have it, or something else is sent there. */
   cut: ReadonlyArray<Cut>;
-  /** The nonces handed out, each until the send that has it is over. */
-  readonly handed: Set<number>;
-  /** The nonces something is on its way to, with what was kept at each one that is replaced. */
+  /**
+   * The nonces handed out, each until the send that has it is over, and whether this signer sent
+   * something there meanwhile, or was about to.
+   */
+  readonly handed: Map<number, boolean>;
+  /** The nonces something is on its way to, with what was kept at the one it replaces. */
   readonly taken: Map<number, Kept | undefined>;
   /** The turns at each nonce, for as long as a send has or awaits one: see {@link inTurn}. */
   readonly turns: Map<number, { readonly turn: Semaphore.Semaphore; asked: number }>;
@@ -172,7 +180,7 @@ export const of = (
         holes: [],
         sent: new Map(),
         cut: [],
-        handed: new Set(),
+        handed: new Map(),
         taken: new Map(),
         turns: new Map(),
         floor: 0,
@@ -201,18 +209,44 @@ export const doubt = (counter: Counter): void => {
   counter.doubts++;
 };
 
+/** What is kept at a nonce, or was before the one on its way. */
+const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
+  sent.get(nonce) ?? taken.get(nonce);
+
+/** The nonce of what is kept, or was before the one on its way, and `is` what is looked for. */
+const nonceWhere = (
+  { sent, taken }: Counter,
+  is: (kept: Kept, nonce: number) => boolean,
+): number | undefined => {
+  for (const all of [sent, taken]) {
+    for (const [nonce, kept] of all) if (kept !== undefined && is(kept, nonce)) return nonce;
+  }
+  return undefined;
+};
+
+/** The nonce at which a transaction is kept. */
+const nonceOf = (counter: Counter, hash: Hash.Hash): number | undefined =>
+  nonceWhere(counter, (kept) => kept.hash === hash);
+
+/** The nonce of the transaction that authorizes at a nonce, whatever else was sent there. */
+export const authorOf = (counter: Counter, nonce: number): number | undefined =>
+  nonceWhere(counter, ({ count }, at) => at < nonce && nonce < at + count);
+
 /** The first nonce above what was accepted or cut, and is not over. */
-const top = ({ sent, cut }: Counter): number => {
+const top = ({ sent, taken, cut }: Counter): number => {
   let top = 0;
   for (const { nonce, count } of cut) top = Math.max(top, nonce + count);
-  for (const nonce of sent.keys()) top = Math.max(top, nonce + 1);
+  for (const all of [sent, taken]) {
+    for (const [nonce, kept] of all)
+      if (kept !== undefined) top = Math.max(top, nonce + kept.count);
+  }
   return top;
 };
 
 /** The next nonce of an account the node counts `count` transactions of. */
 const after = (counter: Counter, count: number): number => {
   let next = Math.max(count, counter.floor, top(counter));
-  for (const nonce of counter.handed) next = Math.max(next, nonce + 1);
+  for (const nonce of counter.handed.keys()) next = Math.max(next, nonce + 1);
   for (const nonce of counter.taken.keys()) next = Math.max(next, nonce + 1);
   return next;
 };
@@ -241,16 +275,20 @@ const cutAt = ({ cut }: Pick<Counter, "cut">, nonce: number): ReadonlyArray<Cut>
 export const isCut = (counter: Pick<Counter, "cut">, nonce: number): boolean =>
   cutAt(counter, nonce).length > 0;
 
+/** Whether something was accepted at a nonce, or authorizes there. */
+const isUsed = (counter: Counter, nonce: number): boolean =>
+  counter.sent.has(nonce) || authorOf(counter, nonce) !== undefined;
+
 /**
  * Whether something is on its way to a nonce, or will be: a send has the nonce, and nothing else was
  * accepted there since.
  */
-export const isAwaited = ({ handed, taken, sent }: Counter, nonce: number): boolean =>
-  taken.has(nonce) || (handed.has(nonce) && !sent.has(nonce));
+export const isAwaited = (counter: Counter, nonce: number): boolean =>
+  counter.taken.has(nonce) || (counter.handed.has(nonce) && !isUsed(counter, nonce));
 
 /** Whether nothing that is known of is at a nonce, or on its way there, and no send has it. */
 const isNobodys = (counter: Counter, nonce: number): boolean =>
-  !counter.sent.has(nonce) && !isAwaited(counter, nonce) && !isCut(counter, nonce);
+  !isAwaited(counter, nonce) && !isUsed(counter, nonce) && !isCut(counter, nonce);
 
 /** How long what was cut may be on its way, in milliseconds. */
 const ARRIVES_IN = 3_000;
@@ -299,7 +337,7 @@ const by = (counter: Counter, count: number, gone: ReadonlyArray<Cut>) => {
   const next = after({ ...counter, cut }, count);
   const back = noncesOf(gone).filter((at) => isNobodys({ ...counter, cut }, at));
   const known = Math.max(count, counter.floor);
-  const holes = inOrder([...counter.holes, ...back]).filter((at) => at >= known && at < next);
+  const holes = inOrder([...counter.holes, ...back]).filter((at) => at >= known);
   return { cut, next, holes };
 };
 
@@ -340,7 +378,7 @@ const span = (nonce: number, count: number): ReadonlyArray<number> =>
 const inOrder = (nonces: ReadonlyArray<number>) => [...new Set(nonces)].sort((a, b) => a - b);
 
 /**
- * The nonce the next send takes: the lowest one given back, or the first never handed out. Not one
+ * The nonce the next send takes: the lowest one given back, or the first above all of them. Not one
  * that a send asks for itself, at this moment, nor one where something was cut. A transaction that
  * takes several has them in a row.
  */
@@ -350,7 +388,7 @@ const free = (counter: Counter, count: number, from = counter): number => {
     !isCut(from, nonce) &&
     (nonce >= from.next || from.holes.includes(nonce));
   const isAll = (nonce: number) => span(nonce, count).every(isFree);
-  let nonce = from.holes.find(isAll) ?? from.next;
+  let nonce = Math.min(from.holes.find(isAll) ?? from.next, from.next);
   while (!isAll(nonce)) nonce++;
   return nonce;
 };
@@ -358,15 +396,16 @@ const free = (counter: Counter, count: number, from = counter): number => {
 /** Takes the next nonce, or as many as a transaction needs, and gives the first. */
 export const take = (counter: Counter, count = 1): number => {
   const nonce = free(counter, count);
-  // passed over, for a transaction that needs several in a row: the next one takes it. Not one
-  // where something was cut: the next count says whether it is free
+  // passed over, for a transaction that needs several in a row: the next one takes it. Not one that
+  // something is on its way to, or was cut at: the end of that send says whether it is free, or the
+  // next count
   const passed = span(counter.next, nonce - counter.next).filter(
-    (at) => !counter.turns.has(at) && !isCut(counter, at),
+    (at) => !counter.taken.has(at) && !isCut(counter, at),
   );
   counter.holes = inOrder([...counter.holes, ...passed]);
   for (const at of span(nonce, count)) {
     pass(counter, at);
-    counter.handed.add(at);
+    counter.handed.set(at, false);
   }
   return nonce;
 };
@@ -389,7 +428,6 @@ export const peek = (counter: Counter, count = 1): Effect.Effect<number, Error, 
  * since, or where a send was cut: the node says what became of it.
  */
 const giveBack = (counter: Counter, nonce: number, count = 1): void => {
-  counter.next = Math.max(counter.next, nonce + count);
   const free = span(nonce, count).filter((at) => at >= counter.floor && isNobodys(counter, at));
   counter.holes = inOrder([...counter.holes, ...free]);
 };
@@ -410,7 +448,7 @@ const dropHole = (counter: Counter, nonce: number): boolean => {
 /** The counter is at least past a nonce, which nothing else is to take. */
 const pass = (counter: Counter, nonce: number): void => {
   counter.next = Math.max(counter.next, nonce + 1);
-  counter.holes = counter.holes.filter((hole) => hole !== nonce);
+  dropHole(counter, nonce);
 };
 
 /** Something is mined at a nonce, so at every one below it. */
@@ -422,19 +460,27 @@ export const mined = (counter: Counter, nonce: number): void => {
   counter.cut = counter.cut.filter(({ nonce, count }) => nonce + count > counter.floor);
 };
 
-/** The nonces the authorizations in the transaction at `nonce` took. */
-const authorizedIn = ({ sent }: Counter, nonce: number): ReadonlyArray<number> =>
-  [...sent].flatMap(([at, kept]) => ("of" in kept && kept.of === nonce ? [at] : []));
+/** Nothing is mined at a nonce any more, nor above it: the chain went back. */
+const unmined = (counter: Counter, nonce: number): void => {
+  if (nonce >= counter.floor) return;
+  counter.floor = nonce;
+  doubt(counter);
+};
 
-/** Gives back the nonces of the authorizations that went with a transaction, from `from` on. */
-export const unauthorize = (counter: Counter, nonce: number, from = nonce): void => {
-  for (const at of authorizedIn(counter, nonce)) {
-    if (at < from) continue;
-    counter.sent.delete(at);
-    giveBack(counter, at);
-    // something else was sent there, and may be what the node has there now
-    if (isCut(counter, at)) doubt(counter);
-  }
+/** Gives back the nonces `from` one on, up to `to`: nothing authorizes there any more. */
+const unauthorized = (counter: Counter, from: number, to: number): void => {
+  giveBack(counter, from, to - from);
+  // something was cut there, and may be what the node has there now
+  if (span(from, to - from).some((at) => isCut(counter, at))) doubt(counter);
+};
+
+/** The authorizations of what is kept at a nonce were not used, `from` one on: they never will be. */
+export const unauthorize = (counter: Counter, nonce: number, from: number): void => {
+  const kept = keptAt(counter, nonce);
+  if (kept === undefined) return;
+  const to = nonce + kept.count;
+  kept.count = from - nonce;
+  unauthorized(counter, from, to);
 };
 
 /** The same gap, once what the node refused there says nothing any more. */
@@ -445,27 +491,15 @@ export const unexplained = ({ nonce, warned }: NonNullable<Counter["missing"]>) 
 
 /** Forgets what was sent at a nonce: something else is mined there, or nobody knows. */
 export const forget = (counter: Counter, nonce: number): void => {
+  const count = keptAt(counter, nonce)?.count ?? 1;
   counter.sent.delete(nonce);
-  // nor does it come back, or its authorizations, when what is on its way in its place is refused
-  for (const [at, before] of counter.taken) {
-    const isIts = before !== undefined && "of" in before && before.of === nonce;
-    if (at === nonce || isIts) counter.taken.set(at, undefined);
-  }
-  unauthorize(counter, nonce);
+  // nor does it come back when what is on its way in its place is refused
+  if (counter.taken.has(nonce)) counter.taken.set(nonce, undefined);
+  unauthorized(counter, nonce + 1, nonce + count);
+  // an authorization stands when its transaction reverted: the node says whether it was used
+  if (count > 1) doubt(counter);
   if (counter.missing?.nonce === nonce) counter.missing = unexplained(counter.missing);
 };
-
-/** The nonce at which a transaction is kept, or was before the one on its way. */
-const nonceOf = ({ sent, taken }: Counter, hash: Hash.Hash): number | undefined => {
-  for (const kept of [sent, taken]) {
-    for (const [nonce, before] of kept) if (before?.hash === hash) return nonce;
-  }
-  return undefined;
-};
-
-/** What is kept at a nonce, or was before the one on its way. */
-const keptAt = ({ sent, taken }: Counter, nonce: number): Kept | undefined =>
-  sent.get(nonce) ?? taken.get(nonce);
 
 /** Each transaction once: the last one of a hash. */
 const once = <A extends Known>(all: ReadonlyArray<A>): ReadonlyArray<A> => [
@@ -474,8 +508,9 @@ const once = <A extends Known>(all: ReadonlyArray<A>): ReadonlyArray<A> => [
 
 /** What is kept at a nonce, and what may be there in its place. */
 const knownAt = (counter: Counter, nonce: number): ReadonlyArray<Known> => {
-  const { hash, content, before = [] } = keptAt(counter, nonce) ?? {};
-  const count = 1 + authorizedIn(counter, nonce).length;
+  const kept = keptAt(counter, nonce);
+  if (kept === undefined) return [];
+  const { hash, content, count, before } = kept;
   return hash === undefined ? before : once([...before, { hash, content, count }]);
 };
 
@@ -484,26 +519,27 @@ const lateAt = (counter: Counter, nonce: number): ReadonlyArray<Known> => {
   const kept = counter.sent.get(nonce);
   if (kept === undefined) return [];
   const isAccepted = kept.raw === undefined ? kept.isTaken : kept.at > Number.NEGATIVE_INFINITY;
-  return isAccepted ? (kept.before ?? []) : knownAt(counter, nonce);
+  return isAccepted ? kept.before : knownAt(counter, nonce);
 };
 
 /**
- * Keeps what was accepted at these nonces no more, and gives it as what was cut: the node says
- * whether it has it. What has no hash stays: nobody can ask for it.
+ * Keeps what was accepted at a nonce no more, and gives it, for the node to say whether it has it.
+ * What the node was not given stays: it cannot say.
  */
-const unsure = (counter: Counter, nonces: ReadonlyArray<number>, now: number): ReadonlyArray<Cut> =>
-  nonces.flatMap((nonce) => {
-    if (counter.sent.get(nonce)?.hash === undefined) return [];
-    const known = knownAt(counter, nonce);
-    for (const at of [nonce, ...authorizedIn(counter, nonce)]) counter.sent.delete(at);
-    return known.map(({ hash, content, count }) => ({ nonce, count, hash, content, at: now }));
-  });
+const unsure = (counter: Counter, nonce: number): ReadonlyArray<Known> => {
+  if (counter.sent.get(nonce)?.raw === undefined) return [];
+  const known = knownAt(counter, nonce);
+  counter.sent.delete(nonce);
+  return known;
+};
+
+/** What the node may have at a nonce, of what was sent there from here. */
+const allAt = (counter: Counter, nonce: number): ReadonlyArray<Known> =>
+  once([...counter.cut.filter((cut) => cut.nonce === nonce), ...knownAt(counter, nonce)]);
 
 /** The hashes of what the node may have at a nonce, of what was sent there from here. */
 export const hashesAt = (counter: Counter, nonce: number): ReadonlyArray<Hash.Hash> =>
-  once([...counter.cut.filter((cut) => cut.nonce === nonce), ...knownAt(counter, nonce)]).map(
-    ({ hash }) => hash,
-  );
+  allAt(counter, nonce).map(({ hash }) => hash);
 
 /**
  * How long what the node said of a transaction is good for: two looks of a wait, in milliseconds.
@@ -514,9 +550,9 @@ const SAID_FOR = 30_000;
  * What is known of a transaction that is in no block. What is at its nonce answers for it, itself
  * or what was sent in its place: one of the two is mined there, and that says what became of it.
  *
- * It answers for as long as something is on its way to that nonce: the node may have it before it
- * says so. Then for 30 seconds after the node took it or counted it. Then the wait asks the node
- * itself, by the hashes it has and by what is pending at the nonce: tx/wait/known.ts.
+ * It answers for as long as a send has that nonce, or something is on its way there: the node may
+ * have it before it says so. Then for 30 seconds after the node took it or counted it. Then the wait
+ * asks the node itself, by the hashes it has and by what is pending at the nonce: tx/wait/known.ts.
  */
 export const word = (
   counter: Counter,
@@ -546,31 +582,21 @@ export const word = (
 export const over = (counter: Counter, { hash, nonce, became, by }: Over): number | undefined => {
   // Lost, it takes what is kept at its nonce along, whatever that is: a wait that does not know of
   // a raise asked for the first one, and the program may now sign the payment again. What another
-  // raise on its way is to replace is kept too: it would be back when that one is refused. Not an
-  // authorization: it is no payment, and the transaction it is in still waits.
+  // raise on its way is to replace is kept too: it would be back when that one is refused.
   const there = nonce === undefined ? undefined : keptAt(counter, nonce);
-  const isLost = became === "lost" && there !== undefined && !("of" in there);
+  const isLost = became === "lost" && there !== undefined;
   const kept = nonceOf(counter, hash) ?? (isLost ? nonce : undefined);
   const at = nonce ?? kept;
   if (at === undefined) return undefined;
   if (became !== "lost") {
-    const authorized = authorizedIn(counter, at);
     const settled = became === "mined" ? hash : by;
-    if (settled !== undefined && nonceOf(counter, settled) === at) {
-      mined(counter, Math.max(at, ...authorized));
-    } else {
-      mined(counter, at);
-      forget(counter, at);
-      // an authorization stands when its transaction reverted: the node says whether it was used
-      if (authorized.length > 0) doubt(counter);
-    }
+    // one that was replaced, or cut, may be the one that is mined: it took all its nonces too
+    const ours = allAt(counter, at).find((each) => each.hash === settled);
+    mined(counter, at + (ours?.count ?? 1) - 1);
+    if (ours === undefined || ours.hash !== keptAt(counter, at)?.hash) forget(counter, at);
   } else if (kept !== undefined) {
+    unmined(counter, kept);
     forget(counter, kept);
-    if (kept < counter.floor) {
-      // the node has nothing there: what was mined at it, or above, is not any more
-      counter.floor = kept;
-      doubt(counter);
-    }
     giveBack(counter, kept);
   }
   // what was cut there may be lost too
@@ -625,8 +651,8 @@ const inTurn = <A, E, R>(
   );
 
 /** Signs something and hands it over. It says what it signed just before that leaves. */
-export type Sending<A extends Kept, E, R> = (
-  leaves: (signed: Kept) => void,
+export type Sending<A extends Sent, E, R> = (
+  leaves: (signed: Sent) => void,
 ) => Effect.Effect<A, E, R>;
 
 /**
@@ -639,7 +665,7 @@ export type Sending<A extends Kept, E, R> = (
  * its answer are never sent again, but for one that replaces another: at its nonce it is no second
  * payment, and the first one must not come back.
  */
-const place = <A extends Kept, E, R>(
+const place = <A extends Sent, E, R>(
   counter: Counter,
   nonce: number,
   count: number,
@@ -654,16 +680,17 @@ const place = <A extends Kept, E, R>(
     Effect.acquireUseRelease(
       Effect.sync(() => {
         if (!nonces.every((at) => mayFollow(counter.sent.get(at), at))) return undefined;
-        const { next } = counter;
-        // one that was given back, or never handed out, is no other send's from here on
         const holes = nonces.filter((at) => dropHole(counter, at));
-        const free = nonces.filter((at) => holes.includes(at) || at >= next);
-        for (const at of nonces) {
-          counter.taken.set(at, counter.sent.get(at));
-          counter.sent.delete(at);
-        }
-        const had = nonces.filter((at) => counter.taken.get(at) !== undefined);
-        return { holes, free, had, signed: undefined as Kept | undefined };
+        // below the next one, and nothing of ours is there: another program may have used it
+        const theirs = nonces.filter(
+          (at) => at < counter.next && !holes.includes(at) && isNobodys(counter, at),
+        );
+        if (counter.handed.has(nonce)) counter.handed.set(nonce, true);
+        for (const at of nonces) counter.taken.set(at, undefined);
+        counter.taken.set(nonce, counter.sent.get(nonce));
+        counter.sent.delete(nonce);
+        const isMined = nonce < counter.floor;
+        return { holes, theirs, isMined, signed: undefined as Sent | undefined };
       }),
       (going): Effect.Effect<A | undefined, E, R> =>
         going === undefined
@@ -675,49 +702,47 @@ const place = <A extends Kept, E, R>(
         Effect.map(Clock.currentTimeMillis, (now) => {
           if (going === undefined) return;
           // read again: a wait or a reset may have forgotten it since
-          const before = nonces.map((at) => [at, counter.taken.get(at)] as const);
-          for (const [at, kept] of before) {
-            counter.taken.delete(at);
-            if (kept !== undefined) counter.sent.set(at, kept);
-          }
+          const kept = counter.taken.get(nonce);
+          for (const at of nonces) counter.taken.delete(at);
+          if (kept !== undefined) counter.sent.set(nonce, kept);
           if (Exit.isSuccess(exit)) {
-            // what was sent at the nonce of an authorization waits there until this one is mined
-            const waiting = unsure(counter, nonces.slice(1), now);
-            keep(counter, nonce, exit.value!, count);
-            counter.cut = once([...counter.cut, ...waiting]);
-            return;
+            // The node takes one where something was mined before. What was mined since says nothing
+            // of the chain: with `Tx.sync`, the answer for a nonce above may be the first one.
+            if (going.isMined) unmined(counter, nonce);
+            return keep(counter, nonce, exit.value!, count);
           }
           const { signed } = going;
           const isOut = signed !== undefined && !isRefused(exit);
           if (isOut) doubt(counter);
           if (isOut && !isTooLow(exit)) {
             // Cut short, and nobody knows whether it arrived.
-            if (isInstead) {
-              const cut = { ...signed, before: knownAt(counter, nonce) };
-              return keep(counter, nonce, cut, count);
-            }
+            if (isInstead) return keep(counter, nonce, signed, count, knownAt(counter, nonce));
             // The node may have this one, or still what was there. That is not sent again, there or
             // not: the program wanted this one in its place.
-            const old = unsure(counter, nonces, now);
             const { hash } = signed;
-            const cut =
-              hash === undefined ? [] : [{ nonce, count, hash, content: undefined, at: now }];
-            counter.cut = once([...counter.cut, ...cut, ...old]);
+            const cut = hash === undefined ? [] : [{ hash, content: undefined, count }];
+            const known = [...cut, ...unsure(counter, nonce)];
+            counter.cut = once([
+              ...counter.cut,
+              ...known.map((each) => ({ ...each, nonce, at: now })),
+            ]);
+            // one of these may authorize at a nonce that was given back since
+            counter.holes = counter.holes.filter((hole) => !isCut(counter, hole));
             return;
           }
           if (isOut) mined(counter, nonce);
           // something was cut there before, and nobody asked for it while this one was on its way
           if (nonces.some((at) => isCut(counter, at))) doubt(counter);
-          // it went nowhere: refused, cut short before it was signed, or the nonce was used by then
-          for (const [at, kept] of before) {
-            const isForgotten = kept === undefined && going.had.includes(at);
-            // one above those handed out is still that
-            if (!(going.free.includes(at) || isForgotten) || at >= counter.next) continue;
-            giveBack(counter, at);
-            // The counter never handed it out: another program, or this one before a reload, may
-            // have something there. The node says so.
-            if (!going.holes.includes(at)) doubt(counter);
-          }
+          // It went nowhere: refused, cut short before it was signed, or the nonce was used by then.
+          // What was free is free again, and what this signer had there may be over. Of any other
+          // one, nobody knows more than before.
+          const wasOurs = (at: number) =>
+            going.holes.includes(at) || (at < counter.next && !going.theirs.includes(at));
+          const back = nonces.filter((at) => wasOurs(at) && isNobodys(counter, at));
+          for (const at of back) giveBack(counter, at);
+          // Unless it was given back before, something else may be there: another program's, or one
+          // that a send of this one had meanwhile. The node says so.
+          if (back.some((at) => !going.holes.includes(at))) doubt(counter);
         }),
     ),
   );
@@ -727,7 +752,7 @@ const place = <A extends Kept, E, R>(
  * Sends something at a nonce its program chose, or that {@link take} gave, whatever is there. It
  * takes `count` nonces from there on.
  */
-export const at = <A extends Kept, E, R>(
+export const at = <A extends Sent, E, R>(
   counter: Counter,
   nonce: number,
   sending: Sending<A, E, R>,
@@ -735,12 +760,12 @@ export const at = <A extends Kept, E, R>(
 ) => place(counter, nonce, count, sending, () => true, false) as Effect.Effect<A, E, R>;
 
 /** Sends something at a nonce that was given back, unless a send came to it first. */
-export const inHole = <A extends Kept, E, R>(
+export const inHole = <A extends Sent, E, R>(
   counter: Counter,
   nonce: number,
   sending: Sending<A, E, R>,
 ) =>
-  place(counter, nonce, 1, sending, (kept, at) => kept === undefined && !isCut(counter, at), false);
+  place(counter, nonce, 1, sending, (_, at) => !isUsed(counter, at) && !isCut(counter, at), false);
 
 /**
  * Sends something in place of what was sent at a nonce, or nothing:
@@ -752,9 +777,9 @@ export const inHole = <A extends Kept, E, R>(
  * what is there is not what it `replaces`  this program sent something else since
  * ```
  *
- * The same holds at the nonces of its authorizations, where only those of what it replaces may be.
+ * The same holds at the nonces of its authorizations, unless what it replaces authorizes there.
  */
-export const instead = <A extends Kept, E, R>(
+export const instead = <A extends Sent, E, R>(
   counter: Counter,
   nonce: number,
   replaces: ReadonlyArray<Hash.Hash>,
@@ -768,44 +793,53 @@ export const instead = <A extends Kept, E, R>(
     sending,
     (kept, at) => {
       if (at < counter.closed || isAwaited(counter, at)) return false;
+      const author = authorOf(counter, at);
+      if (at > nonce && author !== undefined) return author === nonce;
       // a program that sent something itself said nothing of what it is, nor has it what was cut
       const isIts = ({ content }: Pick<Kept, "content"> | Known) =>
         content !== undefined && replaces.includes(content);
-      if (kept === undefined) return cutAt(counter, at).every(isIts);
-      return at === nonce ? isIts(kept) : "of" in kept && kept.of === nonce;
+      const isFree = kept === undefined || (at === nonce && isIts(kept));
+      return isFree && cutAt(counter, at).every(isIts);
     },
     true,
   );
 
-/** The send of a nonce went through. What it sent is kept already when the signer sent it. */
+/**
+ * The send of a nonce went through. What this signer sent there is kept already. What a program sent
+ * there itself is kept from here on.
+ */
 export const used = (counter: Counter, nonce: number, count = 1): void => {
+  const isTheirs = counter.handed.get(nonce) === false;
   for (const at of span(nonce, count)) counter.handed.delete(at);
-  if (keptAt(counter, nonce) === undefined) {
-    keep(counter, nonce, { hash: undefined, raw: undefined, isTaken: false }, count);
-  }
+  if (isTheirs) keep(counter, nonce, { hash: undefined, raw: undefined, isTaken: false }, count);
+  // what this signer sent may be lost by now, or refused, or something else in its place
+  giveBack(counter, nonce, count);
+  // the program says that its send went well: the node says whether something is there
+  if (counter.holes.includes(nonce)) doubt(counter);
 };
 
-/** Keeps what was accepted, whoever chose its nonce, with the nonces its authorizations took. */
-const keep = (counter: Counter, nonce: number, sent: Kept, count: number): void => {
+/**
+ * Keeps what was accepted, whoever chose its nonce, and how many nonces it takes. `before` is what
+ * else the node may have there.
+ */
+const keep = (
+  counter: Counter,
+  nonce: number,
+  sent: Sent,
+  count: number,
+  before: ReadonlyArray<Known> = [],
+): void => {
   // What was cut there has no nonce any more. It may still arrive, and take the place of this one: a
   // wait asks for it too. What was cut at the nonce of an authorization of this one may wait there:
   // that nonce is used only once this one is mined.
   const over = counter.cut.filter((cut) => cut.nonce === nonce);
   counter.cut = counter.cut.filter((cut) => cut.nonce !== nonce);
-  const before = once([...over, ...lateAt(counter, nonce), ...(sent.before ?? [])]);
-  counter.sent.set(nonce, before.length === 0 ? sent : { ...sent, before });
-  pass(counter, nonce);
-  for (const at of span(nonce + 1, count - 1)) {
-    counter.sent.set(at, { hash: undefined, raw: undefined, isTaken: false, of: nonce });
-    pass(counter, at);
-  }
-  if (nonce < counter.floor) {
-    // the node takes one there: what was mined at it, or above, is not any more
-    counter.floor = nonce;
-    doubt(counter);
-  }
+  const had = counter.sent.get(nonce)?.count ?? 1;
+  const all = once([...over, ...lateAt(counter, nonce), ...before]);
+  counter.sent.set(nonce, { ...sent, count, before: all });
+  for (const at of span(nonce, count)) pass(counter, at);
   // it takes the place of one that authorized more: nothing uses the nonces after its own
-  unauthorize(counter, nonce, nonce + count);
+  unauthorized(counter, nonce + count, nonce + had);
   for (const at of noncesOf(over)) giveBack(counter, at);
   // What is over is forgotten when the count is read: now and then, for a program that asks
   // nothing.
@@ -835,9 +869,11 @@ export const reset = (counter: Counter): void => {
 export const delegates = (counter: Counter): Effect.Effect<boolean, Error, Transport> =>
   Effect.suspend(() => {
     const { doubts } = counter;
+    const isWaiting = ({ count }: Pick<Known, "count">, nonce: number) =>
+      count > 1 && nonce + count > counter.floor;
     const waiting = () =>
-      [...counter.sent].some(([nonce, kept]) => "of" in kept && nonce >= counter.floor) ||
-      counter.cut.some(({ count }) => count > 1);
+      nonceWhere(counter, isWaiting) !== undefined ||
+      counter.cut.some((cut) => isWaiting(cut, cut.nonce));
     if (!waiting()) return Effect.succeed(false);
     return Effect.map(ask(getTransactionCount(counter.account, "latest")), (count) => {
       if (counter.doubts === doubts) mined(counter, count - 1);
@@ -855,6 +891,6 @@ export const gaps = (counter: Counter): Effect.Effect<ReadonlyArray<number>, Err
 /** Takes one nonce among those given back. `false` when a send took it first. */
 export const claim = (counter: Counter, nonce: number): boolean => {
   const isHole = dropHole(counter, nonce);
-  if (isHole) counter.handed.add(nonce);
+  if (isHole) counter.handed.set(nonce, false);
   return isHole;
 };

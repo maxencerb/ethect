@@ -1,19 +1,24 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { type Hash, Transport } from "../../../src/index.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { alice } from "./kit.ts";
 
-/** A node where the account is at `count`. */
-const at = (count: number) =>
-  Effect.provideService(
-    Transport.Transport,
-    Transport.Transport.of({ request: () => Effect.succeed(`0x${count.toString(16)}`) }),
+/** The counter of alice, on a node where they are at 5. It has what it is asked for, or `shows` nothing. */
+const five = <A, E>(
+  test: (counter: Counter.Counter) => Effect.Effect<A, E, Transport.Transport>,
+  node: { readonly shows: boolean } = { shows: true },
+) =>
+  Effect.flatMap(Counter.of(alice.address, 1), test).pipe(
+    Effect.provideService(
+      Transport.Transport,
+      Transport.Transport.of({
+        request: (method) =>
+          Effect.succeed(method === "eth_getTransactionByHash" && !node.shows ? null : "0x5"),
+      }),
+    ),
   );
-
-/** The counter of alice, on a node where they are at 5. */
-const five = <A, E>(test: (counter: Counter.Counter) => Effect.Effect<A, E, Transport.Transport>) =>
-  Effect.flatMap(Counter.of(alice.address, 1), test).pipe(at(5));
 
 /** A send takes its nonces once the count is read, when the counter is in doubt. */
 const take = (counter: Counter.Counter, count?: number) =>
@@ -21,17 +26,53 @@ const take = (counter: Counter.Counter, count?: number) =>
 
 const hashOf = (byte: string) => `0x${byte.repeat(32)}` as Hash.Hash;
 
-/** A node accepted a transaction that takes `count` nonces, and its send is over. */
-const accepted = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
-  Counter.at(
-    counter,
-    nonce,
-    () => Effect.succeed({ hash, raw: undefined, isTaken: false }),
-    count,
-  ).pipe(Effect.tap(() => Effect.sync(() => Counter.used(counter, nonce, count))));
+/** A node accepts a transaction that takes `count` nonces. */
+const sends = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
+  Counter.at(counter, nonce, () => Effect.succeed({ hash, raw: undefined, isTaken: false }), count);
 
-/** The nonces something is kept at. */
-const kept = ({ sent }: Counter.Counter) => [...sent.keys()].sort((a, b) => a - b);
+/** The same, and its send is over. */
+const accepted = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
+  Effect.tap(sends(counter, nonce, count, hash), () =>
+    Effect.sync(() => Counter.used(counter, nonce, count)),
+  );
+
+/** What a node was given, and has not said that it took. */
+const signed = { hash: hashOf("dd"), raw: "0x", at: Number.NEGATIVE_INFINITY } as const;
+
+/** Sends something with one of the functions of the counter. */
+type Sends = (
+  sending: Counter.Sending<typeof signed, string, never>,
+) => Effect.Effect<unknown, string>;
+
+/** A send that is on its way: what makes the node refuse it, or accept it. */
+const onItsWay = Effect.fnUntraced(function* (send: Sends) {
+  const answer = yield* Deferred.make<typeof signed, string>();
+  const sent = yield* Effect.forkChild(Effect.exit(send(() => Deferred.await(answer))));
+  yield* Effect.yieldNow;
+  return {
+    refuse: Effect.andThen(Deferred.fail(answer, "not signed"), Fiber.join(sent)),
+    accept: Effect.andThen(Deferred.succeed(answer, signed), Fiber.join(sent)),
+  };
+});
+
+/** A send that is cut once it left, and what happens in between. */
+const cut = Effect.fnUntraced(function* (send: Sends, meanwhile = () => {}) {
+  const leaving: Counter.Sending<never, never, never> = (leaves) =>
+    Effect.andThen(
+      Effect.sync(() => leaves(signed)),
+      Effect.never,
+    );
+  const sent = yield* Effect.forkChild(send(leaving));
+  yield* Effect.yieldNow;
+  meanwhile();
+  yield* Fiber.interrupt(sent);
+});
+
+/** The nonces of what is kept, with those of its authorizations. */
+const kept = ({ sent }: Counter.Counter) =>
+  [...sent]
+    .flatMap(([nonce, { count }]) => Array.from({ length: count }, (_, after) => nonce + after))
+    .sort((a, b) => a - b);
 
 describe("the nonces of a transaction that authorizes", () => {
   it.effect(
@@ -40,9 +81,7 @@ describe("the nonces of a transaction that authorizes", () => {
       five((counter) =>
         Effect.gen(function* () {
           yield* Counter.settle(counter);
-          const chosen = yield* Deferred.make<never>();
-          yield* Effect.forkChild(Counter.at(counter, 6, () => Deferred.await(chosen)));
-          yield* Effect.yieldNow;
+          yield* onItsWay((sending) => Counter.at(counter, 6, sending));
           assert.strictEqual(yield* Counter.peek(counter, 2), 7);
           assert.deepStrictEqual([yield* take(counter, 2), yield* take(counter)], [7, 5]);
           assert.strictEqual(yield* take(counter), 9);
@@ -50,7 +89,7 @@ describe("the nonces of a transaction that authorizes", () => {
       ),
   );
 
-  it.effect("are given to what replaces it, unless the program sent something at the second", () =>
+  it.effect("are given to what replaces it, whatever the program sent at the second", () =>
     five((counter) =>
       Effect.gen(function* () {
         const content = hashOf("cc");
@@ -61,9 +100,29 @@ describe("the nonces of a transaction that authorizes", () => {
         yield* Counter.at(counter, 5, sending, 2);
         assert.isDefined(yield* instead);
         assert.deepStrictEqual(kept(counter), [5, 6]);
-        yield* accepted(counter, 6);
-        assert.isUndefined(yield* instead);
+        yield* accepted(counter, 6, 1, hashOf("66"));
+        assert.isDefined(yield* instead);
+        assert.deepStrictEqual(Counter.hashesAt(counter, 6), [hashOf("66")]);
         assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
+  it.effect("are not given to more fees when another transaction has one of them", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        const content = hashOf("cc");
+        const pays = () =>
+          Effect.succeed({ hash: hashOf("bb"), raw: undefined, isTaken: false, content });
+        // two payments that do the same: the second is no part of the first
+        yield* Counter.at(counter, 5, pays);
+        yield* Counter.at(counter, 6, pays);
+        assert.isUndefined(yield* Counter.instead(counter, 5, [content], pays, 2));
+        // and one that authorizes at 8 already
+        yield* accepted(counter, 6, 3);
+        yield* Counter.at(counter, 7, pays);
+        assert.isUndefined(yield* Counter.instead(counter, 7, [content], pays, 2));
+        assert.isDefined(yield* Counter.instead(counter, 7, [content], pays));
       }),
     ),
   );
@@ -141,6 +200,39 @@ describe("the nonces of a transaction that authorizes", () => {
     ),
   );
 
+  it.effect("are nobody else's while one that authorizes nothing is on its way in its place", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter, 2);
+        yield* accepted(counter, 5, 2);
+        const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        Counter.doubt(counter);
+        assert.strictEqual(yield* take(counter), 7);
+        yield* refuse;
+        assert.deepStrictEqual([kept(counter), counter.holes], [[5, 6], []]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "replaced by one that authorizes nothing: what was cut at the second is asked for",
+    () =>
+      five(
+        (counter) =>
+          Effect.gen(function* () {
+            yield* cut((sending) => Counter.at(counter, 6, sending));
+            // the count is read while one that authorizes at 6 is on its way: nobody asks for the other
+            const sent = { hash: hashOf("aa"), raw: undefined, isTaken: false } as const;
+            yield* Counter.at(counter, 5, () => Effect.as(Counter.settle(counter), sent), 2);
+            assert.isFalse(Counter.inDoubt(counter));
+            yield* accepted(counter, 5, 1, hashOf("bb"));
+            yield* TestClock.adjust("4 seconds");
+            assert.strictEqual(yield* take(counter), 6);
+          }),
+        { shows: false },
+      ),
+  );
+
   it.effect("are all kept: the first of two is replaced, and gives its second nonce back", () =>
     five((counter) =>
       Effect.gen(function* () {
@@ -197,6 +289,18 @@ describe("the nonces of a transaction that authorizes", () => {
     },
   );
 
+  it.effect("are on their way too when its send was cut", () => {
+    let mined = 5;
+    const node = Transport.Transport.of({ request: () => Effect.succeed(`0x${mined}`) });
+    return Effect.gen(function* () {
+      const counter = yield* Counter.of(alice.address, 1);
+      yield* cut((sending) => Counter.at(counter, 5, sending, 2));
+      assert.isTrue(yield* Counter.delegates(counter));
+      mined = 7;
+      assert.isFalse(yield* Counter.delegates(counter));
+    }).pipe(Effect.provideService(Transport.Transport, node));
+  });
+
   it.effect("are used by its authorizations once it is mined, and not only its own", () =>
     five((counter) =>
       Effect.gen(function* () {
@@ -212,12 +316,29 @@ describe("the nonces of a transaction that authorizes", () => {
   it.effect("are given back when a reorg took it out, and something else is sent at its own", () =>
     five((counter) =>
       Effect.gen(function* () {
-        yield* take(counter, 2);
+        assert.deepStrictEqual([yield* take(counter, 2), yield* take(counter)], [5, 7]);
         yield* accepted(counter, 5, 2);
-        Counter.over(counter, { hash: hashOf("aa"), became: "mined" });
+        yield* accepted(counter, 7, 1, hashOf("77"));
+        Counter.over(counter, { hash: hashOf("77"), became: "mined" });
         // the node takes one at 5: nothing is mined there any more, nor above it
         yield* accepted(counter, 5, 1, hashOf("bb"));
-        assert.strictEqual(yield* take(counter), 6);
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [6, 8]);
+      }),
+    ),
+  );
+
+  it.effect("are both given back when a reorg took it out, and nobody has it any more", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual([yield* take(counter, 2), yield* take(counter)], [5, 7]);
+        yield* accepted(counter, 5, 2);
+        yield* accepted(counter, 7, 1, hashOf("77"));
+        Counter.over(counter, { hash: hashOf("77"), became: "mined" });
+        Counter.over(counter, { hash: hashOf("aa"), became: "lost" });
+        assert.deepStrictEqual(
+          [yield* take(counter), yield* take(counter), yield* take(counter)],
+          [5, 6, 8],
+        );
       }),
     ),
   );
@@ -254,13 +375,11 @@ describe("the nonces of a transaction that authorizes", () => {
           yield* take(counter, 2);
           yield* Counter.at(counter, 5, () => Effect.succeed(first), 2);
           Counter.used(counter, 5, 2);
-          const refused = yield* Deferred.make<never, string>();
-          const raise = Counter.instead(counter, 5, [content], () => Deferred.await(refused), 2);
-          const raising = yield* Effect.forkChild(Effect.exit(raise));
-          yield* Effect.yieldNow;
+          const { refuse } = yield* onItsWay((sending) =>
+            Counter.instead(counter, 5, [content], sending, 2),
+          );
           Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "lost" });
-          yield* Deferred.fail(refused, "not signed");
-          yield* Fiber.join(raising);
+          yield* refuse;
           assert.deepStrictEqual([kept(counter), counter.holes], [[], [5, 6]]);
           assert.isFalse(yield* Counter.delegates(counter));
           assert.strictEqual(yield* take(counter, 2), 5);
@@ -280,18 +399,43 @@ describe("the nonces of a transaction that authorizes", () => {
     ),
   );
 
+  it.effect("are given back at the end of its send, when something took its place meanwhile", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        // a strategy of the program that holds its nonces until the transaction is mined
+        assert.strictEqual(yield* take(counter, 2), 5);
+        yield* sends(counter, 5, 2);
+        yield* sends(counter, 5, 1, hashOf("bb"));
+        Counter.used(counter, 5, 2);
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [6, 7]);
+      }),
+    ),
+  );
+
+  it.effect("are not free once a send at its own is cut, and the node may have either", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter, 2);
+        // nobody said that the node took it
+        yield* Counter.at(counter, 5, () => Effect.succeed({ ...signed, hash: hashOf("aa") }), 2);
+        yield* Counter.at(counter, 5, () => Effect.succeed({ ...signed, hash: hashOf("bb") }));
+        Counter.used(counter, 5, 2);
+        assert.deepStrictEqual(counter.holes, [6]);
+        yield* cut((sending) => Counter.at(counter, 5, sending));
+        assert.deepStrictEqual(counter.holes, []);
+        assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
   it.effect("are asked of the node when they come back and were never handed out", () =>
     five((counter) =>
       Effect.gen(function* () {
         yield* Counter.settle(counter);
-        const refused = yield* Deferred.make<never, string>();
-        const sending = Counter.at(counter, 5, () => Deferred.await(refused), 2);
-        const sent = yield* Effect.forkChild(Effect.exit(sending));
-        yield* Effect.yieldNow;
+        const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 5, sending, 2));
         assert.strictEqual(yield* take(counter), 7);
         assert.isFalse(Counter.inDoubt(counter));
-        yield* Deferred.fail(refused, "not signed");
-        yield* Fiber.join(sent);
+        yield* refuse;
         assert.isTrue(Counter.inDoubt(counter));
         assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
       }),
@@ -349,8 +493,9 @@ describe("what was accepted at the nonce of an authorization, before the one tha
       Effect.gen(function* () {
         yield* both(counter);
         yield* accepted(counter, 5, 1, hashOf("55"));
-        assert.deepStrictEqual(counter.holes, []);
-        assert.isTrue(Counter.inDoubt(counter));
+        assert.deepStrictEqual([kept(counter), counter.holes], [[5, 6], []]);
+        assert.deepStrictEqual(Counter.hashesAt(counter, 6), [hashOf("66")]);
+        assert.isFalse(Counter.inDoubt(counter));
       }),
     ),
   );
@@ -366,11 +511,174 @@ describe("what was accepted at the nonce of an authorization, before the one tha
     ),
   );
 
+  it.effect("is a program's own, which has no hash: its nonce is nobody else's", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+        yield* accepted(counter, 5);
+        Counter.used(counter, 6);
+        yield* accepted(counter, 5, 2, hashOf("bb"));
+        yield* accepted(counter, 5, 1, hashOf("cc"));
+        assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
+  it.effect("is what a relay took, and never shows: its nonce is nobody else's", () =>
+    five(
+      (counter) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+          yield* accepted(counter, 5);
+          yield* Counter.at(counter, 6, () =>
+            Effect.succeed({ hash: hashOf("66"), raw: undefined, isTaken: true }),
+          );
+          Counter.used(counter, 6);
+          yield* accepted(counter, 5, 2, hashOf("bb"));
+          yield* accepted(counter, 5, 1, hashOf("cc"));
+          yield* TestClock.adjust("4 seconds");
+          assert.strictEqual(yield* take(counter), 7);
+        }),
+      { shows: false },
+    ),
+  );
+
+  it.effect("is lost: the authorization still has its nonce", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter, 2);
+        yield* accepted(counter, 5, 2);
+        yield* accepted(counter, 6, 1, hashOf("66"));
+        Counter.over(counter, { hash: hashOf("66"), nonce: 6, became: "lost" });
+        assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
   it.effect("is over once that one is mined", () =>
     five((counter) =>
       Effect.gen(function* () {
         yield* both(counter);
         Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "mined" });
+        assert.deepStrictEqual([counter.floor, counter.cut], [7, []]);
+      }),
+    ),
+  );
+});
+
+describe("what a node may have at a nonce, once something else is sent there", () => {
+  const first = { hash: hashOf("aa"), raw: "0x" } as const;
+
+  it.effect("is the new one alone, when the node said that it took the first one", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* Counter.at(counter, 5, () => Effect.succeed({ ...first, at: 0 }));
+        yield* accepted(counter, 5, 1, hashOf("bb"));
+        assert.deepStrictEqual(Counter.hashesAt(counter, 5), [hashOf("bb")]);
+      }),
+    ),
+  );
+
+  it.effect("is either one, when nobody said that", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        const at = Number.NEGATIVE_INFINITY;
+        yield* Counter.at(counter, 5, () => Effect.succeed({ ...first, at }));
+        yield* accepted(counter, 5, 1, hashOf("bb"));
+        assert.deepStrictEqual(Counter.hashesAt(counter, 5), [hashOf("aa"), hashOf("bb")]);
+      }),
+    ),
+  );
+
+  it.effect("is not what a relay took: that one keeps its nonce when the other is cut", () =>
+    five(
+      (counter) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* take(counter), 5);
+          yield* Counter.at(counter, 5, () =>
+            Effect.succeed({ hash: hashOf("aa"), raw: undefined, isTaken: true }),
+          );
+          Counter.used(counter, 5);
+          yield* cut((sending) => Counter.at(counter, 5, sending));
+          yield* TestClock.adjust("4 seconds");
+          assert.strictEqual(yield* take(counter), 6);
+        }),
+      { shows: false },
+    ),
+  );
+});
+
+describe("what is known to be mined", () => {
+  const content = hashOf("cc");
+
+  it.effect("stays so when the answer for a nonce below comes later: `Tx.sync` has both", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+        const { accept } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        yield* accepted(counter, 6, 1, hashOf("66"));
+        Counter.over(counter, { hash: hashOf("66"), nonce: 6, became: "mined" });
+        yield* accept;
+        assert.deepStrictEqual([counter.floor, kept(counter)], [7, [5, 6]]);
+        assert.isFalse(Counter.inDoubt(counter));
+      }),
+    ),
+  );
+
+  it.effect("stays so when more fees for it are cut once it is mined", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* take(counter), 5);
+        yield* Counter.at(counter, 5, () => Effect.succeed({ ...signed, content }));
+        yield* cut(
+          (sending) => Counter.instead(counter, 5, [content], sending),
+          () => Counter.over(counter, { hash: signed.hash, nonce: 5, became: "mined" }),
+        );
+        assert.strictEqual(counter.floor, 6);
+      }),
+    ),
+  );
+
+  it.effect("is not so any more when the node takes one below it: the chain went back", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* take(counter), 5);
+        yield* accepted(counter, 5);
+        Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "mined" });
+        yield* accepted(counter, 5, 1, hashOf("bb"));
+        assert.strictEqual(counter.floor, 5);
+        assert.isTrue(Counter.inDoubt(counter));
+      }),
+    ),
+  );
+
+  it.effect("is one that authorizes, and more fees for it were cut: it took its nonces", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        const first = { ...signed, hash: hashOf("aa"), content };
+        yield* take(counter, 2);
+        yield* Counter.at(counter, 5, () => Effect.succeed(first), 2);
+        yield* cut((sending) => Counter.instead(counter, 5, [content], sending));
+        Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "mined" });
+        assert.strictEqual(counter.floor, 7);
+        // nor is the other one sent again after a reorg: it may be a cancellation
+        assert.deepStrictEqual(kept(counter), []);
+      }),
+    ),
+  );
+
+  it.effect("is one that authorizes, and was cut itself: it took its nonces", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* take(counter), 5);
+        yield* Counter.at(counter, 5, () => Effect.succeed({ ...signed, hash: hashOf("aa") }));
+        yield* cut((sending) => Counter.at(counter, 5, sending, 2));
+        Counter.over(counter, {
+          hash: hashOf("aa"),
+          nonce: 5,
+          became: "outrun",
+          by: signed.hash,
+        });
         assert.deepStrictEqual([counter.floor, counter.cut], [7, []]);
       }),
     ),
@@ -384,28 +692,52 @@ describe("a nonce that a send has, while the program sends something else there"
     Counter.at(counter, 5, () =>
       Effect.succeed({ hash: hashOf("aa"), raw: undefined, isTaken: false, content }),
     );
-  /** More fees for it, on their way until they are refused. */
-  const raised = Effect.fnUntraced(function* (counter: Counter.Counter) {
-    const refused = yield* Deferred.make<never, string>();
-    const raise = Counter.instead(counter, 5, [content], () => Deferred.await(refused));
-    const raising = yield* Effect.forkChild(Effect.exit(raise));
-    yield* Effect.yieldNow;
-    return Effect.andThen(Deferred.fail(refused, "not signed"), Fiber.join(raising));
-  });
 
   it.effect("ends without it, and more fees for the other one are refused: that one stays", () =>
     five((counter) =>
       Effect.gen(function* () {
         assert.strictEqual(yield* take(counter), 5);
         yield* chosen(counter);
-        const refusing = yield* raised(counter);
+        const { refuse } = yield* onItsWay((sending) =>
+          Counter.instead(counter, 5, [content], sending),
+        );
         Counter.release(counter, 5);
         assert.deepStrictEqual(counter.holes, []);
-        yield* refusing;
+        yield* refuse;
         assert.deepStrictEqual([kept(counter), counter.holes], [[5], []]);
         assert.strictEqual(yield* take(counter), 6);
       }),
     ),
+  );
+
+  it.effect("ends without it, and then the other one is refused: it is given back", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* take(counter, 2), 5);
+        const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        Counter.release(counter, 5, 2);
+        assert.deepStrictEqual(counter.holes, [6]);
+        yield* refuse;
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "ends with something of the program's own there, and then the other one is refused",
+    () => {
+      let count = 5;
+      const node = Transport.Transport.of({ request: () => Effect.succeed(`0x${count}`) });
+      return Effect.gen(function* () {
+        const counter = yield* Counter.of(alice.address, 1);
+        assert.strictEqual(yield* take(counter), 5);
+        const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        count = 6;
+        Counter.used(counter, 5);
+        yield* refuse;
+        assert.strictEqual(yield* take(counter), 6);
+      }).pipe(Effect.provideService(Transport.Transport, node));
+    },
   );
 
   it.effect("the other one is refused: nobody else is given it, whatever the node counts", () =>
@@ -417,6 +749,208 @@ describe("a nonce that a send has, while the program sends something else there"
         assert.strictEqual(yield* take(counter), 6);
         Counter.release(counter, 5);
         assert.strictEqual(yield* take(counter), 5);
+      }),
+    ),
+  );
+});
+
+describe("a send that a program ends well, whatever became of what it sent", () => {
+  const fates = {
+    "is cut once it left, and never arrives": (counter: Counter.Counter) =>
+      cut((sending) => Counter.at(counter, 5, sending)),
+    "is cut before it leaves": (counter: Counter.Counter) =>
+      Effect.gen(function* () {
+        const sending = yield* Effect.forkChild(Counter.at(counter, 5, () => Effect.never));
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(sending);
+      }),
+    "is refused": (counter: Counter.Counter) =>
+      Effect.exit(Counter.at(counter, 5, () => Effect.fail("not signed"))),
+  };
+
+  for (const [what, sending] of Object.entries(fates)) {
+    it.effect(`${what}: its nonce is the next one's`, () =>
+      five(
+        (counter) =>
+          Effect.gen(function* () {
+            assert.strictEqual(yield* take(counter), 5);
+            yield* sending(counter);
+            Counter.used(counter, 5);
+            yield* TestClock.adjust("4 seconds");
+            assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+          }),
+        { shows: false },
+      ),
+    );
+  }
+});
+
+describe("a send that a program ends well, when this signer sent nothing and the program did", () => {
+  it.effect("leaves its nonce to what the program sent: the node counts it", () => {
+    let count = 5;
+    const node = Transport.Transport.of({ request: () => Effect.succeed(`0x${count}`) });
+    return Effect.gen(function* () {
+      const counter = yield* Counter.of(alice.address, 1);
+      assert.strictEqual(yield* take(counter), 5);
+      yield* Effect.exit(Counter.at(counter, 5, () => Effect.fail("not signed")));
+      count = 6;
+      Counter.used(counter, 5);
+      assert.strictEqual(yield* take(counter), 6);
+    }).pipe(Effect.provideService(Transport.Transport, node));
+  });
+});
+
+describe("a nonce that this signer never had", () => {
+  it.effect("is not the next one's when the node refuses something there", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        // another program sent at 5 and 6, and the node does not count what waits
+        yield* accepted(counter, 7);
+        yield* Effect.exit(Counter.at(counter, 6, () => Effect.fail("underpriced")));
+        assert.strictEqual(yield* take(counter), 8);
+      }),
+    ),
+  );
+});
+
+describe("a send that was cut, and the node does not show it", () => {
+  it.effect("something is refused at its nonce by then: the node is asked again", () => {
+    const node = { shows: false };
+    return five(
+      (counter) =>
+        Effect.gen(function* () {
+          yield* take(counter);
+          yield* cut((sending) => Counter.at(counter, 5, sending));
+          Counter.release(counter, 5);
+          const next = yield* Effect.forkChild(take(counter));
+          yield* TestClock.adjust("1 second");
+          const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+          yield* TestClock.adjust("2 seconds");
+          assert.strictEqual(yield* Fiber.join(next), 6);
+          // it arrived late, and that is why the other one is refused
+          node.shows = true;
+          yield* refuse;
+          assert.strictEqual(yield* take(counter), 7);
+        }),
+      node,
+    );
+  });
+});
+
+describe("what a wait hears of a transaction that is lost", () => {
+  it.effect("that a send has its nonce now, until that send is over", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        const lost = { hash: hashOf("aa"), nonce: 5 };
+        const word = () => Counter.word(counter, lost, 0);
+        yield* accepted(counter, 5);
+        Counter.over(counter, { ...lost, became: "lost", by: undefined });
+        assert.isUndefined(word());
+        assert.strictEqual(yield* take(counter), 5);
+        assert.strictEqual(word(), "here");
+        Counter.release(counter, 5);
+        assert.isUndefined(word());
+      }),
+    ),
+  );
+});
+
+describe("a nonce that was given back, once nothing above it is left", () => {
+  /** 5 is given back, and 6 is lost: once the count is read, the counter starts again at 5. */
+  const lost = Effect.fnUntraced(function* (counter: Counter.Counter) {
+    assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+    yield* accepted(counter, 6);
+    Counter.release(counter, 5);
+    Counter.over(counter, { hash: hashOf("aa"), nonce: 6, became: "lost", by: undefined });
+    Counter.doubt(counter);
+    yield* Counter.settle(counter);
+    assert.strictEqual(yield* Counter.peek(counter), 5);
+  });
+
+  it.effect("is the next one's when the program sends above it, and what is lost is not", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* lost(counter);
+        yield* accepted(counter, 6, 1, hashOf("bb"));
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 7]);
+      }),
+    ),
+  );
+
+  it.effect("is the next one's too when something was refused there meanwhile", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* lost(counter);
+        yield* Effect.exit(Counter.at(counter, 5, () => Effect.fail("not signed")));
+        yield* accepted(counter, 6, 1, hashOf("bb"));
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 7]);
+      }),
+    ),
+  );
+
+  it.effect("is the next one's when the count is read while something is on its way above it", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* lost(counter);
+        const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 7, sending));
+        Counter.doubt(counter);
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 6]);
+        yield* refuse;
+        assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
+  it.effect("is the next one's when it was lost while more fees for it were on their way", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter);
+        yield* accepted(counter, 5);
+        const { refuse } = yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "lost" });
+        Counter.doubt(counter);
+        yield* Counter.settle(counter);
+        yield* refuse;
+        yield* accepted(counter, 6, 1, hashOf("bb"));
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [5, 7]);
+      }),
+    ),
+  );
+
+  it.effect("is not to be filled: nothing waits for it", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        for (const nonce of [5, 6, 7]) assert.strictEqual(yield* take(counter), nonce);
+        yield* accepted(counter, 6);
+        Counter.release(counter, 5);
+        Counter.release(counter, 7);
+        assert.deepStrictEqual([yield* Counter.gaps(counter), counter.holes], [[5], [5, 7]]);
+      }),
+    ),
+  );
+
+  it.effect("is not to be filled either while something is on its way there", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* Counter.settle(counter);
+        yield* onItsWay((sending) => Counter.at(counter, 5, sending));
+        // it needs two in a row, and passes over 5
+        assert.strictEqual(yield* take(counter, 2), 6);
+        yield* accepted(counter, 6, 2);
+        assert.deepStrictEqual([yield* Counter.gaps(counter), counter.holes], [[], []]);
+      }),
+    ),
+  );
+
+  it.effect("is not one that the program passed over itself", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* lost(counter);
+        yield* accepted(counter, 9, 1, hashOf("bb"));
+        assert.deepStrictEqual(
+          [yield* take(counter), yield* take(counter), yield* take(counter)],
+          [5, 6, 10],
+        );
       }),
     ),
   );

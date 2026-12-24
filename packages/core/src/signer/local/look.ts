@@ -17,8 +17,9 @@
  *                                               said for 3 seconds
  *     an error that is no refusal               the look ends with it: it says nothing of the bytes
  *   sent through a `Tx.Broadcast` of yours      nothing: the node was never given it
- *   taken by an authorization in one of ours    nothing: it goes with that one. Unless the nonce of
- *                                               that one is mined, and this one is not used: a gap.
+ *   taken by an authorization in one of ours    nothing: it goes with that one, whatever else was
+ *                                               sent there. Unless that one is mined, and this nonce
+ *                                               is not used. Then it is as any other.
  *                                               eth_getTransactionCount(account, "latest")
  *   nothing of ours                             a gap: another program sent it, or a nonce above it
  *                                               was set by hand
@@ -62,30 +63,32 @@ const GOOD_FOR = 10_000;
 /** How long a warning is good for, in milliseconds. */
 const WARNED_FOR = 60_000;
 
+/** What the node has at the nonce of what is sent to it again. */
+type Found = "there" | "mined" | "taken" | RpcError;
+
 /**
- * Sends a transaction to the node again: whether the node has that one now, or something else at
- * its nonce. The refusal, when it has nothing there.
+ * Sends a transaction to the node again: whether the node has that one now, or something is mined
+ * at its nonce, or something else waits there. The refusal, when it has nothing there.
  */
 const again = (
   counter: Counter.Counter,
   nonce: number,
   raw: Hex.Hex,
-): Effect.Effect<"there" | "taken" | RpcError, Error, Transport> =>
+): Effect.Effect<Found, Error, Transport> =>
   heardAgain(ask(sendRawTransaction(raw))).pipe(
     Effect.as("there" as const),
-    Effect.catchTag("RpcError", (error): Effect.Effect<"there" | "taken" | RpcError, RpcError> => {
+    Effect.catchTag("RpcError", (error): Effect.Effect<Found, RpcError> => {
       // too many requests, or no time: the node said nothing of the transaction
       const isSaid = Refusals.isRefusal(error, "eth_sendRawTransaction") && !isRateLimited(error);
       if (!isSaid && !Refusals.isUnknown(error)) return Effect.fail(error);
       const refusal = Refusals.of(error);
+      if (refusal === "alreadyKnown") return Effect.succeed("there");
       if (refusal === "nonceTooLow") {
         Counter.mined(counter, nonce);
-        Counter.forget(counter, nonce);
+        return Effect.succeed("mined");
       }
-      if (refusal === "alreadyKnown") return Effect.succeed("there");
       // "busy": it has another one of an account that delegates, and takes this one after it
-      const isTaken =
-        refusal === "nonceTooLow" || refusal === "replacementUnderpriced" || refusal === "busy";
+      const isTaken = refusal === "replacementUnderpriced" || refusal === "busy";
       return Effect.succeed(isTaken ? "taken" : error);
     }),
     // nobody says whether the node has it now: the next send looks before it leaves
@@ -103,23 +106,26 @@ const search = Effect.fnUntraced(function* (
   const back: Array<Hash.Hash> = [];
   for (let nonce = count; nonce < end; nonce++) {
     if (Counter.isAwaited(counter, nonce) || Counter.isCut(counter, nonce)) continue;
-    const before = counter.sent.get(nonce);
-    // The transaction it is in may only wait: the node counts that one, and what it authorizes
-    // later. Mined, both are counted at once: a count that stops here says that it never will be.
-    if (nonce === count && before !== undefined && "of" in before) {
+    const author = Counter.authorOf(counter, nonce);
+    if (author !== undefined) {
+      // The transaction it is in may only wait: the node counts that one, and what it authorizes
+      // later. Mined, both are counted at once: a count that stops here says that it never will be.
+      if (nonce > count) continue;
       const mined = yield* ask(getTransactionCount(counter.account, "latest"));
-      if (mined === nonce) Counter.unauthorize(counter, before.of, nonce);
+      if (mined !== nonce) continue;
+      Counter.unauthorize(counter, author, nonce);
     }
     const kept = counter.sent.get(nonce);
     if (kept === undefined) gaps.push({ nonce });
     // what is above a gap waits for it, on the node or not: it is looked at once that is filled
     if (kept?.raw === undefined || gaps.length > 0 || now - kept.at < GOOD_FOR) continue;
-    const answer = yield* again(counter, nonce, kept.raw);
-    if (answer === "there") {
-      kept.at = now;
-      back.push(kept.hash);
-    } else if (answer !== "taken") {
-      gaps.push({ nonce, refused: { hash: kept.hash, error: answer } });
+    const found = yield* again(counter, nonce, kept.raw);
+    // Mined, it is this one most of the time, a moment ago: it stays, for a reorg. When it is
+    // another one, a wait says so.
+    if (found === "there" || found === "mined") kept.at = now;
+    if (found === "there") back.push(kept.hash);
+    if (typeof found === "object") {
+      gaps.push({ nonce, refused: { hash: kept.hash, error: found } });
     }
   }
   if (back.length > 0) {

@@ -88,16 +88,22 @@ export const OwnFate = Context.Reference<Fate | undefined>("test/OwnFate", {
 export const make = () => {
   const blocks: Array<Mined> = [];
   const pool = new Map<number, Entry>();
-  /** Every transaction the node took, in order, and how many it had taken when that one left. */
+  /** Every transaction that left for the node, in order, and how many it had taken by then. */
+  const sent: Array<Entry & { readonly left: number }> = [];
+  /** Those the node took. */
   const taken: Array<Entry & { readonly left: number }> = [];
   /** Which of them took the place of one that waited, and of which. */
   const instead = new Map<number, Entry>();
+  /** Which of them share a nonce with others that waited, at the nonce of an authorization. */
+  const sharing = new Map<number, ReadonlyArray<Entry>>();
   /** What left the program and has not arrived, by its value. */
   const arriving = new Set<bigint>();
   /** What it said that it took, to a program that still listened, by its value. */
   const accepted = new Set<bigint>();
   /** The nonces it said were too low. */
   const used = new Set<number>();
+  /** What a reorg took out of a block last, by each nonce that it takes. */
+  const takenBack = new Map<number, Entry>();
   /** What was logged. */
   const logs: Array<string> = [];
   let forks = 0;
@@ -142,6 +148,12 @@ export const make = () => {
       return Effect.fail(refusal("replacement transaction underpriced"));
     }
     if (old !== undefined) instead.set(taken.length, old);
+    const isBeside = ({ nonce, takes }: Entry) =>
+      nonce >= countOf(blocks) &&
+      nonce !== entry.nonce &&
+      nonce < entry.nonce + entry.takes &&
+      entry.nonce < nonce + takes;
+    sharing.set(taken.length, [...pool.values()].filter(isBeside));
     pool.set(entry.nonce, entry);
     taken.push({ ...entry, left });
     return Effect.succeed(entry.hash);
@@ -282,10 +294,12 @@ export const make = () => {
           const isSlow = method === "eth_estimateGas" && measuresIn > 0;
           return isSlow ? Effect.delay(answered, measuresIn) : answered;
         }
-        if (loses) return Effect.never;
         const raw = given[0] as Hex.Hex;
-        const { value } = read(raw);
+        const entry = read(raw);
         const left = taken.length;
+        sent.push({ ...entry, left });
+        if (loses) return Effect.never;
+        const { value } = entry;
         arriving.add(value);
         const taking = Effect.suspend(() => {
           arriving.delete(value);
@@ -337,9 +351,12 @@ export const make = () => {
       return new Set([...entries.map(({ value }) => value), ...arriving]);
     },
     accepted,
+    sent,
     taken,
     instead,
+    sharing,
     used,
+    takenBack,
     /** What the chain has of alice's, in order. */
     chain: () => blocks.flatMap(({ entries }) => entries),
     /** A block with all of the pool that can be in it. */
@@ -356,6 +373,9 @@ export const make = () => {
     /** Takes the last blocks back, for as many empty ones. The pool may have what was in them again. */
     reorg: (depth: number, isKept: boolean) => {
       const gone = blocks.splice(blocks.length - depth).flatMap(({ entries }) => entries);
+      for (const entry of gone) {
+        for (let at = 0; at < entry.takes; at++) takenBack.set(entry.nonce + at, entry);
+      }
       forks++;
       for (let number = 0; number < depth; number++) add([]);
       if (!isKept) return;

@@ -576,6 +576,43 @@ describe("a raise that is cut, and arrives after what the program sent there nex
   });
 });
 
+describe("a payment that delegates, and is lost above one that was cut", () => {
+  for (const counts of [true, false]) {
+    const where = `on a node that counts ${counts ? "with" : "without"} its pool`;
+    it.effect(`is sent again at its nonce, and the next one has the other, ${where}`, () => {
+      const node = Ledger.make();
+      node.state.counts = counts;
+      return Effect.gen(function* () {
+        assert.strictEqual(yield* pays(1n, set), 0);
+        node.mine();
+        node.state.answersIn = 5_000;
+        const cut = yield* Effect.forkChild(send(set, 2n));
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.interrupt(cut);
+        node.state.answersIn = 0;
+        const delegates = yield* go(delegating());
+        // the node starts again, with neither
+        node.forget(0);
+        node.forget(0);
+        const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(delegates)));
+        for (let block = 0; block < 40 && waiting.pollUnsafe() === undefined; block++) {
+          yield* TestClock.adjust("12 seconds");
+          node.mine();
+        }
+        const lost = yield* go(Fiber.join(waiting));
+        assert.isTrue(lost._tag === "TxLost" && lost.nonce === 2);
+        yield* go(delegating({ ...set, ...more, nonce: 2 }));
+        assert.strictEqual(yield* pays(3n, set), 1);
+        node.mine();
+        assert.deepStrictEqual(
+          node.chain().map(({ value }) => value),
+          [1n, 3n, 100n],
+        );
+      }).pipe(Effect.provide(Alice), node.provide);
+    });
+  }
+});
+
 describe("a payment that waits at the nonce of an authorization", () => {
   for (const counts of [true, false]) {
     const where = `on a node that counts ${counts ? "with" : "without"} its pool`;

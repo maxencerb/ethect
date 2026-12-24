@@ -3,9 +3,10 @@ import { Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Signer, Transport, Tx } from "../../../src/index.ts";
 import { Synced } from "../../../src/internal/synced.ts";
+import * as Counter from "../../../src/signer/local/counter.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
-import { Alice, alice, bob, keyOf, pay } from "./kit.ts";
+import { Alice, alice, ANVIL, bob, keyOf, pay } from "./kit.ts";
 import * as Ledger from "./ledger.ts";
 
 // Whatever a program, its node and the chain do, in any order: a payment is paid once at most, and
@@ -136,8 +137,8 @@ const run = Effect.fnUntraced(function* (
     ...(counts ? [] : ["counts without its pool"]),
   ];
   const payments: Array<Payment> = [];
-  /** What was cut short, by its value, and by the nonces it takes when the program chose them. */
-  const cut = new Set<bigint | number>();
+  /** What was cut short, by its value. */
+  const cut = new Set<bigint>();
   /** What was cut once the node had said that it took it: it is sent again if the node forgets it. */
   const taken = new Set<bigint>();
   /** What was signed for a nonce the program chose, with those it takes, and who signed each one. */
@@ -165,6 +166,8 @@ const run = Effect.fnUntraced(function* (
   let value = 0n;
   let calls = 0;
   let program = 0;
+  /** What the signer of the first program knows. */
+  const counter = yield* Counter.of(alice.address, ANVIL);
   /** That of the program that runs: a signer keeps what it knows for one transport. */
   let transport = yield* Transport.Transport;
   const here = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -213,6 +216,17 @@ const run = Effect.fnUntraced(function* (
   const nonceOf = ({ first }: Payment) => first.nonces![0]!;
 
   /**
+   * Whether a reorg took something back at a nonce that its signer has no more: it is another
+   * program's, or it was cut, or something else left for that nonce since.
+   */
+  const isForgotten = (nonce: number) => {
+    const back = node.takenBack.get(nonce);
+    if (back === undefined) return false;
+    const last = node.sent.findLast((one) => one.nonce === back.nonce);
+    return cut.has(back.value) || last?.hash !== back.hash;
+  };
+
+  /**
    * Signs a call, at a nonce when the program chooses it, for as long as it waits for the answer.
    * Gives what it was refused with.
    */
@@ -256,7 +270,7 @@ const run = Effect.fnUntraced(function* (
       Effect.exit,
     );
     if (Exit.isFailure(exit) || Option.isNone(exit.value)) {
-      if (Exit.isSuccess(exit)) for (const one of [paid, ...takes]) cut.add(one);
+      if (Exit.isSuccess(exit)) cut.add(paid);
       if (node.accepted.has(paid)) taken.add(paid);
       said.push(`  = ${paid} ${Exit.isFailure(exit) ? "refused" : "cut short"}`);
       return Exit.isFailure(exit) ? Option.getOrThrow(Exit.findErrorOption(exit)) : undefined;
@@ -334,8 +348,9 @@ const run = Effect.fnUntraced(function* (
    * How a wait ends, and what the node had of the payment then. When it says that the payment is
    * lost, nothing of it waits, above a nonce the node misses or not: the program signs it again.
    *
-   * But for one: after a reload, nobody has the hash of a raise that the pending does not name, and
-   * the node does not count it above a nonce it misses, or at all.
+   * But for a raise that the pending does not name, once nobody has its hash: after a reload, on a
+   * node that does not count it above a nonce it misses, or at all. Or when a reorg took it back,
+   * and something else left for its nonce since.
    */
   const waited = (payment: Payment, pending: Tx.Transactions) =>
     Effect.map(ending(pending), (exit) => {
@@ -343,8 +358,11 @@ const run = Effect.fnUntraced(function* (
       const isNamed = [...pending.hashes, ...(pending.others?.[0] ?? [])].some(
         (hash) => hash === there?.hash,
       );
+      const nonce = nonceOf(payment);
       const isUnheard =
-        payment.program !== program && !isNamed && (!counts || node.isAboveGap(nonceOf(payment)));
+        !isNamed &&
+        (isForgotten(nonce) ||
+          (payment.program !== program && (!counts || node.isAboveGap(nonce))));
       const isOut =
         !isUnheard &&
         (there?.value === payment.value || (there?.value === 0n && payment.isCancelled));
@@ -436,8 +454,24 @@ const run = Effect.fnUntraced(function* (
           `${value} took the place of ${waited}, which waited`,
         );
       }
-      // one that was cut short leaves nothing here to say what is there
-      if (old !== value && !isLost && !cut.has(old) && !cut.has(nonce)) {
+      // Nor is one given the nonce of an authorization of another, or the other way around. But one
+      // that was outrun is sent again once a reorg took back what outran it.
+      for (const other of node.sharing.get(index)!) {
+        const isAsked = [value, other.value].some((one) => one === 0n || chosen.has(one));
+        const isTheirs = signedBy.get(other.value) !== signedBy.get(value);
+        const isOver = payments.some((one) => one.value === other.value && one.isLost);
+        const isBack = node.takenBack.has(nonce) || node.takenBack.has(other.nonce);
+        check(
+          isAsked || isTheirs || isOver || isBack,
+          `${value} was given a nonce of ${other.value}, which waits`,
+        );
+      }
+      // One that was cut short leaves nothing here to say what is there. Nor is what it was to
+      // replace sent again.
+      const isCrossed = node.sent.some(
+        (one) => cut.has(one.value) && one.nonce === nonce && one.left > before!,
+      );
+      if (old !== value && !isLost && !cut.has(old) && !isCrossed) {
         // a raise that was cut may still be on its way when the next one is there
         const isLate = left <= before!;
         check(
@@ -465,7 +499,30 @@ const run = Effect.fnUntraced(function* (
     return outside.has(nonceOf(payment)) && !node.chain().some(isTheirs);
   };
 
+  /**
+   * Each nonce below the next one is somebody's, or free, and never both. One that is neither stays
+   * empty, and what is sent above it waits for good. But where a reorg took something back, and once
+   * the program starts again: its signer knows nothing of what was sent before.
+   */
+  const inOrder = () => {
+    if (reloads.length > 0) return;
+    const { sent, holes, floor, counted, next } = counter;
+    const isSomebodys = (nonce: number) =>
+      sent.has(nonce) ||
+      Counter.isAwaited(counter, nonce) ||
+      Counter.isCut(counter, nonce) ||
+      Counter.authorOf(counter, nonce) !== undefined;
+    for (const hole of holes) check(!isSomebodys(hole), `${hole} is free, and somebody's`);
+    // a node that is behind counts too few, and takes what is sent at a nonce that is used
+    if (said.includes("late")) return;
+    for (let nonce = Math.max(floor, counted.next); nonce < next; nonce++) {
+      const isFree = holes.includes(nonce);
+      check(isFree || isSomebodys(nonce) || isForgotten(nonce), `nobody has the nonce ${nonce}`);
+    }
+  };
+
   const holds = () => {
+    inOrder();
     const chain = node.chain();
     for (const payment of payments) {
       const { value, told } = payment;
@@ -587,7 +644,8 @@ const run = Effect.fnUntraced(function* (
   yield* TestClock.adjust("12 seconds");
   const sent = yield* over(submit(calls++, { asks: true }), 60);
   const refused = sent === undefined ? undefined : yield* sent;
-  const isNamed = refused?._tag === "SignerError" && refused.reason === "MissingNonce";
+  const isNamed =
+    refused?._tag === "SignerError" && refused.nonce !== undefined && isForgotten(refused.nonce);
   // after a reload, nobody knows of what waits above a nonce that is missing
   const isUnseen = reloads.length > 0;
   check(refused === undefined || isNamed || isUnseen, `${value} is refused: ${refused?.message}`);

@@ -245,7 +245,7 @@ describe("a transaction the node lost", () => {
     );
   });
 
-  it.effect("is over once the node says its nonce is used: it is not sent a third time", () => {
+  it.effect("is mined, says the node: the next look does not send it again", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send();
@@ -255,6 +255,24 @@ describe("a transaction the node lost", () => {
       yield* send(open);
       yield* send(open);
       assert.strictEqual(node.sends.filter((raw) => nonceOf(raw) === 0).length, 2);
+      assert.strictEqual((yield* Counter.of(alice.address, ANVIL)).floor, 1);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("is mined, says the node, and a reorg loses it: it is sent again", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      node.state.count = 0;
+      yield* TestClock.adjust("10 seconds");
+      // a block came between the count and the bytes
+      node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "nonce too low" : undefined);
+      assert.deepStrictEqual((yield* send(open)).nonces, [1]);
+      Object.assign(node.state, { count: undefined, refuses: () => undefined });
+      yield* node.forget(0);
+      assert.deepStrictEqual((yield* send(open)).nonces, [2]);
+      assert.deepStrictEqual(node.sends.map(nonceOf), [0, 0, 1, 0, 1, 2]);
+      assert.deepStrictEqual(node.warnings(), []);
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
@@ -1046,6 +1064,18 @@ describe("a nonce nothing of ours is at", () => {
       assert.deepStrictEqual((yield* Fiber.join(fiber)).nonces, [3]);
       assert.deepStrictEqual(node.logs, []);
     }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("that a send has, and signs for an hour, is no failure of the others", () => {
+    const node = pool();
+    const nonces = Signer.Nonces.pipelined({ inFlight: 4 });
+    return Effect.gen(function* () {
+      yield* Effect.forkChild(nonces.use(alice.address, ANVIL, () => Effect.sleep("1 hour")));
+      yield* TestClock.adjust(1);
+      const next = yield* outcome(send(open));
+      assert.deepStrictEqual(Exit.isSuccess(next) && next.value.nonces, [1]);
+      assert.deepStrictEqual(node.logs, []);
+    }).pipe(node.provide, Effect.provide(Signer.privateKey(keyOf(alice), { nonces })));
   });
 
   it.effect("is filled in the same submission as calls that set no nonce", () => {

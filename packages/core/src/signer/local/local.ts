@@ -67,7 +67,7 @@ interface Standing {
 }
 
 /** Where something is sent: `Counter.at`, or one that may send nothing, which is `undefined`. */
-type Place<N extends undefined> = <A extends Counter.Kept, E, R>(
+type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
   counter: Counter.Counter,
   nonce: number,
   sending: Counter.Sending<A, E, R>,
