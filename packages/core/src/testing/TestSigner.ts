@@ -6,7 +6,6 @@ import { set } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { estimateGas } from "../rpc/namespaces/eth/execution.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
@@ -54,8 +53,8 @@ const isList = (
 ): fields is ReadonlyArray<Tx.Fields> => Array.isArray(fields);
 
 /**
- * The gas to send a transaction with: what was set, or the node's estimate. A
- * revert found while estimating fails with what `reverted` makes of its data,
+ * The gas to send a transaction with: what was set, or the node's estimate and
+ * the margin of `Tx.GasMargin`, as a signer with a key asks for. A revert found while estimating fails with what `reverted` makes of its data,
  * and nothing is sent. `override` is the state the estimate runs on.
  */
 const gasOf = (
@@ -65,9 +64,7 @@ const gasOf = (
 ) =>
   request.gas !== undefined
     ? Effect.succeed(request.gas)
-    : ask(
-        override === undefined ? estimateGas(request) : estimateGas(request, "latest", override),
-      ).pipe(
+    : Batch.gasOf(request, override).pipe(
         Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
           Effect.fail(reverted(data)),
         ),

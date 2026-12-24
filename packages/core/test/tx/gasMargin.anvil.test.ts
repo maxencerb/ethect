@@ -3,6 +3,7 @@ import { Effect, Redacted, Result } from "effect";
 import { encodeFunctionData } from "viem";
 import { type Address, Call, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
+import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
 import * as Savings from "../fixtures/contracts/Savings.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -182,5 +183,36 @@ anvil("Tx.GasMargin", (it) => {
       assert(refused._tag === "SignerError");
       assert.strictEqual(refused.reason, "InsufficientFunds");
     }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
+anvil("Tx.GasMargin in the tests of a program", (it) => {
+  it.effect("TestSigner adds it, for one call and for several as one", () =>
+    Effect.gen(function* () {
+      const { vault, call } = yield* savings;
+      for (const calls of [[call], [call, call]]) {
+        const submit = Tx.submit(calls);
+        assert.isTrue(Result.isSuccess(yield* afterADeposit(vault, submit)));
+        const short = yield* afterADeposit(vault, bare(submit));
+        assert(Result.isFailure(short) && short.failure._tag === "TxReverted");
+      }
+    }).pipe(Effect.provide(TestSigner.layer({ atomic: "supported" })), quickly),
+  );
+
+  it.effect("TestWallet adds it, for one call and for several as one", () =>
+    Effect.gen(function* () {
+      const { vault, call } = yield* savings;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      // a wallet has the margin of where it is made: that of a program is not its own
+      const none = yield* bare(TestWallet.make({ accounts: [alice] }));
+      for (const calls of [[call], [call, call]]) {
+        const submit = Tx.submit(calls);
+        const by = ({ provider }: TestWallet.TestWallet) =>
+          afterADeposit(vault, submit).pipe(Effect.provide(Signer.wallet(provider)));
+        assert.isTrue(Result.isSuccess(yield* by(wallet)));
+        const short = yield* by(none);
+        assert(Result.isFailure(short) && short.failure._tag === "TxReverted");
+      }
+    }).pipe(quickly),
   );
 });

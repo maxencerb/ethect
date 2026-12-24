@@ -108,7 +108,7 @@ anvil("TestSigner: what it is", (it) => {
 });
 
 anvil("TestSigner: one transaction per call", (it) => {
-  it.effect("sends a call with the node's estimate of its gas", () =>
+  it.effect("sends a call with the node's estimate of its gas, and the margin", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
@@ -119,10 +119,13 @@ anvil("TestSigner: one transaction per call", (it) => {
       assert.deepStrictEqual(rest, { _tag: "Transactions", from: alice, chainId: ANVIL });
       assert.deepStrictEqual(
         counter.requests.map((request) => request.method),
-        ["eth_estimateGas", "eth_sendTransaction"],
+        // the block says the most a transaction may ask for
+        ["eth_estimateGas", "eth_getBlockByNumber", "eth_sendTransaction"],
       );
       const receipt = yield* Chain.mined(hashes[0]!);
       assert.strictEqual(receipt.status, "success");
+      const { gas } = (yield* Eth.getTransactionByHash(hashes[0]!))!;
+      assert.isTrue(gas > (receipt.gasUsed * 6n) / 5n - 2n);
       assert.strictEqual(yield* Eth.getBalance(probe, "latest"), 5n);
     }).pipe(Effect.provide(Plain)),
   );

@@ -12,6 +12,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Method from "../rpc/Method.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
+import { GasMargin } from "../signer/local/gasMargin.ts";
 import * as Transport from "../transport/service.ts";
 import type { Params } from "../transport/jsonRpc.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
@@ -134,6 +135,18 @@ export const make = (
     const node = <A>(call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>) =>
       call.pipe(Effect.provideService(Transport.Transport, transport), Effect.mapError(toWire));
 
+    /**
+     * The gas it chooses: the node's estimate, and the margin in context where it was made. None
+     * when the estimate fails: the transaction goes out all the same, as when a user confirms
+     * one that their wallet warns about, and the node says what becomes of it.
+     */
+    const margin = yield* GasMargin;
+    const gasOf = (...asked: Parameters<typeof Batch.gasOf>) =>
+      node(Effect.provideService(Batch.gasOf(...asked), GasMargin, margin)).pipe(
+        Effect.map((gas) => ({ gas })),
+        Effect.catch(() => Effect.succeed({})),
+      );
+
     const known = Effect.suspend(() =>
       given === undefined
         ? Effect.map(node(nodeChainId), (id) => [...new Set([id, ...added])])
@@ -223,7 +236,8 @@ export const make = (
             upgraded.add(account);
           }
           yield* asked;
-          const hash = yield* node(batches.send(account, batch));
+          const gas = yield* gasOf(Batch.request(account, batch), Batch.override(account));
+          const hash = yield* node(batches.send(account, batch, gas));
           sent.set(id ?? hash, { hash, chainId });
           return { id: id ?? hash };
         }),
@@ -251,7 +265,8 @@ export const make = (
         Effect.gen(function* () {
           const from = yield* holding(request.from);
           yield* asked;
-          return yield* node(Wallet.sendTransaction({ ...request, from }));
+          const gas = request.gas === undefined ? yield* gasOf({ ...request, from }) : {};
+          return yield* node(Wallet.sendTransaction({ ...request, from, ...gas }));
         }),
       ),
       serve(Wallet.personalSign, (asked, message, address) =>

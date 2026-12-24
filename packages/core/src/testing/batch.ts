@@ -12,12 +12,15 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { setCode } from "../rpc/namespaces/anvil/state.ts";
+import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
+import { estimateGas } from "../rpc/namespaces/eth/execution.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
+import { added } from "../signer/local/gasMargin.ts";
 import { type Error, Transport } from "../transport/service.ts";
 import { pack, type Packed } from "../tx/simulate/pack.ts";
 
@@ -68,6 +71,23 @@ export const standing = (
     if (receipt !== null) return receipt;
     return (yield* ask(getTransactionByHash(hash))) === null ? "dropped" : "pending";
   });
+
+/**
+ * The gas a transaction is sent with when none is given: the node's estimate, and the margin a
+ * signer with a key adds (`Tx.GasMargin`).
+ */
+export const gasOf = (
+  request: TransactionRequest.TransactionRequest,
+  override?: StateOverride.StateOverride,
+): Effect.Effect<bigint, Error, Transport> =>
+  Effect.flatMap(
+    ask(override === undefined ? estimateGas(request) : estimateGas(request, "latest", override)),
+    (estimate) =>
+      added(
+        estimate,
+        Effect.map(ask(getBlockByNumber("latest", false)), (block) => block?.gasLimit),
+      ),
+  );
 
 /** An account that has `Batch.sol`'s code for now, and the batches that still need it there. */
 interface Placed {
