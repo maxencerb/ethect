@@ -3,6 +3,14 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type { BlobError } from "./errors.ts";
 
+/** What `Blob.kzg` takes of a library. What throws is a `Blob.Error` with the reason `"Kzg"`. */
+export interface KzgLibrary {
+  /** The commitment to a blob, 48 bytes. */
+  readonly commitment: (blob: Uint8Array) => Uint8Array;
+  /** The proofs of the 128 cells of a blob, 48 bytes each, and not the one proof of the blob. */
+  readonly proofs: (blob: Uint8Array) => ReadonlyArray<Uint8Array>;
+}
+
 /**
  * The arithmetic of blobs: KZG commitments and proofs over BLS12-381. ethect ships none, since it
  * takes a setup of hundreds of kilobytes: `Blob.kzg` makes the service of a library the program

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { sidecarsToVersionedHashes, toBlobSidecars } from "viem";
-import { Blob, Hex, Transaction } from "../../src/index.ts";
+import { Blob, type Hash, Hex, Transaction } from "../../src/index.ts";
 import { blobOf, first, library, Recorded, second, sidecarOf } from "../fixtures/blobs.ts";
 import { alice } from "../signer/local/kit.ts";
 import { sign } from "viem/accounts";
@@ -46,6 +46,18 @@ describe("a sidecar", () => {
     }),
   );
 
+  it.effect("is of these names, in this order, whatever their case", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first, second);
+      const [one, two] = sidecar.versionedHashes as [Hash.Hash, Hash.Hash];
+      const upper = `0x${one.slice(2).toUpperCase()}` as Hash.Hash;
+      assert.deepStrictEqual(
+        [[one, two], [upper, two], [two, one], [one], []].map((names) => sidecar.isOf(names)),
+        [true, true, false, false, false],
+      );
+    }),
+  );
+
   const failing = <E>(library: Partial<Blob.KzgLibrary>, blobs = [blobOf(first)]) =>
     Effect.flip(Blob.sidecar(blobs)).pipe(
       Effect.provide(
@@ -86,7 +98,38 @@ describe("a sidecar", () => {
         assert.strictEqual(error instanceof Blob.Error && error.reason, "Kzg");
       }
       assert.strictEqual(thrown.message, "The KZG library failed: bad setup");
-      assert.include(single.message, "gave 1 proofs for a blob: nodes take its 128 cell proofs");
+      assert.include(
+        single.message,
+        "it gave 1 proofs, and nodes take the 128 cell proofs of a blob",
+      );
+    }),
+  );
+
+  it.effect("says the one thing that is wrong with what the library gives", () =>
+    Effect.gen(function* () {
+      const point = new Uint8Array(48);
+      const proofs = Array.from({ length: 128 }, () => point);
+      const cases: ReadonlyArray<readonly [library: object, message: string]> = [
+        [
+          { commitment: () => new Uint8Array(47) },
+          "the commitment has 47 bytes, and nodes take 48",
+        ],
+        [{ commitment: () => first.commitment }, "the commitment is no Uint8Array"],
+        [{ commitment: async () => point }, "the commitment is a promise"],
+        [{ proofs: () => [...proofs.slice(1), new Uint8Array(96)] }, "proofs[127] has 96 bytes"],
+        [{ proofs: () => proofs.map(() => first.commitment) }, "proofs[0] is no Uint8Array"],
+        [{ proofs: async () => proofs }, "what it gave for proofs is a promise"],
+        [{ proofs: () => [[point], proofs] }, "it gave 2 proofs"],
+        [{ proofs: () => ({ proofs }) }, "it gave no list of proofs"],
+      ];
+      for (const [library, message] of cases) {
+        const error = yield* failing(library);
+        assert.strictEqual(error instanceof Blob.Error && error.reason, "Kzg", message);
+        assert.isTrue(
+          error.message.startsWith(`The KZG library failed: ${message}`),
+          error.message,
+        );
+      }
     }),
   );
 

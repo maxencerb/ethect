@@ -66,7 +66,13 @@ export const detach = (
     if (body === undefined || isBytes(body)) {
       return yield* failed("InvalidBytes", "The transaction is alone: no blobs are beside it");
     }
-    if (version === undefined || !isBytes(version)) {
+    if (version === undefined) {
+      return yield* failed(
+        "InvalidBytes",
+        "The blobs are missing: nothing is beside the transaction",
+      );
+    }
+    if (!isBytes(version)) {
       return yield* failed(
         "InvalidBytes",
         "The blobs have one proof each, the form nodes took before Osaka (EIP-7594): they take 128 now",

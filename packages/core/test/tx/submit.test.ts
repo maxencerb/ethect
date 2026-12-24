@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import {
   Abi,
   type Address,
+  Blob,
   Call,
   Err,
   Fn,
@@ -33,9 +34,9 @@ const hashes: Tx.Pending = {
 const none: Signer.Capabilities = { atomic: "unsupported", unattended: false, all: {} };
 
 /** A signer that takes everything, and says it has the capabilities given. */
-const taking = (all: Signer.Capabilities["all"] = {}) =>
+const taking = (all: Signer.Capabilities["all"] = {}, unattended = false) =>
   scripted({
-    capabilities: () => Effect.succeed({ ...none, all }),
+    capabilities: () => Effect.succeed({ ...none, unattended, all }),
     submit: () => Effect.succeed(hashes),
   });
 
@@ -125,6 +126,91 @@ describe("Tx.submit: what the signer is asked", () => {
         onChain(1),
       );
       assert.strictEqual(error._tag, "AbiError");
+      assert.deepStrictEqual(signer.asked.submits, []);
+    }),
+  );
+});
+
+describe("Tx.submit and Tx.send: the fields of several calls", () => {
+  const calls = [transfer, deposit, transfer] as const;
+  const sidecar = new Blob.Sidecar({ blobs: [], commitments: [], proofs: [] });
+  /** What a signer that takes several calls answers both verbs, which ask it for nothing. */
+  const refused = Effect.fnUntraced(function* (
+    list: ReadonlyArray<(typeof calls)[number]>,
+    fields: Tx.Fields | ReadonlyArray<Tx.Fields>,
+  ) {
+    const signer = taking({}, true);
+    const step = { _tag: "Calls", calls: list, atomic: false, from: bob, chainId: 1 } as const;
+    const errors = yield* Effect.all([
+      Effect.flip(Effect.asVoid(Tx.submit(list, { fields }))),
+      Effect.flip(Effect.asVoid(Tx.submit(step, { fields }))),
+      Effect.flip(Effect.asVoid(Tx.send(list, { fields }))),
+    ]).pipe(signer.provide, onChain(1));
+    for (const error of errors) {
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing", error.message);
+    }
+    assert.deepStrictEqual(signer.asked.submits, []);
+    const [message, ...others] = new Set(errors.map((error) => error.message));
+    assert.deepStrictEqual(others, []);
+    return message!;
+  });
+
+  it.effect("a list is as long as the calls", () =>
+    Effect.gen(function* () {
+      const long = (given: number, sent: number) =>
+        `fields is a list of ${given}, and the calls are ${sent}: give one set for each call, {} for a call with none`;
+      assert.strictEqual(yield* refused(calls, [{}, { gas: 1n }]), long(2, 3));
+      assert.strictEqual(yield* refused(calls, [{}, {}, {}, {}]), long(4, 3));
+      assert.strictEqual(yield* refused(calls, []), long(0, 3));
+      assert.strictEqual(yield* refused([], [{}]), long(1, 0));
+      // one call that is no list is one call too
+      const signer = taking({}, true);
+      const error = yield* Effect.flip(Tx.send(transfer, { fields: [{}, {}] })).pipe(
+        signer.provide,
+        onChain(1),
+      );
+      assert.strictEqual(error.message, long(2, 1));
+    }),
+  );
+
+  it.effect("what is of one transaction is given at the place of its call", () =>
+    Effect.gen(function* () {
+      const cases = {
+        nonce: { nonce: 7, gas: 1n },
+        sidecar: { sidecar },
+        blobVersionedHashes: { blobVersionedHashes: [`0x01${"00".repeat(31)}`] },
+        authorizationList: { authorizationList: [] },
+      } satisfies Record<string, Tx.Fields>;
+      for (const [name, fields] of Object.entries(cases)) {
+        assert.strictEqual(
+          yield* refused(calls, fields),
+          `${name} is of one transaction, and these calls take 3: give fields as a list, with it at the place of its call`,
+        );
+      }
+      // calls that go as one take one transaction, and what is not of one goes with each
+      const signer = taking({}, true);
+      const step = { _tag: "Calls", calls, atomic: true, from: bob, chainId: 1 } as const;
+      yield* Tx.submit(step, { fields: cases.nonce }).pipe(signer.provide, onChain(1));
+      yield* Tx.submit(calls, { fields: { gas: 1n } }).pipe(signer.provide, onChain(1));
+      yield* Tx.submit([transfer], { fields: cases.nonce }).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(
+        signer.asked.submits.map(({ fields }) => fields),
+        [cases.nonce, { gas: 1n }, cases.nonce],
+      );
+    }),
+  );
+
+  it.effect("no call is nothing to send, unless there are blobs", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* refused([], { sidecar }),
+        "There are blobs and no call: a transaction carries them, such as { to: inbox }",
+      );
+      const signer = taking({}, true);
+      const none = Effect.forEach([{ gas: 1n }, { nonce: 7 }, []], (fields) =>
+        Tx.send([], { fields }),
+      ).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(yield* none, [[], [], []]);
       assert.deepStrictEqual(signer.asked.submits, []);
     }),
   );

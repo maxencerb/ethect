@@ -39,12 +39,25 @@ export const fromBytes = (bytes: Uint8Array): ReadonlyArray<Hex.Hex> => {
 
 const invalid = (message: string) => Result.fail(new BlobError({ reason: "InvalidBlob", message }));
 
+/** Why a part of a list is not what it is to be: the one place that says a size. */
+export const unsized = (name: string, index: number, size: number): string =>
+  `${name}[${index}] is not ${size} bytes of hex`;
+
+/** The bytes of a blob, by its place in the list it was given in. */
+export const bytesOf = (blob: Hex.Hex, index: number): Result.Result<Uint8Array, BlobError> => {
+  const bytes = Bytes.sized(blob, SIZE);
+  return bytes === undefined
+    ? invalid(`${unsized("blobs", index, SIZE)}: Blob.fromBytes makes blobs of bytes`)
+    : Result.succeed(bytes);
+};
+
 export const toBytes = (blobs: ReadonlyArray<Hex.Hex>): Result.Result<Uint8Array, BlobError> => {
   const data = new Uint8Array(blobs.length * ROOM);
   let to = 0;
   for (const [index, hex] of blobs.entries()) {
-    const blob = Bytes.sized(hex, SIZE);
-    if (blob === undefined) return invalid(`blobs[${index}] is not ${SIZE} bytes of hex`);
+    const read = bytesOf(hex, index);
+    if (Result.isFailure(read)) return Result.fail(read.failure);
+    const blob = read.success;
     for (let field = 0; field < SIZE; field += FIELD, to += HELD) {
       if (blob[field] !== 0) {
         return invalid(`blobs[${index}] holds data where Blob.fromBytes leaves a zero`);

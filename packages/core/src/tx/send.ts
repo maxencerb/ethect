@@ -9,14 +9,17 @@
  *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport
  *
- * One rule on top. Under batch "auto", a step of several calls that the signer refuses
+ * Two rules on top. Under batch "auto", a step of several calls that the signer refuses
  * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
+ * And a nonce, blobs or authorizations given once, for calls that take several transactions, are
+ * refused (TxUnsupported) before the first of them.
  * ```
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { Input } from "../internal/calls.ts";
+import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
@@ -114,19 +117,25 @@ const signOrSplit = (
     : Effect.catchIf(
         sign(options, receipts, step, first),
         (error) => error instanceof TxUnsupported && APART.has(error.reason),
-        () =>
+        (error) =>
           Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
-            run(options, receipts, each, first),
+            run(options, receipts, each, first, (error as TxUnsupported).message),
           ),
       );
 
-/** Each step in turn: one is signed once the one before it is in a block. */
+/**
+ * Each step in turn: one is signed once the one before it is in a block. `why` is what made steps
+ * of calls that were to go as one.
+ */
 const run = Effect.fnUntraced(function* (
   options: SendOptions,
   receipts: Array<Receipt.Receipt>,
   steps: ReadonlyArray<Step<unknown, unknown>>,
   first: number,
+  why?: string,
 ) {
+  const refused = shared(options.fields, steps.length, why);
+  if (refused !== undefined) return yield* refused;
   let at = first;
   for (const step of steps) {
     yield* signOrSplit(options, receipts, step, at);
@@ -178,6 +187,8 @@ export const send: <
   given?: SendOptions,
 ): Effect.fn.Return<any, unknown, Needs> {
   const options = merge(yield* Options, given);
+  const refused = miscounted(options.fields, isCalls(input) ? input.length : 1);
+  if (refused !== undefined) return yield* refused;
   const receipts: Array<Receipt.Receipt> = [];
   yield* run(options, receipts, yield* plan(input, options), 0);
   return isCalls(input) ? receipts : receipts[0];

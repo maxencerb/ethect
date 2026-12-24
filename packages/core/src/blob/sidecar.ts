@@ -22,7 +22,7 @@ import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { SIZE } from "./data.ts";
+import { SIZE, unsized } from "./data.ts";
 import { BlobError } from "./errors.ts";
 
 /** The type of a transaction that carries blobs. */
@@ -44,7 +44,7 @@ export const versionedHash = (commitment: Uint8Array): Hash.Hash => {
 };
 
 /** What a signer is asked to send, as far as a sidecar looks at it. */
-type Request = Pick<Parameters<Sender["Service"]["submit"]>[0], "calls" | "delegate" | "fields">;
+type Request = Pick<Parameters<Sender["Service"]["submit"]>[0], "delegate" | "fields">;
 
 /** Refused as it would be alone: a list that holds it is not sent one by one, up to it. */
 const unsupported = (message: string) =>
@@ -55,7 +55,8 @@ const suggested = ask(blobBaseFee()).pipe(
   Effect.catchIf(unserved, () => Effect.succeed(null)),
   Effect.flatMap((fee) =>
     Effect.fromResult(
-      fee === null
+      // the least a chain with blobs asks is 1
+      fee === null || fee === 0n
         ? unsupported(
             "The node gives no blob fee, as on a chain that takes no blobs. If its chain takes them, set maxFeePerBlobGas",
           )
@@ -68,7 +69,7 @@ const suggested = ask(blobBaseFee()).pipe(
 /** Where a list holds something else than `size` bytes of hex, or `undefined`. */
 const wrong = (name: string, list: ReadonlyArray<unknown>, size: number): string | undefined => {
   const index = list.findIndex((hex) => !Hex.isHex(hex) || hex.length !== 2 + 2 * size);
-  return index < 0 ? undefined : `${name}[${index}] is not ${size} bytes of hex`;
+  return index < 0 ? undefined : unsized(name, index, size);
 };
 
 /** Why no transaction carries this many blobs. */
@@ -108,6 +109,10 @@ export class Sidecar {
   /** Why no node takes it, whatever the transaction. Whether the proofs hold is for the node to say. */
   get problem(): string | undefined {
     const { blobs, commitments, proofs } = this;
+    // one that was stored and is read again may be anything
+    if (![blobs, commitments, proofs].every(Array.isArray)) {
+      return "The sidecar is not whole: blobs, commitments and proofs are three lists";
+    }
     if (commitments.length !== blobs.length || proofs.length !== CELLS * blobs.length) {
       return `The sidecar has ${commitments.length} commitments and ${proofs.length} proofs for ${blobs.length} blobs: it takes one commitment and ${CELLS} cell proofs for each`;
     }
@@ -133,20 +138,21 @@ export class Sidecar {
    */
   prepare(
     fields: Tx.Fields,
-    { calls, delegate, fields: given }: Request,
+    { delegate, fields: given }: Request,
   ): Result.Result<Tx.Fields, TxUnsupported> {
-    const { authorizationList, blobVersionedHashes = this.versionedHashes } = fields;
-    const [first] = Array.isArray(given) ? given : [given];
     const { problem } = this;
     if (problem !== undefined) return unsupported(problem);
+    const { authorizationList, blobVersionedHashes = this.versionedHashes } = fields;
+    const { gasPrice, type = "eip4844" } = fields;
+    const [first] = Array.isArray(given) ? given : [given];
+    if (type !== "eip4844" || gasPrice !== undefined) {
+      return unsupported(
+        `A transaction that carries blobs is of the type eip4844, with maxFeePerGas and no gasPrice: leave out ${gasPrice === undefined ? "type" : "gasPrice"}`,
+      );
+    }
     if (!this.isOf(blobVersionedHashes)) {
       return unsupported(
         "blobVersionedHashes are not those of the sidecar: leave them out, or give the sidecar the transaction went out with",
-      );
-    }
-    if (calls.length > 1 && !Array.isArray(given)) {
-      return unsupported(
-        `The blobs would go out with each of the ${calls.length} transactions, and be paid each time: give fields as a list, with the sidecar at the place of its call`,
       );
     }
     return authorizationList !== undefined || (delegate !== undefined && first?.sidecar === this)
@@ -178,7 +184,10 @@ export class Sidecar {
     );
   }
 
-  /** For a signer: a signed transaction with the blobs beside it, which is what a node takes. */
+  /**
+   * For a signer: a signed transaction with the blobs beside it, which is what a node takes. It
+   * does not compare the names in the transaction with those of the blobs: `Blob.attach` does.
+   */
   attach(signed: Uint8Array): Result.Result<Hex.Hex, BlobError> {
     const lists = [this.blobs, this.commitments, this.proofs].map((list) =>
       Result.all(list.map((hex) => Hex.toBytesResult(hex))),

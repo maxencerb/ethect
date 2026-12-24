@@ -51,6 +51,10 @@ export { wait } from "./wait.ts";
  * its nonce: these fields are taken, and the call decides where it goes, its value and its data.
  */
 export interface Fields {
+  /**
+   * The nonce of one transaction. As `authorizationList`, `sidecar` and `blobVersionedHashes`, it
+   * is refused when it is given once for several: fields are then a list, one set per call.
+   */
   readonly nonce?: number | undefined;
   readonly gas?: bigint | undefined;
   readonly maxFeePerGas?: bigint | undefined;
@@ -103,7 +107,10 @@ export interface SubmitOptions {
   readonly id?: string;
   /** EIP-5792 capabilities to ask of the wallet. */
   readonly capabilities?: WalletCapabilities.Request;
-  /** Fields for every transaction, or one set per call. What is set is not estimated. */
+  /**
+   * Fields for every transaction, or a list with one set per call. What is set is not estimated.
+   * A list of another length than the calls is a {@link Unsupported} `"signing"`.
+   */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
 

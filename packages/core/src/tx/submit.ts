@@ -16,6 +16,7 @@ import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
+import { shared, miscounted } from "../internal/fields.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
@@ -110,12 +111,15 @@ export const submit: <
   const options: SubmitOptions = merge(yield* Options, given);
   const step = isStep(input) ? input : yield* together(input, options.from);
   const { calls, atomic, from, chainId } = step;
+  const { id, fields } = options;
+  // calls that do not go as one are a transaction each
+  const refused = miscounted(fields, calls.length) ?? shared(fields, atomic ? 1 : calls.length);
+  if (refused !== undefined) return yield* refused;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
   const signer = yield* Sender;
   const capabilities = yield* offered(options.capabilities, () =>
     signer.capabilities(from, chainId),
   );
-  const { id, fields } = options;
   const delegating = yield* Delegating;
   return yield* signer
     .submit({

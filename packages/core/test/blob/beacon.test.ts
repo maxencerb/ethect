@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Fiber, Layer, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { Blob, type Hash, type Hex } from "../../src/index.ts";
 import { type Asked, json, make } from "../ens/fakeHttp.ts";
 import { blobOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
@@ -97,6 +98,46 @@ describe("Blob.beacon", () => {
       }),
   );
 
+  it.effect("a slot lasts what the node says in milliseconds, when it says both", () =>
+    Effect.gen(function* () {
+      const { one, blobs } = yield* named;
+      const faster = { SLOT_DURATION_MS: "6000", SECONDS_PER_SLOT: "12" };
+      const beacon = node(blobs, { "/config/spec": () => json({ data: faster }) });
+      const half = BigInt(GENESIS + 6 * SLOT);
+      assert.deepStrictEqual(yield* read([one], half).pipe(over(beacon)), [blobOf(first)]);
+    }),
+  );
+
+  it.effect("takes one blob for a name: the same one twice, and never two that differ", () =>
+    Effect.gen(function* () {
+      const { one } = yield* named;
+      const giving = (...data: ReadonlyArray<Hex.Hex>) =>
+        node(new Map(), { [`/blobs/${SLOT}`]: () => json({ data }) });
+      const twice = giving(blobOf(first), blobOf(first));
+      assert.deepStrictEqual(yield* read([one]).pipe(over(twice)), [blobOf(first)]);
+      const two = giving(blobOf(first), blobOf(second));
+      const error = yield* Effect.flip(read([one]).pipe(over(two)));
+      assert.strictEqual(error.reason, "Unreachable");
+      assert.include(error.message, "gave 2 blobs that differ for the name");
+    }),
+  );
+
+  it.effect("waits 30 seconds for an answer, and no longer", () =>
+    Effect.gen(function* () {
+      const { one, blobs } = yield* named;
+      for (const path of ["/beacon/genesis", "/config/spec", `/blobs/${SLOT}`]) {
+        const hanging = node(blobs, { [path]: () => Effect.never });
+        const fiber = yield* Effect.forkChild(Effect.flip(read([one])).pipe(over(hanging)));
+        yield* TestClock.adjust("29 seconds");
+        assert.isUndefined(fiber.pollUnsafe(), path);
+        yield* TestClock.adjust("1 second");
+        const error = yield* Fiber.join(fiber);
+        assert.strictEqual(error.reason, "Unreachable", path);
+        assert.include(error.message, "beacon.example did not answer in 30 seconds", path);
+      }
+    }),
+  );
+
   it.effect("says that a blob is not there, whichever way the node says it", () =>
     Effect.gen(function* () {
       const { one, blobs } = yield* named;
@@ -132,6 +173,8 @@ describe("Blob.beacon", () => {
         const answers = {
           silent: () => Effect.fail(new Error("ECONNREFUSED")),
           refusing: () => json({ code: 500, message: "syncing" }, 500),
+          // it is no beacon node, and does not say that a blob is gone
+          another: () => json({ code: 404, message: "not found" }, 404),
           page: () => new Response("<html>", { status: 200 }),
           other: () => json({ data: "?" }),
         };

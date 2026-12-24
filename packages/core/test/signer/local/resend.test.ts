@@ -315,6 +315,41 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect(
+    "one that holds no blobs past a gap is asked until the one before them has arrived",
+    () =>
+      Effect.gen(function* () {
+        const text = "nonce too high: tx nonce 7, gapped nonce 6";
+        const fields = { ...transaction, sidecar: yield* sidecarOf(first), maxFeePerBlobGas: 2n };
+        const blobs = sent(alice.address, [pay(bob.address)], { fields });
+        let gap = true;
+        const strict = node({
+          send: (raw) =>
+            gap
+              ? Effect.fail(refusal(text))
+              : Blob.detach(raw).pipe(
+                  Effect.orDie,
+                  Effect.map((apart) => keccak256(apart.raw)),
+                ),
+        });
+        const fiber = yield* Effect.forkChild(blobs.pipe(strict.provide));
+        yield* TestClock.adjust("2 seconds");
+        const waiting = strict.sends.length;
+        assert.isAbove(waiting, 2);
+        gap = false;
+        yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual((yield* Fiber.join(fiber)).nonces, [0]);
+        assert.strictEqual(strict.sends.length, waiting + 1);
+        assert.strictEqual(new Set(strict.sends.map(({ raw }) => raw)).size, 1);
+
+        // without blobs it is about the account, as on a chain that keeps no transaction: no wait
+        const other = node({ send: () => Effect.fail(refusal(text)) });
+        const error = yield* Effect.flip(send).pipe(other.provide);
+        assert.strictEqual(error._tag, "RpcError");
+        assert.strictEqual(other.sends.length, 1);
+      }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect("any other refusal is not tried again, and gives the nonce back", () =>
     Effect.gen(function* () {
       let refuses = true;

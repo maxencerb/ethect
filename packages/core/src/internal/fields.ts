@@ -47,6 +47,52 @@ export const blobbed = ({
 }: Tx.Fields = {}): boolean =>
   type === "eip4844" || (sidecar ?? blobVersionedHashes ?? maxFeePerBlobGas) !== undefined;
 
+/** What goes with one transaction, and is no setting for each of several. */
+const OF_ONE = ["nonce", "sidecar", "blobVersionedHashes", "authorizationList"] as const;
+
+const unplaced = (message: string) => new TxUnsupported({ reason: "signing", message });
+
+/**
+ * Why these fields are not those of `calls` calls: a list has one set for each. Without a call
+ * there is no transaction, and nothing would carry the blobs that were given.
+ */
+export const miscounted = (
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+  calls: number,
+): TxUnsupported | undefined => {
+  if (Array.isArray(fields)) {
+    return fields.length === calls
+      ? undefined
+      : unplaced(
+          `fields is a list of ${fields.length}, and the calls are ${calls}: give one set for each call, {} for a call with none`,
+        );
+  }
+  return calls === 0 && (fields as Tx.Fields | undefined)?.sidecar !== undefined
+    ? unplaced("There are blobs and no call: a transaction carries them, such as { to: inbox }")
+    : undefined;
+};
+
+/**
+ * Why one set of fields does not go with each of several transactions: a nonce is used once, and
+ * blobs or authorizations would go out, and be paid, with every one of them. `why` says what made
+ * several of the calls, when they were to be one.
+ */
+export const shared = (
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+  transactions: number,
+  why?: string,
+): TxUnsupported | undefined => {
+  const name =
+    transactions < 2
+      ? undefined
+      : OF_ONE.find((name) => (fields as Tx.Fields)?.[name] !== undefined);
+  return name === undefined
+    ? undefined
+    : unplaced(
+        `${name} is of one transaction, and these calls take ${transactions}: give fields as a list, with it at the place of its call${why === undefined ? "" : `. They do not go as one: ${why}`}`,
+      );
+};
+
 /**
  * Why this call is not sent with these fields: a transaction that carries authorizations
  * (EIP-7702) or blobs (EIP-4844) calls an account, and creates no contract.

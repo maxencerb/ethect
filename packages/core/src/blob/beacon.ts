@@ -8,7 +8,8 @@
  * ```
  *
  * One blob is asked for at a time: an answer lists blobs in the order of the block, which may
- * have the same blob in another transaction, and does not say which is which.
+ * have the same blob in another transaction, and does not say which is which. Each request is
+ * answered in 30 seconds, or fails: a blob is 262 kB of hex.
  */
 import { Duration, Effect, Exit, Layer, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -70,6 +71,10 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
             Effect.mapError(() => unreachable(`gave no answer to ${path} that can be read`)),
           );
         },
+        Effect.timeoutOrElse({
+          duration: "30 seconds",
+          orElse: () => Effect.fail(unreachable("did not answer in 30 seconds")),
+        }),
         // a span is named by the URL, which may hold a key, and its headers cost a page a preflight
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       );
@@ -104,15 +109,22 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
             (hash) =>
               Effect.flatMap(
                 get(`beacon/blobs/${number}`, Blobs, { versioned_hashes: hash }),
-                ({ data: [blob] }) =>
-                  blob !== undefined && blob.length === 2 + 2 * SIZE
+                ({ data: [blob, ...more] }) => {
+                  // the same one twice: two transactions of the block carry it
+                  if (more.some((other) => other !== blob)) {
+                    return Effect.fail(
+                      unreachable(`gave ${1 + more.length} blobs that differ for the name ${hash}`),
+                    );
+                  }
+                  return blob !== undefined && blob.length === 2 + 2 * SIZE
                     ? Effect.succeed(blob)
                     : Effect.fail(
                         new BlobError({
                           reason: "NotFound",
                           message: `The beacon node ${hostOf(url)} does not have the blob ${hash}: a node keeps blobs for 18 days, and most keep a part of each`,
                         }),
-                      ),
+                      );
+                },
               ),
             { concurrency: "unbounded" },
           );

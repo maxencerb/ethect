@@ -418,7 +418,10 @@ anvil("what an authorization cannot be sent with", (it) => {
       const both = Tx.submit([pay, pay], { fields: { authorizationList: [signed] } });
       const error = yield* Effect.flip(both);
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-      assert.match(error.message, /give fields as a list, with one set for each call$/);
+      assert.include(
+        error.message,
+        "authorizationList is of one transaction, and these calls take 2",
+      );
 
       const last = yield* Effect.promise(() =>
         signAuthorization({

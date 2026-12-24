@@ -23,9 +23,17 @@ const again = Schedule.exponential("200 millis").pipe(
 const unanswered = (error: Transport.Error): boolean =>
   error._tag === "TransportError" && error.reason._tag !== "Unserializable";
 
+/** The first byte of a transaction that carries blobs (EIP-4844). */
+const BLOBS = "0x03";
+
 /** Whether the same bytes may get another answer. */
-const passing = (error: Transport.Error): boolean =>
-  unanswered(error) || Refusals.of(error) === "busy";
+const passing =
+  (raw: Hex.Hex) =>
+  (error: Transport.Error): boolean => {
+    if (unanswered(error)) return true;
+    const refusal = Refusals.of(error);
+    return refusal === "busy" || (refusal === "nonceTooHigh" && raw.startsWith(BLOBS));
+  };
 
 /**
  * Whether the node has the transaction, pending or mined. Only that is read
@@ -48,6 +56,8 @@ const known = (hash: Hash.Hash) =>
  * - "in-flight transaction limit reached for delegated accounts", or another client's words for
  *   it: the same bytes again, for as long. The node takes them once the transaction before this
  *   one is mined.
+ * - "nonce too high", of a transaction that carries blobs: the same. The one before it is on its
+ *   way to the node, which holds no blobs past a gap.
  * - "already known": the node has it, which is what was asked.
  * - "nonce too low": after an answer that was lost, this very transaction may
  *   be the one that used the nonce. The node is asked for it by its hash, and
@@ -61,7 +71,7 @@ export const deliver: (signed: {
   function* (signed) {
     const { send } = yield* Broadcast;
     return yield* ask(send(signed.raw)).pipe(
-      Effect.retry({ while: passing, schedule: again }),
+      Effect.retry({ while: passing(signed.raw), schedule: again }),
       Effect.catchTag("RpcError", (refused) => {
         const refusal = Refusals.of(refused);
         if (refusal === "alreadyKnown") return Effect.succeed(signed.hash);

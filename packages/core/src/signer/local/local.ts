@@ -61,7 +61,7 @@ const unsendable = (message: string) => new TxUnsupported({ reason: "signing", m
  */
 const sendable = (
   fields: Tx.Fields,
-  request: Pick<Parameters<Sender["Service"]["submit"]>[0], "calls" | "delegate" | "fields">,
+  request: Pick<Parameters<Sender["Service"]["submit"]>[0], "delegate" | "fields">,
 ): Effect.Effect<Tx.Fields, TxUnsupported> => {
   const { sidecar } = fields;
   if (sidecar !== undefined) return Effect.fromResult(sidecar.prepare(set(fields), request));
@@ -322,7 +322,7 @@ export const sender = (
       ),
     signTransaction: Effect.fnUntraced(function* (asked, call, given) {
       yield* held(asked);
-      const fields = yield* sendable(given, { calls: [call], fields: given });
+      const fields = yield* sendable(given, { fields: given });
       const chainId = yield* transportChainId;
       const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
       yield* possible(chainId, [call], [fields]);

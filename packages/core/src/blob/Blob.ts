@@ -19,15 +19,16 @@ import { getBlockByHash } from "../rpc/namespaces/eth/blocks.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { beacon as beaconOf } from "./beacon.ts";
+import { checked as checkedOf } from "./checked.ts";
 import * as Data from "./data.ts";
 import { BlobError } from "./errors.ts";
 import * as Kzgs from "./kzg.ts";
 import * as Network from "./network.ts";
-import { type Kzg, Source } from "./services.ts";
+import { type Kzg, type KzgLibrary, Source } from "./services.ts";
 import { MOST, type Sidecar, versionedHash as nameOf } from "./sidecar.ts";
 
 export { BlobError as Error } from "./errors.ts";
-export { Kzg, Source } from "./services.ts";
+export { Kzg, type KzgLibrary, Source } from "./services.ts";
 export { Sidecar } from "./sidecar.ts";
 
 /** The gas of one blob. It has a price of its own, which `Eth.blobBaseFee` gives. */
@@ -50,14 +51,6 @@ export const toBytesResult = (
 /** The bytes {@link fromBytes} made these blobs of, all of them and in order. */
 export const toBytes = (blobs: ReadonlyArray<Hex.Hex>): Effect.Effect<Uint8Array, BlobError> =>
   Effect.fromResult(toBytesResult(blobs));
-
-/** What {@link kzg} takes of a library. What throws is a {@link Error} with the reason `"Kzg"`. */
-export interface KzgLibrary {
-  /** The commitment to a blob, 48 bytes. */
-  readonly commitment: (blob: Uint8Array) => Uint8Array;
-  /** The proofs of the 128 cells of a blob, 48 bytes each, and not the one proof of the blob. */
-  readonly proofs: (blob: Uint8Array) => ReadonlyArray<Uint8Array>;
-}
 
 /**
  * A KZG library as the service {@link Kzg}. `load` runs when the layer is built, and what it
@@ -108,7 +101,8 @@ export const detach = (
 
 /**
  * The blobs a beacon node has. It has to keep whole blobs, and since Fusaka most nodes keep a
- * part of each. A `url` given as a `Redacted` is a secret: no failure holds it.
+ * part of each. A `url` given as a `Redacted` is a secret: no failure holds it. Each request has
+ * 30 seconds to be answered. The node is trusted for what is in the blobs: {@link checked}.
  *
  * ```text
  * service   HttpClient
@@ -119,10 +113,23 @@ export const detach = (
 export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClient.HttpClient> =>
   beaconOf(url);
 
+/**
+ * A source whose blobs are compared with the names they were asked by: another blob is an
+ * {@link Error} with the reason `"InvalidBlob"`. It computes the commitment of each blob, and no
+ * proof.
+ *
+ * ```text
+ * service   Kzg, and what the source needs
+ * ```
+ */
+export const checked = <E, R>(source: Layer.Layer<Source, E, R>): Layer.Layer<Source, E, R | Kzg> =>
+  checkedOf(source);
+
 const absent = (message: string) => new BlobError({ reason: "NotFound", message });
 
 /**
- * The blobs of a mined transaction, in its order.
+ * The blobs of a mined transaction, in its order. What the source gives is believed:
+ * {@link checked} compares it with the names on chain.
  *
  * ```text
  * service   Source, Transport

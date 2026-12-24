@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { keccak256 } from "viem";
 import { sign, signMessage, signTypedData } from "viem/accounts";
 import {
@@ -13,6 +13,7 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
+import { json, make } from "../ens/fakeHttp.ts";
 import { blobOf, bytesOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
 import { Batching, deployed } from "../delegation/kit.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
@@ -32,6 +33,15 @@ const rawOf = (counter: ReturnType<typeof Counting.make>) =>
   counter.requests
     .filter(({ method }) => method === "eth_sendRawTransaction")
     .map(({ params }) => (params as ReadonlyArray<Hex.Hex>)[0]!);
+
+/** A node that answers `eth_blobBaseFee` so, and the rest as it did. */
+const answeringFee = (answer: Transport.Transport["Service"]["request"]) =>
+  Effect.updateService(Transport.Transport, (inner) =>
+    Transport.Transport.of({
+      request: (method, params) =>
+        method === "eth_blobBaseFee" ? answer(method, params) : inner.request(method, params),
+    }),
+  );
 
 anvil("a transaction that carries blobs", (it) => {
   it.effect("is sent as any other, and its blobs are read back", () =>
@@ -205,21 +215,152 @@ anvil("a transaction that carries blobs", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("runs a batch, once the account delegates", () =>
+  it.effect("runs a batch with one sidecar, once the account delegates", () =>
     Effect.gen(function* () {
       yield* deployed;
       const sidecar = yield* sidecarOf(first);
-      const send = Tx.send([pay, { to: carol.address, value: 1n }], {
-        batch: "atomic",
+      const counter = Counting.make();
+      const send = Tx.send([pay, { to: carol.address, value: 1n }, pay], {
         fields: { sidecar },
-      });
+      }).pipe(counter.provide);
       // the account would have to delegate in the same transaction
       const error = yield* Effect.flip(send);
       assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
       assert.include(error.message, "delegate first, in a transaction of its own");
       yield* Delegation.set(simple7702.address);
+      const nonce = yield* mined(alice.address);
       const receipts = yield* send;
-      assert.deepStrictEqual([...new Set(receipts.map(({ type }) => type))], ["eip4844"]);
+      // three calls are one transaction: what is given once is of it
+      assert.deepStrictEqual(
+        receipts.map(({ status, type }) => [status, type]),
+        [["success", "eip4844"]],
+      );
+      const raws = rawOf(counter);
+      assert.deepStrictEqual(
+        raws.map((raw) => raw.slice(0, 4)),
+        ["0x03"],
+      );
+      assert.deepStrictEqual((yield* Blob.detach(raws[0]!)).sidecar.blobs, sidecar.blobs);
+      assert.strictEqual(yield* mined(alice.address), nonce + 1);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("goes with a later call than the one that delegates", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const sidecar = yield* sidecarOf(first);
+      const receipts = yield* Tx.send([pay, pay], { fields: [{}, { sidecar }] }).pipe(
+        Tx.delegate(simple7702.address),
+      );
+      assert.deepStrictEqual(
+        receipts.map(({ type }) => type),
+        ["eip7702", "eip4844"],
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("may cost twice what a blob costs now", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first);
+      const pending = (yield* Tx.submit(pay, { fields: { sidecar } }).pipe(
+        answeringFee(() => Effect.succeed("0x7")),
+      )) as Tx.Transactions;
+      assert.strictEqual(pending.fields![0]!.maxFeePerBlobGas, 14n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("is read back from a beacon node, by the time of its block and in its order", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(second, first);
+      const receipt = yield* Tx.send(pay, { fields: { sidecar } });
+      const block = yield* Eth.getBlockByHash(receipt.blockHash, false);
+      const [two, one] = sidecar.versionedHashes;
+      // a chain that began at 0, with a slot each second: the slot of a block is its time
+      const beacon = make(({ url }) => {
+        const { pathname, searchParams } = new URL(url);
+        if (pathname.endsWith("/genesis")) return json({ data: { genesis_time: "0" } });
+        if (pathname.endsWith("/spec")) return json({ data: { SECONDS_PER_SLOT: "1" } });
+        const blob = { [one!]: blobOf(first), [two!]: blobOf(second) }[
+          searchParams.get("versioned_hashes")!
+        ];
+        return pathname.endsWith(`/blobs/${block!.timestamp}`)
+          ? json({ data: [blob] })
+          : json({ message: "Block not found" }, 404);
+      });
+      const blobs = yield* Blob.ofTransaction(receipt.transactionHash).pipe(
+        Effect.provide(Blob.beacon("https://beacon.example").pipe(Layer.provide(beacon.layer))),
+      );
+      assert.deepStrictEqual(blobs, [blobOf(second), blobOf(first)]);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("has no blobs to read when there is no such transaction, block or blob", () =>
+    Effect.gen(function* () {
+      const unknown = `0x${"ab".repeat(32)}` as const;
+      const plain = yield* Tx.send(pay);
+      yield* Anvil.setAutomine(false);
+      const sidecar = yield* sidecarOf(first);
+      const waiting = (yield* Tx.submit(pay, { fields: { sidecar } })) as Tx.Transactions;
+      const cases = [
+        [unknown, "The node knows no transaction"],
+        [plain.transactionHash, "carries no blobs"],
+        [waiting.hashes[0]!, "is in no block yet"],
+      ] as const;
+      for (const [hash, message] of cases) {
+        const error = yield* Effect.flip(Blob.ofTransaction(hash));
+        assert.strictEqual(error._tag === "BlobError" && error.reason, "NotFound", message);
+        assert.include(error.message, message);
+        assert.include(error.message, hash);
+      }
+    }).pipe(Effect.provide([Alice, OfAnvil]), quickly),
+  );
+});
+
+anvil("what is of one transaction, given once for several calls,", (it) => {
+  /** A signer that takes calls alone, and refuses them together for this reason. */
+  const refusing = (reason: Tx.Unsupported["reason"]) =>
+    Effect.updateService(Signer.Sender, (sender) =>
+      Signer.Sender.of({
+        ...sender,
+        submit: (request) =>
+          request.calls.length === 1
+            ? sender.submit(request)
+            : Effect.fail(new Tx.Unsupported({ reason, message: "Not these together" })),
+      }),
+    );
+
+  it.effect("does not go out with each when the signer does not take them as one", () =>
+    Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(first);
+      const cases = [
+        ["atomic", "sidecar", { sidecar }],
+        ["upgradeRejected", "sidecar", { sidecar }],
+        ["gas", "sidecar", { sidecar }],
+        ["atomic", "nonce", { nonce: 0 }],
+      ] as const;
+      for (const [reason, name, fields] of cases) {
+        const counter = Counting.make();
+        const error = yield* Tx.send([pay, pay, pay], { fields }).pipe(
+          refusing(reason),
+          Effect.flip,
+          counter.provide,
+        );
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing", reason);
+        assert.strictEqual(
+          error.message,
+          `${name} is of one transaction, and these calls take 3: give fields as a list, with it at the place of its call. They do not go as one: Not these together`,
+        );
+        assert.deepStrictEqual(rawOf(counter), []);
+        assert.strictEqual(yield* mined(alice.address), 0);
+      }
+      // at the place of its call, it goes out with that one
+      const receipts = yield* Tx.send([pay, pay], { fields: [{}, { sidecar }] }).pipe(
+        refusing("atomic"),
+      );
+      assert.deepStrictEqual(
+        receipts.map(({ type }) => type),
+        ["eip1559", "eip4844"],
+      );
     }).pipe(Effect.provide(Batching), quickly),
   );
 });
@@ -237,8 +378,56 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
     [
       "with each of several calls",
       "signing",
-      "would go out with each of the 2 transactions",
+      "sidecar is of one transaction, and these calls take 2: give fields as a list",
       (sidecar) => Tx.submit([pay, pay], { fields: { sidecar } }),
+    ],
+    [
+      "with each of several calls that go one by one",
+      "signing",
+      "sidecar is of one transaction, and these calls take 2: give fields as a list",
+      (sidecar) => Tx.send([pay, pay], { batch: "never", fields: { sidecar } }),
+    ],
+    [
+      "beside another type",
+      "signing",
+      "and no gasPrice: leave out type",
+      (sidecar) => Tx.submit(pay, { fields: { sidecar, type: "eip1559" } }),
+    ],
+    [
+      "beside the price of an older transaction",
+      "signing",
+      "and no gasPrice: leave out gasPrice",
+      (sidecar) => Tx.submit(pay, { fields: { sidecar, gasPrice: 1n } }),
+    ],
+    [
+      "when a commitment has another size",
+      "signing",
+      "commitments[0] is not 48 bytes of hex",
+      ({ blobs, proofs }) =>
+        Tx.submit(pay, {
+          fields: { sidecar: new Blob.Sidecar({ blobs, commitments: ["0x00"], proofs }) },
+        }),
+    ],
+    [
+      "when a proof has another size",
+      "signing",
+      "proofs[127] is not 48 bytes of hex",
+      ({ blobs, commitments, proofs }) =>
+        Tx.submit(pay, {
+          fields: {
+            sidecar: new Blob.Sidecar({
+              blobs,
+              commitments,
+              proofs: [...proofs.slice(1), `${proofs[0]!}00`],
+            }),
+          },
+        }),
+    ],
+    [
+      "when what was stored is no sidecar",
+      "signing",
+      "blobs, commitments and proofs are three lists",
+      () => Tx.submit(pay, { fields: { sidecar: new Blob.Sidecar({} as Blob.Sidecar) } }),
     ],
     [
       "with a deployment",
@@ -310,36 +499,30 @@ anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
     }).pipe(Effect.provide(Signer.privateKey(keyOf(alice)))),
   );
 
-  it.effect("when its chain has no blob fee: the node says `null`, or has no such method", () =>
-    Effect.gen(function* () {
-      const answers: ReadonlyArray<Transport.Transport["Service"]["request"]> = [
-        () => Effect.succeed(null),
-        () => Effect.fail(notFound),
-      ];
-      const made = yield* sidecar;
-      const sends = [
-        Effect.asVoid(Tx.send(pay, { fields: { sidecar: made } })),
-        // the call before it would be accepted alone: a list is refused before any of it goes out
-        Effect.asVoid(Tx.send([pay, pay], { fields: [{}, { sidecar: made }] })),
-      ];
-      const cases = answers.flatMap((answer) => sends.map((send) => [answer, send] as const));
-      const errors = yield* Effect.forEach(cases, ([answer, send]) =>
-        Effect.flip(send).pipe(
-          Effect.updateService(Transport.Transport, (inner) =>
-            Transport.Transport.of({
-              request: (method, params) =>
-                method === "eth_blobBaseFee"
-                  ? answer(method, params)
-                  : inner.request(method, params),
-            }),
-          ),
-        ),
-      );
-      for (const error of errors) {
-        assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
-        assert.include(error.message, "The node gives no blob fee");
-      }
-      assert.strictEqual(yield* mined(alice.address), 0);
-    }).pipe(Effect.provide(Alice)),
+  it.effect(
+    "when its chain has no blob fee: the node says `null` or 0, or has no such method",
+    () =>
+      Effect.gen(function* () {
+        const answers: ReadonlyArray<Transport.Transport["Service"]["request"]> = [
+          () => Effect.succeed(null),
+          () => Effect.succeed("0x0"),
+          () => Effect.fail(notFound),
+        ];
+        const made = yield* sidecar;
+        const sends = [
+          Effect.asVoid(Tx.send(pay, { fields: { sidecar: made } })),
+          // the call before it would be accepted alone: a list is refused before any of it goes out
+          Effect.asVoid(Tx.send([pay, pay], { fields: [{}, { sidecar: made }] })),
+        ];
+        const cases = answers.flatMap((answer) => sends.map((send) => [answer, send] as const));
+        const errors = yield* Effect.forEach(cases, ([answer, send]) =>
+          Effect.flip(send).pipe(answeringFee(answer)),
+        );
+        for (const error of errors) {
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason, "signing");
+          assert.include(error.message, "The node gives no blob fee");
+        }
+        assert.strictEqual(yield* mined(alice.address), 0);
+      }).pipe(Effect.provide(Alice)),
   );
 });
