@@ -37,6 +37,8 @@ and which signer is decided where the program runs: see the
   [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
   [`Erc4626`](/reference/standards/erc4626/) are built in, and
   [`Contract.extend`](/reference/contract/extend/) adds what a contract has more.
+- **An approval by signature.** [`Permit`](/reference/standards/permit/) asks a token what it
+  wants signed, and [`TypedData`](/reference/signer/typed-data/) checks a message of your own.
 - **Any other contract from its signatures.** [`Abi.parse`](/reference/abi/parse/) reads them
   as text, [`Abi.fromJson`](/reference/abi/from-json/) takes the ABI you already have. A call
   is a value: it is built, passed around, and read or sent later.
@@ -73,7 +75,7 @@ else is installed with it.
 
 | Part | Import from | Holds |
 | --- | --- | --- |
-| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/), [`Erc4626`](/reference/standards/erc4626/) |
+| Contracts | `@ethect/core` | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Err`](/reference/err/), [`Ev`](/reference/ev/), [`Contract`](/reference/contract/), and the standards: [`Erc20`](/reference/standards/erc20/), [`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/), [`Erc4626`](/reference/standards/erc4626/), [`Erc2612`](/reference/standards/erc2612/) and its [`Permit`](/reference/standards/permit/) |
 | Reads and sends | `@ethect/core` | [`Call`](/reference/call/), [`Tx`](/reference/tx/), [`Signer`](/reference/signer/), [`Block`](/reference/block/) |
 | Wallets | `@ethect/core` | [`Wallets`](/reference/wallets/), [`Connection`](/reference/connection/), [`Chain`](/reference/chain/) |
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Amount`](/reference/primitives/amount/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |

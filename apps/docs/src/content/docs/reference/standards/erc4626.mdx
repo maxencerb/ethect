@@ -120,8 +120,10 @@ event Approval(address indexed owner, address indexed spender, uint256 value)
 
 - **It declares no error.** The EIP has none: each vault reverts with its own, and
   [`Contract.extend`](#extend) adds them.
-- **The EIP lets a vault have the permit of EIP-2612.** It is not here: add it with
-  `Contract.extend`.
+- **The EIP lets a vault have the permit of EIP-2612.** It is not here. Add it with
+  `Contract.extend(Erc4626, `[`Erc2612`](/reference/standards/erc2612/)`)`.
+  [`Permit`](/reference/standards/permit/) approves the shares of such a vault. To deposit, it is
+  the asset that is approved.
 
 ## What is kept
 

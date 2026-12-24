@@ -6,8 +6,10 @@ description: Reads the 65 bytes of a signature as r, s and yParity, and Signatur
 import { Request, Requests, Trace } from '~/components/docs';
 
 Reads the 65 bytes of a signature as `r`, `s` and `yParity`. `Signature.toHex` writes them
-back. Use them for what takes a signature in parts: the `v`, `r` and `s` of a `permit`, the
-fields of a transaction.
+back. Use them for what takes a signature in parts, such as the fields of a transaction.
+
+To approve a token with a signature, use [`Permit`](/reference/standards/permit/): it gives
+`v`, `r` and `s` as the token takes them.
 
 ## Usage
 
@@ -19,12 +21,33 @@ const program = Effect.gen(function* () {
   const { r, s, yParity } = yield* Signature.fromHex(
     "0x8d532e72171f49ab25c4033b8b20a7b64566131ac0c7a534283dc786a4d8d99d3724bc048dc198c581f655d6bcb0922832a0666ae0321a1bdf82d6f75c66613f1b",
   );
-  // what `permit(owner, spender, value, deadline, v, r, s)` takes
-  return { v: 27 + yParity, r, s };
+  // three numbers: what a signed transaction holds
+  return { r, s, yParity };
 });
 
 const parts = await Effect.runPromise(program);
-// { v: 27, r: 6392308051…5258909n, s: 2494211081…1934783n }
+// { r: 6392308051…5258909n, s: 2494211081…1934783n, yParity: 0 }
+```
+
+### For a contract
+
+`r` and `s` are numbers here. A contract that takes `uint8 v, bytes32 r, bytes32 s` takes bytes.
+Cut them out of what `toHex` writes: 32 bytes for `r`, 32 for `s`, then `v` as 27 or 28.
+
+```ts {7,9-11}
+import { Effect } from "effect";
+import { Signature, type Hex } from "@ethect/core";
+
+const partsOf = (signature: Hex.Hex) =>
+  Effect.gen(function* () {
+    // checked, and written as every contract takes it
+    const bytes = Signature.toHex(yield* Signature.fromHex(signature));
+    return {
+      v: Number(`0x${bytes.slice(130)}`),
+      r: `0x${bytes.slice(2, 66)}`,
+      s: `0x${bytes.slice(66, 130)}`,
+    } as const;
+  });
 ```
 
 ## Returns

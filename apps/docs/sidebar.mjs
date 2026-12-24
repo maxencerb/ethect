@@ -91,6 +91,7 @@ export const parts = [
               { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
               { label: "Sign in with Ethereum", slug: "guides/sign-in" },
               { label: "A button with steps", slug: "guides/transaction-button" },
+              { label: "Approve with a signature", slug: "guides/signed-approvals" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
@@ -144,6 +145,8 @@ export const parts = [
           { label: "ERC-721 token", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155 token", badge: "Erc1155", slug: "reference/standards/erc1155" },
           { label: "ERC-4626 vault", badge: "Erc4626", slug: "reference/standards/erc4626" },
+          { label: "Token permit", badge: "Permit", slug: "reference/standards/permit" },
+          { label: "ERC-2612 permit", badge: "Erc2612", slug: "reference/standards/erc2612" },
           {
             label: "Functions",
             badge: "Fn",
@@ -278,6 +281,7 @@ export const parts = [
               { label: "signTransaction", slug: "reference/signer/sign-transaction" },
             ],
           },
+          { label: "Typed data", badge: "TypedData", slug: "reference/signer/typed-data" },
           {
             label: "Seed phrases",
             badge: "Mnemonic",

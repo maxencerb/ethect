@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { Cause, Effect, Result } from "effect";
 import { sign } from "viem/accounts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
@@ -67,6 +68,10 @@ describe("Secp256k1", () => {
     ["above the order", "ff".repeat(32)],
   ])("refuses a key written as %s", (_, text) => {
     assert.strictEqual(tagOf(Secp256k1.privateKey(text)), "InvalidKeyError");
+  });
+
+  it("has the order of the curve", () => {
+    assert.strictEqual(Secp256k1.order, secp256k1.Point.Fn.ORDER);
   });
 
   it.effect.prop(

@@ -1,52 +1,56 @@
 ---
 title: Signer.signTypedData
-description: Signs EIP-712 typed data with an account of the signer, such as a permit or an order. Nothing is sent.
+description: Signs EIP-712 typed data with an account of the signer, such as an order or a vote. Nothing is sent.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
 
-Signs EIP-712 typed data with an account of the signer, such as a permit or an order. Nothing
+Signs EIP-712 typed data with an account of the signer, such as an order or a vote. Nothing
 is sent.
 
 ## Usage
 
-```ts {28-30}
+```ts {6-11,18}
 import { Config, Effect, Layer } from "effect";
-import { Signer } from "@ethect/core";
+import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
 const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
 
-const permit = (owner: string, spender: string, nonce: bigint): Signer.TypedData => ({
-  domain: {
-    name: "USD Coin",
-    version: "2",
-    chainId: 1,
-    verifyingContract: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
-  },
-  types: {
-    Permit: [
-      { name: "owner", type: "address" },
-      { name: "spender", type: "address" },
-      { name: "value", type: "uint256" },
-      { name: "nonce", type: "uint256" },
-      { name: "deadline", type: "uint256" },
-    ],
-  },
-  primaryType: "Permit",
-  message: { owner, spender, value: 1_000_000n, nonce, deadline: 1_900_000_000n },
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  sell: Abi.address,
+  amount: Abi.uint256,
+  expiry: Abi.uint48,
 });
 
-const program = Effect.gen(function* () {
-  const owner = yield* Signer.address;
-  return yield* Signer.signTypedData(
-    permit(owner, "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", 0n),
-  );
-});
+const EXCHANGE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-const signature = await program.pipe(Effect.provide(Script), Effect.runPromise);
+const sell = (amount: bigint, expiry: number) =>
+  Effect.gen(function* () {
+    return yield* Signer.signTypedData(
+      Order({
+        domain: { name: "Exchange", version: "1", chainId: 1, verifyingContract: EXCHANGE },
+        message: { maker: yield* Signer.address, sell: USDC, amount, expiry },
+      }),
+    );
+  });
+
+const inAnHour = Math.floor(Date.now() / 1000) + 3600;
+const signature = await sell(1_000_000n, inAnHour).pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-It needs a signer and no node.
+It needs a signer and no node. [`TypedData.make`](/reference/signer/typed-data/) declares the
+struct, and the compiler checks the message. To approve a token with a signature, use
+[`Permit`](/reference/standards/permit/).
+
+Typed data that comes as JSON goes to `Signer.signTypedData` as it is.
+
+:::caution[Read what you sign]
+Typed data from elsewhere can be a permit that gives your tokens away. A wallet shows it to its
+user. A local key signs without asking: check `domain.verifyingContract`, `primaryType` and the
+message first.
+:::
 
 ## Returns
 
@@ -81,7 +85,7 @@ The account that signs.
 
 - **The types are checked before anything is signed.** Every type a field has is declared or
   one of Solidity's, the primary type is declared, and the message has every field. A failure
-  names the type or the field: `Permit.deadline is missing`.
+  names the type or the field: `Order.expiry is missing`.
 - **`EIP712Domain` is built from the fields the domain has**, in the order of the standard,
   unless `types` declares it.
 - **A domain field the standard does not define is refused.** It would be left out of the
@@ -106,5 +110,6 @@ The account that signs.
   <Request to="program" label="a local key">signed in the process: no request</Request>
   <Request to="other" label="Signer.fromSign">one call of your `sign`, with the EIP-712 digest</Request>
   <Request to="other" label="Signer.make">one call of the account's `signTypedData`, with the data</Request>
-  <Request to="wallet" label="a wallet" method="eth_signTypedData_v4(account, data as JSON)" />
+  <Request to="wallet" label="a wallet" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
+  <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)" />
 </Requests>

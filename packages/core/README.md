@@ -32,6 +32,8 @@ signer is decided where the program runs.
 - **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155` and `Erc4626` are
   built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
   other contract comes from its signatures, or from the ABI you already have.
+- **An approval can be a signature.** `Permit` asks a token what it wants signed, finds its
+  domain, and says so before the user is asked when the token has no permit.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
   calls are one prompt on a wallet that batches, and the same code elsewhere.
@@ -92,7 +94,8 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 
 | Import from             | Holds                                                                                               |
 | ----------------------- | --------------------------------------------------------------------------------------------------- |
-| `@ethect/core`          | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`        |
+| `@ethect/core`          | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, and `Erc20`, `Erc721`, `Erc1155`, `Erc4626`,       |
+|                         | `Erc2612`. `Permit` approves with a signature, `TypedData` declares what is signed                  |
 |                         | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Block`                                       |
 |                         | Wallets: `Wallets`, `Connection`, `Chain`                                                           |
 |                         | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |

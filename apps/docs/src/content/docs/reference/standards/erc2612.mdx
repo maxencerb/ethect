@@ -1,0 +1,84 @@
+---
+title: ERC-2612 permit (Erc2612)
+description: The functions of a token with a permit, built in. nonces, DOMAIN_SEPARATOR and permit of ERC-2612, and eip712Domain of ERC-5267.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The functions of a token that takes approvals by signature: `permit`, `nonces` and
+`DOMAIN_SEPARATOR` of [ERC-2612](https://eips.ethereum.org/EIPS/eip-2612), and `eip712Domain` of
+[ERC-5267](https://eips.ethereum.org/EIPS/eip-5267). They come on top of
+[`Erc20`](/reference/standards/erc20/).
+
+To approve with a signature, use [`Permit`](/reference/standards/permit/): it reads these
+functions, finds the domain and asks the user.
+
+```ts {7,11,12}
+import { Effect } from "effect";
+import { Address, Contract, Erc20, Erc2612 } from "@ethect/core";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+// A token with a permit, as one contract.
+const Token = Contract.extend(Erc20, Erc2612);
+
+const program = (owner: Address.Address) =>
+  Effect.gen(function* () {
+    const nonce = yield* Token(USDC).nonces(owner);
+    const balance = yield* Token(USDC).balanceOf(owner);
+    return { nonce, balance };
+  });
+```
+
+Import it from the root, `import { Erc2612 } from "@ethect/core"`. Each definition is also
+exported alone from `@ethect/core/Erc2612`: `import { nonces } from "@ethect/core/Erc2612"`,
+then `nonces(owner).at(USDC)`.
+
+| Export | Kind | Gives |
+| --- | --- | --- |
+| [`Erc2612(token)`](#what-it-declares) | contract | the functions, bound to the token |
+| `Erc2612.nonces(owner)` | `view` | `bigint`: the nonce of the next permit of an owner |
+| `Erc2612.DOMAIN_SEPARATOR()` | `view` | `Hex.Hex`: the hash of the domain signatures are checked with |
+| `Erc2612.eip712Domain()` | `view` | the domain itself: `fields`, `name`, `version`, `chainId`, `verifyingContract`, `salt`, `extensions` |
+| `Erc2612.permit(owner, spender, value, deadline, v, r, s)` | `nonpayable` | nothing. It sets the allowance, which stays after `deadline` |
+
+## What it declares
+
+```solidity
+function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)
+function nonces(address owner) view returns (uint256)
+function DOMAIN_SEPARATOR() view returns (bytes32)
+
+// ERC-5267
+function eip712Domain() view returns (bytes1 fields, string name, string version, uint256 chainId, address verifyingContract, bytes32 salt, uint256[] extensions)
+```
+
+- **It declares no error.** The EIP has none: a token reverts with its own, and
+  [`Contract.extend`](/reference/contract/extend/) adds them.
+- **Few tokens have `eip712Domain`.** A read of a function the token does not have fails with a
+  revert. In [`Call.all`](/reference/call/all/), `mode: "result"` keeps the others.
+- **A token with these names may have another permit.** The one of DAI on mainnet takes other
+  arguments. `Permit.prepare` tells them apart.
+
+## Errors
+
+`Erc2612` declares no error, and none of its exports fails.
+
+| Error | When |
+| --- | --- |
+| [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the token does not have the function, or what came back is not what the function returns |
+
+## Under the hood
+
+<Trace />
+
+`Erc2612` asks no node. A request is sent when a call is read or sent.
+
+<Requests>
+  <Phase when="`yield* Erc2612(USDC).nonces(owner)`">
+    <Request to="node" method="eth_call({ to: USDC, data: nonces(owner) })">read each time: a nonce is not kept</Request>
+  </Phase>
+  <Phase when="`Tx.send(Erc2612(USDC).permit(…))`">
+    <Request to="node" method="eth_sendRawTransaction">with a key. A wallet is asked with `eth_sendTransaction`</Request>
+  </Phase>
+</Requests>

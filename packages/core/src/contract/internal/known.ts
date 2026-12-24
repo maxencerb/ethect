@@ -13,7 +13,9 @@ import { AbiError } from "../../errors/AbiError.ts";
 import { codecError, rpcError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import * as Address from "../../primitives/Address.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
+import { PermitUnsupported } from "../../standards/internal/unsupported.ts";
 import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import * as Revert from "../Revert.ts";
 
@@ -70,6 +72,14 @@ export const unknownChain = once<typeof TransportUnknownChain>(() =>
 export const ensError = once<typeof EnsError>(() =>
   ofClass(EnsError, "EnsError", {
     reason: Schema.Literals(["InvalidName", "Gateway", "Resolver"]),
+    message: Schema.String,
+  }),
+);
+
+export const permitUnsupported = once<typeof PermitUnsupported>(() =>
+  ofClass(PermitUnsupported, "PermitUnsupported", {
+    reason: Schema.Literals(["none", "other", "domain", "signature"]),
+    token: Address.wireSchema,
     message: Schema.String,
   }),
 );
