@@ -134,7 +134,7 @@ Each of these is what a page has to show one day.
 | `waiting` | `Effect<ReadonlyArray<Safe.Status>, TestSafe.Error>` | The transactions that wait for an owner, the oldest first. |
 | `messages` | `Effect<ReadonlyArray<TestSafe.Signing>>` | The messages that wait for an owner. |
 | `confirm(id, owner)` | `Effect<void, TestSafe.Error>` | An owner signs a transaction, by its `safeTxHash`, or a message, by its `id`. |
-| `execute(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The last owner who signed executes a transaction. It gives the hash of the one that ran it. |
+| `execute(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The last owner who signed executes a transaction. It gives the hash of the one that ran it, once that one is in a block. |
 | `fail(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The same, and its calls revert while its nonce is used. |
 | `reject(id)` | `Effect<void, TestSafe.Error>` | The owners execute another transaction with its nonce. |
 | `refuseNext` | `Effect<void>` | The user closes the next prompt. |
@@ -200,6 +200,9 @@ signature is `"0x"`, once that transaction is executed.
 - **It has one window, as the real page.** A prompt that comes while it is open closes the first
   and hears "Transaction was rejected" itself. With `SafeApp.wallets`
   that second prompt is [refused](/reference/safe/app/wallets/#behavior) before it is sent.
+- **What is executed is in a block.** `execute` and `fail` are done then, and so is a submit that one
+  signature is enough for: read the status on the next line. A node that does not mine by itself, as
+  after `Anvil.setAutomine(false)`, gives the hash at once.
 - **It executes in the order of the nonces.** `execute` fails for a transaction while one before it
   waits.
 - **The address has its own code back when the scope closes.** What the calls did stays on the
@@ -217,6 +220,7 @@ the test did wrong.
 | too few owners have signed | 0x… has 1 signatures of 2 |
 | one before it waits | The Safe executes the transaction of nonce 0 now, and 0x… has 1 |
 | the threshold is more than the owners | A Safe of 1 owners cannot ask for 2 signatures |
+| the node mines by itself, and the transaction is in no block | The node mines by itself, and the transaction 0x… is in no block after 5 seconds |
 | the node does not answer | what the transport said |
 
 ## Under the hood
@@ -235,6 +239,10 @@ the test did wrong.
   </Phase>
   <Phase when="`page.execute(id)`">
     <Request to="node" method="eth_sendTransaction">from the last owner who signed, to the Safe, with every call</Request>
+    <Request to="node" method="eth_getTransactionReceipt" repeat="every 20 ms">until it is in a block</Request>
+    <Case when="no block yet">
+      <Request to="node" method="anvil_getAutomine, anvil_getMiningPaused">does the node mine by itself? If not, the hash is given at once</Request>
+    </Case>
   </Phase>
   <Phase when="when the scope closes">
     <Request to="node" method="anvil_setCode">the code the address had</Request>
