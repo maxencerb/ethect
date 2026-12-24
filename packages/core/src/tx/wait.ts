@@ -27,12 +27,12 @@ import { Effect, Result, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import * as Err from "../contract/Err.ts";
 import type { Constructors } from "../internal/calls.ts";
-import { chainId as transportChainId } from "../internal/chainId.ts";
+import { onChain } from "../internal/onChain.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Sender } from "../signer/service.ts";
-import { TransportUnknownChain } from "../transport/chains.ts";
+import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import type { Declared } from "./declared.ts";
 import { TxDropped, TxReverted } from "./errors.ts";
@@ -189,22 +189,6 @@ export const settled = (
     ? ofHandle(pending, declared, confirmations)
     : ofHashes(pending, declared, confirmations);
 
-/**
- * What was submitted is on a chain, and is waited for on that chain: a pending read back from
- * storage is where a transport of another one is in context.
- */
-const onItsChain = ({ chainId }: Pending) =>
-  Effect.flatMap(transportChainId, (actual) =>
-    actual === chainId
-      ? Effect.void
-      : Effect.fail(
-          new TransportUnknownChain({
-            chainId,
-            message: `What was submitted is on chain ${chainId}, and the transport in context is on chain ${actual}: wait for it under Transport.on(${chainId}), or with the transport of that chain`,
-          }),
-        ),
-  );
-
 /** Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. */
 export const wait: {
   (
@@ -243,8 +227,9 @@ export const wait: {
         ? given
         : { ...given, confirmations };
     if (typeof pending !== "string") {
+      // it is on a chain, and is waited for there: one read back from storage meets any transport
       return Effect.andThen(
-        onItsChain(pending),
+        onChain(pending.chainId, "What was submitted", "wait for it"),
         settled(pending, () => options.errors ?? [], options),
       );
     }
