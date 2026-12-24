@@ -23,3 +23,5 @@ export const beside = <E, R>(source: Layer.Layer<Wallets.Wallets, E, R>) =>
   Wallets.all(Wallets.browser, source).pipe(Wallets.map((wallet) => ({ ...wallet, host: false })));
 export const Beside = beside(Phone);
 expectType<Same<typeof Beside, Needy>>();
+
+export const Storage = Wallets.storage;

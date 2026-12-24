@@ -75,7 +75,7 @@ Connection.fromJson("not json"); // { status: "disconnected" }
 
 | The state | `toJson` gives |
 | --- | --- |
-| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e5…cffFb92266"],"chainId":1}`, each account in its EIP-55 form |
+| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0xf39Fd6e5…cffFb92266"],"chainId":1}`, each account in its EIP-55 form. And `"host":true` when the page runs inside that wallet |
 | `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
 | `disconnected` otherwise | `{"v":1}` |
 | `connecting` | that of `disconnected`: a prompt is no connection |
@@ -139,13 +139,14 @@ Nothing is sent, and nothing is asked of a wallet: these are two pure functions.
 ```text
 toJson(state)
   connected, reconnecting   → {"v":1,"wallet":…,"accounts":[…in EIP-55],"chainId":…}
+                              and "host":true when it has `host`
   disconnected or connecting, with left
                             → {"v":1,"left":…}
   anything else             → {"v":1}
 
 fromJson(text)
   JSON with v 1, a wallet, accounts that are addresses and a chain id
-                            → { status: "reconnecting", wallet, accounts, chainId }
+                            → { status: "reconnecting", wallet, accounts, chainId }, and `host` if it is true
   JSON with v 1 and a left  → { status: "disconnected", left }
   anything else             → { status: "disconnected" }
 ```

@@ -138,7 +138,7 @@ is milliseconds.
 | the [host](/guides/inside-a-wallet/) of the page to answer without a prompt | `reconnectTimeout` | goes on with the remembered wallet |
 | the user to answer the prompt of the host | no limit | |
 | the host to say its chain, after the prompt | `reconnectTimeout` | goes on with the remembered wallet |
-| the remembered wallet to be among the `Wallets` | `reconnectTimeout` | `disconnected` |
+| the remembered wallet to be among the `Wallets`, unless it was the host | `reconnectTimeout` | `disconnected` |
 | then that wallet's provider and its answer, together | `reconnectTimeout` again | `disconnected` |
 
 Outside a wallet, a reconnection takes twice `reconnectTimeout` at most: four seconds by default.
