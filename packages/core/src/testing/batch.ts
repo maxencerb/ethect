@@ -22,7 +22,7 @@ import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import { estimateGas } from "../rpc/namespaces/eth/execution.ts";
 import { sendTransaction } from "../rpc/namespaces/eth/sending.ts";
-import { getCode } from "../rpc/namespaces/eth/state.ts";
+import { getCode, getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
@@ -237,12 +237,23 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
       return true;
     });
 
+  /** Whether something of the account is not in a block yet. */
+  const waits = (account: Address.Address) =>
+    Effect.zipWith(
+      ask(getTransactionCount(account, "pending")),
+      ask(getTransactionCount(account, "latest")),
+      (pending, mined) => pending > mined,
+      { concurrent: true },
+    );
+
   const settleOne = (entry: Placed) =>
     Effect.gen(function* () {
       const reverted: Array<bigint> = [];
       for (const hash of entry.pending) {
         const stands = yield* standing(hash);
         if (stands === "pending") return;
+        // sped up by its user: the one in its place runs the same calls, and needs the same code
+        if (stands === "dropped" && (yield* waits(entry.account))) return;
         if (stands !== "dropped" && stands.status === "reverted") reverted.push(stands.blockNumber);
         else entry.pending.delete(hash);
       }
