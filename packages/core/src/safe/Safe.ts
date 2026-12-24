@@ -348,6 +348,7 @@ export const execute: (
   | Tx.Reverted<never>
   | Tx.Unsupported
   | Tx.Partial
+  | Tx.Lost
   | Signer.Rejected
   | Signer.Error
   | AbiError.AbiError

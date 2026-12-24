@@ -91,9 +91,6 @@ export const label = ({ step }: Row) =>
 // Why a wallet does not take calls together, and may take each alone. Any other refusal is shown.
 const APART: ReadonlyArray<string> = ["atomic", "upgradeRejected", "gas"];
 
-// Why a wallet may have sent it, and failed after. For any other reason nothing was sent.
-const PERHAPS: ReadonlyArray<string> = ["Unknown", "Disconnected", "AlreadyKnown"];
-
 // Several calls go out as a batch. Its id is ours: it is known before the wallet is asked.
 const batchOf = ({ calls, from, chainId }: Tx.Step): Tx.Handle | undefined => {
   if (calls.length < 2) return undefined;
@@ -123,12 +120,9 @@ const sign = (step: Tx.Step, update: Update) =>
     yield* keep(sent); // for a reload while it is on its way
     yield* check(sent, step.calls, update);
   }).pipe(
-    // the wallet failed, and may have sent it before it did
-    Effect.catchIf(
-      (error) => error._tag === "SignerError" && PERHAPS.includes(error.reason),
-      (error) => Effect.sync(() => update({ status: "unsure", error })),
-    ),
-    // refused by the user, or before the wallet was asked: nothing was sent
+    // the wallet did not say whether it sent it
+    Effect.catchTag("TxLost", (error) => Effect.sync(() => update({ status: "unsure", error }))),
+    // anything else: nothing was sent
     Effect.catch((error) =>
       Effect.andThen(
         forget(step.from),
@@ -235,7 +229,8 @@ export const settled = (pending: Tx.Pending, calls: Calls) =>
 </Files>
 
 If you do not show the steps, you need none of this: `run(Tx.send(calls))` from a click asks
-for one signature or two and waits for the blocks. See [`Tx.send`](/reference/tx/send/).
+for one signature or two and waits for the blocks. It keeps what was sent too: a `TxLost` has it
+in `pending`, and a `TxPartial` in `sent`. See [Failures](/reference/tx/failures/).
 
 A token with a permit can skip the approval: see
 [Approve with a signature](/guides/signed-approvals/).
@@ -263,9 +258,10 @@ transactions of a local key, look at `receipts` first: some of them may be succe
 chain. When they differ it fails with `TxLost`, and the row is `unsure`: no click signs again
 before the user has looked.
 
-**A wallet can fail after it sent.** For three of its reasons, a `SignerError` from `Tx.submit` does
-not say that nothing was signed: the row is `unsure` too. For a batch, a click asks the wallet for its id. For one
-transaction there is no hash to ask about: only the user can say.
+**A wallet can fail after it sent.** `Tx.submit` then fails with `TxLost`, and the row is
+`unsure` too. For a batch, a click asks the wallet for its id. For one transaction there is no
+hash to ask about: only the user can say. After any other failure of `Tx.submit`, nothing was
+sent.
 
 ## The hook
 
@@ -273,6 +269,50 @@ transaction there is no hash to ask about: only the user can say.
 gives one step per signature and asks the user nothing: the steps are the rows. A click takes
 the first row that is not done, and does one of two things. `sign` asks for a signature and
 waits for its block. `check` waits for what was already sent.
+
+## Say what moves
+
+Above the button, a line for each token the calls take and give, and for each approval they leave.
+`lines` is the function of [Simulate before sending](/guides/simulation/#what-the-user-gives-and-gets).
+It asks the node, and the wallet nothing. No line does not mean the calls are safe: see [what is not
+seen](/reference/tx/preview/#what-is-not-seen).
+
+```tsx title="Changes.tsx" uses="guides/simulation/changes.ts, guides/wallet-selection/ethect.tsx"
+import { useEffect, useState } from "react";
+import { Effect, Fiber } from "effect";
+import type { Address } from "@ethect/core";
+import { lines } from "./changes";
+import { runtime } from "./ethect";
+import type { Calls } from "./settled";
+
+type Props = { calls: Calls; account: Address.Address };
+
+export function Changes({ calls, account }: Props) {
+  const [shown, setShown] = useState<ReadonlyArray<string>>(); // undefined: not known yet
+  useEffect(() => {
+    setShown(undefined); // never the amounts of other calls
+    const previewed = lines(calls, account).pipe(
+      // A call that would revert says why. So does a node that cannot preview.
+      Effect.catch((error) => Effect.succeed([error.message])),
+      Effect.map(setShown),
+    );
+    const fiber = runtime.runFork(previewed);
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [calls, account]);
+  if (!shown) return <p>Reading what moves…</p>;
+  if (shown.length === 0) return <p>Nothing found that changes.</p>;
+  return (
+    <ul>
+      {shown.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+It is what the calls would do now. The price can move before the user signs: a minimum in the call
+itself is what holds.
 
 ## What the user can do
 

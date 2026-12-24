@@ -6,7 +6,7 @@
  * | The wallet answers                   | Failure                                          |
  * | ------------------------------------ | ------------------------------------------------ |
  * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
- * | 4001                                 | `SignerRejected`                                 |
+ * | 4001, 5000, or the words of a no     | `SignerRejected`                                 |
  * | 4100                                 | `SignerError` `"Unauthorized"`                   |
  * | 4900, 4901                           | `SignerError` `"Disconnected"`                   |
  * | why the node refused a transaction   | `SignerError`, as `unsent.ts` says it            |
@@ -92,7 +92,7 @@ export const prompted = (
 ): SignerRejected | SignerError | undefined => {
   if (error._tag !== "RpcError") return undefined;
   if (Refusals.isPending(error)) return because("RequestPending", what, error);
-  if (error.reason._tag !== "UserRejectedRequest") return undefined;
+  if (!Refusals.isRejected(error)) return undefined;
   return Refusals.isAccountless(error)
     ? because("Unauthorized", what, error)
     : new SignerRejected({ message: `The user refused to ${what}` });

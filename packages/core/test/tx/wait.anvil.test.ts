@@ -560,8 +560,8 @@ anvil("Tx.wait: what was submitted", (it) => {
 });
 
 anvil("Tx.wait: a transaction that went to a private relay", (it) => {
-  /** Sent where the node does not see it, two minutes and three heads ago. */
-  const unseen = Effect.gen(function* () {
+  /** Sent where the node does not see it, ten minutes and four heads ago. */
+  const unseen = Effect.fnUntraced(function* (requests: ReturnType<typeof Counting.make>) {
     const { bob } = yield* users;
     const signed: Array<Hex.Hex> = [];
     const hidden = Effect.provideService(Tx.Broadcast, {
@@ -572,35 +572,41 @@ anvil("Tx.wait: a transaction that went to a private relay", (it) => {
     });
     const pending = yield* Tx.submit({ to: bob, value: 1n }).pipe(hidden, Effect.provide(Alice));
     assert(pending._tag === "Transactions");
-    const requests = Counting.make();
     const clock = aheadOfTime();
-    const waiting = yield* beside(Tx.wait(pending).pipe(requests.provide, clock.provide));
+    const before = requests.count("eth_getTransactionCount");
+    const waiting = yield* beside(Tx.wait(pending).pipe(clock.provide));
     const looked = (times: number) =>
-      eventually(() => requests.count("eth_getTransactionCount") === times);
+      eventually(() => requests.count("eth_getTransactionCount") === before + times);
     yield* looked(1);
     yield* clock.skip(TWO_MINUTES);
     for (const times of [2, 3, 4, 5]) {
       yield* Chain.mine();
       yield* looked(times);
+      yield* clock.skip(TWO_MINUTES);
     }
     yield* aLook;
     assert.isFalse(isDone(waiting));
+    // the broadcast took it: the node is not asked for what it does not see
+    assert.strictEqual(requests.count("eth_getTransactionByHash"), 0);
     return { pending, raw: signed[0]!, waiting, clock, looked };
   });
 
-  it.effect("is waited for while its nonce is free, and its block gives its receipt", () =>
-    Effect.gen(function* () {
-      const { pending, raw, waiting } = yield* unseen;
+  it.effect("is waited for while its nonce is free, and its block gives its receipt", () => {
+    const requests = Counting.make();
+    return Effect.gen(function* () {
+      const { pending, raw, waiting } = yield* unseen(requests);
       yield* Eth.sendRawTransaction(raw);
       yield* Chain.mine();
       const [receipt] = yield* Fiber.join(waiting);
       assert.strictEqual(receipt?.transactionHash, pending.hashes[0]);
-    }),
-  );
+      // one transport around the send and the wait: the signer is known by it
+    }).pipe(requests.provide);
+  });
 
-  it.effect("is over once another call takes its nonce", () =>
-    Effect.gen(function* () {
-      const { pending, waiting, clock, looked } = yield* unseen;
+  it.effect("is over once another call takes its nonce", () => {
+    const requests = Counting.make();
+    return Effect.gen(function* () {
+      const { pending, waiting, clock, looked } = yield* unseen(requests);
       const { from } = pending;
       const other = yield* Eth.sendTransaction({ from, to: from, value: 0n, nonce: 0 });
       yield* Chain.mined(other);
@@ -610,6 +616,6 @@ anvil("Tx.wait: a transaction that went to a private relay", (it) => {
       const error = yield* Effect.flip(Fiber.join(waiting));
       assert.instanceOf(error, Tx.Dropped);
       assert.deepStrictEqual([error.reason, error.replacedBy], ["cancelled", other]);
-    }),
-  );
+    }).pipe(requests.provide);
+  });
 });

@@ -30,7 +30,7 @@ import { sender as senderOf } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
-import { type TxPartial, TxReverted, type TxUnsupported } from "../tx/errors.ts";
+import { type TxLost, type TxPartial, TxReverted, type TxUnsupported } from "../tx/errors.ts";
 import { Options } from "../tx/options.ts";
 import { answerOf } from "../tx/simulate/simulate.ts";
 import { submit } from "../tx/submit.ts";
@@ -102,6 +102,7 @@ export const send = (
   | SignerError
   | TxUnsupported
   | TxPartial
+  | TxLost
   | Estimate.Reverted
   | Transport.Error,
   Transport.Transport
@@ -189,6 +190,7 @@ export const execute: (
   | TxReverted<never>
   | TxUnsupported
   | TxPartial
+  | TxLost
   | SignerRejected
   | SignerError
   | AbiError

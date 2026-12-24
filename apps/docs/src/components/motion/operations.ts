@@ -1582,6 +1582,93 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/preview": {
+    question: "What do the calls give and take?",
+    paths: [
+      {
+        label: "Tokens called",
+        summary: "Read both tokens before and after a deposit, in one request.",
+        demo: {
+          api: "Tx.preview([approve, deposit], { from: user })",
+          moves: [
+            ["pack", ["approve", "deposit"], "Outcomes", "4 calls"],
+            ["Node", "eth_simulateV1", "Outcomes", "4 answers"],
+            ["decode", "250 → 150", "USDC", "−100"],
+            ["decode", "0 → 86.9", "Shares", "+86.9"],
+          ],
+        },
+        names: ["Pack", "Simulate", "Given", "Got"],
+        steps: [
+          [
+            "Program",
+            "Put the same read before the calls and after them, sent from the zero address.",
+            "read · calls · read",
+          ],
+          [
+            "Node",
+            "Run them in order in one made-up block. The two targets are read at once.",
+            "1 × eth_simulateV1",
+          ],
+          ["Program", "Subtract the two balances of USDC. The user gives 100.", "−100 USDC"],
+          [
+            "Program",
+            "Subtract the two balances of the vault. Nothing was signed or sent.",
+            "+86.9 shares",
+          ],
+        ],
+      },
+      {
+        label: "Found in events",
+        summary: "Ask again when an event names a token that was not read.",
+        demo: {
+          api: "Tx.preview(deposit, { from: user })",
+          moves: [
+            ["Node", "eth_simulateV1", "Events", "USDC"],
+            ["queue", ["vault", "USDC"], "To read", "2"],
+            ["Node", "eth_simulateV1", "Changes", "0x01…5a"],
+            ["decode", "both reads", "Changes", "2"],
+          ],
+        },
+        names: ["Simulate", "Find", "Again", "Changes"],
+        steps: [
+          [
+            "Node",
+            "The deposit alone is called. Its `Transfer` event says that USDC moved too.",
+            "eth_simulateV1",
+          ],
+          ["Program", "Add USDC to what is read. Named in `tokens`, it was there.", "vault · USDC"],
+          ["Node", "Run the same block with both tokens read.", "eth_simulateV1"],
+          ["Program", "Give what changed. There is no third request.", "2 changes"],
+        ],
+      },
+      {
+        label: "Cannot be read",
+        summary: "Say which token moved when its balance does not answer.",
+        demo: {
+          api: "Tx.preview(calls, { from: user })",
+          moves: [
+            ["Node", "eth_simulateV1", "Events", "2 tokens"],
+            ["Node", "eth_simulateV1", "Balance", "Reverted", true],
+            ["decode", "both reads", "Unread", "1 token"],
+          ],
+        },
+        names: ["Simulate", "Read", "Unread"],
+        steps: [
+          ["Node", "The events of the calls name two tokens for the account.", "2 tokens"],
+          [
+            "Node",
+            "One `balanceOf` reverts. Each read has its own gas, so the other one answers.",
+            "1 of 2 read",
+          ],
+          [
+            "Program",
+            "Give the change that is known, and the address of the other in `unread`.",
+            "changes · unread",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/tx/submit": {
     question: "What does the wallet return before inclusion?",
     paths: [

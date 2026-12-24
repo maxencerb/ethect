@@ -40,7 +40,7 @@ import { sender as senderOf } from "../signer/local/sender.ts";
 import { type Both, both, Sender, Signer } from "../signer/service.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
-import { TxUnsupported } from "../tx/errors.ts";
+import { changed, TxLost, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { type Reads, standing } from "./account.ts";
 import { send } from "./execute.ts";
@@ -179,6 +179,24 @@ const build = Effect.fnUntraced(function* (
 
   // --- what is sent ----------------------------------------------------------------
 
+  /**
+   * The handle of what a sender was given to execute. One that does not say whether it sent it
+   * leaves the handle in the failure: the node says later whether the Safe ran this transaction.
+   */
+  const sent = <E, R>(
+    transaction: Safe.Transaction,
+    sending: Effect.Effect<Tx.Pending, E | TxLost, R>,
+    signedBy?: Address.Address,
+  ) =>
+    sending.pipe(
+      Effect.map((execution) => handleOf(transaction, execution, signedBy)),
+      Effect.mapError((error) =>
+        error instanceof TxLost
+          ? changed(error, { pending: handleOf(transaction, error.pending, signedBy) })
+          : error,
+      ),
+    );
+
   const submit = Effect.fnUntraced(function* ({
     calls,
     capabilities,
@@ -223,12 +241,15 @@ const build = Effect.fnUntraced(function* (
     const pays = payer ?? (yield* senderOf(sender, undefined));
     if (given === undefined && payer !== undefined) {
       const approval = yield* Effect.fromResult(pack([{ owner: payer, approved: true }]));
-      return handleOf(transaction, yield* send(sender, transaction, approval, pays));
+      return yield* sent(transaction, send(sender, transaction, approval, pays));
     }
     const { confirmations } = yield* signedAs(signer, transaction, now, owner);
     const signatures = yield* Effect.fromResult(pack(confirmations));
-    const sent = yield* send(sender, transaction, signatures, pays);
-    return handleOf(transaction, sent, confirmations[0]?.owner);
+    return yield* sent(
+      transaction,
+      send(sender, transaction, signatures, pays),
+      confirmations[0]?.owner,
+    );
   });
 
   /** Where a handle stands that the Safe did not run, as far as the node says. */

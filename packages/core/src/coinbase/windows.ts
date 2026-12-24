@@ -32,7 +32,7 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { Blocked } from "./CoinbaseWallet.ts";
-import { ended, type Failure, internal, Refused, rejected } from "./failures.ts";
+import { ended, type Failure, internal, Refused, rejected, unopened } from "./failures.ts";
 import { type Page, Popup } from "./Popup.ts";
 import * as Protocol from "./protocol.ts";
 import * as Sealing from "./sealing.ts";
@@ -94,7 +94,7 @@ export interface Windows {
 }
 
 const closed = rejected("The window of the wallet was closed before it answered");
-const refused = internal(
+const refused = unopened(
   "The browser blocked the popup of the wallet: open it from a click, or show `CoinbaseWallet.blocked`",
 );
 
@@ -106,13 +106,13 @@ const isLocal = (host: string) =>
 const addressOf = (url: string): Effect.Effect<URL, Failure> =>
   Effect.try({
     try: () => Protocol.address(new URL(url)),
-    catch: () => internal(`The address of the wallet is not a URL: ${url}`),
+    catch: () => unopened(`The address of the wallet is not a URL: ${url}`),
   }).pipe(
     Effect.filterOrFail(
       ({ hostname, protocol }) =>
         protocol === "https:" || (protocol === "http:" && isLocal(hostname)),
       ({ origin }) =>
-        internal(
+        unopened(
           `The address of the wallet is not on https: ${origin}. Whoever is on the network could answer in its place`,
         ),
     ),
@@ -241,7 +241,7 @@ export const make = Effect.fnUntraced(function* (options: {
       Effect.andThen(Deferred.succeed(ready, undefined)),
       Effect.timeoutOrElse({
         duration: options.loadTimeout,
-        orElse: () => end(internal(`The wallet did not load in its popup: ${url.origin}`)),
+        orElse: () => end(unopened(`The wallet did not load in its popup: ${url.origin}`)),
       }),
     );
     const looking = Effect.sleep(LOOK).pipe(
@@ -256,7 +256,7 @@ export const make = Effect.fnUntraced(function* (options: {
         end(
           policy === undefined
             ? closed
-            : internal(
+            : unopened(
                 `This page is served with "Cross-Origin-Opener-Policy: ${policy}", which cuts the popup of the wallet off: serve it with "same-origin-allow-popups"`,
               ),
         ),

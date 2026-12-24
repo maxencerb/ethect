@@ -52,6 +52,7 @@ import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
+import { notSent } from "../../signer/refusals.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
@@ -66,6 +67,7 @@ import { patiently, persistently } from "./status.ts";
 interface Refusal {
   readonly code: number;
   readonly message: string;
+  readonly data?: unknown;
 }
 
 const refuse = (code: number, message: string): Effect.Effect<never, Refusal> =>
@@ -78,8 +80,8 @@ const REJECTED = "Transaction was rejected";
 const refusalOf = (error: SafeAppError): Refusal => {
   const { answer, message, reason } = error;
   if (answer === REJECTED) return { code: codes.UserRejectedRequest, message };
-  const gone = reason === "Outside" || reason === "NoAnswer";
-  return { code: gone ? codes.Disconnected : codes.InternalError, message };
+  if (reason === "Outside") return { code: codes.Disconnected, message, data: notSent };
+  return { code: reason === "NoAnswer" ? codes.Disconnected : codes.InternalError, message };
 };
 
 const sendTransactions = asking("sendTransactions", Schema.Struct({ safeTxHash: Hash.schema }));
@@ -162,10 +164,12 @@ export const make: (
             Effect.orElseSucceed(() => undefined),
             Effect.flatMap((code) => {
               if (code === "0x") {
-                return refuse(
-                  codes.TransactionRejected,
-                  "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
-                );
+                return Effect.fail({
+                  code: codes.TransactionRejected,
+                  message:
+                    "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
+                  data: notSent,
+                });
               }
               deployed = code !== undefined;
               return Effect.void;
@@ -201,10 +205,12 @@ export const make: (
       const since = yield* Clock.currentTimeMillis;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
-        return yield* refuse(
-          codes.ResourceUnavailable,
-          "Safe{Wallet} is already asking for a signature: finish or close it first. If nothing is open there, try again in a minute",
-        );
+        return yield* Effect.fail<Refusal>({
+          code: codes.ResourceUnavailable,
+          message:
+            "Safe{Wallet} is already asking for a signature: finish or close it first. If nothing is open there, try again in a minute",
+          data: notSent,
+        });
       }
       const own = { since, later: Deferred.makeUnsafe<never, Refusal>() };
       open = own;

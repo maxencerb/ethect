@@ -198,18 +198,25 @@ describe("a transaction the node lost", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
-  it.effect("a node with too many requests says nothing of it: the send fails with that", () => {
-    const node = pool();
-    const busy = RpcError.fromWire({ code: -32005, message: "too many requests" });
-    return Effect.gen(function* () {
-      yield* send();
-      yield* node.forget(0);
-      node.state.refuses = () => busy;
-      assert.strictEqual(yield* refused(), busy);
-      node.state.refuses = () => undefined;
-      assert.deepStrictEqual((yield* send(set)).nonces, [1]);
-    }).pipe(node.provide, Effect.provide(Alice));
-  });
+  for (const [code, message] of [
+    [-32005, "too many requests"],
+    [-32000, "execution aborted (timeout = 5s)"],
+    [-32603, "internal error"],
+  ] as const) {
+    it.effect(`"${message}" says nothing of it: the send fails with that`, () => {
+      const node = pool();
+      const busy = RpcError.fromWire({ code, message });
+      return Effect.gen(function* () {
+        yield* send();
+        yield* node.forget(0);
+        node.state.refuses = () => busy;
+        assert.strictEqual(yield* refused(), busy);
+        node.state.refuses = () => undefined;
+        assert.deepStrictEqual((yield* send(set)).nonces, [1]);
+        assert.deepStrictEqual(node.sends.map(nonceOf), [0, 0, 0, 1]);
+      }).pipe(node.provide, Effect.provide(Alice));
+    });
+  }
 
   it.effect("the node was never given it: what is above it is looked at", () => {
     const node = pool();
@@ -599,7 +606,8 @@ describe("a payment that is lost, sent again at its nonce", () => {
             assert.strictEqual(at, nonce, where);
             if (words !== undefined) node.has.set(nonce!, raw!);
             node.state.refuses = (raw) => (nonceOf(raw) === nonce ? words : undefined);
-            const again = yield* Effect.exit(send({ ...open, nonce: nonce! }, 1000n));
+            // "nonce too low" may be said of these bytes: the node is asked for them for 3 seconds
+            const again = yield* outcome(send({ ...open, nonce: nonce! }, 1000n));
             assert.strictEqual(Exit.isSuccess(again), words === undefined, where);
             // no other nonce was tried, and one payment is there
             assert.deepStrictEqual(node.sends.map(nonceOf), [nonce, nonce], where);
@@ -612,6 +620,19 @@ describe("a payment that is lost, sent again at its nonce", () => {
 });
 
 describe("a counter", () => {
+  it.effect("knows nothing more of what it sent once it is reset", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const { hashes } = yield* send();
+      yield* send(open);
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      const first = { hash: hashes[0]!, nonce: 0 };
+      assert.strictEqual(Counter.word(counter, first, 0), "here");
+      yield* Signer.Nonces.reset(alice.address);
+      assert.isUndefined(Counter.word(counter, first, 0));
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("a send at a set nonce that got no answer: the count is read before the next", () => {
     const node = pool();
     return Effect.gen(function* () {
@@ -761,11 +782,12 @@ describe("one the node lost, and refuses now", () => {
       for (const fields of [open, set]) {
         if (fields === set) yield* TestClock.adjust("10 seconds");
         const error = yield* refused(fields);
-        assert.strictEqual(error._tag, "RpcError");
+        assert(error._tag === "SignerError");
+        assert.strictEqual(error.reason, "InsufficientFunds");
         if (fields === set) continue;
         assert.strictEqual(
           error.message,
-          `The node lost ${hashes[0]} (nonce 0), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value`,
+          `The account cannot pay for the transaction: The node lost ${hashes[0]} (nonce 0), and refuses it now. What you send would wait behind it. insufficient funds for gas * price + value. Send something else with fields: { nonce: 0 } to give it up`,
         );
         // the bytes that were signed and the key are in nothing it says
         assert.notInclude(written(error), node.sends[0]!.slice(2));
@@ -781,12 +803,52 @@ describe("one the node lost, and refuses now", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("in words that nobody knows: once it says so for 3 seconds, and not before", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      yield* node.forget(0);
+      let times = 2;
+      node.state.refuses = () => (times-- > 0 ? "a sentence nobody knows" : undefined);
+      const passing = yield* Effect.forkChild(send(open, 1n));
+      yield* TestClock.adjust("600 millis");
+      yield* Fiber.join(passing);
+      assert.deepStrictEqual(node.paid(), [1000n, 1n]);
+
+      yield* node.forget(0, 1);
+      node.state.refuses = () => "a sentence nobody knows";
+      const lasting = yield* Effect.forkChild(refused(open));
+      yield* TestClock.adjust("2999 millis");
+      assert.isUndefined(lasting.pollUnsafe());
+      yield* TestClock.adjust("1 millis");
+      assert.include((yield* Fiber.join(lasting)).message, "(nonce 0), and refuses it now");
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("a replacement that a server let nobody in with: the first one is sent again", () => {
+    const node = pool();
+    const closed = new TransportError.TransportError({
+      reason: { _tag: "HttpStatus", status: 401, body: "" },
+      message: "HTTP 401",
+    });
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      node.state.refuses = () => closed;
+      assert.strictEqual(yield* Effect.flip(send(instead(0), 1n)), closed);
+      node.state.refuses = () => undefined;
+      yield* node.forget(0);
+      yield* send(open, 2n);
+      assert.deepStrictEqual(node.paid(), [1000n, 2n]);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("something else can be sent at its nonce, with the next call", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send(set, 1000n);
       yield* node.forget(0);
-      node.state.refuses = (raw) => (valueOf(raw) === 1000n ? "txpool is full" : undefined);
+      node.state.refuses = (raw) =>
+        valueOf(raw) === 1000n ? "transaction pool is full" : undefined;
       yield* refused();
       yield* sent(alice.address, [pay(bob.address, 7n), pay(bob.address, 8n)], {
         fields: [{ ...set, nonce: 0 }, set],
@@ -934,7 +996,7 @@ describe("a nonce nothing of ours is at", () => {
 
       // what it sent is kept all the same, and a refusal of it now is one
       yield* node.forget(0);
-      node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "txpool is full" : undefined);
+      node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "transaction pool is full" : undefined);
       assert.include((yield* refused()).message, "(nonce 0), and refuses it now");
     }).pipe(node.provide, Effect.provide(Signer.privateKey(keyOf(alice), { nonces: shared })));
   });

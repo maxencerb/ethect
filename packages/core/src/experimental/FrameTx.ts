@@ -159,6 +159,8 @@ export const submit = (
   ).pipe(
     Effect.tap(() => onChain(transaction.chainId)),
     Effect.flatMap(deliver),
+    // in doubt too: a wait says what became of it
+    Effect.map((delivered) => delivered.hash),
   );
 
 /** {@link check} as a `Result`, for code that is not inside an `Effect`. */

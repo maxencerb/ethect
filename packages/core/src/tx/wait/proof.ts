@@ -5,7 +5,8 @@
  * the node forgot one, and nobody can say more
  *   a look of its signer that runs       ends first: it may send that one again just now
  *   the node is asked for it again       eth_getTransactionByHash
- *     not known                          → it is lost
+ *     not known                          → it is lost, unless its signer has just seen the node
+ *                                        take it: the wait goes on
  *     known                              the wait goes on
  *
  * one reverted, or its nonce was taken, and none is lost
@@ -29,6 +30,7 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { knownOf } from "./known.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
+import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
 
 /** A lost transaction, or the same one on its way when the node has it after all. */
@@ -36,7 +38,8 @@ const again = Effect.fnUntraced(function* (tx: Followed, waited: number) {
   const { hash, sent, lost } = tx;
   if (lost?.reason !== "unknownTransaction") return tx;
   yield* Lookout.quiet(sent?.from);
-  return (yield* knownOf(hash)) === undefined ? tx : { hash, sent, heard: waited };
+  if ((yield* knownOf(hash)) !== undefined) return { hash, sent, heard: waited };
+  return (yield* isHeld(tx)) ? { hash, sent } : tx;
 });
 
 /** Whether these transactions make a failure that says that they are over. */

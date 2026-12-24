@@ -791,7 +791,9 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
       (requests) => requests.filter(({ method }) => method === "wallet_getCallsStatus").length,
     );
     const signer = Signer.wallet(likeUniswap(inner.provider));
-    return { alice, token, vault, calls, statuses, signer };
+    /** Any request: the test wallet then looks at what became of its batches. */
+    const looks = Effect.promise(() => inner.provider.request({ method: "eth_accounts" }));
+    return { alice, token, vault, calls, looks, statuses, signer };
   });
 
   it.effect("the hash is in the handle, and is all a wait needs once it is in a block", () =>
@@ -823,7 +825,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
 
   it.effect("the user speeds the batch up in the wallet: the wait gives the new receipt", () =>
     Effect.gen(function* () {
-      const { alice, vault, calls, signer } = yield* wallet;
+      const { alice, vault, calls, looks, signer } = yield* wallet;
       yield* Chain.automine(false);
       const handle = yield* Tx.submit(calls(40n)).pipe(Effect.provide(signer));
       const { hashes } = handle as Tx.Handle;
@@ -840,6 +842,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
         nonce: nonce!,
         ...more,
       });
+      yield* looks;
       yield* Chain.mine();
       yield* looked(2);
       yield* skip(TEN_SECONDS);

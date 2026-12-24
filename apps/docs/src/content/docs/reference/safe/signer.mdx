@@ -204,6 +204,7 @@ const hashOf = (pending: Tx.Pending) =>
 | `TxUnsupported` | `"capability"` | a capability that is not optional: a Safe has none |
 | `TxUnsupported` | `"signing"` | a field other than the nonce, for one call or several. `Signer.signTransaction`: a Safe signs no transaction of a node |
 | `TxDropped` | | from `Tx.wait`: the owners executed another transaction with its nonce |
+| `TxLost` | `"unanswered"` | from `Tx.submit`: the wallet of who pays did not say whether it sent it. Wait for its `pending`: the node says whether the Safe ran this transaction |
 | `TxLost` | `"unknownBatch"` | from `Tx.wait`: nobody has the transaction, neither the queue nor the node, and the Safe did not run it. It is no proof that nothing will run. The message of its `cause` says what to do |
 
 ## Under the hood

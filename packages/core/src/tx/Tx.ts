@@ -44,6 +44,7 @@ export { fromJson, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export { batch, capabilities, confirmations, delegate, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
+export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
 export { send } from "./send.ts";
 export { simulate } from "./simulate/simulate.ts";
@@ -184,9 +185,6 @@ export interface Transactions {
   /**
    * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
    * chain whose accounts have other nonces leaves it out.
-   *
-   * A signer that says it, here or in `fields`, may have sent the transaction where the node does
-   * not see it, to a private relay: the silence of the node is then no sign that it was lost.
    */
   readonly nonces?: ReadonlyArray<number>;
   /**
@@ -427,4 +425,132 @@ export interface Simulation<
   };
   /** A gas limit for each call as its own transaction, in order. Only from `eth_simulateV1`. */
   readonly gas: { readonly [I in keyof C]: bigint } | Unmeasured;
+}
+
+/** How calls are previewed. */
+export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit<
+  SimulateOptions,
+  "method"
+> {
+  /** Whose balances and approvals are read. Default: the sender. */
+  readonly account?: Address.Address;
+  /**
+   * Tokens to read besides those the calls lead to: one that moves with no event, or one you
+   * expect, which then takes no second request.
+   */
+  readonly tokens?: ReadonlyArray<Address.Address>;
+  /** Also reads the `symbol` and the `decimals` of the tokens, in the same request. */
+  readonly metadata?: Metadata;
+}
+
+/**
+ * Something an account holds, and how much of it before the calls and after them: ether, a token
+ * or an NFT. `diff` is `after - before`: below zero, the account gives it.
+ */
+export type Change = Change.Ether | Change.Token | Change.Nft;
+export declare namespace Change {
+  /** Ether, in wei. The fees of the transactions are not in it. */
+  interface Ether {
+    readonly _tag: "Ether";
+    readonly before: bigint;
+    readonly after: bigint;
+    readonly diff: bigint;
+  }
+  /** An ERC-20 token, in its smallest unit. */
+  interface Token {
+    readonly _tag: "Token";
+    readonly token: Address.Address;
+    readonly before: bigint;
+    readonly after: bigint;
+    readonly diff: bigint;
+  }
+  /** One id of an ERC-721, of which an account holds 0 or 1, or of an ERC-1155. */
+  interface Nft {
+    readonly _tag: "Nft";
+    readonly token: Address.Address;
+    readonly id: bigint;
+    readonly before: bigint;
+    readonly after: bigint;
+    readonly diff: bigint;
+  }
+  /** A token with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedToken extends Token {
+    readonly symbol: string | undefined;
+    readonly decimals: number | undefined;
+  }
+  /** An NFT with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedNft extends Nft {
+    readonly symbol: string | undefined;
+  }
+  /** A change read with `metadata: true`. */
+  type Described = Ether | DescribedToken | DescribedNft;
+}
+
+/**
+ * What somebody else may take from the account once the calls are done, and could not before.
+ * What the calls use up or take back themselves is no approval.
+ */
+export type Approval = Approval.Token | Approval.Nft | Approval.All;
+export declare namespace Approval {
+  /** `spender` may take up to `amount` of an ERC-20 token, in its smallest unit. */
+  interface Token {
+    readonly _tag: "Token";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+    readonly amount: bigint;
+  }
+  /** `spender` may take one id of an ERC-721. */
+  interface Nft {
+    readonly _tag: "Nft";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+    readonly id: bigint;
+  }
+  /**
+   * `spender` may take all the account has in a contract, what comes later too: every NFT of an
+   * ERC-721, every id of an ERC-1155 or an ERC-6909, the balance of an ERC-777.
+   */
+  interface All {
+    readonly _tag: "All";
+    readonly token: Address.Address;
+    readonly spender: Address.Address;
+  }
+  /** Of a token, with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedToken extends Token {
+    readonly symbol: string | undefined;
+    readonly decimals: number | undefined;
+  }
+  /** Of one NFT, with what its contract says of itself: `undefined` when it does not say. */
+  interface DescribedNft extends Nft {
+    readonly symbol: string | undefined;
+  }
+  /** Of all of them, with what the contract says of itself: `undefined` when it does not say. */
+  interface DescribedAll extends All {
+    readonly symbol: string | undefined;
+  }
+  /** An approval read with `metadata: true`. */
+  type Described = DescribedToken | DescribedNft | DescribedAll;
+}
+
+/**
+ * What may have changed and could not be read: a balance of `token`, or of its `id`. With a
+ * `spender`, what it may take of them.
+ */
+export interface Unread {
+  readonly token: Address.Address;
+  readonly id?: bigint;
+  readonly spender?: Address.Address;
+}
+
+/** What previewed calls did: what each returned, its gas, and what they changed for an account. */
+export interface Preview<
+  C extends ReadonlyArray<Call.Call<any, any, any>>,
+  Metadata extends boolean = false,
+> extends Simulation<C, never> {
+  /** What the account holds more or less of: ether first. What did not change is not in it. */
+  readonly changes: ReadonlyArray<Metadata extends true ? Change.Described : Change>;
+  /** What somebody else may take from the account, and could not before the calls. */
+  readonly approvals: ReadonlyArray<Metadata extends true ? Approval.Described : Approval>;
+  /** What the calls lead to and nobody could read. Say it: the two lists above are not complete. */
+  readonly unread: ReadonlyArray<Unread>;
 }
