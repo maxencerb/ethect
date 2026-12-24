@@ -484,6 +484,29 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
     });
   });
 
+  it("every reason of a signer crosses", () => {
+    const reasons: Record<Signer.Error["reason"], true> = {
+      Unauthorized: true,
+      ChainMismatch: true,
+      UnknownChain: true,
+      Disconnected: true,
+      InvalidKey: true,
+      UnknownBatch: true,
+      Unknown: true,
+      InsufficientFunds: true,
+      FeeTooLow: true,
+      GasTooLow: true,
+      AlreadyKnown: true,
+      ReplacementUnderpriced: true,
+      RequestPending: true,
+      Unsupported: true,
+    };
+    for (const reason of Object.keys(reasons) as Array<Signer.Error["reason"]>) {
+      const error = new Signer.Error({ reason, message: "No" });
+      assert.strictEqual((across(Err.schema(Signer.Error), error) as Signer.Error).reason, reason);
+    }
+  });
+
   it("a signer failure crosses with the wallet's answer as its own class", () => {
     const error = new Signer.Error({
       reason: "Unknown",

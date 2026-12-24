@@ -298,7 +298,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     Effect.gen(function* () {
       // a wallet that cannot send a transaction is not one that cannot batch
       const failed = yield* outcome({ eth_sendTransaction: refuses(4200) }, submission);
-      assert.strictEqual(failed.as, "SignerError Unknown");
+      assert.strictEqual(failed.as, "SignerError Unsupported");
       assert.strictEqual(failed.cause, 4200);
     }),
   );

@@ -3,13 +3,16 @@
  * read. These rows hold for every request. A request with rows of its own
  * reads them first.
  *
- * | The wallet answers  | Failure                                          |
- * | ------------------- | ------------------------------------------------ |
- * | 4001                | `SignerRejected`                                 |
- * | 4100                | `SignerError` `"Unauthorized"`                   |
- * | 4900, 4901          | `SignerError` `"Disconnected"`                   |
- * | what cannot be read | `SignerError` `"Unknown"`, with the `CodecError` |
- * | anything else       | `SignerError` `"Unknown"`                        |
+ * | The wallet answers                   | Failure                                          |
+ * | ------------------------------------ | ------------------------------------------------ |
+ * | 4001                                 | `SignerRejected`                                 |
+ * | 4100                                 | `SignerError` `"Unauthorized"`                   |
+ * | 4900, 4901                           | `SignerError` `"Disconnected"`                   |
+ * | it already asks its user something   | `SignerError` `"RequestPending"`                 |
+ * | why the node refused a transaction   | `SignerError`, as `unsent.ts` says it            |
+ * | 4200, -32601, -32004                 | `SignerError` `"Unsupported"`                    |
+ * | what cannot be read                  | `SignerError` `"Unknown"`, with the `CodecError` |
+ * | anything else                        | `SignerError` `"Unknown"`                        |
  *
  * The `CodecError` is the failure's `cause`, and holds the answer as the
  * wallet sent it: its `value`.
@@ -18,6 +21,8 @@ import type { CodecError } from "../../errors/CodecError.ts";
 import type * as RpcError from "../../errors/RpcError.ts";
 import type * as Method from "../../rpc/Method.ts";
 import { SignerRejected, SignerError } from "../errors.ts";
+import * as Refusals from "../refusals.ts";
+import { unsent } from "../unsent.ts";
 
 /** What a wallet's error code means, as `RpcError.reason` names it. */
 export type Code = RpcError.Reason["_tag"];
@@ -26,6 +31,9 @@ const reasons: Partial<Record<Code, SignerError["reason"]>> = {
   Unauthorized: "Unauthorized",
   Disconnected: "Disconnected",
   ChainDisconnected: "Disconnected",
+  UnsupportedMethod: "Unsupported",
+  MethodNotFound: "Unsupported",
+  MethodNotSupported: "Unsupported",
 };
 
 // The methods of EIP-5792, whose answers have a shape to get wrong.
@@ -60,10 +68,39 @@ export const failure =
       ...(error._tag === "TransportError" ? {} : { cause: error }),
     });
 
+const pending = (what: string, cause: RpcError.RpcError) =>
+  new SignerError({
+    reason: "RequestPending",
+    message: `The wallet could not ${what}: ${cause.message}`,
+    cause,
+  });
+
 /** The failure of a request the user answers: a no is `SignerRejected`. */
 export const refusal =
   (what: string) =>
-  (error: Method.Error): SignerRejected | SignerError =>
-    error._tag === "RpcError" && error.reason._tag === "UserRejectedRequest"
-      ? new SignerRejected({ message: `The user refused to ${what}` })
+  (error: Method.Error): SignerRejected | SignerError => {
+    if (error._tag !== "RpcError") return failure(what)(error);
+    if (error.reason._tag === "UserRejectedRequest") {
+      return new SignerRejected({ message: `The user refused to ${what}` });
+    }
+    // no node has a part in it: -32002 is about the request itself
+    return error.reason._tag === "ResourceUnavailable" || Refusals.isPending(error)
+      ? pending(what, error)
       : failure(what)(error);
+  };
+
+/**
+ * What a request to send, or to sign a transaction, was refused with, when the wallet says it:
+ * the user's no, a request that is open, or what the node behind the wallet refused. Read
+ * before the rows of the request itself: Besu answers "not enough funds" with the code of a
+ * method that is missing. MetaMask gives -32002 for a node that is down too: here only its
+ * words say that a request is open.
+ */
+export const refusedToSend = (
+  what: string,
+  error: Method.Error,
+): SignerRejected | SignerError | undefined => {
+  if (error._tag !== "RpcError") return undefined;
+  if (error.reason._tag === "UserRejectedRequest") return refusal(what)(error);
+  return Refusals.isPending(error) ? pending(what, error) : unsent(error);
+};

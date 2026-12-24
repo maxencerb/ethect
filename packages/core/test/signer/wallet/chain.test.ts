@@ -245,7 +245,7 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       // the second is asked nothing while the first prompt is open, not even its chain
       assert.deepStrictEqual(asked(provider), ["eth_chainId", "eth_sendTransaction"]);
       // what asks for no signature does not wait
-      assert.strictEqual(tagged(yield* Effect.flip(signer.accounts)), "SignerError Unknown");
+      assert.strictEqual(tagged(yield* Effect.flip(signer.accounts)), "SignerError Unsupported");
       yield* Fiber.interrupt(first);
       assert.strictEqual((yield* Fiber.join(second))._tag, "Transactions");
       assert.strictEqual(paramsOf(provider, "eth_sendTransaction").length, 2);

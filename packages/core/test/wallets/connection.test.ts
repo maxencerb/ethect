@@ -151,7 +151,9 @@ describe("Connection.connect", () => {
       const codes = [
         [4100, "SignerError Unauthorized"],
         [4900, "SignerError Disconnected"],
-        [-32002, "SignerError Unknown"],
+        [-32002, "SignerError RequestPending"],
+        [4200, "SignerError Unsupported"],
+        [-32000, "SignerError Unknown"],
       ] as const;
       for (const [code, expected] of codes) {
         const error = yield* failing(scripted({ eth_requestAccounts: refuses(code) }));
@@ -160,7 +162,7 @@ describe("Connection.connect", () => {
       }
       // accounts, and then no chain
       const chainless = yield* failing(scripted({ eth_requestAccounts: gives([alice]) }));
-      assert.strictEqual(tagged(chainless), "SignerError Unknown");
+      assert.strictEqual(tagged(chainless), "SignerError Unsupported");
       assert.include(chainless.message, "The wallet could not say which chain it is on");
       // what is no JSON-RPC at all: a provider that throws, one that answers nonsense
       const throwing = yield* failing({
