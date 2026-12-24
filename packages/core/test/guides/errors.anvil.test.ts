@@ -60,7 +60,7 @@ const holding = (token: Address.Address, owner: Address.Address) =>
   Call.all({
     symbol: Erc20(token).symbol(),
     units: Erc20(token).balanceOf(owner),
-  }).pipe(Effect.catchTag(Call.refusals, () => Effect.succeed(undefined)));
+  }).pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)));
 
 // "Find the read that failed"
 const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
@@ -134,7 +134,7 @@ anvil("guides/errors", (it) => {
       assert.strictEqual(read?.trim(), `at symbol() (${broken})`);
       assert.match(mine ?? "", /at symbolOf \(.*errors\.anvil\.test\.ts/);
       const error = yield* Effect.flip(symbolOf(broken));
-      assert.deepStrictEqual(Option.getOrUndefined(Call.askedOf(error)), {
+      assert.deepStrictEqual(Option.getOrUndefined(Call.callOf(error)), {
         to: broken,
         function: "symbol",
         args: [],

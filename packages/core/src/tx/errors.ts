@@ -1,5 +1,6 @@
 import { Data, Predicate, type Schema } from "effect";
 import { callOf, inWords, unread } from "../contract/internal/asked.ts";
+import { inLine } from "../contract/internal/text.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -13,13 +14,14 @@ const named = (reason: unknown): string => {
     return ` ${unread((reason as unknown as Revert.Unknown).data)}`;
   }
   const message = Predicate.hasProperty(reason, "message") ? reason.message : undefined;
-  if (Predicate.isString(message) && message !== "") return `: ${message}`;
+  if (Predicate.isString(message) && message !== "") return `: ${inLine(message)}`;
   return `: ${Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason"}`;
 };
 
 /**
  * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
- * it is known, and `Call.askedOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A
+ * it is known, and `Call.callOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A wallet
+ * that runs several calls as one does not say which reverted, and the message names none. A
  * `Tx.wait` is given no call: it says the index alone.
  *
  * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
@@ -61,7 +63,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
           ? "A call"
           : inWords(call)
         : `The call at index ${this.call}${call === undefined ? "" : `, ${inWords(call)},`}`;
-    const said = this.cause === undefined ? "" : ` (the node said: ${this.cause.message})`;
+    const said = this.cause === undefined ? "" : ` (the node said: ${inLine(this.cause.message)})`;
     return `${which} reverted${named(this.reason)}${said}`;
   }
 

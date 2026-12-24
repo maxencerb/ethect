@@ -860,13 +860,13 @@ function checkDemo(name: string, demo: Demo, count: number) {
  * and the variables of the examples whose type has another name.
  */
 const ELSEWHERE = new Set([
-  ...["window", "document", "it", "client", "abi", "msg", "tx", "org", "cb"],
+  ...["window", "document", "it", "client", "abi", "msg", "tx", "org", "cb", "build"],
   ...["batch.multicall", "error.walk", "data.errorName"],
   // read off a Schema, whose fields the declarations name in an `Encoded` or a `Type`
   ...["blockOverrides.number", "head.number", "deleteStrategy.retentionBlocks"],
   ...["logs.deleteStrategy", "transaction.type"],
-  // the options a page is about, and the name of any function
-  ...["options", "data.fn", "fn.name"],
+  // the options a page is about, and the name of the function of any call
+  ...["options", "call.data", "data.fn", "fn.name"],
   // what a node nests, and the field `message` an error keeps as `message_`
   ...["data.data", "error.message_"],
   // a `TestWallet`, the item of an `Ev` stream, a token an example reads, a `Transport.Connected`

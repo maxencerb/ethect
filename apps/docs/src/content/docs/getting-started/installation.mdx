@@ -143,7 +143,7 @@ rest, whatever the form of the import.
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 131.6 kB | 43.6 kB |
 | ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 163.2 kB | 55.0 kB |
-| ethect, the same request on `Transport.layer` | 207.1 kB | 71.1 kB |
+| ethect, the same request on `Transport.layer` | 207.8 kB | 71.3 kB |
 
 Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
 for the browser and minified with rolldown, on `effect` 4.2.1.
@@ -194,9 +194,9 @@ bundled the same way:
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, written on the DOM | 293.0 kB | 101.1 kB |
+| the page, written on the DOM | 293.6 kB | 101.3 kB |
 | React and `react-dom` alone: a button that counts | 218.6 kB | 67.3 kB |
-| the page in React | 512.3 kB | 168.1 kB |
+| the page in React | 513.0 kB | 168.4 kB |
 
 - **Vite warns past 500 kB.** It counts one file, minified and not gzipped. The page in React is
   just over, and nothing is wrong with it. Raise the limit with `build.chunkSizeWarningLimit`,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { shown, written } from "../../src/contract/internal/text.ts";
+import { inLine, shown, written } from "../../src/contract/internal/text.ts";
 
 describe("a value as text", () => {
   it("is the same text for the same value, whatever the order of the fields", () => {
@@ -8,6 +8,34 @@ describe("a value as text", () => {
     assert.strictEqual(written({}), "{}");
     assert.strictEqual(shown(1n), "1");
     assert.strictEqual(shown([1n, 2n], 66), '["1","2"]');
+  });
+
+  it("is between quotes in a message, unless it is hex", () => {
+    assert.strictEqual(shown(""), '""');
+    assert.strictEqual(shown("b, c"), '"b, c"');
+    assert.strictEqual(shown("0xAb01"), "0xAb01");
+    assert.strictEqual(shown("0x"), "0x");
+    assert.strictEqual(shown("0xyz"), '"0xyz"');
+    assert.strictEqual(shown(`0x${"ab".repeat(500)}`, 66), `0x${"ab".repeat(500)}`.slice(0, 67));
+    assert.isBelow(shown("a".repeat(100_000), 66).length, 70);
+    assert.isBelow(shown({ name: "a".repeat(100_000) }, 66).length, 90);
+  });
+
+  it("holds no character that ends a line, colors a terminal or turns the text around", () => {
+    const codes = [
+      0x00, 0x0a, 0x0d, 0x1b, 0x7f, 0x85, 0x9b, 0x061c, 0x200e, 0x2028, 0x202e, 0x2066,
+    ];
+    for (const code of codes) {
+      const text = `a${String.fromCodePoint(code)}b`;
+      for (const written of [shown(text), shown([text]), shown({ [text]: 1 })]) {
+        assert.isFalse(written.includes(text), code.toString(16));
+        const [back] = [JSON.parse(written) as unknown].flat();
+        assert.strictEqual(typeof back === "object" ? Object.keys(back!)[0] : back, text);
+      }
+    }
+    assert.strictEqual(inLine("a\nb"), "a\\nb");
+    // what people write stays: accents, other scripts, an emoji made of several
+    assert.strictEqual(shown("été 日本 👩‍🚀"), '"été 日本 👩‍🚀"');
   });
 
   it("stops where a message has enough of it", () => {

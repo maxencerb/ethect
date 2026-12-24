@@ -124,6 +124,47 @@ describe("Err.make", () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(codec)(json), error);
   });
 
+  it("keeps every value of an error that has both message and message_", () => {
+    class Both extends Err.make("Both", { message: Abi.bytes, message_: Abi.uint256 }) {}
+    const { Both: Parsed } = Abi.parse(["error Both(bytes message, uint256 message_)"]);
+    const data = encodeErrorResult({
+      abi: [
+        {
+          type: "error",
+          name: "Both",
+          inputs: [
+            { name: "message", type: "bytes" },
+            { name: "message_", type: "uint256" },
+          ],
+        },
+      ],
+      args: ["0x1234", 7n],
+    });
+    for (const Class of [Both, Parsed]) {
+      const error = Err.decode([Class], data);
+      assert.instanceOf(error, Class);
+      expectTypeOf(error.message__).toEqualTypeOf<Hex.Hex>();
+      expectTypeOf(error.message_).toEqualTypeOf<bigint>();
+      assert.deepStrictEqual([error.message__, error.message_], ["0x1234", 7n]);
+      assert.strictEqual(error.message, "Both(message__: 0x1234, message_: 7)");
+      const codec = Schema.toCodecJson(Err.schema(Class));
+      assert.deepStrictEqual(Schema.encodeUnknownSync(codec)(error), {
+        _tag: "Both",
+        message__: "0x1234",
+        message_: "7",
+      });
+    }
+    // the next one that is free, however many are taken
+    const All = Err.make("All", {
+      message__: Abi.bool,
+      message_: Abi.bool,
+      message: Abi.bool,
+    });
+    const all = new All({ message__: true, message_: true, message___: false });
+    expectTypeOf(all.message___).toEqualTypeOf<boolean>();
+    assert.strictEqual(all.message, "All(message__: true, message_: true, message___: false)");
+  });
+
   it("keeps its tag over a field named _tag, and takes the other names an error has", () => {
     class Odd extends Err.make("Odd", {
       _tag: Abi.string,
@@ -140,7 +181,7 @@ describe("Err.make", () => {
     };
     assert.strictEqual(error._tag, "Odd");
     assert.deepStrictEqual([error.name, error.cause, error.stack], ["odd", 1, 2]);
-    assert.strictEqual(error.message, "Odd(_tag: Odd, name: odd, cause: 1, stack: 2)");
+    assert.strictEqual(error.message, 'Odd(_tag: "Odd", name: "odd", cause: 1, stack: 2)');
   });
 
   it.effect("is a failure that is caught by its tag", () =>

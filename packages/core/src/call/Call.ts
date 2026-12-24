@@ -27,8 +27,8 @@ import { Reader as reader } from "./Reader.ts";
 export type { How } from "./complete.ts";
 
 export { all } from "./all.ts";
-export { askedOf, refusals } from "./asked.ts";
-export type { Asked } from "./asked.ts";
+export { callOf, contractTags } from "./failed.ts";
+export type { Failed } from "./failed.ts";
 export { cacheOf, caching, keyOf, rule } from "./cache/caching.ts";
 export type { Caching, Rule } from "./cache/caching.ts";
 export type { Dehydrated, FunctionCaching, Store } from "./cache/configuration.ts";

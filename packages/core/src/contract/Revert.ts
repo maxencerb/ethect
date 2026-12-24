@@ -7,7 +7,7 @@
  * Schema of one.
  *
  * The revert of a read says which read it was: `symbol() at 0x… reverted without data`.
- * `Call.askedOf` gives it as data. A `Revert.Reason` keeps the contract's own words.
+ * `Call.callOf` gives it as data. A `Revert.Reason` keeps the contract's own words.
  */
 import { Data } from "effect";
 import type * as Hex from "../primitives/Hex.ts";

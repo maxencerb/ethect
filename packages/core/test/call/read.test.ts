@@ -35,8 +35,9 @@ const fortyTwo = encodeFunctionResult({
   functionName: "balanceOf",
   result: 42n,
 });
-const revert = (data: Hex.Hex) =>
-  Effect.fail(new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data }));
+const reverted = (data: Hex.Hex) =>
+  new Revert.Unknown({ selector: data.slice(0, 10) as Hex.Hex, data });
+const revert = (data: Hex.Hex) => Effect.fail(reverted(data));
 
 /** A read option, piped: `Call.block(n)`. */
 type Said = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -323,15 +324,15 @@ describe("the parts of a read", () => {
         args: [42n],
       });
       assert.instanceOf(
-        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, nonexistent),
+        failureOf({ to: NFT, data: Nft.ownerOf(42n) }, reverted(nonexistent)),
         NonexistentToken,
       );
-      assert.instanceOf(failureOf(balanceOf, "0x"), Revert.Unknown);
+      assert.instanceOf(failureOf(balanceOf, reverted("0x")), Revert.Unknown);
       // raw bytes are as they are, and what they return is bytes
       const raw: Call.Raw = { to: TOKEN, data: "0xdeadbeef" };
       assert.strictEqual((yield* requestOf(raw)).data, "0xdeadbeef");
       assert.strictEqual(yield* Effect.fromResult(resultOf(raw, "0x1234")), "0x1234");
-      assert.instanceOf(failureOf(raw, nonexistent), Revert.Unknown);
+      assert.instanceOf(failureOf(raw, reverted(nonexistent)), Revert.Unknown);
     }),
   );
 });

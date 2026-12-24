@@ -60,9 +60,9 @@ const program = Effect.gen(function* () {
 | [`Call.Encoded`](/reference/call/encode/#returns) | type | A call as a transaction carries it: `to`, `data`, `value`. |
 | [`Call.ReadOptions`](/reference/call/options/) | type | How a read is made: `block`, `from`, `gas`, `stateOverride`, `blockOverride`, `batch`, `fresh`, `cache`. |
 | [`Call.Error`](#what-a-read-fails-with) | type, Schema | What any read can fail with, beyond the errors its function declares. |
-| [`Call.refusals`](#callrefusals) | value | The tags of a read the contract refused, for `Effect.catchTag`: what is left is the node's. |
-| [`Call.askedOf(error)`](#callaskedof) | function | The call a failure is of, as data: `Call.Asked`, or none. |
-| [`Call.Asked`](#callaskedof) | type | Where a call went, its function and its arguments. |
+| [`Call.contractTags`](#callcontracttags) | value | The tags of a read that failed for the contract, for `Effect.catchTag`: what is left is the node's. |
+| [`Call.callOf(error)`](#callcallof) | function | The call that failed, as data: `Call.Failed`, or none. |
+| [`Call.Failed`](#callcallof) | type | Where a call went, its function and its arguments. |
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
 | [`Call.How`](/reference/call/reader/#reader) | type | How a reader's requests reach the node: what `Call.reader` is given. |
 | [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
@@ -238,7 +238,7 @@ A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 rever
 and on the first line of its stack. [Find the read that failed](/guides/errors/#find-the-read-that-failed)
 shows how to get the line of your program under it.
 
-### Call.refusals
+### Call.contractTags
 
 The tags of the failures a contract gives, where the node answered: `AbiError`, `RevertReason`,
 `RevertPanic` and `RevertUnknown`. Caught together, only the node is left to fail.
@@ -249,18 +249,18 @@ import { Call, Erc20, type Address } from "@ethect/core";
 
 const label = (token: Address.Address) =>
   Erc20(token).symbol().pipe(
-    Effect.catchTag(Call.refusals, () => Effect.succeed("?")),
+    Effect.catchTag(Call.contractTags, () => Effect.succeed("?")),
   );
 // Effect<string, RpcError | TransportError, …>
 ```
 
-An error the contract declares stays until it is named: `[...Call.refusals, "EnforcedPause"]`.
+An error the contract declares stays until it is named: `[...Call.contractTags, "EnforcedPause"]`.
 An argument that does not fit its type is an `AbiError` too: check what a person typed first.
 
-### Call.askedOf
+### Call.callOf
 
-`Call.askedOf(error: unknown)` gives the call a failure is of, as an `Option<Call.Asked>`: for
-a log, or for a service that groups errors.
+`Call.callOf(error: unknown)` gives the call that failed, as an `Option<Call.Failed>`: for a log,
+or for a service that groups errors.
 
 ```ts {6}
 import { Effect, Option } from "effect";
@@ -268,21 +268,27 @@ import { Call, Erc20, type Address } from "@ethect/core";
 
 const supply = (token: Address.Address) =>
   Erc20(token).totalSupply().pipe(
-    Effect.tapError((error) => Effect.logError(Option.getOrUndefined(Call.askedOf(error)))),
+    Effect.tapError((error) => Option.match(Call.callOf(error), {
+      onNone: () => Effect.void, // the node failed
+      onSome: (call) => Effect.logError("A read failed", call),
+    })),
   );
 // { to: "0xa0b8…eb48", function: "totalSupply", args: [] }
 ```
 
-| Field of `Call.Asked` | Type | Holds |
+| Field of `Call.Failed` | Type | Holds |
 | --- | --- | --- |
 | `to` | `Address \| undefined` | the contract. None for bytes run as a deployment |
 | `function` | `string` | the name of the function, or the selector of raw bytes |
 | `args` | `ReadonlyArray<unknown>` | the arguments, whole. Empty for raw bytes |
 
+An amount is a `bigint`, which `JSON.stringify` refuses: turn it into text before you send it.
+Effect's own loggers write it.
+
 | The failure | Gives |
 | --- | --- |
-| of a read: a revert, a declared error, an `AbiError` | the read, inside `Call.all` too |
-| a [`Tx.Reverted`](/reference/tx/failures/#txreverted) of `Tx.send`, `Tx.submit` or `Tx.simulate` | the call that reverted |
+| of a read: a revert, a declared error, an `AbiError` | the read, inside `Call.all` too. Of a [`Fn.firstOf`](/reference/fn/first-of/), the function it ended on |
+| a [`Tx.Reverted`](/reference/tx/failures/#txreverted) of `Tx.send`, `Tx.submit` or `Tx.simulate` | the call that reverted. None for several calls a wallet ran as one |
 | an `RpcError` or a `TransportError` | none: every read of the request failed with it |
 | an error read back from JSON | none: the call is no field, and is not written |
 

@@ -79,9 +79,9 @@ failure as a value.
 ## Skip a contract that refuses
 
 A list of tokens holds some that are paused, broken or no token at all. Leave those out, and
-still fail when the node does not answer: `Call.refusals` is the list of tags to catch.
+still fail when the node does not answer: `Call.contractTags` is the list of tags to catch.
 
-```ts title="holdings.ts" {10-11}
+```ts title="holdings.ts" {10}
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -91,57 +91,81 @@ const holding = (token: Address.Address, owner: Address.Address) =>
     units: Erc20(token).balanceOf(owner),
   }).pipe(
     // the contract answered: it reverted, or what it returned is no symbol and no balance
-    Effect.catchTag(Call.refusals, () => Effect.succeed(undefined)),
+    Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)),
   );
 // Effect<{ symbol, units } | undefined, RpcError | TransportError, …>: the node is left to fail
 ```
 
-An error the contract declares keeps its own tag. Add it to the list to skip it too:
-`Effect.catchTag([...Call.refusals, "EnforcedPause"], …)`.
+An error the contract declares keeps its own tag. Declare it, and add its name to the list to
+skip it too:
+
+```ts title="pausable.ts" {4,8}
+import { Effect } from "effect";
+import { Abi, Call, Contract, Erc20, type Address } from "@ethect/core";
+
+const Token = Contract.extend(Erc20, Abi.parse(["error EnforcedPause()"]));
+
+const symbol = (token: Address.Address) =>
+  Token(token).symbol().pipe(
+    Effect.catchTag([...Call.contractTags, "EnforcedPause"], () => Effect.succeed(undefined)),
+  );
+```
 
 ## Find the read that failed
 
 Reads run together leave in one request, and each still fails on its own. The message says
 which one it was: the function, its arguments and the contract.
 
-```text
-RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted without data
-    at symbol() (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
-    at symbolOf (/app/portfolio.ts:6:15)
-```
-
-The first line under the message is the read. The line after it is yours: `Effect.fn` puts it
-there. Name the functions of your app with it, and `Cause.pretty` shows who called what.
-
-```ts title="portfolio.ts" {5,10-12}
-import { Cause, Effect, Option } from "effect";
+```ts title="portfolio.ts" {5,11,13}
+import { Effect, Option } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
-// `Effect.fn` with a name: a failure inside shows this function, and the line that called it
+// `Effect.fn` with a name: a failure inside shows where this function was called, and this line
 const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
   return yield* Erc20(token).symbol();
 });
 
 const report = (token: Address.Address) =>
   symbolOf(token).pipe(
-    Effect.tapCause((cause) => Effect.logError(Cause.pretty(cause))),
-    // the read as data, for a service that groups errors: { to, function, args }
-    Effect.tapError((error) => Effect.logError(Option.getOrUndefined(Call.askedOf(error)))),
+    Effect.tapCause((cause) => Effect.logError(cause)),
+    // the call as data, for a service that groups errors. None when the node failed
+    Effect.tapError((error) => Option.match(Call.callOf(error), {
+      onNone: () => Effect.void,
+      onSome: (call) => Effect.logError("A read failed", call),
+    })),
   );
 ```
 
+The log has:
+
+```text
+RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted without data
+    at symbol() (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
+    at symbolOf (/app/portfolio.ts:10:3)
+    at symbolOf (definition) (/app/portfolio.ts:5:25)
+```
+
+The first line under the message is the read. The next two are yours, from `Effect.fn`: where
+`symbolOf` was called, and where it is written. Name the functions of your app with it, and a
+log shows who called what.
+
+- **Log the cause, not the error.** `Effect.logError(error)` writes the fields of the error alone:
+  no message, and no read.
 - **`Effect.gen` leaves no line.** A function written with it alone is not in the trace.
 - **The words of a contract stay as they are.** `require(…, "paused")` has the message
   `paused`, to show to a person. The line under it says the read.
 - **A send says its call too:** `The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
+  A wallet that runs several calls as one does not say which reverted: the message names none.
 - **A failure of the node names no read.** Every read of the request failed with it.
+- **The arguments of a failed call are in its message.** A signature given to `permit` is one of
+  them: whoever reads the log can use it until its deadline.
 
 ## An error inside an error
 
 A router runs commands, and wraps what one of them reverted with in an error of its own, as
 bytes. `Err.decode` reads those bytes with the errors they may be.
 
-```ts title="swap.ts" {15}
+```ts title="swap.ts" {14}
 import { Effect } from "effect";
 import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
 
@@ -246,7 +270,8 @@ which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three
 four failures of a send, `SignerRejected`, `SignerError`, `TransportUnknownChain`, `EnsError`,
 `AbiError`, `RpcError`, `TransportError` and `CodecError`. Declared in the failure of a query
 or of a command, each crosses a wire as its tag and its fields, and is read back as an instance
-of its class, with its message. A program that writes no failure ships no Schema for them.
+of its class. Its message no longer says the read. A program that writes no failure ships no
+Schema for them.
 `Call.Error` and `Transport.Error` are Schemas, of the types of the same name.
 [Errors across a boundary](/guides/errors-across/) declares them in a query and a command.
 

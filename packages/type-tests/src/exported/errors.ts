@@ -105,10 +105,15 @@ export class ExecutionFailed extends Err.make("ExecutionFailed", {
 export const Wrapping = Abi.parse(["error ExecutionFailed(uint256 commandIndex, bytes message)"]);
 export const wrapped = new Wrapping.ExecutionFailed({ commandIndex: 1n, message_: "0x" }).message_;
 export const innerOf = (error: ExecutionFailed) => Err.decode([Unauthorized], error.message_);
+// beside a field named `message_`, it takes the next name
+export class Both extends Err.make("Both", { message: Abi.bytes, message_: Abi.uint256 }) {}
+export const BothParsed = Abi.parse(["error Both(bytes message, uint256 message_)"]);
+export const both = new Both({ message__: "0x", message_: 1n });
+export const bothParsed = new BothParsed.Both({ message__: "0x", message_: 1n }).message__;
 export const encodeWrapped = Schema.encodeUnknownSync(Err.schema(ExecutionFailed));
 
 // what a failure is of, and the failures of a contract left out
-export const asked = Call.askedOf;
+export const asked = Call.callOf;
 export const orNothing = <A, E, R>(read: Effect.Effect<A, E | Call.Error, R>) =>
-  read.pipe(Effect.catchTag(Call.refusals, () => Effect.succeed(undefined)));
-export const tags = [...Call.refusals, "ExecutionFailed"] as const;
+  read.pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)));
+export const tags = [...Call.contractTags, "ExecutionFailed"] as const;
