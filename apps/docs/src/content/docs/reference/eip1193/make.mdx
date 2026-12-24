@@ -91,6 +91,9 @@ const localKey = () =>
   );
 ```
 
+Keep a wallet for development in a function, and list it with `import.meta.env.DEV ? localKey() : …`. A
+layer built at the top of a file stays in the build even when nothing uses it. As a function, it goes.
+
 ### Say what happened
 
 `emit` tells the app what changed in the wallet, as
