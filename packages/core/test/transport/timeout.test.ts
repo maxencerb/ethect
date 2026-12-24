@@ -279,6 +279,69 @@ describe("Transport.Timeout", () => {
     }),
   );
 
+  describe("of a first call that is long, over a node that batches", () => {
+    /** A node on chain 1 that gives the block after 600 ms: a batch is answered once it is whole. */
+    const slow = () =>
+      MockHttp.make((body) => {
+        const calls: ReadonlyArray<any> = [body].flat();
+        const answers = calls.map((call) => MockHttp.result(call, "0x1"));
+        const isLong = calls.some(({ method }) => method === "eth_blockNumber");
+        return Effect.succeed(MockHttp.json(Array.isArray(body) ? answers : answers[0])).pipe(
+          Effect.delay(isLong ? "600 millis" : "10 millis"),
+        );
+      });
+    const batching = Transport.http("https://node.test", { timeout: "200 millis", batch: {} });
+    const wrap = Transport.wrap({ request: (request, next) => next(request) });
+    const patient = Effect.provideService(Transport.Timeout, "5 seconds");
+
+    it.effect.each([
+      ["alone", batching],
+      [
+        "with a window",
+        Transport.http("https://node.test", {
+          timeout: "200 millis",
+          batch: { window: "10 millis" },
+        }),
+      ],
+      ["in a fallback", Transport.fallback([batching, batching])],
+      ["wrapped", (on: Parameters<typeof batching>[0]) => wrap(batching(on))],
+    ] as const)("has the time it was given: the node, %s", ([, connector]) =>
+      Effect.gen(function* () {
+        const node = slow();
+        const layer = Transport.bare(chain(1).pipe(connector as typeof batching)).pipe(
+          Layer.provide(node.layer),
+        );
+        const reading = Eth.blockNumber().pipe(patient, Effect.provide(layer));
+        const exit = yield* ended(reading, "1 second");
+        assert.deepStrictEqual(messageOf(exit), []);
+        assert.deepStrictEqual(exit, Exit.succeed(1n));
+        assert.deepStrictEqual(
+          node.bodies.map((body) => [body].flat().map(({ method }: any) => method)),
+          [["eth_chainId"], ["eth_blockNumber"]],
+        );
+      }),
+    );
+
+    it.effect("takes no time from the calls beside it", () =>
+      Effect.gen(function* () {
+        const node = slow();
+        const layer = Transport.bare(chain(1).pipe(batching)).pipe(Layer.provide(node.layer));
+        const running = yield* Effect.all(
+          [Eth.blockNumber().pipe(patient), Effect.exit(Eth.gasPrice())],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.provide(layer), Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        const [block, price] = yield* Fiber.join(running);
+        assert.strictEqual(block, 1n);
+        // the price is in the batch of the long call, and keeps the time of the node
+        assert.deepStrictEqual(messageOf(price), [
+          "Timeout",
+          "node.test did not answer eth_gasPrice within 200ms",
+        ]);
+      }),
+    );
+  });
+
   it.effect("holds over a WebSocket, and over IPC", () =>
     Effect.gen(function* () {
       const node = MockSocket.make((message) =>

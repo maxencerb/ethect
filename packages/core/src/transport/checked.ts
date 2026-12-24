@@ -5,8 +5,9 @@
  * ```text
  * the first request    eth_chainId, asked once for all who come before its answer, with the time
  *                      of the node and the default tries. Each waits as long as its own
- *                      `Timeout` says
- *   a read             leaves with it, and its answer is given once the chain is the right one
+ *                      `Timeout` says. Over HTTP it is a request of its own, also where calls are
+ *                      batched: a batch is as late as its longest call
+ *   a read             leaves beside it, and its answer is given once the chain is the right one
  *   anything else      leaves after it: nothing is sent, signed or asked on another chain
  * the right chain      nothing is asked again
  * another chain        the failure of every request but eth_chainId, which says that chain. The
@@ -21,6 +22,7 @@ import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
 import { shared } from "../internal/shared.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
+import { Apart } from "./apart.ts";
 import { closing } from "./closed.ts";
 import { refusesAll } from "./failures.ts";
 import type { Here } from "./here.ts";
@@ -72,6 +74,7 @@ export const checked = Effect.fnUntraced(function* (
   const asked = shared(
     ask(ethChainId()).pipe(
       Effect.provideService(Transport, { request }),
+      Effect.provideService(Apart, true),
       Effect.raceFirst(closed),
       Effect.result,
       Effect.tap((said) => Effect.sync(() => void (known = refusal(said) === undefined))),
