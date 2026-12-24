@@ -10,6 +10,7 @@ import * as Counter from "../../../src/signer/local/counter.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
 import { Alice, alice, ANVIL, bob, keyOf, pay } from "./kit.ts";
+import * as Ledger from "./ledger.ts";
 import { instead, open, pool, send, set, valueOf } from "./pool.ts";
 
 // A send that is cut once its bytes left: by a timeout, a race or a scope that closes. The program
@@ -35,9 +36,8 @@ const held = <A, E, R>(sending: Effect.Effect<A, E, R>) =>
   );
 
 /** A payment that takes two nonces: its own, and that of its authorization. */
-const delegating = Tx.submit(pay(bob.address, 100n), { fields: set }).pipe(
-  Tx.delegate(simple7702.address),
-);
+const delegating = (fields: Tx.Fields = set) =>
+  Tx.submit(pay(bob.address, 100n), { fields }).pipe(Tx.delegate(simple7702.address));
 
 /** Runs an effect to its end, half a second at a time. */
 const go = <A, E, R>(sending: Effect.Effect<A, E, R>, seconds = 200) =>
@@ -175,7 +175,7 @@ for (const [strategy, layer] of [
 
     on(true, "it delegates, and the node counts it as one: both nonces come back", (node) =>
       Effect.gen(function* () {
-        yield* cut(node, held(delegating));
+        yield* cut(node, held(delegating()));
         node.state.count = 1;
         assert.strictEqual(parseTransaction(node.sends[0]!).authorizationList?.[0]?.nonce, 1);
         assert.strictEqual(yield* pays(1n), 2);
@@ -245,7 +245,7 @@ describe("a send that is cut", () => {
 
   on(false, "and delegates: the nonce of its authorization is taken too", (node) =>
     Effect.gen(function* () {
-      yield* cut(node, held(delegating));
+      yield* cut(node, held(delegating()));
       const counter = yield* Counter.of(alice.address, ANVIL);
       assert.strictEqual(yield* go(Counter.peek(counter)), 2);
       // looking changes nothing: the next send asks for itself
@@ -256,7 +256,7 @@ describe("a send that is cut", () => {
 
   on(false, "and delegates: what takes its nonce alone gives the second one back", (node) =>
     Effect.gen(function* () {
-      yield* cut(node, held(delegating));
+      yield* cut(node, held(delegating()));
       assert.strictEqual(yield* pays(1n, set), 2);
       yield* go(send(instead(0), 2n));
       assert.strictEqual(yield* pays(3n, set), 1);
@@ -323,7 +323,7 @@ describe("a send that is cut", () => {
 
   on(false, "and delegates: what is sent at its second nonce since stays there", (node) =>
     Effect.gen(function* () {
-      yield* cut(node, delegating, true);
+      yield* cut(node, delegating(), true);
       yield* go(send(instead(1), 2n));
       assert.strictEqual(yield* pays(1n), 0);
       assert.strictEqual(yield* pays(3n), 2);
@@ -333,7 +333,7 @@ describe("a send that is cut", () => {
 
   on(false, "at the second nonce of one that delegates, which is raised: it stays there", (node) =>
     Effect.gen(function* () {
-      const first = yield* go(delegating);
+      const first = yield* go(delegating());
       yield* cut(node, send(instead(1), 1n));
       const raised = yield* go(Tx.speedUp(first, { fees: more }));
       assert.notStrictEqual(raised, first);
@@ -347,7 +347,7 @@ describe("a send that is cut", () => {
 
   on(false, "was to replace one that delegates: both of its nonces are taken, then free", (node) =>
     Effect.gen(function* () {
-      yield* go(delegating);
+      yield* go(delegating());
       yield* cut(node, send(instead(0), 1n), true);
       assert.strictEqual(yield* pays(2n), 2);
       yield* node.forget(0);
@@ -414,7 +414,7 @@ describe("a send that is cut", () => {
 
   on(false, "and delegates: what is on its way to its second nonce keeps it", (node) =>
     Effect.gen(function* () {
-      yield* cut(node, delegating, true);
+      yield* cut(node, delegating(), true);
       node.state.answersIn = 5_000;
       const second = yield* Effect.forkChild(send(instead(1), 2n));
       yield* TestClock.adjust("1 second");
@@ -448,7 +448,7 @@ describe("a send that is cut", () => {
   on(false, "was to replace one that delegates: both nonces come back at once", (node) =>
     Effect.gen(function* () {
       const counter = yield* Counter.of(alice.address, ANVIL);
-      yield* go(delegating);
+      yield* go(delegating());
       yield* cut(node, send(instead(0), 1n), true);
       assert.strictEqual(yield* pays(2n), 2);
       yield* node.forget(0);
@@ -549,6 +549,49 @@ describe("a send that is cut", () => {
         assert.strictEqual(yield* pays(4n, set), 0);
       }),
   );
+});
+
+describe("a raise that is cut, and arrives after what the program sent there next", () => {
+  it.effect("a wait for that one goes on, and says which of the two is mined", () => {
+    const node = Ledger.make();
+    // it does not say that something waits at the nonce
+    node.state.counts = false;
+    return Effect.gen(function* () {
+      const first = yield* go(send(set, 1n));
+      node.state.arrivesIn = 3_000;
+      const raising = yield* Effect.forkChild(Tx.speedUp(first, { fees: more }));
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.interrupt(raising);
+      node.state.arrivesIn = 0;
+      const waiting = yield* Effect.forkChild(go(Tx.cancel(first)).pipe(Effect.flatMap(Tx.wait)));
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(node.at(0)?.value, 0n);
+      for (let second = 0; second < 200; second++) yield* TestClock.adjust("1 second");
+      assert.strictEqual(node.at(0)?.value, 1n);
+      assert.isUndefined(waiting.pollUnsafe());
+      node.mine();
+      const [receipt] = yield* go(Fiber.join(waiting));
+      assert.strictEqual(receipt?.transactionHash, node.taken.at(-1)?.hash);
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+});
+
+describe("a payment that waits at the nonce of an authorization", () => {
+  for (const counts of [true, false]) {
+    const where = `on a node that counts ${counts ? "with" : "without"} its pool`;
+    it.effect(`stays when the one that authorizes is replaced, ${where}`, () => {
+      const node = showing(counts);
+      return Effect.gen(function* () {
+        yield* pays(1n, set);
+        yield* pays(2n, set);
+        // it takes both nonces, and then the program wants something else at the first one
+        yield* go(delegating(instead(0)));
+        yield* go(send({ ...set, ...more, nonce: 0 }, 3n));
+        assert.strictEqual(yield* pays(4n, set), 2);
+        assert.deepStrictEqual(node.paid(), [3n, 2n, 4n]);
+      }).pipe(node.provide, Effect.provide(Alice));
+    });
+  }
 });
 
 describe("a send beside one that is cut, where several go at once", () => {

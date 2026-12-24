@@ -335,6 +335,48 @@ describe("the nonces of a transaction that authorizes", () => {
   );
 });
 
+describe("what was accepted at the nonce of an authorization, before the one that carries it", () => {
+  /** A send has 5 and 6. The program sends something at 6, and then the first one is accepted. */
+  const both = Effect.fnUntraced(function* (counter: Counter.Counter) {
+    assert.strictEqual(yield* take(counter, 2), 5);
+    yield* accepted(counter, 6, 1, hashOf("66"));
+    yield* accepted(counter, 5, 2);
+    assert.deepStrictEqual(Counter.hashesAt(counter, 6), [hashOf("66")]);
+  });
+
+  it.effect("waits there still when something else takes the place of that one", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* both(counter);
+        yield* accepted(counter, 5, 1, hashOf("55"));
+        assert.deepStrictEqual(counter.holes, []);
+        assert.isTrue(Counter.inDoubt(counter));
+      }),
+    ),
+  );
+
+  it.effect("waits there still when another program has the nonce of that one", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* both(counter);
+        Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "outrun" });
+        assert.deepStrictEqual([counter.floor, counter.holes], [6, []]);
+        assert.isTrue(Counter.inDoubt(counter));
+      }),
+    ),
+  );
+
+  it.effect("is over once that one is mined", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* both(counter);
+        Counter.over(counter, { hash: hashOf("aa"), nonce: 5, became: "mined" });
+        assert.deepStrictEqual([counter.floor, counter.cut], [7, []]);
+      }),
+    ),
+  );
+});
+
 describe("a nonce that a send has, while the program sends something else there", () => {
   const content = hashOf("cc");
   /** What the program sends at 5, which another send has: accepted. */
