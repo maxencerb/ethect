@@ -79,7 +79,7 @@ const pendings = (localStorage: Storage) => {
   };
 
   const progress = (pending: Tx.Pending) =>
-    SafeApp.changes(pending, { every: "10 millis" }).pipe(
+    SafeApp.changes(pending, { interval: "10 millis" }).pipe(
       Stream.map(sentence),
       Stream.onEnd(forget(pending.from)),
       Stream.catch(({ message, reason }) =>
@@ -267,6 +267,28 @@ anvil("guides/inside-a-safe", (it) => {
       yield* eventually(() => last(renders) === "Paid");
       yield* component.forgetIt;
       assert.isUndefined(component.view().pending);
+    }),
+  );
+
+  it.effect("says that it is paid, when the visitor of a Safe pays with another wallet", () =>
+    Effect.gen(function* () {
+      const usdc = yield* deploy(TokenCode);
+      const [alice] = (yield* Eth.accounts()) as [Address.Address];
+      yield* sendNow(alice, { to: usdc, data: Token.mint(alice, 1_000n) });
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const page = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
+      const { app, connection } = yield* loaded(page.layer, Wallets.of([wallet.wallet]));
+      yield* connected(connection.renders);
+      yield* app.click(Connection.connect(wallet.wallet));
+      const localStorage = storage();
+      const calls = [Erc20(usdc).transfer(carol, 100n), Erc20(usdc).transfer(dave, 200n)];
+      const component = payroll(app, localStorage, { safe: alice, calls });
+      yield* component.pay;
+      const { renders } = component.show(component.view().pending!);
+      yield* eventually(() => last(renders) === "Paid");
+      assert.deepStrictEqual(renders, ["…", "Paid"]);
+      assert.deepStrictEqual(yield* page.waiting, []);
+      assert.isNull(localStorage.getItem(key(alice)));
     }),
   );
 

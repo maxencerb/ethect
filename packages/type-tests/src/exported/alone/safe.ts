@@ -7,6 +7,7 @@ export const info = SafeApp.info;
 export const status = SafeApp.status;
 export const changes = SafeApp.changes;
 export const signedTypedData = SafeApp.signedTypedData;
+export const mistake = (error: SafeApp.Error) => error.reason;
 
 export const queue = SafeQueue.layer();
 export const signer = Safe.signer;
@@ -17,3 +18,5 @@ export const propose = Safe.propose;
 export const execute = Safe.execute;
 export const contract = Safe.Contract;
 export const deploy = Safe.deploy;
+export const unsent = (error: Safe.Error) => error.reason;
+export const unqueued = (error: SafeQueue.Error) => error.reason;

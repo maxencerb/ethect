@@ -138,7 +138,7 @@ describe("SafeApp.balances", () => {
         }),
       });
       assert.deepStrictEqual(yield* inside(page)(SafeApp.balances({ currency: "USD" })), [
-        { name: "Ether", symbol: "ETH", decimals: 18, amount: 10n ** 18n, value: "3000" },
+        { name: "Ether", symbol: "ETH", decimals: 18, amount: 10n ** 18n, worth: "3000" },
         {
           token: bob,
           name: "Example",
@@ -146,9 +146,9 @@ describe("SafeApp.balances", () => {
           decimals: 6,
           logo: "https://example.com/ex.png",
           amount: 204_500_000n,
-          value: "204.5",
+          worth: "204.5",
         },
-        { token: alice, name: "Art", symbol: "ART", decimals: 0, amount: 1n, value: "0" },
+        { token: alice, name: "Art", symbol: "ART", decimals: 0, amount: 1n, worth: "0" },
       ]);
       yield* inside(page)(SafeApp.balances());
       assert.deepStrictEqual(

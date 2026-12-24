@@ -3573,8 +3573,24 @@ export const signing = {
         names: ["Ask", "Wait", "Again"],
         steps: [
           ["Wallet", 'Answer "Request failed": its service did not say.', "Request failed"],
-          ["Service", "Wait before asking again: 0.5, 1, 2, then 4 seconds.", "Wait 0.5 s"],
+          ["Program", "Wait before asking again: 0.5, 1, 2, then 4 seconds.", "Wait 0.5 s"],
           ["Wallet", "Say where the transaction stands.", "getTxBySafeTxHash"],
+        ],
+      },
+      {
+        label: "Another wallet",
+        summary: "Say at once that the Safe did not send it.",
+        demo: {
+          api: "SafeApp.changes(pending)",
+          moves: [
+            ["Wallet", "getSafeInfo", "Safe", "0x5afe…"],
+            ["test", ["0xf39F…", "0x5afe…"], "Sent by", "Another one", true],
+          ],
+        },
+        names: ["Ask", "Compare"],
+        steps: [
+          ["Wallet", "Say which Safe is around the page.", "getSafeInfo"],
+          ["Program", "MetaMask sent it: `Tx.wait` follows it.", 'SafeAppError "Outside"'],
         ],
       },
     ],

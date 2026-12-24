@@ -48,9 +48,9 @@ import { SafeApp } from "@ethect/core/safe";
 const holdings = Effect.map(
   SafeApp.balances({ currency: "EUR" }),
   (balances) =>
-    balances.map(({ amount, decimals, symbol, value }) => {
+    balances.map(({ amount, decimals, symbol, worth }) => {
       const units = BigDecimal.format(BigDecimal.make(amount, decimals));
-      return `${units} ${symbol}, ${value} EUR`;
+      return `${units} ${symbol}, ${worth} EUR`;
     }),
 );
 ```
@@ -67,7 +67,7 @@ These figures are for a person to read. To decide with an amount, read the chain
 | `decimals` | `number` | `0` for a collectible. |
 | `logo` | `string`, optional | The URL of an image. |
 | `amount` | `bigint` | What the Safe has, in the smallest unit. |
-| `value` | `string` | What it is worth in the currency, as Safe\{Wallet} writes it: `"1204.55"`. |
+| `worth` | `string` | What it is worth in the currency, as Safe\{Wallet} writes it: `"1204.55"`. |
 
 ## Errors
 

@@ -45,7 +45,7 @@ expectType<
     Stream.Stream<Safe.Status, SafeApp.Error, SafeApp.SafeApp>
   >
 >();
-export const progress = SafeApp.changes(pending, { every: "10 seconds" }).pipe(
+export const progress = SafeApp.changes(pending, { interval: "10 seconds" }).pipe(
   Stream.map((status) => {
     switch (status._tag) {
       case "Confirming":
