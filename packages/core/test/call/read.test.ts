@@ -333,6 +333,19 @@ describe("the parts of a read", () => {
       assert.strictEqual((yield* requestOf(raw)).data, "0xdeadbeef");
       assert.strictEqual(yield* Effect.fromResult(resultOf(raw, "0x1234")), "0x1234");
       assert.instanceOf(failureOf(raw, reverted(nonexistent)), Revert.Unknown);
+      // why an offchain lookup has no answer is kept, after the name of the read
+      const cause = new TransportError.TransportError({
+        message: "The server of the lookup is down",
+        reason: { _tag: "HttpStatus", status: 503, body: "" },
+      });
+      const lookup = new Revert.Unknown({ selector: "0x", data: "0x", cause });
+      const failure = failureOf(balanceOf, lookup) as Revert.Unknown;
+      assert.strictEqual(failure.cause, cause);
+      assert.strictEqual(
+        failure.message,
+        `balanceOf(${alice}) at ${TOKEN} reverted without data. ${cause.message}`,
+      );
+      assert.notStrictEqual(failure, lookup);
     }),
   );
 });

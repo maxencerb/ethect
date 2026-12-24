@@ -35,6 +35,7 @@ export type { Dehydrated, FunctionCaching, Store } from "./cache/configuration.t
 export { dehydrate, recorded } from "./cache/dehydrate.ts";
 export { hydrate } from "./cache/hydrate.ts";
 export { batching } from "./batching/batching.ts";
+export { ccipRead } from "./ccip/ccipRead.ts";
 export { reader } from "./complete.ts";
 export { direct } from "./directly.ts";
 export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp } from "./state.ts";
@@ -238,6 +239,19 @@ export interface Batching {
    * without it.
    */
   readonly multicall?: Address.Address | "deployless";
+}
+
+/** Which servers offchain lookups may ask. */
+export interface CcipRead {
+  /**
+   * The only hosts asked, as a URL writes them: `"gateway.example.com"`, or with its port,
+   * `"localhost:8787"`. A URL on another host is passed over. Default: any host with a domain
+   * name. An IP address, or a name with no dot, is asked only once it is named here.
+   *
+   * Only `https` is asked, but for a gateway on the program's own machine: `localhost`,
+   * `127.0.0.1` or `[::1]`, once named here.
+   */
+  readonly hosts?: ReadonlyArray<string> | undefined;
 }
 
 /** One read as a reader gets it: encoded, with its block decided. */

@@ -8,7 +8,7 @@ import * as Abi from "../../abi/Abi.ts";
 import * as Fn from "../../contract/Fn.ts";
 import type { _ } from "../../internal/names.ts";
 import * as Address from "../../primitives/Address.ts";
-import { type Http, jsonOf, send } from "../http.ts";
+import { type Http, jsonOf, send } from "../../internal/http.ts";
 import type { Resolving } from "../resolving.ts";
 import { imageAt, type Located, locate } from "./uri.ts";
 
@@ -78,7 +78,9 @@ const metadataOf = (
   nft: Nft,
 ): Effect.Effect<unknown, unknown> => {
   if (!inline) {
-    return send(http, withId(location, nft)).pipe(
+    // an Arweave gateway answers with a redirect: followed, unless the hosts are named
+    const redirect = http.hosts === undefined ? { redirect: "follow" as const } : {};
+    return send(http, withId(location, nft), redirect).pipe(
       Effect.filterOrFail(({ status }) => status >= 200 && status < 300),
       Effect.map(({ body }) => jsonOf(body)),
     );

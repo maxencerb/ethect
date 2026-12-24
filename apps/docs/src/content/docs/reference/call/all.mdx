@@ -312,7 +312,9 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
   another call or of a kept revert.
 - **In `mode: "result"`, a call that cannot be encoded fails alone too**, with an `AbiError`,
   and the others are read.
-- **A failure of the node is not an outcome of a call.** It fails the whole in both modes.
+- **A failure of the node is not an outcome of a call.** It fails the whole in both modes. A
+  server that a contract names is no node: with [`Call.ccipRead`](/reference/call/ccip-read/#errors),
+  one that is down fails its own call.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
 - **A reader that does not batch gets the calls concurrently.** With
   [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,

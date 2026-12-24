@@ -4,7 +4,7 @@ import type * as Transport from "../transport/service.ts";
 import { image } from "./avatar/nft.ts";
 import { imageAt } from "./avatar/uri.ts";
 import type { EnsError } from "./errors.ts";
-import { within } from "./http.ts";
+import { within } from "../internal/http.ts";
 import { text } from "./lookups.ts";
 import type { Resolving } from "./resolving.ts";
 
@@ -24,7 +24,7 @@ export const avatar =
         onNone: () => Effect.succeedNone,
         onSome: (uri) =>
           /eip155:/i.test(uri)
-            ? Effect.option(Effect.flatMap(within(ens.client), (http) => image(ens, http, uri)))
+            ? Effect.option(Effect.flatMap(within(ens.servers), (http) => image(ens, http, uri)))
             : Effect.succeed(imageAt(uri, ens.gateways)),
       }),
     );

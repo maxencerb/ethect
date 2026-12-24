@@ -1,6 +1,7 @@
 /**
  * A call that produced no JSON-RPC answer: the node could not be reached, the
- * connection dropped, or what came back was not JSON-RPC.
+ * connection dropped, or what came back was not JSON-RPC. The same for a server
+ * an offchain lookup asks (`Call.ccipRead`).
  */
 import { Data, type Duration } from "effect";
 
@@ -18,7 +19,8 @@ import { Data, type Duration } from "effect";
  *   answer of it is given, and nothing that sends or signs was sent to it.
  * - `Closed`: the layer the transport comes from was released. Nothing was sent, or the answer
  *   will never be read.
- * - `MalformedResponse`: the answer is not valid JSON-RPC, or is missing.
+ * - `MalformedResponse`: the answer is not valid JSON-RPC, or is missing. For an
+ *   offchain lookup: it is not hex, or the lookup is not one to follow.
  * - `Unserializable`: the request cannot be written as JSON, so nothing was sent.
  */
 export type Reason =

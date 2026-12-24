@@ -95,6 +95,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `readContract` | [`yield* Erc20(address).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`read.pipe(Call.block(n), Call.from(account), Call.stateOverride(state))`](/reference/call/options/) | Piped on a whole program, they hold for every read inside it |
 | `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
+| `ccipRead` on the client, on by default (CCIP read, `OffchainLookup`) | [`Call.ccipRead()`](/reference/call/ccip-read/), a layer over the reader | Off until you provide it: the contract chooses which server is asked. `hosts` names the only ones to ask. ENS names need nothing |
 | `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
 | `writeContract` | [`Erc20(address).transfer(recipient, amount).pipe(Tx.send)`](/reference/tx/send/) | It waits for the block and gives the receipt |
 | `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | `from` is viem's `account`: without it, the call is made from the zero address. Several calls, each seeing the ones before it. USDT needs no ABI of its own |
@@ -215,6 +216,9 @@ a picker with the ethect side of this table.
 | `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) | |
 | `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/) | From `@ethect/core/ens` |
 | `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) | |
+| `getEnsResolver` | [`Ens.resolver`](/reference/ens/resolver/) | For a name of ENSv1, viem gives the relay of ENSv2, and this the resolver behind it |
+| write an ENS text record or address, with your own ABI | [`Ens.records(name)`](/reference/ens/records/) | It gives the calls |
+| `normalize`, `namehash`, from `viem/ens` | [`Ens.normalize`](/reference/ens/normalize/), [`Ens.namehash`](/reference/ens/normalize/#namehash) | `namehash` normalises first |
 | `getAddress(text)`, for an address in your source | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) | Both throw. ethect gives the lowercase form, and refuses a wrong checksum, which viem corrects |
 | `getAddress(text)`, for one you were given | [`Address.make(text)`](/reference/primitives/address/#make) | A failure, and no throw |
 | `getAddress(address)`, for display | [`Address.checksum`](/reference/primitives/address/#checksum) | |
@@ -238,7 +242,7 @@ a picker with the ethect side of this table.
   `solidityPacked` is `Abi.encodePacked`, `getCreateAddress` is `Address.fromCreate`, `id(text)`
   is `Hash.keccak256Utf8`, and `zeroPadValue` is `Hex.padStart`.
 - **[Amounts and decimals](/guides/amounts/)** has fields, prices and thousands separators.
-- **A name with no address is not an error.** The four lookups of `Ens` give an `Option`.
+- **A name with no address is not an error.** The lookups of `Ens` give an `Option`.
 - **A key asks for a fifth more gas than the estimate.** viem sends the estimate as it is.
   [`Tx.GasMargin`](/reference/tx/gas-margin/) changes it, and `0` is what viem does.
 - **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and

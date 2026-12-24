@@ -245,6 +245,7 @@ export const parts = [
               { label: "blockNumber, timestamp, balance, …", slug: "reference/call/state" },
               { label: "Reader: direct, your own", slug: "reference/call/reader" },
               { label: "batching", slug: "reference/call/batching" },
+              { label: "ccipRead", slug: "reference/call/ccip-read" },
               { label: "caching, rule, Store", slug: "reference/call/caching" },
               { label: "cacheOf, keyOf", slug: "reference/call/cache" },
               { label: "dehydrate, recorded, hydrate", slug: "reference/call/dehydrate" },
@@ -466,6 +467,9 @@ export const parts = [
               { label: "name", slug: "reference/ens/name" },
               { label: "text", slug: "reference/ens/text" },
               { label: "avatar", slug: "reference/ens/avatar" },
+              { label: "records", slug: "reference/ens/records" },
+              { label: "resolver", slug: "reference/ens/resolver" },
+              { label: "normalize, namehash", slug: "reference/ens/normalize" },
             ],
           },
           // An entry point of its own, with several modules: each row is one, with its badge.

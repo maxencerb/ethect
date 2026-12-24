@@ -74,6 +74,13 @@ export const ofNode = (exit: Exit.Exit<unknown, unknown>): boolean => {
   return tag === "RpcError" || tag === "TransportError";
 };
 
+/** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
+const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
+  if (Exit.isSuccess(exit)) return false;
+  const failed = exit.cause.reasons.find(Cause.isFailReason)?.error as Revert.Unknown | undefined;
+  return failed?._tag === "RevertUnknown" && failed.cause !== undefined;
+};
+
 /** The block of a key: a tag as its word, a number in decimal, a hash as the hash. */
 export const blockKey = (block: BlockId.BlockId): string =>
   typeof block === "string"
@@ -201,7 +208,7 @@ const make = (
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
     timeToLive: (exit, key) =>
-      never || ofNode(exit)
+      never || ofNode(exit) || unanswered(exit)
         ? zero
         : // a revert, or what the function keeps by no duration, gives `zero` itself
           !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
