@@ -40,13 +40,6 @@ export type Progress =
   | { readonly status: "pending"; readonly doing: string; readonly pending: Tx.Pending };
 export type Tell = (progress: Progress) => void;
 
-/** Another wallet than the one that took the batch: it cannot say, and the batch may be mined. */
-export const isUnknown = (error: unknown) =>
-  error instanceof Tx.Lost && error.reason === "unknownBatch";
-
-/** It may have been sent, and nobody can tell: the user looks in their wallet. */
-export const isOpen = (error: unknown) => error instanceof Tx.Lost;
-
 /**
  * Waits for the outcome: in a block, reverted, or dropped. After any other failure it asks again,
  * but for a transaction that is lost: asking again changes nothing.

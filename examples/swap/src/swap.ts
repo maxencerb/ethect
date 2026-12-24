@@ -1,5 +1,5 @@
-import { Data, Effect } from "effect";
-import { type Address, Amount, Call, Erc20, Ev, Tx } from "@ethect/core";
+import { Effect } from "effect";
+import { type Address, Amount, Call, Erc20, Ev } from "@ethect/core";
 import type { Receipt } from "@ethect/core/rpc";
 import { Permit2, PERMIT2, ROUTER, WETH } from "./contracts.ts";
 import { sign, type Tell } from "./pending.ts";
@@ -37,20 +37,6 @@ const allow = ({ from, quote }: Order, me: Address.Address, deadline: bigint) =>
     ];
   });
 
-/** The router refused the swap: it was mined after its deadline. */
-export class SwapTooLate extends Data.TaggedError("SwapTooLate")<{ readonly deadline: bigint }> {}
-
-// Until a revert is read on the block it was mined in: the time of that block says it was too late.
-const explain = <E>(error: Tx.Reverted<E>, deadline: bigint) =>
-  Effect.gen(function* () {
-    const block = error.receipts.at(-1)?.blockNumber;
-    const mined = yield* Call.timestamp.pipe(
-      Call.block(block ?? "latest"),
-      Effect.orElseSucceed(() => 0n),
-    );
-    return yield* mined > deadline ? new SwapTooLate({ deadline }) : error;
-  });
-
 /** What the account got, read from the transfers of the transaction. */
 const received = ({ to }: Order, me: Address.Address, receipts: ReadonlyArray<Receipt.Receipt>) => {
   // Ether leaves no log: it is the WETH the router was given, and unwrapped.
@@ -76,8 +62,6 @@ export const swap = (order: Order, me: Address.Address, tell: Tell) =>
       done: `Swapped ${pair}`,
     };
     const allowing = from.native ? [] : yield* allow(order, me, deadline);
-    const receipts = yield* sign([...allowing, swapping], me, tell).pipe(
-      Effect.catchTag("TxReverted", (error) => explain(error, deadline)),
-    );
+    const receipts = yield* sign([...allowing, swapping], me, tell);
     return received(order, me, receipts);
   });

@@ -8,7 +8,6 @@ import {
   attemptsOf,
   forget,
   isAttempt,
-  isOpen,
   keep,
   type Progress,
   settle,
@@ -74,7 +73,8 @@ export const start = (
       onSuccess: (text): Activity => ({ status: "done", text }),
       onFailure: (error): Activity => {
         const text = inWords(error);
-        if (!attempt || !isOpen(error)) return { status: "failed", text };
+        // Lost: it may have been sent, and nobody can tell. After any other failure it is over.
+        if (!attempt || error._tag !== "TxLost") return { status: "failed", text };
         return attempt.pending ? { status: "open", text, attempt } : isItSent(attempt);
       },
     }).pipe(

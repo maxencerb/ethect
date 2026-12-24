@@ -36,7 +36,7 @@ const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error):
     case "SignerError":
       return error.reason === "InsufficientFunds"
         ? "Keep some ether to pay for the gas"
-        : `${error.message}. Look at your wallet's activity before you try again`;
+        : error.message;
     default:
       return error.message;
   }

@@ -74,7 +74,7 @@ const send = <A, E>(call: Call.Call<A, E>, say: (text: string) => void) =>
     say("Sent. Waiting for its block…");
     yield* Tx.wait(pending).pipe(
       Effect.retry({
-        while: (error) => !Tx.isOutcome(error),
+        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
         schedule: Schedule.spaced("3 seconds"),
       }),
     );

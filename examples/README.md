@@ -32,10 +32,6 @@ From the root, `vp run examples` builds the library, then type checks and tests 
 - A test says that the copies are the same: `devnet/test/copies.test.ts`.
 - A line that works around something the library lacks starts with `Until`, and says what ends it.
 
-| `Until`                                       | In                 | Ended by the branch |
-| --------------------------------------------- | ------------------ | ------------------- |
-| a revert is read on the block it was mined in | `swap/src/swap.ts` | `fix/replay-block`  |
-
 ## `devnet`
 
 What runs the apps for development and tests. An app never imports it from `src/`.
