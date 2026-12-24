@@ -7,11 +7,11 @@
 ```ts
 const amount = yield* Amount.parse("1.5", decimals); // 1500000n at 6 decimals
 yield* Erc20(USDC).transfer(to, amount).pipe(Tx.send);
-Amount.format(balance, decimals, { digits: 2 }); // "1.23", never rounded up
+Amount.format(balance, decimals, { digits: 2 }); // "1.23": cut, never rounded
 yield* Tx.send({ to, value: Amount.ether / 100n });
 ```
 
-- `Amount.parse` fails with an `AmountError` on text that is no amount of the token: nothing, `1,5`, a minus sign, a digit too many. Its `message` can go beside the field. `Amount.parseResult` is the same outside an `Effect`.
+- `Amount.parse` fails with an `AmountError` on text that is no amount of the token: nothing, `1,5`, a minus sign, a digit too many. Decimals that are no whole number from 0 to 255, such as `NaN`, fail as well. Its `message` can go beside the field. `Amount.parseResult` is the same outside an `Effect`.
 - `Amount.ether` and `Amount.gwei` are amounts, as `1 ether` and `1 gwei` in Solidity. `Amount.maxUint256` is `type(uint256).max`.
 
 The values around a call:

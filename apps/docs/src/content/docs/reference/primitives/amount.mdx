@@ -42,7 +42,7 @@ const units = Amount.parse("0.25", 18).pipe(
 ```
 
 - **Parameters:** `text` (`string`), then `decimals` (`number`): those of the token, 18 for
-  ether.
+  ether. A whole number from 0 to 255, as the `uint8` a token answers.
 - **Returns:** `Effect<bigint, Amount.AmountError>`.
 
 | The person typed | `Amount.parse(typed, 6)` |
@@ -55,6 +55,12 @@ const units = Amount.parse("0.25", 18).pipe(
 | `1.1234567` | fails: `"TooManyDecimals"` |
 
 Nothing is rounded. Zeros at the end do not count: `"1.500"` is read for a token with 1 decimal.
+
+The point is always the decimal mark. A German who writes `1.234` for 1234 gets 1.234 tokens:
+[show what you read](/guides/amounts/#while-a-person-types) beside the field.
+
+Decimals that are no whole number from 0 to 255 fail too, with `"InvalidDecimals"`, whatever the
+text. A token list with a missing field gives `undefined`, or `NaN` once it is read as a number.
 
 ## parseResult
 
@@ -87,10 +93,17 @@ const short = Amount.format(1_999_999n, 6, { digits: 2 }); // "1.99"
 
 - **Parameters:** `units` (`bigint`), then `decimals` (`number`), then `options`.
 - **`options.digits`** (`number`, optional): how many digits to keep after the point. The rest
-  is dropped, so nobody is shown more than they hold. By default every digit is written.
+  is cut, toward zero, so nobody is shown more than they hold. A negative amount is then shown
+  closer to zero than it is. By default every digit is written.
 - **Returns:** `` `${number}` ``, text that `Intl.NumberFormat` takes: digits, a point when
   there is a fraction, a minus sign when the units are negative. There is no exponent, no
   separator and no zero at the end.
+- **With decimals no token has**, such as `NaN` or `-1`, it gives `"NaN"`. It has no error to
+  give, and nobody takes that for an amount.
+
+`Intl.NumberFormat` rounds by default, up as well as down, and keeps 3 digits after the point.
+Give it `roundingMode: "trunc"`, as in
+[Thousands, and other languages](/guides/amounts/#thousands-and-other-languages).
 
 ## ether
 
@@ -131,22 +144,25 @@ The error `parse` and `parseResult` fail with. `Amount.Error` is the same class.
 | --- | --- | --- |
 | `_tag` | `"AmountError"` | the tag `Effect.catchTag` matches |
 | `reason` | `"Empty"`, `"NotANumber"`, `"Negative"`, `"TooManyDecimals"` | why the text is no amount |
+| | `"InvalidDecimals"` | the decimals are no whole number from 0 to 255 |
 | `value` | `string` | the text, as it was given |
 | `message` | `string` | a sentence to show beside the field |
 
-The messages, for nothing, `1,5`, `-1` and `1.1234567` at 6 decimals:
+The messages, for nothing, `1,5`, `-1` and `1.1234567` at 6 decimals, then for `NaN` decimals:
 
 ```txt
 Expected an amount, got no text
 Expected an amount such as 1250.5, got 1,5
 Expected an amount with no minus sign, got -1
 Expected 6 decimals at most, got 1.1234567
+Expected the decimals of a token, a whole number from 0 to 255, got NaN
 ```
+
+A message quotes the first 40 characters of a long text. A character that does not show, such as
+a space of no width that was pasted, is written as its code: `1.5<U+200B>`.
 
 ## Behavior
 
 - **`format` then `parse` gives the same units back**, for every amount that is not negative,
   when `digits` is not set.
-- **Decimals are a count**, from 0 to 255, as the `uint8` a token answers. Anything else is not
-  refused: a negative number, a fraction or `NaN` is read as 0, and a number above 255 as 255.
 - **No service and no request.** Arithmetic on a `bigint`.

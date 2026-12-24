@@ -92,6 +92,9 @@ describe("guides/amounts", () => {
     });
     assert.strictEqual(english.format(Amount.format(1_234_567_891_000n, 6)), "1,234,567.891");
     assert.strictEqual(english.format(Amount.format(1_999_999n, 6)), "1.9999");
+    const german = new Intl.NumberFormat("de", { maximumFractionDigits: 18 });
+    const read = Result.getOrThrow(Amount.parseResult("1.234", 6));
+    assert.strictEqual(german.format(Amount.format(read, 6)), "1,234");
     const inDollars = (wei: bigint, price: bigint) =>
       Amount.format(wei * price, 18 + 8, { digits: 2 });
     assert.strictEqual(inDollars(1_500_000_000_000_000_000n, 251_234_000_000n), "3768.51");

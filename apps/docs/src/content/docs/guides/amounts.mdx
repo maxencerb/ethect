@@ -59,9 +59,8 @@ An amount of ether that a person types has 18 decimals: `Amount.parse(typed, 18)
 
 ## What a person types
 
-`Amount.parse` never guesses and never rounds. Text that is no amount of the token fails with
-an `AmountError`. Its `message` can go beside the field, and its `reason` is for words of your
-own.
+`Amount.parse` never rounds. Text that is no amount of the token fails with an `AmountError`.
+Its `message` can go beside the field, and its `reason` is for words of your own.
 
 ```ts {6-10}
 import { Effect } from "effect";
@@ -90,28 +89,38 @@ A comma is refused because it means two things: `1,500` is 1.5 in French and 150
 If your app knows the language is one that writes 1,5, replace it first:
 `Amount.parse(typed.replace(",", "."), 6)`.
 
+A point means two things as well, and it is read: `1.234` is always 1.234, though in German it is
+1234. No error can tell. Show the amount you read beside the field, as below.
+
 ### While a person types
 
 `Amount.parseResult` is the same function outside an `Effect`. A form calls it while a person
-types.
+types, and shows either what is wrong or the amount it read, in the language of the person.
 
-```tsx title="AmountField.tsx" {6,12}
+```tsx title="AmountField.tsx" {8,10,17}
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
+
+const local = new Intl.NumberFormat(undefined, { maximumFractionDigits: 18 });
 
 type Props = { typed: string; decimals: number; onType: (text: string) => void };
 export function AmountField({ typed, decimals, onType }: Props) {
   const amount = Amount.parseResult(typed, decimals);
-  const error = Result.isFailure(amount) ? amount.failure : undefined;
+  const hint = Result.match(amount, {
+    onSuccess: (units) => `You send ${local.format(Amount.format(units, decimals))}`,
+    onFailure: ({ reason, message }) => (reason === "Empty" ? "" : message),
+  });
   return (
     <label>
       Amount
       <input inputMode="decimal" value={typed} onChange={(event) => onType(event.target.value)} />
-      {error && error.reason !== "Empty" && error.message}
+      {hint}
     </label>
   );
 }
 ```
+
+A German reader who types `1.234` reads "You send 1,234", and sees that it is not a thousand.
 
 ## What you show
 

@@ -3,6 +3,7 @@
  * integer, bytes, or the access list.
  */
 import { Result } from "effect";
+import { maxUint256 } from "../../primitives/Amount.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import * as Bytes from "../bytes.ts";
@@ -23,8 +24,6 @@ export type Field =
   | "data"
   | "accessList";
 
-const MAX_UINT256 = 2n ** 256n - 1n;
-
 /** No byte at all: zero, or the `to` of a deployment. */
 export const empty = Uint8Array.of();
 
@@ -40,7 +39,7 @@ export const quantity = (
   if (value === undefined) return invalid(`${name} is missing`);
   const fits =
     typeof value === "bigint"
-      ? value >= 0n && value <= MAX_UINT256
+      ? value >= 0n && value <= maxUint256
       : Number.isSafeInteger(value) && value >= 0;
   return fits
     ? Result.succeed(Bytes.fromUint(BigInt(value)))

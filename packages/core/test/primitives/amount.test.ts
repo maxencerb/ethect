@@ -98,7 +98,7 @@ describe("Amount", () => {
     }
   });
 
-  it("drops the digits past those asked for, and never rounds up", () => {
+  it("cuts the digits past those asked for, toward zero", () => {
     for (const [units, digits, text] of [
       [1_999_999n, 2, "1.99"],
       [1_999_999n, 0, "1"],
@@ -113,20 +113,49 @@ describe("Amount", () => {
     }
   });
 
-  it("reads a number of decimals no token has as a count, and never throws", () => {
-    for (const decimals of [
-      -1,
-      1.5,
-      Number.NaN,
-      Number.NEGATIVE_INFINITY,
-      Number.POSITIVE_INFINITY,
-    ]) {
-      assert.strictEqual(parsed("7", decimals), 7n);
-      assert.strictEqual(Amount.format(7n, decimals), "7");
-      assert.strictEqual(refused("7.5", decimals).reason, "TooManyDecimals");
+  it("refuses decimals no token has, whatever the text: no amount is made of them", () => {
+    // a field that is missing is `undefined`, or `NaN` once read as a number
+    const untyped = [undefined, null, "6", 6n, Symbol("6")] as unknown as ReadonlyArray<number>;
+    const numbers = [-1, 1.5, 256, 1e9, Number.NaN, Number.POSITIVE_INFINITY];
+    for (const decimals of [...numbers, ...untyped]) {
+      for (const text of ["100", "7.5", "", "abc"]) {
+        const error = refused(text, decimals);
+        assert.strictEqual(error.reason, "InvalidDecimals");
+        assert.include(error.message, "a whole number from 0 to 255");
+      }
+      // no error to give: what is shown is no amount, and Intl shows it as none
+      assert.strictEqual<string>(Amount.format(1_500_000n, decimals), "NaN");
+      assert.strictEqual(new Intl.NumberFormat("en").format(Amount.format(1n, decimals)), "NaN");
     }
+    assert.include(refused("1", Number.NaN).message, "got NaN");
+    assert.include(refused("1", untyped[2]!).message, "got a value of type string");
     // the most a uint8 says
-    assert.strictEqual(parsed("1", 1e9), 10n ** 255n);
+    assert.strictEqual(parsed("1", 255), 10n ** 255n);
+    assert.strictEqual(Amount.format(10n ** 255n, 255), "1");
+  });
+
+  it("a number of digits that is none cuts nothing", () => {
+    for (const digits of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.strictEqual(Amount.format(1_239_000n, 6, { digits }), "1.239");
+    }
+  });
+
+  it("quotes the start of a long text, and names what does not show", () => {
+    const long = refused("9".repeat(1_000_000) + "x", 6);
+    assert.isBelow(long.message.length, 100);
+    assert.include(long.message, `${"9".repeat(40)}…`);
+    // pasted with a space of no width at its end, which `trim` leaves
+    const pasted = refused(`1.5${String.fromCodePoint(0x200b)}`, 6);
+    assert.strictEqual(pasted.message, "Expected an amount such as 1250.5, got 1.5<U+200B>");
+    assert.strictEqual(refused("1.55", 1).message, "Expected 1 decimal at most, got 1.55");
+  });
+
+  it("reads a text of a million digits in no time", () => {
+    // the slow part was quadratic: a hundred thousand zeros took three seconds
+    const started = performance.now();
+    assert.strictEqual(refused(`0.${"0".repeat(1_000_000)}1`, 18).reason, "TooManyDecimals");
+    assert.strictEqual(parsed(`1.${"0".repeat(1_000_000)}`, 18), Amount.ether);
+    assert.isBelow(performance.now() - started, 1_000);
   });
 
   it.prop("writes what viem writes, and reads it back", [Units, Decimals], ([units, decimals]) => {
