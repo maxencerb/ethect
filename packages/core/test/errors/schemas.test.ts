@@ -6,7 +6,7 @@
  * cause of a failure) is written as JSON, or not written at all.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Duration, Effect, Equal, Hash, Schema } from "effect";
+import { Cause, DateTime, Duration, Effect, Equal, Hash, Schema } from "effect";
 import {
   Abi,
   AbiError,
@@ -28,7 +28,7 @@ import {
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { Receipt } from "../../src/rpc.ts";
-import { SafeApp } from "../../src/safe.ts";
+import { Safe, SafeApp, SafeQueue } from "../../src/safe.ts";
 
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const TOKEN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -113,10 +113,40 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
   [
     Tx.Dropped,
-    new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [receipt] }),
-    { _tag: "TxDropped", transaction: hash, replacedBy: other, receipts: [wire] },
+    new Tx.Dropped({
+      reason: "replaced",
+      transaction: hash,
+      replacedBy: other,
+      receipts: [receipt],
+    }),
+    {
+      _tag: "TxDropped",
+      reason: "replaced",
+      transaction: hash,
+      replacedBy: other,
+      receipts: [wire],
+    },
   ],
-  [Tx.Dropped, new Tx.Dropped({ receipts: [] }), { _tag: "TxDropped", receipts: [] }],
+  [
+    Tx.Dropped,
+    new Tx.Dropped({ reason: "cancelled", receipts: [] }),
+    { _tag: "TxDropped", reason: "cancelled", receipts: [] },
+  ],
+  [
+    Tx.Lost,
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, receipts: [receipt] }),
+    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, receipts: [wire] },
+  ],
+  [
+    Tx.Lost,
+    new Tx.Lost({ reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] }),
+    { _tag: "TxLost", reason: "unknownTransaction", transaction: hash, nonce: 7, receipts: [] },
+  ],
+  [
+    Tx.Unexplained,
+    new Tx.Unexplained({ replay: "unanswered", message: "Nobody can say" }),
+    { _tag: "TxUnexplained", replay: "unanswered", message: "Nobody can say" },
+  ],
   [
     Tx.Unsupported,
     new Tx.Unsupported({ reason: "atomic", message: "The wallet cannot run calls as one" }),
@@ -151,6 +181,41 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     SafeApp.Error,
     new SafeApp.Error({ reason: "NoAnswer", message: "Safe{Wallet} did not answer" }),
     { _tag: "SafeAppError", reason: "NoAnswer", message: "Safe{Wallet} did not answer" },
+  ],
+  [
+    Safe.Error,
+    new Safe.Error({ reason: "NotEnough", message: "1 of 2 owners signed" }),
+    { _tag: "SafeError", reason: "NotEnough", message: "1 of 2 owners signed" },
+  ],
+  [
+    SafeQueue.Error,
+    new SafeQueue.Error({
+      reason: "RateLimited",
+      message: "Too many requests",
+      mayHaveIt: true,
+      retryAt: DateTime.makeUnsafe("2026-12-24T09:30:00Z"),
+    }),
+    {
+      _tag: "SafeQueueError",
+      reason: "RateLimited",
+      message: "Too many requests",
+      mayHaveIt: true,
+      retryAt: "2026-12-24T09:30:00.000Z",
+    },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({
+      reason: "Unknown",
+      message: "Too many requests",
+      cause: new SafeQueue.Error({ reason: "Unavailable", message: "No answer" }),
+    }),
+    {
+      _tag: "SignerError",
+      reason: "Unknown",
+      message: "Too many requests",
+      cause: { _tag: "SafeQueueError", reason: "Unavailable", message: "No answer" },
+    },
   ],
   [
     Transport.UnknownChain,
@@ -289,6 +354,27 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   [
     Signer.Error,
     new Signer.Error({
+      reason: "MissingNonce",
+      nonce: 7,
+      message: "The nonce 7 is missing",
+      cause: RpcError.fromWire({ code: -32000, message: "transaction underpriced" }),
+    }),
+    {
+      _tag: "SignerError",
+      reason: "MissingNonce",
+      nonce: 7,
+      message: "The nonce 7 is missing",
+      cause: {
+        _tag: "RpcError",
+        code: -32000,
+        message: "transaction underpriced",
+        reason: { _tag: "InvalidInput" },
+      },
+    },
+  ],
+  [
+    Signer.Error,
+    new Signer.Error({
       reason: "UnknownChain",
       message: "The wallet does not know chain 10",
       cause: RpcError.fromWire({ code: 4902, message: "Unrecognized chain ID" }),
@@ -358,7 +444,7 @@ describe("errors and their Schemas", () => {
   it("the receipts of a dropped transaction are written as a node writes them", () => {
     const encoded = encodedBy(
       Tx.Dropped,
-      new Tx.Dropped({ transaction: hash, receipts: [receipt] }),
+      new Tx.Dropped({ reason: "replaced", transaction: hash, receipts: [receipt] }),
     );
     // bigints as hex quantities, the addresses in EIP-55 although they are lowercase in memory
     assert.strictEqual(receipt.from, BOB.toLowerCase());
@@ -430,6 +516,7 @@ describe("errors and their Schemas", () => {
     const lower = { ...wire, from: BOB.toLowerCase(), to: TOKEN.toLowerCase() };
     const read = Schema.decodeUnknownSync(Err.schema(Tx.Dropped))({
       _tag: "TxDropped",
+      reason: "cancelled",
       receipts: [lower],
     });
     assert.strictEqual(read.receipts[0]?.from, Address.makeUnsafe(BOB));
@@ -593,6 +680,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       Disconnected: true,
       InvalidKey: true,
       UnknownBatch: true,
+      MissingNonce: true,
       Unknown: true,
       InsufficientFunds: true,
       FeeTooLow: true,
@@ -804,10 +892,58 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       assert.isTrue(Equal.equals(Err.decode([ExceededMaxDeposit], unknown.data), exceeded));
       assert.match(back.message, /^A call reverted with data no declared error matches/);
     }
+    // one whose fields do not encode has its selector alone, and no wrong byte
+    class Tagged extends Err.make("Tagged", { _tag: Abi.string }) {}
+    for (const reason of [
+      new ExceededMaxDeposit({ receiver: Address.makeUnsafe(BOB), assets: -1n, max: 5n }),
+      new Tagged({ _tag: "a value" }),
+    ]) {
+      const { selector } = reason.constructor as typeof ExceededMaxDeposit;
+      const written = acrossJson(
+        Err.schema(Tx.Reverted),
+        new Tx.Reverted({ reason, receipts: [] }),
+      );
+      assert.deepInclude((written as Tx.Reverted).reason, { selector, data: selector });
+    }
     // what no Err.make class built has no revert data
     const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });
     const back = acrossJson(Err.schema(Tx.Reverted), odd) as Tx.Reverted;
     assert.deepInclude(back.reason, { selector: "0x", data: "0x" });
+  });
+
+  it("a revert nobody can say for sure is read back as one, what is likely with it", () => {
+    const paused = new EnforcedPause({});
+    const reverted = (likely?: NonNullable<Tx.Unexplained["likely"]>) =>
+      new Tx.Reverted({
+        reason: new Tx.Unexplained({
+          replay: "inconclusive",
+          message: "Not sure",
+          ...(likely && { likely }),
+        }),
+        call: 0,
+        receipts: [receipt],
+      });
+    const listed = Tx.Reverted.schema([Err.schema(EnforcedPause)]);
+    for (const [schema, error] of [
+      [Err.schema(Tx.Reverted), reverted()],
+      [listed, reverted()],
+      [listed, reverted(paused)],
+      [listed, reverted(new Revert.Reason({ message: "Too late" }))],
+    ] as const) {
+      const back = acrossJson(schema, error) as Tx.Reverted;
+      assert.strictEqual(back.message, error.message);
+      assert.instanceOf(back.reason, Tx.Unexplained);
+      const { replay, likely } = error.reason as Tx.Unexplained;
+      assert.strictEqual(back.reason.replay, replay);
+      // errors are compared by their messages: the class is looked at on its own
+      assert.deepStrictEqual(back.reason.likely, likely);
+      assert.strictEqual(back.reason.likely?.constructor, likely?.constructor);
+    }
+    // an error the list does not name keeps its data, as a reason does
+    const back = acrossJson(Err.schema(Tx.Reverted), reverted(paused)) as Tx.Reverted;
+    assert.instanceOf(back.reason, Tx.Unexplained);
+    assert.instanceOf(back.reason.likely, Revert.Unknown);
+    assert.strictEqual(back.reason.likely.selector, EnforcedPause.selector);
   });
 
   it("a plain revert, the node's cause and the call cross with the revert", () => {
@@ -866,14 +1002,20 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       from: Address.makeUnsafe(BOB),
       chainId: 1,
     };
-    const partial = new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" });
+    const partial = new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    });
     const encoded = writtenJson(Err.schema(Tx.Partial), partial) as { readonly sent: unknown };
     assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
     assert.deepStrictEqual(encodedBy(Tx.Partial, partial), {
       _tag: "TxPartial",
       sent: Schema.encodeSync(Tx.pendingSchema)(sent),
+      receipts: [],
       failedAt: 1,
-      message: "The second call was refused",
+      cause: { _tag: "SignerRejected", message: "The user said no" },
     });
     const back = acrossJson(Err.schema(Tx.Partial), partial) as Tx.Partial;
     assert.instanceOf(back, Tx.Partial);
@@ -904,10 +1046,64 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     }
   });
 
+  it("what stopped a send is read back as its class, with what can be waited for", () => {
+    const sent: Tx.Transactions = {
+      _tag: "Transactions",
+      hashes: [hash],
+      nonces: [7],
+      from: Address.makeUnsafe(BOB),
+      chainId: 1,
+    };
+    const unanswered = new TransportError.TransportError({
+      reason: { _tag: "Unreachable" },
+      message: "No node",
+    });
+    const refused = new Signer.Error({ reason: "InsufficientFunds", message: "Too poor" });
+    const limited = RpcError.fromWire({ code: -32005, message: "Too many requests" });
+    const lost = [unanswered, refused, limited].map(
+      (cause) => new Tx.Lost({ reason: "unanswered", pending: sent, receipts: [], cause }),
+    );
+    const partial = [
+      unanswered,
+      refused,
+      limited,
+      new Signer.Rejected({ message: "No" }),
+      new Tx.Unsupported({ reason: "gas", message: "No estimate" }),
+      new Tx.Reverted({ reason: new Revert.Reason({ message: "no" }), receipts: [] }),
+      new AbiError.AbiError({ message: "No number" }),
+    ].map((cause) => new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }));
+    for (const failure of [...lost, ...partial]) {
+      const Class = failure.constructor as typeof Tx.Lost | typeof Tx.Partial;
+      const back = acrossJson(Err.schema(Class), failure) as Tx.Lost | Tx.Partial;
+      assert.strictEqual(back.constructor, Class);
+      assert.isTrue(Equal.equals(back, failure), failure.message);
+      assert.strictEqual(back.cause!.constructor, failure.cause!.constructor);
+      assert.strictEqual(back.message, failure.message);
+    }
+    // a wait on a handle that nobody answered: it is a handle that is read back
+    const handle = {
+      _tag: "Handle",
+      kind: "eip5792",
+      id: "0x01",
+      from: sent.from,
+      chainId: 1,
+    } as const;
+    const waited = new Tx.Lost({
+      reason: "unanswered",
+      pending: handle,
+      receipts: [],
+      cause: refused,
+    });
+    const back = acrossJson(Err.schema(Tx.Lost), waited) as Tx.Lost;
+    assert.deepStrictEqual(back.pending, handle);
+    assert.include(back.message, "Nobody said how the batch 0x01 ended: Too poor");
+  });
+
   it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {
     const DepositFailure = Schema.Union([
       Tx.Reverted.schema([Err.schema(ExceededMaxDeposit), Err.schema(EnforcedPause)]),
       Err.schema(Tx.Dropped),
+      Err.schema(Tx.Lost),
       Err.schema(Tx.Unsupported),
       Err.schema(Tx.Partial),
       Err.schema(Signer.Rejected),
@@ -918,14 +1114,15 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     ]);
     const failures = [
       new Tx.Reverted({ reason: exceeded, receipts: [] }),
-      new Tx.Dropped({ receipts: [] }),
+      new Tx.Dropped({ reason: "cancelled", receipts: [] }),
+      new Tx.Lost({ reason: "unknownBatch", receipts: [] }),
       new Signer.Rejected({ message: "No" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),
     ];
     for (const failure of failures) {
       const back = acrossJson(DepositFailure, failure);
       assert.instanceOf(back, failure.constructor as new (...args: Array<any>) => unknown);
-      assert.isTrue(Equal.equals(back, failure));
+      assert.isTrue(Equal.equals(back, failure), failure.message);
     }
   });
 });

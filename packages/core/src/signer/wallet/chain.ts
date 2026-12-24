@@ -7,6 +7,8 @@
  *   "switch"  wallet_switchEthereumChain, then eth_chainId again: the wallet has to be there
  *   "fail"    SignerError "ChainMismatch"
  * ```
+ *
+ * A signer that follows a connection gives it each of these answers.
  */
 import { Effect, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -31,11 +33,19 @@ export interface Chain {
 
 const mismatch = (message: string) => new SignerError({ reason: "ChainMismatch", message });
 
-export const make = (wallet: Link, onWrongChain: OnWrongChain): Effect.Effect<Chain> =>
+/** Is given the chain the wallet is on, each time the wallet answers. */
+export type Told = (chainId: number) => Effect.Effect<void>;
+
+export const make = (
+  wallet: Link,
+  onWrongChain: OnWrongChain,
+  told: Told = () => Effect.void,
+): Effect.Effect<Chain> =>
   Effect.gen(function* () {
     // Asked each time: a user changes chain in the wallet, and not every wallet says so.
     const current = wallet(Wallet.chainId()).pipe(
       Effect.mapError(failure("say which chain it is on")),
+      Effect.tap(told),
     );
 
     const switchTo = (chainId: number) =>

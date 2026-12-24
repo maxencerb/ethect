@@ -77,6 +77,8 @@ const send = Effect.gen(function* () {
 ## Behavior
 
 - **A result can be the id alone.** `Calls.resultSchema` reads a bare string as `{ id }`.
+- **What is beside the id never costs the id.** A capability that is no object is left out, since
+  the wallet has the batch already.
 - **`atomicRequired` is a demand.** With `true`, the wallet must run all the calls or none, with
   nothing in between. A wallet that cannot rejects the batch.
 - **A call is not a transaction request.** It has `to`, `data` and `value` only: no gas, no

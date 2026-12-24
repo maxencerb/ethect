@@ -116,19 +116,16 @@ anvil("a signer that batches", (it) => {
         );
         assert.deepStrictEqual(new Set(lists), new Set([false, true]));
 
-        // once it delegates: its code, and what any transaction asks. The first time, whether the
-        // delegation this signer sent is mined
+        // once it delegates: its code, and what any transaction asks
         const ordinary = [
           "eth_estimateGas",
           "eth_getBlockByNumber",
           "eth_getCode",
+          "eth_getTransactionCount",
           "eth_maxPriorityFeePerGas",
           "eth_sendRawTransaction",
         ];
-        assert.deepStrictEqual(
-          second.map(({ method }) => method).sort(),
-          [...ordinary, "eth_getTransactionCount"].sort(),
-        );
+        assert.deepStrictEqual(second.map(({ method }) => method).sort(), ordinary);
         assert.deepStrictEqual(third.map(({ method }) => method).sort(), ordinary);
       }).pipe(Effect.provide(Batching), quickly),
   );

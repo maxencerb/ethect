@@ -17,6 +17,7 @@ import {
   asked,
   decodeOutput,
   encodeInput,
+  encodeOutput,
   failedIn,
   type Remembering,
   TypeId,
@@ -183,9 +184,18 @@ export const firstOf = (
     return decoded;
   };
 
+  /** The bytes of an answer: those of the first function that can return it, else as the last fails. */
+  const encode = (answer: unknown) => {
+    let encoded = encodeOutput(first, answer);
+    for (let index = 1; index < functions.length && Result.isFailure(encoded); index++) {
+      encoded = encodeOutput(functions[index]!, answer);
+    }
+    return encoded;
+  };
+
   return define("view", first.name, {
     inputs,
-    outputs: { ...first[TypeId].outputs, decode },
+    outputs: { ...first[TypeId].outputs, decode, encode },
     errors,
     ask,
     // always a memory of its own, which remembers who answered: with no `cache`, it keeps no

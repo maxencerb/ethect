@@ -1,6 +1,7 @@
 /** The lookups: a name to an address and back, and a text record. Each is one read of the Universal Resolver. */
 import { Effect, Option, Result } from "effect";
 import type * as Call from "../call/Call.ts";
+import { LOCAL_BATCH } from "../call/ccip/batch.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -24,7 +25,9 @@ const none = () => Effect.succeedNone;
  * not point back. Any other revert, and an answer that does not decode, is a
  * resolver that misbehaves.
  */
-const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsError>): Lookup<A> =>
+export const answered = <A>(
+  read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsError>,
+): Lookup<A> =>
   Effect.catchTags(Effect.asSome(read), {
     ResolverNotFound: none,
     ResolverNotContract: none,
@@ -40,13 +43,13 @@ const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsE
   });
 
 /** The name as ENSIP-15 spells it, or why it has no spelling. */
-const normalized = (name: string): Effect.Effect<string, EnsError> =>
+export const normalized = (name: string): Effect.Effect<string, EnsError> =>
   Effect.fromResult(
     Result.mapError(normalize(name), (reason) => invalidName(`Not a valid name: ${reason}`)),
   );
 
 /** The coin type of Ethereum (SLIP-44). */
-const ETH = 60;
+export const ETH = 60;
 
 /** Where the coin types of the other EVM chains start: `0x80000000 + chainId` (ENSIP-11). */
 const EVM = 0x80000000;
@@ -75,7 +78,7 @@ const record = Effect.fnUntraced(function* (
   const normal = yield* normalized(name);
   // what is asked of the resolver does not encode: a key that is no text
   const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
-  const resolve = Resolver.resolve(dnsEncoded(normal), data, [Resolver.LOCAL_BATCH]);
+  const resolve = Resolver.resolve(dnsEncoded(normal), data, [LOCAL_BATCH]);
   const answer = yield* answered(read({ to: universal, data: resolve }));
   return Option.filter(
     Option.map(answer, ({ result }) => result),
@@ -89,7 +92,7 @@ const decoded = <A>(fn: Fn.Fn<string, any, A, any, any>, data: Hex.Hex) =>
     resolver(`The resolver of the name answered what is not a record: ${message}`),
   );
 
-const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
+export const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
 
 /**
  * Some resolvers answer `addr(node, coinType)` with the address itself, as
@@ -98,9 +101,7 @@ const isZero = (data: Hex.Hex): boolean => /^0x0*$/.test(data);
 const bareAddress = (data: Hex.Hex): Hex.Hex | undefined => {
   const digits = data.slice(2).replace(/^(?:00)+/, "");
   const whole = Hex.size(data) === 20 || Hex.size(data) === 32;
-  return digits.length === 40 || (whole && digits.length < 40)
-    ? `0x${digits.padStart(40, "0")}`
-    : undefined;
+  return whole && digits.length <= 40 ? `0x${digits.padStart(40, "0")}` : undefined;
 };
 
 /** The address of a chain's record: its twenty bytes. */
@@ -154,7 +155,7 @@ export const name: (
   Effect.fnUntraced(function* (address, options) {
     // without a chain, the primary name is the one on Ethereum
     const coinType = yield* coinTypeOf(options?.chainId ?? 1);
-    const reverse = Resolver.reverse(address, coinType, [Resolver.LOCAL_BATCH]);
+    const reverse = Resolver.reverse(address, coinType, [LOCAL_BATCH]);
     const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
     return Option.filter(
       Option.map(answer, (primary) => primary.name),

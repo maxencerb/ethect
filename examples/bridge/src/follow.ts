@@ -22,7 +22,7 @@ export type Place =
 /** Asks again while nobody answers: a node that is away says nothing of a transfer. */
 const patiently = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.retry(effect, {
-    while: (error) => !Tx.isOutcome(error),
+    while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
     schedule: Schedule.spaced("3 seconds"),
   });
 

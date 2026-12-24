@@ -31,11 +31,11 @@ import {
   Predicate,
   Random,
   Result,
-  Schedule,
   type Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
+import { growing } from "../../internal/growing.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import type { Frame } from "./frame.ts";
 import type { Around, SafeApp } from "./service.ts";
@@ -173,8 +173,7 @@ export const make: (
       `${session}-hello`,
     ),
   );
-  const again = Schedule.min([Schedule.exponential("100 millis"), Schedule.spaced("5 seconds")]);
-  yield* Effect.repeat(handshake, again).pipe(
+  yield* Effect.repeat(handshake, growing("100 millis", "5 seconds")).pipe(
     Effect.andThen(Effect.never),
     Effect.raceFirst(Deferred.await(found)),
     Effect.flatMap((origin) => {

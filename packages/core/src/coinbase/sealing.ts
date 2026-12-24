@@ -10,7 +10,7 @@
 import { Effect, Redacted } from "effect";
 import { fromDigits } from "../crypto/bytes.ts";
 import * as Hex from "../primitives/Hex.ts";
-import { type Failure, internal } from "./failures.ts";
+import { type Failure, internal, unopened } from "./failures.ts";
 
 /** A key pair, as it is kept. */
 export interface Keys {
@@ -37,7 +37,7 @@ export const available: Effect.Effect<SubtleCrypto, Failure> = Effect.suspend(()
   const crypto = globalThis.crypto as Partial<Crypto> | undefined;
   return crypto?.subtle === undefined || crypto.randomUUID === undefined
     ? Effect.fail(
-        internal(
+        unopened(
           "The browser gives no cryptography to this page: it has to be served over https, or from localhost, to a browser of 2022 or later",
         ),
       )

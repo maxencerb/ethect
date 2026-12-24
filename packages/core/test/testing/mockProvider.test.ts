@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Address, Eip1193 } from "../../src/index.ts";
+import { Abi, Address, Call, Eip1193, Erc20, Err, Fn } from "../../src/index.ts";
 import { type Block, Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import * as Fixtures from "../harness/fixtures.ts";
@@ -76,6 +76,44 @@ describe("MockProvider", () => {
         Effect.tryPromise(() => provider.request({ method: "eth_getBlockByNumber", params: [] })),
       );
       assert.strictEqual((refusal.cause as MockProvider.Failure).code, -32602);
+    }),
+  );
+
+  it.effect("answers a read with what the contract returns", () =>
+    Effect.gen(function* () {
+      const token = Erc20(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
+      const provider = MockProvider.make([
+        MockProvider.handler(Eth.call, ({ data = "0x" }) =>
+          data.startsWith(Erc20.decimals.selector)
+            ? Effect.orDie(Fn.encodeOutput(Erc20.decimals, 6))
+            : Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
+        ),
+      ]);
+      const label = Effect.gen(function* () {
+        const symbol = yield* token.symbol();
+        return `${symbol}, ${yield* token.decimals()} decimals`;
+      }).pipe(Call.unbatched, Effect.provide(Eip1193.layer(provider)));
+      assert.strictEqual(yield* label, "USDC, 6 decimals");
+      assert.lengthOf(provider.requests, 2);
+    }),
+  );
+
+  it.effect("reverts with an error of the contract, which the read fails with", () =>
+    Effect.gen(function* () {
+      class Paused extends Err.make("EnforcedPause", {}) {}
+      const rate = Fn.view()("rate", { inputs: [], output: Abi.uint256, errors: [Paused] });
+      const provider = MockProvider.make([
+        MockProvider.handler(Eth.call, () =>
+          Effect.gen(function* () {
+            const data = yield* Effect.orDie(Err.encode(new Paused({})));
+            return yield* Effect.fail({ code: 3, message: "execution reverted", data });
+          }),
+        ),
+      ]);
+      const failure = yield* rate()
+        .at(Address.zero)
+        .pipe(Effect.flip, Effect.provide(Eip1193.layer(provider)));
+      assert.instanceOf(failure, Paused);
     }),
   );
 });

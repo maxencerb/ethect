@@ -11,9 +11,10 @@ import { Schema } from "effect";
 import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
-import { codecError, rpcError } from "../../errors/schemas.ts";
+import { codecError, rpcError, transportError } from "../../errors/schemas.ts";
 import { ofClass, once } from "../../internal/errorSchema.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
+import { SafeError, SafeQueueError } from "../../internal/safeError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Address from "../../primitives/Address.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
@@ -39,6 +40,7 @@ export const revertUnknown = once<typeof Revert.Unknown>(() =>
   ofClass(Revert.Unknown, "RevertUnknown", {
     selector: Hex.schema,
     data: Hex.schema,
+    cause: Schema.optionalKey(Schema.Union([rpcError(), transportError()])),
   }),
 );
 
@@ -52,6 +54,7 @@ export const signerError = once<typeof SignerError>(() =>
       "InvalidKey",
       "UnknownBatch",
       "Unknown",
+      "MissingNonce",
       "InsufficientFunds",
       "FeeTooLow",
       "GasTooLow",
@@ -61,7 +64,8 @@ export const signerError = once<typeof SignerError>(() =>
       "Unsupported",
     ]),
     message: Schema.String,
-    cause: Schema.optionalKey(Schema.Union([rpcError(), codecError()])),
+    nonce: Schema.optionalKey(Schema.Number),
+    cause: Schema.optionalKey(Schema.Union([rpcError(), codecError(), safeQueueError()])),
   }),
 );
 
@@ -113,6 +117,42 @@ export const safeAppError = once<typeof SafeAppError>(() =>
     reason: Schema.Literals(["Outside", "NoAnswer", "Refused", "Unreadable"]),
     message: Schema.String,
     answer: Schema.optionalKey(Schema.String),
+    cause: Schema.optionalKey(codecError()),
+  }),
+);
+
+export const safeError = once<typeof SafeError>(() =>
+  ofClass(SafeError, "SafeError", {
+    reason: Schema.Literals([
+      "NotASafe",
+      "NotAnOwner",
+      "Contract",
+      "Mismatch",
+      "Signature",
+      "NotEnough",
+      "Nonce",
+      "Refund",
+      "NoMultiSend",
+      "Setup",
+      "Unreadable",
+    ]),
+    message: Schema.String,
+  }),
+);
+
+export const safeQueueError = once<typeof SafeQueueError>(() =>
+  ofClass(SafeQueueError, "SafeQueueError", {
+    reason: Schema.Literals([
+      "Unauthorized",
+      "RateLimited",
+      "NotFound",
+      "Refused",
+      "Unavailable",
+      "Unreadable",
+    ]),
+    message: Schema.String,
+    mayHaveIt: Schema.optionalKey(Schema.Boolean),
+    retryAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
     cause: Schema.optionalKey(codecError()),
   }),
 );

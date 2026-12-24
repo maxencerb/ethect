@@ -2,13 +2,16 @@
 import { type Effect, Predicate, Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
-import { encodeParameters } from "../../abi/codec/parameters.ts";
-import type { RpcError } from "../../errors/RpcError.ts";
+import type { Failed } from "../../abi/codec/parameters.ts";
+import { AbiError } from "../../errors/AbiError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import type * as BlockOverride from "../../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
-import type { Transport } from "../../transport/service.ts";
+import type { Error, Transport } from "../../transport/service.ts";
+import type { Known } from "../../tx/declared.ts";
+import type { Unsure } from "../../tx/errors.ts";
 import * as Revert from "../Revert.ts";
 import { hold } from "./asked.ts";
 import type { Any } from "./call.ts";
@@ -32,9 +35,16 @@ export interface Hidden {
   /** The calls run before it, which the block does not have. */
   readonly before: ReadonlyArray<Call.Encoded>;
   readonly block: BlockId.BlockId;
-  /** The block it is mined in, when it does not revert on `block`: what changed since is there. */
-  readonly mined?: bigint;
   readonly stateOverride: StateOverride.StateOverride | undefined;
+  readonly blockOverride: BlockOverride.BlockOverride | undefined;
+  /** For a transaction: the block it is mined in, which is the one after `block`. */
+  readonly mined?: {
+    readonly number: bigint;
+    /** Runs it again as it was run, before its block and after it, with this state on top. */
+    readonly again: (
+      state: StateOverride.StateOverride,
+    ) => Effect.Effect<Pick<Known, "data" | "unsure" | "cause">, never, Transport>;
+  };
 }
 
 /** What was hidden of a revert with no data. Nothing when it is not known. */
@@ -43,8 +53,10 @@ export interface Found {
   readonly reason?: object;
   /** The revert data of the contract behind. */
   readonly data?: Hex.Hex | undefined;
+  /** Why that data is likely and not certain, or why there is none. */
+  readonly unsure?: Unsure;
   /** What the node said, when the contract behind failed and did not revert. */
-  readonly cause?: RpcError;
+  readonly cause?: Error;
 }
 
 /** Finds what a call that reverted with no data hides. */
@@ -103,16 +115,48 @@ export const decode = (
 };
 
 /**
- * A custom error as the revert data it is decoded from: its selector, then its fields. What
- * no `Err.make` class built has no data: it is a revert with none.
+ * A revert a reader gave, read with the errors of its function. One nothing reads keeps its
+ * `cause`, and is a new one all the same: each reader says of which call its own is.
+ */
+export const read = (
+  errors: ReadonlyArray<new (value: any) => unknown>,
+  revert: Revert.Unknown,
+): unknown => {
+  const error = decode(errors, revert.data);
+  return error instanceof Revert.Unknown && revert.cause !== undefined
+    ? new Revert.Unknown({ selector: error.selector, data: error.data, cause: revert.cause })
+    : error;
+};
+
+/**
+ * A custom error as the revert data it is decoded from: its selector, then its fields. A field
+ * named `_tag` is refused: the tag took its place, and its value is lost.
+ */
+export const dataOf = (
+  { name, selector, fields }: Definition,
+  error: unknown,
+): Result.Result<Hex.Hex, Failed> => {
+  if (fields.names.includes("_tag")) {
+    const message = `${name}: the value of its field _tag is not kept: the tag is its name`;
+    return Result.fail(new AbiError({ message }));
+  }
+  return Result.map(Fields.encode(fields, error), (body) =>
+    Hex.concat(selector, Hex.fromBytes(body)),
+  );
+};
+
+/** The definition an error was made from. None for what no `Err.make` class built. */
+export const madeFrom = (error: unknown): Definition | undefined =>
+  Predicate.isObject(error) ? definitionOf(error.constructor) : undefined;
+
+/**
+ * A custom error as a revert nothing reads: its selector and its data. What no `Err.make` class
+ * built has no data, and one whose fields do not encode has its selector alone.
  */
 export const asUnknown = (error: unknown): Revert.Unknown => {
-  const definition = Predicate.isObject(error) ? definitionOf(error.constructor) : undefined;
+  const definition = madeFrom(error);
   if (definition === undefined) return new Revert.Unknown({ selector: "0x", data: "0x" });
-  const { names, types } = definition.fields;
-  const values = names.map((name) => (error as { readonly [name: string]: unknown })[name]);
-  const body = Result.getOrUndefined(encodeParameters(types, values));
-  const data =
-    body === undefined ? definition.selector : Hex.concat(definition.selector, Hex.fromBytes(body));
-  return new Revert.Unknown({ selector: definition.selector, data });
+  const { selector } = definition;
+  const data = Result.getOrElse(dataOf(definition, error), () => selector);
+  return new Revert.Unknown({ selector, data });
 };

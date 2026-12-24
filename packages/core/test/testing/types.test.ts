@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import type { Effect, Layer, Scope } from "effect";
+import { Effect, type Layer, type Scope } from "effect";
 import {
   Address,
   type Eip1193,
@@ -18,7 +18,7 @@ describe("types of the testing kit", () => {
     expectTypeOf(TestWallet.make).toBeCallableWith({
       accounts: [Address.zero],
       atomic: "none",
-      approve: ({ method }) => method !== "eth_sendTransaction",
+      approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
       chains: [31337],
     });
     // @ts-expect-error an account is a validated address

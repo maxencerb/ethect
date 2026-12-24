@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { Transport } from "../../../src/index.ts";
+import { type Hash, Transport } from "../../../src/index.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { alice } from "./kit.ts";
 
@@ -15,14 +15,27 @@ const at = (count: number) =>
 const five = <A, E>(test: (counter: Counter.Counter) => Effect.Effect<A, E, Transport.Transport>) =>
   Effect.flatMap(Counter.of(alice.address, 1), test).pipe(at(5));
 
+/** A send takes its nonces once the count is read, when the counter is in doubt. */
+const take = (counter: Counter.Counter, count?: number) =>
+  Effect.map(Counter.settle(counter), () => Counter.take(counter, count));
+
+const hashOf = (byte: string) => `0x${byte.repeat(32)}` as Hash.Hash;
+
+/** A node accepted a transaction that takes `count` nonces. */
+const accepted = (counter: Counter.Counter, nonce: number, count = 1, hash = hashOf("aa")) =>
+  Counter.at(counter, nonce, Effect.succeed({ hash, raw: undefined, isTaken: false }), count);
+
+/** The nonces something is kept at. */
+const kept = ({ sent }: Counter.Counter) => [...sent.keys()].sort((a, b) => a - b);
+
 describe("the nonces of a transaction that authorizes", () => {
   it.effect("are two in a row, and the first is given", () =>
     five((counter) =>
       Effect.gen(function* () {
-        assert.strictEqual(yield* Counter.take(counter, 2), 5);
-        assert.strictEqual(yield* Counter.take(counter), 7);
-        assert.strictEqual(yield* Counter.take(counter, 3), 8);
-        assert.strictEqual(yield* Counter.take(counter), 11);
+        assert.strictEqual(yield* take(counter, 2), 5);
+        assert.strictEqual(yield* take(counter), 7);
+        assert.strictEqual(yield* take(counter, 3), 8);
+        assert.strictEqual(yield* take(counter), 11);
       }),
     ),
   );
@@ -30,17 +43,13 @@ describe("the nonces of a transaction that authorizes", () => {
   it.effect("are given back together, and taken by one or by two", () =>
     five((counter) =>
       Effect.gen(function* () {
-        const first = yield* Counter.take(counter, 2);
-        yield* Counter.take(counter);
+        const first = yield* take(counter, 2);
+        yield* take(counter);
         Counter.release(counter, first, 2);
-        assert.strictEqual(yield* Counter.take(counter, 2), 5);
+        assert.strictEqual(yield* take(counter, 2), 5);
         Counter.release(counter, first, 2);
         assert.deepStrictEqual(
-          [
-            yield* Counter.take(counter),
-            yield* Counter.take(counter),
-            yield* Counter.take(counter),
-          ],
+          [yield* take(counter), yield* take(counter), yield* take(counter)],
           [5, 6, 8],
         );
       }),
@@ -50,16 +59,16 @@ describe("the nonces of a transaction that authorizes", () => {
   it.effect("are not taken over a hole that holds one alone", () =>
     five((counter) =>
       Effect.gen(function* () {
-        const first = yield* Counter.take(counter);
-        const second = yield* Counter.take(counter);
+        const first = yield* take(counter);
+        const second = yield* take(counter);
         Counter.release(counter, first);
         // 5 is free, and 6 is not: the two are past everything
-        assert.strictEqual(yield* Counter.take(counter, 2), 7);
-        assert.strictEqual(yield* Counter.take(counter), 5);
+        assert.strictEqual(yield* take(counter, 2), 7);
+        assert.strictEqual(yield* take(counter), 5);
         // the last hole and the first never handed out are in a row
         Counter.release(counter, 8);
-        assert.strictEqual(yield* Counter.take(counter, 2), 8);
-        assert.strictEqual(yield* Counter.take(counter), 10);
+        assert.strictEqual(yield* take(counter, 2), 8);
+        assert.strictEqual(yield* take(counter), 10);
         assert.strictEqual(second, 6);
       }),
     ),
@@ -68,9 +77,9 @@ describe("the nonces of a transaction that authorizes", () => {
   it.effect("accepted at a nonce that was set: the counter is past both", () =>
     five((counter) =>
       Effect.gen(function* () {
-        assert.strictEqual(yield* Counter.take(counter), 5);
-        Counter.accepted(counter, 6, 2);
-        assert.strictEqual(yield* Counter.take(counter), 8);
+        assert.strictEqual(yield* take(counter), 5);
+        yield* accepted(counter, 6, 2);
+        assert.strictEqual(yield* take(counter), 8);
       }),
     ),
   );
@@ -78,17 +87,17 @@ describe("the nonces of a transaction that authorizes", () => {
   it.effect("replaced by one that authorizes nothing: the second is free again", () =>
     five((counter) =>
       Effect.gen(function* () {
-        const nonce = yield* Counter.take(counter, 2);
-        Counter.accepted(counter, nonce, 2);
+        const nonce = yield* take(counter, 2);
+        yield* accepted(counter, nonce, 2);
         // the same with more fees: nothing is given back
-        Counter.accepted(counter, nonce, 2);
+        yield* accepted(counter, nonce, 2);
         assert.strictEqual(yield* Counter.peek(counter), 7);
-        Counter.accepted(counter, nonce);
+        yield* accepted(counter, nonce);
         assert.strictEqual(yield* Counter.peek(counter), 6);
         // and given back once
-        Counter.accepted(counter, nonce);
-        assert.strictEqual(yield* Counter.take(counter), 6);
-        assert.strictEqual(yield* Counter.take(counter), 7);
+        yield* accepted(counter, nonce);
+        assert.strictEqual(yield* take(counter), 6);
+        assert.strictEqual(yield* take(counter), 7);
       }),
     ),
   );
@@ -97,15 +106,12 @@ describe("the nonces of a transaction that authorizes", () => {
     five((counter) =>
       Effect.gen(function* () {
         for (const nonce of [5, 7]) {
-          assert.strictEqual(yield* Counter.take(counter, 2), nonce);
-          Counter.accepted(counter, nonce, 2);
+          assert.strictEqual(yield* take(counter, 2), nonce);
+          yield* accepted(counter, nonce, 2);
         }
-        Counter.accepted(counter, 5);
+        yield* accepted(counter, 5);
         assert.deepStrictEqual(yield* Counter.gaps(counter), [6]);
-        assert.deepStrictEqual(
-          [yield* Counter.take(counter), yield* Counter.take(counter)],
-          [6, 9],
-        );
+        assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [6, 9]);
       }),
     ),
   );
@@ -113,15 +119,11 @@ describe("the nonces of a transaction that authorizes", () => {
   it.effect("replaced by one that authorizes less: those past its own are free again", () =>
     five((counter) =>
       Effect.gen(function* () {
-        assert.strictEqual(yield* Counter.take(counter, 4), 5);
-        Counter.accepted(counter, 5, 4);
-        Counter.accepted(counter, 5, 2);
+        assert.strictEqual(yield* take(counter, 4), 5);
+        yield* accepted(counter, 5, 4);
+        yield* accepted(counter, 5, 2);
         assert.deepStrictEqual(
-          [
-            yield* Counter.take(counter),
-            yield* Counter.take(counter),
-            yield* Counter.take(counter),
-          ],
+          [yield* take(counter), yield* take(counter), yield* take(counter)],
           [7, 8, 9],
         );
       }),
@@ -143,7 +145,7 @@ describe("the nonces of a transaction that authorizes", () => {
         const counter = yield* Counter.of(alice.address, 1);
         assert.isFalse(yield* Counter.delegates(counter));
         assert.deepStrictEqual(asked, []);
-        Counter.accepted(counter, 5, 2);
+        yield* accepted(counter, 5, 2);
         assert.isTrue(yield* Counter.delegates(counter));
         // the transaction is mined, and the authorization was passed over
         mined = 6;
@@ -154,5 +156,64 @@ describe("the nonces of a transaction that authorizes", () => {
         assert.deepStrictEqual(asked, ["latest", "latest", "latest"]);
       }).pipe(Effect.provideService(Transport.Transport, node));
     },
+  );
+
+  it.effect("are used by its authorizations once it is mined, and not only its own", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter, 2);
+        yield* accepted(counter, 5, 2);
+        assert.strictEqual(Counter.over(counter, { hash: hashOf("aa"), became: "mined" }), 5);
+        assert.deepStrictEqual([kept(counter), counter.floor], [[5, 6], 7]);
+        assert.strictEqual(yield* take(counter), 7);
+      }),
+    ),
+  );
+
+  it.effect("are given back when nobody knows what became of it", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter, 2);
+        yield* accepted(counter, 5, 2);
+        Counter.over(counter, { hash: hashOf("aa"), became: "lost" });
+        assert.deepStrictEqual([kept(counter), counter.holes], [[], [5, 6]]);
+      }),
+    ),
+  );
+
+  it.effect("are asked of the node when it reverted: its authorizations may stand", () => {
+    let count = 5;
+    const node = Transport.Transport.of({ request: () => Effect.succeed(`0x${count}`) });
+    return Effect.gen(function* () {
+      for (const [mined, next] of [
+        // its own nonce and the one of its authorization
+        [7, 7],
+        // the authorization was passed over
+        [6, 6],
+      ] as const) {
+        const counter = yield* Counter.of(alice.address, mined);
+        count = 5;
+        yield* take(counter, 2);
+        yield* accepted(counter, 5, 2);
+        Counter.over(counter, { hash: hashOf("aa"), became: "outrun" });
+        assert.deepStrictEqual(kept(counter), []);
+        count = mined;
+        assert.strictEqual(yield* take(counter), next);
+      }
+    }).pipe(Effect.provideService(Transport.Transport, node));
+  });
+
+  it.effect("come back with it when the node refuses the one in its place", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* take(counter, 2);
+        yield* accepted(counter, 5, 2);
+        const refusal = Effect.fail(new Error("refused"));
+        yield* Effect.flip(Counter.at(counter, 5, refusal, 2));
+        assert.deepStrictEqual(kept(counter), [5, 6]);
+        yield* Effect.flip(Counter.at(counter, 5, refusal));
+        assert.deepStrictEqual([kept(counter), counter.holes], [[5, 6], []]);
+      }),
+    ),
   );
 });

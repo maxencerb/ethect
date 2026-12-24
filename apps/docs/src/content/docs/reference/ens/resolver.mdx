@@ -1,0 +1,120 @@
+---
+title: Ens.resolver
+description: The resolver of a name, which is the contract that answers for it, and how it takes a record.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The resolver of a name: the contract that answers for it, and how it takes a record. To write
+one, [`Ens.records`](/reference/ens/records/) gives the calls.
+
+## Usage
+
+```ts {13}
+import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const found = await Effect.gen(function* () {
+  const resolver = yield* Ens.resolver("vitalik.eth");
+  return Option.getOrNull(resolver);
+}).pipe(Effect.provide(Names), Effect.runPromise);
+// { address: "0x231b0ee14048e9dccd1d247744d114a4eb5e8e63", takes: "node" }
+```
+
+### A record Ens.records does not write
+
+A resolver keeps more than text and one address: a content hash, an address per chain. Write
+its function, and give it the name as the resolver takes it.
+
+```ts {5-7,14-15}
+import { Effect, Option } from "effect";
+import { Abi, type Hex, Tx } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const ContentHash = Abi.parse([
+  "function setContenthash(bytes32 node, bytes hash)",
+]);
+
+const publish = (name: string, hash: Hex.Hex) =>
+  Effect.gen(function* () {
+    const found = yield* Ens.resolver(name);
+    if (Option.isNone(found) || found.value.takes !== "node") return "no";
+    // a resolver of ENSv1 knows a name by its node
+    const node = yield* Ens.namehash(name);
+    yield* Tx.send(ContentHash(found.value.address).setContenthash(node, hash));
+    return "yes";
+  });
+```
+
+## Returns
+
+`Effect<Option<Ens.Resolver>, Ens.Error | Transport.Error, Ens.Ens>`
+
+`Option.none` when the name has no resolver.
+
+| `Ens.Resolver` | Type | Is |
+| --- | --- | --- |
+| `address` | `Address.Address` | the contract |
+| `takes` | `"node" \| "name" \| "nothing"` | how it takes a record |
+
+| `takes` | The resolver | Its functions take |
+| --- | --- | --- |
+| `"node"` | of ENSv1 | the hash of the name, which [`Ens.namehash`](/reference/ens/normalize/#namehash) gives |
+| `"name"` | of ENSv2 | the name itself, as DNS writes it |
+| `"nothing"` | that has no function `Ens.records` knows | nothing from `Ens.records` |
+
+## Parameters
+
+### name
+
+- **Type:** `string`
+
+The name, as it was typed. It is [normalised](/reference/ens/#a-name-is-normalised-first) before
+it is hashed.
+
+## Behavior
+
+- **It is the contract that keeps the records.** On mainnet the Universal Resolver gives a relay
+  for a name of ENSv1: a contract of ENSv2 that passes reads on, and takes no record. The
+  relay is asked which resolver is behind it. viem's `getEnsResolver` gives the relay.
+- **A name under another can have the resolver of its parent.** `jesse.base.eth` has the one of
+  `base.eth`, which answers for the names under it. On mainnet, a name whose parent
+  has an ordinary resolver has none: `Option.none`.
+- **`takes` is what the resolver says of itself** (ERC-165). It does not say that your account
+  may write.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
+| `EnsError` | `"Resolver"` | the Universal Resolver reverted, or there is no contract at its address |
+| [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
+| [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+The `Transport` of [the layer](/reference/ens/layer/) is asked, through
+[`Call.Reader`](/reference/call/reader/).
+
+<Requests>
+  <Phase when='`Ens.resolver("vitalik.eth")`'>
+    <Request to="program" label="normalise">`"vitalik.eth"`. No request</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data }, "latest")'>`findResolver(bytes name)`</Request>
+  </Phase>
+  <Phase when="the contract it gives: three reads together, in one `eth_call` on the reader that batches">
+    <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`getResolver(bytes name)`, which a relay has</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`supportsInterface`, twice: by name, by node</Request>
+    <Case when="it is a relay">the same three reads, on the resolver it gives. Four relays at most</Case>
+  </Phase>
+</Requests>

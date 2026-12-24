@@ -11,6 +11,12 @@ the same program finds what the server kept. [`Call.recorded`](#recorded) gives 
 read, in place of everything. [Send the cache to the browser](/guides/hydrate/) puts the three in
 a page.
 
+:::caution[Never in a page about its visitor]
+On a server, `Call.dehydrate` holds what every visitor's page read and kept, each answer under the
+address of its visitor. Such a page sends what its own render read, with [`Call.recorded`](#recorded).
+`Call.dehydrate` is for what everyone may see, as the metadata of a token, or for a build.
+:::
+
 ## Usage
 
 ```ts {12,18}
@@ -163,11 +169,44 @@ A failure of the effect is its failure.
   sent. The reads of its children count, those inside `Call.all` too.
 - **Nothing another fiber read**, though the same memories hold it.
 - **An answer at a block hash too.** A page read at one hash, read again at that hash in the
-  browser, asks nothing: see [At one block hash](/guides/hydrate/#at-one-block-hash).
+  browser, asks nothing: see [At one block hash](#at-one-block-hash).
 - **Nested, the outer has what the inner gave.**
 - **Left out as by `Call.dehydrate`**, except at a block hash. A value it cannot send never fails
   the effect.
 - **Whole where there is no `WeakRef`.** It notes its own reads, and walks no memory.
+
+### At one block hash
+
+An answer at a block hash never changes, so every read there is kept, the balance too.
+`Call.recorded` gives them all. The browser reads the same page at that hash, and asks nothing.
+`Call.dehydrate` leaves answers at a hash out, as a store does. `card` and `contracts.ts` are those
+of [Send the cache to the browser](/guides/hydrate/).
+
+```ts {8-11,21-22} uses="guides/hydrate/card.ts" uses="guides/hydrate/contracts.ts"
+import { Effect } from "effect";
+import { Call, type Address, type Hash } from "@ethect/core";
+import { card } from "./card";
+import { MORPHO, USDC } from "./contracts";
+
+export const pinned = (me: Address.Address, blockHash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const [cache, html] = yield* card(USDC, MORPHO, me).pipe(
+      Call.block({ blockHash }),
+      Call.recorded,
+    );
+    return { html, cache, blockHash };
+  });
+
+// In the browser: the same program at the same block asks nothing.
+export const resume = (
+  page: { readonly cache: Call.Dehydrated; readonly blockHash: Hash.Hash },
+  me: Address.Address,
+) =>
+  Effect.gen(function* () {
+    yield* Call.hydrate(page.cache);
+    return yield* card(USDC, MORPHO, me).pipe(Call.block({ blockHash: page.blockHash }));
+  });
+```
 
 ## hydrate
 
@@ -252,6 +291,42 @@ itself travels. Never hydrate what a visitor can write.
 - **At a block hash, or under `"Infinity"`**, the rule keeps it for good: only `until` can end it.
 - **A browser whose clock is behind** keeps an answer at most its own rule's time. One whose
   clock is ahead drops the entries that have an end, and asks.
+
+## At build time
+
+A build step reads a token list once and writes what it keeps to a file. Here `Call.dehydrate` is
+the one: a token's metadata is the same for every visitor. The app ships the file and hydrates
+it, on the server and in the browser. An imported `.json` file types as what `Call.hydrate`
+takes.
+
+A memory holds 1,000 answers of a function by default, so `Call.dehydrate` sends at most that
+many. For a longer list, raise it while building: `Call.caching({ capacity: 10_000 })`, or
+[`Call.rule`](/reference/call/caching/#rule) for one function.
+
+On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
+every visitor may see.
+
+```ts {12,17}
+import { Effect } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+declare const listed: ReadonlyArray<Address.Address>;
+
+export const build = Effect.gen(function* () {
+  yield* Effect.forEach(
+    listed,
+    (token) => Call.all([Erc20(token).symbol(), Erc20(token).name(), Erc20(token).decimals()]),
+    { concurrency: "unbounded", discard: true },
+  );
+  return JSON.stringify(yield* Call.dehydrate);
+});
+
+declare const shipped: Call.Dehydrated; // import shipped from "./tokens.json" with { type: "json" }
+
+export const known = Call.hydrate(shipped);
+```
+
+Several chains go in one value: the chain id is in each key, and two values merge with a spread.
 
 ## Types
 

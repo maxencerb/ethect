@@ -1,11 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Layer, Option, PubSub, Stream } from "effect";
+import { Context, Effect, Exit, Layer, Option, PubSub, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { Block, Chain, Transport, TransportError } from "../../src/index.ts";
+import { mainnet as ethereum } from "../../src/chains.ts";
+import { Ens } from "../../src/ens.ts";
+import { Block, Chain, Erc20, Transport, TransportError } from "../../src/index.ts";
+import { subscription } from "../../src/events/sources/subscription.ts";
 import { Eth } from "../../src/rpc.ts";
-import { reasonOf } from "../harness/reasonOf.ts";
+import { me, token, USDC } from "../call/cache/machines.ts";
+import * as FakeNode from "../call/fakeNode.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
-import { chain } from "../harness/chains.ts";
+import { chain, multicall3 } from "../harness/chains.ts";
+import { reasonOf } from "../harness/reasonOf.ts";
 import * as MockChain from "../harness/mockChain.ts";
 
 /** A node as a transport's layer, which notes how many times it is built and closed. */
@@ -445,6 +450,206 @@ describe("Transport.on", () => {
         assert.notStrictEqual(first, yield* transport.pipe(Transport.on(8453)));
         assert.strictEqual(transports.mainnet.life.built, 1);
       }).pipe(Effect.provide(Chains));
+    }),
+  );
+});
+
+describe("Transport.fromChains", () => {
+  /** A layer that takes a transport and keeps it, as `Ens.layer` does. */
+  class Heights extends Context.Service<Heights, Transport.Transport["Service"]>()(
+    "test/Heights",
+  ) {}
+  const heights = Layer.effect(Heights)(Effect.service(Transport.Transport));
+
+  it.effect("gives a layer the transport the program has on that chain", () =>
+    Effect.gen(function* () {
+      const { mainnet, base, transports, Chains } = twoChains();
+      yield* Effect.gen(function* () {
+        const kept = yield* Heights;
+        const same = yield* Effect.service(Transport.Transport).pipe(Transport.on(1));
+        assert.strictEqual(kept, same);
+        // built for the layer, once, with the check of its chain. Nobody was on the other
+        assert.strictEqual(yield* Transport.chainId.pipe(Transport.on(1)), 1);
+        assert.deepStrictEqual(mainnet.calls, [["eth_chainId"]]);
+        assert.deepStrictEqual(base.calls, []);
+        assert.strictEqual(transports.mainnet.life.built, 1);
+      }).pipe(
+        Effect.provide(
+          heights.pipe(Layer.provide(Transport.fromChains(1)), Layer.provideMerge(Chains)),
+        ),
+      );
+      assert.strictEqual(transports.mainnet.life.closed, 1);
+    }),
+  );
+
+  it.effect("takes the chain itself, whatever it is piped into: its id is what is read", () =>
+    Effect.gen(function* () {
+      const { Chains } = twoChains();
+      const elsewhere = MockChain.make({ chainId: 1, length: 50 });
+      const chainOf = chain(1).pipe(Transport.fromLayer(transportOf(elsewhere).layer));
+      const height = yield* Eth.blockNumber().pipe(
+        Effect.provide(Transport.fromChains(chainOf).pipe(Layer.provide(Chains))),
+      );
+      assert.strictEqual(height, 4n);
+      assert.deepStrictEqual(elsewhere.calls, []);
+    }),
+  );
+
+  it.effect("gives each chain of the list its own node", () =>
+    Effect.gen(function* () {
+      const { Chains } = twoChains();
+      const heights = yield* Effect.forEach([1, 8453], (id) =>
+        Eth.blockNumber().pipe(
+          Effect.provide(Transport.fromChains(id).pipe(Layer.provide(Chains))),
+        ),
+      );
+      assert.deepStrictEqual(heights, [4n, 8n]);
+    }),
+  );
+
+  /** A node that pushes, which notes how many subscriptions it was asked for. */
+  const noting = (node: MockChain.MockChain) => {
+    const asked = { count: 0 };
+    const opened = () =>
+      Stream.suspend(() => {
+        asked.count++;
+        return Stream.make({ id: "0x1", items: Stream.never });
+      });
+    const layer = Layer.succeedContext(
+      Context.make(Transport.Transport, node.transport).pipe(
+        Context.add(Transport.Subscriptions, { subscribe: () => Stream.never, opened }),
+      ),
+    );
+    return { asked, layer };
+  };
+  const head = Block.watch.pipe(Stream.runHead);
+
+  it.effect("gives what the transport of the chain pushes with, and `Block.watch` finds it", () =>
+    Effect.gen(function* () {
+      const base = MockChain.make({ chainId: 8453, length: 9 });
+      const { asked, layer } = noting(base);
+      const seen = yield* head.pipe(
+        Effect.provide(
+          Transport.fromChains(8453).pipe(
+            Layer.provide(Transport.chains([chain(8453).pipe(Transport.fromLayer(layer))])),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(seen, Option.some(base.at()));
+      assert.strictEqual(asked.count, 1);
+    }),
+  );
+
+  it.effect("a chain that cannot push does not follow the one around it, as with `on`", () =>
+    Effect.gen(function* () {
+      const base = MockChain.make({ chainId: 8453, length: 9 });
+      const mainnet = MockChain.make({ chainId: 1, length: 5 });
+      const { asked, layer } = noting(base);
+      const quiet = chain(1).pipe(Transport.fromLayer(transportOf(mainnet).layer));
+      const logs = subscription
+        .logs({ topics: [], fromBlock: 0n })
+        .pipe(Stream.runDrain, Effect.exit);
+      yield* Effect.gen(function* () {
+        for (const inner of [
+          Transport.fromChains(1).pipe(Layer.provide(Transport.chains([quiet]))),
+          Transport.layer(quiet),
+        ]) {
+          assert.deepStrictEqual(
+            yield* head.pipe(Effect.provide(inner)),
+            Option.some(mainnet.at()),
+          );
+          // this node has no filters: that it is asked for one is what is looked at
+          yield* logs.pipe(Effect.provide(inner));
+        }
+        assert.strictEqual(asked.count, 0);
+        assert.strictEqual(mainnet.count("eth_newFilter"), 2);
+
+        // what a program pushes with over a transport of its own still counts
+        yield* head.pipe(Effect.provideService(Transport.Transport, mainnet.transport));
+        assert.strictEqual(asked.count, 1);
+      }).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.fromLayer(layer)))));
+    }),
+  );
+
+  it.effect("fails the layer for a chain that is not in the list", () =>
+    Effect.gen(function* () {
+      const none = yield* Effect.flip(
+        Effect.provide(Heights, heights.pipe(Layer.provide(Transport.fromChains(1)))).pipe(
+          Effect.provide(Transport.chains([])),
+        ),
+      );
+      assert.strictEqual(
+        none.message,
+        "No transport was given for chain 1: Transport.chains has no chain",
+      );
+      const { Chains } = twoChains();
+      const exit = yield* Effect.exit(
+        Effect.provide(Heights, heights.pipe(Layer.provide(Transport.fromChains(10)))).pipe(
+          Effect.provide(Chains),
+        ),
+      );
+      assert.deepStrictEqual(
+        exit,
+        Exit.fail(
+          new Transport.UnknownChain({
+            chainId: 10,
+            message: "No transport was given for chain 10: Transport.chains has 1, 8453",
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("a name and two balances: four requests, and six when the names have a node", () =>
+    Effect.gen(function* () {
+      const http = Layer.succeed(HttpClient.HttpClient)(
+        HttpClient.make(() => Effect.die("no gateway is asked")),
+      );
+      /** What the nodes of mainnet and Base are asked, with the names on the transport given. */
+      const asked = Effect.fnUntraced(function* (
+        namesOn: (
+          mainnet: Transport.Connected<never>,
+        ) => Layer.Layer<Transport.Transport, Transport.UnknownChain, Transport.Chains>,
+      ) {
+        const [one, two] = [1, 8453].map((chainId) =>
+          FakeNode.make({ chainId, contract: token }),
+        ) as [ReturnType<typeof FakeNode.make>, ReturnType<typeof FakeNode.make>];
+        const reaching = (node: typeof one) =>
+          // built anew by whoever builds it, as an HTTP transport is
+          Transport.fromLayer(Layer.sync(Transport.Transport)(() => ({ ...node.transport })));
+        const mainnet = ethereum.pipe(reaching(one));
+        const base = chain(8453, { contracts: multicall3(0n) }).pipe(reaching(two));
+        const [, onMainnet, onBase] = yield* Effect.all(
+          [
+            // this node has no resolver: it is asked for the name, and there is none
+            Effect.exit(Ens.name(me)),
+            Erc20(USDC).balanceOf(me).pipe(Transport.on(1)),
+            Erc20(USDC).balanceOf(me).pipe(Transport.on(8453)),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(
+          Effect.provide(
+            Ens.layer().pipe(
+              Layer.provide(namesOn(mainnet)),
+              Layer.provideMerge(Transport.chains([mainnet, base])),
+              Layer.provide(http),
+            ),
+          ),
+        );
+        assert.deepStrictEqual([onMainnet, onBase], [1_500_000n, 1_500_000n]);
+        return [one, two].map((node) => node.requests.map(({ method }) => method));
+      });
+
+      // the name and the balance of mainnet leave as one `eth_call`
+      assert.deepStrictEqual(yield* asked(Transport.fromChains), [
+        ["eth_chainId", "eth_call"],
+        ["eth_chainId", "eth_call"],
+      ]);
+      const apart = yield* asked((mainnet) => Transport.bare(mainnet));
+      assert.deepStrictEqual(
+        apart.map((methods) => methods.length),
+        [4, 2],
+      );
     }),
   );
 });

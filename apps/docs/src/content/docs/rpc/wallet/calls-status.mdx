@@ -47,7 +47,7 @@ The `status` is a number. EIP-5792 defines these codes:
 | --- | --- |
 | `100` | pending: the wallet received the batch, and it has not completed on chain |
 | `200` | confirmed: the batch was included without reverts |
-| `400` | failed off chain: the batch was not included, and the wallet will not retry |
+| `400` | failed off chain: the batch was not included, and the wallet will not retry. Some wallets say so of [one that is still on its way](/reference/signer/wallet/#the-status-of-a-batch) |
 | `500` | reverted: the batch reverted completely |
 | `600` | partly reverted: some of the batch's changes may be on chain |
 

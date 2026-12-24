@@ -21,7 +21,7 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { creation, type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
+import { creation, type TxLost, type TxPartial, type TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
@@ -76,6 +76,9 @@ const offered = Effect.fnUntraced(function* (
 /**
  * Submits one signature: a step, or calls to sign as one. Hands them to the network, and does not
  * wait.
+ *
+ * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`, the
+ * wallet did not say.
  */
 export const submit: <
   const I extends
@@ -90,6 +93,7 @@ export const submit: <
   | SignerRejected
   | TxUnsupported
   | TxPartial
+  | TxLost
   // the errors a step holds, or those the calls declare
   | TxReverted<
       I extends Step<infer E, any>

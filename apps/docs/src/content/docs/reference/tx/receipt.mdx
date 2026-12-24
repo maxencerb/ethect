@@ -36,8 +36,8 @@ is none: `Tx.receipt` says so, and `Tx.wait` starts to watch the blocks.
 | --- | --- | --- |
 | is in a block | its receipt, in one request | its receipt, in the same one request |
 | is in no block yet | none, at once | waits, with one look per block |
-| is unknown to the node | none, at once | waits, then `TxDropped` after three heads and two minutes |
-| was replaced | none, at once | follows a fee bump, or `TxDropped` with `replacedBy` |
+| is unknown to the node | none, at once | waits, then `TxLost` after three heads and two minutes |
+| lost its nonce to another one | none, at once | the receipt of the same call sent with more fees, `TxDropped` for another call, or `TxLost` when it was not found |
 | reverted | `TxReverted` | `TxReverted` |
 
 Use `Tx.receipt` where a program must answer now: a list of transactions with where each
@@ -136,9 +136,10 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
   [`Tx.wait`](/reference/tx/wait/) tells them apart, by watching.
 - **A transaction that reverted is `TxReverted`.** Its receipt is in `receipts`. It has no
   `call`: a hash is no call of a list.
-- **The reason of a revert is found by running the transaction again**, with `eth_call` on the
-  block before its own: two more requests, only when it reverted. A run that does not revert
-  again, or a node that no longer has that state, leaves a `Revert.Unknown` with no data.
+- **The reason of a revert is found by running the transaction again**, with `eth_call`, on the
+  state before its block and on the state after it. Four more requests, only when it
+  reverted. When the two do not revert alike, the reason is
+  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained), with what is likely.
 - **It says nothing of depth.** A receipt is of a block, which a reorg can still take. For a
   depth, `Tx.wait(hash, { confirmations })`: one more request when the transaction is already
   that deep.
@@ -151,7 +152,7 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
 
 | Error | When |
 | --- | --- |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | the transaction is in a block and reverted. `reason` is one of `errors`, or a plain revert |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | the transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached. Nothing is known of the transaction |
 
 ## Under the hood
@@ -166,8 +167,10 @@ Only the `Transport` is asked.
     <Case when="`null`" gives="none" />
     <Case when='`status: "success"`' gives="the receipt" />
     <Case when='`status: "reverted"`' fails="`TxReverted`">
-      <Request to="node" method="eth_getTransactionByHash(hash)" />
-      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1)" />
+      <Request to="node" method="eth_getTransactionByHash(hash)">with the next, together</Request>
+      <Request to="node" method="eth_getBlockByHash(blockHash)">the time of its block</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas }, block - 1, {}, { number, time })">with the next, together. Asked again without the fields of the block when the node refuses them</Request>
+      <Request to="node" method="eth_call({ from, to, data, value, gas, gasPrice }, block)">asked again with no price when the sender can no longer pay it</Request>
     </Case>
   </Phase>
 </Requests>

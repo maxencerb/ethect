@@ -84,6 +84,7 @@ expectType<
     | Signer.Rejected
     | Tx.Reverted<Declared>
     | Tx.Dropped
+    | Tx.Lost
     | Tx.Unsupported
     | Tx.Partial
     | AbiError.AbiError
@@ -96,7 +97,7 @@ expectType<
 export const handled = several.pipe(
   Effect.catchTag("SignerRejected", () => Effect.succeed([])),
   Effect.catchTag("TxReverted", (error) => {
-    expectType<Same<typeof error.reason, Declared | Revert.Revert>>();
+    expectType<Same<typeof error.reason, Declared | Revert.Revert | Tx.Unexplained>>();
     expectType<Same<typeof error.call, number | undefined>>();
     return error.reason._tag === "ERC4626ExceededMaxDeposit"
       ? Effect.succeed(error.reason.max)
@@ -106,6 +107,7 @@ export const handled = several.pipe(
 type Left = Effect.Error<typeof handled>;
 expectType<Same<Extract<Left, { readonly _tag: "SignerRejected" | "TxReverted" }>, never>>();
 expectType<Same<Extract<Left, { readonly _tag: "TxDropped" }>, Tx.Dropped>>();
+expectType<Same<Extract<Left, { readonly _tag: "TxLost" }>, Tx.Lost>>();
 
 export const options = Tx.send(calls, {
   batch: "atomic",
@@ -223,7 +225,11 @@ export const byHash = Tx.wait(hash, { confirmations: 3 });
 expectType<
   Same<
     typeof byHash,
-    Effect.Effect<Receipt.Receipt, Tx.Reverted<never> | Tx.Dropped | Node, Transport.Transport>
+    Effect.Effect<
+      Receipt.Receipt,
+      Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+      Transport.Transport
+    >
   >
 >();
 
@@ -236,7 +242,7 @@ expectType<Same<Effect.Services<typeof byHashes>, Transport.Transport>>();
 expectType<
   Same<
     Effect.Error<typeof byHashes>,
-    Tx.Reverted<Declared> | Tx.Dropped | Transport.UnknownChain | Node
+    Tx.Reverted<Declared> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node
   >
 >();
 export const onItsChain = (pending: Tx.Pending) =>
@@ -250,7 +256,7 @@ expectType<Same<Effect.Services<typeof byHandle>, Env>>();
 expectType<
   Same<
     Effect.Error<typeof byHandle>,
-    Tx.Reverted<never> | Tx.Dropped | Transport.UnknownChain | Signer.Error | Node
+    Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Node
   >
 >();
 // a hash says no chain: its wait has no such failure
@@ -277,6 +283,8 @@ expectType<
 >();
 export const nowWithErrors = Tx.receipt(hash, { errors: Err.of(calls) });
 expectType<Same<Effect.Error<typeof nowWithErrors>, Tx.Reverted<Declared> | Node>>();
+// the transactions of a batch, when the wallet said them: each is a hash to wait for or to show
+expectType<Same<Tx.Handle["hashes"], ReadonlyArray<Hash.Hash> | undefined>>();
 expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
 // what a signer knows of a revert, it says: a hash is enough
 export const reverted: ReadonlyArray<Tx.Handle.Status> = [

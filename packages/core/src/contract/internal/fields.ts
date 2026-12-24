@@ -1,10 +1,11 @@
 /** Fields by name: those of an error, of an event, and the several values a function returns. */
 import { Result } from "effect";
-import { decodeParameters, type Failed } from "../../abi/codec/parameters.ts";
+import { decodeParameters, encodeParameters, type Failed } from "../../abi/codec/parameters.ts";
 import { layoutOf, type Type } from "../../abi/Type.ts";
 import { string } from "../../abi/types/elementary.ts";
 import { type Fields as Written, struct } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
+import { inLine, shown } from "./text.ts";
 
 /** The names of fields and their types, in the order they are written in. */
 export interface Fields {
@@ -49,6 +50,57 @@ export const named = (
   values: ReadonlyArray<unknown>,
 ): { readonly [name: string]: unknown } =>
   Object.fromEntries(names.map((name, index) => [name, values[index]]));
+
+/** The values of fields, in order: what {@link named} is given to make them. */
+export const valuesOf = (names: ReadonlyArray<string>, fields: unknown): ReadonlyArray<unknown> =>
+  names.map((name) => (fields as Record<string, unknown> | null)?.[name]);
+
+/** The ABI bytes of the fields, from their values by name. */
+export const encode = (fields: Fields, values: unknown): Result.Result<Uint8Array, Failed> =>
+  fields.refused === undefined
+    ? encodeParameters(fields.types, valuesOf(fields.names, values))
+    : Result.fail(fields.refused);
+
+/**
+ * Which field a failure is about, and what its type said of its value. The types are encoded
+ * together, where each has a place and no name: they are tried again one at a time. No field when
+ * none of them fails alone.
+ */
+export const refusalOf = (
+  { names, types }: Pick<Fields, "names" | "types">,
+  values: ReadonlyArray<unknown>,
+  failure: Failed,
+): readonly [field: string | undefined, failure: Failed] => {
+  for (let index = 0; index < names.length; index++) {
+    const alone = encodeParameters([types[index]!], [values[index]]);
+    if (Result.isFailure(alone)) return [names[index], alone.failure];
+  }
+  return [undefined, failure];
+};
+
+/**
+ * What an error or an event does not encode for, as an `AbiError` that says which one, and which
+ * of its fields. Their classes do not say what a type of your own among their fields fails with,
+ * so its error is in the message.
+ */
+export const refusedBy = (
+  name: string,
+  fields: Fields,
+  values: unknown,
+  failure: Failed,
+): AbiError => {
+  const [field, why] =
+    fields.refused === undefined
+      ? refusalOf(fields, valuesOf(fields.names, values), failure)
+      : [undefined, fields.refused];
+  const at = field === undefined ? name : `${name}: ${field}`;
+  if (why instanceof AbiError) return new AbiError({ message: `${at}: ${why.message}` });
+  const { error } = why;
+  // words are given as they are, and not between quotes
+  const words = error instanceof Error ? error.message || error.name : error;
+  const reason = typeof words === "string" ? inLine(words) : shown(words);
+  return new AbiError({ message: `${at}: a type of your own refused a value: ${reason}` });
+};
 
 /** What ABI bytes hold for the fields, by name. */
 export const decode = (

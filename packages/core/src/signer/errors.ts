@@ -1,6 +1,7 @@
 import { Data } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
+import type { SafeQueueError } from "../internal/safeError.ts";
 
 /**
  * Error: a signer that cannot do what was asked of it, for a reason that is not the user's refusal.
@@ -34,6 +35,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    * - `"InvalidKey"`: the key is not one, or it signed for another account
    * - `"UnknownBatch"`: the wallet does not know the batch it is asked about
    * - `"Unknown"`: anything else. `message` holds the words of the wallet
+   * - `"MissingNonce"`: with a key, nothing is at a nonce below the next one, and all that is sent
+   *   above it waits. `nonce` is that one
    * - `"InsufficientFunds"`: the account cannot pay the value and the gas
    * - `"FeeTooLow"`: the fee is below what the network takes
    * - `"GasTooLow"`: the gas limit is below what the transaction costs before it runs
@@ -51,6 +54,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | "InvalidKey"
     | "UnknownBatch"
     | "Unknown"
+    | "MissingNonce"
     | "InsufficientFunds"
     | "FeeTooLow"
     | "GasTooLow"
@@ -59,11 +63,14 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | "RequestPending"
     | "Unsupported";
   readonly message: string;
+  /** With `"MissingNonce"`: the nonce nothing was sent at, which every later one waits for. */
+  readonly nonce?: number;
   /**
    * What the wallet or the node answered, when it answered: its refusal, or an answer that
-   * cannot be read, which the `CodecError` holds as its `value`.
+   * cannot be read, which the `CodecError` holds as its `value`. For a Safe,
+   * why the queue of its transactions failed.
    */
-  readonly cause?: RpcError | CodecError;
+  readonly cause?: RpcError | CodecError | SafeQueueError;
 }> {}
 
 /**

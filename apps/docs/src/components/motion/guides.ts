@@ -829,7 +829,7 @@ export const guides = {
         label: "64 confirmations",
         summary: "Save only deposits that are at least 64 blocks deep.",
         demo: {
-          api: "Ev.pages → store.cursor",
+          api: "Ev.pages → store.save(page)",
           moves: [
             ["store", "19_000_000n", "Cursor", "19000000"],
             ["pack", ["19000067", "− 64"], "Through", "19000003"],
@@ -841,7 +841,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Start `Ev.pages` at `store.cursor`, initially `19_000_000n`.",
+            "Start `Ev.pages` at `fromBlock` when nothing was saved, and after the last page otherwise.",
             "Block 19,000,000",
           ],
           ["Program", "Stop each range at least 64 blocks behind the current head.", "Head − 64"],
@@ -852,8 +852,8 @@ export const guides = {
           ],
           [
             "Program",
-            "Save the events and `page.toBlock + 1n` together, even for an empty page.",
-            "Save next cursor",
+            "Save the events and where the page ends together, even for an empty page.",
+            "Save the page",
           ],
         ],
       },
@@ -886,31 +886,31 @@ export const guides = {
             "Keep only deposits from blocks before `page.fromBlock`.",
             "Trim old deposits",
           ],
-          ["Program", "Save the replacement events and the new cursor.", "Save replacements"],
+          ["Program", "Save the replacement events, and where the page ends.", "Save replacements"],
         ],
       },
       {
         label: "Restart",
-        summary: "Start 64 blocks below the cursor, and replace what was saved from there on.",
+        summary: "Go on after the last saved page that is still on the chain.",
         demo: {
-          api: "start → Ev.pages(Deposit, options)",
+          api: "Ev.pages → after: store.ends",
           moves: [
-            ["pack", ["20000001", "− 64"], "Cursor", "19999937"],
-            ["Node", "19999937…", "Deposits", "4"],
+            ["Node", "#20000000", "Hash", "0xbe…ef"],
+            ["test", ["0xab…cd", "0xbe…ef"], "Next page", "19999999", true],
             ["store", "4 new logs", "Deposits", "4"],
           ],
         },
-        names: ["Rewind", "Read", "Replace"],
+        names: ["Compare", "Rewind", "Replace"],
         steps: [
+          ["Node", "Return the block where the last saved page ended.", "End of last page"],
           [
             "Program",
-            "`start` gives a block 64 below `store.cursor`: a reorg may have replaced what is above it.",
-            "Rewind 64 blocks",
+            "Its hash is not the one saved. The page before it ended at 19,999,998, which is still on the chain.",
+            "Page before it",
           ],
-          ["Node", "Return the vault’s deposit logs from that block on.", "Logs"],
           [
             "Program",
-            "Replace saved deposits from the first page’s `fromBlock` onward.",
+            "Replace saved deposits from the first new page’s `fromBlock` onward.",
             "Replace deposits",
           ],
         ],
@@ -1723,7 +1723,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "On a fresh node, set `approve: () => false` on `TestWallet`.",
+            "On a fresh node, give `TestWallet` an `approve` that answers `false`.",
             "Refuse prompts",
           ],
           ["Wallet", "Return error `4001` without forwarding the transaction.", "Error 4001"],
@@ -1937,25 +1937,25 @@ export const guides = {
           moves: [
             ["decode", "storage", "Batch", "ID 0x7"],
             ["Wallet", "status 0x7", "Status", "Unknown", true],
-            ["store", "ID 0x7", "Retry", "Check again"],
+            ["store", "ID 0x7", "Next", "Ask the user"],
           ],
         },
         names: ["Restore", "Lookup", "Pending"],
         steps: [
           [
             "Program",
-            "After a reload, `resume` reads this account’s pending batch from storage.",
+            "After a reload, the page reads this account’s pending batch from storage.",
             "Restore pending",
           ],
           [
             "Wallet",
-            "The wallet cannot identify the batch. `Tx.wait` reports `UnknownBatch`.",
-            "UnknownBatch",
+            "The wallet cannot identify the batch. `Tx.wait` fails with `TxLost`.",
+            "TxLost",
           ],
           [
             "Program",
-            "Keep the pending data. A click checks again before any new signature.",
-            "Keep pending",
+            "Keep the pending data. Sign again only when the user says it is not in their wallet.",
+            "Ask the user",
           ],
         ],
       },
@@ -2450,6 +2450,53 @@ export const guides = {
             "It is over: forget it. The next visit has the button again.",
             "Remove the pending",
           ],
+        ],
+      },
+    ],
+  },
+  "guides/send-from-a-safe": {
+    question: "What happens between a submit and the receipt, with two owners?",
+    paths: [
+      {
+        label: "Two owners",
+        summary: "One signs and leaves it, the other signs and executes.",
+        demo: {
+          api: "Tx.submit(calls)",
+          moves: [
+            ["sign", "alice", "Payroll", "1 of 2"],
+            ["Queue", "put 0x9f…e1", "Payroll", "Waiting"],
+            ["sign", "bob", "Payroll", "2 of 2"],
+            ["Node", "execTransaction", "Hash", "0x3c…07"],
+            ["Node", "receipt 0x3c…07", "Payroll", "Paid"],
+          ],
+        },
+        names: ["Sign", "Leave", "Second", "Execute", "Paid"],
+        steps: [
+          ["Signer", "Your program signs as the first owner.", "Tx.submit"],
+          ["Service", "Keep it for the others. No gas was paid.", "SafeQueue.put"],
+          ["Signer", "A day later, the second owner finds it, and signs.", "Safe{Wallet}"],
+          ["Node", "That owner executes it, and pays the gas.", "execTransaction"],
+          ["Node", "`Tx.wait` finds the transaction, and gives its receipt.", "Read the receipt"],
+        ],
+      },
+      {
+        label: "The same nonce",
+        summary: "Replace a payment that waits with a right one.",
+        demo: {
+          api: "Tx.fields({ nonce: 42 })",
+          moves: [
+            ["queue", ["#41", "#42"], "Queue", "2 wait"],
+            ["sign", "#42 again", "Queue", "2 at #42"],
+            ["Node", "execute the new one", "Nonce 42", "Used"],
+            ["store", "Replaced", "The old one", "Never runs"],
+          ],
+        },
+        names: ["Waiting", "Replace", "Execute", "Replaced"],
+        steps: [
+          ["Service", "A payment with a wrong amount waits at 42.", "Safe.waiting"],
+          ["Signer", "Submit the right one with the same nonce.", "Tx.fields"],
+          ["Node", "The owners execute the right one first.", "execTransaction"],
+          ["Program", "The wrong one can never run.", "Replaced"],
         ],
       },
     ],

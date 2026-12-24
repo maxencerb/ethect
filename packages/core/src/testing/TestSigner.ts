@@ -4,7 +4,6 @@ import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { beyond, set, uncreatable } from "../internal/fields.ts";
-import { callAt } from "../internal/place.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -14,9 +13,11 @@ import type * as TransactionRequest from "../rpc/shapes/execution/TransactionReq
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
+import { isRefusal } from "../signer/refusals.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
-import { creation, TxPartial, TxUnsupported } from "../tx/errors.ts";
+import { reverted } from "../tx/declared.ts";
+import { creation, TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import * as Batch from "./batch.ts";
 
@@ -29,12 +30,28 @@ export interface Options {
   readonly atomic?: "supported" | "ready" | "unsupported";
   /** Whether it says it signs without asking anyone, as a local key does. Default `false`. */
   readonly unattended?: boolean;
-  /** The accounts it holds, which the node must have unlocked. Default: the ten of anvil. */
+  /** The accounts it holds, which the node must have unlocked. Default: `TestSigner.accounts`. */
   readonly accounts?: ReadonlyArray<Address.Address>;
 }
 
-/** The accounts anvil starts with, unlocked: those of its published test mnemonic. */
-const anvilAccounts = [
+type Account = Address.Address;
+
+/**
+ * List: the ten accounts anvil starts with, unlocked and with 10,000 ether each. They are those
+ * of its published test mnemonic: `const [alice, bob] = TestSigner.accounts`.
+ */
+export const accounts: readonly [
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+  Account,
+] = [
   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
   "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
   "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
@@ -45,7 +62,7 @@ const anvilAccounts = [
   "0x14dc79964da2c08b23698b3d3cc7ca32193d9955",
   "0x23618e81e3f5cdf7f54c3d65f7fbc0abf5b21e8f",
   "0xa0ee7a142d267c1f36714e4a8f75612f20a79720",
-] as ReadonlyArray<Hex.Hex> as ReadonlyArray<Address.Address>;
+] satisfies ReadonlyArray<Hex.Hex> as never;
 
 /** The kind of the handles it gives: the id of one is the hash of the transaction that ran the calls. */
 const KIND = "batch";
@@ -73,6 +90,14 @@ const gasOf = (
         ),
       );
 
+/** The node was asked to send: what is no refusal is no answer. */
+const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
+  Effect.mapError(asked, (cause) =>
+    isRefusal(cause, "eth_sendTransaction")
+      ? cause
+      : new TxLost({ reason: "unanswered", receipts: [], cause }),
+  );
+
 /** A node that did not answer is a signer that cannot be reached. */
 const unreachable = (error: Error) =>
   error._tag === "RpcError"
@@ -89,7 +114,7 @@ const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
 
 const service = (
-  { atomic = "unsupported", unattended = false, accounts = anvilAccounts }: Options,
+  { atomic = "unsupported", unattended = false, accounts: given = accounts }: Options,
   batches: Batch.Batches,
 ): Both => {
   /** One call as its own transaction: its hash. */
@@ -102,7 +127,7 @@ const service = (
     Effect.gen(function* () {
       const request = { from, data, value, ...(to === undefined ? {} : { to }), ...set(fields) };
       const gas = yield* gasOf(request, (data) => lone(new Reverted({ call: 0, data }), alone));
-      return yield* ask(sendTransaction({ ...request, gas }));
+      return yield* sending(ask(sendTransaction({ ...request, gas })));
     }).pipe(Effect.mapError(explained));
 
   /** Each call as its own transaction, in order. One refused after others left is a `TxPartial`. */
@@ -117,15 +142,15 @@ const service = (
       const sent = (): Tx.Transactions => ({ _tag: "Transactions", hashes, from, chainId });
       for (const [index, call] of calls.entries()) {
         const hash = yield* one(from, call, fields(index), calls.length === 1).pipe(
-          Effect.mapError((error) =>
-            index === 0
-              ? error
-              : new TxPartial({
-                  sent: sent(),
-                  failedAt: index,
-                  message: `${callAt(index)} was refused after ${index} went out: ${error.message}`,
-                }),
-          ),
+          Effect.mapError((error) => {
+            // of one that nobody answered for, no `pending`: the calls before it are not the list
+            if (index === 0 || error._tag === "TxLost") return error;
+            const cause =
+              error._tag === "EstimateReverted"
+                ? reverted({ call: 0, data: error.data, alone: true }, { errors: [] }, [])
+                : error;
+            return new TxPartial({ sent: sent(), receipts: [], failedAt: index, cause });
+          }),
         );
         hashes.push(hash);
       }
@@ -151,12 +176,12 @@ const service = (
         (data) => new Reverted(Batch.failure(data)),
         Batch.override(from),
       );
-      const id = yield* batches.send(from, batch, { ...set(fields), gas });
+      const id = yield* batches.send(from, batch, { ...set(fields), gas }, sending);
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
     }).pipe(Effect.mapError(explained));
 
-  const held = Effect.succeed(accounts);
+  const held = Effect.succeed(given);
   return {
     signer: {
       accounts: held,
@@ -197,14 +222,20 @@ const service = (
         Effect.gen(function* () {
           if (handle.kind !== KIND) {
             return yield* new SignerError({
-              reason: "Unknown",
+              reason: "UnknownBatch",
               message: `TestSigner gave no handle of the kind "${handle.kind}"`,
             });
           }
           // Mined or dropped, the account that sent the calls has its own code back from here on.
           yield* batches.settle;
           const standing = yield* Batch.standing(handle.id as Hash.Hash);
-          if (typeof standing === "string") return { _tag: standing };
+          if (standing === "pending") return { _tag: standing };
+          if (standing === "dropped") {
+            return yield* new SignerError({
+              reason: "UnknownBatch",
+              message: `The node does not know the transaction ${handle.id}: it forgot it, or it was started again`,
+            });
+          }
           const hashes = [standing.transactionHash];
           return {
             _tag: standing.status === "reverted" ? "reverted" : "included",

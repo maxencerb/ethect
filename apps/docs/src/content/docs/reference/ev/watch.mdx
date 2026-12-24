@@ -150,6 +150,15 @@ The first block whose events are given. In the past, its events and those since 
 
 How many blocks follow the block of an event before the event is given.
 
+### options.maxRange (optional)
+
+- **Type:** `number`
+- **Default:** none: the past is asked for at once, then in the pieces the node accepts
+
+The most blocks one request asks for, when the past is read or what was missed. A
+whole number, from 1. Anything else is no limit. See
+[`Ev.logs`](/reference/ev/logs/#filtermaxrange-optional).
+
 ### options.interval (optional)
 
 - **Type:** `Duration.Input`
@@ -192,6 +201,7 @@ How often a transport that cannot push is asked. It sets
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
+| `TransportError` | when blocks are read over HTTP, the node still does not have one that was read before after 60 seconds. A node of development that started again does that: start the program again |
 
 A socket transport that is reconnecting does not fail a stream of pushed events: the stream
 waits, then reads what it missed.

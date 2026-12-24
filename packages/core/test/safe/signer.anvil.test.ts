@@ -1,0 +1,594 @@
+import { expect } from "@effect/vitest";
+import { Effect, Fiber, Layer, Option, Result } from "effect";
+import { type Address, Hash, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
+import * as Message from "../../src/crypto/Message.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { Safe, SafeQueue } from "../../src/safe.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
+import { anvil } from "../harness/anvil.ts";
+import { deploy } from "../harness/deploy.ts";
+import * as Safes from "../harness/safes.ts";
+import { ANVIL, quickly } from "../tx/kit.ts";
+import {
+  alice,
+  as,
+  bob,
+  carol,
+  contractOf,
+  counted,
+  dan,
+  Failed,
+  nobody,
+  Probe,
+  safeOf,
+  signerOf,
+} from "./owners.ts";
+
+const ABC = [alice, bob, carol].map(({ address }) => address);
+
+const said = (pending: Tx.Pending) => Option.getOrThrow(Safe.submitted(pending));
+
+const pay = (value: bigint) => ({ to: nobody, value });
+
+// `digestOf`, of the page of `Safe.messageTypedData`
+const bytes = (text: string) => new TextEncoder().encode(text);
+const digestOf = (message: string) => {
+  const text = bytes(message);
+  return Hash.keccak256(
+    new Uint8Array([...bytes(`\x19Ethereum Signed Message:\n${text.length}`), ...text]),
+  );
+};
+
+anvil("Safe.signer", (it) => {
+  it.effect.each(Safes.versions)("executes at once when one signature is enough: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      const owner = counted(alice);
+      yield* Effect.gen(function* () {
+        expect(yield* Signer.address).toBe(safe);
+        const pending = yield* Tx.submit([probe.set(1n), pay(2n), probe.set(3n)]);
+        expect(pending).toMatchObject({ _tag: "Handle", kind: "safe", from: safe, chainId: ANVIL });
+        // one hash for three calls, known before the block
+        const { execution, nonce } = said(pending);
+        // another one may get in before it: its nonce is not known yet
+        expect(nonce).toBeUndefined();
+        expect(execution).toMatchObject({ _tag: "Transactions", from: alice.address });
+        const receipts = yield* Tx.wait(pending);
+        expect(receipts).toHaveLength(1);
+        expect(receipts[0]).toMatchObject({
+          transactionHash: (execution as Tx.Transactions).hashes[0],
+          from: alice.address,
+          to: safe,
+        });
+        expect(yield* Safe.status(pending)).toMatchObject({
+          _tag: "Executed",
+          required: 1,
+          confirmedBy: [alice.address],
+        });
+      }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))));
+      expect(yield* probe.value()).toBe(3n);
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(2n);
+      // sending it was the approval
+      expect(owner.asked).toEqual([]);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is found by its own hash when who pays does not say whether it sent it", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      // a wallet that sends, and whose answer is lost
+      const silent = Layer.effect(
+        Signer.Sender,
+        Effect.map(Signer.Sender, (sender) => ({
+          ...sender,
+          submit: (request) =>
+            Effect.andThen(
+              sender.submit(request),
+              Effect.fail(new Tx.Lost({ reason: "unanswered", receipts: [] })),
+            ),
+        })),
+      ).pipe(Layer.provideMerge(counted(alice).layer));
+      yield* Effect.gen(function* () {
+        const lost = yield* Effect.flip(Tx.submit([pay(3n)]));
+        const { pending } = lost as Tx.Lost;
+        expect(lost).toMatchObject({ _tag: "TxLost", reason: "unanswered" });
+        expect(pending).toMatchObject({ kind: "safe", from: safe });
+        const [receipt] = yield* Tx.wait(pending!);
+        expect(receipt!.to).toBe(safe);
+      }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(silent))));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is one transaction of the Safe with Tx.send too", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      const [receipt] = yield* Tx.send([probe.set(1n), probe.set(2n)]).pipe(
+        Effect.provide(safeOf(safe, alice)),
+      );
+      expect(receipt!.from).toBe(alice.address);
+      expect(yield* probe.value()).toBe(2n);
+      expect((yield* Safe.info(safe)).nonce).toBe(1);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("leaves it to the other owners otherwise: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC, threshold: 2 });
+      const probe = Probe(yield* deploy(ProbeCode));
+      const pending = yield* Tx.submit([probe.set(4n)]).pipe(Effect.provide(safeOf(safe, alice)));
+      expect(said(pending)).toMatchObject({ nonce: 0, safe });
+      expect(said(pending).execution).toBeUndefined();
+      expect(yield* Safe.status(pending)).toMatchObject({
+        _tag: "Confirming",
+        confirmedBy: [alice.address],
+        notYet: [bob.address, carol.address],
+      });
+      const waiting = yield* Effect.forkChild(
+        Tx.wait(pending).pipe(Effect.provide(safeOf(safe, alice))),
+      );
+
+      // the other owner, in another program that has the same queue
+      const [found] = yield* Safe.waiting(safe);
+      expect(found!.safeTxHash).toBe(said(pending).safeTxHash);
+      expect(Safe.describe(found!, [probe])).toMatchObject([{ name: "set", args: [4n] }]);
+      const signed = yield* Safe.sign(found!).pipe(as(bob));
+      yield* Safe.propose(signed);
+      expect(yield* Safe.status(pending)).toMatchObject({
+        _tag: "Confirmed",
+        confirmedBy: [alice.address, bob.address],
+      });
+      const executed = yield* Safe.execute(signed).pipe(as(bob));
+
+      const [receipt] = yield* Fiber.join(waiting);
+      expect(receipt!.transactionHash).toBe((executed as Tx.Transactions).hashes[0]);
+      expect(yield* probe.value()).toBe(4n);
+      expect(yield* Safe.waiting(safe)).toEqual([]);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("puts each one after the last that waits, two at once too", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      expect(yield* Safe.nextNonce(safe)).toBe(0);
+      const given = yield* Effect.all([Tx.submit([pay(1n)]), Tx.submit([pay(2n)])], {
+        concurrency: "unbounded",
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect(new Set(given.map((pending) => said(pending).nonce))).toEqual(new Set([0, 1]));
+      expect(yield* Safe.nextNonce(safe)).toBe(2);
+      expect((yield* Safe.waiting(safe)).map(({ fields }) => fields.nonce)).toEqual([0, 1]);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("takes the place of one that waits when it is given its nonce", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      yield* Effect.gen(function* () {
+        const first = yield* Tx.submit([pay(1n)]);
+        const { nonce } = said(first);
+        const instead = yield* Tx.submit([pay(2n)]).pipe(Tx.fields({ nonce }));
+        expect(said(instead).nonce).toBe(nonce);
+        const found = (yield* Safe.waiting(safe)).find(
+          ({ safeTxHash }) => safeTxHash === said(instead).safeTxHash,
+        );
+        const signed = yield* Safe.sign(found!).pipe(as(bob));
+        yield* Effect.flatMap(Safe.execute(signed).pipe(as(bob)), (pending) =>
+          Tx.wait(pending).pipe(as(bob)),
+        );
+        yield* Tx.wait(instead);
+        yield* Anvil.mine(10);
+        expect(yield* Safe.status(first)).toMatchObject({ _tag: "Replaced" });
+        const ended = yield* Effect.flip(Tx.wait(first));
+        expect(ended._tag).toBe("TxDropped");
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(2n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs first when the nonce was given: that very one, or none", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      const pending = yield* Tx.submit([pay(1n)]).pipe(
+        Tx.fields({ nonce: 0 }),
+        Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+      );
+      expect(owner.asked).toHaveLength(1);
+      expect(said(pending).execution).toBeDefined();
+      // a later one waits for those before it, also when one owner is enough
+      const later = yield* Tx.submit([pay(1n)]).pipe(
+        Tx.fields({ nonce: 5 }),
+        Effect.provide(safeOf(safe, alice)),
+      );
+      expect(said(later).execution).toBeUndefined();
+      expect(yield* Safe.status(later)).toMatchObject({ _tag: "Confirmed", nonce: 5 });
+      const used = yield* Effect.flip(
+        Tx.submit([pay(1n)]).pipe(Tx.fields({ nonce: 0 }), Effect.provide(safeOf(safe, alice))),
+      );
+      expect(used).toMatchObject({ _tag: "SignerError", reason: "Unknown" });
+      expect((used as Error).message).toContain("The nonce 0 of");
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs with an owner, and another account pays", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const pays = Layer.effect(Signer.Sender)(Signer.Sender).pipe(
+        Layer.provide(signerOf(Safes.stranger)),
+      );
+      const owner = contractOf(bob.address, bob);
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(1n)]);
+        expect(said(pending)).toMatchObject({
+          signedBy: bob.address,
+          execution: { from: Safes.stranger.address },
+        });
+        const [receipt] = yield* Tx.wait(pending);
+        expect(receipt!.from).toBe(Safes.stranger.address);
+        expect(yield* Safe.status(pending)).toMatchObject({ confirmedBy: [bob.address] });
+      }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(Layer.merge(owner, pays)))));
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("only proposes, for an owner that sends nothing", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const pending = yield* Tx.submit([pay(1n)]).pipe(
+        Effect.provide(Safe.proposer(safe).pipe(Layer.provide(contractOf(bob.address, bob)))),
+      );
+      expect(said(pending).execution).toBeUndefined();
+      expect(yield* Safe.status(pending)).toMatchObject({ _tag: "Confirmed" });
+      const [found] = yield* Safe.waiting(safe);
+      yield* Effect.flatMap(Safe.execute(found!), (sent) => Tx.wait(sent)).pipe(as(Safes.stranger));
+      expect(yield* Safe.status(pending)).toMatchObject({ _tag: "Executed" });
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("creates no contract, and says it before anything of a list goes out", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const list = [pay(1n), { data: "0x6001" as const, value: 0n }];
+      const refused = yield* Effect.flip(Tx.send(list).pipe(Effect.provide(safeOf(safe, alice))));
+      expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: "creation" });
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("acts as the owner it is told", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const refused = yield* Effect.flip(
+        Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice, { owner: bob.address }))),
+      );
+      expect(refused).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
+      expect(
+        yield* Effect.flip(Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, dan)))),
+      ).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
+      const both = Signer.all(signerOf(alice), signerOf(bob));
+      const [receipt] = yield* Tx.send([pay(1n)]).pipe(
+        Effect.provide(Safe.signer(safe, { owner: bob.address }).pipe(Layer.provide(both))),
+      );
+      expect(receipt!.from).toBe(bob.address);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("fails with what a call reverts with, typed: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      const reverted = yield* Effect.flip(
+        Tx.submit([probe.set(8n), probe.fail()]).pipe(Effect.provide(safeOf(safe, alice))),
+      );
+      expect(reverted).toMatchObject({ _tag: "TxReverted", call: 1 });
+      const { reason } = reverted as Tx.Reverted<Failed>;
+      expect(reason).toBeInstanceOf(Failed);
+      expect(reason).toMatchObject({ sender: safe, value: 8n });
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  /** What is sent now is in a block once the Safe has nothing left, and its calls revert there. */
+  const revertedIn = Effect.fnUntraced(function* <A, E, R>(
+    safe: Address.Address,
+    submit: Effect.Effect<A, E, R>,
+  ) {
+    yield* Anvil.setAutomine(false);
+    const pending = yield* submit;
+    yield* Anvil.setBalance(safe, 0n);
+    yield* Anvil.mine();
+    yield* Anvil.setAutomine(true);
+    return pending;
+  });
+
+  it.effect.each(Safes.versions)("is over when what it sent at once reverted: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      yield* Effect.gen(function* () {
+        const first = yield* revertedIn(safe, Tx.submit([pay(5n)]));
+        expect(yield* Effect.flip(Tx.wait(first))).toMatchObject({ _tag: "TxReverted" });
+        const [hash] = (said(first).execution as Tx.Transactions).hashes;
+        expect(yield* Safe.status(first)).toMatchObject({ _tag: "Failed", hash });
+        // the transaction reverted: the node says why, and the signer adds nothing
+        const status = Signer.Sender.use((sender) => sender.status(first as Tx.Handle));
+        expect(yield* status).toEqual({ _tag: "reverted", hashes: [hash] });
+        expect((yield* Safe.info(safe)).nonce).toBe(0);
+
+        // nobody can execute it: the approval of the owner was that transaction
+        const { input } = (yield* Eth.getTransactionByHash(hash!))!;
+        yield* Anvil.setBalance(safe, 10n);
+        yield* Effect.flip(
+          Eth.estimateGas({ from: Safes.stranger.address, to: safe, data: input! }),
+        );
+
+        // sent again, it takes the same nonce: the two are one transaction of the Safe, paid once
+        const again = yield* Tx.submit([pay(5n)]);
+        expect(said(again).safeTxHash).toBe(said(first).safeTxHash);
+        const [receipt] = yield* Tx.wait(again);
+        expect(yield* Safe.status(first)).toMatchObject({
+          _tag: "Executed",
+          hash: receipt!.transactionHash,
+        });
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)(
+    "is not over when what it sent at once reverted, and has the signature of an owner: %s",
+    (version) =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ version, owners: ABC });
+        yield* Effect.gen(function* () {
+          const pending = yield* revertedIn(
+            safe,
+            Tx.submit([pay(5n)]).pipe(Tx.fields({ nonce: 0 })),
+          );
+          expect(yield* Effect.flip(Tx.wait(pending))).toMatchObject({ _tag: "TxReverted" });
+          expect(said(pending).signedBy).toBe(alice.address);
+          expect(yield* Safe.status(pending)).toMatchObject({
+            _tag: "Confirmed",
+            confirmedBy: [alice.address],
+          });
+
+          // anyone sends the same bytes, once the Safe has what it takes
+          const [hash] = (said(pending).execution as Tx.Transactions).hashes;
+          const { input } = (yield* Eth.getTransactionByHash(hash!))!;
+          yield* Anvil.setBalance(safe, 10n);
+          const { transactionHash } = yield* Eth.sendTransactionSync({
+            from: Safes.stranger.address,
+            to: safe,
+            data: input!,
+          });
+          expect(yield* Safe.status(pending)).toMatchObject({
+            _tag: "Executed",
+            hash: transactionHash,
+          });
+          // the same nonce again pays nobody twice
+          const twice = Tx.submit([pay(5n)]).pipe(Tx.fields({ nonce: 0 }));
+          expect((yield* Effect.flip(twice)).message).toContain("The nonce 0 of");
+        }).pipe(Effect.provide(safeOf(safe, alice)));
+        expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+      }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is followed after a reload, by a program that has the queue no more", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const kept = yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(1n)]);
+        const [found] = yield* Safe.waiting(safe);
+        const signed = yield* Safe.sign(found!).pipe(as(bob));
+        yield* Effect.flatMap(Safe.execute(signed), (sent) => Tx.wait(sent)).pipe(as(bob));
+        return Tx.toJson(pending);
+      }).pipe(Effect.provide(safeOf(safe, alice)), Effect.provide(SafeQueue.memory));
+
+      const pending = Option.getOrThrow(Tx.fromJson(kept));
+      expect(said(pending).nonce).toBe(0);
+      yield* Effect.gen(function* () {
+        const [receipt] = yield* Tx.wait(pending).pipe(Effect.provide(safeOf(safe, carol)));
+        expect(receipt!.from).toBe(bob.address);
+        expect(yield* Safe.status(pending)).toMatchObject({ _tag: "Executed" });
+      }).pipe(Effect.provide(SafeQueue.memory));
+    }).pipe(quickly),
+  );
+
+  it.effect("asks its owners to sign a message when one is enough", () =>
+    Effect.gen(function* () {
+      for (const version of Safes.versions) {
+        const { safe } = yield* Safes.make({ version, owners: ABC });
+        const signature = yield* Signer.signMessage("hello").pipe(
+          Effect.provide(safeOf(safe, alice)),
+        );
+        expect(yield* Signature.verifyMessage({ address: safe, message: "hello", signature })).toBe(
+          true,
+        );
+        expect(yield* Signature.verifyMessage({ address: safe, message: "other", signature })).toBe(
+          false,
+        );
+        const data: Signer.TypedData = {
+          domain: { name: "Test dapp", chainId: ANVIL },
+          types: { Order: [{ name: "amount", type: "uint256" }] },
+          primaryType: "Order",
+          message: { amount: 5n },
+        };
+        const ofData = yield* Signer.signTypedData(data).pipe(Effect.provide(safeOf(safe, alice)));
+        expect(yield* Signature.verifyTypedData({ address: safe, data, signature: ofData })).toBe(
+          true,
+        );
+      }
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("has several owners sign a message by hand", () =>
+    Effect.gen(function* () {
+      for (const text of ["", "hello", "déjà vu"]) {
+        expect(digestOf(text)).toBe(Result.getOrThrow(Message.digest(text)));
+      }
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const refused = yield* Effect.flip(
+        Signer.signMessage("hello").pipe(Effect.provide(safeOf(safe, alice))),
+      );
+      expect(refused).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
+      expect(refused.message).toContain("Safe.pack");
+
+      const digest = digestOf("hello");
+      const data = Safe.messageTypedData({ safe, chainId: ANVIL, digest });
+      const signature = yield* Safe.pack([
+        { owner: alice.address, signature: yield* Signer.signTypedData(data).pipe(as(alice)) },
+        { owner: carol.address, signature: yield* Signer.signTypedData(data).pipe(as(carol)) },
+      ]);
+      expect(yield* Signature.verifyMessage({ address: safe, message: "hello", signature })).toBe(
+        true,
+      );
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("works for a Safe that a Safe owns: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe: parent } = yield* Safes.make({ version, owners: [alice.address], salt: 1n });
+      const { safe } = yield* Safes.make({ version, owners: [parent] });
+      const nested = Safe.signer(safe).pipe(Layer.provide(safeOf(parent, alice)));
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(6n)]);
+        // the parent executes it, and its owner sent that
+        const { execution } = said(pending);
+        expect(execution).toMatchObject({ _tag: "Handle", kind: "safe", from: parent });
+        expect(said(execution!).execution).toMatchObject({ from: alice.address });
+        const [receipt] = yield* Tx.wait(pending);
+        expect(receipt!.to).toBe(parent);
+        expect(yield* Safe.status(pending)).toMatchObject({ _tag: "Executed" });
+      }).pipe(Effect.provide(nested));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(6n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("waits for the owners of a Safe that owns it", () =>
+    Effect.gen(function* () {
+      const { safe: parent } = yield* Safes.make({ owners: ABC, threshold: 2, salt: 1n });
+      const { safe } = yield* Safes.make({ owners: [parent] });
+      const nested = Safe.signer(safe).pipe(Layer.provide(safeOf(parent, alice)));
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(6n)]);
+        const waiting = yield* Effect.forkChild(Tx.wait(pending));
+        const [found] = yield* Safe.waiting(parent);
+        const signed = yield* Safe.sign(found!).pipe(as(bob));
+        yield* Safe.execute(signed).pipe(as(bob));
+        const [receipt] = yield* Fiber.join(waiting);
+        expect(receipt!.from).toBe(bob.address);
+      }).pipe(Effect.provide(nested));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(6n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("sends several calls one by one on a chain with nothing to run them as one", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, missing: ["multiSendCallOnly"] });
+      yield* Effect.gen(function* () {
+        const calls = [pay(1n), pay(2n)];
+        const asOne = yield* Effect.flip(Tx.submit(calls));
+        expect(asOne).toMatchObject({ _tag: "TxUnsupported", reason: "atomic" });
+        expect((asOne as Error).message).toContain("has no MultiSendCallOnly");
+        expect(yield* Tx.send(calls)).toHaveLength(2);
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect((yield* Safe.info(safe)).nonce).toBe(2);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("sends nothing of a list when it refuses one of its calls", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      const lists = [
+        ["creation", Tx.send([pay(1n), { data: ProbeCode.creation }])],
+        ["signing", Tx.send([pay(1n), pay(2n)]).pipe(Tx.fields([{}, { gas: 50_000n }]))],
+      ] as const;
+      for (const [reason, sending] of lists) {
+        const refused = yield* Effect.flip(sending as Effect.Effect<unknown, unknown, any>).pipe(
+          Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+        );
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason });
+      }
+      expect(owner.asked).toEqual([]);
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("refuses what a Safe has no place for, before anything is signed", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      const signer = Safe.signer(safe).pipe(Layer.provide(owner.layer));
+      const refused = <A, E>(effect: Effect.Effect<A, E, any>) =>
+        Effect.flip(effect.pipe(Effect.provide(signer)) as Effect.Effect<A, E>);
+      const one = Tx.submit([pay(1n)]);
+      const two = Tx.submit([pay(1n), pay(2n)]);
+      // a field it never takes, alone or not
+      for (const asked of [
+        one.pipe(Tx.fields({ gas: 50_000n })),
+        one.pipe(Tx.fields({ nonce: 0, maxFeePerGas: 1n })),
+        two.pipe(Tx.fields([{ nonce: 0 }, { gas: 50_000n }])),
+      ]) {
+        expect(yield* refused(asked)).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+      }
+      // two places in the queue: each call may go to its own
+      for (const fields of [
+        [{ nonce: 0 }, { nonce: 1 }],
+        [{ nonce: 0 }, {}],
+      ]) {
+        const nonces = yield* refused(two.pipe(Tx.fields(fields)));
+        expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: "atomic" });
+      }
+      expect(yield* refused(one.pipe(Tx.capabilities({ paymasterService: {} })))).toMatchObject({
+        _tag: "TxUnsupported",
+        reason: "capability",
+      });
+      const creation = yield* refused(Tx.submit([{ data: ProbeCode.creation }]));
+      expect(creation).toMatchObject({ _tag: "TxUnsupported", reason: "creation" });
+      expect(yield* refused(one.pipe(Tx.from(bob.address)))).toMatchObject({
+        _tag: "SignerError",
+        reason: "Unauthorized",
+      });
+      const elsewhere = Signer.Sender.use((sender) =>
+        sender.submit({
+          calls: [{ to: nobody, data: "0x", value: 0n }],
+          atomic: true,
+          from: safe,
+          chainId: 1,
+        }),
+      );
+      expect(yield* refused(elsewhere)).toMatchObject({ reason: "ChainMismatch" });
+      const signing = Signer.Sender.use((sender) =>
+        sender.signTransaction(safe, { to: nobody, data: "0x", value: 0n }, {}),
+      );
+      expect(yield* refused(signing)).toMatchObject({ _tag: "TxUnsupported", reason: "signing" });
+      expect(owner.asked).toEqual([]);
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("says what is wrong with an address that is no Safe, as a signer does", () =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(
+        Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(dan.address, alice))),
+      );
+      expect(refused).toMatchObject({ _tag: "SignerError" });
+      expect((refused as Error).message).toContain("is no Safe");
+      expect(yield* Effect.flip(Safe.status(yield* other))).toMatchObject({
+        _tag: "SafeError",
+        reason: "Unreadable",
+      });
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+});
+
+/** The pending of a signer that is no Safe. */
+const other: Effect.Effect<Tx.Pending> = Effect.succeed({
+  _tag: "Handle",
+  kind: "eip5792",
+  id: "0x01" as Hex.Hex,
+  from: alice.address as Address.Address,
+  chainId: ANVIL,
+});

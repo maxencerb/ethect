@@ -74,7 +74,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
       const coinbase = yield* TestCoinbase.make({
         accounts: [alice],
         chains: [local],
-        approve: ({ method }) => method !== "personal_sign",
+        approve: ({ method }) => Effect.succeed(method !== "personal_sign"),
       });
       yield* Effect.gen(function* () {
         const [wallet] = yield* Wallets.get;

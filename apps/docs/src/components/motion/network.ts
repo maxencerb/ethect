@@ -112,6 +112,35 @@ export const network = {
           ],
         ],
       },
+      {
+        label: "Refresh",
+        summary: "Run once at a time, and skip the blocks that came while a run was under way.",
+        exchange: {
+          moves: [
+            [0, "push", "← New head", "#104"],
+            [1.4, "local", "Run", "at #104"],
+            [3, "push", "← New head", "#105"],
+            [4.4, "push", "← New head", "#106"],
+            [6, "local", "Run ends", "at #104"],
+            [7.4, "local", "Run", "at #106"],
+          ],
+          slots: [
+            ["Running", [1.6, "#104"], [7.6, "#106"]],
+            ["Waiting", [4.2, "#105"], [5.6, "#106"], [7.6, "None"]],
+            ["Given", [6.4, "#104"]],
+          ],
+        },
+        names: ["Run", "Wait", "Newest"],
+        steps: [
+          ["Program", "`Block.refresh` runs the effect at the latest block.", "Run at #104"],
+          [
+            "Node",
+            "Two blocks come during the run. Block 106 takes the place of 105.",
+            "Two new heads",
+          ],
+          ["Program", "Give what the run ended with, then run once at block 106.", "Run at #106"],
+        ],
+      },
     ],
   },
   "reference/ens/address": {
@@ -457,6 +486,153 @@ export const network = {
             "Return `Option.none` rather than substitute a different spelling.",
             "Option.none",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/ens/normalize": {
+    question: "How do two spellings of a name become one hash?",
+    paths: [
+      {
+        label: "One node",
+        summary: "Hash `Alice.ETH` as the contracts of ENS hash `alice.eth`.",
+        demo: {
+          api: 'Ens.namehash("Alice.ETH")',
+          moves: [
+            ["decode", "Alice.ETH", "Name", "alice.eth"],
+            ["hash", ["0x00…00", "eth"], "Node", "0x93cd…c4ae"],
+            ["hash", ["0x93cd…c4ae", "alice"], "Node", "0x7871…3dec"],
+          ],
+        },
+        names: ["Spell", "Parent", "Name"],
+        steps: [
+          ["Program", "Normalise `Alice.ETH` to `alice.eth`.", "alice.eth"],
+          [
+            "Program",
+            "Hash the last label, `eth`, onto the 32 zero bytes of the root.",
+            "Node of eth",
+          ],
+          ["Program", "Hash `alice` onto the node of `eth`. Nothing is sent.", "Node of alice.eth"],
+        ],
+      },
+      {
+        label: "Lookalike",
+        summary: "Refuse a name with a Cyrillic letter that looks like a Latin one.",
+        demo: {
+          api: "Ens.normalize → EnsError",
+          moves: [
+            ["decode", "аlice.eth", "Name", "а + lice"],
+            ["test", ["Cyrillic", "Latin"], "Check", "Mixture", true],
+            ["store", "Mixture", "Error", "InvalidName", true],
+          ],
+        },
+        names: ["Input", "Scripts", "Reject"],
+        steps: [
+          ["Program", "Read the letters of the first label.", "Read the label"],
+          ["Program", "Find letters of two scripts in one word.", "Illegal mixture"],
+          ["Program", "Fail with `InvalidName`, and give no spelling.", "InvalidName"],
+        ],
+      },
+    ],
+  },
+  "reference/ens/records": {
+    question: "Which call writes the same record on two kinds of resolver?",
+    paths: [
+      {
+        label: "ENSv1",
+        summary: "Write the URL of a name whose resolver takes its hash.",
+        demo: {
+          api: 'records.setText("url", …)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "node"],
+            ["pack", ["0x7871…3dec", "url"], "Call", "setText"],
+            ["Mainnet", "setText", "Record", "Written"],
+          ],
+        },
+        names: ["Find", "Call", "Send"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and that it takes a node.", "Ens.records"],
+          ["Program", "Make `setText(bytes32 node, …)`. Nothing is sent yet.", "setText(node, …)"],
+          ["Node", "Take the transaction `Tx.send` signs, and keep the record.", "Tx.send"],
+        ],
+      },
+      {
+        label: "ENSv2",
+        summary: "Run the same line for a name whose resolver takes the name itself.",
+        demo: {
+          api: 'records.setText("url", …)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "name"],
+            ["pack", ["alice.eth", "url"], "Call", "setText"],
+            ["Mainnet", "setText", "Record", "Written"],
+          ],
+        },
+        names: ["Find", "Call", "Send"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and that it takes a name.", "Ens.records"],
+          [
+            "Program",
+            "Make `setText(bytes name, …)`, the name as DNS writes it.",
+            "setText(name, …)",
+          ],
+          ["Node", "Take the transaction `Tx.send` signs, and keep the record.", "Tx.send"],
+        ],
+      },
+      {
+        label: "Not allowed",
+        summary: "With a key, refuse an account that may not write before anything is sent.",
+        demo: {
+          api: "Tx.send → TxReverted",
+          moves: [
+            ["pack", ["alice.eth", "url"], "Call", "setText"],
+            ["Mainnet", "estimate", "Answer", "Reverted", true],
+            ["store", "Reverted", "Sent", "Nothing"],
+          ],
+        },
+        names: ["Call", "Try", "Stop"],
+        steps: [
+          ["Program", "Make the call as anyone can: it is data.", "setText"],
+          ["Node", "Revert the estimate: this account may not write the record.", "Revert"],
+          ["Program", "Fail with `TxReverted`. No transaction was signed.", "TxReverted"],
+        ],
+      },
+    ],
+  },
+  "reference/ens/resolver": {
+    question: "Which contract keeps the records of a name?",
+    paths: [
+      {
+        label: "ENSv1",
+        summary: "Look behind the relay that ENSv2 gives for a name of ENSv1.",
+        demo: {
+          api: 'Ens.resolver("vitalik.eth")',
+          moves: [
+            ["Mainnet", "findResolver", "Address", "0x394d…c398"],
+            ["Mainnet", "getResolver", "Address", "0x231b…8e63"],
+            ["Mainnet", "interfaces?", "Takes", "node"],
+          ],
+        },
+        names: ["Find", "Behind", "Kind"],
+        steps: [
+          ["Node", "Ask the Universal Resolver, which gives the relay.", "findResolver"],
+          ["Node", "Ask the relay which resolver it passes the name to.", "getResolver"],
+          ["Node", "Ask that resolver what it takes: the hash of the name.", "supportsInterface"],
+        ],
+      },
+      {
+        label: "ENSv2",
+        summary: "Find a resolver that takes the name itself.",
+        demo: {
+          api: 'Ens.resolver("nick.eth")',
+          moves: [
+            ["Mainnet", "findResolver", "Address", "0xf4f1…c341"],
+            ["Mainnet", "interfaces?", "Takes", "name"],
+          ],
+        },
+        names: ["Find", "Kind"],
+        steps: [
+          ["Node", "Ask the Universal Resolver, which gives the resolver itself.", "findResolver"],
+          ["Node", "Ask it what it takes. It is no relay: the search ends.", "supportsInterface"],
         ],
       },
     ],
@@ -1773,6 +1949,59 @@ export const network = {
       },
     ],
   },
+  "reference/testing/profiles": {
+    question: "What does an app see when the wallet is not the one EIP-5792 describes?",
+    paths: [
+      {
+        label: "Ambire",
+        summary: "Send a batch without a `from`, and meet the refusal of Ambire.",
+        demo: {
+          api: "TestWallet.make({ …, like: ambire })",
+          moves: [
+            ["store", "ambire", "Like", "ambire"],
+            ["Wallet", "calls, no from", "Error", "4100", true],
+            ["Wallet", "calls + from", "Batch", "sent"],
+          ],
+        },
+        names: ["Pick", "Refuse", "Send"],
+        steps: [
+          [
+            "Program",
+            "Make a `TestWallet` with `like: TestWallet.profiles.ambire`.",
+            "like Ambire",
+          ],
+          ["Wallet", "Refuse a batch that names no `from` with code `4100`.", "4100: no from"],
+          [
+            "Wallet",
+            "Take the same batch with its `from`, and answer with an id of Ambire’s shape.",
+            "Batch taken",
+          ],
+        ],
+      },
+      {
+        label: "Rabby",
+        summary: "Ask what Rabby can batch, and go on without an answer.",
+        demo: {
+          api: "TestWallet.make({ …, like: rabby })",
+          moves: [
+            ["store", "rabby", "Like", "rabby"],
+            ["Wallet", "getCapabilities", "Error", "-32601", true],
+            ["test", ["steps", "2"], "Steps", "2"],
+          ],
+        },
+        names: ["Pick", "Ask", "Plan"],
+        steps: [
+          ["Program", "Make a `TestWallet` with `like: TestWallet.profiles.rabby`.", "like Rabby"],
+          [
+            "Wallet",
+            "Answer `-32601` to `wallet_getCapabilities`: Rabby has no EIP-5792.",
+            "No EIP-5792",
+          ],
+          ["Program", "`Tx.plan` gives one signature per payment: two for two.", "One by one"],
+        ],
+      },
+    ],
+  },
   "reference/testing/test-coinbase": {
     question: "What reaches the node when a test plays the wallet?",
     paths: [
@@ -1851,7 +2080,7 @@ export const network = {
         label: "Rejected",
         summary: "Reject the request before it reaches Anvil and verify the nonce.",
         demo: {
-          api: "TestWallet → approve: () => false",
+          api: "TestWallet.make({ …, approve: … })",
           moves: [
             ["store", "false", "Approve", "false"],
             ["Wallet", "1 wei → Bob", "Reply", "4001", true],
@@ -1862,7 +2091,7 @@ export const network = {
         steps: [
           [
             "Program",
-            "Set `approve` to return `false` for `eth_sendTransaction`.",
+            "Give an `approve` that answers `false` for `eth_sendTransaction`.",
             "approve: false",
           ],
           [

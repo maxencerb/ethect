@@ -194,7 +194,9 @@ describe("CoinbaseWallet: where a request is answered", () => {
 describe("CoinbaseWallet: what the person and the wallet say no with", () => {
   it.live("a no is 4001", () =>
     Effect.gen(function* () {
-      const { app } = yield* connected({ approve: ({ method }) => method !== "personal_sign" });
+      const { app } = yield* connected({
+        approve: ({ method }) => Effect.succeed(method !== "personal_sign"),
+      });
       assert.strictEqual(yield* codeOf(app.ask("personal_sign", hello)), 4001);
       assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
     }),
@@ -473,6 +475,8 @@ describe("CoinbaseWallet.blocked", () => {
       assert.isAtLeast(Duration.toMillis(waited), 990);
       assert.strictEqual(refused.code, -32603);
       assert.include(refused.message, "The browser blocked the popup");
+      // a signer reads there that a payment was not sent
+      assert.deepStrictEqual(refused.data, { sent: false });
       yield* coinbase.block(false);
       assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
     }),

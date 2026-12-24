@@ -115,7 +115,7 @@ anvil("CoinbaseWallet", (it) => {
       const coinbase = yield* TestCoinbase.make({
         accounts: [alice],
         chains,
-        approve: ({ method }) => method !== "eth_sendTransaction",
+        approve: ({ method }) => Effect.succeed(method !== "eth_sendTransaction"),
       });
       yield* Effect.gen(function* () {
         yield* connect;

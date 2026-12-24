@@ -46,7 +46,7 @@ From `apps/docs`:
 
 ```bash
 bun run dev                              # the site, with reload
-bun run check:snippets                   # typechecks every ts and tsx fence
+bun run check:snippets                   # typechecks every ts and tsx fence, and the READMEs
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor

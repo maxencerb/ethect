@@ -35,6 +35,7 @@ export const ReadFailure = Schema.Union([...VaultErrors, Call.Error]);
 export const DepositFailure = Schema.Union([
   Tx.Reverted.schema(VaultErrors),
   Err.schema(Tx.Dropped),
+  Err.schema(Tx.Lost),
   Err.schema(Tx.Unsupported),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
@@ -161,10 +162,13 @@ export const depositText = (failure: (typeof DepositFailure)["Type"]): string =>
         RevertPanic: ({ code }) => `The vault failed (panic ${code})`,
         // an error that `Tx.Reverted.schema` did not list crosses as this, with its data
         RevertUnknown: ({ selector }) => `The vault reverted with ${selector}`,
+        // it reverted in its block, and it is not sure why
+        TxUnexplained: ({ likely }) => (likely ? `Most likely: ${likely.message}` : "The vault refused. Try again"),
       }),
-    TxDropped: ({ replacedBy }) => (replacedBy ? "Replaced in your wallet" : "Dropped by the network"),
+    TxDropped: ({ reason }) => (reason === "cancelled" ? "You cancelled it" : "It will not be mined"),
+    TxLost: () => "Look in your wallet before you deposit again",
     TxUnsupported: ({ message }) => message,
-    TxPartial: ({ failedAt }) => `Only the calls before ${failedAt} were sent`,
+    TxPartial: ({ failedAt }) => `Only the first ${failedAt} went out`,
     SignerRejected: () => "You declined in your wallet",
     SignerError: ({ reason, cause }) =>
       reason === "InsufficientFunds"
@@ -213,6 +217,7 @@ Schema.decodeUnknownSync(Reverted)(written).reason instanceof EnforcedPause; // 
 | --- | --- |
 | an error the list names | an instance of its class, its fields read by their [Solidity types](/reference/err/schema/#how-a-field-is-written) |
 | `RevertReason`, `RevertPanic`, `RevertUnknown` | the same |
+| `TxUnexplained` | the same, and its `likely` as a reason is |
 | a custom error the list does not name | a `RevertUnknown`, with the revert data it was read from: [`Err.decode`](/reference/err/decode/) reads it as the error later |
 
 `Err.schema(Tx.Reverted)` lists no error: every custom error crosses as a
@@ -293,5 +298,5 @@ class reads the rest.
 
 - [Errors](/guides/errors/#every-failure) lists every failure, and which have a Schema.
 - [`Err.schema`](/reference/err/schema/#how-a-field-is-written) says how each Solidity type is written.
-- [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) is the Schema of what was sent, for
+- [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) is the Schema of what was sent, for
   the arguments of a command or a message.

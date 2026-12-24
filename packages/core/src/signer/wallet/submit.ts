@@ -6,7 +6,8 @@
  *                                → the hash of the transaction
  * several calls, or capabilities wallet_sendCalls({ version: "2.0.0", id, from, chainId,
  *                                                   atomicRequired: true, calls, capabilities })
- *                                → a handle: only the wallet knows its id
+ *                                → a handle: only the wallet knows its id. It holds the
+ *                                  transactions too, when the wallet names them      named.ts
  *
  * one call of a contract account eth_getCode(from), asked of the node: `account.ts`
  *                                wallet_getCapabilities, unless it is known
@@ -20,7 +21,19 @@
  * transaction's: a Safe gives the hash its owners sign. Its handle says when there is one. The
  * wallet of a key is asked nothing more, whether or not its account is upgraded (EIP-7702).
  *
- * What a wallet refuses a batch with, beyond the rows of `failures.ts`:
+ * Once it was asked, a wallet that does not clearly refuse may have sent it:
+ *
+ * | The wallet answers                                   | Failure                             |
+ * | ---------------------------------------------------- | ----------------------------------- |
+ * | a refusal: the user's, one `refused` lists, or one   | as `failures.ts` says it            |
+ * | whose words `refusals.ts` knows                      |                                     |
+ * | the revert of a call, which it ran first             | `Reverted`                          |
+ * | the network has this transaction                     | `TxLost` `"unanswered"`             |
+ * | anything else, or what cannot be read                | `TxLost` `"unanswered"`             |
+ *
+ * The one of a batch has the handle of the id that was chosen here: the wallet may know it.
+ *
+ * What a wallet refuses a batch with, beyond them:
  *
  * | The wallet answers                                   | Failure                             |
  * | ---------------------------------------------------- | ----------------------------------- |
@@ -43,27 +56,31 @@
  * `"atomic"` when each call may go alone with them. It is `"signing"` when a call is a batch alone
  * too: one of a contract account, or one that asks for a capability.
  */
-import { Effect, Predicate, Random } from "effect";
+import { Effect, Predicate } from "effect";
+import { randomBytes } from "../../crypto/random.ts";
 import { set } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Method from "../../rpc/Method.ts";
-import { creation, TxUnsupported } from "../../tx/errors.ts";
+import { changed, creation, TxLost, TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
+import { Reverted } from "../Estimate.ts";
+import * as Refusals from "../refusals.ts";
 import type { Sender } from "../service.ts";
 import type { IsContract } from "./account.ts";
 import type { Chain } from "./chain.ts";
 import { type Code, failure, refusedToSend } from "./failures.ts";
 import type { Link } from "./link.ts";
+import { named } from "./named.ts";
 import * as Request from "./request.ts";
 
 type Submit = Sender["Service"]["submit"];
 type CapabilitiesOf = Sender["Service"]["capabilities"];
 type Submission = Parameters<Submit>[0];
-type Failure = SignerRejected | TxUnsupported | SignerError;
+type Failure = SignerRejected | TxUnsupported | TxLost | Reverted | SignerError;
 
 /** The kind of the handles a wallet gives: an EIP-5792 batch id. */
 export const KIND = "eip5792";
@@ -109,22 +126,77 @@ const createsNone = (error: Method.Error, { calls }: Submission) =>
 const ONE = "send the transaction";
 const AS_ONE = "send the calls as one";
 
-/** What a wallet refused a batch with. */
-const refused = (error: Method.Error): Failure => {
-  const known = refusedToSend(AS_ONE, error);
-  if (known !== undefined) return known;
-  const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
-  const reason = unserved(error) ? "atomic" : row;
-  return reason === undefined
-    ? failure(AS_ONE)(error)
-    : unsupported(reason, `${explained[reason]}: ${error.message}`);
+/**
+ * The codes that say the request was not taken, whatever the words: it is not one the wallet
+ * reads, has a method for, or lets this page make, or it has not got the chain.
+ */
+const refused = new Set<Code>([
+  "InvalidRequest",
+  "InvalidParams",
+  "MethodNotFound",
+  "MethodNotSupported",
+  "UnsupportedMethod",
+  "Unauthorized",
+  "ChainDisconnected",
+  "UnrecognizedChain",
+]);
+
+/**
+ * Whether nothing can have been sent: the wallet refused, or never got the request. -32700 is not
+ * one of them: it may be said of what the node answered, once the transaction was signed.
+ */
+const isUnsent = (error: Method.Error): boolean => {
+  switch (error._tag) {
+    case "RpcError":
+      return (
+        refused.has(error.reason._tag) || Refusals.isUnnamed(error) || Refusals.saysNotSent(error)
+      );
+    case "CodecError":
+      return error.on === "params";
+    case "TransportError":
+      return error.reason._tag === "Unserializable";
+  }
 };
 
-/** An id for a batch: 32 random bytes in hex, as the hash a wallet would give. */
-const randomId = Effect.map(
-  Effect.all(Array.from({ length: 32 }, () => Random.nextIntBetween(0, 255))),
-  (bytes) => Hex.fromBytes(Uint8Array.from(bytes)),
-);
+const maybeSent = (cause: SignerError) => new TxLost({ reason: "unanswered", receipts: [], cause });
+
+/** What a wallet that was asked to send answered, when it is not a hash or an id. */
+const afterAsking =
+  (what: string) =>
+  (error: Method.Error): Failure => {
+    const known = refusedToSend(what, error);
+    if (known !== undefined) {
+      const isThere = known._tag === "SignerError" && known.reason === "AlreadyKnown";
+      return isThere ? maybeSent(known) : known;
+    }
+    const revert = error._tag === "RpcError" ? Refusals.revertOf(error) : undefined;
+    if (revert !== undefined) {
+      const words = revert.data === undefined && error._tag === "RpcError" && { cause: error };
+      return new Reverted({ ...revert, ...words });
+    }
+    const said = failure(what)(error);
+    return isUnsent(error) ? said : maybeSent(said);
+  };
+
+/** The same for a batch, which has rows of its own, and a handle to ask the wallet about. */
+const afterAskingBatch =
+  (handle: Tx.Handle) =>
+  (error: Method.Error): Failure => {
+    const known = refusedToSend(AS_ONE, error);
+    const row = error._tag === "RpcError" ? rows[error.reason._tag] : undefined;
+    const reason = known !== undefined ? undefined : unserved(error) ? "atomic" : row;
+    if (reason !== undefined) {
+      return unsupported(reason, `${explained[reason]}: ${error.message}`);
+    }
+    const failure = afterAsking(AS_ONE)(error);
+    return failure._tag === "TxLost" ? changed(failure, { pending: handle }) : failure;
+  };
+
+/**
+ * An id for a batch: 32 random bytes in hex, as the hash a wallet would give. Whoever guesses one
+ * can use it first, and the wallet refuses the batch: the bytes are those a key can be made of.
+ */
+const randomId = Effect.map(randomBytes(32), Hex.fromBytes);
 
 /** The transaction fields of each call. A list has one set per call. */
 const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | undefined> =>
@@ -134,8 +206,7 @@ const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | unde
 const refusedAlone =
   (request: Submission) =>
   (error: Method.Error): Failure => {
-    const known = refusedToSend(ONE, error);
-    if (known !== undefined) return known;
+    if (refusedToSend(ONE, error) !== undefined) return afterAsking(ONE)(error);
     if (createsNone(error, request)) return noCreation(error);
     const fields = Object.keys(set(fieldsOf(request)[0])).join(", ");
     return fields !== "" && error._tag === "RpcError" && error.reason._tag === "UnsupportedMethod"
@@ -146,7 +217,7 @@ const refusedAlone =
             `The wallet may decide the fields of a transaction itself, and ${fields} is set`,
           ),
         )
-      : failure(ONE)(error);
+      : afterAsking(ONE)(error);
   };
 
 /**
@@ -212,6 +283,7 @@ export const make = (
       );
     }
     const id = request.id ?? (yield* randomId);
+    const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
     const sent = wallet(
       Wallet.sendCalls({
         version: "2.0.0",
@@ -223,12 +295,13 @@ export const make = (
         ...(request.capabilities === undefined ? {} : { capabilities }),
       }),
     ).pipe(
-      Effect.map((answer) => answer.id),
       // the wallet has this batch already: asked again, it is the same one
-      Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed(id)),
-      Effect.mapError(refused),
+      Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed({ id })),
+      Effect.mapError(afterAskingBatch(handle)),
     );
-    return { _tag: "Handle", kind: KIND, id: yield* chain.on(chainId, sent), from, chainId };
+    const answer = yield* chain.on(chainId, sent);
+    const hashes = named(answer, chainId);
+    return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
   });
 
   /** Whether the account is a contract, whose wallet takes each of its calls as a batch. */

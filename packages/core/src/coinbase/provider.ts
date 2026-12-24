@@ -22,8 +22,9 @@
  * it was asked with: another tab may have disconnected, or connected again
  * ```
  */
-import { Deferred, Effect, Equal, Exit, Option, Predicate, Schema, Semaphore } from "effect";
+import { Deferred, Effect, Equal, Option, Predicate, Schema, type Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Emitter } from "../internal/emitter.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -32,19 +33,18 @@ import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { layer as http } from "../transport/http.ts";
 import type { Params } from "../transport/jsonRpc.ts";
+import * as Made from "../transport/made.ts";
 import { Transport } from "../transport/service.ts";
 import {
-  ended,
   type Failure,
   internal,
   Refused,
   rejected,
   sent,
-  thrown,
   unauthorized,
   unsupported,
 } from "./failures.ts";
-import { type Kept, nodeOf, none, type Session } from "./kept.ts";
+import { make as keeping, nodeOf, none, type Session } from "./kept.ts";
 import * as Protocol from "./protocol.ts";
 import * as Sealing from "./sealing.ts";
 import type { Conversation, Windows } from "./windows.ts";
@@ -161,8 +161,8 @@ const capabilities = (
   });
 
 /** What a change of the session is to who listens to the provider. */
-export const told =
-  ({ emit }: Emitter) =>
+const told =
+  (emit: Emitter["emit"]) =>
   (before: Session, after: Session): void => {
     if (before.accounts.join() !== after.accounts.join()) {
       emit("accountsChanged", writtenAccounts(after.accounts));
@@ -192,9 +192,9 @@ const isSame = (one: Request, other: Request) =>
 export const make = Effect.fnUntraced(function* (options: {
   readonly chains: ReadonlyArray<number>;
   readonly first: number;
-  readonly kept: Kept;
+  /** Where the session is in the store. */
+  readonly key: string;
   readonly windows: Windows;
-  readonly events: Emitter;
 }): Effect.fn.Return<
   {
     readonly provider: Eip1193.Provider;
@@ -202,9 +202,11 @@ export const make = Effect.fnUntraced(function* (options: {
     readonly cancel: Effect.Effect<void>;
   },
   never,
-  HttpClient.HttpClient
+  HttpClient.HttpClient | KeyValueStore | Scope.Scope
 > {
-  const { events, kept, windows } = options;
+  const { windows } = options;
+  const { emit, provider } = yield* Made.make((method, params) => answer({ method, params }));
+  const kept = yield* keeping(options.key, none(options.first), told(emit));
   const context = yield* Effect.context<HttpClient.HttpClient>();
   const oneHandshake = Semaphore.makeUnsafe(1).withPermits(1);
 
@@ -470,15 +472,6 @@ export const make = Effect.fnUntraced(function* (options: {
       if (!passing.includes(true)) return Effect.void;
       return passing.includes(false) ? dropped : give;
     }),
-    provider: {
-      on: events.on,
-      removeListener: events.removeListener,
-      request: ({ method, params }) =>
-        Effect.runPromiseWith(context)(
-          Effect.exit(answer(params === undefined ? { method } : { method, params })),
-        ).then((exit) =>
-          Exit.isSuccess(exit) ? exit.value : Promise.reject(thrown(ended(exit.cause))),
-        ),
-    },
+    provider,
   };
 });

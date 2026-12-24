@@ -1,0 +1,170 @@
+---
+title: Ens.records
+description: The calls that write the records of a name. The resolver of the name is found first, and each call is the one it takes.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Writes the records of a name: its text records and its address. `Ens.records` finds the resolver
+of the name and gives the calls it takes. [`Tx.send`](/reference/tx/send/) sends them.
+
+A content hash, or an address on another chain, is written
+[with the resolver](/reference/ens/resolver/#a-record-ensrecords-does-not-write).
+
+## Usage
+
+```ts {21-23}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+// A record is written where it is read: one mainnet transport for the two.
+const App = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
+    Layer.merge(Ens.layer(), Signer.privateKey(key)),
+  ),
+).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const receipt = await Effect.gen(function* () {
+  // Nothing is sent by this: a call is data.
+  const records = yield* Ens.records("alice.eth");
+  return yield* Tx.send(
+    records.setText("url", "https://alice.example"),
+  );
+}).pipe(Effect.provide(App), Effect.runPromise);
+```
+
+The examples below leave the layers out.
+
+### Several records
+
+A list of calls is sent as one list: [one signature or several](/reference/tx/send/#several-calls),
+as the signer can.
+
+```ts {7-11}
+import { Effect } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const profile = Effect.gen(function* () {
+  const records = yield* Ens.records("alice.eth");
+  yield* Tx.send([
+    records.setAddress(yield* Signer.address),
+    records.setText("com.github", "alice"),
+    records.setText("description", ""), // an empty value removes the record
+  ]);
+});
+```
+
+### The account may not write
+
+With a key, `Tx.send` finds out before it sends anything. In front of a wallet, run
+[`Tx.simulate`](/reference/tx/simulate/) on the calls first. A resolver of ENSv2 says why it
+refuses, one of ENSv1 does not.
+
+```ts {8-12}
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const setUrl = (name: string, url: string) =>
+  Effect.gen(function* () {
+    const records = yield* Ens.records(name);
+    return yield* Tx.send(records.setText("url", url)).pipe(
+      Effect.as("written"),
+      Effect.catchTag("TxReverted", ({ reason }) =>
+        Effect.succeed(
+          reason instanceof Ens.EACUnauthorizedAccountRoles
+            ? `${reason.account} may not write the text records of ${name}`
+            : `This account may not write the records of ${name}`,
+        ),
+      ),
+    );
+  });
+```
+
+## Returns
+
+`Effect<Ens.Records, Ens.Error | Transport.Error, Ens.Ens>`
+
+| `Ens.Records` | Is |
+| --- | --- |
+| `resolver` | the address the calls are sent to |
+| `setText(key, value)` | the call that writes a text record. The [usual keys](/reference/ens/text/#key) are those `Ens.text` reads. An empty value removes the record |
+| `setAddress(address)` | the call that writes the address of the name on Ethereum. The zero address removes it |
+
+Both give a [`Call.Write`](/reference/call/#what-a-call-is). Its error is
+`Ens.EACUnauthorizedAccountRoles`.
+
+## Parameters
+
+### name
+
+- **Type:** `string`
+
+The name, as it was typed. It is [normalised](/reference/ens/#a-name-is-normalised-first) before
+it is hashed.
+
+## EACUnauthorizedAccountRoles
+
+What a resolver of ENSv2 reverts with when the account may not write the record. It is the
+`reason` of the `TxReverted` that `Tx.send` fails with.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `account` | `Address.Address` | the account that was refused |
+| `roleBitmap` | `bigint` | the role it lacks |
+| `resource` | `bigint` | what the role was checked on, as the resolver numbers it |
+
+## Behavior
+
+- **ENSv1 and ENSv2 write differently, and this picks.** A resolver of ENSv1 takes the hash of
+  the name, one of ENSv2 the name itself. [`Ens.resolver`](/reference/ens/resolver/) says which.
+- **The calls go where your program sends.** They hold the address of the resolver, and no
+  chain. `Tx.send` uses the transport of the program, not the one of the names: it has to be
+  the same chain.
+- **Who may write is the resolver's rule.** The table is in
+  [Write a record](/guides/names/#write-a-record).
+- **A resolver may have the functions, and refuse to write.** The one of `jesse.base.eth` does,
+  and so do some from before 2020: `Ens.records` gives the calls, and `Tx.send` fails with
+  `TxReverted`.
+- **A record read right after is the new one.** `Tx.send` waits for the block, and a lookup is
+  read at the latest one.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `EnsError` | `"InvalidName"` | the name does not normalise: nothing was sent |
+| `EnsError` | `"Resolver"` | the name has no resolver |
+| `EnsError` | `"Resolver"` | the resolver has no function that `Ens.records` knows: its records are kept elsewhere, or it is from before 2020 |
+| `EnsError` | `"Resolver"` | there is no Universal Resolver at the address of the layer |
+| [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
+| [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+The `Transport` of [the layer](/reference/ens/layer/) is asked for the resolver, through
+[`Call.Reader`](/reference/call/reader/). Sending is [`Tx.send`](/reference/tx/send/#under-the-hood).
+
+<Requests>
+  <Phase when='`Ens.records("alice.eth")`: what `Ens.resolver` reads'>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data }, "latest")'>`findResolver(name)`</Request>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>how it takes a record</Request>
+  </Phase>
+  <Phase when='`records.setText("url", value)`, sent' apart>
+    <Case when="a resolver of ENSv1">`setText(bytes32 node, string key, string value)`</Case>
+    <Case when="a resolver of ENSv2">`setText(bytes name, string key, string value)`</Case>
+  </Phase>
+  <Phase when="`records.setAddress(address)`, sent" apart>
+    <Case when="a resolver of ENSv1">`setAddr(bytes32 node, address a)`</Case>
+    <Case when="a resolver of ENSv2">`setAddress(bytes name, uint256 coinType, bytes value)`, with coin type 60</Case>
+  </Phase>
+</Requests>

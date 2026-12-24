@@ -71,7 +71,9 @@ everyTransport("Ev.pages", (it) => {
         [seen[0]!.fromBlock, seen[0]!.toBlock, values(seen[0]!.events)],
         [first, head, [1, 2]],
       );
+      // each one is given before the next is mined: two that come together are one page
       yield* Chain.mine();
+      yield* until(2);
       yield* mint(bob, 3n);
       yield* until(3);
       assert.deepStrictEqual(
@@ -184,8 +186,11 @@ anvil("Ev.pages over a node that refuses a wide range", (it) => {
         Refusing.over({ maxRange: 5 }),
       );
       yield* when(() => seen.at(-1)?.toBlock === head);
-      assert.isTrue(seen.every((page) => page.toBlock - page.fromBlock < 5n));
-      assert.isAbove(seen.length, 4);
+      // the blocks next to the head are read one by one, and no width is refused for them
+      const past = seen.filter((page) => page.toBlock <= head - 8n);
+      assert.isTrue(past.every((page) => page.toBlock - page.fromBlock < 5n));
+      assert.strictEqual(past.at(-1)!.toBlock, head - 8n);
+      assert.isAtLeast(past.length, 3);
       assert.strictEqual(seen[0]!.fromBlock, 0n);
       yield* assertFollowing(seen);
       assert.deepStrictEqual(

@@ -10,18 +10,18 @@
  * | a receipt `blockNumber`, `gasUsed` as numbers | the same quantities                |
  * | no `receipts`                                 | no receipt                         |
  * | an `id` that is no string, no `chainId`       | left out: the handle knows both    |
+ * | what else is in another shape, but a receipt  | left out                           |
  * | a key set to `undefined`                      | an absent key                      |
  *
- * Still refused: no `status`, or a receipt without a 32-byte `transactionHash`.
- * Its hashes are what a wait reads.
+ * Still refused: no `status`, or a receipt that lacks one of its fields.
  */
-import { Effect, Schema, SchemaGetter } from "effect";
+import { Schema, SchemaGetter } from "effect";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Log from "../chain/Log.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as TransactionReceipt from "../chain/Receipt.ts";
-import * as WalletCapabilities from "./WalletCapabilities.ts";
-import { bigintFromNumber, emptyIfAbsent, optional } from "../../../internal/schema.ts";
+import { attached } from "../../../internal/attached.ts";
+import { bigintFromNumber, emptyIfAbsent, unread } from "../../../internal/schema.ts";
 
 // A number of a receipt: in hex, as EIP-5792 writes it, or a JSON number, as Ambire writes a
 // block number. Encoded in hex.
@@ -55,11 +55,6 @@ const statusSchema = Schema.Union([Schema.Number, Schema.Literals(["PENDING", "C
   }),
 );
 
-// What the handle already knows: nothing reads it. It is kept when it is in the shape EIP-5792
-// gives it, and left out otherwise, never refused. Ambire's `id` is an object.
-const unread = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
-
 /**
  * Where a batch stands.
  *
@@ -73,16 +68,17 @@ const unread = <S extends Schema.Top>(schema: S) =>
  * - `id`, `chainId`: the batch and its chain, which whoever asked knows. They
  *   are there when the wallet sends them as EIP-5792 does.
  *
- * `version` and `atomic` are read when the wallet sends them. One that leaves
- * them out still says where its batch stands.
+ * What a wallet leaves out, or sends in another shape, is an absent key: it
+ * still says where its batch stands.
  */
 export const schema = Schema.Struct({
-  version: optional(Schema.String),
+  version: unread(Schema.String),
+  // Ambire's is an object
   id: unread(Schema.String),
   chainId: unread(Quantity.numberSchema),
   status: statusSchema,
-  atomic: optional(Schema.Boolean),
+  atomic: unread(Schema.Boolean),
   receipts: emptyIfAbsent(receiptSchema),
-  capabilities: optional(WalletCapabilities.schema),
+  capabilities: attached,
 });
 export type CallsStatus = typeof schema.Type;

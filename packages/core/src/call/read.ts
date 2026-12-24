@@ -5,7 +5,7 @@
 import { Cache, Context, Effect, type Fiber, Predicate, Result } from "effect";
 import { type Failed, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
-import { about, decode as revertOf } from "../contract/internal/error.ts";
+import { about, read as revertOf } from "../contract/internal/error.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
 import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
@@ -115,7 +115,7 @@ const failing = (call: Internal.Any, failure: object): Internal.Any => {
  * is made here, when a read fails, and says of which call it is.
  */
 export const failureOf = (call: Internal.Any, revert: Revert.Unknown): unknown =>
-  about(revertOf(Internal.errorsOf(call), revert.data), failing(call, revert));
+  about(revertOf(Internal.errorsOf(call), revert), failing(call, revert));
 
 /**
  * An `AbiError` of the function says of which call it is. The error of a type of your own is the

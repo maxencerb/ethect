@@ -30,10 +30,11 @@ const user = (...refused: ReadonlyArray<string>) => {
   const prompts: Array<string> = [];
   return {
     prompts,
-    approve: ({ method }: { readonly method: string }) => {
-      prompts.push(method);
-      return !refused.includes(method);
-    },
+    approve: ({ method }: { readonly method: string }) =>
+      Effect.sync(() => {
+        prompts.push(method);
+        return !refused.includes(method);
+      }),
   };
 };
 
@@ -247,7 +248,7 @@ anvil("Signer.wallet: several calls", (it) => {
     }),
   );
 
-  it.effect("say dropped when the transaction left the pool", () =>
+  it.effect("say nothing sure when the transaction left the pool", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
       const wallet = yield* TestWallet.make({ accounts: [alice] });
@@ -263,8 +264,11 @@ anvil("Signer.wallet: several calls", (it) => {
       if (pending._tag !== "Handle") return;
       const queued = yield* Eth.getBlockByNumber("pending", false);
       yield* Chain.drop(queued!.transactions[0]!);
-      assert.deepStrictEqual(yield* signer.status(pending), { _tag: "dropped" });
-      // a batch the wallet never had is not one it dropped: it cannot say where that one stands
+      // the wallet gave up on it, which proves nothing: it may still be mined
+      const gaveUp = yield* Effect.flip(signer.status(pending));
+      assert.strictEqual(tagged(gaveUp), "SignerError UnknownBatch");
+      assert.include(gaveUp.message, "gave up on the batch");
+      // nor can it say where a batch it never had stands
       const unknown = yield* Effect.flip(signer.status({ ...pending, id: "0x00" }));
       assert.strictEqual(tagged(unknown), "SignerError UnknownBatch");
     }),
@@ -572,11 +576,13 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.notInclude(yield* asked(elsewhere), "eth_signTypedData_v4");
     }),
   );
+});
 
+everyPushTransport("Signer.wallet over a provider that relays to a node", (it) => {
   it.effect("signs a transaction that the node then takes, with the nonce it has", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const signer = yield* over(wallet.provider);
+      // most wallets have no `eth_signTransaction`, `TestWallet` included: the node signs here
+      const signer = yield* over(yield* WalletProvider.make);
       yield* Chain.transfer;
       const signed = yield* signer.signTransaction(
         alice,
@@ -599,9 +605,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.strictEqual((yield* Chain.mined(signed.hash)).from, alice);
     }),
   );
-});
 
-everyPushTransport("Signer.wallet over a provider that relays to a node", (it) => {
   it.effect("sends a transaction that is mined, and signs a message", () =>
     Effect.gen(function* () {
       const signer = yield* over(yield* WalletProvider.make);

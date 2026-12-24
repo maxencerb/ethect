@@ -23,7 +23,7 @@ import * as Err from "../contract/Err.ts";
 import type * as Fn from "../contract/Fn.ts";
 import { Data as Bound, Write } from "../contract/internal/bound.ts";
 import { define } from "../contract/internal/define.ts";
-import { type Explain, type Found, Why } from "../contract/internal/error.ts";
+import { type Explain, type Found, type Hidden, Why } from "../contract/internal/error.ts";
 import { type Definition, nothing, type Outputs, TypeId } from "../contract/internal/function.ts";
 import { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, Values } from "../internal/abi.ts";
@@ -34,7 +34,6 @@ import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { call as ethCall, simulateV1 } from "../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
-import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
@@ -327,11 +326,12 @@ const TELLING = ("0x" +
 /** How the last of `calls` fails, run in order on a state. Nothing when it succeeds. */
 const failureOf = (
   calls: ReadonlyArray<TransactionRequest.TransactionRequest>,
-  block: BlockId.BlockId,
+  { block, blockOverride }: Pick<Hidden, "block" | "blockOverride">,
   state: StateOverride.StateOverride | undefined,
 ): Effect.Effect<Found, Transport.Error, Transport.Transport> =>
   calls.length === 1
-    ? ask(ethCall(calls[0]!, block, state)).pipe(
+    ? // params are positional: a state override comes before that of the block
+      ask(ethCall(calls[0]!, block, state ?? (blockOverride && {}), blockOverride)).pipe(
         Effect.as(silent),
         Effect.catchTag("RpcError", (cause) =>
           Effect.succeed<Found>(
@@ -344,12 +344,20 @@ const failureOf = (
     : Effect.map(
         ask(
           simulateV1(
-            { blockStateCalls: [{ ...(state && { stateOverrides: state }), calls }] },
+            {
+              blockStateCalls: [
+                {
+                  ...(blockOverride && { blockOverrides: blockOverride }),
+                  ...(state && { stateOverrides: state }),
+                  calls,
+                },
+              ],
+            },
             block,
           ),
         ),
-        ([simulated]) => {
-          const last = simulated?.calls.at(-1);
+        (blocks) => {
+          const last = blocks.at(-1)?.calls.at(-1);
           return last && last.status !== "success" ? outcome(last) : silent;
         },
       );
@@ -369,36 +377,38 @@ const failureOf = (
  *                                       it runs at another address
  *     it does not, or is refused        not known
  *
- * A mined one that passes when it is run again: eth_getCode in its own block, and nothing else.
+ * A mined one: eth_getCode in its own block. Then the same call once more, before its block and
+ * after it, as every transaction that reverted is run again.
  * ```
  */
 const explain: Explain = Effect.fnUntraced(
-  function* ({ from, call, before, block, mined, stateOverride }) {
+  function* ({ from, call, before, mined, stateOverride, ...on }) {
     if (call.to !== factory || call.data.length <= SALTED) return silent;
     const at = yield* addressOf(call.data);
     const again = before.some(({ to, data }) => to === factory && data === call.data);
-    if (again || (yield* ask(getCode(at, mined ?? block))) !== "0x") {
+    if (again || (yield* ask(getCode(at, mined?.number ?? on.block))) !== "0x") {
       return { reason: new AlreadyDeployed({ at }) };
     }
-    if (mined !== undefined) return silent;
     const sent = before.map((each) => transaction(from, each));
     const own = stateOverride?.[factory];
-    const { data } = yield* failureOf([...sent, transaction(from, call)], block, {
-      ...stateOverride,
-      [factory]: { ...own, code: TELLING },
-    });
-    if (data !== "0x") return { data };
+    const telling = { ...stateOverride, [factory]: { ...own, code: TELLING } };
+    const told: Found = yield* mined === undefined
+      ? Effect.map(failureOf([...sent, transaction(from, call)], on, telling), ({ data }) => ({
+          data,
+        }))
+      : mined.again(telling);
+    if (told.data !== "0x") return told;
     const { value } = call;
     const creation = { to: undefined, data: `0x${call.data.slice(SALTED)}`, value } as const;
     // the factory pays for it with what it was sent, which it does not have here
     const { cause } = yield* failureOf(
       [...sent, transaction(factory, creation)],
-      block,
+      on,
       value > (own?.balance ?? 0n)
         ? { ...stateOverride, [factory]: { ...own, balance: value } }
         : stateOverride,
     );
-    return cause ? { cause } : silent;
+    return { ...told, ...(cause && { cause }) };
   },
   // a node that cannot say leaves the reason unknown: the revert is what matters
   Effect.catch(() => Effect.succeed(silent)),

@@ -1,11 +1,13 @@
 import { afterAll, assert, describe, layer } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { type Address, Erc20, Hex, Tx } from "../../src/index.ts";
+import { Abi, type Address, Contract, Erc20, Hex, Tx } from "../../src/index.ts";
 import { runtime } from "../../src/internal/bytecode/Executor.ts";
 import { Probe } from "../contract/definitions.ts";
 import { fieldsOf } from "../contract/logs.ts";
 import * as CompiledPool from "../fixtures/contracts/Pool.ts";
 import * as CompiledProbe from "../fixtures/contracts/Probe.ts";
+import * as CompiledToken from "../fixtures/contracts/Token.ts";
+import * as CompiledWrapped from "../fixtures/contracts/Wrapped.ts";
 import { Pool } from "../tx/simulate/kit.ts";
 import { Eth, Web3 } from "../../src/rpc.ts";
 import { Http, httpUrl, report, summary } from "./harness.ts";
@@ -18,6 +20,7 @@ if (httpUrl !== undefined) afterAll(() => console.log(summary()));
 
 const sender = "0x5a17e23ab9c4d7f18e06b3c2a9d4f5e6071829ab" as Address.Address;
 const probe = "0x9c0be5a7d1f24e63b8a05d7c21e4f6a3b9d80c17" as Address.Address;
+const coin = "0x3b7d15f0c92ae684d1f7e05ab86c42d9e13f7a06" as Address.Address;
 const stateOverride = {
   [probe]: { code: CompiledProbe.runtime },
   [sender]: { balance: 10n ** 18n },
@@ -166,6 +169,55 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         assert.deepStrictEqual(deployed.results, [0n, 7n]);
         assert.strictEqual(deployed.gas?.length, 2);
         report.notes.add("a contract sender: simulateV1");
+      }),
+    );
+
+    it.effect("previews what calls give and take, and what somebody else may take after them", () =>
+      Effect.gen(function* () {
+        // ether as a token: its `deposit` has no `Transfer`, and `sell` gives ether back
+        const Wrapped = Contract.make(
+          Abi.parse(["function deposit(address to) payable", "function sell(uint256 value)"]),
+        );
+        const previewed = yield* ifServed(
+          "preview",
+          Tx.preview(
+            [
+              Wrapped(probe).deposit(sender).pipe(Tx.value(50n)),
+              Wrapped(probe).sell(20n),
+              Erc20(coin).approve(probe, 7n),
+            ],
+            {
+              from: sender,
+              metadata: true,
+              stateOverride: {
+                ...stateOverride,
+                [probe]: { code: CompiledWrapped.runtime },
+                [coin]: { code: CompiledToken.runtime },
+              },
+            },
+          ),
+        );
+        if (previewed === undefined) return;
+        const eth = 10n ** 18n;
+        assert.deepStrictEqual(previewed.changes, [
+          { _tag: "Ether", before: eth, after: eth - 30n, diff: -30n },
+          {
+            _tag: "Token",
+            token: probe,
+            before: 0n,
+            after: 30n,
+            diff: 30n,
+            symbol: "WRAP",
+            decimals: 18,
+          },
+        ]);
+        assert.deepStrictEqual(
+          previewed.approvals.map((approval) => [approval._tag, approval.token, approval.spender]),
+          [["Token", coin, probe]],
+        );
+        assert.deepStrictEqual(previewed.unread, []);
+        assert.strictEqual(previewed.gas.length, 3);
+        report.notes.add("preview: served, with the fees of the calls in no balance");
       }),
     );
 

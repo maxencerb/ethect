@@ -127,6 +127,9 @@ node of that chain, and sends for that chain.
   Base takes one `Transport.on(base)`, at the end.
 - **By the chain, or by its id.** `Transport.on(8453)` is the same: the chain can come from a
   route, a form or the wallet, as a number.
+- **A layer that takes a transport** gets the node of a chain from
+  [`Transport.fromChains(mainnet)`](/reference/transport/chains/#fromchains): the names of ENS, on
+  the mainnet your app already reads.
 - **Each chain has its own blocks and its own nonces.** A key that signs on two chains has a
   counter on each.
 - **Inside it, the node is on that chain.** The node you gave for Base is asked its chain id
@@ -240,6 +243,7 @@ Each chain has its node, and the wallet is asked only to sign.
     <Request to="wallet" method="eth_chainId">verify that the wallet switched to Base</Request>
     <Request to="wallet" method="eth_sendTransaction">the prompt to sign</Request>
     <Request to="node" label="node of Base" method="eth_getTransactionReceipt" repeat="then at each block of Base, until it is in one">asked first</Request>
+    <Request to="node" label="node of Base" method="eth_getTransactionByHash">once, while it is in no block: its nonce and what it carries</Request>
   </Phase>
 </Requests>
 

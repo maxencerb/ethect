@@ -16,7 +16,7 @@ import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
 
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   // the Safe, before the wallets of the browser
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
@@ -191,8 +191,9 @@ export const progress = (pending: Tx.Pending) =>
     ),
   );
 
+// No calls: after a reload the page has the pending alone.
 const paid = (pending: Tx.Pending) =>
-  Effect.match(settled(pending), {
+  Effect.match(settled(pending, []), {
     onSuccess: () => "Paid",
     onFailure: ({ message }) => message,
   });
@@ -207,7 +208,7 @@ import { SafeApp } from "@ethect/core/safe";
 
 // The file of "Let the user pick a wallet", with the lines that are marked.
 const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.layer()),
+  Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(mainnet)),
@@ -312,6 +313,8 @@ export const signIn = (message: string) =>
   with `SignerError`, and says to close that window first.
 - **Check any other message with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, which asks
   the Safe. It is the signature of a contract: recovering an address from it gives a wrong one.
+
+To send from a Safe in your own page or a server, see [Send from a Safe](/guides/send-from-a-safe/).
 
 ## Test it
 

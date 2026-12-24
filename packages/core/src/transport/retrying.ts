@@ -19,6 +19,12 @@
  * go. What a node or a wallet signs itself, a method that asks a person and one that nobody listed
  * go on only when the member certainly did not take them (`isUntaken`): a second one would sign
  * another transaction.
+ *
+ * One rule more for what sends: `eth_sendRawTransaction` and `eth_sendUserOperation`. A member that
+ * gave no answer may have what it was given, and then what another one refuses says nothing of it:
+ * its failure stays the result, unless one after it takes the same. `signer/refusals.ts` tells a
+ * refusal from no answer, here and for the signer. What is not known to be a refusal is no answer:
+ * the next one is asked, unless a `when` of the program says otherwise.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isUntaken } from "./failures.ts";
@@ -27,11 +33,19 @@ import type { Strategy } from "./merged.ts";
 import { isForAny } from "./methods.ts";
 import { isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { isRefusal, isUnknown } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
 export type { Retrying } from "./Transport.ts";
+
+/** The methods that hand over something signed, which is paid for once it is taken. */
+const sends: ReadonlySet<string> = new Set([
+  "eth_sendRawTransaction",
+  "eth_sendRawTransactionSync",
+  "eth_sendUserOperation",
+]);
 
 const defaultCooldown = Duration.seconds(30);
 
@@ -43,7 +57,6 @@ export const retrying = (
   options: Retrying | undefined,
   first: (ready: ReadonlyArray<Member>) => Effect.Effect<Member>,
 ): Strategy => {
-  const when = options?.when ?? isNodeFailure;
   const cooldown = Duration.toMillis(
     Option.getOrElse(
       Duration.fromInput(options?.cooldown ?? defaultCooldown),
@@ -54,36 +67,50 @@ export const retrying = (
     /** Until when each member that failed cools down, in milliseconds. */
     const until = new Map<number, number>();
 
-    /** `late` is the failure of a member before that said nothing in time. */
+    /** `kept` is what a member before failed with, when it says more than what comes after it. */
     const asked = (
       order: ReadonlyArray<Member>,
       at: number,
       request: Request,
-      late?: Error,
+      kept?: Error,
     ): Effect.Effect<unknown, Error> => {
       const member = order[at]!;
-      const failed = (error: Error, taken: boolean): Effect.Effect<unknown, Error> => {
+      const failed = (
+        error: Error,
+        taken: boolean,
+        given: boolean,
+      ): Effect.Effect<unknown, Error> => {
+        // It may have what was signed. Words that nobody knows may be a refusal: they say less.
+        const isSend = sends.has(request.method);
+        const isLost = given && isSend && !isRefusal(error, request.method);
+        const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
+        const last = isLost && !isUnknown(error) ? error : (kept ?? silent);
+        const isNext = options?.when?.(error) ?? (isLost || isNodeFailure(error));
         // A member on another chain is a mistake in the list, and no failure of a node.
-        if (isMismatch(error) || !when(error)) return Effect.fail(error);
-        const silent = late ?? (error.reason._tag === "Timeout" ? error : undefined);
+        if (isMismatch(error) || !isNext) {
+          return Effect.fail((isSend ? last : undefined) ?? error);
+        }
         return Effect.flatMap(Clock.currentTimeMillis, (now) => {
-          if (cooldown > 0) until.set(member.index, now + cooldown);
+          // a node that refuses in its own words answers all the same
+          if (cooldown > 0 && !(isLost && isUnknown(error))) {
+            until.set(member.index, now + cooldown);
+          }
           if (taken) return Effect.fail(error);
           return at + 1 < order.length
-            ? asked(order, at + 1, request, silent)
-            : Effect.fail(silent ?? error);
+            ? asked(order, at + 1, request, last)
+            : Effect.fail(last ?? error);
         });
       };
       const forAny = isForAny(request.method);
       const sent = Effect.suspend(() => member.request(request)).pipe(
         Effect.tap(() => Effect.sync(() => until.delete(member.index))),
-        Effect.catch((error) => failed(error, !forAny && !isUntaken(error))),
+        Effect.catch((error) => failed(error, !forAny && !isUntaken(error), true)),
       );
       // A member that could not say its chain was sent nothing.
       return forAny
         ? sent
         : Effect.matchEffect(hereOf(member) ?? Effect.void, {
-            onFailure: (error) => failed(error, false),
+            onFailure: (error) => failed(error, false, false),
             onSuccess: () => sent,
           });
     };

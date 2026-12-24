@@ -1,0 +1,135 @@
+---
+title: The queue of a Safe (SafeQueue)
+description: Where the transactions of a Safe wait for its owners. Safe's own service, one of yours, or the memory of a program.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Where the transactions of a Safe wait for its owners. A layer says which queue:
+[`Safe.signer`](/reference/safe/signer/), [`Safe.propose`](/reference/safe/propose/) and
+[`Safe.status`](/reference/safe/status/) use the one in context.
+
+```ts {8-11}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { SafeQueue } from "@ethect/core/safe";
+
+// What is proposed here is what the owners see in Safe{Wallet}.
+const Queue = Layer.unwrap(
+  Effect.map(Config.Redacted("SAFE_API_KEY"), (apiKey) =>
+    SafeQueue.layer({
+      apiKey,
+      origin: { name: "Payroll", url: "https://example.com" }, // your app, as the owners see it
+    }),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`SafeQueue.layer(options?)`](#layer) | layer | Safe's own service, the one of Safe\{Wallet}, or one of yours. |
+| [`SafeQueue.memory`](#memory) | layer | The memory of this program. |
+| [`SafeQueue.SafeQueue`](#the-service) | service | A queue: `put`, `get` and `waiting`. |
+| [`SafeQueue.Error`](#failures) | error | The queue did not do what it was asked. |
+| [`SafeQueue.Options`](#layer) | type | Which service, and what it is told. |
+| [`SafeQueue.Origin`](#layer) | type | The `name` and the `url` of an app. |
+| [`SafeQueue.Entry`](#safequeueentry) | type | What a queue holds of a transaction. |
+
+## layer
+
+- **Type:** `(options?: SafeQueue.Options) => Layer<SafeQueue, never, HttpClient>`
+
+Safe's own service, for every chain it serves. It is asked nothing until a transaction is proposed or
+looked for.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes few requests: enough to try, not for production |
+| `url` | `string` or `Redacted<string>`, optional | the address of a service of your own, or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
+| `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
+
+- **The key goes to Safe's own hosts only**, `api.safe.global` and `api.5afe.dev`, over https. With a
+  `url` of yours it is not sent.
+- **Neither the key nor a secret URL is ever written**: in no failure, no log and no span.
+- **In a page, do not set the key.** Whatever is in a page is public. Set the `url` of a route of your
+  server that adds it, such as [`server.ts`](/guides/send-from-a-safe/#in-a-page).
+
+## memory
+
+- **Type:** `Layer<SafeQueue>`
+
+Kept by this program, and gone with it. It is for a Safe with a threshold of one, for signatures you
+[pass by hand](/reference/safe/propose/#pass-it-by-hand), and for a test.
+
+```ts {6}
+import { Layer, type Redacted } from "effect";
+import { type Address, Signer } from "@ethect/core";
+import { Safe, SafeQueue } from "@ethect/core/safe";
+
+const alone = (safe: Address.Address, key: Redacted.Redacted<string>) =>
+  Safe.signer(safe).pipe(Layer.provide([Signer.privateKey(key), SafeQueue.memory]));
+```
+
+## The service
+
+`SafeQueue.SafeQueue` has three functions. Implement them to keep the transactions in a database of
+yours.
+
+| Field | Type | Does |
+| --- | --- | --- |
+| `put` | `(entry: SafeQueue.Entry) => Effect<void, SafeQueue.Error>` | keeps a transaction, or adds the signatures that are new to the one it has. A failure says that it does not have it. When it may, say it with `mayHaveIt: true` |
+| `get` | `({ safe, chainId, safeTxHash }) => Effect<SafeQueue.Entry, SafeQueue.Error>` | the transaction of a hash, or `"NotFound"` |
+| `waiting` | `({ safe, chainId }) => Effect<ReadonlyArray<SafeQueue.Entry>, SafeQueue.Error>` | those that were not executed. It may give more: `Safe.waiting` asks the Safe |
+
+A queue does not have to be trusted: [what it gives is checked](/reference/safe/sign/#behavior).
+
+### SafeQueue.Entry
+
+What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without what is read from it: no
+`calls`, and no `since`.
+
+## Failures
+
+`SafeQueue.Error` is a tagged error: its `_tag` is `"SafeQueueError"`.
+
+| `reason` | When | What to do |
+| --- | --- | --- |
+| `"Unauthorized"` | the service wants a key, or refuses yours | give one, or a new one |
+| `"RateLimited"` | too many requests, after the waits it asked for | ask again after `retryAt`, a `DateTime.Utc` |
+| `"NotFound"` | it has no transaction of this hash | |
+| `"Refused"` | it takes no such transaction, or signature. The message has its own words | |
+| `"Unavailable"` | it did not answer, or answered that it is broken, three times | try later. A given nonce goes on without it |
+| `"Unreadable"` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
+
+`mayHaveIt` is `true` when a transaction was given and an answer was lost: the queue has it, or not.
+[`Safe.propose`](/reference/safe/propose/#behavior) and `Tx.submit` then give the handle.
+
+The class is no Schema: [`Err.schema(SafeQueue.Error)`](/reference/err/schema/) is its Schema.
+
+Safe's service takes a `note` of 200 characters, and an `origin` with a name of 100 and a URL of 200.
+Longer ones are `"Refused"`.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`put`">
+    <Request to="other" label="the queue" method="POST /api/v1/multisig-transactions">the fields, the signatures, your app. It answers with the transaction it keeps: any other success is read back by its hash</Request>
+    <Case when="it has the transaction already (409)">
+      <Request to="other" label="the queue" method="GET …/{safeTxHash}">the signatures it has</Request>
+      <Request to="other" label="the queue" method="POST …/{safeTxHash}/signatures">those it does not have</Request>
+    </Case>
+  </Phase>
+  <Phase when="`get`">
+    <Request to="other" label="the queue" method="GET …/{safeTxHash}" />
+  </Phase>
+  <Phase when="`waiting`">
+    <Request to="other" label="the queue" method="GET …/queue?safes={safe}:{chainId}" repeat="per 100 transactions">by nonce. More than 2000 is `"Unreadable"`, and never a part of them</Request>
+  </Phase>
+</Requests>
+
+- **No answer in 15 seconds, or a 5xx**, is asked again after 0.5 and 1 second.
+- **Three times at most** are the signatures added, when other owners sign at the same moment.
+- **A 429 is waited for** when the service says that it takes requests again within 30 seconds, three
+  times at most.

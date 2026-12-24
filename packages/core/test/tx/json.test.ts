@@ -26,6 +26,16 @@ const ofAKey: Tx.Transactions = {
   chainId: 1,
 };
 
+/** What a signer that signs in the program gives: what each transaction does, as one hash. */
+const withContents: Tx.Transactions = {
+  _tag: "Transactions",
+  hashes: [hashOf("aa"), hashOf("bb")],
+  nonces: [7, 8],
+  contents: [hashOf("dd"), hashOf("ee")],
+  from: alice,
+  chainId: 1,
+};
+
 /** What a wallet gives for one call: the hash, and nothing it does not know. */
 const ofAWallet: Tx.Transactions = {
   _tag: "Transactions",
@@ -38,6 +48,16 @@ const handle: Tx.Handle = {
   _tag: "Handle",
   kind: "eip5792",
   id: "0xb47c",
+  from: alice,
+  chainId: 10,
+};
+
+/** The same, of a wallet that said which transactions the batch went out in. */
+const named: Tx.Handle = {
+  _tag: "Handle",
+  kind: "eip5792",
+  id: "0xb47c",
+  hashes: [hashOf("bb"), hashOf("aa")],
   from: alice,
   chainId: 10,
 };
@@ -108,6 +128,11 @@ const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
     `{"_tag":"Transactions","hashes":["${AA}"],"nonces":[7],"from":"${ALICE}","chainId":1}`,
   ],
   [
+    "with what each transaction does",
+    withContents,
+    `{"_tag":"Transactions","hashes":["${AA}","${BB}"],"nonces":[7,8],"contents":["${hashOf("dd")}","${hashOf("ee")}"],"from":"${ALICE}","chainId":1}`,
+  ],
+  [
     "of a wallet, with neither",
     ofAWallet,
     `{"_tag":"Transactions","hashes":["${CC}"],"from":"${ALICE}","chainId":8453}`,
@@ -124,7 +149,9 @@ describe("Tx.toJson and Tx.fromJson", () => {
     ["of a key, with what each transaction went out with", ofAKey],
     ["of a wallet, which says the hash alone", ofAWallet],
     ["of a batch, with what its account authorized", ofABatch],
+    ["with what each transaction does", withContents],
     ["that is a handle", handle],
+    ["that is a handle with its transactions", named],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {
       assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
@@ -136,6 +163,13 @@ describe("Tx.toJson and Tx.fromJson", () => {
       assert.strictEqual(Tx.toJson(pending), text);
     });
   }
+
+  it("the transactions of a handle are beside its id", () => {
+    assert.strictEqual(
+      Tx.toJson(named),
+      `{"_tag":"Handle","kind":"eip5792","id":"0xb47c","hashes":["${BB}","${AA}"],"from":"${ALICE}","chainId":10}`,
+    );
+  });
 
   it("the fees are written as the hex quantities a node writes", () => {
     const { fields } = JSON.parse(Tx.toJson(ofAKey));

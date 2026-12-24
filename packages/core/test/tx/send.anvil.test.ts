@@ -19,10 +19,11 @@ const user = (...refused: ReadonlyArray<string>) => {
   const prompts: Array<string> = [];
   return {
     prompts,
-    approve: ({ method }: { readonly method: string }) => {
-      prompts.push(method);
-      return !refused.includes(method);
-    },
+    approve: ({ method }: { readonly method: string }) =>
+      Effect.sync(() => {
+        prompts.push(method);
+        return !refused.includes(method);
+      }),
   };
 };
 
@@ -361,16 +362,28 @@ anvil("Tx.send: several calls, on a wallet", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("a refusal of the second signature is SignerRejected: the first call stays sent", () =>
-    Effect.gen(function* () {
-      const { alice, token, vault, calls } = yield* depositing();
-      let asked = 0;
-      const { sign } = yield* wallet({ atomic: "unsupported", approve: () => ++asked < 2 });
-      const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
-      assert.instanceOf(error, Signer.Rejected);
-      assert.strictEqual(yield* Token(token).allowance(alice, vault), 40n);
-      assert.strictEqual(yield* Vault(vault).balanceOf(alice), 0n);
-    }).pipe(quickly),
+  it.effect(
+    "a refusal of the second signature is Tx.Partial: the first call, and its receipt",
+    () =>
+      Effect.gen(function* () {
+        const { alice, token, vault, calls } = yield* depositing();
+        let asked = 0;
+        const { sign } = yield* wallet({
+          atomic: "unsupported",
+          approve: () => Effect.sync(() => ++asked < 2),
+        });
+        const error = yield* Tx.send(calls).pipe(Effect.flip, sign);
+        assert.instanceOf(error, Tx.Partial);
+        assert.instanceOf(error.cause, Signer.Rejected);
+        assert.strictEqual(error.failedAt, 1);
+        assert.match(error.message, /^1 call went out, and the second did not: /);
+        const hashes = error.receipts.map(({ transactionHash }) => transactionHash);
+        assert.strictEqual(hashes.length, 1);
+        assert.deepStrictEqual(error.sent.hashes, hashes);
+        assert.deepStrictEqual(yield* Tx.wait(error.sent), error.receipts);
+        assert.strictEqual(yield* Token(token).allowance(alice, vault), 40n);
+        assert.strictEqual(yield* Vault(vault).balanceOf(alice), 0n);
+      }).pipe(quickly),
   );
 });
 

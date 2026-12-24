@@ -32,6 +32,7 @@ import { around } from "./app/frame.ts";
 import { make } from "./app/messages.ts";
 import { SafeApp } from "./app/service.ts";
 import * as Status from "./app/status.ts";
+import { isOver } from "./waiting.ts";
 import { hash as hashOf } from "./message.ts";
 import type * as Safe from "./Safe.ts";
 
@@ -137,7 +138,7 @@ export const changes = (
       ),
     ),
     Stream.changes,
-    Stream.takeUntil(Status.isOver),
+    Stream.takeUntil(isOver),
   );
 
 /** The signature of a digest, which the Safe knows by a hash of its own. */

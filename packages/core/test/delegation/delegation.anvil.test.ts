@@ -158,7 +158,7 @@ anvil("an account that delegates", (it) => {
       const send = Tx.send(call, { fields: { gas: 200_000n } }).pipe(Tx.delegate(probe));
       const error = yield* Effect.flip(send).pipe(counter.provide);
       // at the nonce the account had: its authorization is good after that one, and nowhere else
-      const [again] = paramsOf(counter.requests, "eth_call");
+      const again = paramsOf(counter.requests, "eth_call").find((params) => params.length === 4);
       assert.deepStrictEqual(again![2], {
         [Address.checksum(alice.address)]: { nonce: `0x${nonce.toString(16)}` },
       });

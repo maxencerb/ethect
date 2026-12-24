@@ -1,8 +1,9 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import {
   type Address,
   Call,
+  Connection,
   Err,
   Fn,
   type Hash,
@@ -10,6 +11,7 @@ import {
   Revert,
   Signer,
   Tx,
+  Wallets,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -17,7 +19,21 @@ import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
-import { aLook, ANVIL, CAP, eventually, quickly, scripted, setup } from "./kit.ts";
+import { gives, wallet } from "../signer/wallet/scripted.ts";
+import { listed } from "../wallets/app.ts";
+import {
+  aheadOfTime,
+  aLook,
+  ANVIL,
+  CAP,
+  eventually,
+  fees,
+  more,
+  quickly,
+  scripted,
+  setup,
+  TEN_SECONDS,
+} from "./kit.ts";
 
 const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
@@ -60,6 +76,25 @@ anvil("Tx.wait: a handle", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
+  // A wallet says a batch is in a moment after its block. On a chain that makes a block for a
+  // transaction alone, as anvil does, no other one comes.
+  it.effect("is heard of when no block comes after its own", () =>
+    Effect.gen(function* () {
+      const { pending } = yield* deposit(40n);
+      const signer = yield* Signer.Sender;
+      let asked = 0;
+      const late = Signer.Sender.of({
+        ...signer,
+        // before any head, then at the one the chain is at: the wallet is not there yet
+        status: (handle) =>
+          asked++ < 2 ? Effect.succeed({ _tag: "pending" }) : signer.status(handle),
+      });
+      const [receipt] = yield* Tx.wait(pending).pipe(Effect.provideService(Signer.Sender, late));
+      assert.strictEqual(receipt?.status, "success");
+      assert.strictEqual(asked, 3);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
   it.effect("its hashes are followed on the node for the depth", () =>
     Effect.gen(function* () {
       const { pending } = yield* deposit(40n);
@@ -87,28 +122,24 @@ anvil("Tx.wait: a handle", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
-  it.effect("that the signer gave up on fails with TxDropped", () =>
+  it.effect("whose transaction the node forgot: lost, since nothing proves it is over", () =>
     Effect.gen(function* () {
       const { pending } = yield* deposit(40n, { held: true });
       yield* Chain.drop(pending.id as Hash.Hash);
       const error = yield* Tx.wait(pending).pipe(Effect.flip);
-      assert.instanceOf(error, Tx.Dropped);
-      assert.deepStrictEqual([error.transaction, error.receipts], [undefined, []]);
-      assert.strictEqual(
-        error.message,
-        `What was submitted (${pending.kind} ${pending.id}) was dropped: nothing of it will be in a block`,
-      );
+      assert.instanceOf(error, Tx.Lost);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.deepStrictEqual([error.reason, error.receipts], ["unknownBatch", []]);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
   it.effect("needs the signer that gave it: another one does not know it", () =>
     Effect.gen(function* () {
       const { pending } = yield* deposit(40n);
-      const waiting = yield* Effect.forkChild(Tx.wait({ ...pending, kind: "eip5792" }));
-      // It cannot say, which may pass: it is asked again at the next heads, three times in all.
-      yield* Effect.repeat(Effect.andThen(Chain.mine(), aLook), { until: () => isDone(waiting) });
-      const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Signer.Error);
+      // It never will: the wait does not ask it again.
+      const error = yield* Effect.flip(Tx.wait({ ...pending, kind: "eip5792" }));
+      assert.instanceOf(error, Tx.Lost);
+      assert.strictEqual(error.reason, "unknownBatch");
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -153,9 +184,11 @@ anvil("Tx.wait: a handle", (it) => {
       // The other wallet answers 5730. That is no word on the batch: the wait says so, and
       // does not say that the batch is over.
       const error = yield* Tx.wait(pending).pipe(Effect.flip, through(other));
-      assert.instanceOf(error, Signer.Error);
-      assert.strictEqual(error.reason, "UnknownBatch");
-      assert.strictEqual(error.cause?._tag === "RpcError" && error.cause.code, 5730);
+      assert.instanceOf(error, Tx.Lost);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.strictEqual(error.reason, "unknownBatch");
+      assert(error.cause?._tag === "SignerError" && error.cause.cause?._tag === "RpcError");
+      assert.strictEqual(error.cause.cause.code, 5730);
       assert.include(error.message, "may still be mined");
 
       // And it is: the wallet that took it says so, one block later.
@@ -215,27 +248,35 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("reverted, with no transaction named: a revert nothing explains", () =>
+  it.effect("dropped: what a signer proved on the chain, and what can be signed again", () =>
     Effect.gen(function* () {
-      const signer = scripted({ status: () => Effect.succeed({ _tag: "reverted", hashes: [] }) });
+      const signer = scripted({ status: () => Effect.succeed({ _tag: "dropped" }) });
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
-      assert.instanceOf(error, Tx.Reverted);
+      assert.instanceOf(error, Tx.Dropped);
+      assert.isTrue(Tx.isOutcome(error));
       assert.deepStrictEqual(
-        [error.call, error.reason._tag, error.receipts],
-        [undefined, "RevertUnknown", []],
+        [error.reason, error.transaction, error.receipts],
+        ["replaced", undefined, []],
       );
     }).pipe(quickly),
   );
 
-  it.effect("reverted, with receipts that all succeeded: still a revert, with the receipts", () =>
+  it.effect("reverted, and its transaction is a success: lost, with both sides of it", () =>
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
       const signer = scripted({
         status: () => Effect.succeed({ _tag: "reverted", hashes: [mined.transactionHash] }),
       });
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
-      assert.instanceOf(error, Tx.Reverted);
+      assert.instanceOf(error, Tx.Lost);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.strictEqual(error.reason, "unknownBatch");
       assert.deepStrictEqual(error.receipts, [mined]);
+      assert.include(error.message, "it says that the calls reverted");
+      assert.include(
+        error.message,
+        `the transaction ${mined.transactionHash} it names is a success`,
+      );
     }).pipe(quickly),
   );
 
@@ -261,33 +302,42 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("included, with none named at three heads in a row: there is no receipt to give", () =>
-    Effect.gen(function* () {
-      let asked = 0;
-      const signer = scripted({
-        status: () => Effect.sync(() => (asked++, { _tag: "included" as const, hashes: [] })),
-      });
-      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      // The first answer came before any head, and is not one of the three.
-      yield* eventually(() => asked === 2);
-      yield* Chain.mine();
-      yield* eventually(() => asked === 3);
-      yield* aLook;
-      assert.isUndefined(waiting.pollUnsafe());
-      yield* Chain.mine();
-      const error = yield* Effect.flip(Fiber.join(waiting));
-      assert.instanceOf(error, Signer.Error);
-      assert.strictEqual(error.reason, "Unknown");
-      assert.include(error.message, "0xb47c");
-      assert.strictEqual(asked, 4);
-    }).pipe(quickly),
+  it.effect.each(["included", "reverted"] as const)(
+    "%s, with none named three times in a row and for ten seconds: there is no receipt to give",
+    (_tag) =>
+      Effect.gen(function* () {
+        let asked = 0;
+        const signer = scripted({
+          status: () => Effect.sync(() => (asked++, { _tag, hashes: [] })),
+        });
+        const clock = aheadOfTime();
+        const waiting = yield* Effect.forkChild(
+          Tx.wait(handle).pipe(signer.provide, clock.provide),
+        );
+        // once before any head, then three heads: ten seconds have not gone by
+        yield* eventually(() => asked === 2);
+        for (const times of [3, 4]) {
+          yield* Chain.mine();
+          yield* eventually(() => asked === times);
+        }
+        yield* aLook;
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* clock.skip(TEN_SECONDS);
+        yield* Chain.mine();
+        const error = yield* Effect.flip(Fiber.join(waiting));
+        assert.instanceOf(error, Signer.Error);
+        assert.strictEqual(error.reason, "Unknown");
+        assert.include(error.message, "0xb47c");
+        assert.strictEqual(asked, 5);
+      }).pipe(quickly),
   );
 
-  it.effect("the three heads are in a row: a status that is pending again starts them over", () =>
+  it.effect("the three times are in a row: a status that is pending again starts them over", () =>
     Effect.gen(function* () {
       // the first is the answer before any head
-      const answers = ["included", "included", "included", "pending", "included", "included"];
+      const answers = ["included", "included", "pending", "included", "included"];
       let asked = 0;
+      const clock = aheadOfTime();
       const signer = scripted({
         status: () =>
           Effect.sync(() =>
@@ -296,15 +346,16 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
               : { _tag: "included" as const, hashes: [] },
           ),
       });
-      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      for (let look = 2; look <= 6; look++) {
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide, clock.provide));
+      for (let look = 2; look <= 5; look++) {
         yield* eventually(() => asked === look);
         yield* aLook;
         assert.isUndefined(waiting.pollUnsafe());
+        yield* clock.skip(TEN_SECONDS);
         yield* Chain.mine();
       }
       assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Signer.Error);
-      assert.strictEqual(asked, 7);
+      assert.strictEqual(asked, 6);
     }).pipe(quickly),
   );
 
@@ -332,19 +383,70 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
     }).pipe(quickly),
   );
 
-  it.effect("its failure to say, three times in a row, is the failure of the wait", () =>
+  it.effect("asked of the wallet that is connected, while the user is asked for another one", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      const batch = { version: "2.0.0", id: handle.id, chainId: "0x7a69", atomic: true };
+      let status: object = { ...batch, status: 100 };
+      const refused = yield* Deferred.make<never, unknown>();
+      const one = wallet({
+        eth_requestAccounts: gives([mined.from]),
+        eth_chainId: gives("0x7a69"),
+        wallet_getCallsStatus: () => Effect.sync(() => status),
+      });
+      const two = wallet({ eth_requestAccounts: () => Deferred.await(refused) });
+      yield* Effect.gen(function* () {
+        yield* Connection.connect(listed("one", one));
+        const waiting = yield* Effect.forkChild(Tx.wait(handle));
+        const picking = yield* Effect.forkChild(
+          Effect.exit(Connection.connect(listed("two", two))),
+          { startImmediately: true },
+        );
+        // three heads without an answer would end the wait
+        for (let block = 0; block < 5; block++) {
+          const asked = one.requests.length;
+          yield* Chain.mine();
+          yield* eventually(() => one.requests.length > asked);
+        }
+        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.isFalse(isDone(waiting));
+        yield* Deferred.fail(refused, { code: 4001, message: "No" });
+        yield* Fiber.join(picking);
+        const { transactionHash, blockHash } = mined;
+        const receipt = { transactionHash, blockHash, blockNumber: "0x1", gasUsed: "0x1" };
+        status = { ...batch, status: 200, receipts: [{ ...receipt, status: "0x1", logs: [] }] };
+        yield* Chain.mine();
+        assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
+      }).pipe(
+        Effect.provide(
+          Signer.connected().pipe(
+            Layer.provideMerge(Connection.layer()),
+            Layer.provideMerge(Wallets.of([])),
+          ),
+        ),
+      );
+    }).pipe(quickly),
+  );
+
+  it.effect("its failure to say, three times and for a minute, is the failure of the wait", () =>
     Effect.gen(function* () {
       const down = new Signer.Error({ reason: "Disconnected", message: "The wallet is gone" });
       let asked = 0;
       const signer = scripted({ status: () => Effect.suspend(() => (asked++, Effect.fail(down))) });
-      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
-      // the first answer is one of the three
+      const clock = aheadOfTime();
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide, clock.provide));
+      // four answers in a moment say little: a service that is restarted is away for longer
       yield* eventually(() => asked === 2);
+      for (const times of [3, 4]) {
+        yield* Chain.mine();
+        yield* eventually(() => asked === times);
+      }
       yield* aLook;
       assert.isUndefined(waiting.pollUnsafe());
+      yield* clock.skip(60_000);
       yield* Chain.mine();
       assert.strictEqual(yield* Effect.flip(Fiber.join(waiting)), down);
-      assert.strictEqual(asked, 3);
+      assert.strictEqual(asked, 5);
     }).pipe(quickly),
   );
 
@@ -366,11 +468,13 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
             );
           }),
       });
-      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide));
+      const clock = aheadOfTime();
+      const waiting = yield* Effect.forkChild(Tx.wait(handle).pipe(signer.provide, clock.provide));
       for (let look = 2; look <= 5; look++) {
         yield* eventually(() => asked === look);
         yield* aLook;
         assert.isUndefined(waiting.pollUnsafe());
+        yield* clock.skip(60_000);
         yield* Chain.mine();
       }
       assert.deepStrictEqual(yield* Fiber.join(waiting), [mined]);
@@ -385,9 +489,109 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       const signer = scripted({
         status: () => Effect.suspend(() => (asked++, Effect.fail(unknown))),
       });
-      assert.strictEqual(yield* Tx.wait(handle).pipe(Effect.flip, signer.provide), unknown);
+      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Lost);
+      assert.deepStrictEqual([error.reason, error.cause], ["unknownBatch", unknown]);
+      // what is not known is absent
+      assert.isFalse("transaction" in error || "replacedBy" in error || "sameCalls" in error);
       assert.strictEqual(asked, 1);
     }).pipe(quickly),
+  );
+});
+
+anvil("Tx.wait: a transaction of a handle that lost its nonce", (it) => {
+  /**
+   * A bundler sent an operation in a transaction of its own, and another one took its nonce. The
+   * signer names the first, until the test says otherwise.
+   */
+  const bundled = Effect.gen(function* () {
+    const [bundler, bob] = (yield* Eth.accounts()) as [Address.Address, Address.Address];
+    yield* Chain.automine(false);
+    const request = { from: bundler, to: bob, value: 1n, nonce: 0, ...fees };
+    const first = yield* Eth.sendTransaction(request);
+    let named = [first];
+    let asked = 0;
+    const signer = scripted({
+      status: () => Effect.sync(() => (asked++, { _tag: "included" as const, hashes: named })),
+    });
+    const requests = Counting.make();
+    const clock = aheadOfTime();
+    const waiting = yield* Effect.forkChild(
+      Tx.wait(handle).pipe(signer.provide, requests.provide, clock.provide, quickly),
+    );
+    yield* eventually(() => requests.count("eth_getTransactionCount") === 1);
+    assert.strictEqual(asked, 1);
+    // the bundler uses the nonce for something else
+    const taker = yield* Eth.sendTransaction({ ...request, value: 2n, ...more });
+    yield* Chain.mine();
+    yield* eventually(() => requests.count("eth_getTransactionCount") === 2);
+    yield* clock.skip(TEN_SECONDS);
+    yield* Chain.mine();
+    // that is no end for the calls: their signer is asked again
+    yield* eventually(() => asked === 2);
+    return {
+      first,
+      taker,
+      waiting,
+      clock,
+      again: Eth.sendTransaction({ ...request, nonce: 1 }),
+      name: (...hashes: ReadonlyArray<Hash.Hash>) => {
+        named = [...hashes];
+      },
+      askedFor: (times: number) => eventually(() => asked === times),
+    };
+  });
+
+  it.effect("the signer sent them again in another one: the receipt of that one", () =>
+    Effect.gen(function* () {
+      const { again, name, waiting } = yield* bundled;
+      const second = yield* again;
+      name(second);
+      yield* Chain.mine();
+      const receipts = yield* Fiber.join(waiting);
+      assert.deepStrictEqual(
+        receipts.map((receipt) => receipt.transactionHash),
+        [second],
+      );
+    }),
+  );
+
+  it.effect("the signer names it beside a new one: lost, with the receipt of the new one", () =>
+    Effect.gen(function* () {
+      const { again, name, waiting, clock, first } = yield* bundled;
+      const second = yield* again;
+      name(first, second);
+      // the node forgot the first: two minutes, and three heads
+      yield* Effect.repeat(Effect.all([Chain.mine(), aLook, clock.skip(60_000)]), {
+        until: () => isDone(waiting),
+      });
+      const error = yield* Effect.flip(Fiber.join(waiting));
+      assert.instanceOf(error, Tx.Lost);
+      assert.strictEqual(error.transaction, first);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => receipt.transactionHash),
+        [second],
+      );
+    }),
+  );
+
+  it.effect("the signer goes on naming it: lost, and never dropped", () =>
+    Effect.gen(function* () {
+      const { askedFor, clock, first, taker, waiting } = yield* bundled;
+      yield* Chain.mine();
+      yield* askedFor(3);
+      yield* aLook;
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* clock.skip(TEN_SECONDS);
+      yield* Chain.mine();
+      const error = yield* Effect.flip(Fiber.join(waiting));
+      assert.instanceOf(error, Tx.Lost);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.deepStrictEqual(
+        [error.reason, error.transaction, error.replacedBy],
+        ["nonceTaken", first, taker],
+      );
+    }),
   );
 });
 
@@ -456,7 +660,8 @@ anvil("Tx.wait: what a signer says of a revert", (it) => {
       assert.strictEqual(error.call, 0);
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.strictEqual(error.reason.max, CAP);
-      assert.strictEqual(ranAgain, 1);
+      // before its block, and after it
+      assert.strictEqual(ranAgain, 2);
     }),
   );
 

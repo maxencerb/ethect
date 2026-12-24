@@ -320,7 +320,7 @@ anvil(
         }).pipe(Effect.provide(Alice)),
     );
 
-    it.effect("an empty transaction, which fills a nonce, fits its 21,000", () =>
+    it.effect("an empty transaction, which fills a nonce, is measured too", () =>
       Effect.gen(function* () {
         // three at once: the one at nonce 1 is refused once the others are gone, and nothing takes it
         let accepted = 0;
@@ -349,7 +349,8 @@ anvil(
         const block = (yield* Eth.getBlockByNumber("latest", true))!;
         const filler = block.transactions.find(({ nonce }) => nonce === 1)!;
         assert.strictEqual(filler.to, alice.address);
-        assert.strictEqual(filler.gas, 21_000n);
+        // the 12,000 a transfer to oneself costs, and a fifth more
+        assert.strictEqual(filler.gas, 14_400n);
         const receipt = yield* Eth.getTransactionReceipt(filler.hash);
         assert.strictEqual(receipt!.status, "success");
         assert.strictEqual(receipt!.gasUsed, 12_000n);

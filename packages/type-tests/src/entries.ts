@@ -20,7 +20,7 @@ export type { Deep };
 type Values = "Amount" | "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call" | "Deploy";
 type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626" | "Erc2612";
-type Sending = "Tx" | "Signer" | "Signing" | "Wallets" | "Connection";
+type Sending = "Tx" | "Signer" | "Signing" | "Keystore" | "Wallets" | "Connection";
 type Signed = "Signature" | "Transaction" | "Permit" | "TypedData" | "Delegation";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
@@ -99,9 +99,9 @@ expectType<Same<Extract<keyof typeof Core, "Mnemonic">, never>>();
 expectType<Same<keyof typeof SignIn, "Siwe" | "Recap">>();
 // signing in is an entry of its own: the main one has none of it
 expectType<Same<Extract<keyof typeof Core, keyof typeof SignIn>, never>>();
-// and so are Safe accounts. `Safe` is types only, and no value
-expectType<Same<keyof typeof Safes, "Safe" | "SafeApp">>();
-expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp">, never>>();
+// and so are Safe accounts
+expectType<Same<keyof typeof Safes, "Safe" | "SafeApp" | "SafeQueue">>();
+expectType<Same<Extract<keyof typeof Core, "Safe" | "SafeApp" | "SafeQueue">, never>>();
 // and so is what a chain of the OP Stack adds: three modules, and its contracts
 type Crossing = "Deposit" | "Withdrawal" | "Fee";
 type Predeployed = "OptimismPortal" | "GasPriceOracle" | "MintableErc20";

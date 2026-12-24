@@ -9,6 +9,7 @@ import {
   Option,
   Predicate,
   Queue,
+  Result,
   Stream,
   Tracer,
 } from "effect";
@@ -76,7 +77,7 @@ const polled = <E, R>(
  */
 const heads = Stream.unwrap(
   Effect.gen(function* () {
-    const pushes = yield* Effect.serviceOption(Subscriptions);
+    const pushes = yield* Pushed.pusher;
     const every = yield* Interval;
     /** How often a block comes, where the transport was given for a chain that says it. */
     const blockTime = chainOf(yield* Transport)?.blockTime;
@@ -251,3 +252,40 @@ export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
     );
   }),
 );
+
+/** How long a node that does not give its blocks is left alone, at first and at most. */
+const away = { first: Duration.seconds(1), most: Duration.seconds(30) };
+
+/**
+ * Runs an effect at the latest block, then at each new one, and gives what each run ended with.
+ *
+ * - One run at a time. The blocks that come meanwhile are skipped, but for the newest.
+ * - It never fails. A run that fails is a `Result` failure, and the next block runs again. A
+ *   defect of a run, or its interruption, ends the stream.
+ * - So is a node that does not give its blocks: it is asked again after 1 s, then after twice as
+ *   long each time, up to 30 s, until it gives one. Its latest block runs then, also when it is
+ *   the one of the last run.
+ *
+ * It is `watch`, a sliding buffer of one block, and `Effect.result` around the run.
+ */
+export const refresh = <A, E, R>(
+  run: (head: Head) => Effect.Effect<A, E, R>,
+): Stream.Stream<Result.Result<A, E | Error>, never, R | Transport> =>
+  Stream.suspend(() => {
+    let pause = away.first;
+    const wait = Effect.suspend(() => {
+      const now = pause;
+      pause = Duration.min(Duration.times(pause, 2), away.most);
+      return Effect.sleep(now);
+    });
+    return watch.pipe(
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.mapEffect((head) => {
+        pause = away.first;
+        return Effect.result(run(head));
+      }),
+      Stream.catch((error) => Stream.succeed(Result.fail(error))),
+      Stream.concat(Stream.fromEffectDrain(wait)),
+      Stream.forever,
+    );
+  });

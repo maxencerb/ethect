@@ -134,7 +134,7 @@ const several = (simulated: Simulated) =>
  * other, or else with the first it serves. A lone call needs neither, and no
  * call needs no node.
  */
-const answerOf = (
+export const answerOf = (
   method: Method | undefined,
   simulated: Simulated,
 ): Effect.Effect<Answer, TxUnsupported | Transport.Error, Transport.Transport> => {
@@ -149,6 +149,28 @@ const answerOf = (
   }
   return simulated.calls.length === 1 ? Single.run(call, simulated) : several(simulated);
 };
+
+/**
+ * The calls encoded, and what they run on: the options, else what is piped around, else the zero
+ * address, the latest block and its state. `Call.from` and `Call.gas` speak of reads. And whether
+ * nobody said who sends.
+ */
+export const simulatedOf = Effect.fnUntraced(function* (
+  calls: ReadonlyArray<Call<unknown, any>>,
+  options: SimulateOptions | undefined,
+) {
+  const reading = yield* Reading;
+  const from = options?.from ?? (yield* Sending).from;
+  const simulated: Simulated = {
+    from: from ?? Address.zero,
+    calls: yield* Effect.forEach(calls, encode),
+    block: options?.block ?? reading.block ?? "latest",
+    stateOverride: options?.stateOverride ?? reading.stateOverride,
+    blockOverride: options?.blockOverride ?? reading.blockOverride,
+    authorizationList: options?.authorizationList,
+  };
+  return { simulated, senderless: from === undefined };
+});
 
 /** The function of a call that returned no bytes, when that says it worked (`Erc20.approve`). */
 const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
@@ -166,7 +188,7 @@ const silent = ({ data }: Call<unknown, unknown, unknown>, returned: Hex.Hex) =>
  *
  * With the executor named, a call to the sender does not run, whatever the sender's code is.
  */
-const withoutCode = Effect.fnUntraced(function* (
+export const withoutCode = Effect.fnUntraced(function* (
   calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
   { from, block, stateOverride }: Simulated,
@@ -206,7 +228,7 @@ const withoutCode = Effect.fnUntraced(function* (
  * the others: a call often reverts with an error of a contract it calls, such
  * as the token a vault pulls from.
  */
-const settle = <E>(
+export const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
   { calls: encoded, ...on }: Simulated,
@@ -227,8 +249,9 @@ const settle = <E>(
           : Effect.fail(noData(fn, absent));
       }
       const hidden = { ...on, call: encoded[index]!, before: encoded.slice(0, index) };
-      return Effect.flatMap(why(Err.of([call, ...calls]), data, hidden), (known) => {
-        const fields = { call: index, receipts: [], ...(cause && { cause }), ...known };
+      const known = { data, ...(cause && { cause }) };
+      return Effect.flatMap(why(Err.of([call, ...calls]), known, hidden), (found) => {
+        const fields = { call: index, receipts: [], ...found };
         const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
         return Effect.fail(about(failure, call));
       });
@@ -244,8 +267,9 @@ const settle = <E>(
  * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
- * the zero address, for which a call may do what it does not for your user; the block and the state are those of `Call.block` and `Call.stateOverride`,
- * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
+ * the zero address, for which a call may do what it does not for your user; the block and the state
+ * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block and
+ * the state of the chain. `Call.from`, `Call.gas`
  * and `Call.unbatched` speak of reads: they do not reach a simulation.
  *
  * ```text
@@ -309,17 +333,8 @@ export const simulate: {
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
 ): Effect.fn.Return<any, unknown, any> {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-  // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
-  const reading = yield* Reading;
-  const from = options?.from ?? (yield* Sending).from;
-  const simulated: Simulated = {
-    from: from ?? Address.zero,
-    calls: yield* Effect.forEach(list, encode),
-    block: options?.block ?? reading.block ?? "latest",
-    stateOverride: options?.stateOverride ?? reading.stateOverride,
-    authorizationList: options?.authorizationList,
-  };
+  const { simulated, senderless } = yield* simulatedOf(list, options);
   const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
   const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
-  return { results: yield* settle(list, outcomes, simulated, missing, from === undefined), gas };
+  return { results: yield* settle(list, outcomes, simulated, missing, senderless), gas };
 });

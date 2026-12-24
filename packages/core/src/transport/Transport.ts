@@ -42,6 +42,7 @@ export {
   bareChains,
   Chains,
   chains,
+  fromChains,
   layer,
   on,
   TransportUnknownChain as UnknownChain,
@@ -226,7 +227,8 @@ export interface Retrying {
   /**
    * Which failures move on to the next member. By default {@link isNodeFailure}: the node
    * was not reached, or cannot serve the call. A revert or bad params is the answer, and
-   * another node gives the same one.
+   * another node gives the same one. Of what sends a transaction, all but a known refusal
+   * moves on too.
    */
   readonly when?: When;
   /**

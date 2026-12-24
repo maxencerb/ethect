@@ -183,7 +183,7 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
         // `ask` takes an error with a code, and throws for any other
         const error = yield* Effect.flip(ask(provider)("eth_requestAccounts"));
         assert.strictEqual(error.code, -32603);
-        assert.include(error.message, "The page failed");
+        assert.include(error.message, "The wallet failed at eth_requestAccounts");
         // what it says may be anything, and is left out
         assert.notInclude(error.message, "a window of the app's own");
         assert.strictEqual(left, count);

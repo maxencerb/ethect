@@ -275,6 +275,15 @@ describe("a chain", () => {
     }),
   );
 
+  it.effect("an address in any other number of bytes is no record", () =>
+    Effect.gen(function* () {
+      // twenty-two bytes, the first two of them zero
+      const answer = Names.resolved(`0x0000${VITALIK.slice(2)}`);
+      const error = yield* failed(Ens.address("a.eth", { chainId: BASE }), answer);
+      assert.strictEqual((error as Ens.Error).reason, "Resolver");
+    }),
+  );
+
   it.effect("is of the primary name too", () =>
     Effect.gen(function* () {
       const { requests } = yield* lookup(Ens.name(VITALIK, { chainId: BASE }), () =>

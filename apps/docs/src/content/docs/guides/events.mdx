@@ -117,7 +117,8 @@ const large = (vault: Address.Address) =>
 ```
 
 - **Write the range you want.** A node refuses a range that is too wide: it is then read in
-  pieces the node accepts, and you still get one array.
+  pieces the node accepts, and you still get one array. When you know its limit,
+  `maxRange: 10_000` saves the refusal.
 - **A history that does not fit in memory** is for [`Ev.pages`](/reference/ev/pages/), which
   gives one range of blocks at a time.
 
@@ -204,6 +205,7 @@ await program(VAULT).pipe(Effect.provide(Pushed), Effect.runPromise);
 | --- | --- |
 | none | Starts with the next block. Each event is given at once |
 | `fromBlock` | The events since that block come first, then the new ones. None comes twice |
+| `maxRange: 10_000` | No request for past events asks for more blocks |
 | `confirmations: 5` | An event is given once five blocks follow its own. A shallower reorg is never seen |
 | `args` | As for `Ev.logs`: values of the indexed fields |
 

@@ -112,8 +112,10 @@ Every request of the transport now carries `Authorization: Bearer my-api-key`.
 The layer of the chain [asks a read again](/reference/transport/retries/).
 
 :::caution[Not on the HTTP client]
-Do not add `HttpClient.retryTransient`: it also repeats `eth_sendRawTransaction`, and it
-multiplies the tries of the layer.
+Do not add `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
+`eth_sendRawTransaction`: the first answer to a payment is lost, the second says "nonce too low", and
+nothing tells the signer that the first one was its own. A key may then pay twice. The signer sends
+the same bytes again by itself.
 :::
 
 ## Returns

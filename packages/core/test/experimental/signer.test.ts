@@ -465,10 +465,8 @@ describe("a signer of frame transactions: a node that loses things", () => {
       );
       node.mine();
       assert.strictEqual((yield* Fiber.join(sending)).status, "success");
-      assert.deepStrictEqual(targets(node), [
-        [0n, at("a1")],
-        [0n, at("a1")],
-      ]);
+      // the same bytes each time, for as long as the refusal is not believed
+      for (const target of targets(node)) assert.deepStrictEqual(target, [0n, at("a1")]);
       assert.strictEqual(new Set(node.asked("eth_sendRawTransaction").flat()).size, 1);
     }),
   );
@@ -573,11 +571,11 @@ describe("a signer of frame transactions: a node that loses things", () => {
             Effect.andThen(answer, Effect.fail(Node.silence)),
           ),
         );
-        const first = yield* Effect.forkChild(Effect.flip(Tx.submit(pay("a1"))), {
+        const first = yield* Effect.forkChild(Tx.submit(pay("a1")), {
           startImmediately: true,
         });
         yield* TestClock.adjust("3 minutes");
-        assert.strictEqual((yield* Fiber.join(first))._tag, "TransportError");
+        assert.strictEqual((yield* Fiber.join(first))._tag, "Handle");
         node.answers(true);
         const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
         yield* TestClock.adjust("20 millis");
@@ -712,7 +710,7 @@ describe("a signer of frame transactions: where one stands", () => {
         const { id } = pending as Tx.Handle;
         assert.strictEqual(
           error.message,
-          `What was submitted (eip8141 ${id}) was dropped: nothing of it will be in a block`,
+          `What was submitted (eip8141 ${id}) will not be mined: something else took its nonce, or its time is over`,
         );
         // the program may sign another now: what is over does not go out again
         assert.lengthOf(node.taken(), 1);

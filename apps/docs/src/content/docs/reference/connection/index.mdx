@@ -15,7 +15,7 @@ import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
 // The connection of an app, over the wallets of the browser.
-const App = Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
+const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
 
 const program = Effect.gen(function* () {
   const [wallet] = yield* Wallets.get;
@@ -32,17 +32,20 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Connection.layer(options?)`](/reference/connection/layer/) | layer | The connection of an app, over its [`Wallets`](/reference/wallets/). `initial` is what storage held. |
+| [`Connection.remembered(options?)`](/reference/connection/remembered/) | layer | The connection of a page, over its [`Wallets`](/reference/wallets/). It finds the wallet again at the next visit. |
+| [`Connection.layer(options?)`](/reference/connection/layer/) | layer | The connection of a test or a server, which keeps nothing. `initial` is what it starts from. |
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |
 | [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), which may prompt, or else the remembered one, which does not. |
+| [`Connection.cancel`](/reference/connection/connect/#cancel) | effect | Gives up the wallet that is being asked. The state is the one before. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
 | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/) | function | Asks the wallet to show a token in its list. |
 | [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
 | [`Connection.toCookie(state, options?)`](/reference/connection/cookie/) | function | The state as a cookie: the text to give to `document.cookie`, or to send as `Set-Cookie`. |
 | [`Connection.fromCookie(cookies, options?)`](/reference/connection/cookie/#fromcookie) | function | Reads it back from `document.cookie` or a `Cookie` header. It never fails. |
+| [`Connection.CookieOptions`](/reference/connection/cookie/#parameters) | type | The name and the attributes of that cookie. |
 | [`Connection.toJson(state)`](/reference/connection/json/) | function | The state as text, for local storage or a framework that holds the cookie. |
 | [`Connection.fromJson(text)`](/reference/connection/json/#fromjson) | function | Reads it back. It never fails. |
 | [`Connection.Connection`](#the-service) | service | The connection: what the functions above go to. |
@@ -54,15 +57,15 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 <ThreeLayers />
 
 Each is a layer, and each needs the one above it:
-[`Wallets`](/reference/wallets/), [`Connection.layer`](/reference/connection/layer/) and
+[`Wallets`](/reference/wallets/), [`Connection.remembered`](/reference/connection/remembered/) and
 [`Signer.connected`](/reference/signer/connected/).
 
 ## The states
 
 | Type | `status` | Holds |
 | --- | --- | --- |
-| `Connection.Disconnected` | `"disconnected"` | `left`: the wallet the user left, if any |
-| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked. `left`, as before it was |
+| `Connection.Disconnected` | `"disconnected"` | `left`: the wallet the user left, if any. `asked`, from storage: the wallet that was being asked |
+| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked. `replaces`: the connection it takes the place of, if any. `left`, as before |
 | `Connection.Reconnecting` | `"reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
 | `Connection.Connected` | `"connected"` | `wallet`, `accounts` with the active one first, `chainId` |
 
@@ -83,15 +86,15 @@ writes `Transport.on(state.chainId)`. When a send is for another chain than the 
 
 ## The service
 
-`Connection.Connection` is the service that [`Connection.layer`](/reference/connection/layer/)
-provides. The functions of the module go to its members.
+`Connection.Connection` is the service that both layers provide. Each function of the module is one of its members.
 
 | Member | Is |
 | --- | --- |
 | `get`, `changes` | the state now, and the stream of it |
-| `connect(wallet)`, `reconnect`, `disconnect`, `switchChain(chain)` | the functions of the same name |
+| `connect(wallet)`, `cancel`, `reconnect`, `disconnect`, `switchChain(chain)` | the functions of the same name |
 | `prompt(wallet, asks)` | asks the wallet that was just connected for something more, as a part of connecting it: it is given up as `connect` is. [`Siwe.connect`](/reference/siwe/connect/) signs with it |
 | `session` | the wallet to sign with: an `Effect<Connection.Session, Signer.Error>` |
+| `openSession` | the connected wallet, also while the user connects another one: what became of a batch is asked of it |
 
 ## session
 
@@ -118,7 +121,9 @@ const permissions = Effect.gen(function* () {
 | `provider` | [`Eip1193.Provider`](/reference/eip1193/#provider) | the provider of the connected wallet |
 | `scope` | `Scope` | closed when that wallet is no longer the connected one: what listens to it listens in there |
 
-- **While the state is `reconnecting`, it waits** for a running `reconnect` to end.
+- **While `reconnect` runs, it waits** for it to end.
+- **While the user connects another wallet, it fails** with `SignerError` `"Disconnected"`, and so does a
+  signature: they are changing wallet.
 - **With no wallet connected, it fails** with `SignerError` `"Disconnected"`.
 
 ## Under the hood

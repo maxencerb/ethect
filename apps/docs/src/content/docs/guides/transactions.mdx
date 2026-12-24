@@ -63,6 +63,51 @@ both given by `Script`: a [`Signer`](/reference/signer/) that signs, and a
 `Redacted` values, so neither can end up in a log or in an error. `Effect.gen` and `yield*` are
 the `async` and `await` of [Effect](/guides/effect-essentials/).
 
+## The key Foundry already keeps
+
+`cast wallet import deployer --interactive` puts a key in a file that a password opens. A script
+can take it from there, and no key is in the environment. [`Keystore.decrypt`](/reference/keystore/#decrypt)
+opens the file, and Effect reads it and asks for the password.
+
+```ts title="deployer.ts" {13-14}
+import { NodeServices } from "@effect/platform-node";
+import { Config, Effect, FileSystem, Layer } from "effect";
+import { Prompt } from "effect/cli";
+import { Keystore, Signer } from "@ethect/core";
+
+// The signer of the script, from a file.
+export const Deployer = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* Config.String("HOME");
+    const file = yield* fs.readFileString(`${home}/.foundry/keystores/deployer`);
+    const password = yield* Prompt.run(Prompt.Password({ message: "Password of deployer" }));
+    const key = yield* Keystore.decrypt(file, password);
+    return Signer.privateKey(key);
+  }),
+).pipe(Layer.provide(NodeServices.layer));
+```
+
+Give it to the script in place of the key of the environment:
+
+```ts {10}
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Deployer } from "./deployer";
+
+export const Script = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("RPC_URL");
+    return Layer.merge(Deployer, Transport.layer(mainnet.pipe(Transport.http(url))));
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+A file of geth or of ethers opens the same way. A wrong password fails the layer with
+`KeystoreError`, before anything is sent: its `reason` is `"WrongPassword"`.
+
 ## Under the hood
 
 With a local key, the script makes nine requests on the path shown here, including the
@@ -79,9 +124,9 @@ simulated once more: ten requests.
   <Request to="node" method="eth_chainId">once per node</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
   <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
+  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, and whether an earlier one is missing</Request>
   <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork: [why](/reference/tx/simulate/#under-the-hood)</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
-  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, once: then the signer counts</Request>
   <Request to="node" method="eth_sendRawTransaction">the approval</Request>
   <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
   <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
@@ -154,12 +199,13 @@ const outcome = (usdc: Address.Address, vault: Address.Address, amount: bigint) 
 | --- | --- | --- |
 | `SignerRejected` | The user refused in the wallet. Nothing was sent | Nothing. Let them click again |
 | `TxReverted` | A call reverted. With a key it is found before anything is sent | Catch its reason, or read `error.reason`: the error of the contract, typed. `error.call` says which call |
-| `TxDropped` | The transaction left the mempool, or another one took its nonce | Look at `error.replacedBy`, then send again if nothing took its place |
+| `TxDropped` | Another transaction took its nonce | It is over: send again if it is still wanted. `error.reason` says why |
+| `TxLost` | Nobody knows how it ended. It may still be mined | With a `pending` and the reason `"unanswered"`, wait for it again. With a key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce). Otherwise look in the wallet before you send again |
 | `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |
-| `TxPartial` | With a key: a first transaction went out, then one was refused | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |
+| `TxPartial` | A list stopped half way. `error.cause` says why | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |
 | `SignerError` | The key or the wallet cannot sign: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low | Read `error.reason`. [When a send fails](/guides/send-errors/) has a sentence for each |
 | `AbiError` | An argument is not a value of its type. Nothing was signed | Fix the argument |
-| `RpcError`, `TransportError` | The node refused, or did not answer | The transaction may be out: wait for it again before you send it again |
+| `RpcError`, `TransportError` | The node refused, or did not answer. Nothing was sent | Send again |
 
 A call often reverts with the error of another contract: a vault fails with the token's
 `ERC20InsufficientAllowance`. Give it to `Contract.extend` with the vault's own, or the reason

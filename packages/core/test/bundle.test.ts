@@ -27,16 +27,22 @@ const served = (name: string) => `/virtual/src/${name}.ts`;
 /**
  * What a bundler keeps of a program: the sources go through the marks the build puts on what
  * a module defines as it loads, so this is what an application gets of the built package.
- * `modules` are more modules of the package, by name, written for a test.
+ * `modules` are more modules of the package, by name, written for a test. `dev` is the flag Vite
+ * sets for a page in development.
  */
 const bundled = async (
   program: string,
-  { modules = {}, external = true }: { modules?: Record<string, string>; external?: boolean } = {},
+  {
+    modules = {},
+    external = true,
+    dev = false,
+  }: { modules?: Record<string, string>; external?: boolean; dev?: boolean } = {},
 ): Promise<string> => {
   const sources = new Map(Object.entries(modules).map(([name, code]) => [served(name), code]));
   const result = await build({
     configFile: false,
     logLevel: "silent",
+    define: { "import.meta.env.DEV": JSON.stringify(dev) },
     plugins: [
       effectByModule,
       pureDefinitions,
@@ -282,6 +288,21 @@ describe("bundle", { timeout: 60_000 }, () => {
     assert.notInclude(placing, "it was not deployed on this chain");
   });
 
+  it("a program ships what asks Safe's service when it names that queue, and only then", async () => {
+    const service = "multisig-transactions";
+    const signing = `import { Safe, SafeQueue } from ${entry("safe")};
+      console.log(Safe.signer`;
+    assert.include(await bundled(`${signing}, SafeQueue.layer);`), service);
+    assert.notInclude(await bundled(`${signing}, SafeQueue.memory);`), service);
+    // an app in a Safe leaves all of that to the page around
+    const inside = await bundled(
+      `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
+    );
+    for (const part of [service, "execTransaction", "createProxyWithNonce"]) {
+      assert.notInclude(inside, part);
+    }
+  });
+
   it("a program ships the way of merging transports that it names, and no other", async () => {
     // what each one is made with, as its module writes it
     const marks = {
@@ -433,6 +454,22 @@ describe("bundle", { timeout: 60_000 }, () => {
        console.log(Mnemonic.generate(english));`,
     );
     assert.deepStrictEqual(holds(fresh), ["english"]);
+  });
+
+  it("a program that opens no keystore ships neither its format nor its scrypt", async () => {
+    // what each is made of: the cipher a file names, and the module the slow step comes from
+    const marks = ["aes-128-ctr", "@noble/hashes/scrypt.js"];
+    const signing = await bundled(
+      `import { Signer, Signing } from ${entry("index")};
+       console.log(Signer.privateKey, Signing.privateKey);`,
+    );
+    for (const mark of marks) assert.notInclude(signing, mark);
+    const opening = await bundled(
+      `import { Keystore } from ${entry("index")}; console.log(Keystore.decrypt);`,
+    );
+    for (const mark of marks) assert.include(opening, mark);
+    // and one that opens a file ships nothing that sends
+    assert.notInclude(opening, "eth_sendRawTransaction");
   });
 
   it("a program that asks who signed ships no validator, and none of the reads", async () => {
@@ -714,5 +751,24 @@ describe("bundle", { timeout: 60_000 }, () => {
       );
     assert.notInclude(await program("Transport.bare(mainnet)"), `"aggregate3"`);
     assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
+  });
+
+  it("a page that loads the test wallet in development has none of it in production", async () => {
+    // `main.tsx` and `dev/wallet.ts` of the guide `guides/browser-wallet`, without React
+    const page = `if (import.meta.env.DEV) void import("dev/wallet"); console.log("the page");`;
+    const modules = {
+      "dev/wallet": `import { Effect } from "effect";
+        import { TestSigner, TestWallet } from ${entry("testing")};
+        import { Transport } from ${entry("index")};
+        import { anvil } from ${entry("chains")};
+        globalThis.wallet = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({ accounts: TestSigner.accounts });
+          yield* TestWallet.announce(wallet, { name: "Local wallet" });
+          return yield* Effect.never;
+        }).pipe(Effect.scoped, Effect.provide(Transport.layer(anvil)), Effect.runFork);`,
+    };
+    assert.include(await bundled(page, { modules, dev: true }), "eip6963:announceProvider");
+    const production = await bundled(page, { modules });
+    assert.strictEqual(production.replace(/^\/\/.*\n/gm, "").trim(), `console.log("the page");`);
   });
 });

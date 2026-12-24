@@ -197,8 +197,8 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
  * The transport is the one of the L2: `Transport.on(base)`.
  *
- * It is `Tx.wait` without `Tx.Dropped`. A deposit is in a block of the L1: the L2 has to include
- * it, however long its node says nothing of the hash. That holds as long as the block does. If
+ * It is `Tx.wait` without `Tx.Dropped` and `Tx.Lost`. A deposit is in a block of the L1: the L2
+ * has to include it, however long its node says nothing of the hash. That holds as long as the block does. If
  * the L1 replaces it, the hash is another one and this waits for ever: ask for 5 confirmations
  * of the deposit first. The L2 takes the blocks of the L1 later than that, so no time is lost.
  *
@@ -234,7 +234,9 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
     ? Effect.fail(new DepositMissing({ chainId: deposits.chainId }))
     : waitFor(deposits, options).pipe(
         Effect.tap(delivered),
-        Effect.catchTag("TxDropped", () => Effect.suspend(() => wait(deposits, options))),
+        Effect.catchTag(["TxDropped", "TxLost"], () =>
+          Effect.suspend(() => wait(deposits, options)),
+        ),
       );
 
 /**

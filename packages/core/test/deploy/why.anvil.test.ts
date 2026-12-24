@@ -235,7 +235,7 @@ anvil("Deploy: a deployment that reverted in its block", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("for what its block changed before it, and no contract there: not known", () =>
+  it.effect("for what its block changed before it, and no contract there: likely", () =>
     Effect.gen(function* () {
       const probe = yield* probing;
       yield* Tx.send(Probe(probe).set(100n));
@@ -243,9 +243,13 @@ anvil("Deploy: a deployment that reverted in its block", (it) => {
       const [, second] = yield* inOneBlock([Probe(probe).set(10n), deployment]);
       const counting = Counting.make();
       const reason = yield* outOf(second, deployment).pipe(counting.provide);
-      assert.propertyVal(reason, "_tag", "RevertUnknown");
-      // it passed when it was run again: it is not run a second time
-      assert.strictEqual(counting.count("eth_call"), 1);
+      assert(reason instanceof Tx.Unexplained);
+      assert.strictEqual(reason.replay, "inconclusive");
+      // the constructor passes before the block, and says why after it
+      assert.propertyVal(reason.likely, "_tag", "CapTooHigh");
+      assert.propertyVal(reason.likely, "most", 10n);
+      // twice as it was sent, and twice with a factory that tells
+      assert.strictEqual(counting.count("eth_call"), 4);
       assert.strictEqual(counting.count("eth_getCode"), 1);
     }).pipe(Effect.provide(Alice), quickly),
   );

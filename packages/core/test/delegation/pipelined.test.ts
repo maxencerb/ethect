@@ -20,6 +20,7 @@ const answers: Readonly<Record<string, unknown>> = {
   eth_gasPrice: "0x3b9aca00",
   eth_maxPriorityFeePerGas: "0x1",
   eth_getBlockByNumber: null,
+  eth_estimateGas: "0x5208",
 };
 
 /**
@@ -87,6 +88,51 @@ describe("pipelined nonces, with a transaction that delegates", () => {
         ],
       );
       assert.deepStrictEqual(new Set(taken.map(({ nonce }) => nonce)), new Set([0, 1, 2, 3, 4]));
+    }).pipe(Effect.provide(Fast)),
+  );
+
+  // Geth and others take nothing above a gap of an account that delegates
+  it.live("a nonce given back is filled at once for one the node holds behind it", () =>
+    Effect.gen(function* () {
+      const taken: Array<Transaction.Unsigned> = [];
+      let holds = 0;
+      const send = Effect.fnUntraced(function* (raw: Hex.Hex) {
+        const { transaction } = ok(Transaction.parseResult(raw));
+        if (transaction.nonce !== taken.length) {
+          holds += 1;
+          const message = "gapped-nonce tx from delegated accounts";
+          return yield* RpcError.fromWire({ code: -32000, message });
+        }
+        if (transaction.value === 1n) {
+          yield* Effect.repeat(Effect.sleep("1 millis"), { until: () => holds > 0 });
+          return yield* RpcError.fromWire({ code: -32000, message: "transaction underpriced" });
+        }
+        taken.push(transaction);
+        return keccak256(raw);
+      });
+      const provide = Effect.provideService(
+        Transport.Transport,
+        Transport.Transport.of({
+          request: (method, params) =>
+            method === "eth_sendRawTransaction"
+              ? send((params as ReadonlyArray<Hex.Hex>)[0]!)
+              : Effect.succeed(answers[method]),
+        }),
+      );
+      const outcomes = yield* Effect.all([pay(1n), pay(2n)].map(Effect.result), {
+        concurrency: "unbounded",
+      }).pipe(provide, Effect.provide(Logger.layer([])));
+      assert.deepStrictEqual(
+        outcomes.map(({ _tag }) => _tag),
+        ["Failure", "Success"],
+      );
+      assert.deepStrictEqual(
+        taken.map(({ nonce, value }) => [nonce, value]),
+        [
+          [0, 0n],
+          [1, 2n],
+        ],
+      );
     }).pipe(Effect.provide(Fast)),
   );
 });

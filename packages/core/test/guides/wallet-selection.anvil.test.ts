@@ -99,6 +99,28 @@ anvil("guide: let the user pick a wallet", (it) => {
     }),
   );
 
+  it.effect("a reload keeps the connection, with no prompt", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const document = { cookie: "" };
+      const before = yield* ethect(Wallets.of([wallet.wallet]), { document });
+      yield* before.click(Connection.connect(wallet.wallet));
+      yield* eventually(() => document.cookie.includes("accounts"));
+      yield* before.runtime.disposeEffect;
+      const asking = yield* asked(wallet);
+
+      const after = yield* ethect(Wallets.of([wallet.wallet]), { document });
+      const connection = after.useConnection({ status: "disconnected" });
+      yield* eventually(() => last(connection.renders).status === "connected");
+      assert.deepStrictEqual(last(connection.renders), connected([alice], ANVIL));
+      assert.deepStrictEqual((yield* asked(wallet)).slice(asking.length), [
+        "eth_accounts",
+        "eth_chainId",
+      ]);
+    }),
+  );
+
   it.effect("the user removes the site from the wallet: disconnected", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
@@ -116,7 +138,11 @@ anvil("guide: let the user pick a wallet", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const refusing = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const refusing = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: false,
+        approve: () => Effect.succeed(false),
+      });
       const { run, click, useConnection } = yield* ethect(Wallets.of([wallet.wallet]));
 
       // `onPick`, as the page has it: `show` is the `setState` of a line under the picker.

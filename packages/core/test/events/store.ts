@@ -1,0 +1,45 @@
+import type { Ev } from "../../src/index.ts";
+import type { Transfer } from "../contract/definitions.ts";
+import type * as MockNode from "./mockNode.ts";
+
+type Page = Ev.Page<typeof Transfer>;
+
+/** Numbers from 0 to 1, the same ones for a seed. */
+export const random = (seed: number) => {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+};
+
+/** The store of the guide, for pages with no confirmations and for pages with some. */
+export const storing = () => {
+  let logs: ReadonlyArray<string> = [];
+  let ends: ReadonlyArray<Ev.Cursor> = [];
+  return {
+    logs: () => logs,
+    ends: () => ends,
+    save: ({ fromBlock, toBlock, hash, events }: Page, replaces = true) => {
+      const before = <A>(list: ReadonlyArray<A>, number: (each: A) => bigint) =>
+        replaces ? list.filter((each) => number(each) < fromBlock) : list;
+      logs = [
+        ...before(logs, (log) => BigInt(log.split(" ")[0]!)),
+        ...events.map(({ log, value }) => `${log.blockNumber} ${log.blockHash} ${value}`),
+      ];
+      ends = [...before(ends, (end) => end.toBlock), { toBlock, hash }].slice(-64);
+    },
+  };
+};
+
+/** What a store should hold: the logs of the chain as it is, up to a block. */
+export const onChain = (node: MockNode.MockNode, to = Number(node.chain.at().number)) =>
+  (
+    node.answer("eth_getLogs", [{ fromBlock: "0x0", toBlock: `0x${to.toString(16)}` }]) as Array<{
+      readonly blockNumber: string;
+      readonly blockHash: string;
+      readonly data: string;
+    }>
+  ).map((log) => `${BigInt(log.blockNumber)} ${log.blockHash} ${BigInt(log.data)}`);

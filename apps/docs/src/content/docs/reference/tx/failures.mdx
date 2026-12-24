@@ -1,12 +1,23 @@
 ---
 title: Failures
-description: What sending fails with. Each failure is a value with a tag and a message, and says what was sent before it.
+description: What sending fails with, and what each failure says of what was sent. Nothing was, but for four failures, and each holds what was.
 ---
 
-What sending fails with. Each failure is a value with a tag and a message, and says what was
-sent before it.
+A failure of [`Tx.send`](/reference/tx/send/) or [`Tx.submit`](/reference/tx/submit/) says that
+nothing was sent. Four failures say otherwise, and each holds what was.
 
-```ts {7-12}
+| Failure | What was sent | It holds | Then |
+| --- | --- | --- | --- |
+| [`Tx.Reverted`](#txreverted) | is over: a call reverted | `receipts`. Empty when the revert was found before anything was sent | sign again if it is still wanted |
+| [`Tx.Dropped`](#txdropped) | is over: another transaction took its nonce | `receipts` | the same |
+| [`Tx.Partial`](#txpartial) | is a part of the list | `sent`, `receipts`, `failedAt`, `cause` | wait for `sent`, then send the calls from `failedAt` on |
+| [`Tx.Lost`](#txlost) | nobody can say | `pending`, `nonce`, `receipts`, `cause` | `"unanswered"` with a `pending`: wait for it again. With a `nonce`: [send it again at it](#sent-again-at-its-nonce). Otherwise, **look in the wallet before you sign again** |
+| anything else | is nothing | | try again |
+
+A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
+not show as a success.
+
+```ts {7-13}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -16,99 +27,83 @@ const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     Effect.catchTags({
       SignerRejected: () => Effect.succeed("You refused to sign"),
       TxReverted: (error) => Effect.succeed(`Reverted, after ${error.receipts.length} receipts`),
-      TxDropped: (error) => Effect.succeed(`Replaced by ${error.replacedBy ?? "nothing known"}`),
+      TxDropped: (error) => Effect.succeed(`Dropped: ${error.reason}`),
+      TxLost: () => Effect.succeed("Look in your wallet before you sign again"),
       TxPartial: (error) => Effect.succeed(`Stopped at call ${error.failedAt}`),
     }),
-    // every failure has a message
+    // every other failure: nothing was sent
     Effect.catch((error) => Effect.succeed(error.message)),
   );
 ```
 
-| Failure | `_tag` | From | What was sent |
+## Every failure
+
+| Failure | `_tag` | From | Says |
 | --- | --- | --- | --- |
-| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate` | nothing, or what its `receipts` show |
-| [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | a transaction that will not be mined |
-| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate` | nothing |
-| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | the transactions in `sent` |
-| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | nothing: the user refused |
-| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | nothing from `plan` and `submit`. From a wait, [nobody could say](#after-a-failure) |
-| [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | nothing: a call did not encode |
-| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"TransportUnknownChain"` | `wait` | not this wait's to say: what was submitted is on another chain |
-| [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | see below |
-| [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | see below |
+| [`Tx.Reverted`](#txreverted) | `"TxReverted"` | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
+| [`Tx.Dropped`](#txdropped) | `"TxDropped"` | `wait`, `send` | another transaction took the nonce |
+| [`Tx.Partial`](#txpartial) | `"TxPartial"` | `submit`, `send` | a list was stopped half way |
+| [`Tx.Lost`](#txlost) | `"TxLost"` | `submit`, `wait`, `send` | nobody knows how it ended |
+| [`Tx.Unsupported`](#txunsupported) | `"TxUnsupported"` | `plan`, `submit`, `send`, `simulate`, `preview` | the signer, or the node, cannot do this |
+| [`Signer.Rejected`](/reference/signer/) | `"SignerRejected"` | `submit`, `send` | the user refused |
+| [`Signer.Error`](/reference/signer/#failures) | `"SignerError"` | `plan`, `submit`, `wait`, `send` | the signer or the network refused, and `reason` says why |
+| [`AbiError`](/reference/errors/abi-error/) | `"AbiError"` | `submit`, `send` | an argument is no value of its type |
+| [`RpcError`](/reference/errors/rpc-error/) | `"RpcError"` | all | the node refused a request |
+| [`TransportError`](/reference/errors/transport-error/) | `"TransportError"` | all | the node did not answer |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `"TransportUnknownChain"` | `wait` | it is [on another chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on), and nothing was asked |
+
+The `reason` of a `Tx.Reverted` says why. When it is not sure, it is
+[`Tx.Unexplained`](#txunexplained), with what is likely.
 
 `Tx.Failure<E>` is what [`Tx.send`](/reference/tx/send/) fails with: all of them but
 `TransportUnknownChain`, since a send waits on the transport it has just submitted on. `E` is
 the errors the calls declare.
 
+**From `Tx.wait`, an `RpcError`, a `TransportError` or a `Signer.Error` says that nobody
+answered.** Wait again, for the pending you gave it. `Tx.send` gives you that pending: there,
+the same failure is a `Tx.Lost`.
+
+### As data
+
 Each failure of a send is a plain class, no Schema, and
 [`Err.schema(C)`](/reference/err/schema/) is its Schema: `Err.schema(Tx.Dropped)`,
 `Err.schema(Signer.Rejected)`. `Transport.Error` is a Schema already. Declared in the failure of
 a command, each is written as its tag and its fields, and read back as an instance of its
-class.
-`new` checks nothing: with fields of their types, it never throws. A `Tx.Reverted` reads its
+class. `new` checks nothing: with fields of their types, it never throws. A `Tx.Reverted` reads its
 reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
-
-A `Signer.Error` says why the node or the wallet refused: `"InsufficientFunds"`, `"FeeTooLow"`,
-`"RequestPending"`. [When a send fails](/guides/send-errors/) has a sentence for each.
-
-A `Transport.Error` from `submit` means the signer could not hand the transaction over. A local
-signer has then given its nonce back, or an answer was lost and it keeps the nonce: see
-[`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered). From `wait`, it means the
-node could not say where the transaction stands, and the transaction may still be mined: wait
-again. From [`Tx.receipt`](/reference/tx/receipt/) it means the same: ask again.
-
-## After a failure
-
-Whether to sign again depends on what the failure says of what was sent.
-
-| Failure | What it says | Then |
-| --- | --- | --- |
-| `Tx.Reverted`, `Tx.Dropped` | it is over: in a block and reverted, or never to be in one. Nothing is still on its way | sign again, if it is still wanted |
-| `Signer.Rejected`, `Tx.Unsupported` | nothing was sent | sign again, or another way |
-| `Signer.Error` `"AlreadyKnown"` | the network says it has this very transaction | do not sign again |
-| `Signer.Error` `"Unknown"`, `"Disconnected"`, from `submit` | the wallet may have sent it | look at the activity of the wallet before you sign again |
-| any other `Signer.Error`, or an `RpcError`, from `submit` | nothing was sent | sign again, once [what the reason says](/guides/send-errors/) is fixed |
-| `TransportError`, from `submit` | with a wallet, nothing was sent. With a key, it may have been | with a key, [wait before you send again](/guides/nonces/#what-the-node-answers) |
-| any failure of `Tx.send`, for a list a wallet signs one by one | "nothing was sent" is said of the last signature alone. The ones before it are mined | read what is mined, then send the rest |
-| `Tx.Partial` | a part was sent: the transactions in `sent` | wait for `sent`, then send the calls from `failedAt` on |
-| `RpcError`, `TransportError`, `Transport.UnknownChain`, any other `Signer.Error`, from a wait | nobody could say where it stands. It may still be mined | wait again. Do not sign again |
-
-A wallet that does not know a batch is of the last kind: `Signer.Error` `"UnknownBatch"`. It is
-not the wallet that took the batch, or it has forgotten it, and neither says the batch is over.
 
 ## Tx.isOutcome
 
-`Tx.isOutcome(error)` is the first row of that table: `true` for `Tx.Reverted` and
-`Tx.Dropped`, which say how a wait ended. Anything else from a wait means nobody could tell,
-and waiting again may see what was sent mined. For a deposit to an L2 it is `true` too for the two
-other ends of [`Deposit.wait`](/reference/op-stack/deposit/#wait): `Deposit.Missing` and
-`Deposit.Undelivered`.
+`Tx.isOutcome(error)` is `true` for `Tx.Reverted` and `Tx.Dropped`: it is over.
+For a deposit to an L2 it is `true` too for the two other ends of
+[`Deposit.wait`](/reference/op-stack/deposit/#wait): `Deposit.Missing` and `Deposit.Undelivered`.
 
-```ts {7-8}
+A program that waits again asks it first. `settled` waits until it is known how it ended:
+
+```ts title="settled.ts" {8-14}
 import { Effect, Schedule } from "effect";
-import { Err, Tx } from "@ethect/core";
+import { type Call, Err, Tx } from "@ethect/core";
 
-const settled = (pending: Tx.Pending, step: Tx.Step) =>
-  Tx.wait(pending, { errors: Err.of(step.calls) }).pipe(
+/** Waits until it is known how it ended, however long nobody answers. */
+export const settled = <E>(pending: Tx.Pending, calls: ReadonlyArray<Call.Call<unknown, E>>) =>
+  Tx.wait(pending, { errors: Err.of(calls) }).pipe(
     Effect.retry({
-      // reverted or dropped is the answer. Anything else: nobody could tell, ask again
-      while: (error) => !Tx.isOutcome(error),
-      schedule: Schedule.spaced("3 seconds"),
+      // over, lost, or of another chain: asking again changes nothing. Otherwise nobody answered
+      while: (error) =>
+        !Tx.isOutcome(error) &&
+        error._tag !== "TxLost" &&
+        error._tag !== "TransportUnknownChain",
+      schedule: Schedule.spaced("5 seconds"),
     }),
   );
 ```
 
 It is a type guard: where it is `true`, the failure is one of these, with the errors the calls
-declare.
+declare. It narrows in `Effect.catchIf` too.
 
 | Signature | Gives |
 | --- | --- |
 | `<E>(error: E) => error is E & (Tx.Reverted<unknown> \| Tx.Dropped \| Deposit.Missing \| Deposit.Undelivered)` | whether `error` is one of them, by its `_tag` |
-
-`Tx.send` submits and waits. An `RpcError`, a `TransportError` or a `Signer.Error` from it does
-not say which half failed. A program that must not sign twice keeps the `Tx.Pending` of
-[`Tx.submit`](/reference/tx/submit/) and [waits](/reference/tx/wait/) for it itself.
 
 ## Tx.Reverted
 
@@ -116,11 +111,11 @@ A call reverted: in its block, or before anything was sent.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
+| `reason` | `E \| Revert.Revert \| Tx.Unexplained` | why: one of the errors of the calls, a plain [`Revert`](/reference/revert/), or [`Tx.Unexplained`](#txunexplained) when it is not sure |
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
 | `outOfGas` | `true`, optional | it was mined and [ran out of gas](#out-of-gas) |
-| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a simulated call that failed and did not revert, such as one that ran out of gas |
+| `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, of a revert that a wallet gives in words alone, or why a transaction could not be run again |
 | `message` | `string` | which call, by its place when there are several, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
@@ -130,7 +125,7 @@ import { type Call, type Revert, Tx } from "@ethect/core";
 const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =>
   Tx.send(call).pipe(
     Effect.catchTag("TxReverted", (error) => {
-      const reason: E | Revert.Revert = error.reason;
+      const reason: E | Revert.Revert | Tx.Unexplained = error.reason;
       // nothing sent when the estimate found it, one reverted receipt when a block did
       return Effect.succeed([reason._tag, error.receipts.length] as const);
     }),
@@ -141,11 +136,11 @@ const why = <E extends { readonly _tag: string }>(call: Call.Call<unknown, E>) =
 | --- | --- | --- | --- |
 | `Tx.submit` | a signer estimates, and a call would revert | its index, when the signer says it, as a local key does, or when there is one call | empty |
 | `Tx.wait`, on `Tx.Transactions` | a transaction is in a block, reverted | its index among the hashes | every receipt of the wait |
-| `Tx.wait`, on a handle | its signer says that it reverted | the index its signer gives. A wallet gives none | every receipt of the wait |
+| `Tx.wait`, on a handle | one of its transactions reverted, or its signer says which call did, or with what | the index its signer gives. A wallet gives none | every receipt of the wait |
 | `Tx.wait`, on a hash | the transaction is in a block, reverted | none | its receipt |
 | `Tx.receipt` | the same | none | the receipt of the transaction |
 | `Tx.send` | `Tx.submit` or `Tx.wait` fails so, for one of the signatures | its index among the calls sent, when it is known | those of the signatures before, then the above |
-| `Tx.simulate` | a call fails as the calls are run | its index | empty |
+| `Tx.simulate`, `Tx.preview` | a call fails as the calls are run | its index | empty |
 
 `call` counts among the calls given to the function that failed. `Tx.wait(pending)` is given
 the transactions of one signature: its `call` is an index among the calls of that step.
@@ -159,12 +154,13 @@ another wallet it may be a [`Revert.Unknown`](/reference/revert/#what-is-unknown
 error is declared. [`TestWallet`](/reference/testing/test-wallet/) reverts with the index of the call
 that failed, as 32 bytes, followed by what that call reverted with.
 
-A `cause` comes from a [simulation](/reference/tx/simulate/#behavior) with `eth_simulateV1`:
-there the node answers for each call, and says why one failed when it did not revert. A
+A `cause` is what the node said when the call failed and did not revert: it ran out of gas, or
+met an invalid opcode. It comes from a [simulation](/reference/tx/simulate/#behavior) with
+`eth_simulateV1`, or from a transaction [run again](#txunexplained). A
 [deterministic deployment](/reference/deploy/#deterministic) has one too, when its constructor
-failed that way: for a contract too large.
-A revert has no `cause`: its `reason` holds what the node said. What the node said ends the
-`message`:
+failed that way: for a contract too large. A wallet that gives a
+revert without its data has its answer there. Any other revert has none: its `reason` holds what the
+node said. A `cause` ends the `message`:
 
 ```text
 The second call, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
@@ -178,9 +174,9 @@ message has the index alone.
 
 ### Out of gas
 
-A transaction that is mined and fails is run again, on the block before its own. When it fails with
-the gas it had, and passes with more, it ran out of gas. `outOfGas` is then `true`, and the
-`message` says what to do:
+A transaction that is mined and fails is [run again](#txunexplained), before its block and after it.
+When it fails with the gas it had and no reason, and passes with more, it ran out of gas.
+`outOfGas` is then `true`, and the `message` says what to do:
 
 ```text
 withdraw(5, 0xf39f…2266, 0xf39f…2266) at 0x5fbd…0aa3 reverted: it ran out of gas. Send it with more: its `gas`, or `Tx.GasMargin`
@@ -205,17 +201,18 @@ const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =
   made ran out of gas: `outOfGas` is not set.
 - **An `assert` that fails is a revert like any other.** Contracts from before Solidity 0.8 use all
   their gas for it, and so does any invalid opcode. With more gas they fail again.
-- **When it passes on the block before, its receipt says it.** What came first in its own block made
-  the call cost more. It ran out of gas when it used its whole limit.
+- **When it passes both times, its receipt says it.** What came first in its own block made the call
+  cost more. It ran out of gas when it used its whole limit. `reason` is then a
+  [`Tx.Unexplained`](#txunexplained).
 - **A proxy hides that last case.** When the contract behind it runs out, a proxy such as USDC's
   reverts with gas left and no data: `outOfGas` is not set. On Monad it is not set either, since a
   receipt there gives the limit as the gas used, whatever the transaction did.
-- **A node that no longer has that block cannot tell**, and nothing is said.
+- **A node that no longer has the state of its block cannot tell**, and nothing is said of gas.
 
 ### Tx.Reverted.schema
 
-`Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, or a
-plain [`Revert`](/reference/revert/). A custom error is known by its class: a revert crosses a
+`Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, a plain
+[`Revert`](/reference/revert/) or a [`Tx.Unexplained`](#txunexplained). A custom error is known by its class: a revert crosses a
 wire with its reason only when the class of the reason is listed. `errors` are the Schemas of
 the classes, [`Err.schema`](/reference/err/schema/) of each: a program that sends ships none of
 the machinery of custom errors.
@@ -250,6 +247,7 @@ that lists no error.
 | --- | --- | --- |
 | an error the list names | its tag and its fields, [by their Solidity types](/reference/err/schema/#how-a-field-is-written) | an instance of its class |
 | a `Revert.Reason`, a `Revert.Panic`, a `Revert.Unknown` | [its tag and its fields](/reference/revert/#as-a-schema) | the same |
+| a `Tx.Unexplained` | its tag, its `replay`, its `message`, and `likely` written as a reason is | the same, `likely` read as a reason is |
 | a custom error the list does not name | a `Revert.Unknown`: its `selector`, and as `data` the revert data it was read from | a `Revert.Unknown`. [`Err.decode`](/reference/err/decode/) reads its `data` as the error |
 | a reason no `Err.make` class built | a `Revert.Unknown` whose `selector` and `data` are `0x` | the same |
 
@@ -258,7 +256,7 @@ that lists no error.
 | `reason` | as above |
 | `call` | a number, when there is one |
 | `receipts` | as a node writes them: quantities in hex, addresses in EIP-55 |
-| `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) |
+| `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) or a [`TransportError`](/reference/errors/transport-error/) |
 | `message` | not written. Read back, it has the index and the reason, and no function |
 
 | Type | Is |
@@ -267,39 +265,201 @@ that lists no error.
 | `Tx.RevertedEncoded` | a `Tx.Reverted` as its Schema encodes it: `_tag`, `reason`, `call`, `receipts`, `cause`. `Schema.toCodecJson` writes each `bigint` in it as a decimal string |
 | `Tx.ReasonEncoded` | its `reason` as the Schema encodes it: `{ _tag }` and the fields of the error |
 
-## Tx.Dropped
+## Tx.Unexplained
 
-Nothing of what was submitted will be in a block: a transaction left the mempool, another one took
-its nonce, or the signer says so of its [handle](/reference/tx/wait/#txhandle).
+A receipt says that a transaction reverted, and not why. ethect runs it again to find out: once
+on the state before its block, once on the state after. When both revert alike, that is the
+reason. When they do not, the `reason` is `Tx.Unexplained`, which says what is `likely`. Rarely, a
+transaction reverts alike before and after its block, and otherwise in it.
+
+```ts {15-21}
+import { Effect } from "effect";
+import { Abi, type Address, Contract, Erc4626, Signer, Tx } from "@ethect/core";
+
+const Vault = Contract.extend(
+  Erc4626,
+  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+);
+
+const deposit = (vault: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    return yield* Tx.send(Vault(vault).deposit(amount, me));
+  }).pipe(
+    Effect.map(() => "Deposited"),
+    Effect.catchReason("TxReverted", "TxUnexplained", ({ likely }) =>
+      Effect.succeed(
+        likely?._tag === "ERC20InsufficientBalance"
+          ? "It failed. You may not have enough of the token"
+          : "It failed. Try again",
+      ),
+    ),
+  );
+```
+
+`likely` is read with the errors of the calls. A wait that has only a pending or a hash is given
+them: `Tx.wait(pending, { errors })`, [`Tx.receipt(hash, { errors })`](/reference/tx/receipt/).
+
+| Before its block | After it | The `reason` | `likely` |
+| --- | --- | --- | --- |
+| reverts | reverts with the same data | the error | |
+| reverts | reverts with other data | `Tx.Unexplained`, `"inconclusive"` | what it reverts with after |
+| passes | reverts | `Tx.Unexplained`, `"inconclusive"` | what it reverts with after |
+| reverts | passes | `Tx.Unexplained`, `"inconclusive"` | what it reverts with before |
+| passes | passes | `Tx.Unexplained`, `"inconclusive"` | none |
+| one of the two could not be run | | `Tx.Unexplained`, `"unanswered"` | what the other one reverts with, if it does |
+
+The receipt has a word too. What runs out of gas uses all it was given, and what reverts leaves
+some. When both runs say what the receipt disproves, the `reason` is `"inconclusive"` as well. When
+one does, the other one is `likely`.
+
+Someone who approves and deposits in one block, with no tokens, shows why both are asked. Before
+the block there was no allowance yet: run there alone, the deposit says
+`ERC20InsufficientAllowance`, and the person approves once more for nothing. After it, it says
+`ERC20InsufficientBalance`. ethect gives that one as `likely`, and never the other as a fact.
+
+- **What is likely is most often right, and not always.** Show it as such. To be sure,
+  [simulate](/reference/tx/simulate/) the calls on the latest block before you send them again.
+- **A revert with no data is not unexplained.** It is a
+  [`Revert.Unknown`](/reference/revert/#what-is-unknown) whose `data` is `0x`: the contract gave
+  no reason.
+- **Neither is a transaction that ran out of gas**, both times it is run again. Its reason is the
+  same `Revert.Unknown`, and [`outOfGas`](#out-of-gas) is `true`.
+- **It takes ten seconds at most.** The revert is said even when the node says nothing more: that
+  is `"unanswered"`. What it said in time is `likely`.
+- **Some nodes give a reason in words, and no data.** The `reason` is then a `Revert.Unknown`, and
+  the words are in the `cause`.
 
 | Field | Type | Holds |
 | --- | --- | --- |
+| `replay` | `"inconclusive" \| "unanswered"` | whether running it again settled nothing, or the node could not do it. When the node said why, the `cause` of the `Tx.Reverted` holds it |
+| `likely` | `{ _tag: string; message: string }`, optional | what it most likely reverted with: one of the errors you gave, an instance of its class, or a plain [`Revert`](/reference/revert/) |
+| `message` | `string` | the same as a sentence, with what to do |
+
+A transaction is run before its block with the number and the time of its own, and after it at
+the price it paid. A node that takes no field of a block, as Scroll, or that ignores them, as
+zkSync Era, runs it at the time of the block before. A contract that looks at the time then
+gives what is `likely`, more often than a reason.
+
+## Tx.Dropped
+
+This transaction will never be in a block: another one took its nonce, and that one is in a block
+as deep as asked. Others of the same pending may be in a block, as `receipts` shows. A wait judges
+once every transaction is over or lost, with all the receipts. Sign again only what `receipts` does
+not show as a success.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `reason` | `"replaced" \| "cancelled"` | why: see below |
 | `transaction` | [`Hash.Hash`](/reference/primitives/hash/), optional | the transaction that will not be mined. Absent for a handle |
-| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce, when it was found |
-| `handle` | `{ kind, id }`, optional | what was submitted, when it is a handle: a wallet batch, a frame transaction |
-| `receipts` | `ReadonlyArray<Receipt>` | what was mined before it |
-| `message` | `string` | built from the hashes, or from the handle |
+| `replacedBy` | `Hash.Hash`, optional | the transaction that took its nonce. Absent for a handle |
+| `handle` | `{ kind, id }`, optional | what was submitted, when it is a handle: a wallet batch, a user operation |
+| `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait, those of a revert included |
+| `message` | `string` | built from the reason, and the two hashes or the handle |
+
+| `reason` | When |
+| --- | --- |
+| `"replaced"` | another transaction took its nonce, and does something else. Or the signer of a handle [proved the same](/reference/signer/#where-a-handle-stands) |
+| `"cancelled"` | what took its nonce does nothing: no ether and no data, sent to the account itself |
+
+More fees are not a failure: the same call under another hash is
+[followed](/reference/tx/wait/#when-another-transaction-takes-the-nonce).
 
 Its `receipts` are written as a node writes them: quantities in hex, addresses in EIP-55. Its
-`message` is not written: it is made from the other fields, on either side.
+`message` is not written: it is made from the fields, on either side.
 
 ```json
-{ "_tag": "TxDropped", "transaction": "0xabab…", "replacedBy": "0xcdcd…", "receipts": [] }
+{ "_tag": "TxDropped", "reason": "replaced", "transaction": "0xabab…", "replacedBy": "0xcdcd…", "receipts": [] }
 ```
 
-| When | `transaction` | `replacedBy` |
+## Tx.Lost
+
+Nobody knows how it ended. What was sent may still be mined, or be in a block already under
+another hash, sped up in the wallet.
+
+- **`"unanswered"`, with a `pending`:** wait for it again. The node, or the signer, had stopped
+  answering.
+- **With a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
+- **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
+  sign again when they say so.
+
+```ts {8-12}
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { settled } from "./settled";
+
+const patiently = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
+    Effect.map((receipt) => [receipt]),
+    Effect.catchTag("TxLost", (lost) =>
+      lost.reason === "unanswered" && lost.pending !== undefined
+        ? settled(lost.pending, [call])
+        : Effect.fail(lost),
+    ),
+  );
+```
+
+[`settled`](#txisoutcome) asks again for as long as nobody answers: a node that is down for a minute
+says nothing of the payment. For a list, some calls may not have left: [What is left of a list](#what-is-left-of-a-list).
+
+| Field | Type | Holds |
 | --- | --- | --- |
-| another call took its nonce: a cancellation | its hash | the hash that took it |
-| its nonce was taken before the wait began | its hash | absent |
-| the node never heard of the hash: three heads in a row, and two minutes. The hash a Safe answers [is such a one](/reference/tx/wait/#behavior) | its hash | absent |
-| a signer says its handle was dropped | absent: see `handle` | absent |
+| `reason` | `"unanswered" \| "unknownTransaction" \| "nonceTaken" \| "unknownBatch"` | what is not known: see below |
+| `pending` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what was waited for. Absent when a wallet did not say whether it sent it, and after a wait on a bare hash |
+| `transaction` | `Hash.Hash`, optional | the transaction. Absent for a batch the wallet does not know |
+| `replacedBy` | `Hash.Hash`, optional | what took its nonce, when it was found and nothing says whether it is the same call |
+| `sameCalls` | `false`, optional | what took the nonce of a transaction of a batch does something else. Absent when nothing says whether it is the same call |
+| `nonce` | `number`, optional | its nonce, when a local key sent it and nobody has it any more: [send it again there](#sent-again-at-its-nonce) |
+| `receipts` | `ReadonlyArray<Receipt>` | every receipt of the wait |
+| `cause` | [`Transport.Error`](/reference/transport/#types) `\|` [`Signer.Error`](/reference/signer/#failures), optional | what the node or the signer answered instead |
+| `message` | `string` | what is not known, and what to do |
 
-A fee bump is not a failure: the same call under another hash is
-[followed](/reference/tx/wait/#a-transaction-that-is-replaced).
+| `reason` | When |
+| --- | --- |
+| `"unanswered"` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` |
+| `"unknownTransaction"` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal |
+| `"nonceTaken"` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other |
+| `"unknownBatch"` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes |
 
-A wallet says a batch is dropped with a status from 400 to 499. A wallet that does not know
-the batch, error 5730, says nothing of it: that is `Signer.Error` `"UnknownBatch"`, and the
-batch [may still be mined](#after-a-failure).
+```text
+The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be
+mined, or have been sped up: look in the wallet before you sign again
+```
+
+It is written as a `Tx.Dropped` is, with its `cause` as its own class.
+[A button with steps](/guides/transaction-button/#a-reload) shows what an app does with it.
+
+### Sent again at its nonce
+
+Only two transactions at the same nonce can never both be paid. With a
+[local key](/reference/signer/private-key/), send a lost payment again at the nonce it had.
+Anywhere else, both may be mined.
+
+```ts {10-11}
+import { Effect } from "effect";
+import { type Call, type Hash, Tx } from "@ethect/core";
+
+/** Waits for a payment. One that is lost is sent again, and is never paid twice. */
+const settle = (hash: Hash.Hash, call: Call.Call<unknown, unknown>) =>
+  Tx.wait(hash).pipe(
+    Effect.catchTag("TxLost", (error) =>
+      error.nonce === undefined
+        ? Effect.fail(error) // from a wallet: look in it first
+        : // at its nonce: the node takes one of the two
+          Tx.send(call, { fields: { nonce: error.nonce } }),
+    ),
+  );
+```
+
+- **The message says it too**: to send it again and never pay twice, send it at its nonce, with
+  `fields: { nonce: 7 }`.
+- **A refusal there is good news.** "nonce too low", or a replacement that is underpriced: the
+  first one is there after all. Wait for it again.
+- **Wait for what `Tx.submit` gave, and the error has the nonce**, after a reload too. For a hash
+  alone, it has it in the program that sent, on the transport the key sent through.
+- **Of a list, send only the call of `error.transaction` again**, at its nonce. Then wait for
+  `pending` again: it finds both.
+- **A wallet has no nonce to give.** The person looks in it before they sign again.
 
 ## Tx.Unsupported
 
@@ -312,51 +472,82 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 
 | `reason` | Means | Then |
 | --- | --- | --- |
-| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
-| `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | plan with `batch: "never"` |
+| `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or its calls have transaction fields of their own. Or a key that batches cannot this time: the contract is missing on the chain, or the node ignored the authorization. A key batches with [`Delegation.batching`](/reference/delegation/batching/) | plan with `batch: "never"`, as [`Tx.send`](/reference/tx/send/#behavior) does under `"auto"` |
+| `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | the same |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
-| `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or gives the limit as what was used, on Monad, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | set `fields.gas`, or plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
+| `"gas"` | the node cannot measure the gas: it has no `eth_simulateV1` for calls sent together, or gives the limit as what was used, on Monad, or it ignored the [authorizations](/reference/tx/submit/#authorizations) | the same as `"atomic"`. Or set `fields.gas` |
 | `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, an authorization the chain would pass over, or transaction fields that the wallet decides itself, as one of a smart account does | read the message. Leave the fields out, use another signer, or sign the authorization again |
-| `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
+| `"simulation"` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `"creation"` | a deployment, a call with no `to`, is asked to go in a batch, with a capability or with an authorization, or of a signer that creates no contract, such as a smart account | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 
 ## Tx.Partial
 
-Some of the calls went out before one was refused. Only a signer that sends several calls as
-several transactions fails this way: a local key.
+A list was stopped half way: the calls before `failedAt` went out, and that one did not. The
+user said no to the second signature, or the node refused the third transaction of a key.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | what did go out: it can be waited for |
-| `failedAt` | `number` | the first call that did not |
-| `message` | `string` | given by the signer, with what the node answered |
+| `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | all that went out: it can be waited for |
+| `receipts` | `ReadonlyArray<Receipt>` | the receipts of those in a block already. Empty from a key, which sends several before any is mined |
+| `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
+| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
+| `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause` |
 
-Its `sent` is written as [`Tx.pendingSchema`](/reference/tx/wait/#txpendingschema) writes a
-pending, which is the data [`Tx.toJson`](/reference/tx/wait/#txtojson) writes. A `Tx.Handle`
-is not read as `sent`: only transactions go out one by one. Its `message` is written as it is.
+With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
+arrived: the wait for `sent` says so.
+
+A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its
+`receipts` have the others.
+
+Its `sent` is written as [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) writes a
+pending, which is the data [`Tx.toJson`](/reference/tx/storing/#txtojson) writes. A `Tx.Handle`
+is not read as `sent`: only transactions go out one by one. Its `cause` is written as its own class.
 
 ```json
-{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208"}],"from":"0xf39F…","chainId":1},"failedAt":1,"message":"…"}
+{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0x5e…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208"}],"from":"0xf39F…","chainId":1},"receipts":[],"failedAt":1,"cause":{"_tag":"SignerRejected","message":"…"}}
 ```
 
-```ts {7-11}
+### What is left of a list
+
+A list can stop half way, or lose its answer. Both say what went out, so what is left can be sent
+later.
+
+```ts {10-23}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
+import { settled } from "./settled";
 
+/** The receipts, and the calls that are left to send. */
 const sendAll = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.send(calls).pipe(
-    Effect.catchTag("TxPartial", (error) =>
-      // the calls before `failedAt` are on their way: their receipts, then what is left to send
-      Effect.map(
-        Tx.wait(error.sent),
-        (receipts) => [receipts, calls.slice(error.failedAt)] as const,
-      ),
-    ),
+    Effect.map((receipts) => ({ receipts, left: [] })),
+    Effect.catchTags({
+      // the calls before `failedAt` went out, the others did not: `cause` says why
+      TxPartial: ({ sent, failedAt }) =>
+        Effect.map(settled(sent, calls), (receipts) => ({
+          receipts,
+          left: calls.slice(failedAt),
+        })),
+      // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
+      TxLost: (lost) =>
+        lost.reason === "unanswered" && lost.pending !== undefined
+          ? Effect.map(settled(lost.pending, calls), (rest) => {
+              const receipts = [...lost.receipts, ...rest];
+              return { receipts, left: calls.slice(receipts.length) };
+            })
+          : Effect.fail(lost),
+    }),
   );
 ```
+
+A `Tx.Reverted` from the second wait counts from its own `pending`. After a `Tx.Lost`, the calls of
+`lost.receipts` come before that one: they are paid.
+
+This counts one receipt per call, which is right for a local key, and for a wallet asked one call at
+a time. A batch gives one receipt for all its calls.
 
 ## Types
 
 | Type | Is |
 | --- | --- |
-| `Tx.Failure<E>` | what [`Tx.send`](/reference/tx/send/) fails with: every failure at the top of this page but `TransportUnknownChain`. `E` is the errors the calls declare |
+| `Tx.Failure<E>` | what [`Tx.send`](/reference/tx/send/) fails with: [every failure](#every-failure) but `TransportUnknownChain`. `E` is the errors the calls declare |

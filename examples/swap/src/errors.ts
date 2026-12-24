@@ -1,4 +1,4 @@
-import { type Call, Err, type Revert, type Signer, type Transport, type Tx } from "@ethect/core";
+import { type Call, Err, type Signer, type Transport, type Tx } from "@ethect/core";
 import { type ContractError, errors } from "./contracts.ts";
 import { isUnknown } from "./pending.ts";
 import type { SwapTooLate } from "./swap.ts";
@@ -9,6 +9,7 @@ export type Failure =
   | Signer.Error
   | Tx.Reverted<ContractError>
   | Tx.Dropped
+  | Tx.Lost
   | Tx.Unsupported
   | Tx.Partial
   | Transport.UnknownChain
@@ -19,7 +20,7 @@ export type Failure =
 const TOO_LATE = "The swap was not mined in time, and nothing was swapped. Try again";
 
 /** Why the contracts refused, as something the user can act on. */
-const reverted = (reason: ContractError | Revert.Revert): string => {
+const reverted = (reason: Tx.Reverted<ContractError>["reason"]): string => {
   switch (reason._tag) {
     case "ExecutionFailed":
       // The router ran its commands, and one of them failed with an error of its own.
@@ -36,6 +37,9 @@ const reverted = (reason: ContractError | Revert.Revert): string => {
       return reason.message === "IIA"
         ? "This token takes a fee on every transfer, and cannot be swapped here"
         : `The swap would fail: ${reason.message}`;
+    case "TxUnexplained":
+      // The chain was another when its block was made: running it again does not say why for sure.
+      return "Something changed just before your transaction, and nothing was swapped. Try again";
     case "RevertUnknown":
       return "The swap would fail, and the contracts do not say why. Check your balance";
     default:
@@ -56,10 +60,9 @@ export const inWords = (error: Failure): string => {
     case "SwapTooLate":
       return TOO_LATE;
     case "TxDropped":
-      // Until the library tells a transaction that was sped up from one that is gone.
-      return error.replacedBy === undefined
-        ? "The network does not know this transaction: replaced, or never passed on. Look at your wallet's activity"
-        : "You replaced the transaction in your wallet. Nothing was swapped";
+      return "You replaced the transaction in your wallet. Nothing was swapped";
+    case "TxLost":
+      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "SignerError":
       switch (error.reason) {
         case "ChainMismatch":

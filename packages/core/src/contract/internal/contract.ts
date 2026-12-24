@@ -94,10 +94,30 @@ const failing = (
 /** Where a contract put at an address holds that address: no name of a function can be it. */
 const At = Symbol.for("@ethect/core/Contract/at");
 
+/** Where a contract put at an address holds the record it was made of: on its prototype. */
+const Of = Symbol.for("@ethect/core/Contract/of");
+
 /** A contract put at an address. */
 interface Placed {
   readonly [At]: Address.Address;
 }
+
+/** The address of a contract put at one, and the functions it holds, under their names. */
+export const placement = (
+  bound: object,
+): {
+  readonly at: Address.Address;
+  readonly functions: ReadonlyArray<readonly [string, Fn.Any]>;
+} => {
+  const { [At]: at, [Of]: record } = bound as Placed & { readonly [Of]: Definitions };
+  // a name that several functions share is left out: each of them is under its signature too
+  return {
+    at,
+    functions: Object.entries(record).flatMap(([key, one]) =>
+      isFunction(one) ? [[key, one]] : [],
+    ),
+  };
+};
 
 /**
  * A function of a contract, as a member of the contract at an address: read, it gives the
@@ -140,10 +160,12 @@ const shown = function (this: Placed) {
  */
 export const callable = (record: Definitions): Definitions => {
   // No inherited member: a function called `constructor` or `toString` is the contract's. Its
-  // only other member is under a symbol, which no name of a function can be: as a string, it
-  // is `Contract(0x…)`. Node's console shows the address under the symbol it is kept at.
+  // only other members are under symbols, which no name of a function can be: as a string, it
+  // is `Contract(0x…)`, and its record. Node's console shows the address under the symbol it is
+  // kept at.
   const functions = Object.create(null) as Record<PropertyKey, unknown>;
   functions[Symbol.toPrimitive] = shown;
+  functions[Of] = record;
   const Placed = function (this: { [At]: Address.Address }, to: Address.Address) {
     this[At] = to;
   } as unknown as new (to: Address.Address) => Placed;

@@ -1,4 +1,4 @@
-import type { Call, Revert, Signer, Transport, Tx } from "@ethect/core";
+import type { Call, Signer, Transport, Tx } from "@ethect/core";
 import type { ContractError } from "./contracts.ts";
 import { isUnknown } from "./pending.ts";
 
@@ -8,6 +8,7 @@ export type Failure =
   | Signer.Error
   | Tx.Reverted<ContractError>
   | Tx.Dropped
+  | Tx.Lost
   | Tx.Unsupported
   | Tx.Partial
   | Transport.UnknownChain
@@ -15,12 +16,15 @@ export type Failure =
   | ContractError;
 
 /** Why the contracts refused, as something the user can act on. */
-const reverted = (reason: ContractError | Revert.Revert): string => {
+const reverted = (reason: Tx.Reverted<ContractError>["reason"]): string => {
   switch (reason._tag) {
     case "AllCapsReached":
       return "This vault is full. Try a smaller amount, or another vault";
     case "NotEnoughLiquidity":
       return "The vault has lent too much to pay this back now. Try a smaller amount";
+    case "TxUnexplained":
+      // The chain was another when its block was made: running it again does not say why for sure.
+      return "Something changed just before your transaction, and nothing was moved. Try again";
     case "RevertUnknown":
       return "The vault refuses this, and does not say why. Check your balance";
     default:
@@ -39,10 +43,9 @@ export const inWords = (error: Failure): string => {
     case "TxReverted":
       return reverted(error.reason);
     case "TxDropped":
-      // Until the library tells a transaction that was sped up from one that is gone.
-      return error.replacedBy === undefined
-        ? "The network does not know this transaction: replaced, or never passed on. Look at your wallet's activity"
-        : "You replaced the transaction in your wallet. Nothing was moved";
+      return "You replaced the transaction in your wallet. Nothing was moved";
+    case "TxLost":
+      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "SignerError":
       switch (error.reason) {
         case "ChainMismatch":

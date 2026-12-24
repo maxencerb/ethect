@@ -1,9 +1,10 @@
 /**
- * An app in a Safe. What it fails with, the list its wallet is in and the states of a
- * transaction are of modules this file does not import.
+ * An app in a Safe, and a Safe as the signer of a program. What they fail with, the list a wallet
+ * is in, the states of a transaction and the functions of the contract are of modules this file
+ * does not import.
  */
-import { SafeApp } from "@ethect/core/safe";
-import { Effect, Stream } from "effect";
+import { Safe, SafeApp, SafeQueue } from "@ethect/core/safe";
+import { Effect, Layer, Redacted, Stream } from "effect";
 
 export const layer = SafeApp.layer();
 export const trusting = SafeApp.layer({ origins: ["https://safe.example"], timeout: "3 seconds" });
@@ -29,3 +30,32 @@ export const whenInside = <A, E, R>(program: Effect.Effect<A, E, R>) =>
   Effect.catchTag(Effect.andThen(SafeApp.info, program), "SafeAppError", (error) =>
     Effect.fail(error),
   );
+
+// --- a Safe as a signer, and its transactions by hand ---
+export const queue = SafeQueue.layer({ apiKey: Redacted.make("a key"), origin: { name: "App" } });
+export const inMemory = SafeQueue.memory;
+export const signerOf = (safe: Parameters<typeof Safe.signer>[0]) =>
+  Safe.signer(safe).pipe(Layer.provide(queue));
+export const proposing = Safe.proposer;
+export const next = Safe.nextNonce;
+export const contractOf = Safe.Contract;
+export const reviewed = (safe: Parameters<typeof Safe.waiting>[0]) =>
+  Effect.map(Safe.waiting(safe), (transactions) =>
+    transactions.map((transaction) => Safe.describe(transaction)),
+  );
+export const approve = (transaction: Parameters<typeof Safe.sign>[0]) =>
+  Effect.flatMap(Safe.sign(transaction), Safe.propose);
+export const byHand = {
+  prepare: Safe.prepare,
+  describe: Safe.describe,
+  execute: Safe.execute,
+  submitted: Safe.submitted,
+  changes: Safe.changes,
+  typedData: Safe.typedData,
+  pack: Safe.pack,
+  toJson: Safe.toJson,
+  fromJson: Safe.fromJson,
+  predict: Safe.predict,
+  deploy: Safe.deploy,
+};
+export const left = SafeQueue.SafeQueue.use((it) => Effect.succeed(it.waiting));

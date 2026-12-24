@@ -182,9 +182,49 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Tx.Dropped",
     Err.schema(Tx.Dropped),
-    new Tx.Dropped({ transaction: hash, replacedBy: other, receipts: [receipt] }),
+    new Tx.Dropped({
+      reason: "replaced",
+      transaction: hash,
+      replacedBy: other,
+      receipts: [receipt],
+    }),
   ],
-  ["Tx.Dropped empty", Err.schema(Tx.Dropped), new Tx.Dropped({ receipts: [] })],
+  [
+    "Tx.Dropped empty",
+    Err.schema(Tx.Dropped),
+    new Tx.Dropped({ reason: "cancelled", receipts: [] }),
+  ],
+  [
+    "Tx.Lost",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: "nonceTaken",
+      transaction: hash,
+      replacedBy: other,
+      receipts: [],
+      cause: RpcError.fromWire({ code: -32000, message: "missing trie node" }),
+    }),
+  ],
+  [
+    "Tx.Lost other calls",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: "nonceTaken",
+      transaction: hash,
+      replacedBy: other,
+      sameCalls: false,
+      receipts: [],
+    }),
+  ],
+  [
+    "Tx.Lost batch",
+    Err.schema(Tx.Lost),
+    new Tx.Lost({
+      reason: "unknownBatch",
+      receipts: [],
+      cause: new Signer.Error({ reason: "UnknownBatch", message: "No such batch" }),
+    }),
+  ],
   [
     "Tx.Unsupported",
     Err.schema(Tx.Unsupported),
@@ -193,7 +233,12 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
   [
     "Tx.Partial",
     Err.schema(Tx.Partial),
-    new Tx.Partial({ sent, failedAt: 1, message: "The second call was refused" }),
+    new Tx.Partial({
+      sent,
+      receipts: [],
+      failedAt: 1,
+      cause: new Signer.Rejected({ message: "The user said no" }),
+    }),
   ],
   [
     "Ens.Error",
@@ -333,16 +378,28 @@ const written: Readonly<Record<string, readonly [string, string]>> = {
     "same",
   ],
   "Tx.Dropped": [
-    '{"_tag":"TxDropped","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[{"type":"0x2","status":"0x1","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","cumulativeGasUsed":"0xb4a5","gasUsed":"0xb4a5","effectiveGasPrice":"0x3b9aca00","logs":[{"address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","topics":["0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"],"data":"0x01","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","logIndex":"0x0","removed":false}],"logsBloom":"0x00"}]}',
+    '{"_tag":"TxDropped","reason":"replaced","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[{"type":"0x2","status":"0x1","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","to":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","cumulativeGasUsed":"0xb4a5","gasUsed":"0xb4a5","effectiveGasPrice":"0x3b9aca00","logs":[{"address":"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48","topics":["0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"],"data":"0x01","blockHash":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","blockNumber":"0x10","transactionHash":"0xabababababababababababababababababababababababababababababababab","transactionIndex":"0x0","logIndex":"0x0","removed":false}],"logsBloom":"0x00"}]}',
     "same",
   ],
-  "Tx.Dropped empty": ['{"_tag":"TxDropped","receipts":[]}', "same"],
+  "Tx.Dropped empty": ['{"_tag":"TxDropped","reason":"cancelled","receipts":[]}', "same"],
+  "Tx.Lost": [
+    '{"_tag":"TxLost","reason":"nonceTaken","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","receipts":[],"cause":{"_tag":"RpcError","code":-32000,"message":"missing trie node","reason":{"_tag":"InvalidInput"}}}',
+    "same",
+  ],
+  "Tx.Lost other calls": [
+    '{"_tag":"TxLost","reason":"nonceTaken","transaction":"0xabababababababababababababababababababababababababababababababab","replacedBy":"0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","sameCalls":false,"receipts":[]}',
+    "same",
+  ],
+  "Tx.Lost batch": [
+    '{"_tag":"TxLost","reason":"unknownBatch","receipts":[],"cause":{"_tag":"SignerError","reason":"UnknownBatch","message":"No such batch"}}',
+    "same",
+  ],
   "Tx.Unsupported": [
     '{"_tag":"TxUnsupported","reason":"atomic","message":"The wallet cannot run calls as one"}',
     "same",
   ],
   "Tx.Partial": [
-    '{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0xabababababababababababababababababababababababababababababababab"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800"}],"from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","chainId":1},"failedAt":1,"message":"The second call was refused"}',
+    '{"_tag":"TxPartial","sent":{"_tag":"Transactions","hashes":["0xabababababababababababababababababababababababababababababababab"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208","maxFeePerGas":"0x4a817c800"}],"from":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","chainId":1},"receipts":[],"failedAt":1,"cause":{"_tag":"SignerRejected","message":"The user said no"}}',
     "same",
   ],
   "Ens.Error": ['{"_tag":"EnsError","reason":"InvalidName","message":"A label is empty"}', "same"],

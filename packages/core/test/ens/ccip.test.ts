@@ -106,6 +106,89 @@ describe("an offchain lookup", () => {
     }),
   );
 
+  it.effect("a lookup has thirty seconds, however many gateways never answer", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.never);
+      const urls = Array.from({ length: 60 }, (_, index) => `https://slow${index}.test/{data}`);
+      const ens = names(lookup(urls), http);
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://slow59.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+      // three had their ten seconds, and the others were not asked
+      assert.strictEqual(http.requests.length, 3);
+    }),
+  );
+
+  it.effect("the last gateway has what is left of the thirty seconds", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        url.startsWith("https://down")
+          ? Effect.delay(Effect.succeed(new Response("", { status: 503 })), "9 seconds")
+          : Effect.never,
+      );
+      const urls = ["down1", "down2", "down3", "slow"].map((host) => `https://${host}.test/{data}`);
+      const ens = names(lookup(urls), http);
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("27 seconds");
+      assert.strictEqual(http.requests.length, 4);
+      yield* TestClock.adjust("3 seconds");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual(
+        error.message,
+        "The gateway https://slow.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+    }),
+  );
+
+  it.effect("the lookups that follow one another share the thirty seconds", () =>
+    Effect.gen(function* () {
+      // each gateway answers just in time, and each callback asks for one more lookup
+      const http = FakeHttp.make(() => Effect.delay(Effect.succeed(record("more")), "9 seconds"));
+      const ens = Names.make({ http, answer: () => lookup(["https://gateway.test/{data}"]) });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://gateway.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+      assert.strictEqual(http.requests.length, 4);
+    }),
+  );
+
+  it.effect("its time starts at the first gateway: a slow node takes none of it", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.delay(Effect.succeed(record("ok")), "9 seconds"));
+      const ens = Names.make({
+        http,
+        answer: (request, index) =>
+          index === 0
+            ? Effect.delay(lookup(["https://gateway.test/{data}"]), "1 minute")
+            : Names.resolved(responseOf(request)),
+      });
+      const fiber = yield* Effect.forkChild(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("9 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(fiber), Option.some("ok"));
+    }),
+  );
+
   it.effect("the answers of a lookup are read up to 10 MiB, all together", () =>
     Effect.gen(function* () {
       const large = "ab".repeat(3 * 1024 * 1024);
@@ -136,6 +219,53 @@ describe("an offchain lookup", () => {
     }),
   );
 
+  it.effect("every place of the URL template is filled, the second as the first", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => record("ok"));
+      const template = "https://gateway.test/{sender}/{data}?again={data}&of={sender}";
+      yield* Effect.provide(Ens.text("a.eth", "url"), names(lookup([template]), http).layer);
+      const { UNIVERSAL } = Names;
+      assert.deepStrictEqual(
+        http.requests.map(({ url }) => url),
+        [`https://gateway.test/${UNIVERSAL}/0x1234?again=0x1234&of=${UNIVERSAL}`],
+      );
+    }),
+  );
+
+  it.effect("an error is read as JSON only when it says it is", () =>
+    Effect.gen(function* () {
+      const body = JSON.stringify({ message: "not here" });
+      const messageOf = (response: () => Response) =>
+        Ens.text("a.eth", "url").pipe(
+          Effect.provide(
+            names(lookup(["https://gateway.test/{data}"]), FakeHttp.make(response)).layer,
+          ),
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const start = "The gateway https://gateway.test/{data} answered with HTTP status 500";
+      const plain = { status: 500, headers: { "content-type": "text/plain" } };
+      assert.strictEqual(yield* messageOf(() => new Response(body, plain)), start);
+      const json = () => FakeHttp.json({ message: "not here" }, 500);
+      assert.strictEqual(yield* messageOf(json), `${start}: not here`);
+    }),
+  );
+
+  it.effect("the text of a server and of a contract is cut, and its control characters go", () =>
+    Effect.gen(function* () {
+      const escape = String.fromCharCode(27);
+      const http = FakeHttp.make(() =>
+        FakeHttp.json({ message: `${escape}[31mred\n${"x".repeat(300)}` }, 500),
+      );
+      const ens = names(lookup([`https://gateway.test/{data}?${escape}[2J`]), http);
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      assert.strictEqual(
+        error.message,
+        `The gateway https://gateway.test/{data}?${" "}[2J answered with HTTP status 500:  [31mred ${"x".repeat(191)}…`,
+      );
+    }),
+  );
+
   it.effect("a gateway is told nothing of the program: no trace header goes with the request", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(() => record("ok"));
@@ -154,7 +284,34 @@ describe("an offchain lookup", () => {
   );
 });
 
-describe("a redirect", () => {
+describe("the hosts of Ens.layer", () => {
+  const urls = ["https://elsewhere.test/{data}", "https://names.example.com/{data}"];
+
+  it.effect("only those are asked, and a refusal is an EnsError as any other", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => record("found"));
+      const answer = (request: Call.Request, index: number) =>
+        index === 0 ? lookup(urls) : Names.resolved(responseOf(request));
+      const allowed = Names.make({ http, answer, hosts: ["names.example.com"] });
+      const found = yield* Effect.provide(Ens.text("a.eth", "url"), allowed.layer);
+      assert.deepStrictEqual(found, Option.some("found"));
+      assert.deepStrictEqual(
+        http.requests.map(({ url }) => new URL(url).host),
+        ["names.example.com"],
+      );
+      const none = Names.make({ http, answer, hosts: [] });
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), none.layer));
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://names.example.com/{data} gave no answer: names.example.com is not one of the hosts the program allows",
+      );
+      assert.strictEqual(http.requests.length, 1);
+    }),
+  );
+});
+
+describe("what fetch is told of a lookup", () => {
   /** A `fetch` whose server answers every request with a redirect, as the platform's handles one. */
   const redirecting = (asked: Array<RequestInit>) =>
     Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
@@ -164,32 +321,33 @@ describe("a redirect", () => {
       return FakeHttp.json({ data: text("from elsewhere") });
     });
 
-  it.effect("is followed by the fetch client as it is, wherever the gateway sends it", () =>
+  it.effect("no cookie and no redirect, whatever the client of the program says", () =>
     Effect.gen(function* () {
       const asked: Array<RequestInit> = [];
-      const http = { layer: FetchHttpClient.layer.pipe(Layer.provide(redirecting(asked))) };
-      const ens = names(lookup(["https://gateway.test/{data}"]), http);
-      const found = yield* Effect.provide(Ens.text("a.eth", "url"), ens.layer);
-      assert.deepStrictEqual(found, Option.some("from elsewhere"));
-      assert.strictEqual(asked[0]!.redirect, undefined);
-    }),
-  );
-
-  it.effect("fails the request with the client the page shows for a server: the lookup fails", () =>
-    Effect.gen(function* () {
-      const asked: Array<RequestInit> = [];
-      // the two lines of `reference/ens`: a fetch client that does not follow redirects
-      const Client = FetchHttpClient.layer.pipe(
-        Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+      const mine = {
+        credentials: "include",
+        redirect: "follow",
+        headers: { "x-app": "1" },
+      } as const;
+      const layer = FetchHttpClient.layer.pipe(
+        Layer.provide(redirecting(asked)),
+        Layer.provideMerge(Layer.succeed(FetchHttpClient.RequestInit)(mine)),
       );
-      const http = { layer: Client.pipe(Layer.provide(redirecting(asked))) };
-      const ens = names(lookup(["https://gateway.test/{data}"]), http);
-      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
-      assert.strictEqual(asked[0]!.redirect, "error");
+      const ens = names(lookup(["https://gateway.test/{data}"]), { layer });
+      const error = yield* Ens.text("a.eth", "url").pipe(
+        Effect.provide(ens.layer),
+        Effect.provide(layer),
+        Effect.flip,
+      );
+      assert.deepStrictEqual(
+        asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
+        [{ credentials: "omit", redirect: "error" }],
+      );
+      assert.notProperty(asked[0]!.headers, "x-app");
       assert.strictEqual((error as Ens.Error).reason, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached",
+        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached, or it answered with a redirect",
       );
     }),
   );
@@ -267,6 +425,39 @@ describe("a batch of lookups, answered here", () => {
     }),
   );
 
+  it.effect("a batch has the thirty seconds of one lookup, with the batches it holds", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.never);
+      const slow = (index: number) =>
+        query(
+          [1, 2, 3, 4].map((n) => `https://slow${index}-${n}.test/{data}`),
+          "0xaaaa",
+        );
+      const forty = batch(...Array.from({ length: 40 }, (_, index) => slow(index)));
+      const ens = Names.make({
+        http,
+        answer: (_, index) =>
+          index === 0
+            ? lookup(["x-batch-gateway:true"], batch(query(["x-batch-gateway:true"], forty)))
+            : Names.reverting({ abi: Names.universal, errorName: "ResolverError", args: ["0x"] }),
+      });
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer)),
+      );
+      yield* TestClock.adjust("29 seconds");
+      assert.isUndefined(fiber.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      assert.strictEqual((error as Ens.Error).reason, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://slow0-4.test/{data} gave no answer: the lookup has taken its 30 seconds",
+      );
+      // sixteen queries at a time, three gateways each
+      assert.strictEqual(http.requests.length, 48);
+    }),
+  );
+
   it.effect("a batch that is none is a resolver that misbehaves", () =>
     Effect.gen(function* () {
       const ens = names(lookup(["x-batch-gateway:true"], "0x1234"), FakeHttp.none);
@@ -274,7 +465,7 @@ describe("a batch of lookups, answered here", () => {
       assert.strictEqual((error as Ens.Error).reason, "Resolver");
       assert.strictEqual(
         error.message,
-        "The resolver asked for a batch of lookups that does not decode",
+        "The contract asked for a batch of lookups that does not decode",
       );
     }),
   );

@@ -12,7 +12,7 @@ import { Effect } from "effect";
 import type * as Call from "../../call/Call.ts";
 import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/Executor.ts";
-import { unserved } from "../../internal/unserved.ts";
+import { refused } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
@@ -34,13 +34,6 @@ export const withExecutor = (
   [sender]: { ...stateOverride[sender], code: runtime },
 });
 
-/**
- * Whether a node refused the request for the state override it carries. One
- * that takes no third param says the params are invalid, as Rootstock does.
- */
-const refused = (error: Error): boolean =>
-  unserved(error) || (error._tag === "RpcError" && error.reason._tag === "InvalidParams");
-
 /** Whether the executor runs these calls. It creates no contract: every call needs a target. */
 export const runs = (calls: ReadonlyArray<Call.Encoded>): calls is ReadonlyArray<Packed> =>
   calls.every((encoded) => encoded.to !== undefined);
@@ -54,7 +47,8 @@ export const declined = () =>
 
 /** Runs the calls with the executor, when it {@link runs} them. */
 export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
-  Effect.fnUntraced(function* ({ from, calls, block, stateOverride, authorizationList }) {
+  Effect.fnUntraced(function* (simulated) {
+    const { from, calls, block, stateOverride, blockOverride, authorizationList } = simulated;
     if (!runs(calls)) return yield* declined();
     const request = {
       from,
@@ -63,13 +57,16 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
       ...(authorizationList && { authorizationList }),
     };
     // the answer is read digit by digit below (`unpack`): its hex is checked in full first
-    const answer = yield* ask(call(request, block, withExecutor(from, stateOverride))).pipe(
+    const answer = yield* ask(
+      call(request, block, withExecutor(from, stateOverride), blockOverride),
+    ).pipe(
       Hex.withCheck("strict"),
       Effect.catchIf(refused, (error) =>
         Effect.fail(
           new NotServed({
-            why: `the node refused a state override (${error.message})`,
-            lasting: true,
+            why: `the node refused ${blockOverride === undefined ? "a state override" : "a state override or a block override"} (${error.message})`,
+            // a node that refuses the fields of a block may take the executor without them
+            lasting: blockOverride === undefined,
           }),
         ),
       ),

@@ -21,7 +21,7 @@ export type Failure =
   | Deposit.Undelivered;
 
 /** Why the bridge refused, as something the person can act on. */
-const refused = (reason: PortalError | Revert.Revert): string => {
+const refused = (reason: PortalError | Revert.Revert | Tx.Unexplained): string => {
   switch (reason._tag) {
     case "OptimismPortal_CallPaused":
       return "The bridge is paused. What is in it is safe: come back later";
@@ -34,6 +34,9 @@ const refused = (reason: PortalError | Revert.Revert): string => {
     case "OptimismPortal_InvalidDisputeGame":
     case "OptimismPortal_ImproperDisputeGame":
       return "The claim this proof is about was refused. Try again: another one is used";
+    case "TxUnexplained":
+      // The chain was another when its block was made: running it again does not say why for sure.
+      return "Something changed just before your transaction, and nothing was moved. Try again";
     case "OutOfGas":
       return "The bridge has taken all the deposits it can in this block. Try again";
     default:
@@ -69,6 +72,8 @@ export const inWords = (error: Failure, chain: Chain.Any): string => {
       return refused(error.reason);
     case "TxDropped":
       return "You replaced this transaction in your wallet, or the network lost it. Nothing was moved";
+    case "TxLost":
+      return "Nobody can tell what became of the transaction. Look at your wallet's activity";
     case "WithdrawalNoGame":
       return "The claims there are do not hold your withdrawal yet. Try again in half an hour";
     case "WithdrawalUndone":

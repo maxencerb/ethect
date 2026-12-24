@@ -124,6 +124,24 @@ describe("Err.make", () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(codec)(json), error);
   });
 
+  it.effect("encodes a field named message from where it is kept", () =>
+    Effect.gen(function* () {
+      class ExecutionFailed extends Err.make("ExecutionFailed", {
+        commandIndex: Abi.uint256,
+        message: Abi.bytes,
+      }) {}
+      const inner = "0x08c379a0" as const;
+      const error = new ExecutionFailed({ commandIndex: 2n, message_: inner });
+      const data = yield* Err.encode(error);
+      const same = new ExecutionFailed({ commandIndex: 2n, message_: inner });
+      assert.deepStrictEqual(Err.decode([ExecutionFailed], data), same);
+      // a text is the message itself, and is encoded as the contract wrote it
+      class Refused extends Err.make("Refused", { message: Abi.string }) {}
+      const refused = Err.decode([Refused], yield* Err.encode(new Refused({ message: "no" })));
+      assert.strictEqual(refused.message, "no");
+    }),
+  );
+
   it("keeps every value of an error that has both message and message_", () => {
     class Both extends Err.make("Both", { message: Abi.bytes, message_: Abi.uint256 }) {}
     const { Both: Parsed } = Abi.parse(["error Both(bytes message, uint256 message_)"]);
