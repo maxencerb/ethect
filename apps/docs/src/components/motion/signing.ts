@@ -1448,7 +1448,7 @@ export const signing = {
           api: "Signer.wallet → Tx.send",
           moves: [
             ["Wallet", "eth_chainId", "Chain", "1"],
-            ["pack", ["Bob", "gas 21000"], "Gas", "21000n"],
+            ["pack", ["Bob", "gas 210000"], "Gas", "210000n"],
             ["Wallet", "send 1 wei", "Tx", "0x9f…1a"],
             ["Node", "0x9f…1a", "Tx", "Mined #105"],
           ],
@@ -1458,7 +1458,7 @@ export const signing = {
           ["Wallet", "Confirm the payment’s chain through `eth_chainId`.", "eth_chainId"],
           [
             "Signer",
-            "Send one `eth_sendTransaction` request with the given `21_000n` gas.",
+            "Send one `eth_sendTransaction` request with the given `210_000n` gas.",
             "eth_sendTransaction",
           ],
           ["Wallet", "Choose fees, sign and send on approval, then return a hash.", "Payment hash"],
