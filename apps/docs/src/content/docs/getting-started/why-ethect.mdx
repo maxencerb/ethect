@@ -77,8 +77,9 @@ else is installed with it.
 | The base | `@ethect/core` | [transports](/reference/transport/), [errors](/reference/errors/), [`Address`](/reference/primitives/address/), [`Hex`](/reference/primitives/hex/), [`Hash`](/reference/primitives/hash/), [`Quantity`](/reference/primitives/quantity/) |
 | Chains | `@ethect/core/chains` | [ten chains](/reference/chains/), `mainnet` and `base` among them, each with its public URLs and where Multicall3 is |
 | Names | `@ethect/core/ens` | [`Ens`](/reference/ens/) |
+| Safe accounts | `@ethect/core/safe` | [`SafeApp`](/reference/safe/app/), for an app opened inside Safe\{Wallet}, and the types of a [`Safe`](/reference/safe/) |
 | JSON-RPC | `@ethect/core/rpc` | 161 [methods](/rpc/) and 5 subscription kinds, with the [wire types](/rpc/types/) |
-| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) |
+| Testing | `@ethect/core/testing` | [`AnvilNode`](/reference/testing/anvil-node/), [`MockProvider`](/reference/testing/mock-provider/), [`TestWallet`](/reference/testing/test-wallet/), [`TestSafe`](/reference/testing/test-safe/), [`TestSigner`](/reference/testing/test-signer/) |
 
 Everything is tested against anvil. The reads of the JSON-RPC layer have also been run
 against Geth, reth, Erigon, Nethermind and the clients of several other chains: see

@@ -159,9 +159,15 @@ describe("Signer.wallet: one call of a contract account", () => {
       const provider = willing(batching);
       const signer = yield* over(provider);
       const failure = yield* Effect.flip(signer.submit({ ...submission, fields: { nonce: 7 } }));
-      assert.strictEqual(tagged(failure), "TxUnsupported atomic");
+      assert.strictEqual(tagged(failure), "TxUnsupported signing");
       assert.include(failure.message, "The account is a contract");
       assert.include(failure.message, "nonce");
+      // several are refused in the same words: each would be, alone
+      const calls = [submission.calls[0]!, submission.calls[0]!];
+      for (const fields of [{ nonce: 7 }, [{}, { nonce: 7 }]]) {
+        const all = yield* Effect.flip(signer.submit({ ...submission, calls, fields }));
+        assert.strictEqual(tagged(all), "TxUnsupported signing");
+      }
       // nothing was signed, and no chain was switched
       assert.deepStrictEqual(asked(provider), ["wallet_getCapabilities"]);
       // a field left undefined is not set

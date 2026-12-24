@@ -28,7 +28,7 @@ SafeApp.changes(pending); // Confirming 1 of 2 → Confirmed → Executed, with 
 
 Breaking changes:
 
-- **One call of a contract account goes by `wallet_sendCalls`** when its wallet says `atomic` is `"supported"`: a Safe over WalletConnect, a smart account of Ambire. `Tx.submit(call)` gives a `Tx.Handle` there. It gave a `Tx.Transactions`, whose hash a Safe has for its owners and no node knows, so `Tx.wait` failed after two minutes. `Tx.fields` are refused there with `Tx.Unsupported` `"atomic"`, as on any batch: leave them out. Nothing changes for the account of a key, upgraded by EIP-7702 or not.
+- **One call of a contract account goes by `wallet_sendCalls`** when its wallet says `atomic` is `"supported"`: a Safe over WalletConnect, a smart account of Ambire. `Tx.submit(call)` gives a `Tx.Handle` there. It gave a `Tx.Transactions`, whose hash a Safe has for its owners and no node knows, so `Tx.wait` failed after two minutes. `Tx.fields` are refused there with `Tx.Unsupported` `"signing"`, for one call or several, and so are fields beside a capability: leave them out. Nothing changes for the account of a key, upgraded by EIP-7702 or not.
 - **`Tx.Unsupported` has one more `reason`, `"creation"`**: the wallet deploys nothing in a batch. Deploy through a factory contract. A deployment refused with `-32602` was a `Signer.Error` `"Unknown"`.
 - **The message of `Tx.Dropped`** for a transaction no node knows says that a contract account may have answered a hash that is no transaction's.
 - **`TestWallet.Profile` has one more `_tag`, `"Safe"`.** A `switch` over it needs the case.

@@ -1,10 +1,10 @@
 /** An app opened in Safe{Wallet}, from its connection to its receipts, over a node. */
 import { assert } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
-import { Address, Connection, Erc20, Signature, Signer, Tx } from "../../src/index.ts";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
+import { Address, Connection, Erc20, Signature, Signer, Tx, Wallets } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { SafeApp } from "../../src/safe.ts";
-import { TestSafe } from "../../src/testing.ts";
+import { TestSafe, TestWallet } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -228,6 +228,72 @@ anvil("An app in a Safe", (it) => {
     }),
   );
 
+  /** The page, and what ends once the app has asked it for a transaction. */
+  const noticed = (page: TestSafe.TestSafe) =>
+    Effect.map(Deferred.make<void>(), (posted) => ({
+      asked: Deferred.await(posted),
+      layer: Layer.effect(SafeApp.SafeApp)(
+        SafeApp.SafeApp.useSync((app) => ({
+          ...app,
+          request: (method, ...rest) =>
+            Effect.andThen(
+              method === "sendTransactions" ? Deferred.succeed(posted, undefined) : Effect.void,
+              app.request(method, ...rest),
+            ),
+        })),
+      ).pipe(Layer.provide(page.layer)),
+    }));
+
+  it.effect("leaves the window of a prompt that is given up, where the owner can sign still", () =>
+    Effect.gen(function* () {
+      const { alice, page } = yield* twoOfThree;
+      const { asked, layer } = yield* noticed(page);
+      yield* opened({ ...page, layer })(
+        Effect.gen(function* () {
+          yield* page.leaveNext;
+          const submitting = yield* Effect.forkChild(Tx.submit({ to: bob }));
+          yield* asked;
+          yield* Fiber.interrupt(submitting);
+          const next = yield* Effect.flip(Signer.signMessage(MESSAGE));
+          assert.strictEqual(next._tag, "SignerError");
+          assert.include(next.message, "finish or close it first");
+          assert.deepStrictEqual(yield* page.waiting, []);
+          yield* page.sign;
+          const [found] = yield* page.waiting;
+          assert.strictEqual(found?._tag, "Confirming");
+          assert.deepStrictEqual(found?.confirmedBy, [alice]);
+        }),
+      );
+    }),
+  );
+
+  it.effect("goes on waiting for the owner when the user picks another wallet", () =>
+    Effect.gen(function* () {
+      const { alice, page } = yield* twoOfThree;
+      const { asked, layer } = yield* noticed(page);
+      const other = yield* TestWallet.make({ accounts: [alice] });
+      const App = Signer.connected().pipe(
+        Layer.provideMerge(Connection.layer()),
+        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(layer),
+      );
+      yield* Effect.gen(function* () {
+        yield* Connection.reconnect;
+        yield* page.leaveNext;
+        const submitting = yield* Effect.forkChild(Tx.submit({ to: bob }));
+        yield* asked;
+        yield* Connection.connect(other.wallet);
+        yield* page.sign;
+        const pending = yield* Fiber.join(submitting);
+        assert.strictEqual(pending.from, page.address);
+        // it is followed in the Safe: the wallet connected now does not know it
+        assert.strictEqual((yield* SafeApp.status(pending))._tag, "Confirming");
+        const unknown = yield* Effect.flip(Tx.wait(pending));
+        assert.strictEqual(unknown._tag, "SignerError");
+      }).pipe(quickly, Effect.provide(App));
+    }),
+  );
+
   it.effect("says that a transaction was replaced, failed, or waits still", () =>
     Effect.gen(function* () {
       const { page } = yield* twoOfThree;
@@ -329,7 +395,7 @@ anvil("An app in a Safe", (it) => {
           const creation = yield* Effect.flip(Tx.submit({ data: "0x00" }));
           assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason, "creation");
           const fields = yield* Effect.flip(Tx.submit({ to: bob }).pipe(Tx.fields({ gas: 1n })));
-          assert.strictEqual(fields._tag === "TxUnsupported" && fields.reason, "atomic");
+          assert.strictEqual(fields._tag === "TxUnsupported" && fields.reason, "signing");
           const elsewhere = yield* Effect.flip(Connection.switchChain(1));
           assert.include(elsewhere.message, "a Safe is on one chain, and this one is on 31337");
           const hex = yield* Effect.flip(Signer.signMessage("0x48656c6c6f"));
