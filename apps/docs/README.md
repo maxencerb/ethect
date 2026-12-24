@@ -201,7 +201,8 @@ the options of a strict project: `strict` and `noUncheckedIndexedAccess`.
 - ` ```ts nocheck ` is only for a fence that imports something this app cannot resolve. To
   show code that must not compile, mark the line with `// @ts-expect-error`.
 - ` ```txt ` holds what a terminal prints, copied from a real run.
-- `{` starts an expression in MDX prose: keep braces inside a code span or a fence.
+- `{` starts an expression in MDX prose: keep braces inside a code span or a fence, or write
+  `\{`, as in `Safe\{Wallet}`.
 
 ## Components
 
