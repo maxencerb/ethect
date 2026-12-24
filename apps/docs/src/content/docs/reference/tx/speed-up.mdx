@@ -15,9 +15,10 @@ They are for a signer that signs in your program, such as
 
 A bot that raises its fees every three blocks, up to a limit, and cancels after five tries.
 
-```ts title="insist.ts" {15,17}
+```ts title="insist.ts" uses="reference/tx/failures/settled.ts" {15,18}
 import { Effect, Option } from "effect";
 import { type Call, Tx } from "@ethect/core";
+import { settled } from "./settled";
 
 const gwei = 10n ** 9n;
 
@@ -27,15 +28,22 @@ const insist = <A, E>(call: Call.Call<A, E>) =>
     // refused, or at the limit: what was sent before still stands, so it is still waited for
     const orAsBefore = Effect.orElseSucceed(() => pending);
     for (let raises = 0; raises < 5; raises++) {
-      const receipts = yield* Tx.wait(pending).pipe(Effect.timeoutOption("36 seconds"));
+      const receipts = yield* settled(pending, [call]).pipe(Effect.timeoutOption("36 seconds"));
       if (Option.isSome(receipts)) return receipts.value;
       pending = yield* Tx.speedUp(pending, { limit: 200n * gwei }).pipe(orAsBefore);
     }
-    return yield* Tx.wait(yield* Tx.cancel(pending).pipe(orAsBefore));
+    // no limit: it has to win
+    return yield* settled(yield* Tx.cancel(pending).pipe(orAsBefore), [call]);
   });
 ```
 
-What it gives says what became of the call, and not of the last transaction:
+[`settled`](/reference/tx/failures/#txisoutcome) waits for as long as nobody answers: a node that
+misses one answer says nothing of the payment.
+
+- **A program that is cut short leaves its payment out.** Store the pending, and start from it: a
+  second `insist` pays a second time.
+
+What a wait gives says what became of the call, and not of the last transaction:
 
 ```ts {6,11}
 import { Effect } from "effect";
@@ -82,8 +90,9 @@ const cancel = pressed(Tx.cancel);
 ```
 
 - **Store what they give.** It has every hash that was sent, so a wait finds the one that is mined
-  at once. With the pending of before, a wait finds it 10 seconds after it is mined. In another
-  program, it can end in a `Tx.Lost` when nothing is mined for two minutes.
+  at once. With the pending of before, a wait finds it 10 seconds after it is mined. It goes on
+  while the node counts something at that nonce. A node counts nothing above a nonce it misses: the
+  wait can then end in a `Tx.Lost`, with the other one still out.
 - **A page closed before it stored a cancellation does not know of it.** Press cancel again, not
   speed up.
 - **The text is trusted.** What it says was sent is what is sent again: keep it where only your
@@ -185,9 +194,11 @@ takes `gasPrice`, or `maxFeePerGas` when that is what you give.
   signed the payment again. [`Nonces.reset`](/reference/signer/nonces/) forgets it.
 - **When all of them are lost**, the wait fails with one `Tx.Lost`. Its `nonce` is where to
   [send the payment again](/reference/tx/failures/#sent-again-at-its-nonce).
-- **Another payment at that nonce is left alone.** After a `Tx.Lost`, the signer gives the nonce to
+- **After a `Tx.Lost`, press `speedUp` or sign the payment again, never both.** The two could go out
+  at two nonces, and both would be paid.
+- **Another call at that nonce is left alone.** After a `Tx.Lost`, the signer gives the nonce to
   the next send. Neither function then replaces that one, in the same program and on the same
-  transport.
+  transport. One with the same `to`, `data` and `value` is the same call.
 - **An answer that is lost is no failure.** The new transaction may have arrived: the pending has
   its hash too.
 - **One that is cut short, by a timeout for one, may have left.** The signer remembers it, and your

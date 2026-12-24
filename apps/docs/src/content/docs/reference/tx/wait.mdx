@@ -309,7 +309,7 @@ Its signer says where it stands, as a
 
 | Who has the transaction | The wait |
 | --- | --- |
-| the node, or it has one that [`Tx.speedUp` or `Tx.cancel`](/reference/tx/speed-up/) sent at the same nonce | goes on. The node is asked again every two minutes |
+| the node, or it has another one at that nonce, sent by [`Tx.speedUp`, by `Tx.cancel`](/reference/tx/speed-up/) or in a wallet | goes on. The node is asked again every two minutes |
 | the [local key](/reference/signer/private-key/) that sent it: it has just seen the node take the bytes, or count the nonce as taken | goes on |
 | the same key, which sees the node refuse the bytes | fails with `TxLost` after two minutes. `cause` is the refusal |
 | a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours that took it | goes on until the nonce is used. **It has no other end: give it a timeout** |
@@ -416,6 +416,7 @@ For transaction hashes, only the `Transport` is asked.
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>once per sender and head</Request>
       <Case when="its nonce is free, and no local key of this program says that it is on its way">
         <Request to="node" method="eth_getTransactionByHash(hash)">at the second head, then every two minutes while the node has it. Unknown: the others sent at its nonce too, one by one</Request>
+        <Request to="node" method='eth_getTransactionCount(sender, "pending")'>none of them known: above its nonce, something waits there, and the wait goes on</Request>
         <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`" />
       </Case>
       <Case when="a local key of this program sent it, and it has no receipt at a second head, or a reorg came">
@@ -447,7 +448,7 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
   <Phase when="every transaction is over or lost">
     <Case when="the node does not know one">
-      <Request to="node" method="eth_getTransactionByHash(hash)">once more, after a local key of this program is done sending it again. Known: the wait goes on</Request>
+      <Request to="node" method="eth_getTransactionByHash(hash)">once more, after a local key of this program is done sending it again. Then what is pending at its nonce, as above. Known: the wait goes on</Request>
     </Case>
     <Case when="one is lost" fails="`TxLost`" />
     <Case when="one reverted, or was dropped: does the chain have the block of each receipt?">
