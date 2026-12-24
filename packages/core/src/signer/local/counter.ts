@@ -582,9 +582,9 @@ export type Sending<A extends Kept, E, R> = (
  * `mayFollow`.
  *
  * What was kept there is forgotten first: from the moment something else may reach the node, the
- * old bytes may be a second payment. For the same reason, the bytes of a send that is cut before its
- * answer are never sent again, but for one that replaces another: at its nonce it is no second payment, and the first
- * one must not come back.
+ * old bytes may be a second payment. For the same reason, the bytes of a send that is cut before
+ * its answer are never sent again, but for one that replaces another: at its nonce it is no second
+ * payment, and the first one must not come back.
  */
 const place = <A extends Kept, E, R>(
   counter: Counter,
