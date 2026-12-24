@@ -1,6 +1,6 @@
 /** Rainbow, from the archive of its release. */
 import { accounts } from "../../suite/chains.ts";
-import { type Browser, byTestId, clickAny, type Extension } from "../Extension.ts";
+import { type Browser, byTestId, clickAny, type Extension, shows } from "../Extension.ts";
 import { type Answer, appUrl, type Ask, json, type Route } from "../Network.ts";
 
 /** What it upgrades an account to (EIP-7702), on every chain it batches on. */
@@ -326,9 +326,11 @@ export const rainbow: Extension = {
           await clickAny(page, ["reject-request-button"]);
           continue;
         }
-        // A request that comes while the window of the one before closes is not shown in it.
+        // A request that comes while the window of the one before closes is not shown in it. Loaded
+        // again, it shows its home first and then the request: reloaded before that, it never would.
         if (await byTestId(page, MENU).isVisible()) {
           await page.reload();
+          await shows(byTestId(page, "accept-request-button"), 5_000);
           continue;
         }
         await clickAny(page, [
