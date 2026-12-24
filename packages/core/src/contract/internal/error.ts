@@ -4,6 +4,8 @@ import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
+import { hold } from "./asked.ts";
+import type { Any } from "./call.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
 
@@ -23,6 +25,20 @@ export interface Definition {
 /** The definition of an error class. None for a class that `Err.make` did not build. */
 export const definitionOf = (error: unknown): Definition | undefined =>
   Predicate.hasProperty(error, TypeId) ? (error[TypeId] as Definition) : undefined;
+
+/**
+ * A failure of the library, said to be of a call: its message names the call, and so does its
+ * stack. The first call said is kept. The call is no field of the failure: it is neither listed
+ * nor written. Two failures whose messages name different calls are not equal, as `Equal.equals`
+ * compares the message of an error; a `Revert.Reason` and an `AbiError` have the message they
+ * were made with, and are equal whatever the call.
+ */
+export const about = <E>(error: E, call: Any | undefined): E => {
+  if (call !== undefined && Predicate.isObject(error)) {
+    hold(error, call, definitionOf(error.constructor)?.fields.names.includes("stack") ?? false);
+  }
+  return error;
+};
 
 /**
  * Revert data as an instance of the first error whose selector it starts

@@ -230,7 +230,7 @@ A failure that holds another crosses with what can be written of it.
 | `CodecError.cause` | the `SchemaError` of an answer that does not decode | an `Error` with the same name and message, and no `issue` |
 | `CodecError.value` | what the node or the wallet sent | the JSON written: a `bigint` as hex, an `Error` as `{ name, message }` |
 | `RpcError.data` | what the node sent | the same JSON |
-| `message` | made from the fields, or given | the same text: a message made from the fields is made again |
+| `message` | made from the fields, or given | the same text when it was given. Made again from the fields, without the read: `symbol() at 0x… reverted: Paused()` comes back as `Paused()` |
 
 What cannot be written as it is, is left out or written as JSON, and the failure still
 crosses with its tag. A failure fails to write only when a field is not of its type, such as a

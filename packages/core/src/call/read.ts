@@ -2,14 +2,13 @@
  * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
  * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
  */
-import { Cache, Context, Effect, type Fiber, Result } from "effect";
-import { fromCodec, unwrap } from "../abi/codec/parameters.ts";
+import { Cache, Context, Effect, type Fiber, Predicate, Result } from "effect";
+import { type Failed, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
-import { decode as revertOf } from "../contract/internal/error.ts";
+import { about, decode as revertOf } from "../contract/internal/error.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
-import type * as Hex from "../primitives/Hex.ts";
-import { asked, TypeId } from "../contract/internal/function.ts";
+import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
@@ -66,7 +65,7 @@ export const requestOf: (
   Effect.withFiber((fiber) => {
     const said = fiber.getRef(Options);
     // an `AbiError`, or the error of a type of your own: what the read's type says it fails with
-    return fromCodec(requestFrom(call, given === undefined ? said : merge(said, given)));
+    return fromCall(requestFrom(call, given === undefined ? said : merge(said, given)), call);
   });
 
 /** The request of a call, under options already merged. */
@@ -103,9 +102,35 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
     };
   });
 
-/** What a call that reverted fails with: an error its function declares, or a plain revert. */
-export const failureOf = <E>(call: Internal.Any, data: Hex.Hex): E | Revert.Revert =>
-  revertOf(Internal.errorsOf(call), data) as E | Revert.Revert;
+/** A call as a failure of it is told: of the function that failed, one of `Fn.firstOf`'s among them. */
+const failing = (call: Internal.Any, failure: object): Internal.Any => {
+  const fn = functionOf(failure);
+  return fn === undefined || typeof call.data !== "object"
+    ? call
+    : { to: call.to, data: { ...call.data, fn } };
+};
+
+/**
+ * What a call that reverted fails with: an error its function declares, or a plain revert. It
+ * is made here, when a read fails, and says of which call it is.
+ */
+export const failureOf = (call: Internal.Any, revert: Revert.Unknown): unknown =>
+  about(revertOf(Internal.errorsOf(call), revert.data), failing(call, revert));
+
+/**
+ * An `AbiError` of the function says of which call it is. The error of a type of your own is the
+ * program's, an `AbiError` too: it is as it was given.
+ */
+const ofCall = (error: unknown, call: Internal.Any): unknown =>
+  Predicate.isObject(error) && functionOf(error) !== undefined
+    ? about(error, failing(call, error))
+    : error;
+
+/** What the codec gave for a call, as an effect. */
+const fromCall = <A>(result: Result.Result<A, Failed>, call: Internal.Any) =>
+  Result.isSuccess(result)
+    ? Effect.succeed(result.success)
+    : Effect.fail(ofCall(unwrap(result.failure), call));
 
 /**
  * The read of a call by a reader: its request asked with `call`, and the answer decoded. What
@@ -131,9 +156,9 @@ const past = (call: Internal.Any, request: Request, sink: Sink) =>
     Effect.catchTag(
       asked((call.data as Fn.Data<unknown> | undefined)?.fn, request, sink, undefined),
       "RevertUnknown",
-      (revert) => Effect.fail(failureOf(call, revert.data)),
+      (revert) => Effect.fail(failureOf(call, revert)),
     ),
-    (data) => fromCodec(Internal.resultOf(call, data)),
+    (data) => fromCall(Internal.resultOf(call, data), call),
   );
 
 /** A tag that moves: the block it names is not the same from one read to the next. */
@@ -179,7 +204,7 @@ export const plan = (
 ): Effect.Effect<any, any, Transport.Transport> | Pending => {
   const options: Piped = given === undefined ? around.options : merge(around.options, given);
   const request = requestFrom(call, options);
-  if (Result.isFailure(request)) return Effect.fail(unwrap(request.failure));
+  if (Result.isFailure(request)) return fromCall(Result.fail(request.failure), call);
   const data = call.data;
   const { block } = options;
   if (
@@ -207,9 +232,12 @@ export const plan = (
 
 /**
  * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
- * revert is kept as the node gave it, and decoded here with the reader's own function.
+ * revert is kept as the node gave it, and decoded here with the reader's own call.
  */
-export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transport> =>
+export const run = (
+  pending: Pending,
+  call: Internal.Any,
+): Effect.Effect<any, any, Transport.Transport> =>
   Effect.provideService(
     Effect.mapError(
       pending.fresh
@@ -217,8 +245,8 @@ export const run = (pending: Pending): Effect.Effect<any, any, Transport.Transpo
         : Cache.get(pending.memory.cache, pending.key),
       (error) =>
         (error as Revert.Unknown)?._tag === "RevertUnknown"
-          ? revertOf(pending.fn[TypeId].errors, (error as Revert.Unknown).data)
-          : error,
+          ? failureOf(call, error as Revert.Unknown)
+          : ofCall(error, call),
     ),
     Pending,
     pending,
@@ -238,5 +266,5 @@ export const readOf =
   (call: Internal.Any, options?: ReadOptions): Effect.Effect<any, any, Transport.Transport> =>
     Effect.withFiber((fiber) => {
       const planned = plan(aroundOf(fiber), call, options, reader.call);
-      return "memory" in planned ? run(planned) : planned;
+      return "memory" in planned ? run(planned, call) : planned;
     });

@@ -35,13 +35,23 @@ const balance = (token: Address.Address, owner: Address.Address) =>
 | --- | --- | --- | --- |
 | `Revert.Reason` | `message` | `string` | the message the contract gave |
 | `Revert.Panic` | `code` | `number` | the code of the panic |
-| `Revert.Panic` | `message` | `string` | the code and what it means |
+| `Revert.Panic` | `message` | `string` | the read, the code and what it means |
 | `Revert.Unknown` | `selector` | `Hex.Hex` | the first four bytes of the data, or `"0x"` when there are fewer |
 | `Revert.Unknown` | `data` | `Hex.Hex` | the revert data, whole |
-| `Revert.Unknown` | `message` | `string` | `Reverted without data`, or the data no declared error matches |
+| `Revert.Unknown` | `message` | `string` | the read, and `reverted without data`, or the data no declared error matches |
+
+The message of a revert says which read it was: `symbol() at 0xa0b8…eb48 reverted without data`.
+A `Revert.Reason` keeps the words of the contract alone.
+[`Call.callOf`](/reference/call/#callcallof) gives the read of any of the three as data.
+
+- **The contract writes the `message` of a `Revert.Reason`.** It is given as it came, line breaks
+  included. In the message of a `Tx.Reverted` it stays on one line.
+- **Two reverts are equal when their messages are.** `Equal.equals` tells apart two panics of
+  different reads, and not two `Revert.Reason` of one text. In a test, compare the tag and the
+  fields.
 
 [`Err.decode`](/reference/err/decode/) reads revert data as one of these, when it is none of
-the errors you give it.
+the errors you give it. No read is known there: the message is `Reverted without data`.
 
 ## As a Schema
 
@@ -55,8 +65,10 @@ its tag and its fields, and read back as an instance of its class.
 | `new Revert.Panic({ code: 0x11 })` | `{ "_tag": "RevertPanic", "code": 17 }` |
 | `new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef00" })` | `{ "_tag": "RevertUnknown", "selector": "0xdeadbeef", "data": "0xdeadbeef00" }` |
 
-The `message` of a panic and of an unknown revert is not written: it is made from the fields,
-on either side. `new` checks nothing: with fields of their types, it never throws.
+The `message` of a panic and of an unknown revert is not written. It is made again from the
+fields, without the read.
+
+`new` checks nothing: with fields of their types, it never throws.
 
 In a `TxReverted`, a custom error that [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema)
 does not list is written as a `Revert.Unknown`, with the revert data it was read from.
@@ -74,7 +86,7 @@ called does not declare.
 
 ## Panic codes
 
-The `message` of a `Revert.Panic` names its code.
+The `message` of a `Revert.Panic` names its code, after the read when there was one.
 
 | `code` | Message |
 | --- | --- |

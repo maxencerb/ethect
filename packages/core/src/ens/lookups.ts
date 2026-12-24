@@ -34,8 +34,7 @@ const answered = <A>(read: Effect.Effect<A, Resolver.Refusal | Call.Error | EnsE
     HttpError: none,
     RevertReason: ({ message }) =>
       Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
-    RevertPanic: ({ message }) =>
-      Effect.fail(resolver(`The Universal Resolver reverted: ${message}`)),
+    RevertPanic: ({ message }) => Effect.fail(resolver(`The Universal Resolver: ${message}`)),
     RevertUnknown: ({ message }) => Effect.fail(resolver(`The Universal Resolver: ${message}`)),
     AbiError: ({ message }) => Effect.fail(resolver(message)),
   });

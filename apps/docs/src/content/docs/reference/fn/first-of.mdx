@@ -67,7 +67,8 @@ At cUSDC: `asset()`, then `underlying()`, two requests of one call. The next rea
 
 ### The first that answers, else `None`
 
-When none answers, the read fails with the failure of the last function. To read "no answer" as
+When none answers, the read fails with the failure of the last function, and its message names
+that one: `underlying() at 0x… reverted without data`. To read "no answer" as
 a value, wrap it in [`Fn.optional`](/reference/fn/optional/): `None` where every function
 reverted with no data or answered no bytes, as at an address with no code.
 

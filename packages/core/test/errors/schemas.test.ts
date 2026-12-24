@@ -690,7 +690,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       assert.strictEqual(unknown.selector, ExceededMaxDeposit.selector);
       // the data is the revert's: it reads back as the error, with the error listed
       assert.isTrue(Equal.equals(Err.decode([ExceededMaxDeposit], unknown.data), exceeded));
-      assert.match(back.message, /^A call reverted: Reverted with data no declared error matches/);
+      assert.match(back.message, /^A call reverted with data no declared error matches/);
     }
     // what no Err.make class built has no revert data
     const odd = new Tx.Reverted({ reason: { _tag: "Odd" }, receipts: [] });

@@ -5,9 +5,13 @@
  * Each tag is the module's name, then the export's: `Revert.Unknown` is
  * `"RevertUnknown"`. No class is a Schema: `Err.schema(Revert.Panic)` is the
  * Schema of one.
+ *
+ * The revert of a read says which read it was: `symbol() at 0x… reverted without data`.
+ * `Call.callOf` gives it as data. A `Revert.Reason` keeps the contract's own words.
  */
 import { Data } from "effect";
 import type * as Hex from "../primitives/Hex.ts";
+import { said, unread } from "./internal/asked.ts";
 
 /** `Error(string)`: a `require` or `revert` with a message. */
 class RevertReason extends Data.TaggedError("RevertReason")<{ readonly message: string }> {}
@@ -30,7 +34,8 @@ const panics: { readonly [code: number]: string } = {
 class RevertPanic extends Data.TaggedError("RevertPanic")<{ readonly code: number }> {
   override get message(): string {
     const code = `0x${this.code.toString(16).padStart(2, "0")}`;
-    return `Panic ${code}: ${panics[this.code] ?? "a code Solidity does not define"}`;
+    const panic = `Panic ${code}: ${panics[this.code] ?? "a code Solidity does not define"}`;
+    return said(this, panic);
   }
 }
 
@@ -41,9 +46,8 @@ class RevertUnknown extends Data.TaggedError("RevertUnknown")<{
   readonly data: Hex.Hex;
 }> {
   override get message(): string {
-    return this.data === "0x"
-      ? "Reverted without data"
-      : `Reverted with data no declared error matches: ${this.data}`;
+    const how = unread(this.data);
+    return said(this, `Reverted ${how}`, ` ${how}`);
   }
 }
 

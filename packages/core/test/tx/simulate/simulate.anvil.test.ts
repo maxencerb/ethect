@@ -193,7 +193,7 @@ anvil("Tx.simulate", (it) => {
         });
         assert.strictEqual(
           failure.message,
-          `The call at index 1 reverted: Failed(sender: ${bob}, value: 7)`,
+          `The call at index 1, fail() at ${probe}, reverted: Failed(sender: ${bob}, value: 7)`,
         );
       }
       // one call fails the same way
@@ -220,14 +220,17 @@ anvil("Tx.simulate", (it) => {
       assert.match(said.cause.message, /invalid .*opcode/i);
       assert.strictEqual(
         said.message,
-        `The call at index 1 reverted: Reverted without data (the node said: ${said.cause.message})`,
+        `The call at index 1, a call without data to ${broken}, reverted without data (the node said: ${said.cause.message})`,
       );
       // the executor sees that the call failed, and nothing of why: there is no node to say it
       const unsaid = yield* Effect.flip(Tx.simulate(calls, { ...options, method: "override" }));
       assert.instanceOf(unsaid, Tx.Reverted);
       assert.strictEqual(unsaid.call, 1);
       assert.isUndefined(unsaid.cause);
-      assert.strictEqual(unsaid.message, "The call at index 1 reverted: Reverted without data");
+      assert.strictEqual(
+        unsaid.message,
+        `The call at index 1, a call without data to ${broken}, reverted without data`,
+      );
     }),
   );
 

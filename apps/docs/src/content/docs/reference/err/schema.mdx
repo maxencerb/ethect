@@ -32,7 +32,8 @@ read.needed; // 1n
 
 No error class is a Schema: a program that never writes a failure ships none. Declared in the
 failure of a query, of a command or of an RPC, the Schema `Err.schema` gives writes an error as
-its tag and its fields, and reads it back as an instance of its class, with its message.
+its tag and its fields, and reads it back as an instance of its class. Its message no longer says
+the read.
 
 ### Several errors
 
@@ -114,7 +115,8 @@ The class.
 - **Reading checks every field.** An integer out of the range of its type, an address that is
   not 20 bytes, a number where a decimal string is due: the error is not read, and the failure
   is a `SchemaError`.
-- **The message of a custom error is not written.** It is made from the fields, on either side.
-  A field named `message` is written, as any field is.
+- **The message of a custom error is not written.** It is made again from the fields, without
+  the read. A `string` field named `message` is written. Of another type, it is written as
+  [`message_`](/reference/err/make/#behavior).
 - **Read back, an error is an instance of its class.** `instanceof`, `Effect.catchTag` and
   `Match.valueTags` see it as they do where it failed.

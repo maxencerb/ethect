@@ -1,6 +1,16 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
-import { type Address, Err, Fn, type Hash, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
+import { Effect, Fiber, Option } from "effect";
+import {
+  type Address,
+  Call,
+  Err,
+  Fn,
+  type Hash,
+  type Hex,
+  Revert,
+  Signer,
+  Tx,
+} from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
@@ -500,6 +510,13 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
           Effect.map((error) => {
             assert.instanceOf(error, Tx.Reverted);
             assert.strictEqual(error.call, call);
+            // the call it names is in the message, and given as data
+            assert.strictEqual(
+              error.message,
+              `The call at index ${call}, poke() at ${to}, reverted: Paused()`,
+            );
+            const asked = Option.getOrUndefined(Call.callOf(error));
+            assert.deepStrictEqual([asked?.to, asked?.function], [to, "poke"]);
             return error.reason;
           }),
         );
@@ -553,6 +570,7 @@ anvil("Tx.send: what a signer says of a revert", (it) => {
         // read as when nothing is said: with the errors of the calls, in their order
         assert.instanceOf(error.reason, PausedHere);
         assert.include(error.message, "A call reverted");
+        assert.isTrue(Option.isNone(Call.callOf(error)));
       }
     }),
   );

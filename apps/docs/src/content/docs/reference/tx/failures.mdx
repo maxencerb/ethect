@@ -110,7 +110,7 @@ A call reverted: in its block, or before anything was sent.
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
 | `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas |
-| `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
+| `message` | `string` | which call, by its index, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
 import { Effect } from "effect";
@@ -153,8 +153,14 @@ A revert has no `cause`: its `reason` holds what the node said. What the node sa
 `message`:
 
 ```text
-The call at index 1 reverted: Reverted without data (the node said: out of gas)
+The call at index 1, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
 ```
+
+`Tx.send`, `Tx.submit` and `Tx.simulate` name the function and the contract, and
+[`Call.callOf(error)`](/reference/call/#callcallof) gives them as data. A wallet that runs several
+calls as one does not say which reverted: the message is then `A call reverted: …`. A signer of
+your own can say it, in the `call` of its status. A `Tx.wait` is given hashes and no call: its
+message has the index alone.
 
 ### Tx.Reverted.schema
 
@@ -203,7 +209,7 @@ that lists no error.
 | `call` | a number, when there is one |
 | `receipts` | as a node writes them: quantities in hex, addresses in EIP-55 |
 | `cause` | its own class, an [`RpcError`](/reference/errors/rpc-error/#as-a-schema) |
-| `message` | not written: it is made from the fields, on either side |
+| `message` | not written. Read back, it has the index and the reason, and no function |
 
 | Type | Is |
 | --- | --- |

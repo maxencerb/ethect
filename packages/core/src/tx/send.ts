@@ -16,6 +16,7 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
+import { about } from "../contract/internal/error.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
@@ -50,17 +51,18 @@ const held = <Fields>(error: Error): Fields =>
 
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
- * first call sent, and its receipts come after those of the signatures before it. Whatever
+ * first call sent, and its receipts come after those of the signatures before it. It names the
+ * call at its place in the `step`, also where a signer of your own made the failure. Whatever
  * else the failure holds, it keeps.
  */
 const placed =
-  (first: number, before: ReadonlyArray<Receipt.Receipt>) =>
+  ({ calls }: Step<unknown, unknown>, first: number, before: ReadonlyArray<Receipt.Receipt>) =>
   <E>(error: E): E => {
     if (error instanceof TxReverted) {
       const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
       const call = fields.call === undefined ? {} : { call: first + fields.call };
       const receipts = [...before, ...fields.receipts];
-      return new TxReverted({ ...fields, ...call, receipts }) as E;
+      return about(new TxReverted({ ...fields, ...call, receipts }), calls[fields.call ?? -1]) as E;
     }
     if (error instanceof TxDropped) {
       const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
@@ -88,8 +90,8 @@ const sign = Effect.fnUntraced(
     receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
   },
   // the receipts of the signatures before it, as they are when this one is asked for
-  (signed, _options, receipts, _step, first) =>
-    Effect.mapError(signed, placed(first, [...receipts])),
+  (signed, _options, receipts, step, first) =>
+    Effect.mapError(signed, placed(step, first, [...receipts])),
 );
 
 /** The one rule: calls the signer refuses to take together are planned again, one each. */

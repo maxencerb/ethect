@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Cause, Effect, Schema } from "effect";
 import { decodeErrorResult, encodeErrorResult } from "viem";
 import { Abi, type Address, Erc20, Err, type Hex, Revert } from "../../src/index.ts";
@@ -77,6 +77,94 @@ describe("Err.make", () => {
     assert.include(Cause.pretty(Cause.fail(error)), "not today");
   });
 
+  it("keeps a field named message that is no text as message_: the message is the error in words", () => {
+    // as the routers of Uniswap pass on the error of a command
+    class ExecutionFailed extends Err.make("ExecutionFailed", {
+      commandIndex: Abi.uint256,
+      message: Abi.bytes,
+    }) {}
+    const inner = InsufficientBalance.selector;
+    const error = new ExecutionFailed({ commandIndex: 2n, message_: inner });
+    expectTypeOf(error.message).toEqualTypeOf<string>();
+    expectTypeOf(error.message_).toEqualTypeOf<Hex.Hex>();
+    assert.strictEqual(error.message, `ExecutionFailed(commandIndex: 2, message_: ${inner})`);
+    // the node knows it by the types alone: the name it has here is no part of them
+    assert.strictEqual(ExecutionFailed.signature, "ExecutionFailed(uint256,bytes)");
+    const data = encodeErrorResult({
+      abi: [
+        {
+          type: "error",
+          name: "ExecutionFailed",
+          inputs: [
+            { name: "commandIndex", type: "uint256" },
+            { name: "message", type: "bytes" },
+          ],
+        },
+      ],
+      args: [2n, inner],
+    });
+    const decoded = Err.decode([ExecutionFailed], data);
+    assert.instanceOf(decoded, ExecutionFailed);
+    assert.deepStrictEqual(decoded, error);
+    // the same class from the signature, and from a JSON ABI
+    const Router = Abi.parse(["error ExecutionFailed(uint256 commandIndex, bytes message)"]);
+    expectTypeOf(
+      new Router.ExecutionFailed({ commandIndex: 2n, message_: inner }).message_,
+    ).toEqualTypeOf<Hex.Hex>();
+    const Says = Abi.parse(["error Says(string message)"]);
+    assert.strictEqual(new Says.Says({ message: "not today" }).message, "not today");
+    // it crosses JSON under the name it has here
+    const codec = Schema.toCodecJson(Err.schema(ExecutionFailed));
+    const json = Schema.encodeUnknownSync(codec)(error);
+    assert.deepStrictEqual(json, {
+      _tag: "ExecutionFailed",
+      commandIndex: "2",
+      message_: inner,
+    });
+    assert.deepStrictEqual(Schema.decodeUnknownSync(codec)(json), error);
+  });
+
+  it("keeps every value of an error that has both message and message_", () => {
+    class Both extends Err.make("Both", { message: Abi.bytes, message_: Abi.uint256 }) {}
+    const { Both: Parsed } = Abi.parse(["error Both(bytes message, uint256 message_)"]);
+    const data = encodeErrorResult({
+      abi: [
+        {
+          type: "error",
+          name: "Both",
+          inputs: [
+            { name: "message", type: "bytes" },
+            { name: "message_", type: "uint256" },
+          ],
+        },
+      ],
+      args: ["0x1234", 7n],
+    });
+    for (const Class of [Both, Parsed]) {
+      const error = Err.decode([Class], data);
+      assert.instanceOf(error, Class);
+      expectTypeOf(error.message__).toEqualTypeOf<Hex.Hex>();
+      expectTypeOf(error.message_).toEqualTypeOf<bigint>();
+      assert.deepStrictEqual([error.message__, error.message_], ["0x1234", 7n]);
+      assert.strictEqual(error.message, "Both(message__: 0x1234, message_: 7)");
+      const codec = Schema.toCodecJson(Err.schema(Class));
+      assert.deepStrictEqual(Schema.encodeUnknownSync(codec)(error), {
+        _tag: "Both",
+        message__: "0x1234",
+        message_: "7",
+      });
+    }
+    // the next one that is free, however many are taken
+    const All = Err.make("All", {
+      message__: Abi.bool,
+      message_: Abi.bool,
+      message: Abi.bool,
+    });
+    const all = new All({ message__: true, message_: true, message___: false });
+    expectTypeOf(all.message___).toEqualTypeOf<boolean>();
+    assert.strictEqual(all.message, "All(message__: true, message_: true, message___: false)");
+  });
+
   it("keeps its tag over a field named _tag, and takes the other names an error has", () => {
     class Odd extends Err.make("Odd", {
       _tag: Abi.string,
@@ -93,7 +181,7 @@ describe("Err.make", () => {
     };
     assert.strictEqual(error._tag, "Odd");
     assert.deepStrictEqual([error.name, error.cause, error.stack], ["odd", 1, 2]);
-    assert.strictEqual(error.message, "Odd(_tag: Odd, name: odd, cause: 1, stack: 2)");
+    assert.strictEqual(error.message, 'Odd(_tag: "Odd", name: "odd", cause: 1, stack: 2)');
   });
 
   it.effect("is a failure that is caught by its tag", () =>

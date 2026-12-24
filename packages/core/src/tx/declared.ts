@@ -4,6 +4,7 @@
  * when it is known: two contracts may each have their own class for an error of one signature.
  */
 import * as Err from "../contract/Err.ts";
+import { about } from "../contract/internal/error.ts";
 import type { Calls, Constructors } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -21,7 +22,7 @@ interface Known {
 /**
  * The failure of what reverted. Alone in its signature, a call is the one that reverted, whether
  * it is named or not. An index of no call, which a signer may have read from the revert data of
- * someone else's contract, says nothing.
+ * someone else's contract, says nothing. The failure names the call that is known.
  */
 export const reverted = (
   { call, data = "0x" }: Known,
@@ -36,9 +37,7 @@ export const reverted = (
     "errors" in source
       ? source.errors
       : Err.of(known ? [...source.calls.slice(said, said + 1), ...source.calls] : source.calls);
-  return new TxReverted({
-    reason: Err.decode(errors, data),
-    receipts,
-    ...(known && { call: said }),
-  });
+  const reason = Err.decode(errors, data);
+  const failure = new TxReverted({ reason, receipts, ...(known && { call: said }) });
+  return about(failure, known ? calls?.[said] : undefined);
 };

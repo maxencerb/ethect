@@ -134,11 +134,25 @@ export const several = (outputs: Written): Outputs => {
   return { types, result: (values) => named(names, values), refused };
 };
 
+const functions = new WeakMap<object, Fn.Any>();
+
+/**
+ * The function a failure is of. A read of `Fn.firstOf` fails as one of its functions does, which
+ * is not the one called. None for the error of a type of your own, an `AbiError` too.
+ */
+export const functionOf = (failure: object): Fn.Any | undefined => functions.get(failure);
+
+/** Says of which function a failure is. The first one said is kept. */
+export const failedIn = <E extends object>(fn: Fn.Any, failure: E): E => {
+  if (!functions.has(failure)) functions.set(failure, fn);
+  return failure;
+};
+
 /** An `AbiError` of a function says which one. The error of a type of your own is as it is. */
 const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, Failed> =>
   Result.mapError(result, (failure) =>
     failure instanceof AbiError
-      ? new AbiError({ message: `${fn.name}: ${failure.message}` })
+      ? failedIn(fn, new AbiError({ message: `${fn.name}: ${failure.message}` }))
       : failure,
   );
 

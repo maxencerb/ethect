@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import {
   Abi,
   type Address,
@@ -271,7 +271,16 @@ describe("Tx.submit: what the signer answers", () => {
             submit: () => Effect.fail(new Reverted({ call, data: paused })),
           }).provide,
           onChain(1),
-          Effect.map((error) => (error._tag === "TxReverted" ? error.reason : error)),
+          Effect.map((error) => {
+            assert.instanceOf(error, Tx.Reverted);
+            const to = [TOKEN, VAULT][call];
+            assert.strictEqual(
+              error.message,
+              `The call at index ${call}, poke() at ${to}, reverted: Paused()`,
+            );
+            assert.strictEqual(Option.getOrUndefined(Call.callOf(error))?.to, to);
+            return error.reason;
+          }),
         );
       assert.instanceOf(yield* failingAt(0), PausedHere);
       assert.instanceOf(yield* failingAt(1), PausedThere);
@@ -320,6 +329,8 @@ describe("Tx.submit: what the signer answers", () => {
       assert.instanceOf(error, Tx.Reverted);
       assert.isFalse("call" in error);
       assert.instanceOf(error.reason, ExceededMaxDeposit);
+      assert.match(error.message, /^A call reverted: ERC4626ExceededMaxDeposit/);
+      assert.isTrue(Option.isNone(Call.callOf(error)));
     }),
   );
 

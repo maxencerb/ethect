@@ -478,6 +478,10 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
       );
+      assert.include(
+        error.message,
+        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
+      );
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.notInstanceOf(error.reason, Elsewhere);
     }).pipe(Effect.provide(Alice), quickly),
@@ -520,7 +524,10 @@ anvil("Tx.send: one signature per call", (it) => {
         ["success"],
       );
       assert.strictEqual(yield* Token(token).allowance(alice, vault), 1000n);
-      assert.include(error.message, "The call at index 1 reverted");
+      assert.include(
+        error.message,
+        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted`,
+      );
     }).pipe(quickly),
   );
 
@@ -570,7 +577,7 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.strictEqual(error.cause, cause);
       assert.strictEqual(
         error.message,
-        "The call at index 1 reverted: Reverted without data (the node said: out of gas)",
+        `The call at index 1, deposit(40, ${alice}) at ${vault}, reverted without data (the node said: out of gas)`,
       );
     }).pipe(quickly),
   );
@@ -592,6 +599,10 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.deepStrictEqual(
         error.receipts.map((receipt) => receipt.status),
         ["success", "reverted"],
+      );
+      assert.include(
+        error.message,
+        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
       );
     }).pipe(quickly),
   );
