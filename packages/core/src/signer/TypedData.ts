@@ -7,7 +7,7 @@
  */
 import { Pipeable } from "effect";
 import type * as Abi from "../abi/Abi.ts";
-import { layoutOf } from "../abi/codec/layout.ts";
+import { layoutOf, structLayout } from "../abi/codec/layout.ts";
 import { codecOf, isStop, isType, TypeId } from "../abi/Type.ts";
 import { struct } from "../abi/types/struct.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
@@ -16,9 +16,8 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Signer from "./Signer.ts";
 
 /**
- * What a signature is for, so that it is good for nothing else: the app, its version, its chain
- * and the contract that checks it. A field left out is not in the domain that is signed: the
- * contract says which ones it has.
+ * Ties a signature to one app, one chain and one contract, so that it cannot be used elsewhere.
+ * Give exactly the fields the contract has: with one more or one less, it refuses the signature.
  */
 export interface Domain {
   readonly name?: string;
@@ -41,14 +40,20 @@ export interface Struct<A> extends Abi.Reference<A> {
 type Fields = Signer.TypedData["types"][string];
 
 /**
- * The structs `name` is made of, each under its name with its fields, itself included. A type
- * EIP-712 has no name for is written as `Abi` writes it, `(address,uint256)`: signing refuses
- * it, and names the field.
+ * The structs `name` is made of, each under its name with its fields, itself included, and the
+ * name it is signed under. What cannot be signed is written as a type nothing declares, and
+ * signing refuses it by name: a type EIP-712 has no name for, `(address,uint256)`, a second
+ * struct under one name, `another Item`, or fields `Abi` refuses, with its reason.
  */
-const typesOf = (name: string, fields: Abi.Fields): Signer.TypedData["types"] => {
+const typesOf = (
+  name: string,
+  fields: Abi.Fields,
+): Pick<Signer.TypedData, "types" | "primaryType"> => {
   const declared = new Map<string, Fields>();
 
   const declare = (name: string, fields: Abi.Fields): string => {
+    const layout = structLayout(fields);
+    if (layout.kind === "invalid") return `${name} (${layout.reason})`;
     const written = Object.entries(fields).map(([name, type]) => ({ name, type: nameOf(type) }));
     const before = declared.get(name);
     // two structs under one name: a wallet would sign one as the other
@@ -78,8 +83,8 @@ const typesOf = (name: string, fields: Abi.Fields): Signer.TypedData["types"] =>
     }
   };
 
-  declare(name, fields);
-  return Object.fromEntries(declared);
+  const primaryType = declare(name, fields);
+  return { types: Object.fromEntries(declared), primaryType };
 };
 
 /**
@@ -98,22 +103,21 @@ const typesOf = (name: string, fields: Abi.Fields): Signer.TypedData["types"] =>
  * ```
  *
  * Nothing here fails. A value that is none of its type, a struct inside another that has no name
- * (`Abi.struct`), or two structs under one name are refused by `Signer.signTypedData`, before
- * anything is asked, with the field in its message. A type that can fail, `Abi.mapOrFail`'s, is
- * no field: it does not compile.
+ * (`Abi.struct`), two structs under one name with other fields, or fields `Abi.struct` refuses:
+ * `Signer.signTypedData` fails with it, before anything is asked, and its message says where. A
+ * type that can fail, `Abi.mapOrFail`'s, cannot be a field: it does not compile.
  */
 export const make = <const F extends { readonly [name: string]: Abi.Type<any, never> }>(
   name: string,
   fields: F & Solidity<F>,
 ): Struct<TypeOf<F>> => {
   const codec = codecOf(struct<Abi.Fields>(fields));
-  const types = typesOf(name, fields);
+  const written = typesOf(name, fields);
   const write = ({ domain, message }: { readonly domain: Domain; readonly message: unknown }) => {
     const plain = codec.toPlain(message);
     return {
       domain: { ...domain },
-      types,
-      primaryType: name,
+      ...written,
       // what is no value of the struct is left as it is: signing says why
       message: isStop(plain) ? message : plain,
     };

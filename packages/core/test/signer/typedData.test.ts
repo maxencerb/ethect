@@ -191,6 +191,31 @@ describe("TypedData.make", () => {
     assert.include(refusal(Unnamed({ domain, message: { point: { x: 1n } } })), "(uint256)");
   });
 
+  it("a struct inside another of the same name is refused, and not dropped from the hash", () => {
+    const Inner = TypedData.make("A", { y: Abi.uint256 });
+    const Outer = TypedData.make("A", { y: Abi.uint256, x: Inner });
+    assert.strictEqual(
+      refusal(Outer({ domain, message: { y: 1n, x: { y: 2n } } })),
+      "The primary type another A is not declared",
+    );
+  });
+
+  it("the fields `Abi.struct` refuses are refused, with its reason", () => {
+    const Empty = TypedData.make("Empty", {});
+    assert.strictEqual(
+      refusal(Empty({ domain, message: {} })),
+      "The primary type Empty (A struct has one field or more) is not declared",
+    );
+    // each would be hashed as the fields it reads as
+    for (const name of ["a,uint256 b", "1"]) {
+      const Stray = TypedData.make("Stray", { [name]: Abi.uint256 });
+      assert.include(refusal(Stray({ domain, message: { [name]: 1n } })), JSON.stringify(name));
+      const Around = TypedData.make("Around", { stray: Stray });
+      const message = { stray: { [name]: 1n } };
+      assert.include(refusal(Around({ domain, message })), JSON.stringify(name));
+    }
+  });
+
   it("checks the message, the domain and the fields where they are written", () => {
     expectTypeOf(Order).toExtend<TypedData.Struct<any>>();
     expectTypeOf<Parameters<typeof Item>[0]["message"]>().toEqualTypeOf<{
