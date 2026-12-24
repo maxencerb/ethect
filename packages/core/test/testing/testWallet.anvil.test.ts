@@ -1,8 +1,9 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
+import { DateTime, Effect, Fiber, Stream } from "effect";
 import { decodeFunctionResult, encodeFunctionData } from "viem";
 import { Address, Eip1193, type Hash, Hex, Transport } from "../../src/index.ts";
 import { Eth, Txpool, Wallet, type WalletCapabilities } from "../../src/rpc.ts";
+import { Siwe } from "../../src/siwe.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -220,6 +221,78 @@ anvil("TestWallet: signing and sending", (it) => {
         yield* refusal(Wallet.signTypedDataV4(alice, typedData)).pipe(through(closed)),
         4001,
       );
+    }),
+  );
+
+  it.effect("connects and signs in with one prompt, when it is one that does", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const someone = user();
+      const wallet = yield* TestWallet.make({
+        accounts: [alice, bob],
+        approve: someone.approve,
+        signIn: true,
+      });
+      const fields = {
+        domain: "app.example.com",
+        uri: "https://app.example.com",
+        nonce: "32891756",
+        statement: "Sign in to Example.",
+      };
+      const times = {
+        issuedAt: "2026-01-31T12:00:00.000Z",
+        expirationTime: "2026-01-31T12:10:00.000Z",
+      };
+      const signInWithEthereum = { version: "1", chainId: "0xa", ...fields, ...times };
+      const { accounts } = yield* Wallet.connect({
+        version: "1",
+        capabilities: { signInWithEthereum },
+      }).pipe(through(wallet));
+      const { text } = yield* Siwe.make({
+        ...fields,
+        address: alice,
+        chainId: 10,
+        issuedAt: DateTime.makeUnsafe(times.issuedAt),
+        expirationTime: DateTime.makeUnsafe(times.expirationTime),
+      });
+      const signature = yield* Wallet.personalSign(Hex.fromUtf8(text), alice);
+      assert.deepStrictEqual(accounts, [
+        { address: alice, capabilities: { signInWithEthereum: { message: text, signature } } },
+        { address: bob, capabilities: {} },
+      ]);
+      // the page has the accounts: it is given them again without a prompt
+      assert.deepStrictEqual(yield* Wallet.requestAccounts().pipe(through(wallet)), [alice, bob]);
+      assert.deepStrictEqual(someone.prompts, ["wallet_connect"]);
+    }),
+  );
+
+  it.effect("connects with `wallet_connect` alone, refuses it with 4001, or does not have it", () =>
+    Effect.gen(function* () {
+      const { alice } = yield* users;
+      const connect = Wallet.connect({ version: "1" });
+      const wallet = yield* TestWallet.make({ accounts: [alice], signIn: true });
+      assert.deepStrictEqual(yield* connect.pipe(through(wallet)), {
+        accounts: [{ address: alice, capabilities: {} }],
+      });
+
+      const refusing = user("wallet_connect");
+      const closed = yield* TestWallet.make({
+        accounts: [alice],
+        approve: refusing.approve,
+        signIn: true,
+      });
+      assert.strictEqual(yield* refusal(connect).pipe(through(closed)), 4001);
+      yield* Wallet.requestAccounts().pipe(through(closed));
+      assert.deepStrictEqual(refusing.prompts, ["wallet_connect", "eth_requestAccounts"]);
+
+      // a sign-in that makes no message is refused before the prompt. No page here says the domain
+      const nameless = { signInWithEthereum: { nonce: "32891756", chainId: "0x1" } };
+      const asked = Wallet.connect({ version: "1", capabilities: nameless });
+      assert.strictEqual(yield* refusal(asked).pipe(through(closed)), -32602);
+      assert.strictEqual(refusing.prompts.length, 2);
+
+      const other = yield* TestWallet.make({ accounts: [alice] });
+      assert.strictEqual(yield* refusal(connect).pipe(through(other)), -32601);
     }),
   );
 

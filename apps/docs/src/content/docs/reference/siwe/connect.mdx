@@ -35,7 +35,7 @@ the result to your server, as with [`Siwe.signIn`](/reference/siwe/sign-in/).
 
 ## Returns
 
-`Effect<Siwe.Signed, Siwe.Malformed | Signer.Rejected | Signer.Error, Connection.Connection>`
+`Effect<Siwe.Signed, Siwe.Failure, Connection.Connection>`
 
 The text and its signature: [`Siwe.Signed`](/reference/siwe/#signed).
 
@@ -64,8 +64,12 @@ What the message says. The account is the one the user picks in the wallet.
   second `connect` takes the place of the first.
 - **Refusing the second prompt leaves the app connected.** The user is connected and not signed
   in: offer [`Siwe.signIn`](/reference/siwe/sign-in/) again.
+- **To test the one prompt**, give [`TestWallet`](/reference/testing/test-wallet/#optionssignin-optional)
+  `signIn: true`.
 
 ## Errors
+
+`Siwe.Failure` is their union.
 
 | Error | When |
 | --- | --- |

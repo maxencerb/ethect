@@ -19,7 +19,7 @@ import { TestWallet } from "@ethect/core/testing";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`TestWallet.make(options)`](#returns) | function | A wallet over the node of the transport in context. |
-| [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like` and `silent`. |
+| [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like`, `silent` and `signIn`. |
 | [`TestWallet.TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
 | [`TestWallet.profiles`](#profiles) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`. |
 | [`TestWallet.Profile`](#profiles) | type | One of them: `_tag`, `release`, `sources`, and MetaMask's `eip7702`. |
@@ -285,6 +285,36 @@ Methods it takes and does not answer until `wallet.unlock`. A locked Ambire hold
 until its password is typed, `wallet_getCapabilities` included: `silent:
 ["wallet_getCapabilities"]` is that wallet, for a test of what a plan does without its answer.
 
+### options.signIn (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+Whether it connects and signs in with one prompt, as a wallet with
+[ERC-7846](https://eips.ethereum.org/EIPS/eip-7846) does. `approve` is asked once, about
+`wallet_connect`. Without it, [`Siwe.connect`](/reference/siwe/connect/) shows two prompts.
+
+```ts {12}
+import { Effect, Layer } from "effect";
+import { type Address, Connection, Wallets } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+import { TestWallet } from "@ethect/core/testing";
+
+const signsIn = (alice: Address.Address, nonce: string) =>
+  Effect.gen(function* () {
+    const prompts: Array<string> = [];
+    const { wallet } = yield* TestWallet.make({
+      accounts: [alice],
+      approve: ({ method }) => prompts.push(method) > 0,
+      signIn: true,
+    });
+    const App = Layer.provideMerge(Connection.layer(), Wallets.of([wallet]));
+    const site = { domain: "app.example.com", uri: "https://app.example.com" };
+    yield* Siwe.connect(wallet, { ...site, chainId: 31337, nonce }).pipe(Effect.provide(App));
+    return prompts; // ["wallet_connect"]
+  });
+```
+
 ## Profiles
 
 `TestWallet.profiles` holds the wallets read so far. Each is a `TestWallet.Profile`: the wallet
@@ -363,7 +393,8 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508
 
 | Request | It does |
 | --- | --- |
-| `eth_requestAccounts` | Asks `approve`. Yes: the accounts. |
+| `eth_requestAccounts` | Asks `approve`. Yes: the accounts. After a `wallet_connect`, it gives them without asking. |
+| `wallet_connect`, with `signIn` | Asks `approve`, then gives the accounts. With the capability `signInWithEthereum`, the first one comes with the message, signed. Without `signIn`, the node answers: `-32601` on anvil. |
 | `eth_accounts`, `eth_chainId` | Answers without asking. |
 | `eth_sendTransaction` | Asks `approve`, then sends to the node. Without a `from`, the first account sends. |
 | `personal_sign`, `eth_signTypedData_v4` | Asks `approve`, then has the node sign. |
@@ -422,7 +453,7 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 | `5760` | `AtomicityNotSupported` | a batch for an `"unsupported"` wallet |
 | `-32601` | `MethodNotFound` | a batch method on a wallet with `atomic: "none"` |
 | `-32004` | `MethodNotSupported` | like Rainbow: an account it cannot delegate, or `atomic: "none"` |
-| `-32602` | `InvalidParams` | params the method does not take, or a batch call without a `to` |
+| `-32602` | `InvalidParams` | params the method does not take, a batch call without a `to`, or a sign-in that makes no message |
 | `-32603` | `InternalError` | the node could not be reached |
 
 An error of the node, for a request passed on to it, comes back as the node gave it. A wallet
@@ -438,6 +469,12 @@ Every request is answered by the wallet or passed to the node of its transport.
 <Requests>
   <Phase when="`eth_requestAccounts`, `eth_accounts`">
     <Request to="wallet">answers, with no request</Request>
+  </Phase>
+  <Phase when="`wallet_connect`, with `signIn`">
+    <Request to="program" method="approve" />
+    <Case when="the page signs in">
+      <Request to="node" method="personal_sign">then, the message</Request>
+    </Case>
   </Phase>
   <Phase when="`eth_chainId`">
     <Request to="wallet">answers</Request>
