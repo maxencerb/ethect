@@ -371,6 +371,33 @@ describe("Hex", () => {
 });
 
 describe("Hash", () => {
+  it.effect("reads a hash that a person pasted, to lowercase", () =>
+    Effect.gen(function* () {
+      const hash = Hash.keccak256Utf8("");
+      const upper = `0x${hash.slice(2).toUpperCase()}`;
+      assert.strictEqual(yield* Hash.make(hash), hash);
+      assert.strictEqual(yield* Hash.make(upper), hash);
+      assert.isTrue(Hash.isHash(upper));
+      const none = [
+        hash.slice(2),
+        hash.slice(0, -1),
+        `${hash}0`,
+        ` ${hash}`,
+        `0x${"g".repeat(64)}`,
+        "",
+      ];
+      for (const text of none) {
+        assert.isFalse(Hash.isHash(text));
+        const error = yield* Effect.flip(Hash.make(text));
+        assert.strictEqual(error._tag, "InvalidHexError");
+        assert.strictEqual(error.value, text);
+        assert.include(error.message, "Expected a 0x-prefixed 32-byte hash, got");
+        assert.deepStrictEqual(Hash.makeResult(text), Result.fail(error));
+      }
+      for (const other of [undefined, null, 1, {}]) assert.isFalse(Hash.isHash(other));
+    }),
+  );
+
   it("computes Keccak-256, not SHA3-256", () => {
     assert.strictEqual(
       Hash.keccak256Utf8(""),

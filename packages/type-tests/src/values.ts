@@ -34,6 +34,9 @@ expectType<Same<typeof Quantity.schema.Encoded, string>>();
 const bytes = Hex.toBytes("0x1234");
 expectType<Same<typeof bytes, Effect.Effect<Uint8Array, Hex.InvalidHexError>>>();
 expectType<Same<ReturnType<typeof Hash.keccak256Utf8>, Hex.Hex>>();
+expectType<Same<ReturnType<typeof Hash.make>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>>();
+export const pasted = (text: string): Hash.Hash | undefined =>
+  Hash.isHash(text) ? text : undefined;
 expectType<
   Same<ReturnType<typeof Hash.keccak256Hex>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>
 >();

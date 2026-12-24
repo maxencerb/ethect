@@ -41,3 +41,5 @@ TestWallet.make({ accounts, approve: (request) => Effect.promise(() => ask(reque
 ```ts
 const wallet = yield* TestWallet.onChains({ accounts, chains: [mainnet.id, base.id] });
 ```
+
+**`Hash.make`, `Hash.makeResult` and `Hash.isHash`** check a hash that a person pasted, as `Address` has them for an address. They fail with `Hex.InvalidHexError`.
