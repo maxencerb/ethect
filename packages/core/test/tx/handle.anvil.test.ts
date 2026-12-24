@@ -433,6 +433,8 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Lost);
       assert.deepStrictEqual([error.reason, error.cause], ["unknownBatch", unknown]);
+      // what is not known is absent
+      assert.isFalse("transaction" in error || "replacedBy" in error || "sameCalls" in error);
       assert.strictEqual(asked, 1);
     }).pipe(quickly),
   );
@@ -474,8 +476,8 @@ anvil("Tx.wait: a transaction of a handle that lost its nonce", (it) => {
       waiting,
       clock,
       again: Eth.sendTransaction({ ...request, nonce: 1 }),
-      name: (hash: Hash.Hash) => {
-        named = [hash];
+      name: (...hashes: ReadonlyArray<Hash.Hash>) => {
+        named = [...hashes];
       },
       askedFor: (times: number) => eventually(() => asked === times),
     };
@@ -490,6 +492,25 @@ anvil("Tx.wait: a transaction of a handle that lost its nonce", (it) => {
       const receipts = yield* Fiber.join(waiting);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.transactionHash),
+        [second],
+      );
+    }),
+  );
+
+  it.effect("the signer names it beside a new one: lost, with the receipt of the new one", () =>
+    Effect.gen(function* () {
+      const { again, name, waiting, clock, first } = yield* bundled;
+      const second = yield* again;
+      name(first, second);
+      // the node forgot the first: two minutes, and three heads
+      yield* Effect.repeat(Effect.all([Chain.mine(), aLook, clock.skip(60_000)]), {
+        until: () => isDone(waiting),
+      });
+      const error = yield* Effect.flip(Fiber.join(waiting));
+      assert.instanceOf(error, Tx.Lost);
+      assert.strictEqual(error.transaction, first);
+      assert.deepStrictEqual(
+        error.receipts.map((receipt) => receipt.transactionHash),
         [second],
       );
     }),

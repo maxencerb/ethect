@@ -30,7 +30,7 @@
  * each failure holds the receipts of all that is in a block
  * ```
  */
-import { Clock, Deferred, Effect, Fiber, Option, Result, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
@@ -108,17 +108,8 @@ interface Gone {
 const goneOf = (hashes: ReadonlyArray<Hash.Hash>, { lost, dropped }: Ended): Gone | undefined => {
   if (lost !== undefined) return { hashes, lost };
   if (dropped === undefined) return undefined;
-  const { transaction, replacedBy, receipts } = dropped;
-  return {
-    hashes,
-    lost: new TxLost({
-      reason: "nonceTaken",
-      sameCalls: false,
-      receipts,
-      ...(transaction !== undefined && { transaction }),
-      ...(replacedBy !== undefined && { replacedBy }),
-    }),
-  };
+  const known = Struct.pick(dropped, ["transaction", "replacedBy", "receipts"]);
+  return { hashes, lost: new TxLost({ reason: "nonceTaken", sameCalls: false, ...known }) };
 };
 
 /** Whether a signer names the transactions that are gone, and no other. */
@@ -245,8 +236,10 @@ const settledAs = Effect.fnUntraced(function* (
   // Its transactions are not one per call: which call reverted is the signer's to say.
   const { call, data } = status._tag === "reverted" ? status : {};
   // A signer that says what it reverted with is believed, and nothing is run again.
-  if (data === undefined) yield* judged(ended, source, () => call);
-  const receipts = ended.receipts.flatMap((receipt) => receipt ?? []);
+  const receipts =
+    data === undefined
+      ? yield* succeeded(ended.receipts, source, () => call)
+      : ended.receipts.flatMap((receipt) => receipt ?? []);
   if (status._tag === "included") return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);

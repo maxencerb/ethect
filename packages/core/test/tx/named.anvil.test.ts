@@ -196,6 +196,33 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     }),
   );
 
+  it.effect("two, a block apart: nothing is given until both are deep enough", () =>
+    Effect.gen(function* () {
+      const first = yield* Chain.transfer;
+      const second = yield* Chain.transfer;
+      const signer = saying(() => pending);
+      // the first is deep enough as the wait begins, and the second is not
+      const { waiting } = yield* waitingOn(
+        Tx.wait(naming(first.transactionHash, second.transactionHash), { confirmations: 2 }).pipe(
+          signer.provide,
+        ),
+      );
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      yield* Chain.mine();
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [first, second]);
+    }),
+  );
+
+  it.effect("the signer says they reverted, and the node that they did not: their receipts", () =>
+    Effect.gen(function* () {
+      const mined = yield* Chain.transfer;
+      const hashes = [mined.transactionHash];
+      const signer = saying(() => Effect.succeed({ _tag: "reverted", hashes }));
+      assert.deepStrictEqual(yield* Tx.wait(naming(...hashes)).pipe(signer.provide), [mined]);
+    }).pipe(quickly),
+  );
+
   it.effect("one of several is in no block yet: both are waited for", () =>
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
@@ -559,7 +586,18 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
     }).pipe(quickly),
   );
 
-  it.effect("the same, and its block comes while the signer is asked", () =>
+  it.effect("the same, and the signer does not say what reverted: TxLost, with the receipt", () =>
+    Effect.gen(function* () {
+      const other = yield* ofBob;
+      const hashes = [other.transactionHash];
+      const signer = saying(() => Effect.succeed({ _tag: "reverted", hashes }));
+      const error = yield* Tx.wait(naming(...hashes)).pipe(Effect.flip, signer.provide);
+      assert.instanceOf(error, Tx.Lost);
+      assert.deepStrictEqual([error.reason, error.receipts], ["unknownBatch", [other]]);
+    }).pipe(quickly),
+  );
+
+  it.effect("it succeeded, and its block comes while the signer is asked: TxReverted", () =>
     Effect.gen(function* () {
       yield* Chain.automine(false);
       const hash = yield* Eth.sendTransaction({ from: BOB, to: ALICE, value: 1n, ...fees });

@@ -1048,6 +1048,22 @@ describe("Tx.wait: when it looks", () => {
     }),
   );
 
+  it.effect("no transaction: no receipt, and nothing is asked, however deep", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const none: Tx.Transactions = { _tag: "Transactions", hashes: [], from: alice, chainId: 1 };
+      yield* Effect.gen(function* () {
+        for (const confirmations of [1, 3, "finalized"] as const) {
+          assert.deepStrictEqual(yield* Tx.wait(none, { confirmations }), []);
+        }
+        const asked = ["eth_blockNumber", "eth_getBlockByNumber"].map((method) =>
+          node.count(method),
+        );
+        assert.deepStrictEqual(asked, [0, 0]);
+      }).pipe(node.provide);
+    }),
+  );
+
   it.effect("a number of confirmations below one is one: a receipt is enough", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
@@ -1294,6 +1310,8 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
         const error = yield* Effect.flip(ended(node));
         assert.instanceOf(error, Tx.Lost);
         assert.strictEqual(error.cause, node.state.refusal);
+        // what is not known is absent
+        assert.isFalse("replacedBy" in error);
         assert.include(error.message, "missing trie node");
         assert.include(error.message, "look in the wallet");
       }),
