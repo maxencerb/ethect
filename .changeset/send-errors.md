@@ -27,7 +27,7 @@ Tx.send(call).pipe(
 const { fee, maxFee, fields } = yield* Tx.estimate(call, { from: me });
 ```
 
-**Fixed:** with a key, a transaction whose first answer was lost and that is then refused, for want of funds for example, is looked up by its hash before its nonce is given back. It may be mined already.
+**Fixed: a lost answer never leads to a second payment.** With a key, when the answer to a transaction was lost, the send now ends with its hash, or with the `TransportError` of the lost answer. It signed the same payment again, at the next nonce, when the next answer was "nonce too low" and came from a node that was behind. "already known" is no longer enough either: the node is asked for the transaction, since Nethermind also says it of what it has just refused.
 
 **Breaking: a refused transaction is a `Signer.Error`, no longer an `RpcError`, with a key and with `TestSigner`.** This one compiles as before and no longer runs, so look for it. Completion offers those reasons on an `RpcError` because `eth_simulateV1` has codes for them: a send never fails with them.
 
