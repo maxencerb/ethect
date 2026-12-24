@@ -68,6 +68,8 @@ const undone = Effect.gen(function* () {
   not know the snapshot.
 - Reverting spends the snapshot and every snapshot taken after it: a second `revert` to any of
   them returns `false`. Take a new snapshot to revert to the same point again.
+- A signer with a local key takes a revert for a reorg, and sends again what the chain lost. Call
+  [`Signer.Nonces.reset`](/reference/signer/nonces/#reset) after it.
 
 ## dumpState
 

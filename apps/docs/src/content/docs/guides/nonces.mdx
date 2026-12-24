@@ -119,11 +119,17 @@ Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` t
 
 **A transaction the node forgot.** A reorg takes its block back, or the pool drops it. Every
 transaction after it then waits, for good. The signer reads the node's count beside the fees of
-each send, and sees that the nonce is free again. It sends the same bytes once more, logs a
-warning, and goes on with yours. A `Tx.wait` does the same after a reorg.
+each send, and sees that the nonce is free again. It sends the same bytes once more, and goes on
+with yours. A `Tx.wait` does the same while it waits. When the node refuses those bytes now, as
+with an account that has no funds left, your send fails with that refusal, and nothing is sent
+behind them.
+
+**A payment that is lost.** A wait can end in a
+[`Tx.Lost`](/reference/tx/failures/#txlost): the node never heard of the transaction. Sign again,
+and the signer takes the same nonce. The two can never both be paid.
 
 **A nonce is missing.** Sometimes the signer has nothing to send again: another program sent the
-transaction, you set a nonce too high, or the account can no longer pay for it. Your send then
+transaction, or you set a nonce too high. When something it sent waits above, your send
 fails with a `Signer.Error` whose `reason` is `"MissingNonce"`, and nothing is sent behind the
 hole. `nonce` says which one to fill.
 

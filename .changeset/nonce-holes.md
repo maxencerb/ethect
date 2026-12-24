@@ -2,18 +2,31 @@
 "@ethect/core": minor
 ---
 
-A local signer notices when the node forgot one of its transactions, and sends it again. After a reorg or a drop from the pool, the nonce was free again, and every later transaction of the key was accepted and never mined.
+A local signer sends again what the node forgot. After a reorg or a drop from the pool, the nonce was free again, and every later transaction of the key was accepted and never mined. The signer keeps the signed bytes of what it sent until a wait of the program says that it is over.
 
-| At the nonce the node expects next | The signer |
+| The node has nothing at the nonce of | The signer |
 | --- | --- |
-| a transaction it sent | sends the same bytes again and logs a warning. After a replacement or a cancellation, those of the last one |
-| nothing it sent, or one the node refuses now | fails the send with `Signer.Error` `"MissingNonce"`. `nonce` says which one, and `message` what to do |
+| a transaction it sent | sends the same bytes again. After a replacement or a cancellation, those of the last one |
+| a transaction it sent, which the node refuses now | fails the send with that `RpcError`, which names the transaction |
+| a transaction that ended in a `Tx.Lost` with `"unknownTransaction"` | gives the nonce to the next send: signed again, the two can never both be paid |
+| nothing it sent, with something it sent above | fails the send with `Signer.Error` `"MissingNonce"`. `nonce` says which one, and `message` what to do |
 
-- The look is beside the fees and the gas of a send. With both set, a send stays one request, and the look is after it, every ten seconds at most. `Tx.wait` looks too, after a reorg and while a transaction is in no block.
+- The look is beside the fees and the gas of a send. With both set, a send stays one request, and the look is after it, every ten seconds at most. `Tx.wait` looks too, as often, while a transaction is in no block.
 - A send that asks for its fees goes on after what another program sent with the same key. It was refused with "nonce too low" first.
-- `Signer.Nonces.reset(account)` forgets what was sent: the next nonce is the node's count. It is for what a private relay gave up on.
-- A nonce that is set above the next one logs a warning when one below it is missing.
+- A missing nonce is a warning in the log, and no failure, below a nonce that is set, and under a strategy of your own.
+- `Signer.Nonces.reset(account)` forgets what was sent. It is for a test that takes the chain back: call it after `Anvil.revert` or `Anvil.reset`.
 - Nothing is looked at, nor sent to the node, when `Tx.Broadcast` is replaced.
+
+**Breaking.** A test that reverts its chain and goes on with the same local key calls `Signer.Nonces.reset`. Without it the signer sends again what the revert took back.
+
+```ts
+// before
+yield* Anvil.revert(id);
+
+// after
+yield* Anvil.revert(id);
+yield* Signer.Nonces.reset(me);
+```
 
 **Breaking.** A send behind a missing nonce fails. It was accepted by the node, and waited for good.
 

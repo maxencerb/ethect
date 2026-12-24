@@ -155,8 +155,8 @@ export const ViaRelay = Layer.effect(Tx.Broadcast)(
 ```
 
 The nonce is still counted on your node, and the receipt is still awaited there. Only the
-bytes go to the relay. When the relay gave up on a transaction,
-[`Signer.Nonces.reset`](/reference/signer/nonces/#reset) lets the next one take its nonce.
+bytes go to the relay. When the relay gave up on a transaction, send the next one at its nonce, with
+`fields: { nonce }`. The nonce is in what `Tx.submit` gave.
 
 A relay that takes a bundle wants the signed transactions, not a send.
 `Signer.signTransaction` signs and sends nothing.
