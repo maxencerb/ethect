@@ -128,6 +128,23 @@ describe("the handshake", () => {
     }),
   );
 
+  it.effect("sends nothing to what is no site, and still asks the others", () =>
+    Effect.gen(function* () {
+      const nobody = around();
+      const app = yield* speaking(nobody, { origins: ["*", "", "safe.example", "file:///safe"] });
+      assert.strictEqual(yield* app.around, "other");
+      assert.deepStrictEqual(nobody.sent, []);
+      assert.strictEqual(nobody.listeners(), 0);
+
+      const page = around();
+      yield* speaking(page, { origins: ["*", SITE] });
+      assert.deepStrictEqual(
+        page.sent.map(({ to }) => to),
+        [SITE],
+      );
+    }),
+  );
+
   it.effect("asks only the page around, when the browser names it", () =>
     Effect.gen(function* () {
       const page = around("https://safe.example");

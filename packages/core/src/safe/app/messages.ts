@@ -8,6 +8,7 @@
  *
  * the handshake
  *   not in a frame, or the browser names a page around that is not trusted   "other", for good
+ *   no site is trusted   the same: what is no URL of a site, such as "*", names none
  *   otherwise            getSafeInfo, to each origin that is trusted. Asked again after 100 ms,
  *                        then after twice as long each time: a page that is loading drops what it
  *                        is sent
@@ -27,7 +28,6 @@ import {
   Deferred,
   type Duration,
   Effect,
-  Option,
   Predicate,
   Random,
   Result,
@@ -66,9 +66,15 @@ const isAnswer = (data: unknown): data is Answer =>
   Predicate.hasProperty(data, "success") &&
   Predicate.isBoolean(data.success);
 
-/** The origin of a URL, as a browser writes it: with no path. */
-const originOf = (url: string): string =>
-  Option.getOrElse(Option.liftThrowable(() => new URL(url).origin)(), () => url);
+/**
+ * The origin of a site, as a browser writes it: with no path. None for what is no site, `"*"` first of
+ * all: a message sent there is given to any page around.
+ */
+const originOf = (url: string): ReadonlyArray<string> =>
+  Result.match(
+    Result.try(() => new URL(url).origin),
+    { onSuccess: (origin) => (origin === "null" ? [] : [origin]), onFailure: () => [] },
+  );
 
 const outside = (message: string) => new SafeAppError({ reason: "Outside", message });
 
@@ -99,7 +105,7 @@ export const make: (
   { origins = ["https://app.safe.global"], timeout = "2 seconds" } = {},
 ) {
   const trusted = origins
-    .map(originOf)
+    .flatMap(originOf)
     .filter((origin) => frame?.parent === undefined || frame.parent === origin);
   if (frame === undefined || trusted.length === 0) return other;
 
