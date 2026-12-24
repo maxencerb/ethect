@@ -313,7 +313,7 @@ anvil("TestSigner: several calls as one", (it) => {
         chainId: ANVIL,
       };
       const error = yield* Effect.flip(status(foreign));
-      assert.strictEqual(error.reason, "Unknown");
+      assert.strictEqual(error.reason, "UnknownBatch");
       assert.include(error.message, "eip5792");
 
       const deployment: Call.Encoded = { to: undefined, data: Probe.creation, value: 0n };

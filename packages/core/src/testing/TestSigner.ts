@@ -180,7 +180,7 @@ const service = (
         Effect.gen(function* () {
           if (handle.kind !== KIND) {
             return yield* new SignerError({
-              reason: "Unknown",
+              reason: "UnknownBatch",
               message: `TestSigner gave no handle of the kind "${handle.kind}"`,
             });
           }

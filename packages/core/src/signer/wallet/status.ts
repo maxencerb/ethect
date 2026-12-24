@@ -9,6 +9,8 @@
  * | 500 to 699             | reverted, with the hashes                              |
  * | any other              | none: `SignerError` `"Unknown"`                        |
  * | 5730, unknown id       | none: `SignerError` `"UnknownBatch"`                   |
+ * | it has no such method  | none: `SignerError` `"UnknownBatch"`                   |
+ * | a handle of no wallet  | none: `SignerError` `"UnknownBatch"`                   |
  * | an answer not readable | none: `SignerError` `"Unknown"`, with the `CodecError` |
  *
  * EIP-5792 v1's `"PENDING"` and `"CONFIRMED"` are 100 and 200. An answer is
@@ -18,12 +20,15 @@
  * Only the hashes are passed on: the receipts are the node's to give.
  *
  * A wallet answers 5730 when it is not the wallet that took the batch, or when
- * it has forgotten it. That says nothing of the batch, which may still be
- * mined: it is no status, and a wait for it fails without saying it is over.
+ * it has forgotten it. One without EIP-5792 (-32601, -32004 or 4200) did not
+ * take it either. That says nothing of the batch, which may still be mined: it
+ * is no status, and a wait for it fails with `TxLost`.
  */
 import { Effect } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
+import { unserved } from "../../internal/unserved.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { SignerError } from "../errors.ts";
@@ -35,12 +40,24 @@ import { KIND } from "./submit.ts";
 const unknown = (message: string) => new SignerError({ reason: "Unknown", message });
 
 /** The wallet has no batch of that id. Nothing is said of the batch itself. */
-const unknownBatch = (id: string, cause: RpcError) =>
+const unknownBatch = (id: string, why: string, cause?: RpcError) =>
   new SignerError({
     reason: "UnknownBatch",
-    message: `The wallet does not know the batch ${id}: it is not the wallet that took it, or it has forgotten it. The batch may still be mined: only the wallet that took it can say`,
-    cause,
+    message: `The wallet does not know the batch ${id}: ${why}. The batch may still be mined: only the wallet that took it can say`,
+    ...(cause !== undefined && { cause }),
   });
+
+/** What a wallet that gives no status answered: it does not know the batch, or could not say. */
+const unanswered =
+  (id: string) =>
+  (error: Method.Error): SignerError => {
+    if (error._tag === "RpcError" && error.reason._tag === "UnknownBundleId") {
+      return unknownBatch(id, "it is not the wallet that took it, or it has forgotten it", error);
+    }
+    return error._tag === "RpcError" && unserved(error)
+      ? unknownBatch(id, "it has no wallet_getCallsStatus (EIP-5792)", error)
+      : failure("say where the calls stand")(error);
+  };
 
 /** What a status code says, by its hundred (EIP-5792). */
 const standing = (
@@ -69,14 +86,13 @@ export const make =
   (handle) =>
     handle.kind !== KIND
       ? Effect.fail(
-          unknown(`A wallet gives handles of the kind "${KIND}", and this one is "${handle.kind}"`),
+          unknownBatch(
+            handle.id,
+            `a wallet gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
+          ),
         )
       : wallet(Wallet.getCallsStatus(handle.id)).pipe(
-          Effect.mapError((error) =>
-            error._tag === "RpcError" && error.reason._tag === "UnknownBundleId"
-              ? unknownBatch(handle.id, error)
-              : failure("say where the calls stand")(error),
-          ),
+          Effect.mapError(unanswered(handle.id)),
           Effect.flatMap(({ receipts, status }) =>
             standing(
               status,
