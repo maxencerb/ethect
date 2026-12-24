@@ -8,7 +8,7 @@ import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { between, bob, ether, funded, giving, key } from "./kit.ts";
+import { arrived, between, bob, ether, funded, giving, key } from "./kit.ts";
 import { deploySimple, simple, type Version } from "./simple.ts";
 
 const usual = { "0.7": EntryPoint.v07, "0.8": EntryPoint.v08 };
@@ -62,6 +62,7 @@ anvil("An account of one's own, on each entry point", (it) => {
           hash,
           yield* UserOperation.hash(first, { entryPoint: deployed.entryPoint, chainId }),
         );
+        yield* arrived(token, 1n);
         const operations = [yield* signed(0n), yield* signed(7n)];
         assert.deepStrictEqual(
           operations.map(({ nonce, factory }) => [nonce, factory]),

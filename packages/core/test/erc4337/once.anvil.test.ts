@@ -26,6 +26,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { aheadOfTime, eventually, TWO_MINUTES } from "../tx/kit.ts";
 import {
+  arrived,
   between,
   betweenNode,
   bob,
@@ -456,6 +457,7 @@ anvil("A payment is made once", (it) => {
         );
         const send = UserOperation.send(account.entryPoint, signed);
         assert.strictEqual(yield* breaking(send), hash);
+        yield* arrived(token);
         // it ran: it is refused to who sends it again, and that is no failure
         assert.strictEqual(yield* send, hash);
         const other = yield* UserOperation.sign(account, { ...signed, callGasLimit: 99_999n });
@@ -562,6 +564,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       yield* Effect.gen(function* () {
         const { pay } = yield* ready(token);
         const pending = yield* Tx.submit(pay);
+        yield* arrived(token);
         behind = true;
         const looks = [1, 2, 3, 4].map(() => statusOf(pending));
         assert.deepStrictEqual(yield* Effect.all(looks), Array(4).fill("pending"));
@@ -594,6 +597,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       yield* Effect.gen(function* () {
         const { pay } = yield* ready(token);
         const pending = yield* Tx.submit(pay);
+        yield* arrived(token);
         // it is in a block, and the bundler does not say so yet
         late = true;
         const looks = [1, 2, 3, 4].map(() => statusOf(pending));
@@ -674,6 +678,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         yield* Effect.gen(function* () {
           const { pay } = yield* ready(token);
           const pending = yield* Tx.submit(pay);
+          yield* arrived(token);
           late = true;
           assert.strictEqual(yield* statusOf(pending), removed ? "pending" : "included");
         }).pipe(Effect.provide(Mine()), stale, slow);
@@ -829,6 +834,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       );
       yield* Effect.gen(function* () {
         const pending = yield* Tx.submit(giving(token, yield* funded));
+        yield* arrived(token);
         behind = true;
         const said = yield* Effect.result(statusOf(pending));
         assert.notStrictEqual(said._tag === "Success" && said.success, "dropped");
@@ -862,6 +868,7 @@ anvil("The node says what became of an operation", (it) => {
             first!.transactionHash,
           ]);
           const pending = yield* Tx.submit(Token(token).transfer(bob, 1n));
+          yield* arrived(token, named === "another" ? 1n : 2n);
           other =
             named === "another"
               ? receipt
