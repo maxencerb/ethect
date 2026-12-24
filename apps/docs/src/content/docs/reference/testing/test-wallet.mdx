@@ -358,11 +358,16 @@ What the user answers to a prompt. It gets the request as the app sent it: a
 `TestWallet.Request`, with its `method` and its `params`. The request waits for the answer. A
 `false` refuses it with `4001`, and nothing reaches the node.
 
-It is run where a real wallet opens its window, once for each window. A request that opens none does
-not run it: `eth_accounts`, a method the wallet does not have, or a switch to the chain it is on or
-to one it does not know. A page that may read the accounts gets them from `eth_requestAccounts` with
-no prompt either. To refuse a connection, start from a first visit:
+It is run once for each window the wallet opens. A request that opens none does not run it:
+`eth_accounts`, a method the wallet does not have, or a switch to the chain it is on or to one it
+does not know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt
+either. To refuse a connection, start from a first visit:
 [`permitted: false`](#optionspermitted-optional).
+
+A switch to another chain it knows asks each time. MetaMask asks nothing when the page may use that
+chain already and no other request of the page is open.
+
+An `approve` that is interrupted is a window closed with no answer: `4001`, as for a `false`.
 
 ```ts {9-13}
 import { Effect, Ref } from "effect";
@@ -552,6 +557,16 @@ A request is checked again once the user has answered.
 | the scope of the wallet closes | is refused with `4900`, as is any request after it |
 | another batch asks for the same `id` | goes on. The other is refused with `5720` |
 
+### A second click on Connect
+
+There is one window to connect the page. While it is open, a second `eth_requestAccounts`,
+`wallet_requestPermissions` or `wallet_connect` is refused with `-32002`, which `Connection.connect`
+gives as `SignerError` `"RequestPending"`. Once the window is closed, the page may ask again.
+
+That is what MetaMask does. Rabby refuses with `-32001`, which ethect reads as the same
+`"RequestPending"`, Ambire gives both requests the answer of its one window, and Rainbow asks its user
+again once the first is answered. Give a [profile](#profiles) as `like` for any of them.
+
 ### What it does not do
 
 | Not there | Instead |
@@ -600,7 +615,7 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 
 | Code | Reason | When |
 | --- | --- | --- |
-| `4001` | `UserRejectedRequest` | `approve` gave `false`, or the page switched the chain while the prompt was open |
+| `4001` | `UserRejectedRequest` | `approve` gave `false` or was interrupted, or the page switched the chain while the prompt was open |
 | `4100` | `Unauthorized` | the request names an account the wallet does not hold, or the page may read none |
 | `4200` | `UnsupportedMethod` | `eth_subscribe`, `eth_unsubscribe`, a `wallet_` method it does not have, and [what signs or sends with no prompt](#what-it-answers) |
 | `4900` | `Disconnected` | any request open at `disconnect` or after it, until `setChain`. The same when the scope closes, for good |
@@ -613,6 +628,8 @@ answers, which a program sees as an [`RpcError`](/reference/errors/rpc-error/) w
 | `5750` | `AtomicReadyWalletRejectedUpgrade` | a `"ready"` wallet whose user refused the upgrade |
 | `5760` | `AtomicityNotSupported` | a batch for an `"unsupported"` wallet |
 | `-32601` | `MethodNotFound` | a batch method on a wallet with `atomic: "none"`, or a method the wallet of `like` does not have |
+| `-32002` | `ResourceUnavailable` | a request to connect, while the window of another is [open](#a-second-click-on-connect) |
+| `-32001` | `ResourceNotFound` | like Rabby: the same |
 | `-32004` | `MethodNotSupported` | like Rainbow: an account it cannot delegate, `atomic: "none"`, or a method it does not have |
 | `-32602` | `InvalidParams` | params the method does not take, a batch call without a `to`, or a sign-in that makes no message |
 | `-32603` | `InternalError` | the node could not be reached, or `approve` died: the message names it |

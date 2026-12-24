@@ -701,6 +701,34 @@ export const of = (profile: Profile, wallet: Wallet): ReadonlyArray<MockProvider
 /** The codes that are not -32601. Safe{Wallet} asks its node, and gives what that says no code. */
 const missingIn: Partial<Record<Profile["_tag"], number>> = { Rainbow: -32004, Safe: -32000 };
 
+/**
+ * What becomes of a request to connect while the window of another one is open. `first` ends as
+ * that window does. `next` is a window of its own, once the other is closed.
+ *
+ * | Wallet             | The second request                                       |
+ * | ------------------ | -------------------------------------------------------- |
+ * | MetaMask, and none | is refused at once: -32002                               |
+ * | Rabby              | is refused at once: -32001, and its words                |
+ * | Ambire             | gets the answer of the first: there is one window        |
+ * | Rainbow            | waits, then its user is asked again                      |
+ */
+export const connectingTwice = (
+  profile: Profile | undefined,
+  first: Effect.Effect<void, Failure>,
+  next: Effect.Effect<void, Failure>,
+): Effect.Effect<void, Failure> => {
+  switch (profile?._tag) {
+    case "Ambire":
+      return first;
+    case "Rainbow":
+      return next;
+    case "Rabby":
+      return refusal(-32001, "Already processing connect. Please wait.");
+    default:
+      return refusal(-32002, "The wallet is already asking its user to connect this page");
+  }
+};
+
 /** Whether a batch runs on the chain it names while the page is on another one. */
 export const batchesElsewhere = (profile: Profile | undefined): boolean =>
   profile?._tag === "Ambire";
