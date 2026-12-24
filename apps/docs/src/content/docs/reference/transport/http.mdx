@@ -108,23 +108,12 @@ const Http = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example.co
 Every request of the transport now carries `Authorization: Bearer my-api-key`.
 
 ### Retries
-A read that fails is asked again by the layer of the chain, up to three times over two seconds.
-What sends a transaction is not. [`Transport.Retries`](/reference/transport/retries/) changes it,
-for one call or for a program:
 
-```ts {5-7}
-import { Layer, Schedule } from "effect";
-import { Transport } from "@ethect/core";
-
-// up to 5 more tries, one second apart
-const Slowly = Layer.succeed(Transport.Retries, {
-  schedule: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(5)]),
-});
-```
+The layer of the chain [asks a read again](/reference/transport/retries/).
 
 :::caution[Not on the HTTP client]
-`HttpClient.retryTransient` works below the transport, which does not see it: it sends
-`eth_sendRawTransaction` again as it does a read, and each of the tries above makes its own.
+Do not add `HttpClient.retryTransient`: it also repeats `eth_sendRawTransaction`, and it
+multiplies the tries of the layer.
 :::
 
 ## Returns
@@ -251,10 +240,9 @@ request is not sent.
   `server.port` for a URL that is no secret. A status of 400 or more fails it. It takes the
   place of the span of the HTTP client, which holds the URL.
 - **Ids count up from 0** for each transport that is built.
-- **An error status can still be an answer.** When a response has a non-2xx status and its
-  body is a JSON-RPC response, the body is used: a `429` that carries a JSON-RPC error fails
-  with an `RpcError`, whose `http` keeps the status and the wait of `Retry-After`. Its reason is
-  `RateLimited`, whatever its code.
+- **An error status can still be an answer.** The body of a non-2xx response is used when it is
+  JSON-RPC: it fails with an `RpcError`, whose `http` has the status and the wait of
+  `Retry-After`. With a 429, the reason is `RateLimited`.
 - **An error that names no request is still the node's error.** A body whose `error` comes
   with a `null` id, or with none, fails the call with that `RpcError`.
 - **Batch answers are matched by id**, in any order. A call whose answer is missing from the
@@ -267,8 +255,9 @@ request is not sent.
   `Effect.all` and `concurrency: "unbounded"`. Calls run one after the other are one request
   each. See [Batching](/rpc/guides/batching/).
 - **Identical calls are not merged.** Two `Eth.blockNumber()` in one batch are two entries.
-- **30 seconds for an answer**, its body included. [`Transport.Timeout`](/reference/transport/retries/#timeout)
-  sets it. A call that ran out of it, or that is interrupted, aborts the HTTP request.
+- **The time for an answer is [`Transport.Timeout`](/reference/transport/retries/#timeout)**, its
+  body included. A call that ran out of it, or that is interrupted, aborts the HTTP request. A
+  batch is aborted once none of its calls is waited for.
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure,
   log or span of the transport holds anything of it: see [`url`](#url).
 - **A member of a merged transport is named by its host.** In
@@ -282,9 +271,9 @@ Their `reason` says which:
 
 | Reason | When |
 | --- | --- |
-| `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port |
+| `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port, or a connection cut before the end of the answer |
 | `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
-| `Timeout` | the node did not answer within `Transport.Timeout`: `rpc.example.com did not answer eth_call within 30s` |
+| `Timeout` | the node did not answer within `Transport.Timeout`. The message names the node, the method and the time |
 | `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`, and the message says how it starts. |
 | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |
 

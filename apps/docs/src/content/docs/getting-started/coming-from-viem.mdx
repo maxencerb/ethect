@@ -240,14 +240,14 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | `createPublicClient({ chain, transport: http(url) })` | [`Transport.layer(chain.pipe(Transport.http(url)))`](/reference/transport/layer/) | A layer, and no client. A node on another chain fails every request |
 | `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
 | `http(url)`, where `url` may be `undefined` | [`url ? chain.pipe(Transport.http(url)) : chain`](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
-| `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | The `retryCount` and the `timeout` are the two rows below |
-| `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too |
+| `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | Calls made together leave as one JSON-RPC batch |
+| `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
 | `http(url, { timeout })` | [`Transport.Timeout`](/reference/transport/retries/#timeout) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again |
 | `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/) | The path goes to the `Socket` layer |
 | `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer(provider)`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
 | a client per chain | [`Transport.chains([mainnet, base])`](/reference/transport/chains/) | A part of the program says its chain with `Transport.on(base)` |
-| `fallback([…])` | [`Transport.fallback([…])`](/reference/transport/fallback/) | It moves on from a failure of the node, and never from a revert. A member that failed is asked after the others for 30 seconds |
+| `fallback([…])` | [`Transport.fallback([…])`](/reference/transport/fallback/) | It moves on from a failure of the node, and never from a revert. What a node signs itself, as `eth_sendTransaction`, does not go to a second one. A member that failed is asked after the others for 30 seconds |
 | `fallback([…], { shouldThrow })` | the `when` of `Transport.fallback` | The opposite question: whether another node is worth asking |
 | `fallback([…], { rank })` | none | No member is pinged. [`Transport.weighted`](/reference/transport/fallback/#weighted) shares the requests by weights you write |
 | `viem/chains` | [`@ethect/core/chains`](/reference/chains/) | Ten chains. [`Chain.make`](/reference/chain/) writes another, as `defineChain` does |

@@ -2312,7 +2312,7 @@ export const network = {
             ["decode", "0x2a", "Balance", "42n"],
           ],
         },
-        names: ["Refused", "Wait", "Refused", "Wait", "Answered", "Balance"],
+        names: ["Refused", "Wait", "Refused", "Wait", "Reply", "Balance"],
         steps: [
           ["Node", "Refuse `eth_call` with HTTP 429. It did not run it.", "RateLimited"],
           ["Transport", "Wait about 250 ms.", "250 ms"],
@@ -2357,7 +2357,7 @@ export const network = {
             ["Node", "eth_call", "Reply", "0x2a"],
           ],
         },
-        names: ["Refused", "Wait", "Answered"],
+        names: ["Refused", "Wait", "Reply"],
         steps: [
           ["Node", "Refuse with HTTP 429 and `Retry-After: 3`.", "Retry-After: 3"],
           [

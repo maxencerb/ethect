@@ -45,14 +45,15 @@ ends. Each request carries an id, so answers can come back in any order.
 | the layer is released | fails with `Closed` | fails with `Closed` | fails with `Closed` |
 
 - **The connection never repeats a call.** One that was in flight when it dropped fails: the
-  node may have executed it. The layer of the chain then asks a read again, up to three times
-  over two seconds, on the new connection. What sends, signs or asks a person is not sent
-  again. See [what a transport does by default](/guides/transports/#what-a-transport-does-by-default).
-- **Calls do not queue while the node is away.** They fail at once, and after those tries the
-  program finds out instead of hanging. A URL the socket cannot use counts as a node that is
-  away.
-- **A call has 30 seconds**, the wait for a connection included. It then fails with `Timeout`,
-  and the connection stays. [`Transport.Timeout`](/reference/transport/retries/#timeout) sets it.
+  node may have executed it. The layer of the chain then asks a read again, on the new
+  connection. What sends, signs or asks a person is not sent again. See
+  [when a node fails](/guides/transports/#when-a-node-fails).
+- **Calls do not wait for a node that is away.** Each try fails at once, so a read fails after
+  its few tries, and anything else immediately. A URL the socket cannot use counts as a node
+  that is away.
+- **A call has the time that [`Transport.Timeout`](/reference/transport/retries/#timeout)
+  gives it**, the wait for a connection included. It then fails with `Timeout`, and the
+  connection stays.
 - **Subscriptions do wait.** A stream stays open across the outage and carries on when the
   connection is back. One whose `eth_subscribe` was not answered yet is issued again too.
 
@@ -109,6 +110,11 @@ stays open, and a node that stopped answering is noticed.
 | --- | --- |
 | answers, with a result or an error | keeps the connection |
 | does not answer before the next keep-alive is due | closes the connection and reconnects |
+| has not answered a call that was sent before, and that is still waited for | keeps the connection, for as long as that call is waited for |
+
+The last row is for a server that answers in order: a trace that takes minutes holds the answer
+to the keep-alive call. A call that may take that long is one that was given a longer
+[`Transport.Timeout`](/reference/transport/retries/#timeout).
 
 `keepAlive: false` turns it off, and a duration changes the interval. IPC has no keep-alive
 unless you set one.

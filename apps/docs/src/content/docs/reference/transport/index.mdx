@@ -184,14 +184,14 @@ at once, and each part of the program says which chain it is on.
 | [`Transport.on(chain)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on, by the chain or by its id: the node of that chain is its `Transport`. |
 | [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. For a transport given for a chain it is the id of that chain, and the node is not asked. For a transport provided without a chain, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. A wallet given for no chain is asked each time. |
 | [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
-| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for, or a node that is not on the chain it was given for. It holds the `chainId`. |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for. It holds the `chainId`. |
 
 ## When a request fails
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Transport.Retries`](/reference/transport/retries/) | reference | Which failed requests are sent again, and after which pauses. A read is, up to 3 more times over two seconds. What sends or signs never is. |
-| [`Transport.Timeout`](/reference/transport/retries/#timeout) | reference | How long a node has to answer one request: 30 seconds. |
+| [`Transport.Retries`](/reference/transport/retries/) | reference | Which failed requests are sent again, and after which pauses. A read is. What sends or signs never is, to the same node. |
+| [`Transport.Timeout`](/reference/transport/retries/#timeout) | reference | How long a node has to answer one request. |
 | [`Transport.isTransient`](/reference/transport/retries/#istransient) | function | Whether the same request may be answered in a moment: the default `when` of `Transport.Retries`. |
 | [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | function | Whether another node may answer: the default `when` of `Transport.fallback` and `Transport.weighted`. |
 
@@ -232,8 +232,8 @@ at once, and each part of the program says which chain it is on.
   [Transports](/guides/transports/#provide-it-once).
 - **A transport is scoped.** A socket transport closes its connection when the scope that
   built its layer closes, which is when the program it was provided to ends.
-- **A read that fails is asked again, and what sends is not.** The table of all that a transport
-  does by default is in [the guide](/guides/transports/#what-a-transport-does-by-default).
+- **A read that fails is asked again, and what sends is not.** The guide has the table: see
+  [when a node fails](/guides/transports/#when-a-node-fails).
 
 [Custom transports](/guides/custom-transports/) shows how to write a layer that provides these
 services, and [`Transport.fromLayer`](/reference/transport/from-layer/) gives it to a chain.

@@ -175,8 +175,8 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
   are matched to calls by id, compared as text: a node may echo `1` as `"1"`.
 - **A dropped connection fails the calls in flight** with `ConnectionLost`. The layer of the
   chain [asks a read again](/reference/transport/retries/), on the next connection.
-- **A call has 30 seconds**, the wait for a connection included.
-  [`Transport.Timeout`](/reference/transport/retries/#timeout) sets it. The connection stays.
+- **A call has the time that [`Transport.Timeout`](/reference/transport/retries/#timeout)
+  gives it**, the wait for a connection included. The connection stays.
 - **A connection that lasted 5 seconds or more is replaced at once.** New calls wait for the
   new connection, and the `reconnect` schedule starts over.
 - **A failed attempt, or a connection that ended within 5 seconds of opening, is paced** by
@@ -190,7 +190,9 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure
   of the transport holds anything of it: see [`url`](#url).
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error
-  included. No answer before the next one is due closes the connection and reconnects.
+  included. No answer before the next one is due closes the connection and reconnects, unless a
+  call that was sent before is still waited for: see
+  [Keep-alive](/concepts/connection-lifecycle/#keep-alive).
 - **A message that is JSON but not JSON-RPC fails the call it names** with
   `MalformedResponse`, and is ignored when it names none. The connection stays open.
 - **Text that is not JSON ends the connection.** The calls in flight fail with

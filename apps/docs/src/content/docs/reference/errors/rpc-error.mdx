@@ -30,7 +30,7 @@ const sent = Eth.sendTransaction({ to: TO, value: 1n }).pipe(
 | `message` | `string` | the message, as sent |
 | `data` | `unknown` (optional) | the `data` of the error object, as sent |
 | `reason` | `RpcError.Reason` | the classification of the three above |
-| `http` | `RpcError.Http` (optional) | the HTTP status the answer came with, when it is an error status, and `retryAfter`, the wait the server asks for |
+| `http` | `RpcError.Http` (optional) | only with an HTTP error status: the `status`, and `retryAfter`, the wait the server asks for |
 
 ```ts {5}
 import { Effect } from "effect";
@@ -151,14 +151,15 @@ No standard has a code for a rate limit, and each provider has its own. All of t
 | --- | --- |
 | the HTTP status 429, whatever its code | most, over HTTP |
 | the code `429` | Alchemy, Infura, QuickNode, BlockRazor |
-| words such as `rate limit`, `too many requests` or `request limit reached` | the others, and all that is left over a socket. The code is `-32005`, `-32007`, `-32011`, `-32029`… |
+| words such as `rate limit`, `too many requests` or `request limit reached` | other providers, and any provider over a socket. The code varies: `-32005`, `-32007`, `-32011`, `-32029`… |
 
 The layer of a chain [asks a read again](/reference/transport/retries/) when it meets one. A
 range of blocks is not split for it, and neither are merged reads: that would only send more
 requests.
 
 - **A limit on something else is not one.** `-32005` with
-  `query returned more than 10000 results` is `LimitExceeded`.
+  `query returned more than 10000 results` is `LimitExceeded`. What a node
+  says of a range of blocks is not a rate limit either, whatever its HTTP status.
 - **A refusal that is no JSON-RPC** is a [`TransportError`](/reference/errors/transport-error/),
   with the reason `HttpStatus` and the status 429.
 
@@ -170,7 +171,7 @@ reads all of these as `ExecutionReverted`:
 | The error object has | Sent by |
 | --- | --- |
 | code `3` | geth, anvil, reth |
-| code `-32000` or `-32015` and a message containing the word `reverted` | clients that report a revert as a server error. Rootstock answers `-32015` with `transaction reverted`. |
+| code `-32000`, `-32015`, `-32603` or one no standard defines, and a message containing the word `revert` or `reverted` | clients that report a revert as a server error. Rootstock answers `-32015` with `transaction reverted`. |
 | code `-32015` and `data` starting with `Reverted ` | Nethermind, OpenEthereum |
 | code `-32603` and, as `data`, an error object that is one of the above | a wallet relaying its node's error |
 
@@ -202,7 +203,8 @@ const outcome = Eth.call({ to: TO }, "latest").pipe(
   other methods that execute before answering fail with `ExecutionReverted`.
   [`Tx.wait`](/reference/tx/wait/) turns such a receipt into a failure, `TxReverted`.
 - **Not every `-32000` is a revert.** `nonce too low` is `InvalidInput`.
-- **Not every `-32015` is a revert.** Without the word `reverted` in its message, or `data`
+- **A revert comes first.** It is one with an HTTP 429 or 5xx too.
+- **Not every `-32015` is a revert.** Without one of these words in its message, or `data`
   that starts with `Reverted `, it is `ExecutionError`.
 
 ## Functions

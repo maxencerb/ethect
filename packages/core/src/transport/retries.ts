@@ -45,7 +45,7 @@ export interface Retries {
  *
  * By default a failure that {@link isTransient} is tried 3 more times, after 250 ms, 500 ms
  * and 1 s, each up to a fifth shorter or longer. A method that sends, signs or asks a person
- * is never sent again, whatever this says.
+ * is never sent to the same node again, whatever this says.
  */
 export const Retries: Context.Reference<Retries> = Context.Reference<Retries>(
   "@ethect/core/Transport/Retries",

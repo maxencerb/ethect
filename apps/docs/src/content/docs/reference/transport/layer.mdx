@@ -182,16 +182,16 @@ time, as the [diagram](#under-the-hood) shows.
 
 - **Building the layer asks nothing.** A program starts while its node is away.
 - **The node is asked which chain it is on, once, with the first request.** A read leaves at the
-  same time as that `eth_chainId`, and its answer is given once the chain is the right one: the
-  check costs no time. What sends, signs or asks a person waits for it.
+  same time as that `eth_chainId`, and its answer waits for the one of the check. What sends,
+  signs or asks a person leaves after it.
 - **A node on another chain answers nothing.** Every request fails with a `TransportError`, the
   subscriptions too, and no transaction reaches it. Only `Eth.chainId()` is answered, with the
-  chain the node is on. A program that wants to know at its start reads something first, such as
-  `Eth.blockNumber()`.
-- **A node that does not serve `eth_chainId` is not contradicted**: it is used. One that did not
-  answer is asked again with the next request.
-- **A read that fails is asked again**, up to three times over two seconds, and a node has 30
-  seconds to answer: see [`Transport.Retries`](/reference/transport/retries/).
+  chain the node is on. The next request asks the node again.
+- **To find a wrong URL at the start**, run `Eth.blockNumber()` before anything else.
+- **A node that does not serve `eth_chainId` is used unchecked.** When there was no answer at
+  all, or the node is in trouble, the next request asks again.
+- **A read that fails is asked again**, and a node that says nothing is given up: see
+  [when a node fails](/guides/transports/#when-a-node-fails).
 - **Once the layer is released, a request fails** with the reason `Closed`. A fiber that outlives
   the program the layer was provided to meets it.
 - **A chain with nothing to reach it fails the layer.** No transport, and no URL in
@@ -210,7 +210,7 @@ time, as the [diagram](#under-the-hood) shows.
 | Error | When |
 | --- | --- |
 | `TransportUnknownChain`, from the layer | the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
-| `TransportError`, reason `Unreachable`, from every request | the node is on another chain. The message says which: `The transport base.example given for chain 8453 is on chain 1`. Its `cause` is a `TransportUnknownChain` |
+| `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for chain 8453 is on chain 1` |
 
 The first is a mistake in what the program was given, and is in the type of the layer:
 `Layer.orDie` removes it from there. The second is in the type of every request already.
@@ -226,9 +226,9 @@ The first is a mistake in what the program was given, and is in the type of the 
   <Phase when="the first request">
     <Request to="node" method="eth_chainId">with it when it reads, before it when it sends</Request>
     <Case when="the id of the chain">kept: the node is not asked again</Case>
-    <Case when="another id" fails="`TransportError`, for this request and every other" />
+    <Case when="another id" fails="`TransportError`, reason `WrongChain`" />
     <Case when="a node that does not serve it">the node is used</Case>
-    <Case when="no answer">the request fails, and the next one asks again</Case>
+    <Case when="no answer">asked again as a read is, then the request fails. The next one asks again</Case>
   </Phase>
   <Phase when="the first merged read, on a chain that says where Multicall3 is">
     <Request to="node" method="eth_call(Multicall3.aggregate3)">at a block from `blockCreated` on. Earlier, the code is placed with the call</Request>

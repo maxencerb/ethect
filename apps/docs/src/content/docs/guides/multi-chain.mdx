@@ -131,7 +131,7 @@ node of that chain, and sends for that chain.
   counter on each.
 - **Inside it, the node is on that chain.** The node you gave for Base is asked its chain id
   once, with the first request. One that is on another chain fails that request and all others
-  with a `TransportError`, and nothing is sent to it.
+  with a `TransportError`, and no transaction is sent to it.
 - **Inside it, the chain is known.** Reads are merged at the Multicall3 of that chain, and its
   blocks are asked for at its pace, without finding either out: see
   [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
