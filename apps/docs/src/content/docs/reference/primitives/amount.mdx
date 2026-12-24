@@ -23,6 +23,7 @@ const program = Effect.gen(function* () {
 | [`parse`](#parse) | function | The units of an amount written in decimals, as an `Effect`. |
 | [`parseResult`](#parseresult) | function | The same, as a `Result`. |
 | [`format`](#format) | function | Units as decimal text. |
+| [`schema`](#schema) | function | The Schema of an amount as text, for a token of these decimals. |
 | [`ether`](#ether) | constant | One ether in wei. |
 | [`gwei`](#gwei) | constant | One gwei in wei. |
 | [`maxUint256`](#maxuint256) | constant | The largest `uint256`. |
@@ -84,26 +85,56 @@ const canSend = (typed: string, balance: bigint) => {
 
 Writes units as decimal text.
 
-```ts {3-4}
+```ts {3-5}
 import { Amount } from "@ethect/core";
 
 const exact = Amount.format(1_999_999n, 6); // "1.999999"
 const short = Amount.format(1_999_999n, 6, { digits: 2 }); // "1.99"
+const small = Amount.format(1_234n, 6, { digits: 2 }); // "0.0012"
 ```
 
 - **Parameters:** `units` (`bigint`), then `decimals` (`number`), then `options`.
-- **`options.digits`** (`number`, optional): how many digits to keep after the point. The rest
-  is cut, toward zero, so nobody is shown more than they hold. A negative amount is then shown
-  closer to zero than it is. By default every digit is written.
+- **`options.digits`** (`number`, optional): how many digits to keep after the point. Below one,
+  they count from the first digit that is not zero. The rest is cut, toward zero, so nobody is
+  shown more than they hold. By default every digit is written.
 - **Returns:** `` `${number}` ``, text that `Intl.NumberFormat` takes: digits, a point when
   there is a fraction, a minus sign below zero. There is no exponent, no separator and no zero
-  at the end of a fraction. When `digits` leaves only zeros, it is `"0"`, with no minus sign.
+  at the end of a fraction.
 - **With decimals no token has**, such as `NaN` or `-1`, it gives `"NaN"`. It has no error to
   give, and nobody takes that for an amount.
 
-`Intl.NumberFormat` rounds by default, up as well as down, and keeps 3 digits after the point.
-Give it `roundingMode: "trunc"`, as in
+| Amount | `{ digits: 4 }` |
+| --- | --- |
+| `1234.56789` | `"1234.5678"` |
+| `1.0000123` | `"1"` |
+| `0.01234567` | `"0.01234"` |
+| `0.0000123` | `"0.0000123"` |
+
+Only zero is shown as `"0"`. `digits: 0` is the exception: it keeps the whole part alone, so
+`0.5` is `"0"`.
+
+For thousands separators, give the text to `Intl.NumberFormat`, as in
 [Thousands, and other languages](/guides/amounts/#thousands-and-other-languages).
+
+## schema
+
+`parse` and `format` as one Schema, for a `Config`, a form or an HTTP API.
+
+```ts {4}
+import { Config } from "effect";
+import { Amount } from "@ethect/core";
+
+const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // MAX_FEE_GWEI=30 is 30000000000n
+```
+
+- **Parameters:** `decimals` (`number`), as above.
+- **Returns:** `Amount.schema`, a Schema from `string` to `bigint`.
+- **It decodes** what `parse` reads, and fails with the message of `parse`.
+- **It encodes** as `format` does with no option. A negative amount fails: it could not be read
+  back.
+- **A program ships Effect's Schema only when it uses `Amount.schema`.** With esbuild that takes
+  an import by path, `@ethect/core/Amount`: see
+  [Bundle size](/getting-started/installation/#bundle-size).
 
 ## ether
 

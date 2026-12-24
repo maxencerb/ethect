@@ -11,7 +11,7 @@
  *   no code                       the executor's answer
  *   code                          eth_simulateV1, or else TxUnsupported "simulation"
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
- *   authorizations                eth_simulateV1: the sender may be one of those that take code
+ *   authorizations, Tx.delegate   eth_simulateV1: the sender may be one of those that take code
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
  * a call of ERC-20 that returned nothing, where a token may (`transfer`, `approve`,
  * `transferFrom`)                 eth_getCode(to, block) then, once per address, but for a
@@ -26,16 +26,19 @@ import * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import { about } from "../../contract/internal/error.ts";
 import { noData, TypeId } from "../../contract/internal/function.ts";
+import { delegatedIn } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import { lone, nobody } from "../../internal/beside.ts";
 import type { Input } from "../../internal/calls.ts";
+import { uncreatable } from "../../internal/fields.ts";
 import * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
+import { unsigned } from "../../signer/local/authorizations.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
-import { Options as Sending } from "../options.ts";
+import { Delegating, Options as Sending } from "../options.ts";
 import type { SimulateOptions, Simulation } from "../Tx.ts";
 import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
@@ -151,6 +154,20 @@ export const answerOf = (
 };
 
 /**
+ * What is simulated, for a sender that delegates in the first transaction: `Tx.delegate`. Nobody signs for a
+ * simulation, so a state override gives the code, and an authorization that nobody signed adds the
+ * gas of one that is.
+ */
+const delegated = (address: Address.Address, simulated: Simulated): Simulated => {
+  const { from, stateOverride, authorizationList = [] } = simulated;
+  return {
+    ...simulated,
+    stateOverride: delegatedIn(from, address, stateOverride),
+    authorizationList: [...authorizationList, unsigned(address, 0)],
+  };
+};
+
+/**
  * The calls encoded, and what they run on: the options, else what is piped around, else the zero
  * address, the latest block and its state. `Call.from` and `Call.gas` speak of reads. And whether
  * nobody said who sends.
@@ -161,7 +178,7 @@ export const simulatedOf = Effect.fnUntraced(function* (
 ) {
   const reading = yield* Reading;
   const from = options?.from ?? (yield* Sending).from;
-  const simulated: Simulated = {
+  const asked: Simulated = {
     from: from ?? Address.zero,
     calls: yield* Effect.forEach(calls, encode),
     block: options?.block ?? reading.block ?? "latest",
@@ -169,6 +186,14 @@ export const simulatedOf = Effect.fnUntraced(function* (
     blockOverride: options?.blockOverride ?? reading.blockOverride,
     authorizationList: options?.authorizationList,
   };
+  const delegate = (yield* Delegating)?.(asked.from, 0).address;
+  if (delegate !== undefined && options?.method === "override") {
+    return yield* unsupported(hasCode());
+  }
+  const simulated = delegate === undefined ? asked : delegated(delegate, asked);
+  const [first] = simulated.calls;
+  const refused = first && uncreatable(first, simulated);
+  if (refused !== undefined) return yield* refused;
   return { simulated, senderless: from === undefined };
 });
 
@@ -269,8 +294,8 @@ export const settle = <E>(
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
  * the zero address, for which a call may do what it does not for your user; the block and the state
  * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block and
- * the state of the chain. `Call.from`, `Call.gas`
- * and `Call.unbatched` speak of reads: they do not reach a simulation.
+ * the state of the chain. With `Tx.delegate`, the sender runs the code of the delegate from the first
+ * call on. `Call.from`, `Call.gas` and `Call.unbatched` speak of reads: they do not reach a simulation.
  *
  * ```text
  * service   Transport

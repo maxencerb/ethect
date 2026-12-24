@@ -1,11 +1,13 @@
 /** Amounts, computed addresses, packed hashes and calldata read back, exported by an application. */
 import { Abi, Address, Amount, Erc20, Fn, Hash, Hex, Signature } from "@ethect/core";
-import { Effect } from "effect";
+import { Config, Effect, Schema } from "effect";
 import { user } from "./given.js";
 
 export const TIP = Amount.ether / 100n;
 export const typed = Amount.parse("1.5", 6);
 export const checked = Amount.parseResult("1.5", 6);
+export const Payment = Schema.Struct({ to: Address.schema, amount: Amount.schema(6) });
+export const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
 export const shown = Amount.format(1_500_000n, 6, { digits: 2 });
 
 export const created = Address.fromCreate({ from: user, nonce: 0 });

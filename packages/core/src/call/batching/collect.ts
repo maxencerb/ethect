@@ -38,9 +38,9 @@ interface Waiting {
   readonly resume: (outcome: Effect.Effect<Hex.Hex, Revert.Unknown | Error>) => void;
 }
 
-/** How long a read waits for its node, and how it is asked again: the same for all who share a request. */
+/** How long a read waits for its node, when it says, and how it is asked again: the same for all who share a request. */
 export const patienceOf = (context: Context.Context<never>) =>
-  [Context.get(context, Timeout), Context.get(context, Retries)] as const;
+  [Context.getOrUndefined(context, Timeout), Context.get(context, Retries)] as const;
 
 /** The reads waiting for the microtask, and the context they are asked in. */
 interface Batch {

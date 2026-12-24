@@ -1761,6 +1761,49 @@ export const network = {
       },
     ],
   },
+  "reference/testing/place-delegate": {
+    question: "How can a key batch on an Anvil that has no contract?",
+    paths: [
+      {
+        label: "Place the code",
+        summary: "Write the contract at the address it has on public chains.",
+        demo: {
+          api: "AnvilNode.placeDelegate()",
+          moves: [
+            ["store", "0xe6ca…555b", "At", "0xe6ca…555b"],
+            ["Anvil", "setCode", "Code", "Installed"],
+            ["store", "nonce 0", "Blocks", "0 mined"],
+          ],
+        },
+        names: ["Address", "Set", "Result"],
+        steps: [
+          ["Program", "Take the address of `Delegation.simple7702`.", "simple7702"],
+          ["Node", "Write the code without mining a block or using a nonce.", "anvil_setCode"],
+          ["Program", "Go on with no transaction to wait for.", "No deployment"],
+        ],
+      },
+      {
+        label: "Batch through it",
+        summary: "Two calls from a key are one transaction.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "eth_getCode", "Contract", "There"],
+            ["pack", ["approve", "deposit"], "Batch", "0x34fcd5be…"],
+            ["sign", "nonce 1", "Batch", "Signed"],
+            ["Node", "0x04…", "Receipt", "1 for both"],
+          ],
+        },
+        names: ["Code", "Encode", "Sign", "Send"],
+        steps: [
+          ["Node", "Say that the contract is on this chain.", "eth_getCode"],
+          ["Program", "Encode the calls as one call of the account to itself.", "One call"],
+          ["Signer", "Sign that the account runs the contract.", "Authorization"],
+          ["Node", "Take the batch and the authorization together.", "Type eip7702"],
+        ],
+      },
+    ],
+  },
   "reference/testing/reorg": {
     question: "What happens to the payment when Anvil replaces its block?",
     paths: [
@@ -2975,7 +3018,7 @@ export const network = {
         steps: [
           [
             "Wallet",
-            "The app submits, and alice signs: she looks at the page.",
+            "The app submits, and alice signs: the page is in alice's browser.",
             "sendTransactions",
           ],
           ["Program", "The test signs for bob with `page.confirm`.", "page.confirm"],

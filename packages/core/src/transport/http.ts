@@ -196,7 +196,7 @@ export const layer = (
               : Effect.fail(unanswered());
           }),
         );
-      const within = limited(name);
+      const within = limited({ name, timeout: options.timeout });
       if (options.batch === undefined) return Transport.of({ request: within(single) });
 
       // The outcome of each call of a batch, by its id as text.
@@ -295,7 +295,7 @@ export const layer = (
  * holds it and no span does, host included.
  */
 export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
-  connector(url, layer(url, options));
+  connector(url, layer(url, options), options.timeout);
 
 const connector = located({
   verb: "Transport.http",

@@ -29,3 +29,21 @@ export class WithdrawalNoGame extends Data.TaggedError("WithdrawalNoGame")<{
     return `None of the dispute games ${tried} claims the state the node of the L2 has with the withdrawal ${this.withdrawal}`;
   }
 }
+
+/**
+ * The L2 undid the withdrawal: a game claims a block later than the one it was in, the node has
+ * that very state, and the withdrawal is not there, nor in the latest block. Nothing left the
+ * account that started it, and no later game will have it: it is started again.
+ */
+export class WithdrawalUndone extends Data.TaggedError("WithdrawalUndone")<{
+  /** The hash of the withdrawal. */
+  readonly withdrawal: Hash.Hash;
+  /** The transaction that started it, which the L2 took back. */
+  readonly transaction: Hash.Hash;
+  /** The block of the L2 that should have it, and is without it. */
+  readonly without: bigint;
+}> {
+  override get message(): string {
+    return `The withdrawal ${this.withdrawal} is not on the L2 any more: block ${this.without} is without it, and so is the latest one. The L2 took back the transaction ${this.transaction} that started it, and what it moved is where it was. Start it again`;
+  }
+}

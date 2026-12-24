@@ -109,7 +109,9 @@ export const toSeed = (
 export const path = (index: number): string => `m/44'/60'/0'/0/${index}`;
 
 /**
- * The private key at a path of a seed, as `Signer.privateKey` and `Signing.privateKey` take it.
+ * The private key at a path of a seed, as `Signer.privateKey` and `Signing.privateKey` take it. Of a
+ * phrase: `Mnemonic.privateKey(yield* Mnemonic.toSeed(phrase), Mnemonic.path(0))`.
+ *
  * Fails with `"InvalidPath"` on what is no path, and with `"InvalidSeed"` on a seed that BIP-32
  * does not take: one of {@link toSeed} never is.
  */

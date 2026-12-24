@@ -40,6 +40,8 @@ export const read = Tx.fromJson(written);
 export const cost = Tx.estimate(write, { from: user, fields: { gas: 1n } });
 export const costOfAll = Tx.estimate([write, paid]);
 export const costPiped = Tx.estimate(write).pipe(Tx.from(user));
+export const limitOf = Effect.map(Tx.estimate(write), ({ fields: [{ gas }] }) => gas);
+export const fieldsOf = Effect.map(Tx.estimate(write), ({ fields }) => fields);
 
 // all of it: one call gives a receipt, several give the receipts
 export const sent = Tx.send(write);

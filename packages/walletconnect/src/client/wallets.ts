@@ -117,7 +117,7 @@ const make = Effect.gen(function* () {
   // --- the wallet of the list ---------------------------------------------------------------
 
   const wallet: Wallets.Wallet = {
-    id: "walletConnect",
+    id,
     name: "WalletConnect",
     provider: Effect.succeed({ ...provider, request }),
     cancel: unpaired,
@@ -157,6 +157,9 @@ const make = Effect.gen(function* () {
   yield* Effect.forkScoped(Stream.runForEach(service.changes, pick), { startImmediately: true });
   return { get: SubscriptionRef.get(list), changes: SubscriptionRef.changes(list) };
 });
+
+/** The `id` of WalletConnect in a list of wallets, and in the state of a connection. */
+export const id = "walletConnect";
 
 /**
  * WalletConnect as a wallet of the list, beside those of the browser:

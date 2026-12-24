@@ -89,7 +89,8 @@ receipt is given: a number, `"safe"` or `"finalized"`. Default `1`: in a block. 
 ## batch
 
 `Tx.batch(mode)`, the key `batch`. How the calls are grouped into signatures: `"auto"`,
-`"atomic"` or `"never"`. Default `"auto"`. Also a key of [`Tx.plan`](/reference/tx/plan/#the-table).
+`"atomic"` or `"never"`. Default `"auto"`. Also a key of [`Tx.plan`](/reference/tx/plan/#the-table),
+and of [`Tx.submit`](/reference/tx/submit/#optionsbatch-optional) for calls.
 
 ## from
 
@@ -154,6 +155,11 @@ It can only be piped, because it needs a key: a
 [`Signer.Authorizer`](/reference/signer/#the-services), which a wallet does not provide. Of
 several transactions, the first one delegates.
 
+Pipe it after `Tx.send` or `Tx.submit`, after
+[`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it) to sign and
+send later, or after [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) to run the
+calls on an account that has the code.
+
 - **The code of the contract can move everything the account holds.** Read
   [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
 - **It replaces what the account delegates to**, and stays, also when the call reverts.
@@ -204,9 +210,11 @@ it had: a `Call.Write<A, E, "payable">`, or a `Call.Creation<E, "payable">`.
 
 ## Behavior
 
-- **Sends follow them.** [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
-  [`Tx.preview`](/reference/tx/preview/) take `Tx.from`, [`Tx.estimate`](/reference/tx/estimate/) takes `Tx.from` and `Tx.fields`. Reads have [their own options](/reference/call/options/),
-  and no send option reaches them.
+- **Sends follow them, and so does [`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it).**
+  [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
+  [`Tx.preview`](/reference/tx/preview/) take `Tx.from` and `Tx.delegate`,
+  [`Tx.estimate`](/reference/tx/estimate/) takes those and `Tx.fields`. Reads have
+  [their own options](/reference/call/options/), and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.
 - **A key given as `undefined` is not set.** `Tx.send(call, { confirmations: undefined })` waits

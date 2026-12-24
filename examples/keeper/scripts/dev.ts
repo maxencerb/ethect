@@ -1,15 +1,14 @@
 import { rm } from "node:fs/promises";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { BigDecimal, Effect, Random, Redacted, Schedule } from "effect";
+import { Effect, Random, Redacted, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Address, Erc20, Signer } from "@ethect/core";
+import { type Address, Amount, Erc20, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { Local } from "@ethect/examples-devnet";
 import { createMarket, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
 import * as Keeper from "../src/Keeper.ts";
-import { node } from "../src/node.ts";
 import { State } from "../src/State.ts";
 
 const folder = "data/dev";
@@ -17,10 +16,7 @@ const folder = "data/dev";
 /** The last account of anvil. Everyone knows its key: it is worth nothing elsewhere. */
 const key = Redacted.make("0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6");
 
-const show = (units: bigint, decimals: number) =>
-  BigDecimal.format(
-    BigDecimal.round(BigDecimal.make(units, decimals), { scale: 2, mode: "floor" }),
-  );
+const show = (units: bigint, decimals: number) => Amount.format(units, decimals, { digits: 2 });
 
 /** A market with borrowers on it, and a price of ether that goes up and down. */
 const Dev = Effect.gen(function* () {
@@ -67,21 +63,21 @@ const Dev = Effect.gen(function* () {
     market: world.market,
     minProfit: usd(1),
     delivery: {
-      maxFeePerGas: 100n * 10n ** 9n,
-      tip: 10n ** 9n,
+      maxFeePerGas: 100n * Amount.gwei,
+      tip: Amount.gwei,
       patience: "10 seconds",
       stopWithin: "10 seconds",
     },
   }).pipe(
     Effect.provide([
       Alerts.layer(undefined),
-      State.layer(`${folder}/state.json`, 10n ** 18n),
+      State.layer(`${folder}/state.json`, Amount.ether),
       Signer.privateKey(key),
     ]),
   );
 }).pipe(
   Effect.scoped,
-  Effect.provide(Local.chain(anvil, { node })),
+  Effect.provide(Local.chain(anvil)),
   Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
 );
 

@@ -19,7 +19,7 @@ const [alice] = TestSigner.accounts; // the ten accounts of anvil, none of them 
 const wallet = yield* TestWallet.make({
   accounts: [alice],
   permitted: false, // a first visit: no account until the user agrees
-  approve: ({ method }) => Effect.sync(() => window.confirm(`${method}?`)), // the request waits
+  approve: ({ method }) => window.confirm(`${method}?`),
   memory, // what `wallet.memory` gave before the page was loaded again
 });
 yield* TestWallet.announce(wallet, { name: "Local wallet" }); // in the page's list, as an extension is
@@ -29,21 +29,11 @@ Announced again, it is the same wallet: one id, as EIP-6963 asks.
 
 The guides show the balances of the connected account in the first render of Next.js or TanStack Start, which layers live as long as a server and which as long as a request, and a wallet for a page in development and for Playwright.
 
-**Breaking.** `approve` of `TestWallet.make` answers with an `Effect`:
-
-```ts
-TestWallet.make({ accounts, approve: () => false }); // before
-TestWallet.make({ accounts, approve: () => Effect.succeed(false) }); // after
-
-TestWallet.make({ accounts, approve: ({ method }) => method === "personal_sign" }); // before
-TestWallet.make({ accounts, approve: ({ method }) => Effect.succeed(method === "personal_sign") }); // after
-```
-
 **Breaking.** `eth_requestAccounts` asks nobody when the page may read the accounts already, as in a real wallet. A test of a refused connection starts from a first visit:
 
 ```ts
 TestWallet.make({ accounts, approve: () => false }); // before
-TestWallet.make({ accounts, approve: () => Effect.succeed(false), permitted: false }); // after
+TestWallet.make({ accounts, approve: () => false, permitted: false }); // after
 ```
 
 **Breaking.** `TestWallet` refuses with 4200 what `anvil` would sign or send with no prompt: `eth_sign`, `eth_signTransaction`, `eth_signTypedData`, `eth_signTypedData_v3`, `eth_sendTransactionSync` and `eth_sendUnsignedTransaction`. Send them to the node itself:

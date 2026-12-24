@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   Cause,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -331,6 +332,31 @@ describe("a group", () => {
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),
         [3, 2, undefined, undefined],
+      );
+    }),
+  );
+
+  it.effect.each([
+    ["with no window", {}],
+    ["with a window", { window: "20 millis" }],
+  ] as const)("is not that of a read that says the usual 30 seconds: %s", ([, options]) =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const [a, b, c] = reads(3);
+      // a node may have a shorter time of its own, which holds for the first two alone
+      const said = Effect.provideService(c!, Transport.Timeout, Duration.seconds(30));
+      const reading = yield* Effect.forkChild(
+        Effect.all([a!, b!, said], { concurrency: "unbounded" }).pipe(
+          Effect.provide(Call.batching(options)),
+          node.provide,
+        ),
+      );
+      yield* settle;
+      yield* TestClock.adjust("20 millis");
+      assert.deepStrictEqual(yield* Fiber.join(reading), upTo(3));
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [2, undefined],
       );
     }),
   );

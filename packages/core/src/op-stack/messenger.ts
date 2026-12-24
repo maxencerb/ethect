@@ -1,0 +1,45 @@
+/**
+ * The messengers, one on each chain. The bridges speak through them: a token is a message, which
+ * the messenger of the other chain runs. One that fails there is kept, and anyone can have it run
+ * again, with the bytes it was first run with.
+ */
+import { bool } from "../abi/types/elementary.ts";
+import { bytes32 } from "../abi/types/fixedBytes.ts";
+import { indexed } from "../abi/types/indexed.ts";
+import type * as Call from "../call/Call.ts";
+import * as Ev from "../contract/Ev.ts";
+import * as Fn from "../contract/Fn.ts";
+import type { _ } from "../internal/names.ts";
+import type * as Address from "../primitives/Address.ts";
+import type * as Hex from "../primitives/Hex.ts";
+
+/** The call that runs a failed message again, and what it has to be sent with. */
+export interface Retry {
+  readonly call: Call.Call;
+  /**
+   * The `fields` of the send. They hold the gas, which has to be said: with too little, the
+   * messenger succeeds and the message fails again, so that a node or a wallet estimates too low.
+   */
+  readonly fields: { readonly gas: bigint };
+}
+
+/** Whether a message was run and succeeded, by its hash. */
+export const successfulMessages = Fn.view<[messageHash: _]>()("successfulMessages", {
+  inputs: [bytes32],
+  output: bool,
+});
+
+/** Whether a message was run and failed, once at least: it stays true after a retry that worked. */
+export const failedMessages = Fn.view<[messageHash: _]>()("failedMessages", {
+  inputs: [bytes32],
+  output: bool,
+});
+
+/** A message failed, and is kept. The transaction it is in succeeds. */
+export const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
+
+/** Runs a message again, with twice the gas it had the first time. Its ether is there already. */
+export const again = (to: Address.Address, data: Hex.Hex, gas: bigint): Retry => ({
+  call: { to, data },
+  fields: { gas: 2n * gas },
+});

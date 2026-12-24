@@ -160,7 +160,7 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 | The page has | The list has |
 | --- | --- |
 | wallets that announce themselves | one wallet each, with `id` its reverse domain name, in the order they announced |
-| `window.ethereum`, and no wallet that announces itself | one wallet: `id: "injected"`, `name: "Browser wallet"`, no icon |
+| `window.ethereum`, and no wallet that announces itself | one wallet: `id: "injected"`, `name: "Browser wallet"`, no icon. In the browser of an app that is recognized, the name is `"Coinbase Wallet"` or `"Trust Wallet"` |
 | both | the wallets that announce themselves, and no `"injected"` |
 | no `window`: a server | nothing, for good |
 

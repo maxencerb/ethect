@@ -1,10 +1,10 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { useState } from "react";
-import type { Address } from "@ethect/core";
+import { type Address, Amount } from "@ethect/core";
 import { isBusy, start, useActivity } from "./activity.ts";
-import { parse, show } from "./amounts.ts";
 import { type Token, TOKENS } from "./contracts.ts";
-import { chain, useConnection } from "./ethect.ts";
+import { chain } from "./ethect.ts";
+import { useConnection } from "./hooks.ts";
 import { useBalance, usePrice } from "./market.ts";
 import { leastOf } from "./router.ts";
 import { Status } from "./Status.tsx";
@@ -15,7 +15,11 @@ import { WalletPicker } from "./WalletPicker.tsx";
 const SLIPPAGES = [10, 50, 100];
 /** A swap that moves the price by more than this says so. */
 const MUCH = 0.05;
-const DIGITS = 6;
+
+/** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
+const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
+const show = (units: bigint, { decimals }: Token) =>
+  short.format(Amount.format(units, decimals, { digits: 6 }));
 
 export function App() {
   const connection = useConnection();
@@ -38,7 +42,7 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
   const [typed, setTyped] = useState("");
   const [slippage, setSlippage] = useState(50);
 
-  const amount = parse(typed, from.decimals);
+  const amount = Result.getOrElse(Amount.parseResult(typed, from.decimals), () => 0n);
   const price = usePrice(from, to, amount);
   const balance = useBalance(from, account);
   const activity = useActivity(account);
@@ -58,7 +62,7 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
     ? "Connect a wallet"
     : typed.trim() === ""
       ? "Enter an amount"
-      : !amount
+      : amount === 0n
         ? `Not an amount of ${from.symbol}`
         : balance !== undefined && amount > balance
           ? `Not enough ${from.symbol}`
@@ -72,8 +76,8 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
     if (!account || !quote || least === undefined) return;
     start(account, (tell) =>
       Effect.map(swap({ from, to, quote, least }, account, tell), (received) => {
-        const paid = `${show(quote.amountIn, from.decimals)} ${from.symbol}`;
-        return `Swapped ${paid} for ${show(received, to.decimals)} ${to.symbol}`;
+        const paid = `${Amount.format(quote.amountIn, from.decimals)} ${from.symbol}`;
+        return `Swapped ${paid} for ${Amount.format(received, to.decimals)} ${to.symbol}`;
       }),
     );
   };
@@ -97,17 +101,16 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
         </label>
         <TokenSelect label="Token to pay" value={from} onChange={pick(setFrom, to, setTo)} />
         <p className="hint">
-          {account &&
-            (balance === undefined ? "…" : `You hold ${show(balance, from.decimals, DIGITS)}`)}
+          {account && (balance === undefined ? "…" : `You hold ${show(balance, from)}`)}
         </p>
         <label>
           You receive
-          <output>{quote ? show(quote.amountOut, to.decimals, DIGITS) : "0"}</output>
+          <output>{quote ? show(quote.amountOut, to) : "0"}</output>
         </label>
         <TokenSelect label="Token to receive" value={to} onChange={pick(setTo, from, setFrom)} />
         <p className="hint" aria-live="polite">
           {price.status === "offline" && "The network does not answer. Trying again…"}
-          {least !== undefined && `At least ${show(least, to.decimals, DIGITS)} ${to.symbol}`}
+          {least !== undefined && `At least ${show(least, to)} ${to.symbol}`}
         </p>
         <fieldset>
           <label>

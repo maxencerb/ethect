@@ -191,8 +191,11 @@ What `send` answers is what the signer acts on. The whole table is on
 - **The account's count and its transactions are still read from the node of the program.** A
   relay only gets the bytes. After "nonce too low", the signer asks its own node whether it
   has the transaction.
-- **What went through your `send` is never sent to the node.** The signer looks for
-  [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) only with the default.
+- **With a `send` of yours, a wait sends nothing again.** Only the default sends
+  [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) once more: with yours, the
+  signer does not know that the node ever had it. This holds for a `send` that writes the bytes down
+  and calls `eth_sendRawTransaction`. To write them down,
+  [sign first and send later](/guides/batch-from-a-key/#sign-now-send-later).
 - **A wait for what your `send` took has no end of its own.** The node may never see it, so its
   silence says nothing. [Give the wait a timeout](#when-the-relay-gives-up).
 - **What your `send` never answered for ends in a `TxLost`,** two minutes into the wait, and its

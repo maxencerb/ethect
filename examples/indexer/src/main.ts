@@ -4,7 +4,6 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { App } from "./app.ts";
-import { node } from "./node.ts";
 import type { Source } from "./source.ts";
 
 /** What is followed. Add a line and start again: the new source catches up, the others go on. */
@@ -27,7 +26,12 @@ const Main = Effect.gen(function* () {
   const database = yield* Config.String("DATABASE").pipe(Config.withDefault("data/indexer.db"));
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(4000));
   return App({ sources, database, port }).pipe(
-    Layer.provide(Transport.chains([node(mainnet, mainnetUrl), node(base, baseUrl)])),
+    Layer.provide(
+      Transport.chains([
+        mainnet.pipe(Transport.http(mainnetUrl)),
+        base.pipe(Transport.http(baseUrl)),
+      ]),
+    ),
   );
 }).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer));
 

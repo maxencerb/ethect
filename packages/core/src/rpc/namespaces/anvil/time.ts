@@ -19,7 +19,7 @@ export const getLastBlockWallTime = Method.make()("anvil_getLastBlockWallTime", 
  */
 export const increaseTime = Method.make<[seconds: _]>()(
   "anvil_increaseTime",
-  [Quantity.schema],
+  [Quantity.numberSchema],
   Schema.Number,
 );
 
@@ -43,7 +43,7 @@ export const setNextBlockTimestamp = Method.make<[timestamp: _]>()(
 /** Makes every block's timestamp a fixed number of seconds after the one before. */
 export const setBlockTimestampInterval = Method.make<[seconds: _]>()(
   "anvil_setBlockTimestampInterval",
-  [Quantity.schema],
+  [Quantity.numberSchema],
   Null,
 );
 

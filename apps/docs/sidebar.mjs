@@ -615,6 +615,7 @@ export const parts = [
           { label: "AnvilNode", slug: "reference/testing/anvil-node" },
           { label: "AnvilNode.reorg", slug: "reference/testing/reorg" },
           { label: "AnvilNode.placeMulticall3", slug: "reference/testing/place-multicall3" },
+          { label: "AnvilNode.placeDelegate", slug: "reference/testing/place-delegate" },
           { label: "MockProvider", slug: "reference/testing/mock-provider" },
           { label: "TestWallet", slug: "reference/testing/test-wallet" },
           { label: "TestWallet.profiles", slug: "reference/testing/profiles" },

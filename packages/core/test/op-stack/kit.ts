@@ -14,9 +14,12 @@ import { Effect, Layer, type Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import { type Address, Block, Call, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
-import { Withdrawal } from "../../src/op-stack.ts";
+import { MintableErc20, Withdrawal } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { Token as Minting } from "../contract/definitions.ts";
+import * as Token from "../fixtures/contracts/Token.ts";
+import { deploy } from "../harness/deploy.ts";
 import { alice, bob, keyOf } from "../signer/local/kit.ts";
 
 const read = <A>(name: string): A =>
@@ -192,6 +195,19 @@ export const answering = (words: Readonly<Record<Hex.Hex, bigint>>): Hex.Hex => 
   const answers = entries.map(([, word]) => `5b7f${hex(word, 32)}5f5260205ff3`);
   return `0x5f3560e01c${jumps.join("")}5f5ffd${answers.join("")}`;
 };
+
+/** cbETH of the recorded Base. */
+export const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
+
+/** Puts a token where the one CBETH stands for is on Ethereum, with 1,000 of it for Alice. */
+export const paired = Effect.gen(function* () {
+  const token = yield* MintableErc20(CBETH).remoteToken().pipe(Transport.on(base));
+  yield* Effect.gen(function* () {
+    yield* Anvil.setCode(token, yield* Eth.getCode(yield* deploy(Token), "latest"));
+    yield* Tx.send(Minting(token).mint(alice.address, 1_000n));
+  }).pipe(Transport.on(mainnet));
+  return token;
+});
 
 /** Where a withdrawal stands on the anvil. */
 export const statusOf = (withdrawal: Withdrawal.Withdrawal) =>

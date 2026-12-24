@@ -186,6 +186,7 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 | --- | --- |
 | `Tx.from` | yes: its sender. `options.from` wins |
 | `Call.block`, `Call.stateOverride`, `Call.blockOverride` | yes: `options.block`, `options.stateOverride` and `options.blockOverride` win |
+| `Tx.delegate` | yes: the sender runs the code of the contract from the first call on. It needs a signer with a key. Without one, give the sender that code: `stateOverride: { [user]: { code: Delegation.toCode(delegate) } }` |
 | `Call.from`, `Call.gas`, `Call.unbatched` | no: they speak of reads |
 | `method` | never piped: a key only |
 
@@ -293,7 +294,8 @@ How several calls are run. A method you name is the only one tried, also for one
 Named, `"override"` places the executor on a sender that has code too: a contract, or an
 account that delegates. A call that reaches back to such a sender reaches the executor, and
 can revert where the transaction would not. See
-[what the executor cannot do](#what-the-executor-cannot-do).
+[what the executor cannot do](#what-the-executor-cannot-do). With `Tx.delegate` around it, the
+named method fails with `Tx.Unsupported`: the executor would take the place of the new code.
 
 ```ts {10}
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -423,6 +425,7 @@ contracts take one from an account.
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
+| `RpcError` | `BlockGasLimitExceeded` (`-38015`), or `IntrinsicGasTooLow` (`-38013`) with "intrinsic gas too high" from anvil | the list is too long: with `eth_simulateV1` its calls share the gas of one block, and those before left too little for the next one. Cut the list: [how many payments fit](/guides/inside-a-safe/#pay-a-long-list) in one transaction |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
 ## Under the hood

@@ -37,6 +37,9 @@ in place of `Abi.encode`.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Hash`](#hash) | type | A 32-byte hash as hex. |
+| [`make`](#make) | function | Validates a string and gives a hash in lowercase, as an `Effect`. |
+| [`makeResult`](#makeresult) | function | The same, as a `Result`. |
+| [`isHash`](#ishash) | function | Whether a value is a 32-byte hash. |
 | [`schema`](#schema) | schema | Exactly 32 bytes of hex. |
 | [`keccak256`](#keccak256) | function | Keccak-256 of bytes. |
 | [`keccak256Hex`](#keccak256hex) | function | Keccak-256 of the bytes a hex string stands for. |
@@ -58,6 +61,46 @@ const receipt = Eth.getTransactionReceipt(hash);
 
 The type does not check the length. A method that takes a hash checks it with
 [`schema`](#schema) before anything is sent.
+
+## make
+
+Validates a hash that comes from outside: one a person pasted, or the one in a URL.
+
+```ts {6}
+import { Effect } from "effect";
+import { Hash } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const receiptOf = Effect.fnUntraced(function* (pasted: string) {
+  const hash = yield* Hash.make(pasted.trim());
+  return yield* Eth.getTransactionReceipt(hash);
+});
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It takes any letter case and gives
+  lowercase. It fails on what is no 32 bytes of hex after `0x`, spaces included.
+
+## makeResult
+
+The same validation as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Result<Hash.Hash, Hex.InvalidHexError>`.
+
+## isHash
+
+Tells whether a value is a 32-byte hash.
+
+```ts {3}
+import { Hash } from "@ethect/core";
+
+const canSearch = (typed: string) => Hash.isHash(typed);
+```
+
+- **Parameters:** `u` (`unknown`).
+- **Returns:** `boolean`. As a type guard it narrows to `Hash.Hash`. The string keeps its letter
+  case: compare what `make` gives.
 
 ## schema
 

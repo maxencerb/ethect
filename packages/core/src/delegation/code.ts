@@ -2,6 +2,7 @@
 import { Option } from "effect";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 
 const DELEGATED = /^0xef0100([0-9a-f]{40})$/i;
 
@@ -18,3 +19,13 @@ export const isDelegated = (code: Hex.Hex): boolean => DELEGATED.test(code);
 /** An account that delegates to the zero address has no code again. */
 export const toCode = (delegate: Address.Address): Hex.Hex =>
   delegate === Address.zero ? "0x" : `0xef0100${delegate.slice(2).toLowerCase()}`;
+
+/** The state in which an account delegates. Whatever else `under` says of the account stays. */
+export const delegatedIn = (
+  account: Address.Address,
+  delegate: Address.Address,
+  under: StateOverride.StateOverride = {},
+): StateOverride.StateOverride => ({
+  ...under,
+  [account]: { ...under[account], code: toCode(delegate) },
+});

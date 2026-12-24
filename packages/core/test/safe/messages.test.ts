@@ -106,7 +106,32 @@ describe("the handshake", () => {
     }),
   );
 
-  it.effect("waits as long as it is told", () =>
+  for (const [time, seconds] of [
+    ["5 seconds", 5],
+    ["20 seconds", 20],
+    ["an hour", 3_600],
+  ] as const) {
+    it.effect(`gives up nothing when the browser names the Safe: it answers after ${time}`, () =>
+      Effect.gen(function* () {
+        const page = around(SITE);
+        // a time limit is for a page nobody names
+        const app = yield* speaking(page, { timeout: "1 second" });
+        const states = yield* watched(app);
+        const early = yield* Effect.forkChild(app.request("rpcCall"), { startImmediately: true });
+        yield* TestClock.adjust(seconds * 1_000);
+        assert.deepStrictEqual(states, ["asking"]);
+        assert.isUndefined(early.pollUnsafe());
+        assert.deepStrictEqual(page.asked(), []);
+        page.answer("getSafeInfo", {});
+        yield* turn;
+        assert.deepStrictEqual(states, ["asking", "safe"]);
+        page.answer("rpcCall", "0x1");
+        assert.strictEqual(yield* Fiber.join(early), "0x1");
+      }),
+    );
+  }
+
+  it.effect("waits as long as it is told, when the browser does not say who is around", () =>
     Effect.gen(function* () {
       const app = yield* speaking(around(), { timeout: "10 seconds" });
       yield* TestClock.adjust("9 seconds");

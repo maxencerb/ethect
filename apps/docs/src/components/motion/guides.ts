@@ -2410,8 +2410,28 @@ export const guides = {
     ],
   },
   "guides/inside-a-safe": {
-    question: "What happens between a click and the receipt, in a Safe?",
+    question: "How does a payment get from one owner to the next?",
     paths: [
+      {
+        label: "The next owner",
+        summary: "Alice submits. Bob opens the page a day later, and finds the payment.",
+        demo: {
+          api: "Safe.waiting(safe)",
+          moves: [
+            ["Wallet", "sendTransactions", "Payment", "1 of 2"],
+            ["queue", ["#41"], "Queue", "1 waits"],
+            ["Node", "nonce, owners", "Payment", "Needs bob"],
+            ["Node", "ExecutionSuccess", "Payment", "Paid"],
+          ],
+        },
+        names: ["Submit", "Queue", "Compare", "Paid"],
+        steps: [
+          ["Wallet", "Alice signs. Safe{Wallet} puts it in the queue.", "sendTransactions"],
+          ["Service", "The page in bob's browser reads the queue.", "Safe.waiting"],
+          ["Node", "It asks the Safe who owns it, and what still counts.", "Read the Safe"],
+          ["Node", "Bob signed and executed it. The Safe says so.", "Safe.changes"],
+        ],
+      },
       {
         label: "Pay",
         summary: "Submit in the Safe, show who signs, then give the receipt.",
@@ -2434,30 +2454,6 @@ export const guides = {
             "getTxBySafeTxHash",
           ],
           ["Node", "`Tx.wait` reads the receipt of the real transaction.", "Read the receipt"],
-        ],
-      },
-      {
-        label: "Come back",
-        summary: "Open the page again, and find the payment where it stands.",
-        demo: {
-          api: "SafeApp.changes(pending)",
-          moves: [
-            ["decode", "localStorage", "Pending", "0x91…4e"],
-            ["Wallet", "getTxBySafeTxHash", "Payment", "1 of 2"],
-            ["Wallet", "getTxBySafeTxHash", "Payment", "Executed"],
-            ["store", "nothing", "Pending", "Forgotten"],
-          ],
-        },
-        names: ["Restore", "Ask", "Follow", "Forget"],
-        steps: [
-          ["Program", "Read the pending kept under the address of this Safe.", "Tx.fromJson"],
-          ["Wallet", "Say where it stands: one owner is still missing.", "getTxBySafeTxHash"],
-          ["Wallet", "The second owner has signed and executed it.", "getTxBySafeTxHash"],
-          [
-            "Program",
-            "It is over: forget it. The next visit has the button again.",
-            "Remove the pending",
-          ],
         ],
       },
     ],

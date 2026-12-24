@@ -25,7 +25,6 @@ you signed in.
 | [`src/server/api.ts`](src/server/api.ts)     | the nonce, the check of a signature, the cookie, a route that needs it |
 | [`src/server/Store.ts`](src/server/Store.ts) | nonces, sessions and lists in one file, which a restart keeps          |
 | [`src/server/main.ts`](src/server/main.ts)   | the server on mainnet: the page and its API on one port                |
-| [`src/node.ts`](src/node.ts)                 | the node the server asks about contracts, with a time limit            |
 
 `dev.ts` runs the same API inside Vite, for `vp run dev`. You can skip it.
 

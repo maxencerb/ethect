@@ -3,7 +3,7 @@
  * token of 6 decimals. Text and `bigint` alone: arithmetic on prices is `BigDecimal`'s, from
  * `effect`.
  */
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema, SchemaIssue, SchemaTransformation } from "effect";
 import { quoted } from "../internal/quoted.ts";
 import { AmountError } from "./errors.ts";
 
@@ -25,6 +25,12 @@ const MOST_DECIMALS = 255;
 const isDecimals = (decimals: number): boolean =>
   Number.isInteger(decimals) && decimals >= 0 && decimals <= MOST_DECIMALS;
 
+/** What is said of decimals that no token has. */
+const noDecimals = (decimals: number): string => {
+  const got = typeof decimals === "number" ? decimals : `a value of type ${typeof decimals}`;
+  return `Expected the decimals of a token, a whole number from 0 to ${MOST_DECIMALS}, got ${got}`;
+};
+
 /** Digits without the zeros they end with. One pass from the end: a text may hold a million. */
 const trimmedEnd = (digits: string): string => {
   let end = digits.length;
@@ -42,13 +48,7 @@ const WRITTEN = /^(-?)([0-9]*)(?:\.([0-9]*))?$/;
 export const parseResult = (text: string, decimals: number): Result.Result<bigint, AmountError> => {
   const refused = (reason: AmountError["reason"], message: string) =>
     Result.fail(new AmountError({ reason, value: text, message }));
-  if (!isDecimals(decimals)) {
-    const got = typeof decimals === "number" ? decimals : `a value of type ${typeof decimals}`;
-    return refused(
-      "InvalidDecimals",
-      `Expected the decimals of a token, a whole number from 0 to ${MOST_DECIMALS}, got ${got}`,
-    );
-  }
+  if (!isDecimals(decimals)) return refused("InvalidDecimals", noDecimals(decimals));
   const trimmed = text.trim();
   if (trimmed === "") return refused("Empty", "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
@@ -92,7 +92,8 @@ export const parse = (text: string, decimals: number): Effect.Effect<bigint, Amo
  * told `roundingMode: "trunc"`.
  *
  * `digits` keeps that many after the point and cuts the rest, toward zero: nobody is shown more
- * than they hold, and a negative amount is shown closer to zero than it is.
+ * than they hold, and a negative amount is shown closer to zero than it is. Below one, they count
+ * from the first digit that is not zero: with one digit or more, `"0"` is said of zero alone.
  *
  * It never fails: with decimals that are no whole number from 0 to 255 it gives `"NaN"`, which no
  * reader takes for an amount.
@@ -107,10 +108,46 @@ export const format = (
   const kept = options?.digits;
   const digits = (units < 0n ? -units : units).toString().padStart(decimals + 1, "0");
   const point = digits.length - decimals;
+  const whole = digits.slice(0, point);
+  let first = point;
+  if (whole === "0") while (digits.charCodeAt(first) === 48) first++;
   // a number of digits that is no count cuts nothing
-  const end = kept !== undefined && isDecimals(kept) ? point + kept : undefined;
+  const end = kept !== undefined && isDecimals(kept) ? first + kept : undefined;
   const fraction = trimmedEnd(digits.slice(point, end));
-  const shown = `${digits.slice(0, point)}${fraction && `.${fraction}`}`;
+  const shown = `${whole}${fraction && `.${fraction}`}`;
   // what is dropped can leave nothing: no minus sign before a zero
   return (units < 0n && /[1-9]/.test(shown) ? `-${shown}` : shown) as `${number}`;
 };
+
+/** The type {@link schema} gives, under a name: the types built on it stay short. */
+export interface schema extends Schema.decodeTo<Schema.BigInt, Schema.String> {}
+
+/**
+ * Schema for an amount as text, for a token of these decimals: `"1.5"` at 6 decimals decodes to
+ * `1500000n`, and is written back as {@link format} writes it. For a `Config`, a form, or an
+ * HTTP API.
+ *
+ * ```ts
+ * Config.schema(Amount.schema(9), "MAX_FEE_GWEI"); // Config<bigint>
+ * ```
+ *
+ * It reads what {@link parse} reads, and its failure says the `message` of that one. What has no text
+ * that is read back is not written: a negative amount, or any with decimals that no token has.
+ */
+export const schema = (decimals: number): schema =>
+  Schema.String.pipe(
+    Schema.decodeTo(
+      Schema.BigInt.check(Schema.isGreaterThanOrEqualToBigInt(0n)),
+      SchemaTransformation.transformEffect<bigint, string>({
+        decode: (text) =>
+          Effect.mapError(
+            parse(text, decimals),
+            ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
+          ),
+        encode: (units) =>
+          isDecimals(decimals)
+            ? Effect.succeed(format(units, decimals))
+            : Effect.fail(new SchemaIssue.InvalidValue({ message: noDecimals(decimals) }, units)),
+      }),
+    ),
+  );

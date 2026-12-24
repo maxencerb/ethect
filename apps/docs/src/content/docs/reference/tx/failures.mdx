@@ -75,8 +75,11 @@ reason with the errors you list: see [`Tx.Reverted.schema`](#txrevertedschema).
 
 ## Tx.isOutcome
 
-`Tx.isOutcome(error)` is `true` for `Tx.Reverted` and `Tx.Dropped`: it is over. A program that
-waits again asks it first. `settled` waits until it is known how it ended:
+`Tx.isOutcome(error)` is `true` for `Tx.Reverted` and `Tx.Dropped`: it is over.
+For a deposit to an L2 it is `true` too for the two other ends of
+[`Deposit.wait`](/reference/op-stack/deposit/#wait): `Deposit.Missing` and `Deposit.Undelivered`.
+
+A program that waits again asks it first. `settled` waits until it is known how it ended:
 
 ```ts title="settled.ts" {8-14}
 import { Effect, Schedule } from "effect";
@@ -96,12 +99,12 @@ export const settled = <E>(pending: Tx.Pending, calls: ReadonlyArray<Call.Call<u
   );
 ```
 
-It is a type guard: where it is `true`, the failure is a `Tx.Reverted` or a `Tx.Dropped`, with
-the errors the calls declare. It narrows in `Effect.catchIf` too.
+It is a type guard: where it is `true`, the failure is one of these, with the errors the calls
+declare. It narrows in `Effect.catchIf` too.
 
 | Signature | Gives |
 | --- | --- |
-| `<E>(error: E) => error is E & (Tx.Reverted<unknown> \| Tx.Dropped)` | whether `error` is either of the two, by its `_tag` |
+| `<E>(error: E) => error is E & (Tx.Reverted<unknown> \| Tx.Dropped \| Deposit.Missing \| Deposit.Undelivered)` | whether `error` is one of them, by its `_tag` |
 
 ## Tx.Reverted
 
@@ -152,7 +155,7 @@ of the contract is declared:
 | The batch ran in | `reason` |
 | --- | --- |
 | an account of [`Delegation.batching`](/reference/delegation/batching/), Rainbow, Ambire, [`TestWallet`](/reference/testing/test-wallet/) | the declared error |
-| MetaMask | `Revert.Unknown`, with no data: it gives no receipt to read the error from |
+| MetaMask | none: it gives no receipt, and the wait ends with [`TxLost`](#txlost) |
 | another wallet | the declared error, or a `Revert.Unknown` when its code wraps it |
 
 [Simulate](/reference/tx/simulate/) before you send, and the reason does not depend on the wallet.

@@ -319,9 +319,10 @@ export async function safeQueue(request: Request, apiKey: string): Promise<Respo
 ```
 </Files>
 
-- **Keep what was submitted.** Store `Tx.toJson(pending)`, as
-  [An app inside Safe\{Wallet}](/guides/inside-a-safe/#show-who-has-signed) does. Without it, a reload
-  forgets the payment, and the person may pay twice.
+- **Find what was submitted after a reload.** What waits for the owners is in the queue, and
+  [`Safe.waiting`](/reference/safe/waiting/) reads it, as
+  [An app inside Safe\{Wallet}](/guides/inside-a-safe/#show-who-has-signed) does. To follow one
+  payment until it is paid, store `Tx.toJson(pending)`. Without either, a person may pay twice.
 - **Ask the person for the address of their Safe, and keep it.** Safe has a service that lists the
   Safes of an owner. ethect does not call it. `Safe.info` says whether this account can sign.
 - **Keep the API key on your server.** Whatever is in a page is public. `server.ts` adds the key to

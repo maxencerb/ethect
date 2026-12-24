@@ -55,6 +55,8 @@ export const testWallet = (
       ...options,
       accounts,
       chains: knows,
+      // a page its user has not connected yet
+      permitted: false,
       approve: () => Effect.sync(approves),
     }).pipe(Effect.provideService(Transport.Transport, node));
     wallet.provider.on("chainChanged", (chainId: string) => {

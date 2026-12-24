@@ -5,6 +5,9 @@ import { expectType, type Same } from "./assert.js";
 
 const made = Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 expectType<Same<typeof made, Effect.Effect<Address.Address, Address.InvalidAddressError>>>();
+expectType<
+  Same<Address.InvalidAddressError["reason"], "Length" | "Characters" | "Checksum" | "Nonce">
+>();
 
 // A constant at the top of a file: an address at once, with no effect to run.
 export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -34,6 +37,9 @@ expectType<Same<typeof Quantity.schema.Encoded, string>>();
 const bytes = Hex.toBytes("0x1234");
 expectType<Same<typeof bytes, Effect.Effect<Uint8Array, Hex.InvalidHexError>>>();
 expectType<Same<ReturnType<typeof Hash.keccak256Utf8>, Hex.Hex>>();
+expectType<Same<ReturnType<typeof Hash.make>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>>();
+export const pasted = (text: string): Hash.Hash | undefined =>
+  Hash.isHash(text) ? text : undefined;
 expectType<
   Same<ReturnType<typeof Hash.keccak256Hex>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>
 >();
@@ -44,6 +50,10 @@ export const tip: bigint = Amount.ether / 100n;
 const amount = Amount.parse("1.5", 6);
 expectType<Same<typeof amount, Effect.Effect<bigint, Amount.Error>>>();
 expectType<Same<Amount.Error["_tag"], "AmountError">>();
+expectType<
+  Same<(typeof Amount.schema extends (decimals: number) => infer S ? S : never)["Type"], bigint>
+>();
+expectType<Same<ReturnType<typeof Amount.schema>["Encoded"], string>>();
 // one class, one name
 expectType<Same<Extract<keyof typeof Amount, `${string}Error`>, "Error">>();
 // digits, a point and a sign: what `Intl.NumberFormat` takes with no cast

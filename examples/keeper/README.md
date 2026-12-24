@@ -61,7 +61,7 @@ Let a supervisor start it again (systemd, a container, pm2).
 
 | Variable                  |                                                                             |
 | ------------------------- | --------------------------------------------------------------------------- |
-| `RPC_URL`                 | the node, with `eth_simulateV1`                                             |
+| `RPC_URL`                 | the node                                                                    |
 | `PRIVATE_KEY`             | of the wallet that pays                                                     |
 | `MARKET_ID`, `FROM_BLOCK` | the market, and the block it was created in                                 |
 | `MORPHO`                  | the contract, Morpho on mainnet by default                                  |

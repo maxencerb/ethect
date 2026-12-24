@@ -236,7 +236,9 @@ with the common cases.
 
 **When both nodes are down**, a read fails after about 2 seconds, with the last failure. When they
 say nothing, each one takes its 30 seconds, and the read is not asked again. Give them less time
-with `Transport.Timeout`, and the whole call a limit with `Effect.timeout`.
+where you name them, with `Transport.http(url, { timeout: "10 seconds" })`.
+
+One call may have settings of its own, and `Effect.timeout` is a limit on the whole of it.
 
 ```ts {9-10}
 import { Effect } from "effect";

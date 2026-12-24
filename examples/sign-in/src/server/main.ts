@@ -6,7 +6,6 @@ import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpRouter, HttpStaticServer } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { node } from "../node.ts";
 import { Api } from "./api.ts";
 import { Store } from "./Store.ts";
 
@@ -21,7 +20,7 @@ const Main = Effect.gen(function* () {
     Layer.merge(Api(site, mainnet.id), HttpStaticServer.layer({ root: "dist" })),
   ).pipe(
     Layer.provide(Store.layer(database)),
-    Layer.provide(Transport.layer(node(mainnet, rpc))),
+    Layer.provide(Transport.layer(mainnet.pipe(Transport.http(rpc)))),
     Layer.provide(NodeHttpServer.layer(createServer, { port })),
   );
 }).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer));

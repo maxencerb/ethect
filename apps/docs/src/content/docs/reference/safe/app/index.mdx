@@ -28,6 +28,7 @@ const App = Signer.connected().pipe(
 | --- | --- | --- |
 | [`SafeApp.layer(options?)`](/reference/safe/app/layer/) | layer | Connects your page to the Safe\{Wallet} page that shows it in a frame. |
 | [`SafeApp.wallets`](/reference/safe/app/wallets/) | layer | The Safe around the page, as a wallet of the list. |
+| [`SafeApp.id`](/reference/safe/app/wallets/#its-id) | constant | `"safe"`, the `id` of that wallet. |
 | [`SafeApp.info`](/reference/safe/app/info/) | effect | The Safe: its owners, its threshold, whether whoever looks can sign. |
 | [`SafeApp.balances(options?)`](/reference/safe/app/info/#balances) | function | What the Safe holds, and what it is worth. |
 | [`SafeApp.status(pending)`](/reference/safe/app/status/) | function | Where what was submitted stands, and who has signed. |
@@ -69,9 +70,9 @@ A page in a frame does not always know in whose. It asks each site it trusts for
 
 | `Around` | The page around |
 | --- | --- |
-| `"asking"` | has been asked, and has not answered yet |
+| `"asking"` | has been asked, and has not answered yet. When the browser names it, it is a site you trust: the Safe is loading |
 | `"safe"` | is Safe\{Wallet} |
-| `"other"` | is anything else, or there is none. A Safe that answers after the time limit makes it `"safe"` |
+| `"other"` | is anything else, or there is none. Also one that said nothing for 2 seconds, in [a browser that does not name it](/reference/safe/app/layer/#optionstimeout-optional): a Safe that answers later makes it `"safe"` |
 
 ```ts {5-7}
 import { Effect, Stream } from "effect";
@@ -123,7 +124,8 @@ The class is no Schema: [`Err.schema(SafeApp.Error)`](/reference/err/schema/) is
 | `changes` | `Stream<SafeApp.Around>` | the same, now and each time it changes |
 
 `request` is for a method that has no function here. It waits for the handshake, then up to 10
-seconds for the answer, or for `options.timeout`. Give a prompt `"Infinity"`.
+seconds for the answer, or for `options.timeout`. Give a prompt `"Infinity"`. A Safe that loads slowly
+makes the handshake long: an `Effect.timeout` around the request covers both.
 
 ```ts {4}
 import { SafeApp } from "@ethect/core/safe";

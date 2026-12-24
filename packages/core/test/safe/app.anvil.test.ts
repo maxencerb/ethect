@@ -1,6 +1,7 @@
 /** An app opened in Safe{Wallet}, from its connection to its receipts, over a node. */
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import {
   Address,
   Connection,
@@ -225,6 +226,7 @@ anvil("An app in a Safe", (it) => {
           const refused = yield* Effect.raceAllFirst(asked);
           assert.isTrue(Exit.isFailure(refused));
           assert.include(String(refused), "Safe{Wallet} is already asking for a signature");
+          assert.include(JSON.stringify(refused), '"RequestPending"');
           yield* page.sign;
           const ended = yield* Effect.all(asked);
           assert.strictEqual(ended.filter(Exit.isSuccess).length, 1);
@@ -272,6 +274,52 @@ anvil("An app in a Safe", (it) => {
           const [found] = yield* page.waiting;
           assert.strictEqual(found?._tag, "Confirming");
           assert.deepStrictEqual(found?.confirmedBy, [alice]);
+        }),
+      );
+    }),
+  );
+
+  it.effect("proposes the next one a minute after the owner chose Add to batch", () =>
+    Effect.gen(function* () {
+      const { alice, page } = yield* twoOfThree;
+      const { asked, layer } = yield* noticed(page);
+      yield* opened({ ...page, layer })(
+        Effect.gen(function* () {
+          yield* page.batchNext;
+          const batched = yield* Effect.forkChild(Effect.flip(Tx.submit({ to: bob, value: 1n })));
+          yield* asked;
+          const next = yield* Effect.forkChild(Tx.submit({ to: bob, value: 2n }));
+          yield* TestClock.adjust("1 minute");
+          assert.isUndefined(next.pollUnsafe());
+          assert.deepStrictEqual(yield* page.waiting, []);
+          yield* TestClock.adjust("1 second");
+          const pending = yield* Fiber.join(next);
+          const [waiting, ...more] = yield* page.waiting;
+          assert.deepStrictEqual(more, []);
+          assert.deepStrictEqual(waiting!.confirmedBy, [alice]);
+          assert.deepInclude(pending, { _tag: "Handle", id: waiting!.safeTxHash });
+          // nobody is told that it was refused: the owner may still send the batch
+          const lost = yield* Fiber.join(batched);
+          assert.notStrictEqual(lost._tag, "SignerRejected");
+          assert.include(lost.message, "does not say whether it was signed");
+        }),
+      );
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect('has no "Add to batch" for a message: it is for the transaction after it', () =>
+    Effect.gen(function* () {
+      const page = yield* TestSafe.make();
+      const { asked, layer } = yield* noticed(page);
+      yield* opened({ ...page, layer })(
+        Effect.gen(function* () {
+          yield* page.batchNext;
+          yield* Signer.signMessage(MESSAGE);
+          const batched = yield* Effect.forkChild(Tx.submit({ to: bob }));
+          yield* asked;
+          yield* SafeApp.info;
+          assert.isUndefined(batched.pollUnsafe());
+          assert.strictEqual((yield* SafeApp.info).nonce, 0);
         }),
       );
     }),

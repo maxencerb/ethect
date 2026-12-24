@@ -1,15 +1,14 @@
 import { Effect } from "effect";
-import type { Address } from "@ethect/core";
-import { show } from "./amounts.ts";
-import { AnyToken, Vault } from "./contracts.ts";
+import { type Address, Amount, Erc20 } from "@ethect/core";
+import { Vault } from "./contracts.ts";
 import { sign, type Tell } from "./pending.ts";
 import type { Position, VaultInfo } from "./vaults.ts";
 
 /** Deposits, after an approval when the vault needs one. Gives what to tell the user. */
 export const deposit = (vault: VaultInfo, amount: bigint, from: Address.Address, tell: Tell) =>
   Effect.gen(function* () {
-    const token = AnyToken(vault.asset);
-    const amountText = `${show(amount, vault.decimals)} ${vault.symbol}`;
+    const token = Erc20(vault.asset);
+    const amountText = `${Amount.format(amount, vault.decimals)} ${vault.symbol}`;
     const depositing = {
       call: Vault(vault.address).deposit(amount, from),
       doing: `Depositing ${amountText} in ${vault.name}`,
@@ -38,7 +37,9 @@ export const withdraw = (
 ) => {
   const contract = Vault(vault.address);
   const everything = amount === "everything";
-  const amountText = everything ? amount : `${show(amount, vault.decimals)} ${vault.symbol}`;
+  const amountText = everything
+    ? amount
+    : `${Amount.format(amount, vault.decimals)} ${vault.symbol}`;
   const withdrawing = {
     // Everything is a number of shares: their worth moves with each block.
     call: everything ? contract.redeem(shares, from, from) : contract.withdraw(amount, from, from),

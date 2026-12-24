@@ -11,6 +11,9 @@ export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EE
 /** The interest rate model of the markets of Morpho. */
 export const IRM = Address.makeUnsafe("0x870aC11D48B15DB9a138Cf899d20F13F79Ba00BC");
 
+/** The Universal Resolver of ENS. */
+export const ENS_RESOLVER = Address.makeUnsafe("0xeeeeeeee14d718c2b47d9923deab1335e144eeee");
+
 export const STEAKHOUSE_USDC = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 export const GAUNTLET_USDC = Address.makeUnsafe("0xdd0f28e19C1780eb6396170735D45153D261490d");
 export const STEAKHOUSE_USDT = Address.makeUnsafe("0xbEef047a543E45807105E51A8BBEFCc5950fcfBa");

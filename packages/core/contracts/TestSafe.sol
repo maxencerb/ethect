@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// The account of the Safe that `TestSafe` plays, on a test node. It counts no owner and checks
-/// no signature: the page of the test does, and whoever calls `execute` is obeyed. What a program
-/// sees of a Safe on its chain is there: it is a contract, its calls come from it, it says
-/// what it has signed, and it tells of each execution.
+/// The account of the Safe that `TestSafe` plays, on a test node. It counts no signature: the page of
+/// the test does, and whoever calls `execute` is obeyed. What a program sees of a Safe on its chain
+/// is there: it is a contract, its calls come from it, it says who owns it and what it has signed,
+/// it counts its transactions, and it tells of each execution.
 contract TestSafe {
+    string public constant VERSION = "1.4.1";
+
     /// Calls that ran, all of them.
     event ExecutionSuccess(bytes32 indexed txHash, uint256 payment);
     /// Calls of which one failed: nothing of them is kept, and the transaction succeeds.
     event ExecutionFailure(bytes32 indexed txHash, uint256 payment);
 
-    /// The hash of the signature of each digest the owners signed. The test writes it in storage.
+    // The test writes all but the nonce in storage, by the order they are in here.
+
+    /// The hash of the signature of each digest the owners signed.
     mapping(bytes32 digest => bytes32) private signatures;
+    /// How many transactions the Safe has executed.
+    uint256 public nonce;
+    uint256 public getThreshold;
+    address[] private owners;
+    /// Not zero for a transaction an owner approved on chain.
+    mapping(address owner => mapping(bytes32 txHash => uint256)) public approvedHashes;
 
     receive() external payable {}
 
@@ -20,15 +30,14 @@ contract TestSafe {
     /// whole transaction reverts with what it reverted with, or succeeds when `keep` says so.
     function execute(bytes32 txHash, bytes calldata calls, bool keep) external {
         (bool ok, bytes memory answer) = address(this).call(abi.encodeCall(this.run, (calls)));
-        if (ok) {
-            emit ExecutionSuccess(txHash, 0);
-        } else if (keep) {
-            emit ExecutionFailure(txHash, 0);
-        } else {
+        if (!ok && !keep) {
             assembly {
                 revert(add(answer, 32), mload(answer))
             }
         }
+        nonce++;
+        if (ok) emit ExecutionSuccess(txHash, 0);
+        else emit ExecutionFailure(txHash, 0);
     }
 
     /// The calls, one after the other: in a call of its own, so that a failure undoes them all.
@@ -45,6 +54,25 @@ contract TestSafe {
                 }
             }
             at += 56 + length;
+        }
+    }
+
+    function getOwners() external view returns (address[] memory) {
+        return owners;
+    }
+
+    /// It has no module: the list ends where it starts.
+    function getModulesPaginated(address, uint256) external pure returns (address[] memory, address) {
+        return (new address[](0), address(1));
+    }
+
+    /// The words of the storage from a slot on, which say that it has no guard and no fallback handler.
+    function getStorageAt(uint256 slot, uint256 length) external view returns (bytes memory words) {
+        words = new bytes(length * 32);
+        for (uint256 at = 0; at < length; at++) {
+            assembly {
+                mstore(add(add(words, 32), mul(at, 32)), sload(add(slot, at)))
+            }
         }
     }
 
