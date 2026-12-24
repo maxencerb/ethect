@@ -1,0 +1,28 @@
+{
+  // What the examples share. `paths` types them with the sources of the library, so that
+  // `vp check` needs no build: an app copied out of this repository leaves this file behind.
+  "compilerOptions": {
+    "target": "esnext",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@ethect/core": ["../packages/core/src/index.ts"],
+      "@ethect/core/*": ["../packages/core/src/*.ts"]
+    }
+  },
+  "files": []
+}

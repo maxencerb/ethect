@@ -1,0 +1,55 @@
+---
+title: Example apps
+description: Six whole apps to run on your machine and copy. Four pages, in React or with no framework, and two programs for a server, each with its tests on a local chain.
+---
+
+Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, test
+wallets and the app. Nothing you do there leaves your machine.
+
+```sh
+git clone https://github.com/maxencerb/ethect && cd ethect
+vp install
+cd examples/weth && vp run dev
+```
+
+You need [Vite+](https://viteplus.dev), which is `vp`, and [Foundry](https://getfoundry.sh), for
+the local chain.
+
+| App | What it is | Shows |
+| --- | --- | --- |
+| [`weth`](https://github.com/maxencerb/ethect/tree/main/examples/weth) | Wrap and unwrap ether. One page, no framework | the smallest setup, ether in a call, a balance that follows the chain |
+| [`morpho-deposit`](https://github.com/maxencerb/ethect/tree/main/examples/morpho-deposit) | Deposit in a Morpho vault, and withdraw. React | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle of a transaction |
+| [`swap`](https://github.com/maxencerb/ethect/tree/main/examples/swap) | Swap tokens on Uniswap. React | twenty quotes in one request, a warning when the swap moves the price, a slippage |
+| [`portfolio`](https://github.com/maxencerb/ethect/tree/main/examples/portfolio) | What accounts hold on three chains. React, rendered on a server | one call per chain, ENS names, node URLs that stay on the server, a chain that is away |
+| [`indexer`](https://github.com/maxencerb/ethect/tree/main/examples/indexer) | Events of several chains in SQLite, with an HTTP API | the past then each block, reorgs, a stop and a start again |
+| [`keeper`](https://github.com/maxencerb/ethect/tree/main/examples/keeper) | A bot that liquidates positions of a Morpho market | many transactions at once, fees that are raised, a cancel, a budget, a crash |
+
+## Copy one
+
+Copy the folder, then:
+
+1. In `package.json`, replace `workspace:*` and `catalog:` by versions, and remove
+   `@ethect/examples-devnet` and the script `predev`.
+2. In `vite.config.ts`, remove `devnet()`: it is the local chain and the test wallets. The
+   `contracts/` of an app are for that chain too.
+3. In `tsconfig.json`, replace `extends` by the options of `examples/tsconfig.json`, without
+   its `paths`.
+4. In `src/ethect.ts`, name your chain. Give your node to the build as `VITE_RPC_URL`.
+
+What is in `src/` runs as it is.
+
+## Where each thing is explained
+
+| In the app | Guide |
+| --- | --- |
+| the list of wallets, and the connection | [Let the user pick a wallet](/guides/wallet-selection/) |
+| the connection kept over a reload | [Render on the server](/guides/ssr/#the-setup) |
+| one signature, or several | [A button with steps](/guides/transaction-button/) |
+| a call checked before anything is signed | [Simulate before sending](/guides/simulation/) |
+| what a person typed, and what a balance shows | [Amounts and decimals](/guides/amounts/) |
+| each failure in words | [Errors](/guides/errors/) |
+| a wallet whose user is the test | [Testing](/guides/testing/) |
+| many reads in one request | [Read many things at once](/guides/reading/) |
+| several chains at once | [Several chains](/guides/multi-chain/) |
+| events, and what a reorg takes back | [An indexer that survives reorgs](/guides/indexer/) |
+| many transactions on their way at once | [Send fast](/guides/fast-sending/) |

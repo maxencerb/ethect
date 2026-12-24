@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wrap ether</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Wrap ether</h1>
+        <p id="account"></p>
+      </header>
+
+      <section id="wallets" aria-label="Wallets"></section>
+
+      <form id="form" hidden>
+        <dl>
+          <div>
+            <dt>Ether</dt>
+            <dd id="ether">…</dd>
+          </div>
+          <div>
+            <dt>Wrapped ether</dt>
+            <dd id="weth">…</dd>
+          </div>
+        </dl>
+        <fieldset id="fields">
+          <label
+            >Amount <input id="amount" inputmode="decimal" placeholder="0.0" autocomplete="off"
+          /></label>
+          <div class="buttons">
+            <button type="button" id="wrap">Wrap</button>
+            <button type="button" id="unwrap">Unwrap</button>
+          </div>
+        </fieldset>
+      </form>
+
+      <p id="network" role="alert" hidden>The network does not answer. Trying again…</p>
+      <p id="status" role="status"></p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,276 @@
+import { readFileSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import { assert, layer } from "@effect/vitest";
+import { Cause, Effect, Exit, Fiber, Layer } from "effect";
+import { type Hex, Transport, TransportError } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { AnvilNode } from "@ethect/core/testing";
+import { eventually } from "@ethect/examples-devnet";
+import { Alerts } from "../src/Alerts.ts";
+import { node } from "../src/node.ts";
+import {
+  ALICE,
+  atRisk,
+  BOB,
+  debtOf,
+  holdBlocks,
+  isGone,
+  keep,
+  KEEPER,
+  keeping,
+  local,
+  makeAlerts,
+  minedBy,
+  pooled,
+  pooledBecome,
+  priceBecomes,
+  setUp,
+} from "./support.ts";
+
+const gwei = 10n ** 9n;
+
+/** A block with nothing in it: its base fee is over what the keeper has sent with. */
+const emptyBlock = Effect.gen(function* () {
+  yield* Anvil.setNextBlockBaseFeePerGas(50n * gwei);
+  yield* Anvil.mine();
+});
+
+/** What the keeper has written down. */
+const saved = ({ file }: { readonly file: string }) =>
+  Effect.sync((): { readonly spent: string; readonly notes: ReadonlyArray<unknown> } =>
+    JSON.parse(readFileSync(file, "utf8")),
+  );
+
+/** The keeper sees each block, and this long after the last one it has done what it does. */
+const calm = Effect.sleep("2 seconds");
+
+/** A node that keeps the raw transactions it is given, and may lose its answer to them. */
+const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
+  const raws: Array<Hex.Hex> = [];
+  const { httpUrl } = yield* AnvilNode.AnvilNode;
+  const lost = new TransportError.TransportError({
+    reason: { _tag: "ConnectionLost" },
+    message: "The answer was lost",
+  });
+  const network = Transport.layer(
+    node(anvil, httpUrl).pipe(
+      Transport.wrap({
+        request: (request, next) => {
+          if (request.method !== "eth_sendRawTransaction") return next(request);
+          raws.push((request.params as [Hex.Hex])[0]);
+          const isFirst = raws.filter((raw) => raw === raws.at(-1)).length === 1;
+          return losesAnswers && isFirst
+            ? Effect.andThen(Effect.ignore(next(request)), Effect.fail(lost))
+            : next(request);
+        },
+      }),
+    ),
+  );
+  return { raws, network };
+});
+
+layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (it) => {
+  it.effect("sends nothing that it could not note down", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      const alerts = yield* makeAlerts;
+      yield* atRisk(world, ALICE);
+      yield* Effect.gen(function* () {
+        yield* holdBlocks;
+        yield* saved(world).pipe(eventually(({ notes }) => notes.length === 0));
+        // a folder where the file is written first: every write fails
+        yield* Effect.promise(() => mkdir(`${world.file}.tmp`));
+        yield* priceBecomes(world, 2_800);
+        yield* Anvil.mine();
+        const [alert] = yield* alerts.sent.pipe(eventually((sent) => sent.length > 0));
+        assert.include(alert, "was not sent");
+        yield* emptyBlock;
+        yield* emptyBlock;
+        yield* calm;
+        assert.deepStrictEqual(yield* pooled, []);
+
+        yield* Effect.promise(() => rm(`${world.file}.tmp`, { recursive: true }));
+        yield* emptyBlock;
+        yield* pooledBecome(1);
+      }).pipe(Effect.provide(keeping(world, { alerts: alerts.layer, stopWithin: "0 millis" })));
+    }),
+  );
+
+  it.effect("asks again with the same bytes when an answer is lost", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      yield* atRisk(world, ALICE);
+      const { raws, network } = yield* recorded(true);
+      yield* Effect.gen(function* () {
+        yield* holdBlocks;
+        yield* priceBecomes(world, 2_800);
+        yield* Anvil.mine();
+        yield* pooledBecome(1);
+        for (let i = 0; i < 3; i++) yield* emptyBlock;
+        yield* calm;
+        // the approval and the liquidation, and nothing else
+        assert.strictEqual(new Set(raws).size, 2);
+      }).pipe(
+        Effect.provide(
+          keeping(world, { patience: "1 minute", stopWithin: "0 millis" }).pipe(
+            Layer.provide(network),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("does not spend again after a restart what is on its way", () =>
+    Effect.gen(function* () {
+      // enough for one of the two
+      const world = yield* setUp(3_000);
+      yield* atRisk(world, ALICE, BOB);
+      const { raws, network } = yield* recorded();
+      const run = Effect.provide(
+        keeping(world, { patience: "1 minute", stopWithin: "0 millis" }).pipe(
+          Layer.provide(network),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        yield* holdBlocks;
+        yield* priceBecomes(world, 2_800);
+        yield* Anvil.mine();
+        yield* pooledBecome(1);
+      }).pipe(run);
+
+      yield* Effect.gen(function* () {
+        // it knows who borrowed, then sees new blocks
+        yield* calm;
+        for (let i = 0; i < 3; i++) yield* emptyBlock;
+        yield* calm;
+        // the approval and one liquidation
+        assert.strictEqual(new Set(raws).size, 2);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("knows after a restart every version it ever sent, and counts what it cost", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      const alerts = yield* makeAlerts;
+      yield* atRisk(world, ALICE);
+      const { raws, network } = yield* recorded();
+      const [second] = yield* Effect.gen(function* () {
+        yield* holdBlocks;
+        yield* priceBecomes(world, 2_800);
+        yield* Anvil.mine();
+        const [first] = yield* pooledBecome(1);
+        return yield* pooled.pipe(eventually(([sent]) => sent?.hash !== first?.hash));
+      }).pipe(
+        Effect.provide(
+          keeping(world, { patience: "2 seconds", stopWithin: "0 millis" }).pipe(
+            Layer.provide(network),
+          ),
+        ),
+      );
+      // the first version is the one that is mined, while nothing runs
+      yield* Anvil.dropTransaction(second!.hash);
+      yield* Eth.sendRawTransaction(raws[1]!);
+      yield* Anvil.mine();
+      assert.strictEqual(yield* debtOf(world, ALICE), 0n);
+
+      const { spent } = yield* saved(world);
+      yield* Anvil.mine().pipe(
+        Effect.andThen(saved(world)),
+        eventually(({ notes }) => notes.length === 0),
+        Effect.provide(keeping(world, { alerts: alerts.layer })),
+      );
+      assert.isAbove(Number((yield* saved(world)).spent), Number(spent));
+      assert.deepStrictEqual(yield* alerts.sent, []);
+    }),
+  );
+
+  it.effect("gets past an earlier version that reverted", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      const alerts = yield* makeAlerts;
+      yield* atRisk(world, ALICE);
+      const { raws, network } = yield* recorded();
+      yield* Effect.gen(function* () {
+        yield* holdBlocks;
+        yield* priceBecomes(world, 2_800);
+        yield* Anvil.mine();
+        const [first] = yield* pooledBecome(1);
+        const [second] = yield* pooled.pipe(eventually(([sent]) => sent?.hash !== first?.hash));
+        // the first version is the one that is mined, and Alice is out of danger by then
+        yield* priceBecomes(world, 3_000);
+        yield* Anvil.dropTransaction(second!.hash);
+        yield* Eth.sendRawTransaction(raws[1]!);
+        yield* Anvil.mine();
+        yield* Anvil.setAutomine(true);
+        const sent = yield* Anvil.mine().pipe(
+          Effect.andThen(alerts.sent),
+          eventually((all) => all.length > 0),
+        );
+        assert.include(sent[0], "position is healthy");
+
+        yield* world.setPrice(2_800);
+        yield* debtOf(world, ALICE).pipe(isGone);
+      }).pipe(
+        Effect.provide(
+          keeping(world, { alerts: alerts.layer, patience: "4 seconds" }).pipe(
+            Layer.provide(network),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("fills a nonce that nobody uses any more", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      yield* atRisk(world, ALICE);
+      yield* Effect.gen(function* () {
+        yield* holdBlocks;
+        yield* priceBecomes(world, 2_800);
+        yield* Anvil.mine();
+        yield* pooledBecome(1);
+        // as after a reorg that took the approval back, and left it out
+        yield* Anvil.setNonce(KEEPER, 0);
+        yield* Anvil.setAutomine(true);
+        yield* debtOf(world, ALICE).pipe(isGone);
+        assert.strictEqual(yield* minedBy(KEEPER), 2);
+      }).pipe(Effect.provide(keeping(world, { patience: "2 seconds" })));
+    }),
+  );
+
+  it.effect("says so when the oracle has no price, and goes on when it has one", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      const alerts = yield* makeAlerts;
+      yield* atRisk(world, ALICE);
+      yield* Effect.gen(function* () {
+        yield* minedBy(KEEPER).pipe(eventually((count) => count === 1));
+        yield* world.setPrice(0);
+        const [alert] = yield* alerts.sent.pipe(eventually((sent) => sent.length > 0));
+        assert.include(alert, "price");
+        yield* world.setPrice(2_800);
+        yield* debtOf(world, ALICE).pipe(isGone);
+      }).pipe(Effect.provide(keeping(world, { alerts: alerts.layer })));
+    }),
+  );
+
+  it.effect("ends with a bug in what runs on the side: something can start it again", () =>
+    Effect.gen(function* () {
+      const world = yield* setUp();
+      yield* atRisk(world, ALICE);
+      const alerts = Layer.succeed(Alerts)({ send: () => Effect.die("a bug") });
+      const keeper = yield* Effect.forkScoped(keep(world, { alerts }));
+      yield* holdBlocks;
+      yield* priceBecomes(world, 2_800);
+      yield* Anvil.mine();
+      yield* pooledBecome(1);
+      // it reverts, and the alert of that is where the bug is
+      yield* priceBecomes(world, 3_000);
+      yield* Anvil.mine();
+      const exit = yield* Fiber.await(keeper);
+      assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
+    }),
+  );
+});

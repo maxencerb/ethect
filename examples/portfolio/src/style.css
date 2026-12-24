@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  --line: color-mix(in srgb, currentColor 20%, transparent);
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 44rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+}
+form {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0 2rem;
+}
+input {
+  flex: 1;
+  min-width: 0;
+}
+input,
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+section {
+  margin: 2rem 0;
+}
+h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.address {
+  margin: 0;
+  font-size: 0.8125rem;
+  opacity: 0.65;
+  overflow-wrap: anywhere;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: clamp(0.75rem, 3.5vw, 1rem);
+  margin-top: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  text-align: left;
+  padding: 0.4rem 0 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+th:nth-child(n + 3),
+td:nth-child(n + 3),
+tfoot td {
+  text-align: right;
+}
+[role="alert"] {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #c98a1b;
+  border-radius: 0.6rem;
+}

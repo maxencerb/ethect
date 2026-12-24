@@ -1,0 +1,25 @@
+{
+  "name": "@ethect/example-weth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Wrap and unwrap ether, in one page with no framework",
+  "type": "module",
+  "scripts": {
+    "predev": "vp run @ethect/core#build",
+    "dev": "vp dev",
+    "build": "vp build",
+    "test": "vp test",
+    "typecheck": "tsc --paths null"
+  },
+  "dependencies": {
+    "@ethect/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@ethect/examples-devnet": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
