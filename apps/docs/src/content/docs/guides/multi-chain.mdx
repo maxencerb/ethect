@@ -191,7 +191,8 @@ export const send = (call: Call.Call<unknown, unknown>) =>
 
 - **Reads never depend on the wallet.** They go to your nodes, whatever chain the wallet is on.
 - **A switch is a prompt.** The user can refuse it: the send fails with `SignerRejected`. A wallet
-  that does not know the chain fails with `SignerError` `"UnknownChain"`.
+  that does not know the chain fails with `SignerError` `"UnknownChain"`. A send does not add the
+  chain: [`Connection.switchChain(chain)`](/reference/connection/switch-chain/), from a button, offers to.
 - **In an app with a wallet picker**, [`Signer.connected`](/reference/signer/connected/) takes
   the same option.
 

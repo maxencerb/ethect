@@ -440,6 +440,10 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
       const signer = yield* over(wallet.provider);
       const error = yield* Effect.flip(signer.submit(transfer));
       assert.strictEqual(tagged(error), "SignerError UnknownChain");
+      assert.strictEqual(
+        error.message,
+        `The wallet does not know chain ${ANVIL}: Connection.switchChain(chain) offers to add it`,
+      );
       assert.notInclude(yield* asked(wallet), "eth_sendTransaction");
     }),
   );

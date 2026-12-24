@@ -45,3 +45,5 @@ const wallet = yield* TestWallet.onChains({ accounts, chains: [mainnet.id, base.
 **`Hash.make`, `Hash.makeResult` and `Hash.isHash`** check a hash that a person pasted, as `Address` has them for an address. They fail with `Hex.InvalidHexError`.
 
 **A number of seconds on a test node is a `number`:** `Anvil.increaseTime(3600)`, `Anvil.setBlockTimestampInterval(10)` and `Anvil.mine(3, 12)`, as `Anvil.setIntervalMining(2)` already was. They took a `bigint`: drop the `n`. A timestamp is still a `bigint`, as in a block.
+
+The message of an `"UnknownChain"` names what adds the chain to the wallet: `Connection.switchChain(chain)`.

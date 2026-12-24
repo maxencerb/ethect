@@ -155,7 +155,7 @@ const send = (call: Call.Call<unknown, unknown>) =>
 | Asked to switch, the wallet | Failure |
 | --- | --- |
 | has a user who refuses | `SignerRejected` |
-| does not know the chain | `SignerError` `"UnknownChain"` |
+| does not know the chain | `SignerError` `"UnknownChain"`: `Connection.switchChain(chain)` offers to add it |
 | says it switched, and is still on another chain | `SignerError` `"ChainMismatch"` |
 
 Either way, nothing is signed for a chain the wallet is not on.
