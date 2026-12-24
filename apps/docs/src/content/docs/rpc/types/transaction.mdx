@@ -158,6 +158,9 @@ It has no `hash`, `from`, `blockHash`, `blockNumber`, `blockTimestamp`, `transac
   read them.
 - **Numbers.** Wei and gas are `bigint`. A nonce, a chain id and a position are `number`. See
   [values on the wire](/rpc/guides/values/).
+- **A nonce past 2^53 is rounded.** Anyone can send a node such a transaction. It is never
+  mined, but it can stay in the pool, and [`Txpool.content`](/rpc/txpool/#content) reads it with
+  the others.
 
 ### A type ethect does not know
 

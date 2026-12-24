@@ -77,9 +77,9 @@ const failures = [
     `The transaction ${hash} was replaced by ${other}, which took its nonce`,
   ],
   [
-    new Tx.Dropped({ reason: "abandoned", receipts: [] }),
+    new Tx.Dropped({ reason: "replaced", receipts: [] }),
     "TxDropped",
-    "The wallet gave up on the batch",
+    "What was submitted was replaced: something else took its nonce",
   ],
   [
     new Tx.Lost({ reason: "unknownTransaction", transaction: hash, receipts: [] }),
@@ -94,7 +94,7 @@ const failures = [
   [
     new Tx.Lost({ reason: "nonceTaken", transaction: hash, replacedBy: other, receipts: [] }),
     "TxLost",
-    `The nonce of the transaction ${hash} was taken by ${other}, and nothing says whether that is the same call${look}`,
+    `The nonce of the transaction ${hash} was taken by ${other}, and nothing says whether that one does the same${look}`,
   ],
   [
     new Tx.Lost({

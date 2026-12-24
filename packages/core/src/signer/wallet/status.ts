@@ -1,17 +1,19 @@
 /**
  * Where a batch stands, as the wallet says: `wallet_getCallsStatus(id)`.
  *
- * | Status                 | Gives                                                  |
- * | ---------------------- | ------------------------------------------------------ |
- * | 100 to 199             | pending                                                |
- * | 200 to 299             | included, with the transaction hashes of its receipts  |
- * | 400 to 499             | dropped                                                |
- * | 500 to 699             | reverted, with the hashes                              |
- * | any other              | none: `SignerError` `"Unknown"`                        |
- * | 5730, unknown id       | none: `SignerError` `"UnknownBatch"`                   |
- * | it has no such method  | none: `SignerError` `"UnknownBatch"`                   |
- * | a handle of no wallet  | none: `SignerError` `"UnknownBatch"`                   |
- * | an answer not readable | none: `SignerError` `"Unknown"`, with the `CodecError` |
+ * | Status                       | Gives                                                  |
+ * | ---------------------------- | ------------------------------------------------------ |
+ * | 100 to 199                   | pending                                                |
+ * | 200 to 299                   | included, with the transaction hashes of its receipts  |
+ * | 500 to 699, with receipts    | reverted, with the hashes                              |
+ * | 500 to 699, with none        | none: `SignerError` `"UnknownBatch"`                   |
+ * | 400 to 499                   | none: `SignerError` `"UnknownBatch"`                   |
+ * | any other                    | none: `SignerError` `"Unknown"`                        |
+ * | 5730, unknown id             | none: `SignerError` `"UnknownBatch"`                   |
+ * | -32602, for an id it gave    | none: `SignerError` `"UnknownBatch"`                   |
+ * | it has no such method        | none: `SignerError` `"UnknownBatch"`                   |
+ * | a handle of no wallet        | none: `SignerError` `"UnknownBatch"`                   |
+ * | an answer not readable       | none: `SignerError` `"Unknown"`, with the `CodecError` |
  *
  * EIP-5792 v1's `"PENDING"` and `"CONFIRMED"` are 100 and 200. An answer is
  * read as `CallsStatus.schema` reads it: what it means, whenever that is
@@ -19,8 +21,12 @@
  *
  * Only the hashes are passed on: the receipts are the node's to give.
  *
+ * A wallet that says it gave up on a batch proves nothing. Ambire says 400 of one that was not
+ * mined for 30 minutes, and MetaMask 500 of one whose transaction was sped up and mined under
+ * another hash. Whoever signed again on such a word would pay twice.
+ *
  * A wallet answers 5730 when it is not the wallet that took the batch, or when
- * it has forgotten it. One without EIP-5792 (-32601, -32004 or 4200) did not
+ * it has forgotten it, and Ambire -32602. One without EIP-5792 (-32601, -32004 or 4200) did not
  * take it either. That says nothing of the batch, which may still be mined: it
  * is no status, and a wait for it fails with `TxLost`.
  */
@@ -47,11 +53,22 @@ const unknownBatch = (id: string, why: string, cause?: RpcError) =>
     ...(cause !== undefined && { cause }),
   });
 
+/** The wallet gave up on a batch, which is its word and no proof. */
+const gaveUp = (id: string, status: number) =>
+  new SignerError({
+    reason: "UnknownBatch",
+    message: `The wallet says it gave up on the batch ${id} (status ${status}). Some wallets say so of one that is still on its way`,
+  });
+
 /** What a wallet that gives no status answered: it does not know the batch, or could not say. */
 const unanswered =
   (id: string) =>
   (error: Method.Error): SignerError => {
-    if (error._tag === "RpcError" && error.reason._tag === "UnknownBundleId") {
+    // The id is one the wallet took, in the form the standard asks: refused, it is not known.
+    if (
+      error._tag === "RpcError" &&
+      (error.reason._tag === "UnknownBundleId" || error.reason._tag === "InvalidParams")
+    ) {
       return unknownBatch(id, "it is not the wallet that took it, or it has forgotten it", error);
     }
     return error._tag === "RpcError" && unserved(error)
@@ -61,6 +78,7 @@ const unanswered =
 
 /** What a status code says, by its hundred (EIP-5792). */
 const standing = (
+  id: string,
   status: number,
   hashes: ReadonlyArray<Hash.Hash>,
 ): Effect.Effect<Tx.Handle.Status, SignerError> => {
@@ -70,10 +88,12 @@ const standing = (
     case 2:
       return Effect.succeed({ _tag: "included", hashes });
     case 4:
-      return Effect.succeed({ _tag: "dropped" });
+      return Effect.fail(gaveUp(id, status));
     case 5:
     case 6:
-      return Effect.succeed({ _tag: "reverted", hashes });
+      return hashes.length === 0
+        ? Effect.fail(gaveUp(id, status))
+        : Effect.succeed({ _tag: "reverted", hashes });
     default:
       return Effect.fail(
         unknown(`The wallet answered a status that EIP-5792 does not define: ${status}`),
@@ -95,6 +115,7 @@ export const make =
           Effect.mapError(unanswered(handle.id)),
           Effect.flatMap(({ receipts, status }) =>
             standing(
+              handle.id,
               status,
               receipts.map((receipt) => receipt.transactionHash),
             ),

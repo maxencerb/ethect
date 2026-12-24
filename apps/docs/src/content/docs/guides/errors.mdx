@@ -133,7 +133,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `RevertPanic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
 | `RevertUnknown` | a read | It reverted with data no declared error matches |
 | `TxReverted` | a send | A call reverted. `reason` is one of the four above |
-| `TxDropped` | a send | It will never be mined: another transaction took its nonce, or the wallet gave up on the batch |
+| `TxDropped` | a send | It will never be mined: another transaction took its nonce |
 | `TxLost` | a send | Nobody knows how it ended. It may still be mined: look in the wallet before you sign again |
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
 | `TxPartial` | a send | With a key: some calls went out before one was refused. `sent` has them |

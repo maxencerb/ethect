@@ -9,9 +9,6 @@
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
  *                                    Nothing was sent
- * a hash whose nonce the signer      eth_getTransactionByHash(hash), once, and for 2 s at most:
- * did not say, as after a wallet     its nonce and what it carries are kept in what is given. A
- *                                    node that does not have it yet, or does not answer: neither
  * ```
  */
 import { Effect } from "effect";
@@ -30,7 +27,6 @@ import { reverted } from "./declared.ts";
 import { Options } from "./options.ts";
 import { origin, plan } from "./plan.ts";
 import type { Pending, Step, SubmitOptions } from "./Tx.ts";
-import { knownOf } from "./wait/replaced.ts";
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
@@ -73,34 +69,6 @@ const offered = Effect.fnUntraced(function* (
     entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),
   );
 });
-
-/** How long the node is given to say what a wallet sent: the hash is worth more than the wait. */
-const READ_FOR = "2 seconds";
-
-/**
- * What a signer answered, with the nonce of each transaction and what it carries: a wait finds
- * what replaced one by these, after a reload too. A signer that signs in the program says them. A
- * wallet says the hash alone, and the node is asked for the rest: what the node has is what was
- * signed, which the user may have changed from what was asked.
- *
- * What was submitted is submitted: nothing here fails, and what is not known is absent.
- */
-const kept = (pending: Pending): Effect.Effect<Pending, never, Transport.Transport> => {
-  if (pending._tag === "Handle" || pending.hashes.length === 0) return Effect.succeed(pending);
-  if (pending.nonces !== undefined || pending.fields !== undefined) return Effect.succeed(pending);
-  return Effect.forEach(pending.hashes, knownOf, { concurrency: "unbounded" }).pipe(
-    Effect.timeout(READ_FOR),
-    Effect.map((known): Pending => {
-      const { _tag, hashes, from, chainId } = pending;
-      // a wallet may have another account send it, whose nonce is not one of this account
-      const sent = known.flatMap((one) => (one?.sent?.from === from ? one.sent : []));
-      if (sent.length < hashes.length) return pending;
-      const nonces = sent.map(({ nonce }) => nonce);
-      return { _tag, hashes, nonces, calls: sent.map(({ call }) => call), from, chainId };
-    }),
-    Effect.catch(() => Effect.succeed(pending)),
-  );
-};
 
 /** One signature: a step, or calls to sign as one. Hands them to the network. Does not wait. */
 export const submit: <
@@ -160,6 +128,5 @@ export const submit: <
     })
     .pipe(
       Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(found, { calls }, []))),
-      Effect.flatMap(kept),
     );
 }) as never;

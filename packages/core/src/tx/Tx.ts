@@ -137,6 +137,9 @@ export interface Transactions {
   /**
    * The nonce of each, one per hash: the one `eth_getTransactionCount` counts. A signer of a
    * chain whose accounts have other nonces leaves it out.
+   *
+   * A signer that says it, here or in `fields`, may have sent the transaction where the node does
+   * not see it, to a private relay: the silence of the node is then no sign that it was lost.
    */
   readonly nonces?: ReadonlyArray<number>;
   /**
@@ -146,26 +149,16 @@ export interface Transactions {
    *
    * Only a signer that signs in the program knows them. A wallet says the hash
    * and nothing else: what is not known is absent, never guessed.
-   *
-   * A signer that says the nonce here may have sent the transaction where the node does not see
-   * it, to a private relay: the silence of the node is then no sign that it was lost.
    */
   readonly fields?: ReadonlyArray<Fields>;
   /**
-   * What each transaction carries, one per hash, in order. It tells whether what took the nonce
-   * of one is the same call with other fees. After a wallet, it is what the node has, which the
-   * user may have changed from what was asked. Absent when the node did not have it yet.
+   * What each transaction does, as one hash, one per transaction, in order. It tells whether what
+   * took the nonce of one does the same, with other fees. Only a signer that signs in the program
+   * says it: a person can change a call in their wallet.
    */
-  readonly calls?: ReadonlyArray<Carried>;
+  readonly contents?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
   readonly chainId: number;
-}
-
-/** What a transaction carries: its target, none for a deployment, its data and its value. */
-export interface Carried {
-  readonly to?: Address.Address;
-  readonly data: Hex.Hex;
-  readonly value: bigint;
 }
 
 /** An id only the signer can resolve: a wallet batch today, a user operation tomorrow. */
@@ -184,6 +177,10 @@ export declare namespace Handle {
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
    * reverted with, without what the code that ran the batch puts around it: `"0x"` for a revert
    * with no data. What is not known is absent.
+   *
+   * `"dropped"` says that the calls will never be made, and that the signer proved it on the
+   * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
+   * that only gave up on them fails with `SignerError` `"UnknownBatch"`: they may still be mined.
    */
   type Status =
     | { readonly _tag: "pending" }
@@ -210,7 +207,7 @@ export declare namespace pendingSchema {
         readonly hashes: ReadonlyArray<string>;
         readonly nonces?: ReadonlyArray<number> | undefined;
         readonly fields?: ReadonlyArray<Fields> | undefined;
-        readonly calls?: ReadonlyArray<Carried> | undefined;
+        readonly contents?: ReadonlyArray<string> | undefined;
         readonly from: string;
         readonly chainId: number;
       }
@@ -221,12 +218,6 @@ export declare namespace pendingSchema {
         readonly from: string;
         readonly chainId: number;
       };
-  /** What one transaction carries, as JSON data. */
-  interface Carried {
-    readonly to?: string | undefined;
-    readonly data: string;
-    readonly value: string;
-  }
   /** What one transaction went out with, as JSON data. */
   interface Fields {
     readonly nonce?: number | undefined;

@@ -68,13 +68,28 @@ describe("Signer.wallet: where a batch stands", () => {
     );
   }
 
-  for (const status of [400, 401, 499]) {
-    it.effect(`${status} is dropped`, () =>
+  for (const status of [400, 401, 499, 500, 600]) {
+    it.effect(`${status} with no receipt is no status: the batch may still be on its way`, () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* standing(status), { _tag: "dropped" });
+        const error = yield* Effect.flip(standing(status));
+        assert.strictEqual(error._tag, "SignerError");
+        assert.strictEqual(error.reason, "UnknownBatch");
+        assert.strictEqual(
+          error.message,
+          `The wallet says it gave up on the batch 0xfeed (status ${status}). Some wallets say so of one that is still on its way`,
+        );
       }).pipe(node()),
     );
   }
+
+  it.effect("-32602 for an id the wallet gave: it does not know it", () =>
+    Effect.gen(function* () {
+      const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(-32602) }));
+      const error = yield* Effect.flip(signer.status(handle));
+      assert.strictEqual(error.reason, "UnknownBatch");
+      assert.include(error.message, "The wallet does not know the batch 0xfeed");
+    }).pipe(node()),
+  );
 
   for (const status of [500, 599, 600, 699]) {
     it.effect(`${status} is reverted, with the hashes`, () =>

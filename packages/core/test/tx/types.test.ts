@@ -378,3 +378,32 @@ describe("types of what is pending", () => {
     if (sent !== undefined) expectTypeOf(Tx.submit).toBeCallableWith(pay, { fields: sent });
   });
 });
+
+describe("Tx.isOutcome", () => {
+  class TooMuch extends Err.make("TooMuch", {}) {}
+  const waiting: Effect.Effect<
+    void,
+    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Transport.Error,
+    Transport.Transport
+  > = Effect.never;
+
+  it("narrows in Effect.catchIf, and takes both ends out of the failures", () => {
+    const left = waiting.pipe(
+      Effect.catchIf(Tx.isOutcome, (error) => {
+        expectTypeOf(error._tag).toEqualTypeOf<"TxReverted" | "TxDropped">();
+        if (error._tag === "TxReverted") {
+          expectTypeOf(error.reason).toEqualTypeOf<TooMuch | Revert.Revert>();
+        }
+        return Effect.void;
+      }),
+    );
+    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<Tx.Lost | Transport.Error>();
+  });
+
+  it("narrows in an if, a value of any type included", () => {
+    const said = (error: unknown) => (Tx.isOutcome(error) ? error._tag : undefined);
+    expectTypeOf(said).returns.toEqualTypeOf<"TxReverted" | "TxDropped" | undefined>();
+    const other = (error: Tx.Dropped | Tx.Lost) => (Tx.isOutcome(error) ? undefined : error);
+    expectTypeOf(other).returns.toEqualTypeOf<Tx.Lost | undefined>();
+  });
+});

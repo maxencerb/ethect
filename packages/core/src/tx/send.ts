@@ -38,15 +38,8 @@ const fieldsOf = (
   { calls }: Step<unknown, unknown>,
 ) => (Array.isArray(fields) ? fields.slice(first, first + calls.length) : fields);
 
-/**
- * What a failure holds, as the plain data it was made of: every field, whichever they are.
- * Its `cause` is read by name: an `Error` keeps that one out of the keys it lists.
- */
-const held = <Fields>(error: Error): Fields =>
-  ({
-    ...Object.fromEntries(Object.entries(error)),
-    ...(error.cause !== undefined && { cause: error.cause }),
-  }) as Fields;
+/** The failures of a wait that hold receipts. */
+const holders = [TxReverted, TxDropped, TxLost];
 
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
@@ -56,21 +49,17 @@ const held = <Fields>(error: Error): Fields =>
 const placed =
   (first: number, before: ReadonlyArray<Receipt.Receipt>) =>
   <E>(error: E): E => {
-    if (error instanceof TxReverted) {
-      const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
-      const call = fields.call === undefined ? {} : { call: first + fields.call };
-      const receipts = [...before, ...fields.receipts];
-      return new TxReverted({ ...fields, ...call, receipts }) as E;
-    }
-    if (error instanceof TxDropped) {
-      const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
-      return new TxDropped({ ...fields, receipts: [...before, ...fields.receipts] }) as E;
-    }
-    if (error instanceof TxLost) {
-      const fields = held<ConstructorParameters<typeof TxLost>[0]>(error);
-      return new TxLost({ ...fields, receipts: [...before, ...fields.receipts] }) as E;
-    }
-    return error;
+    const Failed = holders.find((holder) => error instanceof holder);
+    if (Failed === undefined) return error;
+    const failure: TxReverted = error as E & TxReverted;
+    const { call, cause, receipts } = failure;
+    return new (Failed as new (fields: object) => E)({
+      ...Object.fromEntries(Object.entries(failure)),
+      receipts: [...before, ...receipts],
+      ...(call !== undefined && { call: first + call }),
+      // read by name: an `Error` keeps this one out of the keys it lists
+      ...(cause !== undefined && { cause }),
+    });
   };
 
 /**

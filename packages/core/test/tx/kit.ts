@@ -102,13 +102,15 @@ export const eventually = (condition: () => boolean) =>
 
 /**
  * A wait that begins once a nonce is taken: it sees it at the head the chain is at, and looks for
- * what took it at the next one, which is mined here.
+ * what took it at the next one, which is mined here, ten seconds later.
  */
 export const afterwards = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const requests = Counting.make();
-    const waiting = yield* Effect.forkChild(wait.pipe(quickly, requests.provide));
+    const clock = aheadOfTime();
+    const waiting = yield* Effect.forkChild(wait.pipe(quickly, requests.provide, clock.provide));
     yield* eventually(() => requests.count("eth_getTransactionCount") > 0);
+    yield* clock.skip(TEN_SECONDS);
     yield* Chain.mine();
     return yield* Fiber.join(waiting);
   });
@@ -146,6 +148,9 @@ export const aheadOfTime = () => {
       ),
   };
 };
+
+/** How long a nonce is seen taken, with no receipt, before what took it is looked for. */
+export const TEN_SECONDS = 10_000;
 
 /** How long a hash the node knows nothing of is waited for, whatever the heads: two minutes. */
 export const TWO_MINUTES = 120_000;
