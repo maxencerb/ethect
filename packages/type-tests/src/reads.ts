@@ -170,3 +170,33 @@ expectType<Same<typeof counting, Layer.Layer<Call.Reader>>>();
 // what is read on it needs the transport alone
 const unbatched = tuple.pipe(Effect.provide(Call.direct));
 expectType<Same<Effect.Services<typeof unbatched>, Transport.Transport>>();
+
+// --- What a read is refused with ---------------------------------------------------
+
+const label = symbol()
+  .at(TOKEN)
+  .pipe(Effect.catchTag(Call.refusals, () => Effect.succeed("?")));
+// the node is what is left to fail
+expectType<Same<Effect.Error<typeof label>, Transport.Error>>();
+
+const owner = ownerOf(1n)
+  .at(TOKEN)
+  .pipe(Effect.catchTag(Call.refusals, () => Effect.succeed(undefined)));
+// an error the function declares stays until it is named
+expectType<Same<Effect.Error<typeof owner>, NonexistentToken | Transport.Error>>();
+
+const none = ownerOf(1n)
+  .at(TOKEN)
+  .pipe(
+    Effect.catchTag([...Call.refusals, "ERC721NonexistentToken"], () => Effect.succeed(undefined)),
+  );
+expectType<Same<Effect.Error<typeof none>, Transport.Error>>();
+
+// `message` is the error in words: a field of that name is one when it is a text
+class Refused extends Err.make("Refused", { message: Abi.string }) {}
+class Wrapped extends Err.make("Wrapped", { message: Abi.bytes }) {}
+expectType<Same<Refused["message"], string>>();
+expectType<Same<Wrapped["message"], string>>();
+expectType<Same<Wrapped["message_"], Hex.Hex>>();
+// @ts-expect-error: a text is not renamed
+export type NotRenamed = Refused["message_"];

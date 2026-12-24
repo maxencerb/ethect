@@ -70,7 +70,7 @@ const outcomesOf = (
       const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
       const reads = calls.map((call) => {
         const planned = plan(around, call, undefined, sink, fresh);
-        return Effect.exit("memory" in planned ? run(planned) : planned);
+        return Effect.exit("memory" in planned ? run(planned, call) : planned);
       });
       const read = Effect.all(reads, { concurrency: "unbounded" }) as Effect.Effect<
         ReadonlyArray<Exit.Exit<unknown, unknown>>,

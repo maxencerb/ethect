@@ -159,7 +159,8 @@ class Broken extends Err.make("Broken", { 0: Abi.uint256 }) {}
 - **`new` checks nothing.** An instance is built from decoded data without a check that could
   throw: with fields of their types, it never throws. A value out of range is only refused when
   it is encoded.
-- **The message is the error with its values.**
+- **The message is the error with its values.** A read that fails with it says the read first:
+  `borrow(5) at 0x5fbd… reverted: Paused()`.
 - **A `string` named `message` is the message.** Such an error has the text the contract gave it.
 - **A field named `message` of any other type is `message_`.** The message is words, and the
   field may be bytes: `ExecutionFailed(uint256 commandIndex, bytes message)` has

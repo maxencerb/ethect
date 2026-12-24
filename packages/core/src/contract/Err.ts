@@ -8,6 +8,7 @@ import type * as Abi from "../abi/Abi.ts";
 import type { Call } from "../call/Call.ts";
 import type { ErrorFieldsOf, Solidity } from "../internal/abi.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import { said } from "./internal/asked.ts";
 import * as Internal from "./internal/error.ts";
 import { errorsOf } from "./internal/call.ts";
 import { errorFieldsOf } from "./internal/fields.ts";
@@ -67,6 +68,8 @@ const untagged = (value: object): { readonly [field: string]: unknown } =>
  * nothing, so an instance built from decoded data cannot throw. The class
  * says what a node knows the error by: its `signature` and its `selector`.
  *
+ * The error of a read says which read it was: `borrow(5) at 0x… reverted: Paused()`.
+ *
  * A field named `_tag` is dropped: the tag is the error's name. A field named `message` is the
  * message when it is an `Abi.string`. Of another type, as the bytes of an error a router
  * passes on, it is under `message_`.
@@ -94,7 +97,7 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
 
     override get message(): string {
       const values = defined.names.map((field) => `${field}: ${shown(this[field])}`);
-      return `${name}(${values.join(", ")})`;
+      return said(this, `${name}(${values.join(", ")})`);
     }
   } as never;
 };

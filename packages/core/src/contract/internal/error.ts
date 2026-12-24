@@ -4,6 +4,8 @@ import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
+import { asFrame, callOf, Key } from "./asked.ts";
+import type { Any } from "./call.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
 
@@ -23,6 +25,26 @@ export interface Definition {
 /** The definition of an error class. None for a class that `Err.make` did not build. */
 export const definitionOf = (error: unknown): Definition | undefined =>
   Predicate.hasProperty(error, TypeId) ? (error[TypeId] as Definition) : undefined;
+
+/**
+ * A failure of the library, said to be of a call: its message names the call, and so does its
+ * stack, in place of the frames of the library, which are the same whichever call failed. The
+ * first call said is kept. Neither is a field of the failure: it is written and compared
+ * without them.
+ */
+export const about = <E>(error: E, call: Any | undefined): E => {
+  if (call === undefined || !Predicate.isObject(error) || callOf(error) !== undefined) return error;
+  const hidden = (key: string, value: unknown) =>
+    // a class of the program's own may freeze its instances: nothing is thrown then
+    Reflect.defineProperty(error, key, { value, configurable: true, writable: true });
+  hidden(Key, call);
+  // a field of a custom error may be named `stack`
+  if (!definitionOf(error.constructor)?.fields.names.includes("stack")) {
+    const { _tag, message } = error as { readonly _tag?: string; readonly message?: string };
+    hidden("stack", `${_tag}: ${message}\n${asFrame(call)}`);
+  }
+  return error;
+};
 
 /**
  * Revert data as an instance of the first error whose selector it starts

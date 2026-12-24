@@ -252,15 +252,17 @@ describe("a read run as an effect: what it gives", () => {
         abi: [{ type: "error", name: "Error", inputs: [{ type: "string" }] }],
         args: ["paused"],
       });
+      const which = `balanceOf(${alice}) at ${TOKEN} reverted`;
       const cases = [
+        // the words of the contract, as they are
         [message, "RevertReason", "paused"],
         [
           `0x4e487b71${"12".padStart(64, "0")}`,
           "RevertPanic",
-          "Panic 0x12: a division or a modulo by zero",
+          `${which}: Panic 0x12: a division or a modulo by zero`,
         ],
-        ["0xdeadbeef", "RevertUnknown", "Reverted with data no declared error matches: 0xdeadbeef"],
-        ["0x", "RevertUnknown", "Reverted without data"],
+        ["0xdeadbeef", "RevertUnknown", `${which} with data no declared error matches: 0xdeadbeef`],
+        ["0x", "RevertUnknown", `${which} without data`],
       ] as const;
       for (const [reverted, tag, text] of cases) {
         const reader = FakeReader.make(() => revert(reverted));

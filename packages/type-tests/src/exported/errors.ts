@@ -4,6 +4,7 @@
  * errors it lists. Every class is declared in a file of the package it cannot import.
  */
 import {
+  Abi,
   AbiError,
   Call,
   CodecError,
@@ -95,3 +96,19 @@ export const revertedOf = <const Errors extends ReadonlyArray<Schema.Top>>(error
 export const revertedOfCalls = <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
   calls: C,
 ) => Tx.Reverted.schema(Err.of(calls).map(Err.schema));
+
+// an error whose field `message` is bytes, as a router wraps another: made, parsed, and read
+export class ExecutionFailed extends Err.make("ExecutionFailed", {
+  commandIndex: Abi.uint256,
+  message: Abi.bytes,
+}) {}
+export const Wrapping = Abi.parse(["error ExecutionFailed(uint256 commandIndex, bytes message)"]);
+export const wrapped = new Wrapping.ExecutionFailed({ commandIndex: 1n, message_: "0x" }).message_;
+export const innerOf = (error: ExecutionFailed) => Err.decode([Unauthorized], error.message_);
+export const encodeWrapped = Schema.encodeUnknownSync(Err.schema(ExecutionFailed));
+
+// what a failure is of, and the failures of a contract left out
+export const asked = Call.askedOf;
+export const orNothing = <A, E, R>(read: Effect.Effect<A, E | Call.Error, R>) =>
+  read.pipe(Effect.catchTag(Call.refusals, () => Effect.succeed(undefined)));
+export const tags = [...Call.refusals, "ExecutionFailed"] as const;

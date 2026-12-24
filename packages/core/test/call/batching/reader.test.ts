@@ -329,10 +329,9 @@ describe("a group", () => {
         { mode: "result" },
       ).pipe(node.provide);
       assert.deepStrictEqual(fine, Result.succeed(1n));
-      assert.deepStrictEqual(
-        reverted,
-        Result.fail(new Revert.Unknown({ selector: "0xdeadbeef", data: "0xdeadbeef" })),
-      );
+      const failure = Result.isFailure(reverted) ? reverted.failure : undefined;
+      assert.instanceOf(failure, Revert.Unknown);
+      assert.deepInclude(failure, { selector: "0xdeadbeef", data: "0xdeadbeef" });
     }),
   );
 });
