@@ -186,6 +186,40 @@ const Server = (cookies: string | null) =>
 In a test, the list is the wallet the test controls:
 `Wallets.of([wallet.wallet])`, with a [`TestWallet`](/reference/testing/test-wallet/).
 
+### A wallet of your own
+
+[`Eip1193.make`](/reference/eip1193/make/) gives the provider of a wallet you write, from an effect for
+each request. This one shows the app as an account sees it, and signs nothing:
+
+```ts {9-19}
+import { Effect, Layer } from "effect";
+import { type Address, Eip1193, Wallets } from "@ethect/core";
+
+declare const account: Address.Address;
+
+// The provider works for as long as the layer does.
+const Watching = Layer.unwrap(
+  Effect.gen(function* () {
+    const { provider } = yield* Eip1193.make((method) => {
+      switch (method) {
+        case "eth_requestAccounts":
+        case "eth_accounts":
+          return Effect.succeed([account]);
+        case "eth_chainId":
+          return Effect.succeed("0x1");
+        default:
+          return Effect.fail({ code: 4200, message: `This wallet does not do ${method}` });
+      }
+    });
+    return Wallets.of([
+      { id: "com.example.watch", name: "Watch an account", provider: Effect.succeed(provider) },
+    ]);
+  }),
+);
+
+const Sources = Wallets.all(Wallets.browser, Watching);
+```
+
 ## all
 
 Several sources as one list: the lists one after the other, in the order the sources are
