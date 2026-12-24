@@ -1,0 +1,89 @@
+---
+title: Withdrawal.prove
+description: The call that proves a withdrawal on Ethereum, built from the state of the L2. It takes the first claim that agrees with your node.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The call that proves a withdrawal on Ethereum, built from the state of the L2. It takes the first
+claim that agrees with your node.
+
+## Usage
+
+```ts {11,13}
+import { Effect } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+export const prove = (withdrawal: Withdrawal.Withdrawal) =>
+  Effect.gen(function* () {
+    const status = yield* Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
+    if (status._tag !== "ReadyToProve") return undefined;
+    // asked on the L2
+    const call = yield* Withdrawal.prove(withdrawal, status.games).pipe(Transport.on(base));
+    // sent on Ethereum
+    return yield* Tx.send(call).pipe(Transport.on(mainnet));
+  });
+```
+
+## Returns
+
+`Effect<Call.Write<void, OptimismPortal.ProveError>, Withdrawal.NoGame | Transport.UnknownChain | Transport.Error, Transport>`
+
+A call for Ethereum, which [`Tx.send`](/reference/tx/send/) takes. Send it soon: a claim can be
+disputed in the meantime.
+
+## Parameters
+
+### withdrawal
+
+- **Type:** [`Withdrawal.Withdrawal`](/reference/op-stack/withdrawal/#the-withdrawal)
+
+### games
+
+- **Type:** `readonly [Withdrawal.Game, ...Array<Withdrawal.Game>]`
+
+The `games` of a [`ReadyToProve`](/reference/op-stack/withdrawal/status/#status) status, tried in
+order.
+
+## The node it needs
+
+The node of the L2 is asked for its state at the block a claim is about, with
+[`eth_getProof`](/rpc/eth/get-proof/). That block is minutes to hours old. A node that keeps
+nothing of the past refuses, and some public nodes refuse always:
+[a table](/guides/bridge/#the-node-of-the-l2) has a few.
+
+When the node has the state of no claim, `prove` fails with what the node answered.
+
+## Behavior
+
+- **A claim is checked before it is used.** A game can claim anything until it is disputed. A
+  withdrawal proved with a false claim has to be proved again, and its days start over.
+- **A claim about a time is one about a block.** OP Mainnet and Unichain claim the state of
+  several chains at a time. The last block of the L2 at that time is looked for.
+- **It sends nothing.** Anyone can send the call it gives.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `WithdrawalNoGame` | each claim is of another state than the one your node has, or of a block it has not reached. Newer claims come: ask for the status again |
+| `TransportUnknownChain` | the program is not on the L2. Nothing was asked |
+| [`Transport.Error`](/reference/transport/) | the node has the state of no claim, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="for each game, until one agrees">
+    <Request to="node" label="node of the L2" method="eth_getBlockByNumber" repeat="a few times">for a claim about a time only: which block is its last one</Request>
+    <Request to="node" label="node of the L2" method="eth_getBlockByNumber">the block of the claim</Request>
+    <Request to="node" label="node of the L2" method="eth_getProof(0x4200…0016, [slot], block)">together with it: the proof that the withdrawal is there</Request>
+    <Request to="program">hashes the state, and compares it with the root of the game</Request>
+    <Case when="they differ, or the node refused">the next game</Case>
+  </Phase>
+</Requests>
+
+The proof is the one viem's `buildProveWithdrawal` gives.

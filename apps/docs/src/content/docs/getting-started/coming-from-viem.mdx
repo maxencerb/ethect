@@ -252,6 +252,25 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | `viem/chains` | [`@ethect/core/chains`](/reference/chains/) | Ten chains. [`Chain.make`](/reference/chain/) writes another, as `defineChain` does |
 | `chain.contracts.multicall3`, `chain.blockTime` | the same fields of a [`Chain`](/reference/chain/) | Read by the transport of the chain: [what the chain sets](/reference/transport/layer/#what-the-chain-sets) |
 
+## OP Stack
+
+`viem/op-stack` extends a client with actions. Here there are three modules and a few
+functions, at `@ethect/core/op-stack`. See [Bridge to an L2](/guides/bridge/).
+
+| `viem/op-stack` | ethect | What differs |
+| --- | --- | --- |
+| `buildDepositTransaction`, `depositTransaction` | [`Deposit.ether(base, { to, value })`](/reference/op-stack/deposit/#ether), then `Tx.send` | `to` is asked for. The gas of the L2 has a default, except for a call |
+| an ABI of the bridge, written by hand | [`Deposit.erc20`](/reference/op-stack/deposit/#erc20), [`Withdrawal.erc20`](/reference/op-stack/withdrawal/#erc20) | |
+| `getL2TransactionHashes` | [`Deposit.of(base, receipt)`](/reference/op-stack/deposit/#of) | It keeps the logs of the portal of that chain only |
+| `buildInitiateWithdrawal`, `initiateWithdrawal` | [`Withdrawal.ether({ to, value })`](/reference/op-stack/withdrawal/#ether) | |
+| `getWithdrawals` | [`Withdrawal.of(base, receipt)`](/reference/op-stack/withdrawal/#of) | Data that holds all the later steps need, and that can be stored |
+| `getWithdrawalStatus`, `waitToProve`, `waitToFinalize`, `getTimeToProve`, `getTimeToFinalize`, `getGame`, `getGames` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/), [`Withdrawal.watch`](/reference/op-stack/withdrawal/status/#watch) | One answer, with the games, the proof or the moment to come back |
+| `buildProveWithdrawal`, `proveWithdrawal` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | A claim is checked against your node before it is used |
+| `finalizeWithdrawal` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize) | |
+| `estimateL1Fee`, `estimateOperatorFee`, `estimateTotalFee` | [`Fee.estimate`](/reference/op-stack/fee/#estimate) | The parts and their total, in one answer |
+| the `l1Fee` of a receipt | the same field, and [`Fee.paid(receipt)`](/reference/op-stack/fee/#paid) | |
+| `chain.contracts.portal`, `chain.contracts.l1StandardBridge` | [`chain.opStack`](/reference/chain/#opstack) | |
+
 ## Plain JSON-RPC
 
 An action of viem that is one request has a method in the [JSON-RPC layer](/rpc/), imported
@@ -288,7 +307,7 @@ that request.
 | `mnemonicToAccount`, HD accounts | none: [`Signer.privateKey`](/reference/signer/private-key/) takes one key |
 | blob and EIP-7702 transactions sent with a key | none: `TxUnsupported`, with the reason `"signing"`. [`Transaction`](/reference/transaction/) reads and writes their bytes |
 | SIWE | none: [`Signature.verifyMessage`](/reference/signature/verify-message/) checks the signature, and the message is yours to write and to read |
-| account abstraction, OP Stack and ZKsync extensions | none |
+| account abstraction, ZKsync extensions, and the interop actions of `viem/op-stack` | none |
 | wagmi's hooks, and its connectors for WalletConnect and others | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next steps

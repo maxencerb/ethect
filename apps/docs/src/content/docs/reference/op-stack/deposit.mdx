@@ -1,0 +1,171 @@
+---
+title: Deposits (Deposit)
+description: Ether, ERC-20 tokens and calls, from Ethereum to a chain of the OP Stack. The call to send on Ethereum, and the wait for the transaction it becomes on the L2.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Ether, ERC-20 tokens and calls, from Ethereum to a chain of the OP Stack. Each is a call that
+[`Tx.send`](/reference/tx/send/) takes on Ethereum. The receipt says which transaction of the L2
+it becomes.
+
+```ts {9-12,14-15}
+import { Effect } from "effect";
+import { type Address, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const deposit = (to: Address.Address, value: bigint) =>
+  Effect.gen(function* () {
+    // on Ethereum
+    const sent = yield* Deposit.ether(base, { to, value }).pipe(
+      Tx.send,
+      Transport.on(mainnet),
+    );
+    // on Base, one to three minutes later
+    const deposits = Deposit.of(base, sent);
+    return yield* Deposit.wait(deposits).pipe(Transport.on(base));
+  });
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Deposit.ether(chain, options)`](#ether) | function | The call that deposits ether, or that makes a call on the L2. |
+| [`Deposit.erc20(chain, options)`](#erc20) | function | The call that deposits a token. |
+| [`Deposit.of(chain, receipt)`](#of) | function | The transactions of the L2 a receipt creates. |
+| [`Deposit.wait(deposits, options?)`](#wait) | function | Waits for them on the L2. |
+| [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
+| [`Deposit.Message`](#a-call-on-the-l2) | type | The options of a call to make on the L2. |
+| [`Deposit.Token`](#erc20) | type | The options of a deposit of a token. |
+
+## ether
+
+- **Type:** `(chain: Chain.OpStack, options: Deposit.Ether | Deposit.Message) => Call.Write<void, OptimismPortal.DepositError, "payable">`
+
+The call that deposits ether to `chain`. It is for Ethereum, and carries the ether.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `to` | [`Address`](/reference/primitives/address/) | who receives it on the L2 |
+| `value` | `bigint` | the ether, in wei |
+| `gas` (optional) | `bigint` | the gas bought for the L2. Default 100,000 |
+
+`to` has no default. A smart account may not exist at the same address on the L2, and what is
+sent to the wrong one is lost.
+
+### A call on the L2
+
+With `data`, the deposit is a call made on the L2. Its options are a `Deposit.Message`.
+
+```ts {8}
+import { type Address, type Hex, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+// calls a contract of Base, from Ethereum
+export const callOnBase = (to: Address.Address, data: Hex.Hex) =>
+  // the gas is asked for: nothing on Ethereum can estimate it
+  Deposit.ether(base, { to, data, gas: 300_000n }).pipe(Tx.send, Transport.on(mainnet));
+```
+
+`value` is optional there. The gas is at least 21,000, and 40 more for each byte of `data`.
+
+## erc20
+
+- **Type:** `(chain: Chain.OpStack, options: Deposit.Token) => Call.Write<void>`
+
+The call that deposits a token to `chain`. The bridge takes the token from the sender, who
+allows it first: `Erc20(token).approve(chain.opStack.l1StandardBridge, amount)`.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `token` | `Address` | the token on Ethereum |
+| `remoteToken` | `Address` | the same token on the L2 |
+| `to` | `Address` | who receives it on the L2 |
+| `amount` | `bigint` | how much, in the unit of the token |
+| `gas` (optional) | `bigint` | the gas bought for the L2. Default 200,000 |
+| `data` (optional) | [`Hex`](/reference/primitives/hex/) | written in the events of the deposit. The receiver is not called with it |
+
+Two addresses that are no pair lose the deposit. Read
+[`MintableErc20(remoteToken).remoteToken()`](/reference/op-stack/mintable-erc20/) on the L2
+first: it says which token of Ethereum it stands for. The guide has
+[the whole program](/guides/bridge/#deposit-a-token).
+
+A token with a bridge of its own does not go through this one. USDC on Base is one: its issuer
+moves it.
+
+## of
+
+- **Type:** `(chain: Chain.OpStack, receipt: Receipt.Receipt) => Tx.Transactions`
+
+The transactions of `chain` that a receipt of Ethereum creates, those of tokens included. No
+node is asked: the hash of a deposit on the L2 is computed from its log.
+
+It gives a [`Tx.Transactions`](/reference/tx/wait/#txtransactions), so
+[`Tx.toJson`](/reference/tx/wait/#txtojson) stores it for a page that is closed in between.
+
+```ts {7,12}
+import { Effect, Option } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Deposit } from "@ethect/core/op-stack";
+
+export const remember = (deposits: Tx.Transactions) =>
+  localStorage.setItem("deposit", Tx.toJson(deposits));
+
+export const resume = Effect.gen(function* () {
+  const stored = Tx.fromJson(localStorage.getItem("deposit"));
+  if (Option.isNone(stored) || stored.value._tag !== "Transactions") return [];
+  return yield* Deposit.wait(stored.value).pipe(Transport.on(base));
+});
+```
+
+A receipt with no deposit to `chain` gives no hash, and the wait for it ends at once with an
+empty list.
+
+## wait
+
+- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Transport.UnknownChain | Transport.Error, Transport>`
+
+Waits for the deposits to be in a block of the L2, and gives their receipts. The options are
+those of [`Tx.wait`](/reference/tx/wait/#parameters): `confirmations` and `errors`.
+
+It is `Tx.wait` that never says `TxDropped`. A deposit is in a block of Ethereum, so the L2 has
+to include it, however long its node says nothing of the hash.
+
+## Behavior
+
+- **The gas of the L2 is bought on Ethereum.** The deposit costs that much more gas there, and
+  nothing is paid on the L2.
+- **The sender is the same on both chains** for an account with a key. A contract that deposits
+  is seen on the L2 at another address.
+- **`arrived.type` is `"0x7e"`**, the type of the deposits of the OP Stack. See
+  [the types of a transaction](/rpc/types/transaction/#types).
+- **Several deposits in one receipt are all found**, in the order of the logs.
+
+## Errors
+
+| Error | From | When |
+| --- | --- | --- |
+| `TxReverted` | `Tx.send` | the portal refused the deposit. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors), as `GasLimitTooLow` |
+| `TxReverted` | `Deposit.wait` | the transaction reverted on the L2. Its ether is then on the L2, at the address that sent it |
+| `TransportUnknownChain` | `Deposit.wait` | the program is not on the L2. Nothing was asked |
+| [`Transport.Error`](/reference/transport/) | `Deposit.wait` | the node did not answer, or answered an error |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Deposit.ether(base, { to, value })`">
+    <Request to="program">no request: the call `depositTransaction(to, value, gas, false, data)`, at the portal of Base</Request>
+  </Phase>
+  <Phase when="`Deposit.of(base, receipt)`">
+    <Request to="program">no request: the event `TransactionDeposited` of the portal is written as a transaction of type `0x7e`, and hashed</Request>
+  </Phase>
+  <Phase when="`Deposit.wait(deposits)`">
+    <Request to="node" label="node of the L2" method="eth_getTransactionReceipt" repeat="then at each new block of the L2, until it is in one">asked first</Request>
+  </Phase>
+</Requests>
+
+The hash is the one viem's `getL2TransactionHash` gives.

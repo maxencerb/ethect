@@ -101,6 +101,14 @@ export const entries = [
     href: "/reference/ens/",
   },
   {
+    path: `${pkg.name}/op-stack`,
+    title: "OP Stack",
+    detail:
+      "Bridge between Ethereum and Base, OP Mainnet or Unichain, and know what a transaction costs there.",
+    names: "Deposit · Withdrawal · Fee",
+    href: "/reference/op-stack/",
+  },
+  {
     path: `${pkg.name}/testing`,
     title: "Test tools",
     detail: "Run a program on a local node or test it with a mock provider, wallet or signer.",

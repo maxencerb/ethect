@@ -59,6 +59,9 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
 | `effectiveGasPrice` | `bigint` (optional) | the price paid per gas, in wei. Absent from a node that does not report it. |
 | `blobGasUsed` | `bigint` (optional) | on a transaction that carries blobs |
 | `blobGasPrice` | `bigint` (optional) | on a transaction that carries blobs |
+| `l1Fee` | `bigint` (optional) | OP Stack: what publishing the transaction on Ethereum cost, in wei |
+| `operatorFeeScalar`, `operatorFeeConstant` | `bigint` (optional) | OP Stack: what the fee of the operator is made of |
+| `daFootprintGasScalar` | `bigint` (optional) | OP Stack: the weight of the size of a transaction in its block |
 | `logs` | `ReadonlyArray<`[`Log`](/rpc/types/log/)`>` | the logs the transaction emitted |
 | `logsBloom` | `Hex` | |
 
@@ -68,6 +71,8 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
   `"reverted"`. The code is matched by value: `"0x01"` is `"success"` too.
 - **`effectiveGasPrice` can be absent.** A node that leaves it out or sends `null` gives a
   receipt without the key. anvil and current clients send it.
+- **The gas is not the whole cost on a chain of the OP Stack.**
+  [`Fee.paid(receipt)`](/reference/op-stack/fee/#paid) adds the parts up.
 - **A reverted transaction has a receipt.** It was mined and paid for its gas. Only `status`
   tells it from a successful one.
 - **`contractAddress` is absent, not `null`.** A node sends `null` when no contract was created,

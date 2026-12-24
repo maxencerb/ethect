@@ -5,19 +5,22 @@
  *
  * What is public is read from the built package, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./ens`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`,
+ *   `./chains`, `./ens`, `./op-stack`, `./rpc`, `./testing`). Any other path is that of one module (`./Abi`,
  *   `./rpc/Log`): TypeScript names the types of the module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
- *   on it is one of its exports;
+ *   on it is one of its exports, and so is what its module exports beside them, as the errors of
+ *   `OptimismPortal`. One that is at a single address, `GasPriceOracle`, is exported bound to it:
+ *   an object with the same definitions on it;
  * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/rpc` under `rpc/`,
+ *   `@ethect/core/ens` under `reference/ens/`, `@ethect/core/op-stack` under
+ *   `reference/op-stack/`, `@ethect/core/rpc` under `rpc/`,
  *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
  *   `reference/chains/`;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
@@ -92,6 +95,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
   ".": "reference/",
   "./chains": "reference/chains/",
   "./ens": "reference/ens/",
+  "./op-stack": "reference/op-stack/",
   "./rpc": "rpc/",
   "./testing": "reference/testing/",
 };
@@ -482,29 +486,31 @@ let contractCount = 0;
 /**
  * A contract an entry point exports, `Erc20`: a function with its definitions on it, which has
  * a path of its own (`./Erc20`) whose module exports the contract and each of its definitions
- * alone. It is documented as a module is: every definition on it is an export to name. Gives
- * the names of its definitions, or `undefined` for a value that is no contract.
+ * alone. It is documented as a module is: every definition on it is an export to name, and so is
+ * anything else its module exports. One bound to its address, `GasPriceOracle`, is an object and
+ * no function. Gives the names of its exports, or `undefined` for a value that is no contract.
  *
- * What makes it one is checked, not assumed: the value is a function at run time, its type has
- * a call signature, it holds definitions, and its module exports each of them alone and nothing
- * else beside the contract. A value that fails any of these is reported, never skipped.
+ * What makes it one is checked, not assumed: a function at run time has a call signature in its
+ * type, it holds definitions, and its module exports each of them alone. A value that fails any
+ * of these is reported, never skipped.
  */
 function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | undefined {
   if (target.flags & ts.SymbolFlags.Module || target.flags & ts.SymbolFlags.TypeAlias) {
     return undefined;
   }
   const value = runtime.get(entry.subpath)?.[name] as unknown;
-  if (typeof value !== "function") return undefined;
+  const isBound = typeof value === "object" && value !== null;
+  if (typeof value !== "function" && !isBound) return undefined;
   const subpath = `${entry.subpath === "." ? "." : entry.subpath}/${name}`;
   const file = modulePaths.get(subpath);
   if (file === undefined) return undefined;
   const type = checker.getTypeOfSymbol(target);
-  if (type.getCallSignatures().length === 0) return undefined;
+  if (!isBound && type.getCallSignatures().length === 0) return undefined;
   contractCount++;
   const definitions = checker
     .getPropertiesOfType(type)
     .map((property) => property.name)
-    .filter((key) => Object.hasOwn(value, key));
+    .filter((key) => (isBound ? key in value : Object.hasOwn(value, key)));
   if (definitions.length === 0) fail(`${name}: a contract with no definition on it`);
   const source = program.getSourceFile(join(coreRoot, file.replace(/\.mjs$/, ".d.mts")));
   const own = source && checker.getSymbolAtLocation(source);
@@ -517,16 +523,14 @@ function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | u
       fail(`${name}.${definition}: on the contract, and not exported alone by ${subpath}`);
     }
   }
-  for (const other of exportedAlone) {
-    if (other !== name && !definitions.includes(other)) {
-      fail(`${subpath}: exports "${other}", which is not a definition of ${name}`);
-    }
-  }
   pathOfModule.set(subpath, {
     name,
     file: `./${relative(coreRoot, target.declarations?.[0]?.getSourceFile().fileName ?? "").replace(/\.d\.mts$/, ".mjs")}`,
   });
-  return definitions;
+  return [
+    ...definitions,
+    ...[...exportedAlone].filter((other) => other !== name && !definitions.includes(other)),
+  ];
 }
 
 /** The modules an entry point exports, each with the names it exports. */

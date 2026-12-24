@@ -40,6 +40,8 @@ program ships the chains it imports and no other.
 | `baseSepolia` | Base Sepolia | 84532 | 200 ms | `sepolia` |
 | `optimism` | OP Mainnet | 10 | 2 s | `mainnet` |
 | `optimismSepolia` | OP Sepolia | 11155420 | 2 s | `sepolia` |
+| `unichain` | Unichain | 130 | 1 s | `mainnet` |
+| `unichainSepolia` | Unichain Sepolia | 1301 | 1 s | `sepolia` |
 | `arbitrum` | Arbitrum One | 42161 | 250 ms | |
 | `arbitrumSepolia` | Arbitrum Sepolia | 421614 | 250 ms | |
 | `polygon` | Polygon | 137 | 2 s | |
@@ -53,6 +55,13 @@ the block it was deployed in. `mainnet` and `sepolia` also have the ENS universa
 [`local`](/reference/chain/#a-local-chain): every anvil is chain 31337, so the answers read on
 one are kept by its transport, never by chain. A test that starts its own anvil reads its own
 contracts, at an address an earlier test used too.
+
+### The OP Stack
+
+`base`, `optimism`, `unichain` and their test networks are each a
+[`Chain.OpStack`](/reference/chain/#opstack): they hold the addresses of their portal and of
+their bridge on the chain they settle on. That is what
+[deposits and withdrawals](/reference/op-stack/) need.
 
 ### A chain that is not here
 
@@ -112,6 +121,10 @@ vp run @ethect/core#verify:chains
     <Case when="`0x`">there was no code one block before</Case>
     <Request to="other" label="a node of the chain" method="eth_getCode(address, blockCreated)" />
     <Case when="some code">the contract was deployed in that block</Case>
+    <Case when="the contract is there from the first block">block 0 alone is asked</Case>
+  </Phase>
+  <Phase when="for each chain of the OP Stack, on the chain it settles on">
+    <Request to="other" label="a node of that chain" method="eth_call">the portal names its `SystemConfig`, which names the portal, the bridge and the id of the chain: each has to be the one that is here</Request>
   </Phase>
   <Phase when="for the block time">
     <Request to="other" label="a node of the chain" method="eth_getBlockByNumber">the latest block, and the one a thousand blocks before: the time between two blocks</Request>
