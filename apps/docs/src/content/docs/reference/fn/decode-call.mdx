@@ -16,7 +16,7 @@ import { Eth } from "@ethect/core/rpc";
 const describe = (hash: Hash.Hash) =>
   Effect.gen(function* () {
     const transaction = yield* Eth.getTransactionByHash(hash);
-    if (transaction === null) return "No such transaction";
+    if (transaction?.input === undefined) return "No calldata to read";
     const call = yield* Fn.decodeCall([Erc20.transfer, Erc20.approve], transaction.input);
     return `${call.name}: ${call.args[0]}`; // "transfer: 0x7099…"
   });
