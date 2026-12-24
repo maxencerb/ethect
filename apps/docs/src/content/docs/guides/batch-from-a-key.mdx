@@ -77,7 +77,7 @@ ERC-4337 with a signature of your key. It has no owner and stores nothing.
 | `simple7702` | eth-infinitism | yes |
 | `metaMask` | MetaMask | no, only why |
 | `calibur` | Uniswap | no, only why |
-| [`erc7821(address)`](/reference/delegation/batching/#erc7821) | you | no, only why |
+| [one of your own](/guides/your-own-account/) | you | as you write it |
 
 The first three are on Ethereum, Base, OP Mainnet, Arbitrum One and Polygon.
 [`Delegation.batching`](/reference/delegation/batching/#the-contracts) has their addresses and
@@ -320,6 +320,8 @@ On a test chain, the approval and the deposit used this much gas:
 
 ## Next steps
 
+- [Write your own smart account](/guides/your-own-account/): a contract of yours in place of
+  `simple7702`, with a second key that has a limit per day.
 - [`Delegation`](/reference/delegation/): every function, and the contracts it knows.
 - [`Delegation.set`](/reference/delegation/set/#set), [`Tx.delegate`](/reference/tx/options/#delegate)
   and [`Delegation.of`](/reference/delegation/of/): delegate by hand, and read what an account runs.

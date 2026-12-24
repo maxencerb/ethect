@@ -2440,6 +2440,83 @@ export const guides = {
       },
     ],
   },
+  "guides/your-own-account": {
+    question: "How does a second key spend from an account, and stop at a limit?",
+    paths: [
+      {
+        label: "The owner allows it",
+        summary: "One transaction: the account runs the contract, and the bot has a limit.",
+        demo: {
+          api: "Tx.send([limit, ether for gas])",
+          moves: [
+            ["Node", "code of account", "Account", "0x"],
+            ["pack", ["limit 100 USDC", "0.01 ETH"], "Batch", "execute"],
+            ["Node", "run both calls", "Batch", "Both pass"],
+            ["sign", ["BotAccount", "nonce 8"], "Batch", "Authorized"],
+            ["Node", "0x04…, nonce 7", "Account", "0xef0100ef58…"],
+          ],
+        },
+        names: ["Code", "Encode", "Estimate", "Sign", "Send"],
+        steps: [
+          ["Node", "Say that the account runs no code: it has to delegate.", "eth_getCode"],
+          ["Program", "Write both calls as one call of the account to itself.", "execute"],
+          ["Node", "Run the calls as an account that has the code of your contract.", "Estimate"],
+          [
+            "Signer",
+            "Sign the authorization for your contract, then the transaction.",
+            "2 signatures",
+          ],
+          [
+            "Node",
+            "Delegate, set the limit and give the bot ether, in one transaction.",
+            "Type eip7702",
+          ],
+        ],
+      },
+      {
+        label: "The bot pays",
+        summary: "A transaction of the bot, which moves tokens of the owner.",
+        demo: {
+          api: "BotAccount(owner).spend(USDC, shop, 5 USDC)",
+          moves: [
+            ["Node", "code of owner", "Owner", "0xef0100ef58…"],
+            ["Node", "spend, as the bot", "Limit", "5 ≤ 100"],
+            ["sign", ["bot’s key", "nonce 0"], "Payment", "Signed"],
+            ["Node", "0x02…", "Limit", "95 left"],
+          ],
+        },
+        names: ["Code", "Check", "Sign", "Pay"],
+        steps: [
+          ["Node", "Say that the owner still runs a contract.", "eth_getCode"],
+          ["Node", "Run `spend` as the bot: 5 USDC is under the limit.", "eth_estimateGas"],
+          ["Signer", "Sign with the key of the bot. The owner signs nothing.", "1 signature"],
+          ["Node", "Move 5 USDC from the owner to the shop, and count them.", "Transfer"],
+        ],
+      },
+      {
+        label: "Over the limit",
+        summary: "The contract says no before anything is signed.",
+        demo: {
+          api: "BotAccount(owner).spend(USDC, shop, 200 USDC)",
+          moves: [
+            ["Node", "code of owner", "Owner", "0xef0100ef58…"],
+            ["Node", "spend, as the bot", "Revert", "OverTheLimit"],
+            ["test", ["200 USDC", "95 left"], "Payment", "Refused", true],
+          ],
+        },
+        names: ["Code", "Check", "Refuse"],
+        steps: [
+          ["Node", "Say that the owner still runs a contract.", "eth_getCode"],
+          ["Node", "Run `spend` as the bot. It reverts.", "OverTheLimit(left)"],
+          [
+            "Program",
+            "Give the reason, with what is left for today. Nothing was sent.",
+            "TxReverted",
+          ],
+        ],
+      },
+    ],
+  },
   "guides/seed-phrases": {
     question: "How do twelve words become two accounts that send?",
     paths: [

@@ -20,6 +20,8 @@ export const captions = {
     "The same two calls from the same key. Today they are two transactions, each with its signature, and each stands or fails alone. With frames they are one transaction: the key proves, the account accepts, then both calls succeed or none does.",
   OperationPath:
     "Your program makes one operation of its calls, and the owner signs it. The bundler puts it in a transaction. On the chain, the entry point checks the signature and has your account run the calls. The bundler is paid back by the paymaster, or by the account.",
+  AccountCallers:
+    "Your account holds its address, its tokens and its limits, and runs the code of your contract. Your key calls execute, which runs a batch, and limit. The key of the bot calls spend, up to its limit. Anyone else is refused by each of them, and can only send ether or tokens.",
   HydratedCard:
     "What the browser asks for a card of four reads, symbol, decimals, allowance and balanceOf, when it starts and at its next read. With nothing sent, it asks the four in one request, then the balance: 5 calls in 2 requests. Hydrated with what Call.recorded gave at latest, it asks the balance alone each time: 2 calls in 2 requests. Rendered at one block hash with Call.recorded and read at that hash, it asks nothing, then at latest the allowance and the balance in one request: 2 calls in 1 request.",
   WithdrawalDays:
