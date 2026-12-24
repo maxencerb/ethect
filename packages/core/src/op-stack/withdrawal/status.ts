@@ -11,12 +11,13 @@
  *   used since the first read      → Finalized
  *   one the portal takes now       → ReadyToFinalize
  *   one whose game is sound        → ChallengePeriod, with the proof that ends first
+ *   those whose game is not        the latest is said beside what comes: it was refused
  * the games                        candidates.ts
  *   some it can be proved with     → ReadyToProve
  *   none                           → WaitingToProve
  * ```
  */
-import { Effect, Option, Result } from "effect";
+import { DateTime, Effect, Option, Result } from "effect";
 import { all } from "../../call/all.ts";
 import type * as Call from "../../call/Call.ts";
 import { timestamp } from "../../call/state.ts";
@@ -151,11 +152,15 @@ export const status: (
     };
   }
 
+  // every proof there is was made with a game that fell since: the portal takes none at the start
+  const [fallen] = made.toSorted((a, b) => DateTime.Order(b.proof.provenAt, a.proof.provenAt));
+  const refused = fallen !== undefined && { refused: fallen.proof };
   const found = yield* candidates(withdrawal, portal);
   const [game, ...others] = found.games;
-  if (game !== undefined) return { _tag: "ReadyToProve", games: [game, ...others] };
+  if (game !== undefined) return { _tag: "ReadyToProve", games: [game, ...others], ...refused };
   return {
     _tag: "WaitingToProve",
     ...(found.until !== undefined && { until: at(found.until) }),
+    ...refused,
   };
 });

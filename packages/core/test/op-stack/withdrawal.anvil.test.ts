@@ -257,6 +257,9 @@ recorded(
       left.map(({ address }) => address),
       games.slice(1).map(({ address }) => address),
     );
+    const refused = yield* statusOf(withdrawal);
+    assert(refused._tag === "ReadyToProve");
+    assert.deepInclude(refused.refused, { submitter: alice.address, game: games[0].address });
     yield* proven(withdrawal, left);
     const again = waitOf(yield* statusOf(withdrawal));
     assert.strictEqual(again.proof.game, left[0].address);

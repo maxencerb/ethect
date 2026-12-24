@@ -274,6 +274,62 @@ describe("the proofs", () => {
   );
 });
 
+describe("a proof that fell with its claim", () => {
+  const lost: L1.Game = { status: 1 };
+  /** The proof a status says was refused, by its account and the place of its game. */
+  const refusedOf = (status: Withdrawal.Status) => {
+    assert(status._tag === "ReadyToProve" || status._tag === "WaitingToProve", status._tag);
+    return status.refused;
+  };
+
+  it.effect("is said beside the games to prove it with again, and while there is none", () =>
+    Effect.gen(function* () {
+      const proofs = [{ by: account(1), game: 0, at: NOW - HOUR }];
+      const ready = L1.make({ type: SUPER, games: [lost, {}], proofs });
+      const waiting = L1.make({ type: SUPER, games: [lost], proofs });
+      const refused = {
+        submitter: account(1),
+        game: ready.at(0),
+        provenAt: DateTime.makeUnsafe(Number(NOW - HOUR) * 1000),
+      };
+      const again = yield* ready.status(withdrawal);
+      assert.deepStrictEqual(placesOf(again), [1]);
+      assert.deepStrictEqual(refusedOf(again), refused);
+      const later = yield* waiting.status(withdrawal);
+      assert.strictEqual(later._tag, "WaitingToProve");
+      assert.deepStrictEqual(refusedOf(later), refused);
+    }),
+  );
+
+  it.effect("is the latest one, or the one of the account that was named", () =>
+    Effect.gen(function* () {
+      const proofs = [
+        { by: account(1), game: 0, at: NOW - 3n * HOUR },
+        { by: account(2), game: 1, at: NOW - HOUR },
+        { by: account(3), game: 0, at: NOW - 2n * HOUR },
+      ];
+      const l1 = L1.make({ type: SUPER, games: [lost, { blacklisted: true }, {}], proofs });
+      assert.strictEqual(refusedOf(yield* l1.status(withdrawal))?.submitter, account(2));
+      const named = yield* l1.status(withdrawal, { submitter: account(1) });
+      assert.strictEqual(refusedOf(named)?.submitter, account(1));
+      const other = yield* l1.status(withdrawal, { submitter: account(4) });
+      assert.notProperty(other, "refused");
+    }),
+  );
+
+  it.effect("is not said of one nobody proved, nor of a proof that was deleted", () =>
+    Effect.gen(function* () {
+      const proof = { by: account(1), game: 0, at: NOW - HOUR, deleted: true };
+      for (const proofs of [[], [proof]]) {
+        const status = yield* L1.make({ type: SUPER, games: [lost, {}], proofs }).status(
+          withdrawal,
+        );
+        assert.notProperty(status, "refused");
+      }
+    }),
+  );
+});
+
 describe("changes", () => {
   it.effect("gives a status once, though the end of the games moves with the clock", () =>
     Effect.gen(function* () {

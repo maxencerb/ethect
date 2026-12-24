@@ -168,7 +168,7 @@ A token starts the same way, with
 step needs, or when to come back. `show` runs at each visit. `next` runs on a click.
 
 <Files>
-```ts title="show.ts" {29}
+```ts title="show.ts" {30}
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -183,7 +183,8 @@ const sentence = (status: Withdrawal.Status): string => {
     case "WaitingToProve":
       return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
     case "ReadyToProve":
-      return "Prove your withdrawal";
+      // the claim it was proved with fell
+      return status.refused ? "Prove your withdrawal again" : "Prove your withdrawal";
     case "ChallengePeriod":
       return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
     case "ReadyToFinalize":
@@ -225,7 +226,7 @@ export const next = (withdrawal: Withdrawal.Withdrawal) =>
 | Status | What the page says | Button |
 | --- | --- | --- |
 | `WaitingToProve` | Ready to prove on {`until`} | none |
-| `ReadyToProve` | Prove your withdrawal | Prove, on Ethereum |
+| `ReadyToProve` | Prove your withdrawal, or prove it again when there is a `refused` | Prove, on Ethereum |
 | `ChallengePeriod` | Ready to finish on {`until`} | none |
 | `ReadyToFinalize` | Finish your withdrawal | Finish, on Ethereum |
 | `Finalized` | Finished | none |
@@ -331,7 +332,7 @@ To send all the ether of an account, leave `total` behind. See
 | the L2 takes back the block the withdrawal was in | `WithdrawalUndone`, from `prove` | [start it again](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back). What it moved is still on the L2 |
 | the node of the L2 gives a proof that does not hold | `ProofInvalid`, from `prove` | use another node of the L2. A newer claim does not help |
 | the node keeps too little of the past | the `RpcError` it answered, from `prove` | use another node of the L2 |
-| the claim is proved false after your proof | `ReadyToProve` again | prove once more, with a new claim |
+| the claim is proved false after your proof | `ReadyToProve` again, or `WaitingToProve`, with your proof in `refused` | prove once more, with a new claim |
 | the call at the end of an ether withdrawal reverts | `Finalized` all the same | the call is not made twice, and its ether is lost. Send ether to an address that takes it |
 
 ## Under the hood

@@ -124,11 +124,19 @@ export declare namespace Status {
     readonly _tag: "WaitingToProve";
     /** When there should be one, from the pace of the last ones. Absent when they do not say. */
     readonly until?: DateTime.Utc;
+    /** As for `ReadyToProve`. */
+    readonly refused?: Proof;
   }
   /** It can be proved, with any of these games. The one that lets it end first is in front. */
   interface ReadyToProve {
     readonly _tag: "ReadyToProve";
     readonly games: readonly [Game, ...Array<Game>];
+    /**
+     * The proof that was made for it and fell with its game: it has to be proved again. The latest
+     * one, or the one of the `submitter` that was named. Absent when nobody proved it yet, and
+     * when the proof was deleted since, which anyone can do once its game was lost.
+     */
+    readonly refused?: Proof;
   }
   /** It was proved, and the claim it was proved with can still be disputed, or was settled a moment ago. */
   interface ChallengePeriod {

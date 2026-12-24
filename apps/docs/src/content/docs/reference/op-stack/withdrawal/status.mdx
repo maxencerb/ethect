@@ -10,7 +10,7 @@ step needs, or when to come back.
 
 ## Usage
 
-```ts {30}
+```ts {31}
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -25,7 +25,8 @@ const sentence = (status: Withdrawal.Status): string => {
     case "WaitingToProve":
       return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
     case "ReadyToProve":
-      return "Prove your withdrawal";
+      // the claim it was proved with fell
+      return status.refused ? "Prove your withdrawal again" : "Prove your withdrawal";
     case "ChallengePeriod":
       return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
     case "ReadyToFinalize":
@@ -71,8 +72,8 @@ type of one of them.
 
 | `_tag` | Holds | Means |
 | --- | --- | --- |
-| `"WaitingToProve"` | `until?` | no claim covers its block yet. `until` is when one should, from the pace of the last ones |
-| `"ReadyToProve"` | `games` | it can be proved, with any of [these](#game). The one that lets it end first is in front |
+| `"WaitingToProve"` | `until?`, `refused?` | no claim covers its block yet. `until` is when one should, from the pace of the last ones |
+| `"ReadyToProve"` | `games`, `refused?` | it can be proved, with any of [these](#game). The one that lets it end first is in front |
 | `"ChallengePeriod"` | `proof`, `until?`, `resolved` | it is proved, and has to wait. `until` is absent while the claim is disputed |
 | `"ReadyToFinalize"` | `proof` | it can be finalised, with [this proof](#proof) |
 | `"Paused"` | | the portal is paused: nothing is proved nor finalised |
@@ -84,6 +85,10 @@ type of one of them.
   claim can still be disputed, and a dispute moves `until`.
 - For `WaitingToProve` it is an estimate.
 - On Base, a claim is settled after the one it builds on. If that one is late, `until` is too early.
+
+`refused` is the [proof](#proof) that was made already and fell with its claim: the user paid for it,
+and has to prove again. It is the latest one, or the one of `submitter`. It is absent when nobody
+proved the withdrawal, and once someone deleted that proof on Ethereum, which anyone can do.
 
 ## Game
 
@@ -151,7 +156,7 @@ It fails with what `status` fails with.
 - **The delays are read, not known.** A chain that changes them, or the kind of its games, needs
   no new version of your program.
 - **A proof is good only with a claim that stands.** When the claim falls, the status goes back to
-  `ReadyToProve`, or to `WaitingToProve`.
+  `ReadyToProve`, or to `WaitingToProve`, with the proof that fell in `refused`.
 - **It reads Ethereum alone.** When a reorganization of the L2 takes the withdrawal back, the status
   still becomes `ReadyToProve`. [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back)
   reads the L2, and fails with `WithdrawalUndone`.
