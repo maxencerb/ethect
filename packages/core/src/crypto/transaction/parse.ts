@@ -5,7 +5,7 @@ import type { TransactionError } from "../errors.ts";
 import * as Rlp from "../Rlp.ts";
 import type { Signature } from "../Signature.ts";
 import type { Parsed, Unsigned } from "../Transaction.ts";
-import { layouts, problemOf, type Type, unsupported } from "./layouts.ts";
+import { layouts, problemOf, type Type, typeOfByte, unsupported } from "./layouts.ts";
 import { readers, uint, unreadable } from "./read.ts";
 import * as V from "./v.ts";
 
@@ -13,13 +13,12 @@ import * as V from "./v.ts";
 const typeOf = (bytes: Uint8Array): Result.Result<Type, TransactionError> => {
   const [first] = bytes;
   if (first === undefined) return unreadable("There are no bytes to read");
-  if (first >= 0xc0) return Result.succeed("legacy");
+  const type = typeOfByte(first);
+  if (type !== undefined) return Result.succeed(type);
   const name = Hex.fromBytes(bytes.subarray(0, 1));
-  if (first >= 0x80) return unreadable(`${name} starts neither a type nor a list`);
-  const type = (Object.keys(layouts) as Array<Type>).find(
-    (type) => layouts[type].envelope[0] === first,
-  );
-  return type === undefined ? unsupported(name, "read") : Result.succeed(type);
+  return first >= 0x80
+    ? unreadable(`${name} starts neither a type nor a list`)
+    : unsupported(name, "read");
 };
 
 /** What the end of the list says: who signed, and in a legacy transaction for which chain. */
@@ -45,12 +44,15 @@ const endingOf = (
     const v = yield* uint(type === "legacy" ? "v" : "yParity", first);
     const r = yield* uint("r", second);
     const s = yield* uint("s", third);
+    // what is signed for a chain ends with it and two zeros (EIP-155)
+    if (type === "legacy" && r === 0n && s === 0n) {
+      return { chain: { chainId: Number(v) }, signature: undefined };
+    }
+    if (r === 0n || s === 0n) return yield* unreadable("The r or the s of the signature is zero");
     if (type !== "legacy") {
       if (v > 1n) return yield* unreadable(`yParity is ${v}, and not 0 or 1`);
       return { signature: { r, s, yParity: v === 0n ? 0 : 1 } };
     }
-    // what is signed for a chain ends with it and two zeros (EIP-155)
-    if (r === 0n && s === 0n) return { chain: { chainId: Number(v) }, signature: undefined };
     const said = V.read(v);
     if (said === undefined) return yield* unreadable(`v is ${v}, which no signature has`);
     const chainId = said.chainId === undefined ? undefined : Number(said.chainId);

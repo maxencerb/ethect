@@ -1,16 +1,16 @@
 ---
 title: Transaction.serialize
-description: Writes a transaction as bytes. With its signature they are what a node takes. Without one they are what is hashed to be signed.
+description: Writes a transaction as bytes. With a signature, the bytes are ready to send. Without one, they are what the account has to sign.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
 
-Writes a transaction as bytes. With its signature they are what a node takes. Without one they
-are what is hashed to be signed.
+Writes a transaction as bytes. With a signature, the bytes are ready to send. Without one, they
+are what the account has to sign.
 
 ## Usage
 
-A transaction written on one machine and signed on another, which has no network.
+Write a transaction on one machine, and sign it on another that is offline.
 
 ```ts {18,26}
 import { Effect } from "effect";
@@ -86,8 +86,8 @@ A transaction before it is signed. What a field may be:
 | `blobVersionedHashes` | `ReadonlyArray<Hash>` | `eip4844`, with one at least |
 | `authorizationList` | [`Authorization.List`](/rpc/types/authorization/) | `eip7702`, with one at least |
 
-One interface holds the five types. What a type needs, and what it has no place for, is checked
-when the bytes are written.
+One interface holds the five types. TypeScript does not check the fields against the type.
+`serialize` does, and fails on one that is missing or does not belong.
 
 ## serializeResult
 
@@ -110,7 +110,8 @@ const bytesOf = (transaction: Transaction.Unsigned, signature: Signature.Signatu
 - **Without a `chainId`, a `legacy` transaction can be sent on every chain.** Whoever has its
   bytes can. Set the `chainId`, unless you want that.
 - **The signature is written as it is.** It is not checked against the transaction or against an
-  account: [`sender`](/reference/transaction/sender/) of the bytes says whose it is.
+  account: [`sender`](/reference/transaction/sender/) of the bytes says whose it is. An `r` or an
+  `s` of zero is refused, since no signature has one.
 - **A field its type has no place for is a failure**, not one that is left out: what you sign is
   what you wrote.
 
@@ -120,6 +121,8 @@ const bytesOf = (transaction: Transaction.Unsigned, signature: Signature.Signatu
 | --- | --- | --- |
 | `Transaction.Error` | `"InvalidField"` | a field is missing, is not one of the type, or holds what does not fit, such as a negative `value` |
 | `Transaction.Error` | `"InvalidField"` | `maxPriorityFeePerGas` is above `maxFeePerGas` |
+| `Transaction.Error` | `"InvalidField"` | an entry of `blobVersionedHashes` does not start with `0x01`, the one version there is |
+| `Transaction.Error` | `"InvalidField"` | the `r` or the `s` of the signature is zero |
 | `Transaction.Error` | `"UnsupportedType"` | `type` is none of [the five](/reference/transaction/#types) |
 
 `error.message` names the field.
@@ -129,5 +132,5 @@ const bytesOf = (transaction: Transaction.Unsigned, signature: Signature.Signatu
 <Trace />
 
 <Requests>
-  <Request to="program">no request: the fields are written as an RLP list, after the byte of the type</Request>
+  <Request to="program">no request: the fields are written as a list in RLP, the encoding Ethereum uses for lists of bytes, after the byte of the type</Request>
 </Requests>

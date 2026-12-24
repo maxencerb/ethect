@@ -11,6 +11,7 @@ import { anvil, everyPushTransport } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as WalletProvider from "../../harness/walletProvider.ts";
+import { fields, parsed } from "../parsed.ts";
 import { over, tagged } from "./scripted.ts";
 
 const ANVIL = 31337;
@@ -97,6 +98,28 @@ anvil("Signer.wallet: one call", (it) => {
           params: [{ from: wire(alice), to: wire(probe), data: data.set(7n), value: "0x0" }],
         },
       ]);
+    }),
+  );
+
+  it.effect("is the call, with the fees of a transaction that was read and given whole", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const signer = yield* over(wallet.provider);
+      const pending = yield* signer.submit({
+        calls: [{ to: bob, data: "0x", value: 5n }],
+        atomic: false,
+        from: alice,
+        chainId: ANVIL,
+        fields: parsed,
+      });
+      const { transactionHash } = yield* Chain.mined((pending as Tx.Transactions).hashes[0]!);
+      const mined = (yield* Eth.getTransactionByHash(transactionHash))!;
+      assert.deepStrictEqual([mined.to, mined.value, mined.input], [bob, 5n, "0x"]);
+      assert.strictEqual(mined.type === "eip1559" && mined.chainId, ANVIL);
+      assert.deepStrictEqual(
+        mined.type === "eip1559" && [mined.gas, mined.maxFeePerGas, mined.maxPriorityFeePerGas],
+        [fields.gas, fields.maxFeePerGas, fields.maxPriorityFeePerGas],
+      );
     }),
   );
 

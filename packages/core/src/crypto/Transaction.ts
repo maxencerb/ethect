@@ -15,7 +15,9 @@ import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { type SignatureError, TransactionError } from "./errors.ts";
+import * as Bytes from "./bytes.ts";
+import { quoted, SignatureError, TransactionError } from "./errors.ts";
+import * as Secp256k1 from "./Secp256k1.ts";
 import * as Signature from "./Signature.ts";
 import * as Encode from "./transaction/encode.ts";
 import * as Parse from "./transaction/parse.ts";
@@ -62,15 +64,16 @@ export const serialize = (
 ): Effect.Effect<Hex.Hex, TransactionError> =>
   Effect.fromResult(serializeResult(transaction, signature));
 
+const unreadable = (message: string) =>
+  Result.fail(new TransactionError({ reason: "InvalidBytes", message }));
+
 /** {@link parse} as a `Result`. */
-export const parseResult = (raw: Hex.Hex): Result.Result<Parsed, TransactionError> =>
-  Result.flatMap(
-    Result.mapError(
-      Hex.toBytesResult(raw),
-      ({ message }) => new TransactionError({ reason: "InvalidBytes", message }),
-    ),
-    Parse.parse,
-  );
+export const parseResult = (raw: Hex.Hex): Result.Result<Parsed, TransactionError> => {
+  const bytes = Bytes.whole(raw);
+  return bytes === undefined
+    ? unreadable(`Expected 0x-prefixed hex with two digits for each byte, got ${quoted(raw)}`)
+    : Parse.parse(bytes);
+};
 
 /**
  * Reads the bytes of a transaction, signed or not. {@link serialize} gives the same bytes back.
@@ -108,17 +111,28 @@ export const senderResult = (
   Result.gen(function* () {
     const { transaction, signature } = yield* parseResult(raw);
     if (signature === undefined) {
+      return yield* unreadable("The transaction is not signed: it has no sender");
+    }
+    // EIP-2: a chain takes the lower of the two `s` a signature can have. Homestead brought it,
+    // before chain ids: a legacy transaction without one may be from a block older than that.
+    if (transaction.chainId !== undefined && signature.s > Secp256k1.order / 2n) {
       return yield* Result.fail(
-        new TransactionError({
-          reason: "InvalidBytes",
-          message: "The transaction is not signed: it has no sender",
+        new SignatureError({
+          message:
+            "The s of the signature is in the upper half of the order of the curve: a chain takes the lower one",
         }),
       );
     }
     return yield* Signature.recoverResult(yield* digestResult(transaction), signature);
   });
 
-/** The account that signed the bytes of a transaction: the one it is from. */
+/**
+ * The account that signed the bytes of a transaction: the one it is from.
+ *
+ * It fails on a signature no chain takes: one whose `s` is in the upper half of the order of the
+ * curve (EIP-2). A legacy transaction without a chain id is let through, since a block from
+ * before that rule may hold one.
+ */
 export const sender = (
   raw: Hex.Hex,
 ): Effect.Effect<Address.Address, TransactionError | SignatureError> =>

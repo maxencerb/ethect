@@ -222,6 +222,14 @@ optional, and one left `undefined` is not set.
 | `accessList` | [`AccessList.AccessList`](/rpc/types/access-list/) | the addresses and slots it touches |
 | `type` | `"legacy" \| "eip2930" \| "eip1559" \| "eip4844" \| "eip7702"`, or a chain's own | the transaction type |
 
+A transaction that [`Transaction.parse`](/reference/transaction/parse/) read can be given whole:
+the call is then sent with its fees, its gas and its nonce. Where it goes, its value, its data
+and its chain stay those of the call.
+
+No signer sends an `"eip4844"` or an `"eip7702"` transaction from its fields. They fail with
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) and the reason `"signing"`, before
+anything is asked. So does a transaction read from bytes that holds blobs or authorizations.
+
 ## Behavior
 
 - **It does not wait.** It returns when the signer has handed the calls to the network: in a

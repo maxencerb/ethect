@@ -30,6 +30,8 @@ const ending = (
     );
   }
   const { r, s, yParity } = signature;
+  // two zeros are what a legacy transaction ends with before it is signed
+  if (r === 0n || s === 0n) return invalid("The r and the s of a signature are above zero");
   return Result.all([
     quantity("v", type === "legacy" ? V.write(chain, yParity) : yParity),
     quantity("r", r),

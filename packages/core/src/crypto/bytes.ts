@@ -2,6 +2,7 @@
  * Bytes, as the signing primitives build them: joined, read from hex, and
  * written from the integers a transaction holds.
  */
+import { Result } from "effect";
 import * as Hex from "../primitives/Hex.ts";
 
 /** No byte at all. */
@@ -43,6 +44,13 @@ export const fromDigits = (digits: string, start = 0): Uint8Array => {
 /** The bytes of a hex string of exactly `size` bytes, or `undefined` when it is anything else. */
 export const sized = (hex: unknown, size: number): Uint8Array | undefined =>
   Hex.isHex(hex) && hex.length === 2 + size * 2 ? fromDigits(hex, 2) : undefined;
+
+/**
+ * The bytes of hex with two digits for each of them, or `undefined` for anything else. Half a
+ * byte would be read as if a zero stood before it, and not be what was given.
+ */
+export const whole = (hex: Hex.Hex): Uint8Array | undefined =>
+  hex.length % 2 === 0 ? Result.getOrUndefined(Hex.toBytesResult(hex)) : undefined;
 
 /**
  * A non-negative integer as big-endian bytes with no leading zero, which makes

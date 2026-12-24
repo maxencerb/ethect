@@ -25,6 +25,12 @@ export class SignatureError extends Data.TaggedError("SignatureError")<{
   readonly message: string;
 }> {}
 
+/** What a message shows of a value it was given: its first hundred characters. */
+export const quoted = (given: unknown): string => {
+  const text = String(given);
+  return text.length > 100 ? `${text.slice(0, 100)}…` : text;
+};
+
 /** Bytes that are not the RLP of one item. `message` says at which byte, and why. */
 export class RlpError extends Data.TaggedError("RlpError")<{
   readonly message: string;

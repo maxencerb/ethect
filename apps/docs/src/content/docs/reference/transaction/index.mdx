@@ -6,37 +6,46 @@ description: Reads the bytes of a transaction, writes them, and says who signed 
 Reads the bytes of a transaction, writes them, and says who signed them. It is arithmetic: no
 node, and no service.
 
-```ts {15-16}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, type Hex, Transaction, Transport } from "@ethect/core";
+Use it to check a transaction someone else signed, or to have one signed on another machine. To
+send a transaction, use [`Tx.send`](/reference/tx/send/): it does all of this for you.
+
+```ts {7-8}
+import { Effect } from "effect";
+import { type Hex, Transaction } from "@ethect/core";
+
+/** What a user signed, read before you do anything with it. */
+const inspect = (raw: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(raw);
+    const from = yield* Transaction.sender(raw);
+    return { from, to: transaction.to, value: transaction.value, chainId: transaction.chainId };
+  });
+```
+
+## Relay what a user signed
+
+Read the bytes first, and send only what you agreed to pay for or to pass on.
+
+```ts {14-17}
+import { Data, Effect } from "effect";
+import { Address, type Hex, Transaction } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
-
-const Node = Transport.bare(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
 
 // the one contract this relay sends to
 const ROUTER = Address.makeUnsafe("0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af");
 
-/** Sends what a user signed, once it is read: for this chain, and for this contract. */
+class NotRelayed extends Data.TaggedError("NotRelayed") {}
+
 const relay = (raw: Hex.Hex) =>
   Effect.gen(function* () {
     const { transaction } = yield* Transaction.parse(raw);
-    const from = yield* Transaction.sender(raw);
     if (transaction.chainId !== mainnet.id || transaction.to !== ROUTER) {
-      return { from, sent: undefined };
+      return yield* new NotRelayed();
     }
-    return { from, sent: yield* Eth.sendRawTransaction(raw) };
-  }).pipe(Effect.provide(Node));
+    return yield* Eth.sendRawTransaction(raw);
+  });
 ```
-
-```ts
-import { Transaction } from "@ethect/core";
-```
-
-To send a transaction, use [`Tx.send`](/reference/tx/send/). It fills the fees, the gas and the
-nonce, signs, and writes the bytes for you. This module is for bytes that come from elsewhere,
-or that go elsewhere.
 
 ## Exports
 
@@ -58,22 +67,23 @@ A transaction has one of five types. Its type decides which fields it has.
 
 | `type` | First byte | Chosen when | Own fields |
 | --- | --- | --- | --- |
-| `"legacy"` | none: it starts with its list | `gasPrice` is set, and no `accessList` | `gasPrice` |
-| `"eip2930"` | `0x01` | `gasPrice` and `accessList` are set | `gasPrice`, `accessList` |
-| `"eip1559"` | `0x02` | nothing below fits: the default | `maxFeePerGas`, `maxPriorityFeePerGas`, `accessList` |
+| `"legacy"` | none: it starts with its list | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and no `accessList` | `gasPrice` |
+| `"eip2930"` | `0x01` | `gasPrice` is set, with no `maxFeePerGas` or `maxPriorityFeePerGas`, and an `accessList` | `gasPrice`, `accessList` |
+| `"eip1559"` | `0x02` | no other row fits: the default | `maxFeePerGas`, `maxPriorityFeePerGas`, `accessList` |
 | `"eip4844"` | `0x03` | `blobVersionedHashes` is set | those of `"eip1559"`, `maxFeePerBlobGas`, `blobVersionedHashes` |
 | `"eip7702"` | `0x04` | `authorizationList` is set | those of `"eip1559"`, `authorizationList` |
 
 `parse` always names the `type`. When you write a transaction you can leave it out: it is
 chosen from the fields, as the table says. A `type` you set is the one used.
 
-The type of a chain's own, such as the deposits of the OP Stack, is not one of them. It fails
-with the reason `"UnsupportedType"`.
+Types that only one chain has, such as OP Stack deposits, are not read: they fail with
+`"UnsupportedType"`.
 
 ## Failures
 
 Each function fails with `Transaction.Error`. It has a `reason`, and a `message` that names the
-field or the byte.
+field or the byte. `sender` also fails with [`Signature.Error`](/reference/signature/#failures),
+when no key gives the signature.
 
 | `reason` | When |
 | --- | --- |

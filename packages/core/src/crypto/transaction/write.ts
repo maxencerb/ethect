@@ -3,12 +3,10 @@ import { Result } from "effect";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import * as Bytes from "../bytes.ts";
-import { TransactionError } from "../errors.ts";
+import { quoted, TransactionError } from "../errors.ts";
 import type * as Rlp from "../Rlp.ts";
 import type { Unsigned } from "../Transaction.ts";
-import type { Field } from "./layouts.ts";
-
-const MAX_UINT256 = 2n ** 256n - 1n;
+import { BLOB_VERSION, type Field } from "./layouts.ts";
 
 /** No byte at all: zero, or the `to` of a deployment. */
 export const empty = Uint8Array.of();
@@ -17,26 +15,28 @@ export const empty = Uint8Array.of();
 export const invalid = (message: string) =>
   Result.fail(new TransactionError({ reason: "InvalidField", message }));
 
-/** An integer as RLP writes it: big-endian with no leading zero, and zero as no byte at all. */
+/**
+ * An integer as RLP writes it: big-endian with no leading zero, and zero as no byte at all.
+ * `size` is the bytes its field has room for.
+ */
 export const quantity = (
   name: string,
   value: bigint | number | undefined,
+  size: number = 32,
 ): Result.Result<Uint8Array, TransactionError> => {
   if (value === undefined) return invalid(`${name} is missing`);
-  const fits =
-    typeof value === "bigint"
-      ? value >= 0n && value <= MAX_UINT256
-      : Number.isSafeInteger(value) && value >= 0;
-  return fits
-    ? Result.succeed(Bytes.fromUint(BigInt(value)))
-    : invalid(`${name} is not an unsigned integer its field can hold: ${value}`);
+  const isInteger = typeof value === "bigint" || Number.isSafeInteger(value);
+  const bytes = isInteger && value >= 0 ? Bytes.fromUint(BigInt(value)) : undefined;
+  return bytes !== undefined && bytes.length <= size
+    ? Result.succeed(bytes)
+    : invalid(`${name} is not an unsigned integer its field can hold: ${quoted(value)}`);
 };
 
 /** An integer given as hex, whatever zeros it starts with: the `r` and `s` of an authorization. */
 const scalar = (name: string, hex: Hex.Hex): Result.Result<Uint8Array, TransactionError> => {
   const digits = Hex.isHex(hex) ? hex.slice(2).replace(/^0+/, "") : undefined;
   return digits === undefined || digits.length > 64
-    ? invalid(`${name} is not an integer of 32 bytes in 0x-prefixed hex: ${hex}`)
+    ? invalid(`${name} is not an integer of 32 bytes in 0x-prefixed hex: ${quoted(hex)}`)
     : Result.succeed(Bytes.fromDigits(digits.length % 2 === 0 ? digits : `0${digits}`));
 };
 
@@ -48,7 +48,7 @@ const sized = (
 ): Result.Result<Uint8Array, TransactionError> => {
   const bytes = Bytes.sized(hex, size);
   return bytes === undefined
-    ? invalid(`${name} is not ${size} bytes of 0x-prefixed hex: ${hex}`)
+    ? invalid(`${name} is not ${size} bytes of 0x-prefixed hex: ${quoted(hex)}`)
     : Result.succeed(bytes);
 };
 
@@ -72,6 +72,14 @@ const each = <A>(
 
 const word = (name: string, hex: Hex.Hex) => sized(name, hex, 32);
 
+/** The name of a blob: 32 bytes, the first of them its version (EIP-4844). */
+const versioned = (name: string, hex: Hex.Hex): Result.Result<Uint8Array, TransactionError> =>
+  Result.flatMap(word(name, hex), (bytes) =>
+    hex.startsWith(BLOB_VERSION)
+      ? Result.succeed(bytes)
+      : invalid(`${name} is no versioned hash, which starts with ${BLOB_VERSION}: ${hex}`),
+  );
+
 /** `[address, [storage keys]]`. */
 const access = (
   name: string,
@@ -82,7 +90,10 @@ const access = (
   return Result.map(each(`${name}.storageKeys`, storageKeys, word), (keys) => [at.success, keys]);
 };
 
-/** `[chainId, address, nonce, yParity, r, s]`. */
+/**
+ * `[chainId, address, nonce, yParity, r, s]`, each as wide as a node reads it. One no account
+ * signed is written too: a chain mines it, and passes over it.
+ */
 const authorization = (
   name: string,
   signed: NonNullable<Unsigned["authorizationList"]>[number],
@@ -90,8 +101,8 @@ const authorization = (
   Result.all([
     quantity(`${name}.chainId`, signed.chainId),
     sized(`${name}.address`, signed.address, 20),
-    quantity(`${name}.nonce`, signed.nonce),
-    quantity(`${name}.yParity`, signed.yParity),
+    quantity(`${name}.nonce`, signed.nonce, 8),
+    quantity(`${name}.yParity`, signed.yParity, 1),
     scalar(`${name}.r`, signed.r),
     scalar(`${name}.s`, signed.s),
   ]);
@@ -115,7 +126,9 @@ export const item = (
     case "blobVersionedHashes":
       return transaction.blobVersionedHashes === undefined
         ? invalid(`${field} is missing`)
-        : each(field, transaction.blobVersionedHashes, word);
+        : each(field, transaction.blobVersionedHashes, versioned);
+    case "gas":
+      return quantity(field, transaction.gas, 8);
     default:
       return quantity(field, transaction[field]);
   }

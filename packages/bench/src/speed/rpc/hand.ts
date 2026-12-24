@@ -69,8 +69,8 @@ const accessListEntry = (value: unknown) => {
 const authorization = (value: unknown) => {
   const entry = object(value);
   return {
-    chainId: quantityNumber(entry.chainId),
-    nonce: quantityNumber(entry.nonce),
+    chainId: quantity(entry.chainId),
+    nonce: quantity(entry.nonce),
     address: address(entry.address),
     yParity: quantityNumber(entry.yParity),
     r: hex(entry.r),
