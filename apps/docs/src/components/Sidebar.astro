@@ -48,8 +48,10 @@ const [guides, ...packages] = parts.map(({ title, note, groups }) => {
       packages.map(({ title, note, entries }) => (
         <details class="menu-package" data-group={title} open={section === title || (!reference && title === 'Reference')}>
           <summary>
-            <span>{title === 'Reference' ? 'Core API' : title}</span>
-            <code translate="no">{note}</code>
+            <span class="menu-package-name">
+              <span>{title === 'Reference' ? 'Core API' : title}</span>
+              <code translate="no">{note}</code>
+            </span>
             <PeakIcon name="chevron" size={16} />
           </summary>
           <SidebarList {entries} path={title} />
