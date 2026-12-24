@@ -3,7 +3,15 @@ import { Deferred, Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { FrameSigner, FrameTx, Prover } from "../../src/experimental.ts";
 import { EXPIRY_VERIFIER } from "../../src/experimental/frames/protocol.ts";
-import { Blob, type Hex, Signer, type Transport, Tx } from "../../src/index.ts";
+import {
+  Blob,
+  Block,
+  type Hex,
+  type RpcError,
+  Signer,
+  type Transport,
+  Tx,
+} from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import { alice, at, bob, CHAIN, key } from "./node.ts";
 import * as Node from "./node.ts";
@@ -695,6 +703,21 @@ describe("a signer of frame transactions: what a broadcast of the program took",
     }),
   );
 
+  it.live("does not answer for what replaced it: that one goes back to the node", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const mine = relay();
+      yield* Effect.gen(function* () {
+        const first = yield* mine.through(Tx.submit(pay("a1")));
+        const second = yield* Tx.submit(pay("a2"), { fields: { nonce: 0 } });
+        node.forget();
+        assert.deepStrictEqual(yield* status(second), { _tag: "pending" });
+        assert.lengthOf(node.waiting(), 1);
+        assert.deepStrictEqual(yield* status(first), { _tag: "pending" });
+      }).pipe(on(node));
+    }),
+  );
+
   it.live("what the node had goes back to the node, whoever waits for it", () =>
     Effect.gen(function* () {
       const node = Node.make();
@@ -847,11 +870,167 @@ describe("a signer of frame transactions: where one stands", () => {
       // another layer: another signer, which sent nothing
       assert.deepStrictEqual(yield* status(pending).pipe(on(node)), { _tag: "pending" });
       node.forget();
-      const error = yield* status(pending).pipe(on(node), Effect.flip);
-      assert.instanceOf(error, Signer.Error);
-      assert.strictEqual(error.reason, "Unknown");
       const other = { ...(pending as Tx.Handle), kind: "eip5792" };
       assert.instanceOf(yield* status(other).pipe(on(node), Effect.flip), Signer.Error);
+    }),
+  );
+});
+
+describe("a signer of frame transactions: nobody has it any more", () => {
+  const UNDERPRICED = { code: -32000, message: "transaction underpriced" };
+  /** Blocks a second apart: hours of the test's clock are over in a moment. */
+  const slowly = Effect.provideService(Block.Interval, "1 second");
+
+  /** A wait that is on its way, and what it ends with. */
+  const waitFor = (pending: Tx.Pending) =>
+    Effect.forkChild(Effect.flip(Tx.wait(pending)), { startImmediately: true });
+
+  it.effect("the node refuses it for good: lost after two minutes, with what the node said", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.forget();
+        node.refuseAll(UNDERPRICED);
+        const wait = yield* waitFor(pending);
+        yield* TestClock.adjust("119 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        yield* TestClock.adjust("10 seconds");
+        const error = yield* Fiber.join(wait);
+        assert.instanceOf(error, Tx.Lost);
+        assert.strictEqual(error.reason, "unknownBatch");
+        assert.deepStrictEqual(error.pending, pending);
+        assert.isFalse(Tx.isOutcome(error));
+        const { cause } = error;
+        assert.instanceOf(cause, Signer.Error);
+        assert.include(cause.message, "refuses it now: ");
+        assert.include(cause.message, "underpriced");
+        assert.include(cause.message, "Tx.fields({ nonce: 0 })");
+        assert.strictEqual((cause.cause as RpcError.RpcError)._tag, "RpcError");
+
+        // the program may sign its calls again: these bytes are not sent any more
+        node.refuseAll();
+        const sent = node.taken().length;
+        assert.strictEqual((yield* Effect.flip(Tx.wait(pending)))._tag, "TxLost");
+        yield* Tx.submit(pay("a2"));
+        assert.deepStrictEqual(
+          node
+            .taken()
+            .slice(sent)
+            .map(({ nonce, frames }) => [nonce, frames[1]!.target]),
+          [[0n, at("a2")]],
+        );
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  it.effect("the node takes it again in the meantime: the two minutes start over", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        const lose = () => {
+          node.forget();
+          node.refuseAll(UNDERPRICED);
+        };
+        lose();
+        const wait = yield* waitFor(pending);
+        yield* TestClock.adjust("110 seconds");
+        node.refuseAll();
+        yield* TestClock.adjust("10 seconds");
+        assert.lengthOf(node.waiting(), 1);
+        lose();
+        yield* TestClock.adjust("110 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        yield* TestClock.adjust("20 seconds");
+        assert.strictEqual((yield* Fiber.join(wait))._tag, "TxLost");
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  it.effect("the node does not say whether it takes it: the same, and the next one waits", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"));
+        node.forget();
+        node.refuseAll({ code: -32005, message: "rate limit exceeded" });
+        const wait = yield* waitFor(pending);
+        const next = yield* Effect.forkChild(Tx.submit(pay("a2")), { startImmediately: true });
+        yield* TestClock.adjust("119 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        assert.isUndefined(next.pollUnsafe());
+        assert.strictEqual(new Set(node.asked("eth_sendRawTransaction").flat()).size, 1);
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual((yield* Fiber.join(wait))._tag, "TxLost");
+        yield* Fiber.interrupt(next);
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  it.effect("after a reload, the node alone can say: the same two minutes", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const pending = yield* Tx.submit(pay("a1")).pipe(on(node));
+      node.forget();
+      // another signer, which sent nothing
+      yield* Effect.gen(function* () {
+        const wait = yield* waitFor(pending);
+        yield* TestClock.adjust("119 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        yield* TestClock.adjust("10 seconds");
+        const error = yield* Fiber.join(wait);
+        assert.instanceOf(error, Tx.Lost);
+        assert.strictEqual(error.reason, "unknownBatch");
+        assert.include(error.message, "this signer did not send it");
+        assert.lengthOf(node.taken(), 1);
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  it.effect("a broadcast of the program took it: it is on its way until its nonce is used", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      const kept: Array<Hex.Hex> = [];
+      const send: Tx.Broadcast["send"] = (raw) => {
+        kept.push(raw);
+        return Effect.succeed(ok(FrameTx.hashResult(ok(FrameTx.parseResult(raw)))));
+      };
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1")).pipe(
+          Effect.provideService(Tx.Broadcast, { send }),
+        );
+        const wait = yield* waitFor(pending);
+        yield* TestClock.adjust("1 hour");
+        assert.isUndefined(wait.pollUnsafe());
+        assert.deepStrictEqual(node.taken(), []);
+        node.restore(kept[0]!);
+        node.replace();
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual((yield* Fiber.join(wait))._tag, "TxDropped");
+      }).pipe(slowly, on(node));
+    }),
+  );
+
+  it.effect("one that was replaced stands and falls with what took its place", () =>
+    Effect.gen(function* () {
+      const node = Node.make();
+      yield* Effect.gen(function* () {
+        const first = yield* Tx.submit(pay("a1"));
+        yield* Tx.submit(pay("a2"), { fields: { nonce: 0, maxFeePerGas: 10n ** 11n } });
+        const wait = yield* waitFor(first);
+        yield* TestClock.adjust("1 hour");
+        assert.isUndefined(wait.pollUnsafe());
+        node.forget();
+        node.refuseAll(UNDERPRICED);
+        yield* TestClock.adjust("119 seconds");
+        assert.isUndefined(wait.pollUnsafe());
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual((yield* Fiber.join(wait))._tag, "TxLost");
+        // the replacement alone was sent again
+        const [, ...others] = node.taken();
+        assert.isTrue(others.every(({ frames }) => frames[1]!.target === at("a2")));
+      }).pipe(slowly, on(node));
     }),
   );
 });
