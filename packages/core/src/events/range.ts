@@ -16,19 +16,21 @@ import * as Refusals from "./refusals.ts";
  * refused a range.
  *
  * - `width`: how many blocks the next piece asks for.
- * - `threshold`: the width that worked after the last refusal. From there on
- *   a piece is only a little wider than the one before.
- * - `most`: the most one piece asks for: what the program said, or what the
- *   node said it reads at once.
+ * - `most`: the most one piece asks for, as the program said.
+ * - `learned`: the most the node reads at once, as it said or as a refusal let
+ *   guess. It is forgotten after a while: another node may answer now.
  */
 export interface Pace {
   readonly width: bigint | undefined;
-  readonly threshold: bigint | undefined;
   readonly most: bigint | undefined;
+  readonly learned: { readonly most: bigint; readonly pieces: number } | undefined;
 }
 
 /** Nothing is known of the node: a range is asked for at once. */
-export const unknown: Pace = { width: undefined, threshold: undefined, most: undefined };
+export const unknown: Pace = { width: undefined, most: undefined, learned: undefined };
+
+/** After how many pieces what was learned of a node is forgotten: one refusal in as many is cheap. */
+const memory = 100;
 
 /** The most blocks one request asks for, when the program says so. */
 export const Most: Context.Reference<bigint | undefined> = Context.Reference<bigint | undefined>(
@@ -36,51 +38,52 @@ export const Most: Context.Reference<bigint | undefined> = Context.Reference<big
   { defaultValue: () => undefined },
 );
 
-/** `maxRange` as a number of blocks: a whole one, from 1 on. None for what is no number of blocks. */
+/** `maxRange` as a number of blocks: a whole one, from 1 on. Anything else is no limit. */
 export const mostOf = (maxRange: number | undefined): bigint | undefined =>
-  maxRange === undefined || !Number.isFinite(maxRange)
+  maxRange === undefined || !Number.isFinite(maxRange) || maxRange < 1
     ? undefined
-    : BigInt(Math.max(1, Math.floor(maxRange)));
+    : BigInt(Math.floor(maxRange));
 
 /** The pace a range starts with: at once, or no wider than the program says. */
 export const starting = (most: bigint | undefined): Pace => ({
   width: most,
-  threshold: undefined,
   most,
+  learned: undefined,
 });
 
 const least = (a: bigint, b: bigint | undefined) => (b === undefined || a < b ? a : b);
 
 /**
- * After a piece as wide as the pace allowed was read: the next one is wider.
- *
- * The first width that works after a refusal is a threshold. Below it the next
- * piece is twice as wide. From it on, an eighth wider: the node refused a
- * width not far above, and is asked for it again one step at a time. Never
- * more than what the node said it reads.
+ * After a piece as wide as the pace allowed was read: the next one is an eighth wider. The node
+ * refused a width not far above, and is asked for it again one step at a time. Never more than
+ * the program said, nor, until it is forgotten, more than what was learned of the node.
  */
-const widened = ({ width, threshold = width, most }: Pace): Pace => {
-  if (width === undefined || threshold === undefined) return unknown;
-  const wider = width < threshold ? width * 2n : width + (width / 8n || 1n);
-  return { width: least(wider, most), threshold, most };
+const widened = ({ width, most, learned }: Pace): Pace => {
+  if (width === undefined) return unknown;
+  const kept =
+    learned === undefined || learned.pieces >= memory
+      ? undefined
+      : { ...learned, pieces: learned.pieces + 1 };
+  return { width: least(least(width + (width / 8n || 1n), most), kept?.most), most, learned: kept };
 };
 
 /**
- * After the node refused `asked` blocks: the next piece is half as wide, and
- * the width that then works is the threshold.
+ * After the node refused `asked` blocks: the next piece is half as wide.
  *
- * - Refused for the number of blocks: that many are never asked for again.
+ * - Refused for the number of blocks: that many are not asked for again until it is forgotten.
  *   When the node says its limit, the pieces are that wide at once.
- * - Any other refusal is taken as too many logs in these blocks: this piece is
- *   narrower, and the next ones grow back.
+ * - Refused for the number of blocks, with a limit that these blocks keep: it says nothing of
+ *   the next pieces. This one is narrower, and the next ones grow back.
+ * - Any other refusal is taken as too many logs in these blocks: the same.
  */
 export const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => {
   const half = asked / 2n;
   const blocks = Refusals.of(refusal);
-  if (blocks === undefined) return { width: half, threshold: undefined, most: pace.most };
+  if (blocks === undefined) return { ...pace, width: half };
   const { limit } = blocks;
-  const most = limit !== undefined && limit >= 1n && limit < asked ? limit : half;
-  return { width: most, threshold: undefined, most };
+  if (limit !== undefined && limit >= asked) return { ...pace, width: half };
+  const most = limit !== undefined && limit >= 1n ? limit : half;
+  return { ...pace, width: most, learned: { most, pieces: 0 } };
 };
 
 /**

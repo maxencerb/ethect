@@ -91,6 +91,23 @@ describe("maxRange", () => {
     }),
   );
 
+  it.effect("is never forgotten, unlike what a node said", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 1000 });
+      node.limits.maxRange = 3;
+      node.limits.refusal = "query exceeds max block range 3";
+      const filter = { address, fromBlock: 0n, toBlock: 999n, maxRange: 4 } as const;
+      yield* Ev.logs(Transfer, filter).pipe(over(node));
+      const widths = ranges(node).map((range) => {
+        const [from, to] = range.split("..").map(Number);
+        return to! - from! + 1;
+      });
+      assert.strictEqual(Math.max(...widths), 4);
+      // the node is asked for one more block again now and then, and never for more than was said
+      assert.strictEqual(widths.filter((width) => width === 4).length, 4);
+    }),
+  );
+
   it.effect("Ev.pages gives pages no wider, with no refusal to learn from", () =>
     Effect.gen(function* () {
       const node = withLogs();
@@ -136,7 +153,11 @@ describe("maxRange", () => {
           return ranges(node);
         });
       assert.deepStrictEqual(yield* asked(2.9), ["0..1", "2..2"]);
-      assert.deepStrictEqual(yield* asked(0), ["0..0", "1..1", "2..2"]);
+      assert.deepStrictEqual(yield* asked(1), ["0..0", "1..1", "2..2"]);
+      // what is no number of blocks is no limit: an environment variable left empty is 0
+      for (const none of [Number(""), 0.5, -1]) {
+        assert.deepStrictEqual(yield* asked(none), ["0..2"]);
+      }
       assert.deepStrictEqual(yield* asked(Number.POSITIVE_INFINITY), ["0..2"]);
       assert.deepStrictEqual(yield* asked(Number.NaN), ["0..2"]);
     }),
