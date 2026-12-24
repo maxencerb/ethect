@@ -8,7 +8,7 @@ Coinbase Wallet with a passkey, at `@ethect/core/coinbase`: the wallet at `keys.
 const Coinbase = CoinbaseWallet.layer({
   metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
   chains: [base],
-}).pipe(Layer.provide(KeyValueStore.layerStorage(() => localStorage)));
+}).pipe(Layer.provide(Wallets.storage));
 
 const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
   Layer.provideMerge(Coinbase),

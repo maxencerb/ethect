@@ -10,9 +10,8 @@ installs nothing: a click opens a popup, and they approve there with a passkey, 
 fingerprint. Your app holds no key. Add it to the wallets of your app:
 
 <Files>
-```ts title="wallets.ts" {9,10,13,16}
+```ts title="wallets.ts" {8,9,12,15}
 import { Layer } from "effect";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -23,7 +22,7 @@ const Coinbase = CoinbaseWallet.layer({
   chains: [base], // the account starts on the first one
 }).pipe(
   // a reload keeps the account
-  Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
+  Layer.provide(Wallets.storage),
 );
 
 export const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
@@ -104,8 +103,7 @@ own: no test opens `keys.coinbase.com`. Try connecting, signing and sending with
 before you ship.
 :::
 
-**Build these layers in the browser only.** A server has no `localStorage` to give them.
-`ethect.tsx` builds nothing on a server. A program that reads on one has
+**A server has no wallet.** `ethect.tsx` builds nothing there. A program that reads on one has
 [layers of its own](/guides/ssr/#reading-on-the-server), with no wallet in them.
 
 ## When the popup does not work
@@ -141,9 +139,9 @@ export function PopupButton() {
 }
 ```
 
-Mount it once, near the root of the page. While it is mounted, a blocked request waits for one of
-the two buttons. Without it, the request fails at once, with a message that says the popup was
-blocked.
+Mount it near the root of the page, or in what you show while a wallet is asked. It has one second
+to come up: a blocked request then waits for one of the two buttons. Without it, the request fails
+after that second, with a message that says the popup was blocked.
 
 ### The page cuts it off
 
@@ -162,9 +160,8 @@ A page without this header has nothing to change.
 Coinbase's extension is called Coinbase Wallet too: a user who has it sees two rows with one name. In
 `wallets.ts`, name this one:
 
-```ts title="wallets.ts" {15-19}
+```ts title="wallets.ts" {14-18}
 import { Layer } from "effect";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -172,7 +169,7 @@ import { CoinbaseWallet } from "@ethect/core/coinbase";
 const Coinbase = CoinbaseWallet.layer({
   metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
   chains: [base],
-}).pipe(Layer.provide(KeyValueStore.layerStorage(() => localStorage)));
+}).pipe(Layer.provide(Wallets.storage));
 
 export const Sources = Wallets.all(
   Wallets.browser,
@@ -243,7 +240,7 @@ speaks the wallet's protocol, and needs no browser.
     <Request to="program" method="window.open">before anything is waited for</Request>
     <Case when="the browser refuses">
       <Case when="`CoinbaseWallet.blocked` is listened to">waits for `open` or `cancel`</Case>
-      <Case when="it is not" fails="`SignerError`">at once</Case>
+      <Case when="it is not" fails="`SignerError`">after one second</Case>
     </Case>
     <Request to="wallet" label="popup">who the page is: its name, its icon, its address, its chains</Request>
     <Request to="wallet" label="popup" method="handshake">the first time: each side gives its public key</Request>
