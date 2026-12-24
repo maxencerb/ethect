@@ -18,5 +18,7 @@ const transfers = yield* Ev.logs(Erc20.Transfer, { args: { to: me }, fromBlock }
 const tokens = transfers.filter(({ log }) => log.address !== Ev.ether);
 ```
 
-- Several calls sent with a local key, and `Tx.simulate` with `eth_simulateV1`, give each call enough gas for the slots it adds and clears again. The fork makes a new slot five times dearer, and half as much again as what a call used was no longer enough. On a chain that runs the fork, this is one more `eth_simulateV1`.
+A `gas` you set yourself is used as it is. The fork makes a new slot five times dearer: the first transfer of a token to someone no longer fits `gas: 80_000n`. Measure such limits again.
+
+- Several calls sent with a local key, and `Tx.simulate` with `eth_simulateV1`, give each call enough gas for the slots it adds and clears again. Half as much again as what a call used was no longer enough. On a chain that runs the fork, this is one more `eth_simulateV1`.
 - `Eth.getBlockAccessList` reads what geth answers. Its fields have other names there, and the call failed with a `CodecError`.

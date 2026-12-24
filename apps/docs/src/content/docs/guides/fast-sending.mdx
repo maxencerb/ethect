@@ -32,7 +32,7 @@ const Bot = Layer.unwrap(
 
 // Every field set: nothing is estimated, so nothing is asked before the send.
 const fields = {
-  gas: 60_000n,
+  gas: 200_000n,
   maxFeePerGas: 50n * 10n ** 9n, // the most you pay per gas, base fee included
   maxPriorityFeePerGas: 2n * 10n ** 9n,
 };
@@ -81,6 +81,9 @@ set it is one.
   one block leave together.
 - **A gas limit that is set is not checked.** A call that would revert is no longer found
   before it is sent: it is mined, reverts, and costs its gas.
+- **Leave room in a limit you write.** What is not used is not paid. Since the Glamsterdam fork,
+  on mainnet from 26 January 2027, a call that fills an empty slot costs about 90,000 gas more, as
+  the first transfer of a token to someone does. A limit measured before may be too low.
 
 ## The trigger
 

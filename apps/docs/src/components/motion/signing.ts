@@ -1243,10 +1243,10 @@ export const signing = {
         label: "Fields set",
         summary: "Keep the supplied fields and sign without submitting.",
         demo: {
-          api: "Signer.signTransaction → gas: 80_000n",
+          api: "Signer.signTransaction → gas: 200_000n",
           moves: [
             ["store", "mainnet", "Chain", "1"],
-            ["pack", ["gas 80000", "nonce 7", "fees"], "Nonce", "7"],
+            ["pack", ["gas 200000", "nonce 7", "fees"], "Nonce", "7"],
             ["sign", "nonce 7", "Raw", "0x02…cd"],
             ["store", "0x02…cd", "Raw", "0x02…cd"],
           ],
@@ -1256,8 +1256,8 @@ export const signing = {
           ["Transport", "Supply the chain ID for the encoded call.", "Transport.chainId"],
           [
             "Signer",
-            "Use the supplied nonce, `80_000n` gas and both fee fields as given.",
-            "Gas: 80_000n",
+            "Use the supplied nonce, `200_000n` gas and both fee fields as given.",
+            "Gas: 200_000n",
           ],
           [
             "Signer",
