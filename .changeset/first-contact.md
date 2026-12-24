@@ -39,4 +39,15 @@ Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is mi
 
 In an editor, the list after `Tx.`, `Call.`, `Transport.`, `Signer.` or `Connection.` says what each name is: `Option: …`, `Layer: …`, `Transport: …`, `Wrap: …`, `Error: …`, `Service: …`, `Schema: …`, `List: …`, `Reference: …`, or what it does.
 
+A receipt has a name, and an editor shows it by that name. `Tx.Receipt` is the type, beside `Tx.send`:
+
+```ts
+const receipt = yield* Tx.send(token.transfer(to, amount));
+// Tx.Receipt, where all its fields were spelled out
+
+const blockOf = (receipt: Tx.Receipt) => receipt.blockNumber;
+```
+
+`Log`, `Block`, `Header` and each type of `Transaction` of `@ethect/core/rpc` have theirs too. The error of a program that lacks a layer is a few lines, and its last one names the layer.
+
 **Breaking.** A test that compares one of these messages compares the tag instead, or the new words.

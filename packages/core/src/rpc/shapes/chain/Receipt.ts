@@ -42,4 +42,5 @@ export const schema = Schema.Struct({
   operatorFeeConstant: nullish(Quantity.schema),
   daFootprintGasScalar: nullish(Quantity.schema),
 });
-export type Receipt = typeof schema.Type;
+/** The receipt of a transaction, decoded: what executing it did. */
+export interface Receipt extends Schema.Schema.Type<typeof schema> {}

@@ -19,7 +19,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type * as Authorizations from "../rpc/shapes/chain/Authorization.ts";
-import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as Shape from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
@@ -38,6 +38,7 @@ export {
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
 export { fromJson, toJson } from "./json.ts";
+export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export { batch, capabilities, confirmations, delegate, fields, from, value } from "./options.ts";
 export { plan } from "./plan.ts";
 export { receipt } from "./receipt.ts";
@@ -298,7 +299,7 @@ export interface RevertedEncoded {
   readonly _tag: "TxReverted";
   readonly reason: ReasonEncoded;
   readonly call?: number;
-  readonly receipts: ReadonlyArray<(typeof Receipt.schema)["Encoded"]>;
+  readonly receipts: ReadonlyArray<(typeof Shape.schema)["Encoded"]>;
   readonly outOfGas?: true;
   readonly cause?: RpcError.Encoded;
 }

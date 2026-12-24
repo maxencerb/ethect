@@ -62,3 +62,10 @@ export const receiptFor = <const C extends Calls>(hash: `0x${string}`, calls: C)
 export const sendOne = <A, E>(call: Call.Call<A, E>) => Tx.send(call);
 export const costOf = <const C extends Calls>(calls: C) => Tx.estimate(calls);
 export const sendAll = <const C extends Calls>(calls: C) => Tx.send(calls);
+
+// a receipt has a name where it is sent
+export const gasOf = (receipts: ReadonlyArray<Tx.Receipt>) =>
+  receipts.reduce((total, { gasUsed }) => total + gasUsed, 0n);
+export const firstOf = (receipts: ReadonlyArray<Tx.Receipt>) => receipts[0];
+// and by its name it is still the data it was
+export const rowOf = (receipt: Tx.Receipt): Record<string, unknown> => receipt;
