@@ -1,7 +1,10 @@
 /**
  * A Safe: an account that is a contract, for which several owners sign.
  *
- * Its owners sign one after the other, and what waits for them is in a `SafeQueue`:
+ * {@link signer} makes it the signer of a program: `Tx.submit` then signs as one of its owners,
+ * and executes at once when that is enough, or leaves the transaction to the others in a
+ * `SafeQueue`. The functions under it are the same work one step at a time, for a program that
+ * shows a transaction to a person, asks several of them, or has no service to leave it with.
  *
  * | The step            | Needs                  | Does                                                   |
  * | ------------------- | ---------------------- | ------------------------------------------------------ |
@@ -11,8 +14,9 @@
  * | `propose`           | the queue              | leaves it to the other owners                          |
  * | `waiting`           | the queue, the node    | what the owners still have to sign or execute          |
  * | `execute`           | whoever pays, the node | runs it, with the signatures it has                    |
+ * | `status`, `changes` | the queue, the node    | where it stands                                        |
  */
-import { type DateTime, Effect, type Option } from "effect";
+import { type DateTime, type Duration, Effect, type Layer, type Option, type Stream } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Contracts from "../contract/Contract.ts";
 import type * as Fn from "../contract/Fn.ts";
@@ -37,6 +41,8 @@ import * as Propose from "./propose.ts";
 import type * as SafeQueue from "./SafeQueue.ts";
 import * as Sign from "./sign.ts";
 import * as Signatures from "./signatures.ts";
+import * as Signers from "./signer.ts";
+import * as Standing from "./status.ts";
 import * as Transactions from "./transaction.ts";
 
 export { SafeError, SafeError as Error } from "../internal/safeError.ts";
@@ -227,7 +233,7 @@ export const sign: (
 
 /**
  * Leaves a transaction and its signatures to the other owners. One that the queue has already gets
- * the signatures that are new. It gives what `Tx.wait` takes.
+ * the signatures that are new. It gives what `Tx.wait` and {@link status} take.
  */
 export const propose: (
   transaction: Transaction,
@@ -246,7 +252,7 @@ export const waiting: (
   SafeQueue.SafeQueue | Call.Reader | Transport.Transport
 > = Propose.waiting;
 
-/** The nonce after the last transaction that waits. */
+/** The nonce after the last transaction that waits: where {@link signer} puts the next one. */
 export const nextNonce: (
   safe: Address.Address,
 ) => Effect.Effect<
@@ -282,7 +288,7 @@ export const execute: (
 
 // --- where it stands --------------------------------------------------------------
 
-/** What the handle of a transaction says without asking anything. */
+/** What the pending of a {@link signer} says without asking anything. */
 export interface Submitted {
   readonly safe: Address.Address;
   readonly chainId: number;
@@ -295,8 +301,79 @@ export interface Submitted {
   readonly execution?: Tx.Pending;
 }
 
-/** What the handle of a transaction says. None for the pending of another signer. */
+/** What the pending of a {@link signer} says. None for the pending of another signer. */
 export const submitted: (pending: Tx.Pending) => Option.Option<Submitted> = Handle.submitted;
+
+/**
+ * Where a transaction stands: from the node once it is executed, whoever did it, and from the
+ * queue while owners have to sign. What a {@link signer} gave, or the transaction itself.
+ */
+export const status: (
+  transaction: Tx.Pending | Transaction,
+) => Effect.Effect<
+  Status,
+  SafeError | SafeQueueError | Transport.UnknownChain | Transport.Error,
+  SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Standing.status;
+
+/**
+ * Where a transaction stands now, then each time it changes: an owner signs, someone executes it.
+ * It ends with the last state: executed, failed or replaced.
+ *
+ * It goes on when the queue or the node do not answer, and asks less and less often, down to once a
+ * minute.
+ */
+export const changes: (
+  transaction: Tx.Pending | Transaction,
+  options?: {
+    /** How often it is asked. Default: 15 seconds. */
+    readonly every?: Duration.Input;
+  },
+) => Stream.Stream<
+  Status,
+  SafeError | SafeQueueError | Transport.UnknownChain | Transport.Error,
+  SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Standing.changes;
+
+// --- the signer of a program --------------------------------------------------------
+
+/** Who signs for the Safe. */
+export interface SignerOptions {
+  /** Which account of the signer. Default: its first one that owns the Safe. */
+  readonly owner?: Address.Address;
+}
+
+/**
+ * A Safe as the signer of a program: `Signer.address` is the Safe, and `Tx.submit` signs as one of
+ * its owners, the signer this layer is given.
+ *
+ * - One signature is enough: the owner sends the transaction, and pays for it.
+ * - More are needed: it is signed, and left in the `SafeQueue` for the other owners.
+ *
+ * Several calls are always one transaction, all or nothing. Its nonce is the one after the last
+ * transaction that waits. `Tx.fields({ nonce })` takes the place of one that waits.
+ */
+export const signer: (
+  safe: Address.Address,
+  options?: SignerOptions,
+) => Layer.Layer<
+  Signer.Signer | Signer.Sender,
+  never,
+  Signer.Signer | Signer.Sender | SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Signers.signer;
+
+/**
+ * {@link signer}, for an owner that sends nothing: a key in a KMS, or one that holds no ether.
+ * Every transaction is signed and left in the queue, also when one signature is enough.
+ */
+export const proposer: (
+  safe: Address.Address,
+  options?: SignerOptions,
+) => Layer.Layer<
+  Signer.Signer | Signer.Sender,
+  never,
+  Signer.Signer | SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Signers.proposer;
 
 // --- by hand ------------------------------------------------------------------------
 
