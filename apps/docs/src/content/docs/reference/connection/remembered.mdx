@@ -107,7 +107,8 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
 ## Behavior
 
 - **It starts when the layer is built**: the first time your runtime runs something. If that is a
-  signature, it waits for the wallet of the last visit.
+  signature, it waits for `reconnect` to end: for the wallet of the last visit, and for the user when
+  the wallet around the page asks them. It fails if they pick another wallet meanwhile.
 - **On a server it is `Connection.layer()`.** Where there is no `document` it reads nothing, writes
   nothing and asks no wallet, so a server can import the same file.
 - **A wallet that is late or locked is still remembered.** The price: a wallet that was uninstalled
@@ -115,11 +116,15 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
   is there and says nothing takes up to 4.
 - **In a frame of another site, the cookie is partitioned.** An app that Safe opens is in
   one. A browser drops the usual cookie there, so `remembered` writes one with
-  `SameSite=None; Secure; Partitioned` once it sees that. Give `partitioned` or `sameSite` to decide it yourself.
-- **In a sandboxed frame, nothing is remembered.** The page has no cookies there. It connects all the
-  same.
-- **Two tabs share one cookie, and the last to change writes it.** After a disconnection in one tab,
-  a change of account in the wallet has the other tab write the connection again.
+  `SameSite=None; Secure; Partitioned` once it sees that. To decide it yourself, give `partitioned`, or
+  `sameSite` as `"lax"` or `"strict"`. Such a cookie needs HTTPS, or localhost. Safari has them since 26.2.
+- **An app can move to `partitioned: true`.** The usual cookie it had is read once, then deleted: a
+  browser keeps the two apart, and would read the old one first.
+- **In a sandboxed frame without `allow-same-origin`, nothing is remembered.** The page has no cookies
+  there. It connects all the same.
+- **Two tabs share one cookie.** A tab writes what its user does there. What its wallet says is written
+  as long as the cookie names that wallet: a wallet that goes away in one tab does not take away the
+  wallet picked in another.
 - **The cookie proves nothing.** Anyone can write one. To know who the user is,
   [have them sign](/reference/signer/sign-message/), and check the signature on your server.
 
@@ -134,5 +139,6 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
   </Phase>
   <Phase when="each change of the state">
     <Request to="program">writes the cookie, if it changes. No request</Request>
+    <Case when="another tab wrote another wallet there, and the user did nothing in this one">the cookie stays</Case>
   </Phase>
 </Requests>

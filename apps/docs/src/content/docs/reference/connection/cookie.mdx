@@ -98,6 +98,11 @@ Connection.fromCookie(null); // { status: "disconnected" }: no cookie at all
 Connection.fromCookie("connection=%7B%22v%2"); // { status: "disconnected" }: cut
 ```
 
+:::caution[In a `<script>` tag]
+The `id` of a wallet comes from the cookie as it is, and may hold `</script>`. A framework that passes
+`initial` to the browser escapes it, as React does. In a tag you write yourself, escape `<` as `\u003c`.
+:::
+
 A framework that hands you the value of one cookie, already decoded, has done this part: give
 that value to [`Connection.fromJson`](/reference/connection/json/#fromjson).
 
@@ -194,9 +199,14 @@ Whether another site that links to yours, or embeds it, has the cookie sent.
 - **Type:** `boolean`
 - **Default:** `false`
 
-For a page in a frame of another site, where a browser drops any other cookie. The cookie is kept
-for the site around alone. It is always written with `SameSite=None; Secure`, whatever the other
-options say.
+For a page in a frame of another site, where a browser drops any other cookie. The browser keeps one
+for each site that frames the page, apart from the one of its own tab. It is always written with
+`SameSite=None; Secure`, whatever the other options say.
+
+It does not take the place of a usual cookie of the same name: a browser may have both, and the older
+one is read first. An app that moves to `partitioned: true` deletes the usual one, by writing it once
+more with `partitioned: false` and `maxAge: 0`. [`Connection.remembered`](/reference/connection/remembered/)
+does it for you.
 
 The options of the cookie have a type of their own, `Connection.CookieOptions`.
 

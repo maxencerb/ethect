@@ -5,18 +5,23 @@ import { Connection, Signer, Wallets } from "../../src/index.ts";
 import { alice, asked, bob, gives, wallet as scripted, wire } from "../signer/wallet/scripted.ts";
 import { announcing, app, listed, turn, until } from "./app.ts";
 
-/** `document`, as far as a cookie goes: a jar, and every text it was given. */
+/**
+ * `document`, as far as a cookie goes: a jar, and every text it was given. A partitioned cookie is
+ * another one than the usual cookie of the same name, and the older of the two is read first.
+ */
 const browser = (held: Record<string, string> = {}) => {
   const jar = new Map(Object.entries(held));
   const written: Array<string> = [];
   const document = {
     get cookie() {
-      return [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+      return [...jar].map(([name, value]) => `${name.replace("|", "")}=${value}`).join("; ");
     },
     set cookie(text: string) {
       written.push(text);
       const [, name, value] = /^([^=]*)=([^;]*)/.exec(text)!;
-      jar.set(name!, value!);
+      const key = text.includes("; Partitioned") ? `${name}|` : name!;
+      if (text.includes("; Max-Age=0;")) jar.delete(key);
+      else jar.set(key, value!);
     },
   };
   return { document, written };
@@ -95,6 +100,19 @@ describe("Connection.remembered, in a frame", () => {
     }),
   );
 
+  it.effect('of another site, does so for `sameSite: "none"` too', () =>
+    Effect.gen(function* () {
+      const written = yield* framed((cookie) => cookie.includes("Partitioned"));
+      yield* visits({ sameSite: "none" });
+      assert.deepStrictEqual(written, [
+        `refused ${Connection.toCookie({ status: "disconnected" }, { sameSite: "none" })}`,
+        Connection.toCookie({ status: "disconnected" }, partitioned),
+        Connection.toCookie(connecting, partitioned),
+        Connection.toCookie(connected, partitioned),
+      ]);
+    }),
+  );
+
   it.effect("of its own site, writes the usual one", () =>
     Effect.gen(function* () {
       const written = yield* framed(() => true);
@@ -104,6 +122,58 @@ describe("Connection.remembered, in a frame", () => {
         Connection.toCookie(connecting),
         Connection.toCookie(connected),
       ]);
+    }),
+  );
+
+  it.effect("writes the one that is read, when its browser has both", () =>
+    Effect.gen(function* () {
+      let keeps = "Partitioned";
+      yield* framed((cookie) => cookie.includes(keeps));
+      yield* visits();
+      // from now on, it keeps the usual one too
+      keeps = "";
+      const wallets = Wallets.of([listed("one", willing())]);
+      yield* Effect.gen(function* () {
+        yield* until("connected");
+        yield* Connection.disconnect;
+        yield* turn;
+      }).pipe(visit(wallets));
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "one" });
+      }).pipe(visit(wallets));
+    }),
+  );
+
+  it.effect("ends the usual cookie once its options ask for the other", () =>
+    Effect.gen(function* () {
+      const written = yield* framed(() => true);
+      yield* visits();
+      written.length = 0;
+      const wallets = Wallets.of([listed("one", willing())]);
+      // the connection is not lost on the way
+      yield* Effect.gen(function* () {
+        yield* until("connected");
+        yield* turn;
+        assert.include(written[0], "Max-Age=0; SameSite=None; Secure");
+        assert.isTrue(written.slice(1).every((cookie) => cookie.includes("; Partitioned")));
+        yield* Connection.disconnect;
+        yield* turn;
+      }).pipe(visit(wallets, partitioned));
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "one" });
+      }).pipe(visit(wallets, partitioned));
+    }),
+  );
+
+  it.effect("with both, starts from the one its options ask for", () =>
+    Effect.gen(function* () {
+      yield* framed(() => true);
+      const { document } = globalThis as unknown as { document: { cookie: string } };
+      document.cookie = Connection.toCookie(connected);
+      document.cookie = Connection.toCookie({ status: "disconnected", left: "one" }, partitioned);
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "one" });
+      }).pipe(visit(Wallets.of([]), partitioned));
     }),
   );
 
@@ -262,6 +332,18 @@ describe("Connection.remembered: what the cookie has", () => {
         yield* turn;
       }).pipe(visit(Wallets.of([listed("one", locked())])));
       assert.deepStrictEqual<unknown>(held(), stored);
+    }),
+  );
+
+  it.effect("the wallet the user left: a disconnect after it keeps it", () =>
+    Effect.gen(function* () {
+      const { held } = yield* holding({ status: "disconnected", left: "one" });
+      const provider = willing();
+      const wallets = Wallets.of([{ ...listed("one", provider), host: true }]);
+      yield* Effect.andThen(Connection.disconnect, turn).pipe(visit(wallets));
+      assert.deepStrictEqual<unknown>(held(), { ...none, left: "one" });
+      yield* turn.pipe(visit(wallets));
+      assert.deepStrictEqual(asked(provider), []);
     }),
   );
 
@@ -521,6 +603,124 @@ describe("Connection.remembered", () => {
         yield* turn;
         assert.deepStrictEqual(yield* Connection.get, connected);
       }).pipe(visit(Wallets.of([wallet])));
+    }),
+  );
+});
+
+describe("Connection.remembered, in two tabs", () => {
+  /** A tab: the layer over these wallets, on the `document` of the test. */
+  const tab = (...wallets: ReadonlyArray<Wallets.Wallet>) =>
+    Effect.map(
+      Layer.build(Connection.remembered().pipe(Layer.provideMerge(Wallets.of(wallets)))),
+      (services) => ({
+        run: <A, E>(effect: Effect.Effect<A, E, Connection.Connection>) =>
+          Effect.andThen(Effect.tap(Effect.provide(effect, services), turn), Effect.void),
+        state: Effect.provide(Connection.get, services),
+      }),
+    );
+  const refusing = scripted({
+    eth_requestAccounts: () => Effect.fail({ code: 4001, message: "No" }),
+  });
+  /** Two tabs connected to "one", each through a provider of its own, and what the next visit finds. */
+  const both = Effect.gen(function* () {
+    const { document } = browser({ connection: cookieOf(connected) });
+    yield* page(document);
+    const behind = willing();
+    const first = yield* tab(listed("one", behind));
+    yield* first.run(until("connected"));
+    const second = yield* tab(listed("one", willing()));
+    yield* second.run(until("connected"));
+    return { behind, first, second, next: () => Connection.fromCookie(document.cookie) };
+  });
+  const two = listed("two", willing([wire.bob]));
+  const foundTwo = { ...connected, status: "reconnecting", wallet: "two", accounts: [bob] };
+
+  it.effect("the wallet picked in one stays, whatever the wallet of the other says", () =>
+    Effect.gen(function* () {
+      const events = [
+        ["accountsChanged", []],
+        ["accountsChanged", [wire.bob]],
+        ["chainChanged", "0xa"],
+      ] as const;
+      for (const [event, payload] of events) {
+        yield* Effect.gen(function* () {
+          const { behind, first, next, second } = yield* both;
+          yield* second.run(Connection.connect(two));
+          behind.emit(event, payload);
+          yield* turn;
+          // the tab itself follows its wallet
+          assert.notDeepEqual(yield* first.state, connected);
+          assert.deepStrictEqual<unknown>(next(), foundTwo);
+        }).pipe(Effect.scoped);
+      }
+    }),
+  );
+
+  it.effect("the session of a phone ends in both, and the wallet that took its place stays", () =>
+    Effect.gen(function* () {
+      const { document } = browser({ connection: cookieOf(connected) });
+      yield* page(document);
+      const providers = [willing(), willing()] as const;
+      const disconnect = Effect.sync(() => {
+        for (const provider of providers) provider.emit("accountsChanged", []);
+      });
+      const [first, second] = yield* Effect.forEach(providers, (provider) =>
+        tab({ ...listed("one", provider), disconnect }),
+      );
+      yield* first!.run(until("connected"));
+      yield* second!.run(until("connected"));
+      yield* second!.run(Connection.connect(two));
+      assert.deepStrictEqual(yield* first!.state, { status: "disconnected" });
+      assert.deepStrictEqual<unknown>(Connection.fromCookie(document.cookie), foundTwo);
+    }),
+  );
+
+  it.effect("a wallet refused in the tab that is behind takes nothing away", () =>
+    Effect.gen(function* () {
+      const { behind, first, next, second } = yield* both;
+      yield* second.run(Connection.connect(two));
+      const never = scripted({ eth_requestAccounts: () => Effect.never });
+      yield* first.run(Effect.forkDetach(Connection.connect(listed("three", never))));
+      assert.deepStrictEqual<unknown>(next(), { ...foundTwo, asked: "three" });
+      yield* first.run(Connection.cancel);
+      assert.deepStrictEqual<unknown>(next(), foundTwo);
+      yield* first.run(Effect.exit(Connection.connect(listed("three", refusing))));
+      assert.deepStrictEqual<unknown>(next(), foundTwo);
+      behind.emit("chainChanged", "0xa");
+      yield* turn;
+      assert.deepStrictEqual<unknown>(next(), foundTwo);
+    }),
+  );
+
+  it.effect("what the user does in the tab that is behind is written", () =>
+    Effect.gen(function* () {
+      const acts = [
+        [Connection.disconnect, { status: "disconnected", left: "one" }],
+        [
+          Connection.connect(listed("three", willing())),
+          { ...connected, status: "reconnecting", wallet: "three" },
+        ],
+      ] as const;
+      for (const [act, found] of acts) {
+        yield* Effect.gen(function* () {
+          const { first, next, second } = yield* both;
+          yield* second.run(Connection.connect(two));
+          yield* first.run(act);
+          assert.deepStrictEqual<unknown>(next(), found);
+        }).pipe(Effect.scoped);
+      }
+    }),
+  );
+
+  it.effect("a wallet that both tabs have is followed by both", () =>
+    Effect.gen(function* () {
+      const { behind, next } = yield* both;
+      behind.emit("chainChanged", "0xa");
+      yield* turn;
+      assert.deepInclude(next(), { wallet: "one", chainId: 10 });
+      behind.emit("accountsChanged", []);
+      yield* turn;
+      assert.deepStrictEqual(next(), { status: "disconnected" });
     }),
   );
 });

@@ -89,8 +89,9 @@ export interface CookieOptions {
   /** Default `"lax"`. */
   readonly sameSite?: "strict" | "lax" | "none";
   /**
-   * For a page in a frame of another site, where a browser drops any other cookie: it is kept
-   * for the site around alone. Always with `sameSite: "none"`, and so over HTTPS. Default `false`.
+   * For a page in a frame of another site, where a browser drops any other cookie. It keeps one for
+   * each site that frames the page, apart from the one of its own tab. Always with
+   * `sameSite: "none"`, and so over HTTPS. Default `false`.
    */
   readonly partitioned?: boolean;
 }

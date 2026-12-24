@@ -33,11 +33,11 @@ const named = (name: string | undefined): string =>
 /** What percent-encoding writes, and nothing else: a value with a quote or a brace was not. */
 const ENCODED = /^[\w\-.!~*'()%]*$/;
 
-/** The value of the first cookie called `name`, as it is in the text. */
-const valueOf = (cookies: string, name: string): Option.Option<string> =>
+/** The value of the first cookie of that name, as it is in the text. */
+export const valueOf = (cookies: string, name: string | undefined): Option.Option<string> =>
   Arr.findFirst(cookies.split(";"), (pair) => {
     const at = pair.indexOf("=");
-    return at !== -1 && pair.slice(0, at).trim() === name
+    return at !== -1 && pair.slice(0, at).trim() === named(name)
       ? Option.some(pair.slice(at + 1).trim())
       : Option.none();
   });
@@ -46,6 +46,8 @@ const valueOf = (cookies: string, name: string): Option.Option<string> =>
  * Reads the connection in the text of cookies: `document.cookie` in a browser,
  * the `Cookie` header on a server. Never fails and never throws: with no such
  * cookie, or one that is not what `toCookie` writes, it is `disconnected`.
+ *
+ * The id of a wallet is as the cookie has it: escape `<` to write the state in a `<script>` tag.
  */
 export const fromCookie = (
   cookies: string | null | undefined,
@@ -56,7 +58,7 @@ export const fromCookie = (
 ): Disconnected | Reconnecting =>
   Option.some(cookies).pipe(
     Option.filter((text): text is string => typeof text === "string"),
-    Option.flatMap((text) => valueOf(text, named(options.name))),
+    Option.flatMap((text) => valueOf(text, options.name)),
     Option.filter((value) => ENCODED.test(value)),
     Option.flatMap(decode),
     Option.getOrUndefined,
