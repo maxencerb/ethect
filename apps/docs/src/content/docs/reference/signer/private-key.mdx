@@ -127,6 +127,9 @@ once.
   anything is asked of the signer.
 - **What `fields` sets is used as it is.** The rest is asked of the node: the fees once
   for all the calls, then the gas. See [Under the hood](#under-the-hood).
+- **It asks for a fifth more gas than the estimate.** The block that mines a call may ask more
+  of it than the last one did. What is not used is not paid, and the account has to hold it:
+  [`Tx.GasMargin`](/reference/tx/gas-margin/) says how much, and changes it.
 - **Nothing is signed for a call that would revert.** The estimate finds it, and `submit`
   fails with `Signer.Estimate.Reverted`, which holds the revert data.
 - **Several calls are several transactions**, with nonces in a row. They are not atomic: a
@@ -165,13 +168,13 @@ Signing happens in the process. Everything else is asked of the `Transport` in c
   <Phase when="`submit({ calls, from, chainId, fields })`">
     <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
     <Case when="the fees, unless set: one estimate for all the calls">
-      <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction</Request>
+      <Request to="node" method='eth_getBlockByNumber("latest")'>its base fee. None: `eth_gasPrice`, and a legacy transaction. And its gas limit, which no transaction goes above</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
       <Case when="a node without that method">`eth_gasPrice` less the base fee, and never less than zero</Case>
     </Case>
     <Case when="the gas, unless set">
       <Case when="one call">
-        <Request to="node" method="eth_estimateGas" />
+        <Request to="node" method="eth_estimateGas">and a fifth more. A plain transfer keeps its 21,000</Request>
       </Case>
       <Case when="several">
         <Request to="node" method="eth_simulateV1">of the sequence: what each call used, and half as much again</Request>

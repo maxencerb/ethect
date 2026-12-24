@@ -956,6 +956,73 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/gas-margin": {
+    question: "Why ask for more gas than was measured?",
+    paths: [
+      {
+        label: "With the margin",
+        summary: "The call needs a little more in its own block, and has it.",
+        demo: {
+          api: "Vault.withdraw → Tx.send",
+          moves: [
+            ["Node", "estimateGas", "Estimate", "100_000"],
+            ["pack", ["100_000", "+ 20%"], "Limit", "120_000"],
+            ["Node", "108_000 used", "Receipt", "Success"],
+          ],
+        },
+        names: ["Estimate", "Limit", "Mined"],
+        steps: [
+          ["Node", "Measure the withdrawal on the last block.", "eth_estimateGas"],
+          ["Signer", "Add a fifth, and sign with that limit.", "Gas + 20%"],
+          [
+            "Node",
+            "A deposit came first: the call uses more than was measured, and goes through.",
+            "Mined receipt",
+          ],
+        ],
+      },
+      {
+        label: "Without it",
+        summary: "The same call with the estimate as its limit runs out of gas.",
+        demo: {
+          api: "Tx.GasMargin → 0",
+          moves: [
+            ["Node", "estimateGas", "Estimate", "100_000"],
+            ["store", "100_000", "Limit", "100_000"],
+            ["Node", "100_000 used", "Receipt", "Out of gas", true],
+          ],
+        },
+        names: ["Estimate", "Limit", "Failed"],
+        steps: [
+          ["Node", "Measure the withdrawal on the last block.", "eth_estimateGas"],
+          ["Signer", "Sign with the estimate as it is.", "Gas as measured"],
+          [
+            "Node",
+            "The call needs 108,000 and stops at 100,000. The fee is paid all the same.",
+            "TxReverted, outOfGas",
+          ],
+        ],
+      },
+      {
+        label: "Several calls",
+        summary: "What a call used says less than what it needs: a refund is added first.",
+        demo: {
+          api: "Tx.send([approve, deposit])",
+          moves: [
+            ["Node", "simulate × 2", "Gas used", "40k · 60k"],
+            ["pack", ["40k · 60k", "× 1.25"], "Needed", "50k · 75k"],
+            ["pack", ["50k · 75k", "+ 20%"], "Limits", "60k · 90k"],
+          ],
+        },
+        names: ["Simulate", "Refund", "Margin"],
+        steps: [
+          ["Node", "Run both calls in order with `eth_simulateV1`.", "eth_simulateV1"],
+          ["Signer", "Add a fourth: the most a refund can hide.", "Used + 25%"],
+          ["Signer", "Add the fifth of `Tx.GasMargin`: half as much again in all.", "Gas + 50%"],
+        ],
+      },
+    ],
+  },
   "reference/tx/plan": {
     question: "How many steps will the signer need?",
     paths: [

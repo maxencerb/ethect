@@ -79,6 +79,9 @@ set it is one.
 - **Leave the nonce to the signer.** It counts without asking: see
   [How nonces are managed](/guides/nonces/). With `Signer.Nonces.pipelined`, several sends of
   one block leave together.
+- **Leave room in a gas limit you set.** It is used as it is. One that is left out is the
+  estimate and [a fifth more](/reference/tx/gas-margin/), and reads the latest block for it when
+  the fees are set.
 - **A gas limit that is set is not checked.** A call that would revert is no longer found
   before it is sent: it is mined, reverts, and costs its gas.
 

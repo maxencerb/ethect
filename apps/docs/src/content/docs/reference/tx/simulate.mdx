@@ -414,4 +414,5 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | any other error | passed on as it is |
 
 The `gas` of `"simulateV1"` is what the node says each call used, and half as much again: a
-refund lowers what is used below what had to be there.
+fourth, since a refund lowers what is used below what had to be there, then the fifth of
+[`Tx.GasMargin`](/reference/tx/gas-margin/#the-limit). A plain transfer is 21,000.

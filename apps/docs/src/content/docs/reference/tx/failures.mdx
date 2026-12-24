@@ -114,7 +114,8 @@ A call reverted: in its block, or before anything was sent.
 | `reason` | `E \| Revert.Revert` | why: one of the errors of the calls, or a plain [`Revert`](/reference/revert/) |
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
-| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas |
+| `outOfGas` | `true`, optional | it was mined and used its whole gas limit: [it ran out of gas](#out-of-gas) |
+| `cause` | [`RpcError`](/reference/errors/rpc-error/), optional | what the node said of a simulated call that failed and did not revert, such as one that ran out of gas |
 | `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
@@ -159,6 +160,39 @@ A revert has no `cause`: its `reason` holds what the node said. What the node sa
 ```text
 The call at index 1 reverted: Reverted without data (the node said: out of gas)
 ```
+
+### Out of gas
+
+A transaction that is mined, fails, and used all the gas it was given ran out of it. `outOfGas`
+is then `true`, and the `message` says it:
+
+```text
+The call at index 0 reverted: it ran out of gas, its transaction used its whole limit
+```
+
+Send it again: the estimate is made anew. When it happens often, raise
+[`Tx.GasMargin`](/reference/tx/gas-margin/).
+
+```ts {6-7}
+import { Effect } from "effect";
+import { type Address, Erc4626, Tx } from "@ethect/core";
+
+const withdraw = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Erc4626(vault).withdraw(amount, me, me).pipe(Tx.send, Effect.retry({
+    times: 1,
+    while: (error) => error._tag === "TxReverted" && error.outOfGas === true,
+  }));
+```
+
+- **`reason` is what the call reverts with when it is run again**, on the block before its own.
+  That is most often nothing: a transaction that runs out of gas gives no revert data. When it
+  is something, the `message` ends with it.
+- **A call inside the transaction can run out alone.** The contract that made it then reverts
+  with gas left: that is a revert, with the reason the contract gives.
+- **Contracts from before Solidity 0.8 use all their gas when an `assert` fails.** It is said the
+  same way.
+- **It is never said on Monad.** A receipt there gives the limit as the gas used, whatever the
+  transaction did.
 
 ### Tx.Reverted.schema
 

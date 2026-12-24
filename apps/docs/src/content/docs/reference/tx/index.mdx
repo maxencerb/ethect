@@ -45,6 +45,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
 | [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send, for an account that cannot pay it too. Sends nothing and needs no signer. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
+| [`Tx.GasMargin`](/reference/tx/gas-margin/) | reference | How much more gas a transaction asks for than was measured. A fifth by default. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | A transaction left the mempool, another one took its nonce, or a wallet gave up on a batch. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |

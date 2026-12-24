@@ -103,7 +103,7 @@ A `Tx.Cost`, in wei:
 | Field | Type | Holds |
 | --- | --- | --- |
 | `fee` | `bigint` | what the calls would cost in the next block. A label shows this one |
-| `maxFee` | `bigint` | the most they can cost with `fields`: the gas limits at the fee caps. The account has to hold it, beside the `value` |
+| `maxFee` | `bigint` | the most they can cost with `fields`: the gas limits, [margin](/reference/tx/gas-margin/) included, at the fee caps. The account has to hold it, beside the `value` |
 | `fields` | [`ReadonlyArray<Tx.Fields>`](/reference/tx/submit/#txfields) | one set per call: the gas limit, the fees, and what you set. For the `fields` of a send |
 
 What the calls transfer, their `value`, is in neither number.
@@ -137,7 +137,11 @@ limit, and nothing says that the call fits in it: a send would.
 ## Behavior
 
 - **It counts as a key sends.** The gas limits and the fees are the ones
-  [`Signer.privateKey`](/reference/signer/private-key/) would fill in.
+  [`Signer.privateKey`](/reference/signer/private-key/) would fill in. `fee` is for the gas that
+  was measured, and `maxFee` for the limit: [a fifth more](/reference/tx/gas-margin/).
+- **On Monad `fee` is for the limit too.** That is what the chain charges. It is known when the
+  transport is given for the chain, with [`Transport.layer`](/reference/transport/layer/) or
+  under [`Transport.on`](/reference/transport/chains/#on).
 - **A wallet decides for itself.** It may show other fees. Use `fee` for a label, and do not
   give `fields` to a wallet for several calls: a batch has no place for them, so `Tx.send`
   asks for one signature per call instead.
@@ -174,7 +178,7 @@ limit, and nothing says that the call fits in it: a send would.
     </Case>
   </Phase>
   <Phase when="the fees, at the same time">
-    <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the most gas a transaction can ask for</Request>
     <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   </Phase>
 </Requests>

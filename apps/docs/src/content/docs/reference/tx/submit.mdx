@@ -215,7 +215,7 @@ optional, and one left `undefined` is not set.
 | Field | Type | Sets |
 | --- | --- | --- |
 | `nonce` | `number` | the nonce. A local signer's [counter](/reference/signer/nonces/) is not asked |
-| `gas` | `bigint` | the gas limit. The call is then not estimated: a revert is found in its block |
+| `gas` | `bigint` | the gas limit, used as it is. The call is then not estimated: a revert is found in its block. Left out, a local signer asks for the estimate and [a fifth more](/reference/tx/gas-margin/), and a wallet for what it decides |
 | `maxFeePerGas` | `bigint` | the most paid per gas, base fee included |
 | `maxPriorityFeePerGas` | `bigint` | the tip |
 | `gasPrice` | `bigint` | the price of a legacy transaction |
