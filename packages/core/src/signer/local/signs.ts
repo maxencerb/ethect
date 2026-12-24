@@ -71,14 +71,14 @@ export const failed = (reason: SignerError["reason"], message: string) =>
  * What cannot be hashed or serialised, as the signer's failure: nothing was asked of the account.
  */
 export const hashed = <A>(result: Result.Result<A, { readonly message: string }>) =>
-  Effect.mapError(Effect.fromResult(result), (error) => failed("Unknown", error.message));
+  Effect.mapError(Effect.fromResult(result), (error) => failed({ _tag: "Unknown" }, error.message));
 
 /** Whether the signer holds the account it is asked to sign as: the one of its address. */
 export const holds = (address: Address.Address) => (asked: Address.Address) =>
   asked === address
     ? Effect.void
     : Effect.fail(
-        failed("Unauthorized", `The signer holds ${address}: it cannot sign as ${asked}`),
+        failed({ _tag: "Unauthorized" }, `The signer holds ${address}: it cannot sign as ${asked}`),
       );
 
 /**
@@ -92,7 +92,7 @@ export const recovered = (
   digest: Hash.Hash,
 ): Effect.Effect<Signature, SignerError> =>
   Effect.mapError(Effect.fromResult(recoverable(signature, digest, address)), (error) =>
-    failed("InvalidKey", error.message),
+    failed({ _tag: "InvalidKey" }, error.message),
   );
 
 /** The `Signer` of an account that signs with `signatures`. */

@@ -15,7 +15,7 @@ export class SafeQueue extends Context.Service<
      * `mayHaveIt: true`.
      */
     readonly put: (entry: Entry) => Effect.Effect<void, SafeQueueError>;
-    /** The transaction of a hash, or `"NotFound"`. */
+    /** The transaction of a hash, or `NotFound`. */
     readonly get: (of: {
       readonly safe: Address.Address;
       readonly chainId: number;

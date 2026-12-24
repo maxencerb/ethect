@@ -56,7 +56,7 @@ export class Sender extends Context.Service<
      * sees an ABI.
      *
      * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`,
-     * nobody can say. A signer that was not answered fails with `Tx.Lost`, reason `"unanswered"`.
+     * nobody can say. A signer that was not answered fails with `Tx.Lost`, reason `Unanswered`.
      */
     readonly submit: (request: {
       readonly calls: ReadonlyArray<Call.Encoded>;
@@ -97,7 +97,7 @@ export class Sender extends Context.Service<
      * sends nothing either.
      *
      * `Tx.speedUp` and `Tx.cancel` ask for it. A signer that does not decide the nonce of its
-     * transactions, such as a wallet, fails with `Tx.Unsupported`, reason `"replacement"`: a call
+     * transactions, such as a wallet, fails with `Tx.Unsupported`, reason `Replacement`: a call
      * sent at another nonce would be made twice.
      */
     readonly replace: (request: {

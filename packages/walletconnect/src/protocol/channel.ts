@@ -231,7 +231,7 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
         yield* publish(room, text, posting).pipe(
           // It went out, and may have come: only the other side can say.
           Effect.catchIf(
-            (error) => error._tag === "RelayError" && error.reason === "Unconfirmed",
+            (error) => error._tag === "RelayError" && error.reason._tag === "Unconfirmed",
             () => Effect.void,
           ),
           // The answer may come before the relay says that it has the question, or in its place.

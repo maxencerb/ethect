@@ -14,7 +14,7 @@ export const empty = Uint8Array.of();
 
 /** A failure about one field, which `message` names. */
 export const invalid = (message: string) =>
-  Result.fail(new TransactionError({ reason: "InvalidField", message }));
+  Result.fail(new TransactionError({ reason: { _tag: "InvalidField" }, message }));
 
 /**
  * An integer as RLP writes it: big-endian with no leading zero, and zero as no byte at all.

@@ -62,12 +62,13 @@ const ended = (txs: ReadonlyArray<Followed>, nonces: ReadonlyArray<number | unde
   const at = txs.findIndex((tx) => tx.lost !== undefined);
   const lost = txs[at]?.lost;
   // a nonce that is taken is of no use to send it again
-  const nonce = lost?.reason === "unknownTransaction" ? nonces[at] : undefined;
+  const nonce = lost?.reason._tag === "UnknownTransaction" ? nonces[at] : undefined;
+  const again = nonce !== undefined && { reason: { _tag: "UnknownTransaction", nonce } as const };
   const dropped = txs.find((tx) => tx.instead !== undefined)?.instead?.dropped;
   return {
     receipts: places,
     sent: txs.map((tx) => tx.sent),
-    lost: lost && new TxLost({ ...lost, ...(nonce !== undefined && { nonce }), receipts }),
+    lost: lost && new TxLost({ ...lost, ...again, receipts }),
     dropped: dropped && new TxDropped({ ...dropped, receipts }),
   };
 };
@@ -87,7 +88,7 @@ const isOver = (txs: ReadonlyArray<Followed>): boolean => {
  * of both. Only the first is to be sent again, at its nonce: the node may still have the others.
  */
 const became = ({ receipt, settled, instead, lost }: Followed): Lookout.Over["became"] => {
-  if (instead !== undefined || lost?.reason === "nonceTaken") return "outrun";
+  if (instead !== undefined || lost?.reason._tag === "NonceTaken") return "outrun";
   if (receipt?.status === "reverted") return "outrun";
   return settled ? "mined" : "lost";
 };
@@ -98,7 +99,10 @@ const became = ({ receipt, settled, instead, lost }: Followed): Lookout.Over["be
  */
 const tell = (tx: Followed) => {
   const { hash, sent } = tx.instead?.of ?? tx;
-  const by = tx.instead?.dropped.replacedBy ?? tx.lost?.replacedBy;
+  const reason = tx.lost?.reason;
+  const by =
+    tx.instead?.dropped.replacedBy ??
+    (reason?._tag === "NonceTaken" ? reason.replacedBy : undefined);
   const over = { nonce: sent?.nonce, became: became(tx), by };
   const hashes = over.became === "lost" ? [hash, ...(sent?.others ?? [])] : [hash];
   return Effect.map(

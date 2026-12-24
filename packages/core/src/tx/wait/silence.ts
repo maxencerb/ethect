@@ -38,7 +38,7 @@ const unknown = (
   if (isVouchedFor(word)) return tx;
   const forgotten = seen(before, waited);
   if (!isSure(forgotten, waited, FORGOTTEN)) return { ...tx, forgotten };
-  const lost = { reason: "unknownTransaction", transaction: tx.hash } as const;
+  const lost = { reason: { _tag: "UnknownTransaction" }, transaction: tx.hash } as const;
   return { ...tx, forgotten, lost: word === undefined ? lost : { ...lost, cause: word } };
 };
 

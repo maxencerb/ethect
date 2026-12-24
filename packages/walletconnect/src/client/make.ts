@@ -96,7 +96,8 @@ type Failure = InstanceType<typeof Signer.Rejected> | WalletConnectError | Relay
 /** What a connection comes to. The person, or the page, may end it before the wallet does. */
 type Outcome = Deferred.Deferred<Session, Failure>;
 
-const unsupported = (message: string) => new WalletConnectError({ reason: "Unsupported", message });
+const unsupported = (message: string) =>
+  new WalletConnectError({ reason: { _tag: "Unsupported" }, message });
 
 /**
  * What a wallet that approved a code that was given up is answered: its session is refused, and it
@@ -292,7 +293,7 @@ export const make = (
         orElse: () =>
           Effect.fail(
             new WalletConnectError({
-              reason: "NoAnswer",
+              reason: { _tag: "NoAnswer" },
               message: "The wallet approved, and did not say what: show a new code",
             }),
           ),
@@ -328,7 +329,7 @@ export const make = (
         const result = yield* Effect.mapError(answer, (error) =>
           error === Channel.late
             ? new WalletConnectError({
-                reason: "NoAnswer",
+                reason: { _tag: "NoAnswer" },
                 message: "No wallet approved in the five minutes this code lasts: show a new one",
               })
             : refusal(error),
@@ -429,7 +430,7 @@ export const make = (
             orElse: () =>
               Effect.fail(
                 new RelayError({
-                  reason: "Unreachable",
+                  reason: { _tag: "Unreachable" },
                   message:
                     "The relay did not take the proposal in 10 seconds: no code can be shown. The network may be away",
                 }),

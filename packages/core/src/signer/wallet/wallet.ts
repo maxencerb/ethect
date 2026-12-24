@@ -8,7 +8,7 @@ import { make } from "./make.ts";
  *
  * A send is for the chain of the transport in context. `onWrongChain` says what happens when
  * the wallet is on another one: `"switch"` (the default) asks the wallet to change chain
- * first, `"fail"` fails with `SignerError` `"ChainMismatch"`.
+ * first, `"fail"` fails with `SignerError` `ChainMismatch`.
  *
  * A plan of several calls asks the wallet what it can do (`wallet_getCapabilities`), and waits
  * `capabilitiesRequestTimeout` at most, 3 seconds by default. With no answer by then, it plans

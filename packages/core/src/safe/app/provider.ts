@@ -76,12 +76,16 @@ const refuse = (code: number, message: string): Effect.Effect<never, Refusal> =>
 /** What the page around says when its user closes the window. */
 const REJECTED = "Transaction was rejected";
 
+/** Whether its user closed the window. */
+const isRejected = ({ reason }: SafeAppError): boolean =>
+  reason._tag === "Refused" && reason.answer === REJECTED;
+
 /** What it did not give, as a wallet says it. */
 const refusalOf = (error: SafeAppError): Refusal => {
-  const { answer, message, reason } = error;
-  if (answer === REJECTED) return { code: codes.UserRejectedRequest, message };
-  if (reason === "Outside") return { code: codes.Disconnected, message, data: notSent };
-  return { code: reason === "NoAnswer" ? codes.Disconnected : codes.InternalError, message };
+  const { message, reason } = error;
+  if (isRejected(error)) return { code: codes.UserRejectedRequest, message };
+  if (reason._tag === "Outside") return { code: codes.Disconnected, message, data: notSent };
+  return { code: reason._tag === "NoAnswer" ? codes.Disconnected : codes.InternalError, message };
 };
 
 const sendTransactions = asking("sendTransactions", Schema.Struct({ safeTxHash: Hash.schema }));
@@ -217,7 +221,7 @@ export const make: (
       if (before !== undefined) yield* Deferred.fail(before.later, forgotten);
       return yield* question.pipe(
         Effect.mapError((error) =>
-          before !== undefined && error.answer === REJECTED ? unsure : refusalOf(error),
+          before !== undefined && isRejected(error) ? unsure : refusalOf(error),
         ),
         Effect.raceFirst(Deferred.await(own.later)),
         Effect.ensuring(

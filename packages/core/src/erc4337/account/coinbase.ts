@@ -143,20 +143,20 @@ const ownedBy = Effect.fnUntraced(function* (
   const own = yield* hashed(ownerBytes(self));
   if (new Set(all).size !== all.length) {
     return yield* failed(
-      "Unknown",
+      { _tag: "Unknown" },
       "The same owner is twice in owners: the factory deploys no such account",
     );
   }
   if (existing && !(Number.isSafeInteger(existing.ownerIndex) && existing.ownerIndex >= 0)) {
     return yield* failed(
-      "Unknown",
+      { _tag: "Unknown" },
       `The ownerIndex of an owner is a whole number from 0, and this one is ${existing.ownerIndex}`,
     );
   }
   const ownerIndex = existing?.ownerIndex ?? all.indexOf(own);
   if (ownerIndex === -1) {
     return yield* failed(
-      "Unauthorized",
+      { _tag: "Unauthorized" },
       `${owner.name} is not one of the owners the account is deployed with: add it to owners, or say its place in existing`,
     );
   }
@@ -167,7 +167,7 @@ const ownedBy = Effect.fnUntraced(function* (
     : {
         factory,
         factoryData: yield* Effect.mapError(Fn.encode(createAccount(all, nonce)), (error) =>
-          failed("Unknown", error.message),
+          failed({ _tag: "Unknown" }, error.message),
         ),
       };
   const address =
@@ -178,7 +178,7 @@ const ownedBy = Effect.fnUntraced(function* (
         salt: Hash.keccak256(Bytes.fromDigits(salt, 2)),
         initCodeHash: Hash.keccak256(Bytes.fromDigits(proxyOf(implementation), 2)),
       }),
-      (error) => failed("Unknown", error.message),
+      (error) => failed({ _tag: "Unknown" }, error.message),
     ));
 
   const sign = (hash: Hash.Hash) =>

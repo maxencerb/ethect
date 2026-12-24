@@ -40,7 +40,10 @@ const refused = (reason: KeystoreError["reason"], message: string) =>
 
 /** Names the field, and never quotes it: what was given may be a key that is no file. */
 const invalid = (field: string, expected: string) =>
-  refused("InvalidFile", `The file is not a keystore: expected ${field} to be ${expected}`);
+  refused(
+    { _tag: "InvalidFile" },
+    `The file is not a keystore: expected ${field} to be ${expected}`,
+  );
 
 /** An object with its names in lowercase: ethers 5 writes `Crypto` where the others do `crypto`. */
 const fields = (value: unknown): Record<string, unknown> =>
@@ -75,7 +78,7 @@ const kdfOf = (name: unknown, params: Record<string, unknown>): Read<Kdf> =>
     if (!Predicate.isString(name)) return yield* invalid("`kdf`", "a name");
     if (name !== "scrypt" && name !== "pbkdf2")
       return yield* refused(
-        "Unsupported",
+        { _tag: "Unsupported" },
         "The key derivation of this file is not known here: `scrypt` and `pbkdf2` are",
       );
     // Only the first 32 bytes are ever used, and they do not depend on how many are asked for.
@@ -94,16 +97,19 @@ const kdfOf = (name: unknown, params: Record<string, unknown>): Read<Kdf> =>
     if (kdf.name === "scrypt" && !Number.isInteger(Math.log2(kdf.N)))
       return yield* invalid("`n`", "a power of two");
     if (kdf.name === "pbkdf2" && params["prf"] !== "hmac-sha256")
-      return yield* refused("Unsupported", "PBKDF2 is known here with `hmac-sha256` only");
+      return yield* refused(
+        { _tag: "Unsupported" },
+        "PBKDF2 is known here with `hmac-sha256` only",
+      );
     const rounds = kdf.name === "scrypt" ? kdf.N * kdf.r * kdf.p : kdf.c;
     if (rounds > MOST_ROUNDS)
       return yield* refused(
-        "TooCostly",
+        { _tag: "TooCostly" },
         `The file asks for ${rounds} rounds of ${name}, and at most ${MOST_ROUNDS} are done here`,
       );
     if (kdf.name === "scrypt" && kdf.r * kdf.p > MOST_WIDE)
       return yield* refused(
-        "TooCostly",
+        { _tag: "TooCostly" },
         `The file asks for scrypt with \`r\` times \`p\` of ${kdf.r * kdf.p}, and at most ${MOST_WIDE} is done here`,
       );
     return kdf;
@@ -117,17 +123,17 @@ export const read = (text: string): Read<File> =>
     const crypto = fields(file["crypto"]);
     if (!Predicate.isObject(file["crypto"]))
       return yield* refused(
-        "InvalidFile",
+        { _tag: "InvalidFile" },
         "The file is not a keystore: expected JSON with a `version` and a `crypto` object",
       );
     if (file["version"] === undefined) return yield* invalid("`version`", "3");
     // the first files wrote it as text
     if (file["version"] !== 3 && file["version"] !== "3")
-      return yield* refused("Unsupported", "Only version 3 of the format is read here");
+      return yield* refused({ _tag: "Unsupported" }, "Only version 3 of the format is read here");
     if (!Predicate.isString(crypto["cipher"])) return yield* invalid("`cipher`", "a name");
     if (crypto["cipher"] !== "aes-128-ctr")
       return yield* refused(
-        "Unsupported",
+        { _tag: "Unsupported" },
         "The cipher of this file is not known here: `aes-128-ctr` is",
       );
     return {

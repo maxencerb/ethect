@@ -7,7 +7,7 @@
  * cancel    an empty transaction of the account to itself. The last transaction first: what is
  *           left when one is refused is the start of the list
  *
- * a handle, or a pending with no `calls`                   → TxUnsupported "replacement"
+ * a handle, or a pending with no `calls`                   → TxUnsupported Replacement
  * several transactions: the account and the chain          as `Sender.replace` checks them
  * the fees, together, and none when they are all given
  *   eth_getBlockByNumber, eth_maxPriorityFeePerGas         replace/raise.ts
@@ -61,7 +61,8 @@ interface Instead {
 /** What a call does with the fields it is sent with, as one hash. */
 const contentWith = (call: Call.Encoded, fields: Fields) => contentOf({ ...call, ...fields });
 
-const unsupported = (message: string) => new TxUnsupported({ reason: "replacement", message });
+const unsupported = (message: string) =>
+  new TxUnsupported({ reason: { _tag: "Replacement" }, message });
 
 /**
  * What was sent at each nonce. None when the pending does not say it all: a wallet's says a hash.
@@ -151,7 +152,7 @@ const checked = Effect.fnUntraced(function* (
 ) {
   if (!(yield* signer.accounts).includes(from)) {
     return yield* new SignerError({
-      reason: "Unauthorized",
+      reason: { _tag: "Unauthorized" },
       message: `The signer does not hold the account ${from}`,
     });
   }
@@ -216,7 +217,7 @@ const replacing = (
       );
       const hash = yield* sending.pipe(
         Effect.catchIf(
-          (error) => error._tag === "SignerError" && error.reason === "ReplacementUnderpriced",
+          (error) => error._tag === "SignerError" && error.reason._tag === "ReplacementUnderpriced",
           (refused) =>
             Effect.flatMap(raiseMore(fields, options, market), (fees) => {
               if (fees === undefined) return Effect.fail(refused);
@@ -260,7 +261,7 @@ export const speedUp: (
 /**
  * Sends an empty transaction in the place of what waits to be mined. It is a race: `Tx.wait` of
  * the pending it gives says which one was mined. It gives the receipts of the calls, or fails with
- * `Tx.Dropped`, reason `"cancelled"`.
+ * `Tx.Dropped`, reason `Cancelled`.
  */
 export const cancel: (
   pending: Pending,

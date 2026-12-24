@@ -13,13 +13,13 @@ export class RelayError extends Data.TaggedError("RelayError")<{
    * - `Storage`: the identity this side has at the relay could not be read or kept: see `cause`.
    */
   readonly reason:
-    | "Unreachable"
-    | "Unconfirmed"
-    | "ProjectId"
-    | "Refused"
-    | "TooLong"
-    | "Closed"
-    | "Storage";
+    | { readonly _tag: "Unreachable" }
+    | { readonly _tag: "Unconfirmed" }
+    | { readonly _tag: "ProjectId" }
+    | { readonly _tag: "Refused" }
+    | { readonly _tag: "TooLong" }
+    | { readonly _tag: "Closed" }
+    | { readonly _tag: "Storage" };
   readonly message: string;
   readonly cause?: unknown;
 }> {}

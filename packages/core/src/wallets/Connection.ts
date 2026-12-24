@@ -181,7 +181,7 @@ export const watchAsset: (
  * Reads the wallet to sign with: its provider, and a scope that closes when it is no longer the
  * connected one. A `reconnect` that runs is waited for: a wallet around the page may
  * ask its user meanwhile. With no wallet connected, and while the user connects another one, it
- * fails with `SignerError` `"Disconnected"`.
+ * fails with `SignerError` `Disconnected`.
  */
 export const session: Effect.Effect<Session, Signer.Error, Connection> = Connection.use(
   (connection) => connection.session,

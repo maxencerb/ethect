@@ -7,7 +7,7 @@ import type { LocalOptions } from "./nonces.ts";
 
 /** What a value that is no key fails with. Its message is always the same: it quotes nothing. */
 const invalid = () =>
-  new SignerError({ reason: "InvalidKey", message: new Secp256k1.InvalidKey().message });
+  new SignerError({ reason: { _tag: "InvalidKey" }, message: new Secp256k1.InvalidKey().message });
 
 /**
  * The one place the key is read. Its bytes are made from the `Redacted` for
@@ -32,7 +32,7 @@ const withKey = <A>(
 
 /**
  * The signatures of a key, with the address derived from it. A value that is not a key fails
- * with `SignerError` `"InvalidKey"`.
+ * with `SignerError` `InvalidKey`.
  *
  * The key the address was derived from signs each digest, and the curve gives the parity with
  * it: the signature is the account's, so it is not recovered, as an answer from elsewhere is
@@ -51,7 +51,7 @@ export const signatures = (key: Redacted.Redacted<string>): Effect.Effect<OfDige
 
 /**
  * Layer: a local key. Always a `Redacted`: a plain string does not compile, and the key is never
- * written anywhere. A value that is not a key fails the layer with `SignerError` `"InvalidKey"`. It
+ * written anywhere. A value that is not a key fails the layer with `SignerError` `InvalidKey`. It
  * uses the `Transport` of whoever calls it: one key works on several chains.
  */
 export const privateKey = (

@@ -118,7 +118,7 @@ export const balances = (options?: {
  * Where what was submitted stands: who signed, who has not, and the transaction once there is one.
  * It is asked once, and again when the page around fails to say, four times over 7.5 seconds.
  *
- * What another account sent fails with `"Outside"`: the visitor of a page in a Safe may have picked
+ * What another account sent fails with `Outside`: the visitor of a page in a Safe may have picked
  * another wallet. `Tx.wait` follows that one.
  */
 export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppError, SafeApp> =>
@@ -155,7 +155,7 @@ const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }
     Effect.mapError(
       ({ message }) =>
         new SafeAppError({
-          reason: "Refused",
+          reason: { _tag: "Refused" },
           message: `This can be signed by nobody: ${message}`,
         }),
     ),

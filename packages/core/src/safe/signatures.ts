@@ -26,7 +26,7 @@ import type * as Transport from "../transport/service.ts";
 import { hashOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 
-const invalid = (message: string) => new SafeError({ reason: "Signature", message });
+const invalid = (message: string) => new SafeError({ reason: { _tag: "Signature" }, message });
 
 /** What `personal_sign` adds to `v` for the contract to know its signatures: 4. */
 const PERSONAL = 4;

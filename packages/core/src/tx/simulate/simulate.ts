@@ -9,7 +9,7 @@
  *     eth_getCode(from, block)    ┐ sent together: one HTTP batch when batching is on
  *     the executor's call         ┘
  *   no code                       the executor's answer
- *   code                          eth_simulateV1, or else TxUnsupported "simulation"
+ *   code                          eth_simulateV1, or else TxUnsupported Simulation
  *   the override refused, ignored eth_simulateV1. A refusal is remembered for the transport
  *   authorizations, Tx.delegate   eth_simulateV1: the sender may be one of those that take code
  *   a call creates a contract     eth_simulateV1, and nothing else is asked
@@ -55,7 +55,7 @@ const ways = { override: Executor.run, simulateV1: SimulateV1.run };
 
 const unsupported = (...reasons: ReadonlyArray<NotServed>) =>
   new TxUnsupported({
-    reason: "simulation",
+    reason: { _tag: "Simulation" },
     message: `The calls cannot be simulated: ${reasons.map(({ why }) => why).join(", and ")}`,
   });
 

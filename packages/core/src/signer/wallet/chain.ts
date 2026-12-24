@@ -5,7 +5,7 @@
  * eth_chainId                          before every signature: nothing the wallet said is kept
  * the chain a signature is for is another one:
  *   "switch"  wallet_switchEthereumChain, then eth_chainId again: the wallet has to be there
- *   "fail"    SignerError "ChainMismatch"
+ *   "fail"    SignerError ChainMismatch
  * ```
  *
  * One signature at a time: the next one waits until the one before is answered, or has had its
@@ -18,7 +18,7 @@
  *   it is still on its way there      it does nothing more: it waits for its turn again, and starts over
  *
  * the wallet shows a prompt for the chain it is on, and the next one is for another chain
- *   SignerError "RequestPending", and no switch: Rainbow signs what it shows for the chain it is on when
+ *   SignerError RequestPending, and no switch: Rainbow signs what it shows for the chain it is on when
  *   its user approves, whatever chain the request names
  * ```
  *
@@ -60,7 +60,8 @@ export interface Chain {
  */
 const HELD = "61 seconds";
 
-const mismatch = (message: string) => new SignerError({ reason: "ChainMismatch", message });
+const mismatch = (message: string) =>
+  new SignerError({ reason: { _tag: "ChainMismatch" }, message });
 
 /** Is given the chain the wallet is on, each time the wallet answers. */
 export type Told = (chainId: number) => Effect.Effect<void>;
@@ -82,7 +83,7 @@ export const make = (
         orUnknownChain((cause) =>
           Effect.fail(
             new SignerError({
-              reason: "UnknownChain",
+              reason: { _tag: "UnknownChain" },
               // not done here: MetaMask can fail to sign right after a chain was added
               message: `The wallet does not know chain ${chainId}: Connection.switchChain(chain) offers to add it`,
               cause,
@@ -125,7 +126,7 @@ export const make = (
       }
       if ([...shown].some((prompt) => prompt.chainId === before)) {
         return yield* new SignerError({
-          reason: "RequestPending",
+          reason: { _tag: "RequestPending" },
           message: `The wallet still asks its user to sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, or close it`,
         });
       }

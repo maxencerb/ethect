@@ -18,7 +18,7 @@ export type Reader<A> = (name: string, item: Rlp.Item) => Result.Result<A, Trans
 
 /** Bytes that are no transaction. */
 export const unreadable = (message: string) =>
-  Result.fail(new TransactionError({ reason: "InvalidBytes", message }));
+  Result.fail(new TransactionError({ reason: { _tag: "InvalidBytes" }, message }));
 
 const bytes: Reader<Uint8Array> = (name, item) =>
   item instanceof Uint8Array ? Result.succeed(item) : unreadable(`${name} is a list`);

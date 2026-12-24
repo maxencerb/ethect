@@ -45,7 +45,7 @@ export const delegated = (
       stubSignature: STUB,
       signUserOperation: ({ operation, ...on }) =>
         typedData(operation, on).pipe(
-          Effect.mapError((error) => failed("Unknown", error.message)),
+          Effect.mapError((error) => failed({ _tag: "Unknown" }, error.message)),
           Effect.flatMap((data) => signer.signTypedData(address, data)),
         ),
       signMessage: (message) => signer.signMessage(address, message),

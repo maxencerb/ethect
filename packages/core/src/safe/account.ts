@@ -47,7 +47,7 @@ export interface Standing {
 
 const notASafe = (safe: Address.Address, why: string) =>
   new SafeError({
-    reason: "NotASafe",
+    reason: { _tag: "NotASafe" },
     message: `${safe} is no Safe this can work with: ${why}`,
   });
 
@@ -193,7 +193,7 @@ export const previous = (
   return index === -1
     ? Effect.fail(
         new SafeError({
-          reason: "Setup",
+          reason: { _tag: "Setup" },
           message: `${address} is not in the list: ${list.join(", ") || "it is empty"}`,
         }),
       )

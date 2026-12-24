@@ -64,7 +64,7 @@ const again = <A>(
 ) =>
   Effect.retry(question, {
     schedule,
-    while: ({ reason }) => reason === "Refused" || reason === "NoAnswer",
+    while: ({ reason }) => reason._tag === "Refused" || reason._tag === "NoAnswer",
   });
 
 /** Asks with this hash, the one its owners sign and no other. */
@@ -84,7 +84,7 @@ const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeAp
       ? Effect.succeed(idOf(pending))
       : Effect.fail(
           new SafeAppError({
-            reason: "Outside",
+            reason: { _tag: "Outside" },
             message: `This was sent by ${pending.from} on chain ${pending.chainId}, and the page is in the Safe ${address} on chain ${chainId}, which knows nothing of it. Tx.wait follows it`,
           }),
         ),

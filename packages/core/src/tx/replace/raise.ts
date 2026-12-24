@@ -81,7 +81,7 @@ export const raise: (
   if (limit !== undefined && next.cap > limit) {
     if (limit < lowest(old.cap)) {
       return yield* new SignerError({
-        reason: "ReplacementUnderpriced",
+        reason: { _tag: "ReplacementUnderpriced" },
         message: `A node takes a replacement for ${lowest(old.cap)} wei a unit of gas or more, and the limit is ${limit}: nothing was sent, and what was sent before still stands`,
       });
     }

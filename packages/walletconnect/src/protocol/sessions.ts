@@ -140,13 +140,13 @@ const disconnected: Why = { code: 6000, message: "User disconnected." };
 
 /** Why nothing can be asked of a session that is over. */
 const ended = new WalletConnectError({
-  reason: "Ended",
+  reason: { _tag: "Ended" },
   message: "This WalletConnect session is over: connect again",
 });
 
 /** Why nothing can be asked of a session of a layer that is closed. */
 export const closed = new WalletConnectError({
-  reason: "Closed",
+  reason: { _tag: "Closed" },
   message:
     "This WalletConnect layer is closed: use the session inside the program the layer is given to, or keep the layer open with a ManagedRuntime",
 });
@@ -423,7 +423,7 @@ export const make = <A extends Kept>(options: {
       const record = yield* current(session);
       if ((yield* relay.id) !== record.relay) {
         return yield* new WalletConnectError({
-          reason: "Ended",
+          reason: { _tag: "Ended" },
           message:
             "This WalletConnect session was made under another identity at the relay, and hears nothing under this one. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
         });

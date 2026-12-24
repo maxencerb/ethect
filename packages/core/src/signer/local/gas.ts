@@ -44,7 +44,7 @@ const request = (
 
 const unapplied = () =>
   new TxUnsupported({
-    reason: "gas",
+    reason: { _tag: "Gas" },
     message:
       "The node gives the same gas with the authorizations of the transaction and without them: it left them out. Set the gas, or use another node",
   });
@@ -128,7 +128,7 @@ export const alone = (
 /** They are not measured together, and each may still be measured alone. */
 const unsupported = (why: string) =>
   new TxUnsupported({
-    reason: "gas",
+    reason: { _tag: "Gas" },
     message: `The gas of several calls sent together is measured with eth_simulateV1, since a call may depend on the one before it: ${why}. Set the gas of each call, or send them one at a time`,
   });
 
@@ -199,7 +199,7 @@ const several = Effect.fnUntraced(function* (
 
 /**
  * Whether a call after the first carries authorizations, and its gas is not set. Calls refused
- * with `"gas"` are tried one by one, which promises that each can be measured alone. That one may
+ * with `Gas` are tried one by one, which promises that each can be measured alone. That one may
  * not be: a node that leaves authorizations out would refuse it after the calls before it went out.
  */
 const late = (fields: ReadonlyArray<Tx.Fields>): boolean =>
@@ -238,7 +238,7 @@ export const measure: (
     ).pipe(
       Effect.mapError((error) =>
         error instanceof TxUnsupported && late(fields)
-          ? new TxUnsupported({ reason: "signing", message: error.message })
+          ? new TxUnsupported({ reason: { _tag: "Signing" }, message: error.message })
           : error,
       ),
     );

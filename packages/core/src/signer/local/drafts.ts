@@ -18,7 +18,7 @@ import { failed } from "./signs.ts";
 /** A transaction with every field decided but its nonce, which is taken last. */
 export type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce" | "sidecar">;
 
-const unsendable = (message: string) => new TxUnsupported({ reason: "signing", message });
+const unsendable = (message: string) => new TxUnsupported({ reason: { _tag: "Signing" }, message });
 
 /**
  * The fields a transaction is sent with, unless they are of one that is not sent from here. Only
@@ -43,7 +43,7 @@ const signable = (transaction: Unsigned, trial: Trial) => {
   const refused = uncreatable(transaction, transaction);
   if (refused !== undefined) return Effect.fail(refused);
   return Effect.mapError(Effect.fromResult(trial(transaction)), ({ reason, message }) =>
-    reason === "UnsupportedType" ? unsendable(message) : failed("Unknown", message),
+    reason._tag === "UnsupportedType" ? unsendable(message) : failed({ _tag: "Unknown" }, message),
   );
 };
 
