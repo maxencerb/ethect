@@ -153,7 +153,7 @@ describe("a local signer signs", () => {
       const unreachable = yield* Effect.flip(onChain(Effect.fail(away)));
       assert.deepStrictEqual(
         [unreachable._tag, unreachable.reason, unreachable.message],
-        ["SignerError", "Disconnected", "The node could not be reached"],
+        ["SignerError", "Unknown", "The node could not be reached"],
       );
       const refusal = RpcError.fromWire({ code: -32000, message: "no chain today" });
       const refused = yield* Effect.flip(onChain(Effect.fail(refusal)));

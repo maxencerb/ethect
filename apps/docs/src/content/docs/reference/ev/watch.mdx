@@ -242,7 +242,7 @@ One service is asked: the `Transport`, and its `Subscriptions` when the transpor
 <Requests>
   <Phase when="`Ev.watch(events, options)`">
     <Request to="program" label="the filter">topics from the events and `args`. No request</Request>
-    <Request to="node" label="where to start" method='eth_getBlockByNumber("latest", false)'>without `fromBlock`: the next block</Request>
+    <Request to="node" label="where to start" method="eth_blockNumber">without `fromBlock`: the next block</Request>
     <Case when="for a block number">nothing is asked</Case>
     <Case when="`confirmations: 0`">
       <Request to="node" label="Ev.Source">from that block on: `eth_subscribe("logs")`, or `eth_newFilter`, or `eth_getLogs` per block</Request>

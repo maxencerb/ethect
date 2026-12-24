@@ -43,8 +43,8 @@ layer(Local.chain(first), { buildPerTest: true, excludeTestServices: true })(
     it.effect("reads a long past from a node that takes ten blocks at a time", () =>
       Effect.gen(function* () {
         const usdc = yield* token;
-        // the blocks next to the head are read one by one: the past is what is before them
-        const values = Array.from({ length: 45 }, (_, i) => i + 1);
+        // the last 16 blocks are read one by one: two ranges of ten come before them
+        const values = Array.from({ length: 40 }, (_, i) => i + 1);
         for (const value of values) yield* mint(usdc, ALICE, BigInt(value));
         const ranges = yield* Ref.make(0);
         const Picky = through(

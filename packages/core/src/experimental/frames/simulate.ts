@@ -15,13 +15,14 @@
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
+import { larger } from "../../internal/bigint.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
-import { enough, usedBy } from "../../signer/local/gas.ts";
+import { usedBy } from "../../signer/local/gas.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type { Draft, Gas } from "../Frame.ts";
@@ -45,7 +46,11 @@ const BURNED = 500_000n;
 const burn: TransactionRequest.TransactionRequest = { from: BURNER, to: BURNER, gas: BURNED };
 const burning = { stateOverrides: { [BURNER]: { code: "0xfe" } } } as const;
 
-const larger = (a: bigint, b: bigint) => (a > b ? a : b);
+/**
+ * What a frame needs, from what it used: half as much again. A refund lowers what is used below
+ * what had to be there, and a call passes on 63/64 of what it has at most.
+ */
+const enough = (used: bigint): bigint => (used * 3n) / 2n;
 
 /**
  * What a call needs of each kind, from all it used and what the block with the burn says.

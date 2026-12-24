@@ -37,6 +37,7 @@ anvil("a local signer sends", (it) => {
         _tag: "Transactions",
         nonces: [0],
         contents: [contentOf({ to: bob.address, data: "0x", value: 5n })],
+        calls: [pay(bob.address, 5n)],
         from: alice.address,
         chainId: ANVIL,
       });

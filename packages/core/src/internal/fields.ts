@@ -56,6 +56,25 @@ export const blobbed = ({
 }: Tx.Fields = {}): boolean =>
   type === "eip4844" || (sidecar ?? blobVersionedHashes ?? maxFeePerBlobGas) !== undefined;
 
+/** The fields of each call: those at its place in a list, or the one set they all have. */
+export const ofEach = (
+  calls: ReadonlyArray<unknown>,
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+): ReadonlyArray<Tx.Fields> =>
+  calls.map((_, index) => (Array.isArray(fields) ? fields[index] : fields) ?? {});
+
+/** Why several calls that run as one take no list of fields: they are one transaction. */
+export const listed = (
+  fields: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
+): TxUnsupported | undefined =>
+  Array.isArray(fields)
+    ? new TxUnsupported({
+        reason: "atomic",
+        message:
+          "Several calls run as one are one transaction, and each call has transaction fields of its own: give one set for all of them",
+      })
+    : undefined;
+
 /** What goes with one transaction, and is no setting for each of several. */
 const OF_ONE = ["nonce", "sidecar", "blobVersionedHashes", "authorizationList"] as const;
 

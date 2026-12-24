@@ -28,7 +28,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { chainOf } from "../internal/chain.ts";
 import { chargesLimit } from "../internal/chargesLimit.ts";
-import { miscounted, set, uncreatable } from "../internal/fields.ts";
+import { miscounted, ofEach, set, uncreatable } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
@@ -97,7 +97,7 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
     : [input];
   const miscounts = miscounted(asked, calls.length);
   if (miscounts !== undefined) return yield* miscounts;
-  const fields = calls.map((_, index) => set(Array.isArray(asked) ? asked[index] : asked));
+  const fields = ofEach(calls, asked).map(set);
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const delegate = (yield* Delegating)?.(from, 0).address;
   const { stateOverride } = yield* Reading;

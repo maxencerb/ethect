@@ -17,7 +17,7 @@ export type Chain = ReadonlyArray<Head>;
  * How many blocks are remembered. A reorg is walked back that far, and a head is walked up to
  * when it is that far ahead: no further either way.
  */
-const remembered = 256;
+export const remembered = 256;
 
 /** How many blocks one step reads when the head is far: they are asked for together. */
 const stretch = 16;

@@ -20,9 +20,9 @@ export type { Deep };
 
 type Values = "Amount" | "Address" | "Hash" | "Hex" | "Quantity";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call" | "Deploy";
-type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626" | "Erc2612";
+type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626";
 type Sending = "Tx" | "Signer" | "Signing" | "Keystore" | "Wallets" | "Connection";
-type Signed = "Signature" | "Transaction" | "Permit" | "TypedData" | "Delegation" | "Blob";
+type Signed = "Signature" | "Transaction" | "TypedData" | "Delegation" | "Blob";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
 type Errors = "AbiError" | "CodecError" | "RpcError" | "TransportError";
 type Names = Values | Contracts | Standards | Sending | Signed | Nodes | Errors;

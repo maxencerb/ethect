@@ -67,6 +67,22 @@ anvil("a signer that batches", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
+  it.effect("a batch that waits is sped up as one, with its authorization", () =>
+    Effect.gen(function* () {
+      const kit = yield* chain;
+      yield* Chain.automine(false);
+      const pending = yield* submitted(Tx.submit(deposit(kit, 40n)));
+      const raised = yield* Tx.speedUp(pending);
+      assert.isTrue(raised.atomic);
+      assert.deepStrictEqual(raised.others, [pending.hashes]);
+      yield* Anvil.mine();
+      const [receipt] = yield* Tx.wait(pending);
+      assert.strictEqual(receipt!.transactionHash, raised.hashes[0]);
+      assert.strictEqual(yield* Token(kit.vault).balanceOf(kit.alice), 40n);
+      assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
   it.effect("Tx.send gives the one receipt of the calls, after one signature", () =>
     Effect.gen(function* () {
       const kit = yield* chain;

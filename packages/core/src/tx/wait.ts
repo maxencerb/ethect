@@ -44,6 +44,7 @@ import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
 import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
@@ -68,23 +69,19 @@ const judged = Effect.fnUntraced(function* (
   return dropped === undefined ? receipts : yield* dropped;
 });
 
-/** The nonce a pending says that a transaction has: a signer that signs in the program says it. */
-const nonceAt = ({ nonces, fields }: Transactions, index: number): number | undefined =>
-  nonces?.[index] ?? fields?.[index]?.nonce;
-
 /** Transactions by their hashes, one per call or one for all: only the node is asked. */
 const ofHashes = (
   pending: Transactions,
   source: Source,
   confirmations: Options["confirmations"],
 ) => {
-  const { hashes, contents, from, atomic } = pending;
+  const { hashes, others, contents, from, atomic } = pending;
   const transactions = hashes.map((hash, index) => {
     // What its signer says of it, which no node is asked for.
     const nonce = nonceAt(pending, index);
     if (nonce === undefined) return { hash };
     const content = contents?.[index];
-    const sent = { from, nonce };
+    const sent = { from, nonce, others: others?.[index] ?? [] };
     return { hash, sent: content ? { ...sent, content: { hash: content, whole: true } } : sent };
   });
   return Effect.flatMap(follow(transactions, confirmations), (ended) =>

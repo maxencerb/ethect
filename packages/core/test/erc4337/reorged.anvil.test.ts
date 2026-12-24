@@ -9,8 +9,8 @@ import { type Hash, Transport, Tx } from "../../src/index.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
-import { aheadOfTime, TWO_MINUTES } from "../tx/kit.ts";
-import { between, betweenNode, bob, funded, giving, Mine, setup } from "./kit.ts";
+import { aheadOfTime, eventually, TWO_MINUTES } from "../tx/kit.ts";
+import { between, betweenNode, bob, bundled, funded, giving, Mine, setup } from "./kit.ts";
 
 anvil("A wait for an operation that a reorganization put in another bundle", (it) => {
   for (const [name, keeps] of [
@@ -59,7 +59,7 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
 
             const pending = yield* Tx.submit(Token(token).transfer(bob, 1n));
             const operation = last;
-            followed = yield* TestBundler.bundle;
+            followed = yield* bundled;
             const known = yield* node.request("eth_getTransactionByHash", [followed!]);
             const clock = aheadOfTime();
             const wait = yield* Effect.forkChild(
@@ -69,6 +69,7 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
             // the signer said which transaction it is in, and the wait follows that one
             yield* Effect.sleep("50 millis").pipe(Effect.repeat({ until: () => looks > 1 }));
 
+            const before = looks;
             yield* node.request("anvil_rollback", [1]);
             if (keeps) {
               const nowhere = { blockNumber: null, blockHash: null, transactionIndex: null };
@@ -84,8 +85,8 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
             const blocks = yield* Effect.forkChild(
               Effect.repeat(Effect.andThen(Effect.sleep(300), mine(1)), Schedule.recurs(60)),
             );
-            // a node that has nothing of a transaction is believed after two minutes
-            yield* Effect.sleep(1_500);
+            // a node that has nothing of a transaction is believed two minutes after the first look
+            yield* eventually(() => looks > before);
             yield* clock.skip(TWO_MINUTES);
             const [receipt] = yield* Fiber.join(wait);
             yield* Fiber.interrupt(blocks);

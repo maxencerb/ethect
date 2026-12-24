@@ -58,7 +58,7 @@
  */
 import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
-import { setIn } from "../../internal/fields.ts";
+import { ofEach, setIn } from "../../internal/fields.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -198,9 +198,7 @@ const afterAskingBatch =
  */
 const randomId = Effect.map(randomBytes(32), Hex.fromBytes);
 
-/** The transaction fields of each call. A list has one set per call. */
-const fieldsOf = ({ calls, fields }: Submission): ReadonlyArray<Tx.Fields | undefined> =>
-  calls.map((_, index) => (Array.isArray(fields) ? fields[index] : fields));
+const fieldsOf = ({ calls, fields }: Submission) => ofEach(calls, fields);
 
 /** What a wallet refused a transaction with. */
 const refusedAlone =

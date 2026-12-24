@@ -86,6 +86,7 @@ export const scripted = (script: {
         submitted.push(request);
         return script.submit?.(request) ?? nobody;
       }),
+    replace: () => nobody,
     status: script.status ?? (() => nobody),
     signTransaction: script.signTransaction ?? (() => nobody),
   };

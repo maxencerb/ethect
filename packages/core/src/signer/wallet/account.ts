@@ -9,7 +9,8 @@
  *                                  since its first transaction may deploy it
  *   0xef0100…                      a key that runs the code of a contract (EIP-7702): it still
  *                                  signs its own transactions. Asked again next time
- *   anything else                  a contract, for the life of the signer
+ *   anything else                  a contract, for as long as what `make` gave is held: the life of
+ *                                  a signer, or one plan
  *   the node fails, or says        taken for a key: the wallet is asked then, whatever the node
  *   nothing for 2 seconds          does. Asked again next time
  * ```

@@ -4,6 +4,7 @@
  */
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
+import { smaller } from "../../internal/bigint.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { gasPrice, maxPriorityFeePerGas } from "../../rpc/namespaces/eth/fees.ts";
@@ -60,8 +61,6 @@ export const nothing: Market = {
 const byGasPrice = ({ gasPrice, type }: Tx.Fields) =>
   gasPrice !== undefined || type === "legacy" || type === "eip2930";
 
-const least = (a: bigint, b: bigint) => (a < b ? a : b);
-
 /**
  * The fees of a transaction with these fields.
  *
@@ -77,7 +76,7 @@ export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnU
     if (byGasPrice(fields)) return { gasPrice: fields.gasPrice ?? (yield* market.price) };
     const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = fields;
     if (cap !== undefined) {
-      return { maxFeePerGas: cap, maxPriorityFeePerGas: tip ?? least(yield* market.tip, cap) };
+      return { maxFeePerGas: cap, maxPriorityFeePerGas: tip ?? smaller(yield* market.tip, cap) };
     }
     const base = yield* market.base;
     if (base === undefined && tip === undefined) return { gasPrice: yield* market.price };

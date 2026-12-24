@@ -40,7 +40,7 @@ export const signMessage = (
 
 /**
  * Signs EIP-712 typed data: what a struct of `TypedData.make` writes, whose message the compiler
- * checks, or data that came as JSON. To approve a token with a signature, use `Permit`.
+ * checks, or data that came as JSON.
  */
 export const signTypedData = (
   data: TypedData,
@@ -68,7 +68,10 @@ const delegating = Effect.fnUntraced(function* (
   const { address, authorize } = to(from, chainId);
   // the fields of a transaction that was signed hold the authorization it has: it is that one
   if (own.at(-1)?.address === address) return fields;
-  const nonce = fields.nonce ?? (yield* Effect.flatMap(Counter.of(from, chainId), Counter.peek));
+  const next = Effect.flatMap(Counter.of(from, chainId), (counter) =>
+    Counter.peek(counter, own.length + 2),
+  );
+  const nonce = fields.nonce ?? (yield* next);
   const draft = carrying(fields, unsigned(address, chainId));
   const refused = uncreatable(call, draft);
   if (refused !== undefined) return yield* refused;

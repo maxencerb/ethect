@@ -8,10 +8,8 @@
 import { Duration, Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { ask } from "../internal/ask.ts";
-import { noBlock } from "../internal/noBlock.ts";
+import { numberOf } from "../internal/blockAt.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getBlockByHash, getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
@@ -28,23 +26,7 @@ export type Blocks = ReadonlyArray<Block>;
 /** How many blocks are remembered: a reorg is followed that far back, and no further. */
 export const remembered = 64;
 
-/**
- * The number of a block. One named by a tag or by its hash is read:
- * `eth_getBlockByNumber` or `eth_getBlockByHash`.
- */
-export const numberOf = (block: BlockId.BlockId): Effect.Effect<bigint, Error, Transport> => {
-  if (typeof block === "bigint") return Effect.succeed(block);
-  if (typeof block === "object" && "blockNumber" in block) return Effect.succeed(block.blockNumber);
-  const read =
-    typeof block === "object"
-      ? getBlockByHash(block.blockHash, false)
-      : getBlockByNumber(block, false);
-  return Effect.flatMap(ask(read), (found) =>
-    found === null || found.number === null
-      ? Effect.fail(noBlock(block))
-      : Effect.succeed(found.number),
-  );
-};
+export { numberOf };
 
 /** A block as a request for logs names an end of its range: one named by an object is read for its number. */
 export const bound = (

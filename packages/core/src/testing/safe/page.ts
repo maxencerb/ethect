@@ -167,16 +167,9 @@ interface Window {
   readonly sign: Effect.Effect<object, TestSafeError>;
 }
 
-const FROM_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
 /** A text as Safe{Wallet} signs it: hex that is the bytes of a text is taken for that text. */
 const read = (text: string): string =>
-  /^0x([0-9a-f]{2})*$/i.test(text)
-    ? Hex.toBytesResult(text).pipe(
-        Result.flatMap((bytes) => Result.try(() => FROM_UTF8.decode(bytes))),
-        Result.getOrElse(() => text),
-      )
-    : text;
+  Hex.isHex(text) ? Result.getOrElse(Hex.toUtf8Result(text), () => text) : text;
 
 const wrong = (message: string) => Effect.fail(new TestSafeError({ message }));
 

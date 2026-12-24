@@ -8,9 +8,6 @@ import { Request, Requests, Trace } from '~/components/docs';
 Reads the 65 bytes of a signature as `r`, `s` and `yParity`. `Signature.toHex` writes them
 back. Use them for what takes a signature in parts, such as the fields of a transaction.
 
-To approve a token with a signature, use [`Permit`](/reference/standards/permit/): it gives
-`v`, `r` and `s` as the token takes them.
-
 ## Usage
 
 ```ts {5-7}

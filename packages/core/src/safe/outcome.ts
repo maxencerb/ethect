@@ -33,6 +33,7 @@
 import { Effect, Option } from "effect";
 import { between } from "../events/range.ts";
 import { ask } from "../internal/ask.ts";
+import { smaller } from "../internal/bigint.ts";
 import type { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -70,8 +71,6 @@ const SETTLED = 10n;
  */
 const MARGIN = 50n;
 
-const least = (a: bigint, b: bigint) => (a < b ? a : b);
-
 /** The hash an execution log is of: in a topic from 1.4.1, first in the data in 1.3.0. */
 const hashIn = ({ topics, data }: Log.Log): string => topics[1] ?? data.slice(0, 66);
 
@@ -104,7 +103,7 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
   const now = yield* nonceAt(safe, "latest");
   if (now.nonce <= nonce) return open;
   const topics = [[Contract.ExecutionSuccess.topic, Contract.ExecutionFailure.topic]];
-  const from = least(since.block, now.block);
+  const from = smaller(since.block, now.block);
   const logs = yield* between(
     { address: safe, topics },
     from > MARGIN ? from - MARGIN : 0n,

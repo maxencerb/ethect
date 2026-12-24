@@ -28,20 +28,23 @@ import * as RpcError from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
-import { setIn } from "../../internal/fields.ts";
+import { ofEach, setIn } from "../../internal/fields.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import { SignerError } from "../../signer/errors.ts";
+import { irreplaceable } from "../../signer/irreplaceable.ts";
 import { Reverted } from "../../signer/Estimate.ts";
 import { Broadcast } from "../../signer/local/broadcast.ts";
 import { deliver, heardAgain, isLost } from "../../signer/local/deliver.ts";
-import { onChain } from "../../signer/local/onChain.ts";
+import { onChain } from "../../signer/onChain.ts";
 import * as Refusals from "../../signer/refusals.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import type { Capabilities, Sender } from "../../signer/service.ts";
+import { unanswered } from "../../signer/unanswered.ts";
 import { isGone, isRateLimited } from "../../transport/failures.ts";
 import { type Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
@@ -90,13 +93,11 @@ const shared = ["nonce", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
 /** How long a chain may give no block before the node is asked again all the same. */
 const QUIET = "4 seconds";
 
-/** What the node could not say, as the failure of the signer that asked. */
+/** Why a status could not be read: the transaction that is known may not be one either. */
 const unreadable = (error: FrameTxInvalid | Error) =>
-  new SignerError({
-    reason: "Unknown",
-    message: error.message,
-    ...(error._tag === "RpcError" && { cause: error }),
-  });
+  error._tag === "FrameTxInvalid"
+    ? new SignerError({ reason: "Unknown", message: error.message })
+    : unanswered(error);
 
 /** What a signer remembers of a transaction it sent. */
 interface Sent {
@@ -155,21 +156,18 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
   const { address, proofs } = account;
   const held = holds(address);
 
-  const lanes = new WeakMap<Transport["Service"], Lane>();
-  const lane = Transport.useSync((transport) => {
-    const known = lanes.get(transport);
-    if (known !== undefined) return known;
-    const one = Semaphore.makeUnsafe;
-    const made: Lane = {
-      turn: one(1),
-      lock: one(1),
-      sent: new Map(),
-      absent: new Map(),
-      last: undefined,
-    };
-    lanes.set(transport, made);
-    return made;
-  });
+  const lane = Transport.useSync(
+    perTransport((): Lane => {
+      const one = Semaphore.makeUnsafe;
+      return {
+        turn: one(1),
+        lock: one(1),
+        sent: new Map(),
+        absent: new Map(),
+        last: undefined,
+      };
+    }),
+  );
 
   /** The frames of the calls, after those that come before them. */
   const framed = Effect.fnUntraced(function* (
@@ -404,14 +402,10 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     return hash;
   });
 
-  const fieldsOf = (
-    calls: ReadonlyArray<Call.Encoded>,
-    given: Tx.Fields | ReadonlyArray<Tx.Fields> | undefined,
-  ) => calls.map((_, index): Tx.Fields => (Array.isArray(given) ? given[index] : given) ?? {});
-
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
+    replace: irreplaceable("submit it again at its nonce, with more fees in `fields`"),
     submit: Effect.fnUntraced(function* ({ calls, from, chainId, delegate, ...request }) {
       if (delegate !== undefined) {
         return yield* unsupported(
@@ -420,7 +414,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         );
       }
       yield* held(from);
-      const fields = fieldsOf(calls, request.fields);
+      const fields = ofEach(calls, request.fields);
       yield* refused(calls, fields);
       const lacking = required(request.capabilities);
       if (lacking !== undefined) {
