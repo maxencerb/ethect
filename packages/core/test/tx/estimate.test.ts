@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+import { type Address, Chain, RpcError, Transport, TransportError, Tx } from "../../src/index.ts";
+import { mainnet } from "../../src/chains.ts";
+import { register } from "../../src/internal/chain.ts";
 
 const poor = `0x${"9d".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
@@ -147,7 +149,7 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
         });
         const cost = yield* answering.provide(Tx.estimate([pay, pay], { from: poor }));
         assert.strictEqual(cost.fee, 2n * 21_000n * 110n);
-        assert.strictEqual(cost.maxFee, 2n * 31_500n * 210n);
+        assert.strictEqual(cost.maxFee, 2n * 21_000n * 210n);
       }
     }),
   );
@@ -178,6 +180,38 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
         Tx.estimate(pay, { from: poor, fields: { maxFeePerGas: 9n } }),
       );
       assert.deepStrictEqual([capped.fee, capped.maxFee], [189_000n, 189_000n]);
+    }),
+  );
+
+  it.effect("the cost of a call: what is measured now, and the limit at most", () =>
+    Effect.gen(function* () {
+      const answering = node({ eth_estimateGas: () => Effect.succeed("0x186a0") });
+      const cost = yield* answering.provide(Tx.estimate(pay, { from: poor }));
+      assert.deepStrictEqual(cost, {
+        fee: 100_000n * 110n,
+        maxFee: 120_000n * 210n,
+        fields: [{ gas: 120_000n, maxFeePerGas: 210n, maxPriorityFeePerGas: 10n }],
+      });
+      // the block is read once, for the base fee and for its limit
+      assert.strictEqual(
+        answering.asked.filter((method) => method === "eth_getBlockByNumber").length,
+        1,
+      );
+    }),
+  );
+
+  it.effect("on Monad the limit is what is paid: the likely cost is counted with it", () =>
+    Effect.gen(function* () {
+      const answering = node({
+        eth_chainId: () => Effect.succeed("0x8f"),
+        eth_estimateGas: () => Effect.succeed("0x186a0"),
+      });
+      const estimate = Effect.gen(function* () {
+        register(yield* Transport.Transport, Chain.make({ ...mainnet, id: 143, name: "Monad" }));
+        return yield* Tx.estimate(pay, { from: poor });
+      });
+      const cost = yield* answering.provide(estimate);
+      assert.deepStrictEqual([cost.fee, cost.maxFee], [120_000n * 110n, 120_000n * 210n]);
     }),
   );
 });

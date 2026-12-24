@@ -4,6 +4,7 @@
  * ```text
  * the gas    one call        eth_estimateGas(call)
  *            several         eth_simulateV1(calls): each sees the ones before it
+ *            and Tx.GasMargin on it, for the limit
  *            a limit is set  that limit, and nothing is asked for that call
  *   refused, or reverted without a word
  *                            the same once more, with a balance that pays anything as a state
@@ -20,6 +21,8 @@ import { funding } from "../call/batching/aggregate.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
+import { chainOf } from "../internal/chain.ts";
+import { chargesLimit } from "../internal/chargesLimit.ts";
 import { set } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
@@ -28,7 +31,7 @@ import type * as Estimate from "../signer/Estimate.ts";
 import * as Fees from "../signer/local/fees.ts";
 import * as Gas from "../signer/local/gas.ts";
 import { explained } from "../signer/unsent.ts";
-import type * as Transport from "../transport/service.ts";
+import * as Transport from "../transport/service.ts";
 import type { TxReverted, TxUnsupported } from "./errors.ts";
 import { Options } from "./options.ts";
 import { reverted } from "./reverted.ts";
@@ -43,10 +46,11 @@ const gasOf = (
   from: Address.Address,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Fields>,
+  { blockGas }: Fees.Market,
 ) =>
-  Gas.measure(from, calls, fields).pipe(
+  Gas.measure(from, calls, fields, blockGas).pipe(
     Effect.catchIf(mayBeFunds, (first) =>
-      Effect.mapError(Gas.measure(from, calls, fields, funding(from)), (second) =>
+      Effect.mapError(Gas.measure(from, calls, fields, blockGas, funding(from)), (second) =>
         // with the balance out of the way, a revert is the call's own
         second._tag === "EstimateReverted" ? second : explained(first),
       ),
@@ -119,15 +123,17 @@ export const estimate: <
   const market = yield* Fees.market;
   const { gas, prices } = yield* Effect.all(
     {
-      gas: gasOf(from, encoded, fields),
+      gas: gasOf(from, encoded, fields, market),
       prices: Effect.forEach(fields, (fields) => priced(fields, market)),
     },
     { concurrency: "unbounded" },
   ).pipe(Effect.catchTag("EstimateReverted", (found) => Effect.fail(reverted(calls, found))));
+  // where the limit is what is paid, and it is known: the chain the transport was given for
+  const whole = chargesLimit(chainOf(yield* Transport.Transport)?.id);
   const sum = (of: (gas: Gas.Measured, price: (typeof prices)[number]) => bigint) =>
     gas.reduce((total, each, index) => total + of(each, prices[index]!), 0n);
   return {
-    fee: sum(({ used }, { price }) => used * price),
+    fee: sum(({ used, limit }, { price }) => (whole ? limit : used) * price),
     maxFee: sum(({ limit }, { cap }) => limit * cap),
     fields: gas.map(({ limit }, index) => ({
       ...fields[index],

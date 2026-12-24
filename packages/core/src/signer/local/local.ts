@@ -21,6 +21,7 @@ import * as Counter from "./counter.ts";
 import { deliver } from "./deliver.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
+import { TRANSFER } from "./gasMargin.ts";
 import { Filler, type LocalOptions, Nonces } from "./nonces.ts";
 import { failed, holds, type Signatures, signer } from "./signs.ts";
 
@@ -29,9 +30,6 @@ type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce">;
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
-
-/** The gas of a transfer to an account without code: what an empty transaction costs. */
-const TRANSFER_GAS = 21_000n;
 
 /** A transaction as bytes. A type this library does not serialise is one the signer cannot sign. */
 const serialised = <A>(result: Result.Result<A, Transaction.Error>) =>
@@ -104,7 +102,7 @@ export const sender = (
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
-    gas: Effect.Effect<ReadonlyArray<bigint>, E, R>,
+    measure: (blockGas: Fees.Market["blockGas"]) => Effect.Effect<ReadonlyArray<bigint>, E, R>,
   ) {
     const feesOn = (market: Fees.Market) =>
       Effect.forEach(fields, (fields) => Fees.of(fields, market));
@@ -127,8 +125,9 @@ export const sender = (
     yield* Effect.forEach(drafts, (draft) =>
       serialised(Transaction.encode({ ...draft, nonce: draft.nonce ?? 0 })),
     );
+    const market = yield* Fees.market;
     const asked = yield* Effect.all(
-      { fees: feesOn(yield* Fees.market), gas },
+      { fees: feesOn(market), gas: measure(market.blockGas) },
       { concurrency: "unbounded" },
     );
     return assemble(asked.fees, asked.gas);
@@ -144,7 +143,7 @@ export const sender = (
   /** An empty transaction of the account to itself: what takes a nonce nothing else will. */
   const filling = Effect.fnUntraced(function* (chainId: number, nonce: number) {
     const fees = yield* Fees.of({}, yield* Fees.market);
-    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER_GAS } as const;
+    const empty = { to: address, data: "0x", value: 0n, chainId, gas: TRANSFER } as const;
     return yield* send({ ...empty, ...fees })(nonce);
   });
   const fill = (chainId: number) => (nonce: number) => filling(chainId, nonce);
@@ -195,7 +194,7 @@ export const sender = (
       const fields = calls.map((_, index) => (Array.isArray(set) ? set[index] : set) ?? {});
       // a node that measures the gas refuses for the account first: it cannot pay
       const prepared = yield* Effect.mapError(
-        prepare(chainId, calls, fields, Gas.of(from, calls, fields)),
+        prepare(chainId, calls, fields, (blockGas) => Gas.of(from, calls, fields, blockGas)),
         explained,
       );
 
@@ -238,9 +237,10 @@ export const sender = (
     signTransaction: Effect.fnUntraced(function* (asked, call, fields) {
       yield* held(asked);
       const chainId = yield* transportChainId;
-      const gas = Effect.map(Gas.single(address, call, fields), (gas) => [gas]);
       const [transaction] = yield* Effect.mapError(
-        prepare(chainId, [call], [fields], gas),
+        prepare(chainId, [call], [fields], (blockGas) =>
+          Effect.map(Gas.alone(address, call, fields, blockGas), ({ limit }) => [limit]),
+        ),
         explained,
       );
       if (transaction === undefined) return yield* failed("Unknown", "No call was given");

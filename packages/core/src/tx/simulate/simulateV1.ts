@@ -9,6 +9,7 @@ import { ask } from "../../internal/ask.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
+import { GasMargin, ofUsed } from "../../signer/local/gasMargin.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
 
@@ -26,13 +27,6 @@ const outcome = ({ status, returnData, error }: Simulate.Call): Outcome => {
   }
   return { success: false, data: returnData, ...(said && { cause: said }) };
 };
-
-/**
- * What a call needs as a transaction of its own. What it used, and half as
- * much again: a refund lowers what is used below what had to be there, and a
- * call passes on 63/64 of what it has at most.
- */
-const limit = ({ gasUsed }: Simulate.Call): bigint => (gasUsed * 3n) / 2n;
 
 /** Runs the calls with `eth_simulateV1`. Every call is run, also after one that failed. */
 export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Error, Transport> =
@@ -57,5 +51,10 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
         lasting: true,
       });
     }
-    return { outcomes: simulated.calls.map(outcome), gas: simulated.calls.map(limit) };
+    const margin = yield* GasMargin;
+    return {
+      outcomes: simulated.calls.map(outcome),
+      // as a signer with a key would send each one
+      gas: simulated.calls.map(({ gasUsed }) => ofUsed(gasUsed, margin, simulated.gasLimit)),
+    };
   });

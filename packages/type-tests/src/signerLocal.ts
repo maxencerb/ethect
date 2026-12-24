@@ -146,3 +146,10 @@ void toBoth(
 );
 // @ts-expect-error a broadcast gives the hash of what it sent
 Effect.provideService(Tx.Broadcast, { send: () => Effect.succeed(1) });
+
+// --- how much more gas than measured ----------------------------------------------------------
+const generous = signing.pipe(Effect.provideService(Tx.GasMargin, 0.5));
+expectType<Same<typeof generous, typeof signing>>();
+expectType<Same<Tx.Reverted["outOfGas"], true | undefined>>();
+// @ts-expect-error a share of the estimate, and no amount of gas
+Effect.provideService(Tx.GasMargin, 20_000n);
