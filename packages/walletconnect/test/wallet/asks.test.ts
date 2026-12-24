@@ -1,0 +1,306 @@
+/** What an app asks, read: what is shown is what is signed, and what cannot be is refused. */
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Result } from "effect";
+import * as Address from "@ethect/core/Address";
+import * as Signer from "@ethect/core/Signer";
+import * as Signing from "@ethect/core/Signing";
+import { Redacted } from "effect";
+import * as Asks from "../../src/wallet/asks.ts";
+import { hexOf } from "../harness/dapp.ts";
+import { alice, bob } from "../harness/phone.ts";
+
+const place = { chainId: 1, accounts: [alice, bob] };
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+
+const read = (method: string, ...params: ReadonlyArray<unknown>) =>
+  Asks.read(method, params, place);
+const asked = (method: string, ...params: ReadonlyArray<unknown>): any =>
+  Result.getOrThrow(read(method, ...params));
+const codeOf = (method: string, ...params: ReadonlyArray<unknown>) => {
+  const result = read(method, ...params);
+  return Result.isFailure(result) ? result.failure.code : undefined;
+};
+
+describe("a message", () => {
+  it("is its bytes, and the text they are", () => {
+    assert.deepStrictEqual(asked("personal_sign", hexOf("Hi, é 🙂\n"), alice), {
+      _tag: "Message",
+      from: alice,
+      message: hexOf("Hi, é 🙂\n"),
+      text: "Hi, é 🙂\n",
+    });
+    // written as text, and with the account first: some apps do
+    assert.propertyVal(asked("personal_sign", "Hi", bob), "message", hexOf("Hi"));
+    assert.deepStrictEqual(asked("personal_sign", bob, hexOf("Hi")), {
+      _tag: "Message",
+      from: bob,
+      message: hexOf("Hi"),
+      text: "Hi",
+    });
+    // the first account, when none is said
+    assert.propertyVal(asked("personal_sign", "Hi"), "from", alice);
+    assert.propertyVal(asked("personal_sign", "0x", alice), "text", "");
+  });
+
+  it("has no text when it would show as another one", () => {
+    const marks = [0x202e, 0x2066, 0x00, 0x1b, 0x7f, 0x9b].map((code) =>
+      String.fromCodePoint(code),
+    );
+    for (const mark of marks) {
+      assert.notProperty(asked("personal_sign", hexOf(`pay 001${mark}`), alice), "text");
+    }
+    // bytes that are no text: a hash, half of a letter
+    assert.notProperty(asked("personal_sign", `0x${"ff".repeat(32)}`, alice), "text");
+    assert.notProperty(asked("personal_sign", "0xc3", alice), "text");
+  });
+
+  it("is refused for another account, or for none", () => {
+    assert.strictEqual(codeOf("personal_sign", "0x00", USDC), 4100);
+    assert.strictEqual(codeOf("personal_sign", "0x00", "alice"), 4100);
+    assert.strictEqual(codeOf("personal_sign"), -32602);
+    assert.strictEqual(codeOf("personal_sign", 12, alice), -32602);
+    const empty = Asks.read("personal_sign", ["0x00"], { chainId: 1, accounts: [] });
+    assert.strictEqual(Result.isFailure(empty) && empty.failure.code, 4100);
+  });
+});
+
+const permit = {
+  types: {
+    EIP712Domain: [
+      { name: "name", type: "string" },
+      { name: "chainId", type: "uint256" },
+    ],
+    Permit: [
+      { name: "spender", type: "address" },
+      { name: "value", type: "uint256" },
+      { name: "path", type: "Hop[]" },
+    ],
+    Hop: [{ name: "to", type: "address" }],
+    Decoy: [{ name: "note", type: "string" }],
+  },
+  primaryType: "Permit",
+  domain: { name: "USD Coin", chainId: 1 },
+  message: { spender: bob, value: "5", path: [{ to: alice }] },
+};
+
+describe("typed data", () => {
+  it("is what its types declare, and nothing an app adds to it", () => {
+    const { data } = asked(
+      "eth_signTypedData_v4",
+      alice,
+      JSON.stringify({
+        ...permit,
+        note: "only a test",
+        domain: { ...permit.domain, verifyingContract: USDC },
+        message: {
+          ...permit.message,
+          note: "value 0",
+          path: [{ to: alice, note: "yours" }],
+        },
+      }),
+    );
+    const { Decoy: _, ...types } = permit.types;
+    assert.deepStrictEqual(data, { ...permit, types });
+  });
+
+  it("keeps a domain that no type declares, for the signer to judge", () => {
+    const { EIP712Domain: _, ...types } = permit.types;
+    const { data } = asked("eth_signTypedData_v4", alice, { ...permit, types });
+    assert.deepStrictEqual(data.domain, permit.domain);
+    const alone = { ...permit, primaryType: "EIP712Domain" };
+    assert.deepStrictEqual(asked("eth_signTypedData_v4", alice, alone).data.message, {});
+  });
+
+  it.effect("is signed as the same bytes with and without what was taken out", () =>
+    Effect.gen(function* () {
+      const key = Redacted.make(`0x${"11".repeat(32)}`);
+      const account = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a";
+      const signer = Signing.privateKey(key);
+      const own = { chainId: 1, accounts: [Address.makeUnsafe(account)] };
+      const noisy = { ...permit, message: { ...permit.message, note: "x" } };
+      const { data } = Result.getOrThrow(
+        Asks.read("eth_signTypedData_v4", [account, JSON.stringify(noisy)], own),
+      ) as Extract<ReturnType<typeof asked>, { _tag: "TypedData" }>;
+      const [first, second] = yield* Effect.all([
+        Signer.signTypedData(data),
+        Signer.signTypedData(noisy),
+      ]).pipe(Effect.provide(signer));
+      assert.strictEqual(first, second);
+    }),
+  );
+
+  it("keeps every digit of a long integer written as a number", () => {
+    const text = JSON.stringify(permit).replace('"value":"5"', `"value":${2n ** 255n}`);
+    assert.strictEqual(
+      asked("eth_signTypedData_v4", alice, text).data.message.value,
+      String(2n ** 255n),
+    );
+  });
+
+  it("is refused for another chain than the one it is asked on", () => {
+    const on = (chainId: unknown) => ({ ...permit, domain: { ...permit.domain, chainId } });
+    for (const chainId of [1, "1", "0x1"]) {
+      assert.isUndefined(codeOf("eth_signTypedData_v4", alice, on(chainId)));
+    }
+    for (const chainId of [10, "10", 0, "one", {}]) {
+      assert.strictEqual(codeOf("eth_signTypedData_v4", alice, on(chainId)), -32602);
+    }
+    assert.strictEqual(codeOf("eth_signTypedData_v4", USDC, permit), 4100);
+  });
+
+  it("that is none is refused, whatever its names are", () => {
+    for (const data of [
+      undefined,
+      "{",
+      {},
+      { ...permit, primaryType: "Mail" },
+      { ...permit, primaryType: "constructor" },
+      { ...permit, types: { ...permit.types, Permit: "address" } },
+      { ...permit, types: { ...permit.types, Permit: [{ name: "spender" }] } },
+    ]) {
+      assert.strictEqual(codeOf("eth_signTypedData_v4", alice, data), -32602);
+    }
+    const strange = JSON.stringify({
+      ...permit,
+      types: { ...permit.types, Permit: [{ name: "__proto__", type: "Hop" }] },
+      message: "MESSAGE",
+    }).replace('"MESSAGE"', '{"__proto__":{"to":"0x00","note":"x"}}');
+    const { message } = asked("eth_signTypedData_v4", alice, strange).data;
+    assert.deepStrictEqual(Object.entries(message), [["__proto__", { to: "0x00" }]]);
+    // a type that holds itself ends with the value
+    const list = { ...permit, types: { Permit: [{ name: "next", type: "Permit" }] } };
+    const { data } = asked("eth_signTypedData_v4", alice, {
+      ...list,
+      message: { next: { next: { note: 1 } } },
+    });
+    assert.deepStrictEqual(data.message, { next: { next: {} } });
+  });
+});
+
+describe("a transaction", () => {
+  it("is one call, and the fields the app set", () => {
+    assert.deepStrictEqual(asked("eth_sendTransaction", { from: bob, to: USDC, value: "0x5" }), {
+      _tag: "Transaction",
+      from: bob,
+      call: { to: USDC.toLowerCase(), data: "0x", value: 5n },
+      fields: {},
+      sends: true,
+    });
+    const set = {
+      to: alice,
+      input: "0xABcd",
+      chainId: "0x1",
+      gas: "0x5208",
+      maxFeePerGas: 7,
+      maxPriorityFeePerGas: "0x01",
+      nonce: "0x0",
+      type: "0x2",
+      accessList: [{ address: USDC, storageKeys: [`0x${"00".repeat(32)}`] }],
+    };
+    const { call, fields, sends } = asked("eth_signTransaction", set);
+    assert.deepStrictEqual(call, { to: alice, data: "0xabcd", value: 0n });
+    assert.isFalse(sends);
+    assert.deepStrictEqual(fields, {
+      gas: 21_000n,
+      maxFeePerGas: 7n,
+      maxPriorityFeePerGas: 1n,
+      nonce: 0,
+      type: "eip1559",
+      accessList: [{ address: USDC.toLowerCase(), storageKeys: [`0x${"00".repeat(32)}`] }],
+    });
+    // null is what some apps leave out
+    const nothing = { to: alice, gas: null, nonce: null, type: null, data: null, value: null };
+    assert.deepStrictEqual(asked("eth_sendTransaction", nothing).fields, {});
+    assert.strictEqual(asked("eth_sendTransaction", { data: "0x6000" }).call.to, undefined);
+  });
+
+  it("that cannot be read, or not in one way, is refused", () => {
+    const wrong = [
+      {},
+      { to: "0x12" },
+      // one letter of the checksum
+      { to: USDC.replace("A0b", "a0b") },
+      { to: alice, data: "0x123" },
+      { to: alice, data: "0x12", input: "0x13" },
+      { to: alice, value: "5" },
+      { to: alice, value: -5 },
+      { to: alice, value: "0xzz" },
+      { to: alice, gas: "much" },
+      { to: alice, nonce: "0xffffffffffffffffff" },
+      { to: alice, accessList: [{ address: "0x" }] },
+      { to: alice, chainId: "0xa" },
+    ];
+    for (const transaction of wrong) {
+      assert.strictEqual(
+        codeOf("eth_sendTransaction", transaction),
+        -32602,
+        JSON.stringify(transaction),
+      );
+    }
+    assert.strictEqual(codeOf("eth_sendTransaction", { from: USDC, to: alice }), 4100);
+  });
+
+  it("with what this wallet would drop is refused", () => {
+    for (const more of [
+      { authorizationList: [] },
+      { blobs: ["0x"] },
+      { blobVersionedHashes: ["0x"] },
+      { type: "0x4" },
+      { type: "0x7e" },
+      { type: "eip7702" },
+    ]) {
+      assert.strictEqual(codeOf("eth_sendTransaction", { to: alice, ...more }), 4200);
+    }
+  });
+});
+
+describe("several calls", () => {
+  it("are read each as a transaction is", () => {
+    const batch = {
+      version: "2.0.0",
+      id: "0x01",
+      from: bob,
+      chainId: "0x1",
+      atomicRequired: false,
+      calls: [
+        { to: USDC, data: "0x12" },
+        { to: alice, value: "0x1", capabilities: { a: { optional: true } } },
+      ],
+      capabilities: { paymasterService: { url: "https://example.com", optional: true } },
+    };
+    assert.deepStrictEqual(asked("wallet_sendCalls", batch), {
+      _tag: "Calls",
+      from: bob,
+      calls: [
+        { to: USDC.toLowerCase(), data: "0x12", value: 0n },
+        { to: alice, data: "0x", value: 1n },
+      ],
+      atomicRequired: false,
+      capabilities: { paymasterService: { url: "https://example.com", optional: true } },
+      id: "0x01",
+    });
+    // said by nobody, all or nothing is what is safe
+    assert.isTrue(asked("wallet_sendCalls", { calls: [{ to: alice }] }).atomicRequired);
+  });
+
+  it("that cannot be read, or done, are refused", () => {
+    const calls = [{ to: alice }];
+    const cases: ReadonlyArray<readonly [number, unknown]> = [
+      [-32602, { calls: [] }],
+      [-32602, {}],
+      [-32602, { calls: [{ to: alice }, { to: "0x" }] }],
+      [-32602, { calls, chainId: "0xa" }],
+      [-32602, { calls, id: 5 }],
+      [-32602, { calls, id: `0x${"00".repeat(4097)}` }],
+      [5700, { calls: [{ to: alice, capabilities: { gasLimitOverride: {} } }] }],
+      [4100, { calls, from: USDC }],
+    ];
+    for (const [code, batch] of cases) assert.strictEqual(codeOf("wallet_sendCalls", batch), code);
+  });
+});
+
+it("a question of the wallet is for nobody to answer, and an unknown method is not read", () => {
+  assert.deepStrictEqual(asked("wallet_getCallsStatus", 5), { _tag: "Read" });
+  assert.deepStrictEqual(asked("eth_accounts"), { _tag: "Read" });
+  assert.deepStrictEqual(asked("wallet_watchAsset", {}), { _tag: "Other" });
+});

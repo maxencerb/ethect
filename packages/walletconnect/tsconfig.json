@@ -8,13 +8,24 @@
       "@ethect/core/chains": ["../core/src/chains.ts"],
       "@ethect/core/testing": ["../core/src/testing.ts"],
       "@ethect/core/Address": ["../core/src/primitives/Address.ts"],
+      "@ethect/core/Call": ["../core/src/call/Call.ts"],
       "@ethect/core/Chain": ["../core/src/chain/Chain.ts"],
       "@ethect/core/Connection": ["../core/src/wallets/Connection.ts"],
       "@ethect/core/Eip1193": ["../core/src/transport/Eip1193.ts"],
       "@ethect/core/Hex": ["../core/src/primitives/Hex.ts"],
+      "@ethect/core/RpcError": ["../core/src/errors/RpcError.ts"],
+      "@ethect/core/Signature": ["../core/src/crypto/Signature.ts"],
       "@ethect/core/Signer": ["../core/src/signer/Signer.ts"],
+      "@ethect/core/Signing": ["../core/src/signer/Signing.ts"],
+      "@ethect/core/Transport": ["../core/src/transport/Transport.ts"],
+      "@ethect/core/TransportError": ["../core/src/errors/TransportError.ts"],
+      "@ethect/core/Tx": ["../core/src/tx/Tx.ts"],
       "@ethect/core/Wallets": ["../core/src/wallets/Wallets.ts"],
-      "@ethect/core/rpc/Wallet": ["../core/src/rpc/namespaces/Wallet.ts"]
+      "@ethect/core/rpc/AccessList": ["../core/src/rpc/shapes/chain/AccessList.ts"],
+      "@ethect/core/rpc/Eth": ["../core/src/rpc/namespaces/Eth.ts"],
+      "@ethect/core/rpc/Receipt": ["../core/src/rpc/shapes/chain/Receipt.ts"],
+      "@ethect/core/rpc/Wallet": ["../core/src/rpc/namespaces/Wallet.ts"],
+      "@ethect/core/rpc/WalletCapabilities": ["../core/src/rpc/shapes/wallet/WalletCapabilities.ts"]
     }
   },
   "include": ["src", "test", "vite.config.ts"]

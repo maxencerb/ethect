@@ -2,10 +2,17 @@
  * What is kept in the `KeyValueStore` of a program, as JSON, each record under a key of its own:
  *
  * ```text
- * walletconnect/relay                 the identity at the relay
- * walletconnect/app/session/<topic>   a session of an app
- * walletconnect/app/leaving/<topic>   a session that is over, whose wallet was not told yet
- * walletconnect/app/code/<topic>      a code that waits for a wallet, for the five minutes it lasts
+ * walletconnect/relay                          the identity at the relay
+ * walletconnect/app/session/<topic>            a session of an app
+ * walletconnect/app/leaving/<topic>            one that is over, whose wallet was not told yet
+ * walletconnect/app/code/<topic>               a code that waits for a wallet, for its five minutes
+ *
+ * walletconnect/wallet/relay                   the identity of a wallet at Reown's relay
+ * walletconnect/wallet/session/<topic>         a session of a wallet
+ * walletconnect/wallet/leaving/<topic>         one that is over, whose app was not told yet
+ * walletconnect/wallet/code/<topic>            a code that was read, until its person answers
+ * walletconnect/wallet/request/<topic>/<id>    what an app asks, until its time is over
+ * walletconnect/wallet/batch/<topic>/<hash>    the calls that were sent for an app
  * ```
  *
  * One record is written at a time, so two tabs that share a store do not undo each other. A record

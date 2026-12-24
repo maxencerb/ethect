@@ -20,8 +20,10 @@
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.mjs",
+    "./wallet": "./dist/wallet.mjs",
     "./relay": "./dist/relay.mjs",
     "./WalletConnect": "./dist/client/WalletConnect.mjs",
+    "./wallet/Wallet": "./dist/wallet/Wallet.mjs",
     "./relay/Relay": "./dist/relay/Relay.mjs",
     "./package.json": "./package.json"
   },
