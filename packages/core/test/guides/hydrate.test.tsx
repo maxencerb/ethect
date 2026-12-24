@@ -14,20 +14,21 @@ import {
 } from "effect";
 import { HttpClient } from "effect/http";
 import { Window } from "happy-dom";
-import { useEffect, useState } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { mainnet } from "../../src/chains.ts";
-import { Address, Block, Call, Transport } from "../../src/index.ts";
+import { Address, Block, Call, Connection, Transport, Wallets } from "../../src/index.ts";
+import { TestSigner } from "../../src/testing.ts";
 import { me, MORPHO, ran, token, Token, USDC } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { eventually } from "./ethect.ts";
 
 // The React files of `guides/hydrate`, as the page has them, rendered by React: the server's HTML
-// goes into a page of happy-dom, which `client.tsx` takes over. Two things differ. Each side has a
-// fake node behind its HTTP client, and memories of its own, as two processes have. And what a
-// file does as it loads is a function here, so that a test loads it again.
+// goes into a page of happy-dom, which `browser.tsx`, or `Card.tsx` of a framework, takes over. Two
+// things differ. Each side has a fake node behind its HTTP client, and memories of its own, as two
+// processes have. And what a file does as it loads is a function here, so that a test loads it again.
 
 // --- `page.ts` ---------------------------------------------------------------------------------
 
@@ -51,8 +52,6 @@ const Page = Schema.fromJsonString(
     }),
   ),
 );
-
-const accountOf = (url: string) => Address.make(new URL(url).searchParams.get("of") ?? "");
 
 const read = (account: Address.Address) =>
   Effect.gen(function* () {
@@ -78,7 +77,16 @@ const App = ({ shown }: { readonly shown: Shown | undefined }) =>
     </p>
   );
 
-// --- `server.tsx` ------------------------------------------------------------------------------
+// --- `url.ts` ----------------------------------------------------------------------------------
+
+const accountIn = (url: string) =>
+  Address.make(new URL(url).searchParams.get("of") ?? "").pipe(
+    Effect.option,
+    Effect.map(Option.getOrUndefined),
+    Effect.runSync,
+  );
+
+// --- `render.tsx` ------------------------------------------------------------------------------
 
 const Node = Layer.unwrap(
   Effect.gen(function* () {
@@ -89,13 +97,20 @@ const Node = Layer.unwrap(
 
 const page = (url: string) =>
   Effect.gen(function* () {
-    const [cache, shown] = yield* read(yield* accountOf(url)).pipe(Call.recorded);
-    const sent = yield* Schema.encodeEffect(Page)({ shown, cache });
+    const account = accountIn(url);
+    if (account === undefined) return `<p>Whose balance? Add ?of=0x… to the URL.</p>`;
+    const [cache, shown] = yield* read(account).pipe(
+      Call.recorded,
+      Effect.timeout("1 second"),
+      // no answer: the browser reads for itself
+      Effect.orElseSucceed(() => [{}, undefined] as const),
+    );
+    const sent = shown ? yield* Schema.encodeEffect(Page)({ shown, cache }) : "";
     return [
       `<div id="root">${renderToString(<App shown={shown} />)}</div>`,
       // A symbol is whatever a contract says: `<` is written so that it closes no tag.
       `<script id="page" type="application/json">${sent.replaceAll("<", "\\u003c")}</script>`,
-      `<script type="module" src="/client.js"></script>`,
+      `<script type="module" src="/browser.js"></script>`,
     ].join("\n");
   });
 
@@ -105,23 +120,23 @@ const SECRET = "https://node.test/v2/a-key-nobody-may-see";
 const PUBLIC = "https://public.test";
 
 /** A node of mainnet behind an HTTP client, and what its side of the wire runs with. */
-const machine = (contract = token) => {
+const machine = (contract = token, silent = false) => {
   const node = FakeNode.make({ chainId: 1, contract });
   const http = MockHttp.make((body) =>
-    node.transport.request(body.method, body.params).pipe(
-      Effect.map((value) => MockHttp.json(MockHttp.result(body, value))),
-      Effect.catchTag("RpcError", ({ code, message, data }) =>
-        Effect.succeed(MockHttp.json(MockHttp.error(body, code, message, data))),
-      ),
-    ),
+    silent
+      ? Effect.never
+      : node.transport.request(body.method, body.params).pipe(
+          Effect.map((value) => MockHttp.json(MockHttp.result(body, value))),
+          Effect.catchTag("RpcError", ({ code, message, data }) =>
+            Effect.succeed(MockHttp.json(MockHttp.error(body, code, message, data))),
+          ),
+        ),
   );
-  const over = <E,>(
-    transport: Layer.Layer<Transport.Transport | Call.Reader, E, HttpClient.HttpClient>,
-  ) =>
+  const over = <R, E>(layer: Layer.Layer<R, E, HttpClient.HttpClient>) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         ManagedRuntime.make(
-          Layer.merge(transport, Call.caching({})).pipe(
+          Layer.merge(layer, Call.caching({})).pipe(
             Layer.provide(http.layer),
             Layer.provide(
               ConfigProvider.layer(ConfigProvider.fromUnknown({ MAINNET_RPC_URL: SECRET })),
@@ -134,13 +149,11 @@ const machine = (contract = token) => {
   return { node, over };
 };
 
-/** `load` of `server.tsx`, on a server whose contracts answer as `contract` says. */
-const served = Effect.fnUntraced(function* (contract = token) {
+/** `load` of `render.tsx`, on a server whose contracts answer as `contract` says. */
+const served = Effect.fnUntraced(function* (contract = token, query = `?of=${me}`) {
   const { node, over } = machine(contract);
   const server = yield* over(Node);
-  const html = yield* Effect.promise(() =>
-    server.runPromise(page(`https://example.com/?of=${me}`)),
-  );
+  const html = yield* Effect.promise(() => server.runPromise(page(`https://example.com/${query}`)));
   return { node, html };
 });
 
@@ -162,9 +175,18 @@ const opened = (html: string) =>
       }),
   );
 
-// --- `client.tsx` ------------------------------------------------------------------------------
+/** Mounts a component, and unmounts it with the scope: React ends its work in the turns that follow. */
+const mounted = (mount: () => { readonly unmount: () => void }) =>
+  Effect.acquireRelease(Effect.sync(mount), (root) =>
+    Effect.promise(async () => {
+      root.unmount();
+      for (let turn = 0; turn < 3; turn++) await new Promise((next) => setImmediate(next));
+    }),
+  );
 
-/** What `client.tsx` does as it loads. Gives what React reported, and every text it showed. */
+// --- `browser.tsx` -----------------------------------------------------------------------------
+
+/** What `browser.tsx` does as it loads. Gives what React reported, and every text it showed. */
 const loaded = Effect.fnUntraced(function* (contract = token) {
   const { node, over } = machine(contract);
   const runtime = yield* over(Transport.layer(mainnet.pipe(Transport.http(PUBLIC))));
@@ -177,15 +199,12 @@ const loaded = Effect.fnUntraced(function* (contract = token) {
     const [shown, setShown] = useState(first);
     useEffect(() => void texts.push(document.getElementById("root")!.textContent), [shown]);
     useEffect(() => {
+      const account = accountIn(location.href);
+      if (account === undefined) return;
       const fiber = runtime.runFork(
         Block.watch.pipe(
           Stream.drop(first === undefined ? 0 : 1),
-          Stream.runForEach(() =>
-            Effect.flatMap(accountOf(location.href), read).pipe(
-              Effect.map(setShown),
-              Effect.ignore,
-            ),
-          ),
+          Stream.runForEach(() => read(account).pipe(Effect.map(setShown), Effect.ignore)),
           Effect.provideService(Block.Interval, "10 millis"),
         ),
       );
@@ -203,19 +222,14 @@ const loaded = Effect.fnUntraced(function* (contract = token) {
 
   const root = document.getElementById("root")!;
   const onRecoverableError = (error: unknown) => void reported.push(error);
-  const mounted = Option.match(first, {
-    onSome: (shown) => hydrateRoot(root, <Live first={shown} />, { onRecoverableError }),
-    onNone: () => {
-      const created = createRoot(root, { onRecoverableError });
-      created.render(<Live first={undefined} />);
-      return created;
-    },
-  });
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(async () => {
-      mounted.unmount();
-      // React ends its work in the turns that follow, and reads `window` as it does.
-      for (let turn = 0; turn < 3; turn++) await new Promise((next) => setImmediate(next));
+  yield* mounted(() =>
+    Option.match(first, {
+      onSome: (shown) => hydrateRoot(root, <Live first={shown} />, { onRecoverableError }),
+      onNone: () => {
+        const created = createRoot(root, { onRecoverableError });
+        created.render(<Live first={undefined} />);
+        return created;
+      },
     }),
   );
   yield* eventually(() => texts.length > 0);
@@ -277,6 +291,32 @@ describe("guide: send the cache to the browser, with React", () => {
     }),
   );
 
+  it.live("a URL that names no account is a page without a balance", () =>
+    Effect.gen(function* () {
+      for (const query of ["", "?of=", "?of=vitalik.eth", "?of=0x1234"]) {
+        const { node, html } = yield* served(token, query);
+        assert.strictEqual(html, "<p>Whose balance? Add ?of=0x… to the URL.</p>");
+        assert.lengthOf(node.requests, 0);
+      }
+    }),
+  );
+
+  it.live("a server whose node is silent sends the page, and the browser reads for itself", () =>
+    Effect.gen(function* () {
+      const { over } = machine(token, true);
+      const server = yield* over(Node);
+      const html = yield* Effect.promise(() =>
+        server.runPromise(page(`https://example.com/?of=${me}`)),
+      );
+      assert.include(html, '<div id="root"><p>Reading…</p></div>');
+      yield* opened(html);
+      const { reported, texts } = yield* loaded();
+      yield* eventually(() => texts.length > 1);
+      assert.deepStrictEqual(texts, ["Reading…", "1.5 USDC, 2.5 approved"]);
+      assert.deepStrictEqual(reported, []);
+    }),
+  );
+
   it.live("a symbol that closes a tag stays a symbol", () =>
     Effect.gen(function* () {
       const symbol = "</script><script>window.taken = true</script>";
@@ -323,5 +363,252 @@ describe("guide: send the cache to the browser, with React", () => {
         assert.include(written, '"id":1');
         assert.notInclude(written, "a-key-nobody-may-see");
       }),
+  );
+});
+
+// --- `account.ts`, `load.ts` and `Card.tsx`: a framework writes the HTML and carries the data -----
+
+const accountOf = (state: Connection.State) =>
+  state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined;
+
+const [alice, bob] = TestSigner.accounts;
+
+/** Alice has 1 USDC and approved 10, Bob has 2 and approved 20, whatever the machine. */
+const mine = (asked: FakeNode.Asked) => {
+  const units = asked.data.toLowerCase().includes(alice.slice(2).toLowerCase()) ? 1n : 2n;
+  const answer = (value: bigint) => encodeAbiParameters([{ type: "uint256" }], [value * 10n ** 6n]);
+  if (asked.data.startsWith(toFunctionSelector("balanceOf(address)"))) return answer(units);
+  if (asked.data.startsWith(toFunctionSelector("allowance(address,address)")))
+    return answer(units * 10n);
+  return token(asked);
+};
+const ALICE = "1 USDC, 10 approved";
+const BOB = "2 USDC, 20 approved";
+
+/** The `Cookie` header of a visitor who connected this account before. */
+const cookieOf = (account: Address.Address) =>
+  Connection.toCookie({
+    status: "reconnecting",
+    wallet: "test.wallet",
+    accounts: [account],
+    chainId: 1,
+  }).split(";")[0]!;
+
+/** A server that started, and its `load`. What a loader returns is JSON before `Card` has it. */
+const framework = Effect.fnUntraced(function* (silent = false) {
+  const { node, over } = machine(mine, silent);
+  const server = yield* over(Node);
+  const load = async (cookies: string | null) => {
+    const initial = Connection.fromCookie(cookies);
+    const account = accountOf(initial);
+    if (account === undefined) return { initial };
+    const sent = await server.runPromise(
+      Effect.gen(function* () {
+        const [cache, shown] = yield* read(account).pipe(Call.recorded);
+        return yield* Schema.encodeEffect(Page)({ shown, cache });
+      }).pipe(
+        Effect.timeout("1 second"),
+        Effect.orElseSucceed(() => undefined),
+      ),
+    );
+    return { initial, sent };
+  };
+  return {
+    node,
+    load: (cookies: string | null) =>
+      Effect.promise(async () => JSON.parse(JSON.stringify(await load(cookies))) as CardProps),
+  };
+});
+
+interface CardProps {
+  readonly initial: Connection.State;
+  readonly sent?: string | undefined;
+}
+
+/** `Card.tsx` and the `ethect.tsx` it imports, loaded by a page whose wallet holds these accounts. */
+const card = Effect.fnUntraced(function* (accounts: ReadonlyArray<Address.Address>) {
+  const { node, over } = machine(mine);
+  const answers: Record<string, unknown> = { eth_accounts: accounts, eth_chainId: "0x1" };
+  const provider = {
+    request: ({ method }: { readonly method: string }) => Promise.resolve(answers[method]),
+    on: () => undefined,
+    removeListener: () => undefined,
+  };
+  const wallet = { id: "test.wallet", name: "Test wallet", provider: Effect.succeed(provider) };
+  const cookies = typeof document === "undefined" ? undefined : document.cookie;
+  const runtime = yield* over(
+    Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
+      Layer.provideMerge(Wallets.of([wallet])),
+      Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(PUBLIC)))),
+    ),
+  );
+  const memories = yield* Effect.promise(() => runtime.context());
+
+  function useConnection(initial: Connection.State) {
+    const [value, setValue] = useState(initial);
+    useEffect(() => {
+      const fiber = runtime.runFork(
+        Stream.runForEach(Connection.changes, (next) => Effect.sync(() => setValue(next))),
+      );
+      return () => void runtime.runFork(Fiber.interrupt(fiber));
+    }, []);
+    return value;
+  }
+
+  const open = (sent: string | undefined) =>
+    Effect.gen(function* () {
+      const { shown, cache } = yield* Schema.decodeUnknownEffect(Page)(sent);
+      // In the browser only: a server's memory is shared by its visitors.
+      if (typeof document !== "undefined") yield* Call.hydrate(cache);
+      return shown;
+    }).pipe(
+      Effect.option,
+      Effect.map(Option.getOrUndefined),
+      Effect.provide(memories),
+      Effect.runSync,
+    );
+
+  function Live({ account, sent }: { account: Address.Address; sent: string | undefined }) {
+    const [first] = useState(() => open(sent));
+    const [shown, setShown] = useState(first);
+    useEffect(() => {
+      const fiber = runtime.runFork(
+        Block.watch.pipe(
+          Stream.drop(first === undefined ? 0 : 1),
+          Stream.runForEach(() => read(account).pipe(Effect.map(setShown), Effect.ignore)),
+          Effect.provideService(Block.Interval, "10 millis"),
+        ),
+      );
+      return () => void runtime.runFork(Fiber.interrupt(fiber));
+    }, [account, first]);
+    return <App shown={shown} />;
+  }
+
+  function Card({ initial, sent }: CardProps) {
+    const account = accountOf(useConnection(initial));
+    if (account === undefined) return <p>Not connected</p>;
+    const isSent = account === accountOf(initial);
+    return <Live key={account} account={account} sent={isSent ? sent : undefined} />;
+  }
+
+  /** The browser takes the HTML over. Gives what React reported. */
+  const hydrated = Effect.fnUntraced(function* (props: CardProps) {
+    const { hydrateRoot } = yield* Effect.promise(() => import("react-dom/client"));
+    const reported: Array<unknown> = [];
+    const root = document.getElementById("root")!;
+    yield* mounted(() =>
+      hydrateRoot(
+        root,
+        <StrictMode>
+          <Card {...props} />
+        </StrictMode>,
+        {
+          onRecoverableError: (error) => void reported.push(error),
+        },
+      ),
+    );
+    runtime.runFork(Connection.reconnect);
+    return reported;
+  });
+
+  return {
+    node,
+    runtime,
+    hydrated,
+    html: (props: CardProps) => renderToString(<Card {...props} />),
+  };
+});
+
+describe("guide: send the cache to the browser, in a framework", () => {
+  it.live("each visitor gets their own account, and nothing of another's", () =>
+    Effect.gen(function* () {
+      const { load } = yield* framework();
+      const { html } = yield* card([]);
+      yield* Effect.forEach(
+        Array.from({ length: 40 }, (_, i) => (i % 2 === 0 ? alice : bob)),
+        (account) =>
+          Effect.gen(function* () {
+            const props = yield* load(cookieOf(account));
+            const other = account === alice ? bob : alice;
+            assert.include(html(props), account === alice ? "<p>1<" : "<p>2<");
+            assert.notInclude(props.sent!.toLowerCase(), other.slice(2).toLowerCase());
+          }),
+        { concurrency: "unbounded", discard: true },
+      );
+    }),
+  );
+
+  it.live("nobody connected, or a cookie of no shape: no read, and no account", () =>
+    Effect.gen(function* () {
+      const { node, load } = yield* framework();
+      const { html } = yield* card([]);
+      for (const cookies of [
+        null,
+        "",
+        "connection=%7B%22v%22%3A1%2C",
+        "connection=%7B%22v%22%3A1%7D",
+      ])
+        assert.strictEqual(html(yield* load(cookies)), "<p>Not connected</p>");
+      assert.lengthOf(node.requests, 0);
+    }),
+  );
+
+  it.live("the browser takes the HTML over, and the next block asks the balance alone", () =>
+    Effect.gen(function* () {
+      const { load } = yield* framework();
+      const props = yield* load(cookieOf(alice));
+      const document = yield* opened("");
+      document.cookie = cookieOf(alice);
+      const { node, hydrated, html } = yield* card([alice]);
+      document.body.innerHTML = `<div id="root">${html(props)}</div>`;
+      const paragraph = document.querySelector("#root p")!;
+      const reported = yield* hydrated(props);
+      yield* eventually(() => node.count("eth_getBlockByNumber") > 2);
+      // the element the server sent, and what it said
+      assert.strictEqual(document.querySelector("#root p"), paragraph);
+      assert.strictEqual(paragraph.textContent, ALICE);
+      assert.deepStrictEqual(reported, []);
+      assert.strictEqual(ran(node), 0);
+      node.chain.mine();
+      yield* eventually(() => ran(node) > 0);
+      assert.strictEqual(ran(node), 1);
+    }),
+  );
+
+  it.live("a wallet on another account: what was sent is dropped, and the new one is read", () =>
+    Effect.gen(function* () {
+      const { load } = yield* framework();
+      const props = yield* load(cookieOf(alice));
+      const document = yield* opened("");
+      document.cookie = cookieOf(alice);
+      const { hydrated, html } = yield* card([bob]);
+      document.body.innerHTML = `<div id="root">${html(props)}</div>`;
+      const reported = yield* hydrated(props);
+      const root = document.getElementById("root")!;
+      assert.strictEqual(root.textContent, ALICE);
+      yield* eventually(() => root.textContent === BOB);
+      assert.deepStrictEqual(reported, []);
+    }),
+  );
+
+  it.live("rendered on a server, `Card` gives nothing to the memory every visitor shares", () =>
+    Effect.gen(function* () {
+      const { load } = yield* framework();
+      const props = yield* load(cookieOf(alice));
+      const { node, runtime, html } = yield* card([]);
+      assert.include(html(props), "<p>1<");
+      yield* Effect.promise(() => runtime.runPromise(read(alice)));
+      assert.strictEqual(ran(node), 4);
+    }),
+  );
+
+  it.live("a silent node costs a second, and the page has no balance", () =>
+    Effect.gen(function* () {
+      const { load } = yield* framework(true);
+      const { html } = yield* card([]);
+      const props = yield* load(cookieOf(alice));
+      assert.isUndefined(props.sent);
+      assert.strictEqual(html(props), "<p>Reading…</p>");
+    }),
   );
 });

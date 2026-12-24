@@ -1,16 +1,15 @@
 ---
 title: Send the cache to the browser
-description: A server renders a page and sends what its reads kept beside it. The browser takes it before its first read, and the same program asks the node only for what was not kept. What is sent, when an answer ends, what is left out, and why a store is not enough. A page in React that takes over the HTML of the server, and what such a page may hold.
+description: A server renders a page with the balances of the connected account in its first HTML, in Next.js, TanStack Start or a page of your own. It sends what its reads kept beside the HTML, and the browser takes it before its first read, so nothing is asked twice.
 ---
 
 import { Files, HydratedCard } from '~/components/docs';
 
-A server that renders a page reads the symbol and the decimals of a token. The browser should
-not ask them again. The server sends what the render read and kept as one value, and the browser
-takes it before its first read. Both run the same program, and no function is named twice.
-[Cache reads](/guides/caching/) says what is kept and for how long.
-[Render on the server](/guides/ssr/) keeps the wallet's connection across the render; this guide
-keeps the answers.
+The server read the symbol, the decimals and the balance to render a page. The browser should not
+ask them again. The server sends what it read beside the HTML, and the browser takes it before its
+first read.
+
+With React, start at [With React](#with-react).
 
 <Files>
 ```ts title="contracts.ts" {6-8}
@@ -74,40 +73,15 @@ export const start = (sent: string, me: Address.Address) =>
 - **The browser adds one line**, [`Call.hydrate`](/reference/call/dehydrate/#hydrate), before its
   first read. Then the card finds `symbol`, `decimals` and `allowance`, and asks `balanceOf`
   alone: it has no rule, so the server did not keep it.
-- **Both sides import `contracts.ts`.** A browser decodes an entry with whatever definition reads
-  its key. Two definitions of one selector with different outputs read one key, and one would be
-  served the other's bytes.
-- **Neither asks a node** to send or to take. Both run with the program's layers. On the
-  server, every request shares one set of memories: the
-  [`Call.caching`](/reference/call/caching/) its layers give, else the process's.
+- **Both sides import `contracts.ts`.** The browser decodes what was sent with its own
+  definitions: they have to be those of the server.
 
-:::note[On a local chain]
-A page tried against `anvil` hydrates nothing: the id of a
-[local chain](/reference/chain/#a-local-chain) names every node started under it, so its answers
-are neither sent nor taken. Give the server and the browser this chain instead:
-
-```ts
-import { Chain } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-
-export const local = Chain.make({ ...anvil, local: false });
-```
-
-After a restart of `anvil`, load the page again: it holds the answers of the node before.
-:::
-
-## What the browser asks
-
-<HydratedCard />
-
-On the reader that batches, a wave is one request whatever its size. At `latest`, hydrating saves
-three calls. It saves no request: the balance still needs one. A render at one block hash saves
-the request too. Counted on the library's fake node, all three rows by its tests.
+[Cache reads](/guides/caching/) says what is kept, and for how long.
 
 ## With React
 
 React renders the page twice: on the server, then in the browser, which must find the same HTML.
-So the page sends two things, in one block of JSON.
+So the server sends two things.
 
 | | The result | The cache |
 | --- | --- | --- |
@@ -115,10 +89,26 @@ So the page sends two things, in one block of JSON.
 | Is for | the first render in the browser: the same HTML, at once, with no read | the reads that follow: the next block asks the balance alone |
 | Without it | React renders "Reading…" over the server's HTML, and says that they differ | the next block asks the symbol, the decimals and the allowance too |
 
+### In Next.js or TanStack Start
+
+The cookie says who is connected, the server reads for that account, and the browser takes over.
+The framework writes the HTML and carries the data: `load` runs on the server, and `Card` opens
+what it returns.
+
 <Files>
+```ts title="contracts.ts" {6-8}
+import { Address, Contract, Erc20 } from "@ethect/core";
+
+export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+export const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+
+// A standard under the program's rules: `allowance` kept a minute.
+// `symbol` and `decimals` are kept for good by the standard itself.
+export const Token = Contract.rules(Erc20, { allowance: { cache: { timeToLive: "1 minute" } } });
+```
 ```ts title="page.ts" {6-10,14-24}
 import { BigDecimal, Effect, Schema } from "effect";
-import { Address, Call } from "@ethect/core";
+import { type Address, Call } from "@ethect/core";
 import { MORPHO, Token, USDC } from "./contracts";
 
 /** What the page shows, as data. */
@@ -141,10 +131,6 @@ export const Page = Schema.fromJsonString(
     }),
   ),
 );
-
-/** The account a page is about: `/?of=0x…` */
-export const accountOf = (url: string) =>
-  Address.make(new URL(url).searchParams.get("of") ?? "");
 
 /** One program for both sides. */
 export const read = (account: Address.Address) =>
@@ -173,14 +159,216 @@ export const App = ({ shown }: { readonly shown: Shown | undefined }) =>
     </p>
   );
 ```
-```tsx title="server.tsx" {19,20,24}
+```ts title="account.ts"
+import type { Connection } from "@ethect/core";
+
+/** Who is connected: what the wallet says or, before it answers, what the cookie said. */
+export const accountOf = (state: Connection.State) =>
+  state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined;
+```
+```ts title="load.ts" {19-20,24-25,27-28}
+import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Connection, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { accountOf } from "./account";
+import { Page, read } from "./page";
+
+// The server's node, for as long as the server. Its URL holds a key, and stays here.
+const Node = Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* Config.Redacted("MAINNET_RPC_URL");
+    return Transport.layer(mainnet.pipe(Transport.http(url)));
+  }),
+);
+const server = ManagedRuntime.make(Node.pipe(Layer.provide(FetchHttpClient.layer)));
+
+/** What `Card` starts from, for the visitor these cookies are of. */
+export const load = async (cookies: string | null) => {
+  const initial = Connection.fromCookie(cookies);
+  const account = accountOf(initial);
+  if (account === undefined) return { initial };
+  const sent = await server.runPromise(
+    Effect.gen(function* () {
+      const [cache, shown] = yield* read(account).pipe(Call.recorded);
+      return yield* Schema.encodeEffect(Page)({ shown, cache });
+    }).pipe(
+      Effect.timeout("1 second"),
+      Effect.orElseSucceed(() => undefined), // no answer: the browser reads for itself
+    ),
+  );
+  return { initial, sent };
+};
+```
+```tsx title="Card.tsx" {15,21,26,40-41}
+"use client";
+import { Effect, Fiber, Option, Schema, Stream } from "effect";
+import { useEffect, useState } from "react";
+import { type Address, Block, Call, type Connection } from "@ethect/core";
+import { accountOf } from "./account";
+import { App } from "./App";
+import { runtime, useConnection } from "./ethect";
+import { Page, read } from "./page";
+
+// What the server sent, or `undefined` when there is none or it does not decode.
+const open = (sent: string | undefined) =>
+  Effect.gen(function* () {
+    const { shown, cache } = yield* Schema.decodeUnknownEffect(Page)(sent);
+    // In the browser only: a server's memory is shared by its visitors.
+    if (typeof document !== "undefined") yield* Call.hydrate(cache);
+    return shown;
+  }).pipe(Effect.option, Effect.map(Option.getOrUndefined), Effect.runSync);
+
+function Live({ account, sent }: { account: Address.Address; sent: string | undefined }) {
+  const [first] = useState(() => open(sent));
+  const [shown, setShown] = useState(first);
+  useEffect(() => {
+    const fiber = runtime.runFork(
+      Block.watch.pipe(
+        // The page already shows the first block: it reads from the next one on.
+        Stream.drop(first === undefined ? 0 : 1),
+        // a read that fails leaves what is shown, and the next block reads again
+        Stream.runForEach(() => read(account).pipe(Effect.map(setShown), Effect.ignore)),
+      ),
+    );
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [account, first]);
+  return <App shown={shown} />;
+}
+
+export function Card({ initial, sent }: { initial: Connection.State; sent?: string | undefined }) {
+  const account = accountOf(useConnection(initial));
+  if (account === undefined) return <p>Not connected</p>;
+  // Another account than the cookie's is read by the browser: nothing was sent for it.
+  const isSent = account === accountOf(initial);
+  return <Live key={account} account={account} sent={isSent ? sent : undefined} />;
+}
+```
+```tsx title="ethect.tsx" {7-8,11,36-43,45-49}
+import { useEffect, useState } from "react";
+import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// 1. The cookies of the page. A server has no `document`: it reads nothing.
+const cookies = typeof document === "undefined" ? undefined : document.cookie;
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(cookies) })),
+  Layer.provideMerge(Wallets.browser), // an empty list on a server
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+type Services = Layer.Success<typeof App>;
+
+export const runtime = ManagedRuntime.make(App);
+
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromiseExit(effect);
+
+export function useStream<A>(stream: Stream.Stream<A, never, Services>, initial: A): A {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    const fiber = runtime.runFork(
+      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
+    );
+    return () => void runtime.runFork(Fiber.interrupt(fiber));
+  }, [stream]);
+  return value;
+}
+
+export const useWallets = () => useStream(Wallets.changes, []);
+export const useConnection = (initial: Connection.State) => useStream(Connection.changes, initial);
+
+// 2. Whatever changes (account, chain, wallet, disconnection), the cookie follows.
+const persist = Connection.changes.pipe(
+  Stream.runForEach((state) =>
+    Effect.sync(() => {
+      document.cookie = Connection.toCookie(state);
+    }),
+  ),
+);
+
+// 3. In the browser, once: the remembered wallet is asked for its accounts. No prompt.
+if (typeof document !== "undefined") {
+  runtime.runFork(persist);
+  runtime.runFork(Connection.reconnect);
+}
+```
+```tsx title="app/page.tsx" nocheck
+import { headers } from "next/headers";
+import { Card } from "../Card";
+import { load } from "../load";
+
+export default async function Home() {
+  return <Card {...await load((await headers()).get("cookie"))} />;
+}
+```
+</Files>
+
+`app/page.tsx` is the page of Next.js. In TanStack Start, a server function calls `load`, and the
+loader of the route calls that function:
+
+```tsx title="routes/index.tsx" nocheck
+import { createFileRoute } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
+import { Card } from "../Card";
+import { load } from "../load";
+
+const loaded = createServerFn().handler(() => load(getRequestHeader("cookie") ?? null));
+
+export const Route = createFileRoute("/")({
+  loader: () => loaded(),
+  component: () => <Card {...Route.useLoaderData()} />,
+});
+```
+
+- **The first render waits for no request.** `useState` starts from the result, so React finds its
+  own HTML and takes it over. The page then asks its node which chain it is on, and follows the
+  blocks. It reads the contract again from the next block on.
+- **Each visitor gets their own account.** `load` takes the cookies of one request, and keeps no
+  connection. [Render on the server](/guides/ssr/) says what a server may share between visitors,
+  and why the cookie [proves nothing](/guides/ssr/#what-the-cookie-holds).
+- **The wallet has the last word.** When its user picked another account since, `Card` drops what
+  was sent and reads for the new one.
+- **Only the browser hydrates.** A framework renders `Card` on the server too, where one memory
+  serves every visitor: hence the test of `document`.
+- **A node that does not answer costs a second.** The page is sent without a balance, says
+  "Reading…", and the browser asks its own node. A missing `MAINNET_RPC_URL` rejects `load`: the
+  server is not set up.
+- **The amounts travel as they are.** JSON has no `bigint`. `Schema.toCodecJson` writes a
+  `BigDecimal` as text, and reads it back as a `BigDecimal`.
+- **Data that does not decode is no failure.** A page kept by a CDN from before a release may hold
+  another shape. The page then says "Reading…", and asks its node for everything.
+
+### In a page that renders itself
+
+With no framework, the server writes the HTML and the data. This page is about the account of its
+URL, `/?of=0x…`. Its `contracts.ts`, `page.ts` and `App.tsx` are those above.
+
+<Files>
+```ts title="url.ts"
+import { Effect, Option } from "effect";
+import { Address } from "@ethect/core";
+
+/** The account a page is about, `/?of=0x…`, or `undefined` when its URL names none. */
+export const accountIn = (url: string) =>
+  Address.make(new URL(url).searchParams.get("of") ?? "").pipe(
+    Effect.option,
+    Effect.map(Option.getOrUndefined),
+    Effect.runSync,
+  );
+```
+```tsx title="render.tsx" {23-27,33,38-39}
 import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { renderToString } from "react-dom/server";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { App } from "./App";
-import { accountOf, Page, read } from "./page";
+import { Page, read } from "./page";
+import { accountIn } from "./url";
 
 // The server's node. Its URL holds a key, and stays here.
 const Node = Layer.unwrap(
@@ -189,24 +377,31 @@ const Node = Layer.unwrap(
     return Transport.layer(mainnet.pipe(Transport.http(url)));
   }),
 );
+const server = ManagedRuntime.make(Node.pipe(Layer.provide(FetchHttpClient.layer)));
 
 const page = (url: string) =>
   Effect.gen(function* () {
-    const [cache, shown] = yield* read(yield* accountOf(url)).pipe(Call.recorded);
-    const sent = yield* Schema.encodeEffect(Page)({ shown, cache });
+    const account = accountIn(url);
+    if (account === undefined) return `<p>Whose balance? Add ?of=0x… to the URL.</p>`;
+    const [cache, shown] = yield* read(account).pipe(
+      Call.recorded,
+      Effect.timeout("1 second"),
+      // no answer: the browser reads for itself
+      Effect.orElseSucceed(() => [{}, undefined] as const),
+    );
+    const sent = shown ? yield* Schema.encodeEffect(Page)({ shown, cache }) : "";
     return [
       `<div id="root">${renderToString(<App shown={shown} />)}</div>`,
       // A symbol is whatever a contract says: `<` is written so that it closes no tag.
       `<script id="page" type="application/json">${sent.replaceAll("<", "\\u003c")}</script>`,
-      `<script type="module" src="/client.js"></script>`,
+      `<script type="module" src="/browser.js"></script>`,
     ].join("\n");
   });
 
-const server = ManagedRuntime.make(Node.pipe(Layer.provide(FetchHttpClient.layer)));
-
-export const load = (request: Request) => server.runPromise(page(request.url));
+export const load = (request: Request) =>
+  server.runPromise(page(request.url), { signal: request.signal });
 ```
-```tsx title="client.tsx" {16-21,29,42-45}
+```tsx title="browser.tsx" {17-22,32,43-46}
 import { Effect, Fiber, Layer, ManagedRuntime, Option, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { useEffect, useState } from "react";
@@ -214,7 +409,8 @@ import { createRoot, hydrateRoot } from "react-dom/client";
 import { Block, Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { App } from "./App";
-import { accountOf, Page, read, type Shown } from "./page";
+import { Page, read, type Shown } from "./page";
+import { accountIn } from "./url";
 
 // The browser's node: a URL that anyone may see.
 const runtime = ManagedRuntime.make(
@@ -232,14 +428,14 @@ const first = Effect.gen(function* () {
 function Live({ first }: { readonly first: Shown | undefined }) {
   const [shown, setShown] = useState(first);
   useEffect(() => {
+    const account = accountIn(location.href);
+    if (account === undefined) return;
     const fiber = runtime.runFork(
       Block.watch.pipe(
         // The page already shows the first block: it reads from the next one on.
         Stream.drop(first === undefined ? 0 : 1),
-        Stream.runForEach(() =>
-          // a read that fails leaves what is shown, and the next block reads again
-          Effect.flatMap(accountOf(location.href), read).pipe(Effect.map(setShown), Effect.ignore),
-        ),
+        // a read that fails leaves what is shown, and the next block reads again
+        Stream.runForEach(() => read(account).pipe(Effect.map(setShown), Effect.ignore)),
       ),
     );
     return () => void runtime.runFork(Fiber.interrupt(fiber));
@@ -256,16 +452,10 @@ Option.match(first, {
 ```
 </Files>
 
-- **The first render reads nothing.** `useState` starts from the result, so React finds its own HTML
-  and takes it over. The first block is dropped: the page would read again what it shows.
-- **The amounts travel as they are.** JSON has no `bigint`. `Schema.toCodecJson` writes a
-  `BigDecimal` as text, and reads it back as a `BigDecimal`.
-- **Data that does not decode is no failure.** A page kept by a CDN from before a release may hold
-  another shape. `first` is then `None`: the page says "Reading…", and asks the node for everything.
+- **A page with no `of`, or with a wrong one, is a page without a balance.** So is one whose node
+  is silent. Neither is an error 500.
 - **`<` is escaped in the JSON.** The symbol comes from a contract that anyone can write, and
-  `</script>` in it would end the block.
-- **In a framework**, `load` is its loader. Return the string `Page` encodes, and give it to a
-  component that starts as `Live` does.
+  `</script>` in it would end the block. A framework escapes what it carries.
 
 ### What the page may hold
 
@@ -282,30 +472,24 @@ written there to leave.
 - **The browser has a node of its own**, at a URL that anyone may see: a public one, one restricted
   to your domain, or a route of your server that passes requests on.
 
+## What the browser asks
+
+<HydratedCard />
+
+This is `client.ts`, which reads as it starts. Hydrating saves three calls of four, and the balance
+still needs a request. The React pages above send the balance too, so they read nothing as they
+start.
+
 ## What is sent
 
-One plain object, with one entry for each answer kept. `JSON.stringify` takes it, and a loader
-returns it as it is.
-
-- **The key is a store's**: the chain id, then the [key of the read](/reference/call/cache/#keyof).
-  It means the same on any machine.
-- **`answer` is the answer encoded back, as hex**: the bytes the contract answered, except through
-  an `Abi.oneOf` read by a type that is not its first. A bigint never travels: the browser
-  decodes the bytes with its own definitions, at its first read, and has the bigint again. A
-  struct, an array, several outputs are one hex string each. An answer is sent only when its
-  bytes decode back to it, so `Erc20.symbol` of a token that answers 32 bytes travels as a
-  `string`.
-- **One entry per key.** A function and its twin by `Fn.rules` share a key: the earlier end is
-  sent.
-- **`until` is when the answer ends**, below.
-
-The symbol, the name and the decimals of 20 tokens are 60 entries: about 13.4 kB of JSON, 1.2 kB
-gzipped. The fields are in [What is sent](/reference/call/dehydrate/#what-is-sent).
+One plain object, which `JSON.stringify` takes. 20 tokens are 1.2 kB gzipped. See
+[What is sent](/reference/call/dehydrate/#what-is-sent), and
+[What is left out](/reference/call/dehydrate/#what-is-left-out).
 
 ## When an answer ends
 
-`until` is the end of the answer, in milliseconds on the server's clock. An answer kept for good
-has none.
+Each entry carries its own end, `until`, in milliseconds on the server's clock. An answer kept for
+good has none.
 
 | On the server | In what is sent | In the browser |
 | --- | --- | --- |
@@ -315,14 +499,8 @@ has none.
 | `balanceOf` at `latest`, with no rule | no entry | asked |
 | any read at a block hash, given by `Call.recorded` | an entry with no `until` | never asked at that hash |
 
-An answer served from an entry is kept as the browser's own rule keeps it from then, and never
-past its `until`. Here both sides keep the allowance a minute, so it ends when the server's would
-have. The allowance asked at 41 s is kept a minute from then.
-
-Each entry carries its own end, and the browser's rule caps it. A browser's clock can be minutes
-off. Behind, the browser keeps an answer at most its own rule's time. Ahead, it drops the entries
-that have an end, and asks. A shorter rule in the browser, a rule that keeps nothing, an answer
-at a block hash: [When an entry ends, on two clocks](/reference/call/dehydrate/#when-an-entry-ends-on-two-clocks).
+When the two clocks differ, or the two rules:
+[When an entry ends, on two clocks](/reference/call/dehydrate/#when-an-entry-ends-on-two-clocks).
 
 ## One render, or everything
 
@@ -350,131 +528,27 @@ export const metadata = Effect.gen(function* () {
 }).pipe(Effect.provide(Call.caching({})));
 ```
 
-### At one block hash
+## A hydrated answer is believed
 
-An answer at a block hash never changes, so every read there is kept, the balance too.
-`Call.recorded` gives them all. The browser reads the same page at that hash, and asks nothing.
-`Call.dehydrate` leaves answers at a hash out, as a store does.
+Hydrate what your own server made. Never hydrate what a visitor can write. Nothing checks that a
+contract gave it: see [`Call.hydrate`](/reference/call/dehydrate/#a-hydrated-answer-is-believed).
 
-```ts {8-11,21-22}
-import { Effect } from "effect";
-import { Call, type Address, type Hash } from "@ethect/core";
-import { card } from "./card";
-import { MORPHO, USDC } from "./contracts";
+The same page can be read [at one block hash](/reference/call/dehydrate/#at-one-block-hash), so
+that the browser asks nothing. A token list can be read
+[at build time](/reference/call/dehydrate/#at-build-time). A
+[store](/reference/call/caching/#the-store) saves the server's requests, and not the browser's.
 
-export const pinned = (me: Address.Address, blockHash: Hash.Hash) =>
-  Effect.gen(function* () {
-    const [cache, html] = yield* card(USDC, MORPHO, me).pipe(
-      Call.block({ blockHash }),
-      Call.recorded,
-    );
-    return { html, cache, blockHash };
-  });
+:::note[On a local chain]
+A page tried against `anvil` hydrates nothing: the id of a
+[local chain](/reference/chain/#a-local-chain) names every node started under it, so its answers
+are neither sent nor taken. Give the server and the browser this chain instead:
 
-// In the browser: the same program at the same block asks nothing.
-export const resume = (
-  page: { readonly cache: Call.Dehydrated; readonly blockHash: Hash.Hash },
-  me: Address.Address,
-) =>
-  Effect.gen(function* () {
-    yield* Call.hydrate(page.cache);
-    return yield* card(USDC, MORPHO, me).pipe(Call.block({ blockHash: page.blockHash }));
-  });
+```ts
+import { Chain } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+
+export const local = Chain.make({ ...anvil, local: false });
 ```
 
-### At build time
-
-A build step reads a token list once and writes what it keeps to a file. Here `Call.dehydrate` is
-the one: a token's metadata is the same for every visitor. The app ships the file and hydrates
-it, on the server and in the browser. An imported `.json` file types as what `Call.hydrate`
-takes.
-
-A memory holds 1,000 answers of a function by default, so `Call.dehydrate` sends at most that
-many. For a longer list, raise it while building: `Call.caching({ capacity: 10_000 })`, or
-[`Call.rule`](/reference/call/caching/#rule) for one function.
-
-On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
-every visitor may see.
-
-```ts {12,17}
-import { Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
-
-declare const listed: ReadonlyArray<Address.Address>;
-
-export const build = Effect.gen(function* () {
-  yield* Effect.forEach(
-    listed,
-    (token) => Call.all([Erc20(token).symbol(), Erc20(token).name(), Erc20(token).decimals()]),
-    { concurrency: "unbounded", discard: true },
-  );
-  return JSON.stringify(yield* Call.dehydrate);
-});
-
-declare const shipped: Call.Dehydrated; // import shipped from "./tokens.json" with { type: "json" }
-
-export const known = Call.hydrate(shipped);
-```
-
-Several chains go in one value: the chain id is in each key, and two values merge with a spread.
-
-## What is left out
-
-Neither sends:
-
-- a function with no rule, or a rule that keeps nothing, at `latest` or a block number. At a
-  block hash, `Call.recorded` sends it;
-- a read on its way, and a kept revert;
-- a memory not shared by chain. Under `Call.caching({ shared: false })` nothing is sent, and
-  nothing hydrated is read. The same for a transport or a wallet given for no chain, and for a
-  transport of a local chain, as `anvil`: the note at the top of this page gives a chain to use in its place;
-- the memory of [`Fn.firstOf`](/reference/fn/first-of/);
-- an entry hydrated that no read took yet;
-- a value that does not come back the same: one whose encoding throws, as a one-way `Abi.map`'s,
-  or a number held by `Abi.oneOf(Abi.string, Abi.uint256)`. Neither fails the render. The same is
-  by `Equal.equals`, so a value that holds a function made at each decode is never sent;
-- an answer its memory no longer holds: past its capacity, the answer read the longest ago leaves.
-
-`Call.dehydrate` also leaves out an answer at a block hash. Why each is left out:
-[What is left out](/reference/call/dehydrate/#what-is-left-out).
-
-## In the browser
-
-- **An entry is taken once.** The first read of its key whose lookup runs takes it out of what was
-  hydrated,
-  after the memory and before the store and the node. From then on it is an answer like another.
-- **A fresh read drops it.** [`Call.fresh`](/reference/call/options/#fresh) asks the node and keeps
-  the new answer.
-- **`Call.uncached` passes it by**, and leaves it for the next read.
-- **It cannot fail.** An entry that has ended, that is not of its shape, or whose bytes do not
-  decode is dropped, and the node is asked.
-- **Run `Call.hydrate` again** when the server sends more, at a navigation. An entry whose key the
-  browser already holds, unexpired, or is reading, is removed: it keeps what it has. An older
-  entry whose key became held since, by `Cache.set` say, leaves too. Between two entries of a key
-  not read yet, the later wins. After a write, read with `Call.fresh`, or drop the key with
-  `Cache.invalidate` on [`Call.cacheOf`](/reference/call/cache/): the node answers.
-
-### A hydrated answer is believed
-
-It counts as the node's answer. Any value the function's outputs decode is taken as what the
-contract answered, for the contract, the arguments, the sender, the block and the chain its key
-names. At a block hash, it is taken as that block's state. Nothing checks that a contract gave
-it. It is kept no longer than the browser's own rule keeps an answer of that function, so a value
-from elsewhere cannot outlast the rule. Nothing else is checked when it is given: an entry of the
-wrong shape, or that does not decode, is dropped at its read. So hydrate what your own server
-made, sent the way the page itself travels. Never hydrate what a visitor can write.
-
-## Beside a store
-
-A [store](/reference/call/caching/#the-store) saves the server's requests: an answer the node gave
-is written there, and the next process reads it back. It does not save the browser's.
-
-- **The browser still asks.** A store is behind the server's memory, and the page has none of it.
-- **A warm server writes nothing.** A server whose memory holds the answer asks no node, so its
-  store sees nothing of that render. `Call.recorded` sends what the render found in memory too.
-- **A hydrated answer is not written to a store**, and the store is not asked for it.
-- **Across visits, a store in the browser.** A `Call.Store` over `localStorage` keeps answers
-  between two visits.
-
-[`Call.rule(fn, { store: false })`](/reference/call/caching/#rule) is about the store alone: the
-answers of that function are sent like any other.
+After a restart of `anvil`, load the page again: it holds the answers of the node before.
+:::
