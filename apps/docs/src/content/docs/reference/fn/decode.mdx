@@ -76,8 +76,8 @@ The bytes a node returned for a call of the function.
 
 - **A function that returns nothing reads nothing.** The result is `void`, whatever the data.
 - **No data where a value is expected is a failure.** A node answers `0x` for a call to an
-  address that has no code, so the message says there may be no contract there.
-  A [read](/reference/call/read/) names the address.
+  address that has no code, and so may a contract that does not match the ABI: the
+  message names both causes. A [read](/reference/call/read/) names the address.
 - **The decoder is as strict as Solidity.** Data that is too short, an offset past the end, a
   `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/errors/abi-error/). Bytes
   after the last value are ignored. See [`Abi.decode`](/reference/abi/decode/#behavior).

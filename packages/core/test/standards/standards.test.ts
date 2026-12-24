@@ -551,9 +551,12 @@ describe("Contract.extend, of a standard", () => {
       );
       assert.strictEqual(Usdt.transfer.signature, Erc20.transfer.signature);
       assert.isUndefined(yield* Fn.decode(Usdt.transfer, "0x"));
-      // which the standard's cannot read: it waits for a `bool`
-      const unread = yield* Effect.flip(Fn.decode(Erc20.transfer, "0x"));
-      assert.instanceOf(unread, AbiError.AbiError);
+      // which the standard's cannot read: it waits for a `bool`, and an address with no code
+      // answers the same. Only `Tx.simulate`, which asks for the code, gives `true`
+      for (const fn of [Erc20.transfer, Erc20.approve, Erc20.transferFrom]) {
+        const unread = yield* Effect.flip(Fn.decode(fn, "0x"));
+        assert.instanceOf(unread, AbiError.AbiError);
+      }
       const { data } = yield* Call.encode({ to: TOKEN, data: Usdt.transfer(bob, 1n) });
       assert.strictEqual(data, yield* Fn.encode(Erc20.transfer(bob, 1n)));
     }),

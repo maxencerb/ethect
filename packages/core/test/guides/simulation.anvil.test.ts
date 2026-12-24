@@ -174,7 +174,7 @@ anvil("guides/simulation", (it) => {
       const sent = yield* Effect.forEach(receipts, (receipt) =>
         Eth.getTransactionByHash(receipt.transactionHash),
       );
-      assert.deepStrictEqual(
+      assert.deepStrictEqual<ReadonlyArray<bigint>>(
         sent.map((transaction) => transaction!.gas),
         gas,
       );

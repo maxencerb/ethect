@@ -81,6 +81,7 @@ The portfolio uses an array. `Call.all` keeps the shape of the calls you give it
 | a tuple `[a, b]` | a tuple, each value with its own type |
 | a record `{ a, b }` | a record with the same keys |
 | an array built at run time | an array |
+| a record with a list `{ a, list: [b, c] }` | the same record, with a list of results |
 
 `Call.blockNumber` is a call like any other, and so are the other
 [values of the chain](/reference/call/state/): `Call.timestamp`, `Call.balance(account)`,

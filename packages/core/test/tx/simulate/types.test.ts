@@ -96,26 +96,33 @@ describe("types of Tx.simulate", () => {
     >();
   });
 
-  it("gives the gas limits as a list that may not be there, unless simulateV1 is named", () => {
+  it("gives a gas limit per call, which may not be there unless simulateV1 is named", () => {
     type Gas<T> = Effect.Success<T>["gas" & keyof Effect.Success<T>];
-    const calls = [approve] as const;
-    // named: the node measures every call, and a program needs no check to read the limits
+    const calls = [approve, deposit] as const;
+    // named: the node measures every call, and a program needs no check to read a limit
     const measured = Tx.simulate(calls, { from: user, method: "simulateV1" });
-    expectTypeOf<Gas<typeof measured>>().toEqualTypeOf<ReadonlyArray<bigint>>();
+    expectTypeOf<Gas<typeof measured>>().toEqualTypeOf<readonly [bigint, bigint]>();
     expectTypeOf<Effect.Success<typeof measured>>().toExtend<Tx.Simulation<typeof calls>>();
+    expectTypeOf<Effect.Success<typeof measured>>().toEqualTypeOf<
+      Tx.Simulation<typeof calls, never>
+    >();
     const one = Tx.simulate(approve, { method: "simulateV1" });
-    expectTypeOf<Gas<typeof one>>().toEqualTypeOf<ReadonlyArray<bigint>>();
+    expectTypeOf<Gas<typeof one>>().toEqualTypeOf<readonly [bigint]>();
+    const several = Tx.simulate(
+      [user, user].map(() => approve),
+      { method: "simulateV1" },
+    );
+    expectTypeOf<Gas<typeof several>>().toEqualTypeOf<ReadonlyArray<bigint>>();
     // not named, the other one, or one that is known only when the program runs: maybe none
+    type Maybe = readonly [bigint, bigint] | undefined;
     const unnamed = Tx.simulate(calls, { from: user });
-    expectTypeOf<Gas<typeof unnamed>>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    expectTypeOf<Gas<typeof unnamed>>().toEqualTypeOf<Maybe>();
     const override = Tx.simulate(calls, { method: "override" });
-    expectTypeOf<Gas<typeof override>>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    expectTypeOf<Gas<typeof override>>().toEqualTypeOf<Maybe>();
     const either = (method: Tx.SimulateOptions["method"]) =>
       Tx.simulate(calls, method === undefined ? {} : { method });
-    expectTypeOf<Gas<ReturnType<typeof either>>>().toEqualTypeOf<
-      ReadonlyArray<bigint> | undefined
-    >();
-    expectTypeOf<Tx.Simulation<[]>["gas"]>().toEqualTypeOf<ReadonlyArray<bigint> | undefined>();
+    expectTypeOf<Gas<ReturnType<typeof either>>>().toEqualTypeOf<Maybe>();
+    expectTypeOf<Tx.Simulation<[]>["gas"]>().toEqualTypeOf<readonly [] | undefined>();
   });
 
   it("fails with the errors every call declares, and needs a transport only", () => {

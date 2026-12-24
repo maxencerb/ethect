@@ -281,14 +281,20 @@ export interface SimulateOptions {
   readonly method?: "override" | "simulateV1";
 }
 
-/** What simulated calls did. */
-export interface Simulation<C extends ReadonlyArray<Call.Call<any, any, any>>> {
+/**
+ * What simulated calls did. `Unmeasured` is what `gas` is when the node measured nothing:
+ * `never` where `"simulateV1"` is named, since every call is then measured.
+ */
+export interface Simulation<
+  C extends ReadonlyArray<Call.Call<any, any, any>>,
+  Unmeasured = undefined,
+> {
   /** What each call returned, typed by its function. Raw bytes give the bytes returned. */
   readonly results: {
     readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any, any> }
       ? A
       : Hex.Hex;
   };
-  /** A gas limit for each call as its own transaction. Only from `eth_simulateV1`. */
-  readonly gas: ReadonlyArray<bigint> | undefined;
+  /** A gas limit for each call as its own transaction, in order. Only from `eth_simulateV1`. */
+  readonly gas: { readonly [I in keyof C]: bigint } | Unmeasured;
 }
