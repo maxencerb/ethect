@@ -231,7 +231,7 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 | `4100` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` | `SignerError` `"Unauthorized"` |
 | `4100` | another tab disconnected the wallet, or connected it again, meanwhile | `SignerError` `"Unauthorized"` |
 | `4200` | a call without `to` | `TxUnsupported` `"creation"` |
-| `4200` | a transaction with a nonce, a gas limit, fees or an access list | `TxUnsupported` `"atomic"` |
+| `4200` | a transaction with a nonce, a gas limit, fees or an access list | `TxUnsupported` `"signing"` |
 | `4200` | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` | no function of `Signer` sends these |
 | `-32603` | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https | `SignerError` `"Unknown"`, with a message that says which |
 

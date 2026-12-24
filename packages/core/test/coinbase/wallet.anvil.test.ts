@@ -150,7 +150,7 @@ anvil("CoinbaseWallet", (it) => {
         const [batched] = yield* reasonOf({ ...sent, calls: [call, creation] });
         assert.strictEqual(batched, "creation");
         const [reason, said] = yield* reasonOf({ ...sent, calls: [call], fields: { nonce: 4 } });
-        assert.strictEqual(reason, "atomic");
+        assert.strictEqual(reason, "signing");
         assert.include(said!, "nonce");
         assert.strictEqual(yield* coinbase.opened, 1);
       }).pipe(Effect.provide(App(coinbase)));

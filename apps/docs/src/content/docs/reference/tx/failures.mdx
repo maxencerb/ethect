@@ -263,11 +263,10 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `reason` | Means | Then |
 | --- | --- | --- |
 | `"atomic"` | several calls cannot go as one: the signer does not batch, the batch is too large, or it has transaction fields | plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
-| `"atomic"`, for one call | `fields` are set, and the wallet decides them itself | leave `fields` out |
 | `"upgradeRejected"` | the user declined the upgrade of the account that a batch needs | plan with `batch: "never"` |
 | `"capability"` | the wallet lacks a capability that is not `optional` | mark it `optional`, or tell the user |
 | `"gas"` | the gas of calls sent together cannot be measured: the node has no `eth_simulateV1` | set `fields.gas`, or plan with `batch: "never"`, as `Tx.send` does under `"auto"` |
-| `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, or a call of a smart account with transaction fields | leave the fields out, or use another signer |
+| `"signing"` | the signer cannot sign this: a transaction type, a signature without sending, or transaction fields that the wallet decides itself, as one of a smart account does | leave the fields out, or use another signer |
 | `"simulation"` | the node can simulate the calls neither way | [`Tx.simulate`](/reference/tx/simulate/) |
 | `"creation"` | a call has no `to`, and the wallet creates no contract: in a batch, from a smart account, or at all | deploy through a factory contract, or use another signer |
 
