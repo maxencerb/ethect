@@ -4,6 +4,8 @@
  *
  * A prover is a value. `privateKey` and `fromSign` make the ones of the keys Ethereum has
  * today. One of another curve is written by hand: a verifier, a key, and a function that signs.
+ *
+ * What this module exports can change in any release.
  */
 import { Effect, type Redacted } from "effect";
 import type * as Address from "../primitives/Address.ts";

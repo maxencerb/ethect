@@ -5,14 +5,14 @@ description: Several calls as one transaction, all or nothing, from an account w
 
 import { FrameList, Phase, Case, Request, Requests, Trace } from '~/components/docs';
 
-Frame transactions are experimental: they run on the `hegota-devnet-1` test builds of geth, reth
-and ethrex, on no mainnet, and [EIP-8141](https://github.com/ethereum/EIPs/blob/3c628d520099909688da7543dd20ea3af0907f7a/EIPS/eip-8141.md)
-may still change their encoding, their gas limits and their costs before one runs them.
+Send several calls as one transaction, from a plain account: they all succeed, or none does.
+You cannot do this on mainnet yet. Only test builds of geth, reth and ethrex run it, its text
+([EIP-8141](https://github.com/ethereum/EIPs/blob/3c628d520099909688da7543dd20ea3af0907f7a/EIPS/eip-8141.md))
+is a draft, and what this entry point exports can change in any release.
 
-With one, a plain account sends several calls as one transaction: they all succeed, or none
-does. Your program stays the same. Only its signer changes:
+Your program stays the same. Only its signer changes:
 
-```ts title="deposit.ts" {17,20}
+```ts title="deposit.ts" {18,23}
 import { Config, Effect, Layer } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { FrameSigner } from "@ethect/core/experimental";
@@ -29,10 +29,14 @@ const deposit = Effect.gen(function* () {
 });
 
 // Today: two transactions. When the deposit fails, the approval stays.
-const Today = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => Signer.privateKey(key)));
+const Today = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => Signer.privateKey(key)),
+);
 
 // With frames: one transaction. When the deposit fails, nothing is approved.
-const Framed = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)));
+const Framed = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)),
+);
 
 const today = deposit.pipe(Effect.provide(Today));
 const framed = deposit.pipe(Effect.provide(Framed));
@@ -47,22 +51,19 @@ const framed = deposit.pipe(Effect.provide(Framed));
 | `batch: "atomic"` | refused | what it always does |
 | Runs on | every chain | a chain that runs EIP-8141 |
 
-The import, `@ethect/core/experimental`, is an entry point of its own. What it exports can
-change in any release.
-
 ## Try it on your machine
 
 Start a client that has frame transactions. This one is geth, with a chain of its own:
 
 ```sh
-docker run --rm -p 8545:8545 ethpandaops/geth:hegota-devnet-1 \
+docker run --rm -p 127.0.0.1:8545:8545 ethpandaops/geth:hegota-devnet-1 \
   --dev --http --http.addr 0.0.0.0 --http.api eth,net,web3
 ```
 
 Its account holds all the ether. This program sends some to yours, then makes two payments at
 once. Set `PRIVATE_KEY` to a key you made for this chain, and use for nothing else.
 
-```ts title="try.ts" {15,25-28}
+```ts title="try.ts" {16,27-30}
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Chain, Signer, Transport, Tx } from "@ethect/core";
@@ -77,7 +78,9 @@ const local = Chain.make({
 });
 
 const Node = Transport.layer(local).pipe(Layer.provide(FetchHttpClient.layer));
-const Me = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)));
+const Me = Layer.unwrap(
+  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) => FrameSigner.privateKey(key)),
+);
 
 const ALICE = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const BOB = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
@@ -112,7 +115,8 @@ const Me = Layer.unwrap(
 ```
 
 Once the time is over, `Tx.send` fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped).
-You can send again, and never pay twice.
+That transaction will never be in a block. Send it again. In a longer list, `receipts` holds the
+calls that already went through.
 
 ## Say which calls go together
 
@@ -172,6 +176,8 @@ Here the deposit failed. Its approval was undone with it, and the transfer to Bo
 
 - **One transaction waits at a time.** A node takes no second frame transaction of an account
   before the first is in a block. A second `Tx.send` waits for that block, then signs.
+- **One that is stuck can be replaced.** Send again with its nonce and a higher price:
+  `fields: { nonce, maxFeePerGas }`. It goes at once, also while another send waits.
 - **A call that would revert is not sent.** The calls are run on the node first. `Tx.Reverted`
   says which one failed, and why.
 - **62 calls at most**, or 61 with `expiresIn`. With more, `Tx.send` sends them one by one, as with
@@ -193,10 +199,10 @@ Hegotá, has no date.
 | --- | --- | --- |
 | the encoding | RLP. SSZ is proposed for the next test network | the bytes of `FrameTx.encode`, and the hash |
 | the gas limits | two for each frame: execution, and what it adds to the state | [`Frame.Gas`](/reference/experimental/frame/#framegas), if you set them |
-| the base cost | 9,000 gas in the text, 12,000 on `hegota-devnet-1` | nothing: the node says what is paid |
+| the base cost | 9,000 gas in the text, 12,000 on `hegota-devnet-1` | `FrameTx.maxGas` is 3,000 too low there: leave room in a `maxFee` you set |
 | the nonce | one per account. Several at once is another proposal, [EIP-8250](https://eips.ethereum.org/EIPS/eip-8250) | one transaction waiting at a time |
 
-`Tx.send` with a `FrameSigner` hides all four.
+`Tx.send` with a `FrameSigner` hides the first three.
 
 ## Under the hood
 
