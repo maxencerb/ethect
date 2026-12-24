@@ -6,7 +6,8 @@
  *                       show, and the request waits for the wallet that scans it
  * eth_accounts          the session there is, those of earlier visits included. With none, no account
  * anything else         the session's
- * disconnect            every session of the app ends, and the wallets are told
+ * disconnect            the code is given up, if one is shown. Every session of the app ends, and the
+ *                       wallets are told
  * ```
  */
 import { Cause, Effect, Exit, Fiber, Layer, Stream } from "effect";
@@ -62,21 +63,23 @@ const make = (options: ConnectOptions) =>
     );
 
     /** The code that is shown: whoever asks for accounts meanwhile waits for the same wallet. */
-    let pairing: Effect.Effect<void, ProviderError> | undefined;
-    const paired = Effect.suspend(() => {
-      if (pairing !== undefined) return pairing;
-      return Effect.gen(function* () {
-        const fiber = yield* Effect.forkIn(
-          Effect.ensuring(
-            pair,
-            Effect.sync(() => (pairing = undefined)),
-          ),
-          scope,
-        );
-        pairing = Fiber.join(fiber);
-        return yield* pairing;
-      });
+    let pairing: Fiber.Fiber<void, ProviderError> | undefined;
+    const paired = Effect.gen(function* () {
+      pairing ??= yield* Effect.forkIn(
+        Effect.ensuring(
+          pair,
+          Effect.sync(() => (pairing = undefined)),
+        ),
+        scope,
+      );
+      const exit = yield* Fiber.await(pairing);
+      return Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+        ? yield* Effect.fail(new ProviderError(codes.rejected, "The app gave up the connection"))
+        : yield* exit;
     });
+    const unpaired = Effect.suspend(() =>
+      pairing === undefined ? Effect.void : Fiber.interrupt(pairing),
+    );
 
     const answer = (request: {
       readonly method: string;
@@ -118,7 +121,8 @@ const make = (options: ConnectOptions) =>
       id: "walletConnect",
       name: "WalletConnect",
       provider: Effect.succeed(provider),
-      disconnect: service.sessions.pipe(
+      disconnect: unpaired.pipe(
+        Effect.andThen(service.sessions),
         Effect.flatMap((sessions) =>
           Effect.forEach(sessions, ({ disconnect }) => disconnect, {
             concurrency: "unbounded",

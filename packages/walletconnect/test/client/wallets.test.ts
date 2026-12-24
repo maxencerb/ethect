@@ -122,6 +122,54 @@ describe("WalletConnect as a wallet of the list", () => {
       }),
   );
 
+  it.effect(
+    "gives up its code when the app disconnects, and shows a new one at the next click",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* memory;
+        yield* Effect.gen(function* () {
+          const [entry] = yield* Wallets.get;
+          const provider = yield* entry!.provider;
+          const asking = yield* Effect.forkChild(
+            Effect.flip(requested(provider, { method: "eth_requestAccounts" })),
+          );
+          yield* Effect.forkChild(connect);
+          const { uri } = yield* code;
+
+          yield* Connection.disconnect;
+          const shown = yield* Stream.runHead(WalletConnect.pairing);
+          assert.isUndefined(Option.getOrThrow(shown));
+          assert.strictEqual((yield* Fiber.join(asking)).code, 4001);
+
+          // a phone that scans it late finds a proposal, and nobody who reads its answer
+          yield* (yield* scan(relay, uri)).halfway;
+          const again = yield* Effect.forkChild(connect);
+          const next = yield* code;
+          assert.notStrictEqual(next.uri, uri);
+          yield* (yield* scan(relay, next.uri)).approve({ namespaces: approving([1]) });
+          assert.strictEqual((yield* Fiber.join(again)).status, "connected");
+          assert.strictEqual((yield* WalletConnect.sessions).length, 1);
+        }).pipe(Effect.provide(page(relay, yield* store)));
+      }),
+  );
+
+  it.effect("tells the wallet that approved while the app was giving up", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1]),
+        });
+        yield* phone.settled;
+        yield* Connection.disconnect;
+        assert.strictEqual((yield* Queue.take(phone.inbox)).method, "wc_sessionDelete");
+        assert.deepStrictEqual(yield* WalletConnect.sessions, []);
+        assert.strictEqual((yield* Connection.get).status, "disconnected");
+      }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
   it.effect("has no account before it is connected, and says how to have one", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
