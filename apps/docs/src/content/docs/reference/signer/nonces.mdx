@@ -97,8 +97,8 @@ still runs. The transaction may then be on its way.
 
 ### A send that is cut
 
-An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left. Your program has
-no hash of it, and the node may have it. The next send asks for it by its hash
+An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left, before the node
+answered. Your program has no hash of it, and the node may have it. The next send asks for it by its hash
 (`eth_getTransactionByHash`), beside the count of the account:
 
 | The node | The nonce |
@@ -110,9 +110,16 @@ no hash of it, and the node may have it. The next send asks for it by its hash
 The signer never sends these bytes again: your program may have signed the payment a second time. The
 same goes for a transaction that the cut one was to replace.
 
-**Do not send the payment again yourself.** On most nodes both are paid: the first one is there, and the
+Once the node accepted a transaction, it is sent again [when the node forgets it](#what-the-node-forgets),
+as any other. That is a `Tx.send` cut while it waits for its block, or the first calls of a list that is
+cut in the middle.
+
+**In both cases, do not send the payment again yourself.** On most nodes both are paid: the first one is there, and the
 second one takes the next nonce. To stop waiting without losing the transaction, put the limit
 [on the wait](/reference/tx/sync/#stop-waiting).
+
+With a [`Tx.Broadcast`](/reference/tx/broadcast/) that is private, the node never shows what was cut. Its
+nonce goes to the next send after three seconds, and only one of the two is mined.
 
 A node that never answers this request stops every send. The failure names the nonce. Send at it to go
 on, since only one of the two can be paid:
@@ -398,10 +405,16 @@ Only the `Transport` in context is asked.
     <Case when="more than 64 transactions are kept">
       <Request to="node" method='eth_getTransactionCount(account, "latest")'>how many are mined: what is 64 below is forgotten</Request>
     </Case>
+    <Case when="an authorization of this signer has it">
+      <Request to="node" method='eth_getTransactionCount(account, "latest")'>the same count: another transaction was mined where the authorization was to be, and its nonce is given back</Request>
+    </Case>
     <Case when="this signer sent a transaction at it, more than ten seconds ago">
       <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, and at each nonce above it. A refusal is where it stops. In words that nobody knows: once it says so for 3 seconds</Request>
     </Case>
     <Case when="it has nothing to send at it" fails='`"MissingNonce"`'>after three seconds: a node may only be late</Case>
+  </Phase>
+  <Phase when="the count is read, and something was cut that the count is not past">
+    <Request to="node" method="eth_getTransactionByHash(hash)">it has it: the nonce is used. Otherwise again, until three seconds after the cut, then the nonce is free</Request>
   </Phase>
   <Phase when="after a refusal in words that nobody knows">
     <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, four times in 3 seconds</Request>
