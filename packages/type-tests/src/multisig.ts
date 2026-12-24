@@ -84,6 +84,14 @@ Safe.prepare(safe, Erc20(token).transfer(friend, 5n));
 
 // --- what it does, by the contracts a program knows ---
 for (const call of Safe.describe(transaction, [Erc20(token)])) {
+  // each of them has its line, and what is no call has to be told apart
+  expectType<Same<typeof call.text, string>>();
+  // @ts-expect-error a refund calls nothing
+  void call.name;
+  if (call._tag === "Refund") {
+    expectType<Same<typeof call, Safe.Refund>>();
+    continue;
+  }
   if (call.name === "transfer") {
     expectType<Same<typeof call.args, readonly [to: Address.Address, value: bigint]>>();
   }

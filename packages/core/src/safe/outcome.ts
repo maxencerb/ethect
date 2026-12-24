@@ -17,7 +17,15 @@
  * "Replaced" lets a program send again, so it is said only once the logs had 10 blocks to say
  * otherwise.
  *
- * One that its owner executed at once is first looked for in the receipt of that transaction.
+ * One that its owner executed at once is first looked for in the receipt of that transaction. When
+ * that one reverted, nothing of it is kept and the nonce is free. Then the logs are asked:
+ *
+ * ```text
+ * they have its hash              executed, or failed: the same calls were sent again at this nonce
+ * its owner had signed it         what the logs say: anyone can take that signature from the
+ *                                 transaction that reverted, and execute it while the nonce is free
+ * sending it was the approval     failed: the approval ended with that transaction
+ * ```
  */
 import { Effect, Option } from "effect";
 import { between } from "../events/range.ts";
@@ -84,6 +92,17 @@ const inLogs: (of: Safe.Submitted) => Asked = Effect.fnUntraced(function* ({
 });
 
 /**
+ * What became of a transaction executed at once, when what was sent came to nothing: `sent`, unless
+ * the Safe ran it all the same, or still can.
+ */
+const undone = (of: Safe.Submitted, sent: Outcome): Asked =>
+  Effect.map(inLogs(of), (found) =>
+    of.signedBy !== undefined || found._tag === "Executed" || found._tag === "Failed"
+      ? found
+      : sent,
+  );
+
+/**
  * What became of a transaction executed at once, in the transaction its owner sent. That one may
  * run at a later nonce than the one it was made for, when another got in before it: its receipt
  * says it, and the hash does not. With no receipt, the owner may have sent it again with more
@@ -96,7 +115,7 @@ const inReceipt: (of: Safe.Submitted, hash: Hash.Hash) => Asked = Effect.fnUntra
       const found = yield* inLogs(of);
       return found._tag === "Replaced" ? open : found;
     }
-    if (receipt.status === "reverted") return { _tag: "Failed", hash };
+    if (receipt.status === "reverted") return yield* undone(of, { _tag: "Failed", hash });
     const own = executions(of.safe, receipt.logs);
     return (own.find((execution) => execution.of === of.safeTxHash) ?? own[0])?.outcome ?? open;
   },
@@ -112,8 +131,9 @@ export const outcome = (of: Safe.Submitted): Asked => {
     onNone: () => Effect.map(inLogs(of), (found) => (found._tag === "Replaced" ? open : found)),
     // a Safe that owns this one: what became of the transaction it executes this one with
     onSome: (owner) =>
-      Effect.flatMap(outcome(owner), (found) =>
-        found._tag === "Executed" ? inReceipt(of, found.hash) : Effect.succeed(found),
-      ),
+      Effect.flatMap(outcome(owner), (found) => {
+        if (found._tag === "Open") return Effect.succeed(open);
+        return found._tag === "Executed" ? inReceipt(of, found.hash) : undone(of, found);
+      }),
   });
 };

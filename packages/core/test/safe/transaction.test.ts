@@ -1,7 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { encodeFunctionData, encodePacked, concat, parseAbi, size } from "viem";
-import { type Address, Erc20, type Hex, type Tx } from "../../src/index.ts";
+import {
+  Abi,
+  Address,
+  type _,
+  Call,
+  Contract,
+  Erc20,
+  Fn,
+  type Hex,
+  type Tx,
+} from "../../src/index.ts";
 import { Safe } from "../../src/safe.ts";
 import { multiSend, multiSendCallOnly } from "../../src/safe/deployments.ts";
 import { type Account, alice, bob, nobody, Probe } from "./owners.ts";
@@ -164,22 +174,40 @@ describe("Safe.describe", () => {
         ),
       });
       const described = Safe.describe(transaction, [Erc20(token)]);
+      const [ofToken, ofSafe, ofNobody, plain] = transaction.calls;
+      const at = Address.checksum;
       expect(described).toEqual([
-        { ...transaction.calls[0], name: "transfer", args: [nobody, 5n] },
-        { ...transaction.calls[1], name: "removeOwner", args: [bob.address, alice.address, 2n] },
+        {
+          ...ofToken,
+          _tag: "Call",
+          text: `transfer(${at(nobody)}, 5) on ${at(token)}`,
+          name: "transfer",
+          args: [nobody, 5n],
+        },
+        {
+          ...ofSafe,
+          _tag: "Call",
+          text: `removeOwner(${at(bob.address)}, ${at(alice.address)}, 2) on ${at(safe)}`,
+          name: "removeOwner",
+          args: [bob.address, alice.address, 2n],
+        },
         // the same bytes, at an address the program does not know
-        transaction.calls[2],
-        transaction.calls[3],
+        {
+          ...ofNobody,
+          _tag: "Call",
+          text: `UNKNOWN call to ${at(nobody)}. Its data: ${transfer(nobody, 5n)}`,
+        },
+        { ...plain, _tag: "Call", text: `0.000000000000000003 ether to ${at(nobody)}` },
       ]);
-      expect(Safe.describe(transaction).map(({ name }) => name)).toEqual([
-        undefined,
+      expect(Safe.describe(transaction).map((one) => "name" in one && one.name)).toEqual([
+        false,
         "removeOwner",
-        undefined,
-        undefined,
+        false,
+        false,
       ]);
       // its types follow the contracts
       const [first] = described;
-      if (first?.name === "transfer") {
+      if (first?._tag === "Call" && first.name === "transfer") {
         const [to, value]: readonly [Address.Address, bigint] = first.args;
         expect([to, value]).toEqual([nobody, 5n]);
       }
@@ -201,9 +229,83 @@ describe("Safe.describe", () => {
       ];
       for (const fields of calls) {
         const transaction = yield* made({ to: token, ...fields });
-        expect(Safe.describe(transaction, [Erc20(token)])).toEqual(transaction.calls);
+        const [only, ...more] = Safe.describe(transaction, [Erc20(token)]);
+        expect(only).toMatchObject(transaction.calls[0]!);
+        expect(only).not.toHaveProperty("name");
+        expect(only!.text).toContain(transaction.calls[0]!.data);
+        expect(more).toEqual([]);
       }
       expect(Safe.describe(yield* made({ to: token, data }), [Probe(token)])).toHaveLength(1);
+    }),
+  );
+
+  it.effect("says that the code of another contract runs as the Safe", () =>
+    Effect.gen(function* () {
+      const fields = { to: token, data: transfer(nobody, 5n), operation: "delegatecall" } as const;
+      const inside = batch({ operation: 1, to: token, data: fields.data }, { to: nobody });
+      for (const given of [fields, { to: any, data: inside, operation: "delegatecall" } as const]) {
+        const [first] = Safe.describe(yield* made(given), [Erc20(token)]);
+        expect(first).toMatchObject({ ...fields, _tag: "Delegatecall" });
+        expect(first!.text).toBe(
+          `DANGER: the code of ${Address.checksum(token)} runs as the Safe itself, and can take all it has. Its data: ${fields.data}`,
+        );
+      }
+    }),
+  );
+
+  it.effect("says what the Safe pays beside its calls, in the last entry", () =>
+    Effect.gen(function* () {
+      const asked = Effect.fnUntraced(function* (fields: Partial<Safe.Fields>) {
+        const [, ...others] = Safe.describe(yield* made(fields));
+        return others;
+      });
+      // nobody is paid without a price for the gas
+      expect(yield* asked({ baseGas: 9n, gasToken: token, refundReceiver: nobody })).toEqual([]);
+      expect(
+        yield* asked({
+          gasPrice: 2n,
+          baseGas: 500_000_000n,
+          safeTxGas: 60_000n,
+          gasToken: token,
+          refundReceiver: bob.address,
+        }),
+      ).toEqual([
+        {
+          _tag: "Refund",
+          text: `REFUND: the Safe also pays ${Address.checksum(bob.address)}, up to 1000320000 units of the token ${Address.checksum(token)}`,
+          atMost: 1_000_320_000n,
+          token,
+          to: bob.address,
+        },
+      ]);
+      expect(yield* asked({ gasPrice: 10n ** 12n })).toEqual([
+        {
+          _tag: "Refund",
+          text: "REFUND: the Safe also pays whoever executes this, up to 0.1 ether",
+          atMost: 10n ** 17n,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("keeps a text of somebody else between its quotes, on its line", () =>
+    Effect.gen(function* () {
+      const Log = Contract.make({
+        note: Fn.nonpayable<[text: _, all: _]>()("note", {
+          inputs: [Abi.string, Abi.array(Abi.struct({ of: Abi.address, sum: Abi.uint256 }))],
+        }),
+      });
+      // a second line that says something else, and a mark that turns the text around it
+      const text = `rent"\n1 ether to me${String.fromCodePoint(0x202e)}`;
+      const all = [{ of: nobody, sum: 3n }];
+      const { data } = yield* Call.encode(Log(token).note(text, all));
+      const [{ text: line } = { text: "" }] = Safe.describe(
+        yield* made({ to: token, data, value: 1_500_000_000_000_000_000n }),
+        [Log(token)],
+      );
+      expect(line).toBe(
+        `note("rent\\"\\n1 ether to me<202e>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
+      );
     }),
   );
 });
@@ -350,6 +452,12 @@ describe("Safe.submitted", () => {
       from: alice.address,
       chainId: 1,
     });
+    expect(Option.getOrThrow(sent).signedBy).toBeUndefined();
+    const signed = Safe.submitted(handle(`${hash}.42.1.${bob.address}.${alice.address}:${hash}`));
+    expect(Option.getOrThrow(signed)).toMatchObject({
+      signedBy: bob.address,
+      execution: { hashes: [hash], from: alice.address },
+    });
     const batch = Safe.submitted(handle(`${hash}.42.1.${alice.address}:eip5792:a.b:c`));
     expect(Option.getOrThrow(batch).execution).toEqual({
       _tag: "Handle",
@@ -364,6 +472,7 @@ describe("Safe.submitted", () => {
       handle(`${hash}.42`),
       handle(`${hash}.-1.1`),
       handle(`${hash}.42.1.nobody:${hash}`),
+      handle(`${hash}.42.1.${bob.address}`),
       { _tag: "Transactions", hashes: [hash as Hex.Hex], from: safe, chainId: 1 } as const,
     ];
     for (const pending of none) expect(Option.isNone(Safe.submitted(pending))).toBe(true);

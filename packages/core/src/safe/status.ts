@@ -58,7 +58,7 @@ export const status: (
 ) => Effect.Effect<Safe.Status, Failure, SafeQueue | Reads> = Effect.fnUntraced(function* (given) {
   const { of, transaction } = yield* followed(given);
   yield* onItsChain(of);
-  const { safe, safeTxHash, nonce, since, execution } = of;
+  const { safe, safeTxHash, nonce, since, execution, signedBy = execution?.from } = of;
   const queue = yield* SafeQueue;
   const [now, found, queued] = yield* Effect.all(
     [standing(safe), outcome(of), Effect.result(queue.get({ ...of }))],
@@ -82,8 +82,8 @@ export const status: (
           now,
         );
   const signers = new Set(signed.map(({ owner }) => owner));
-  // sending it was the approval of the owner who executed it at once
-  if (execution !== undefined && now.owners.includes(execution.from)) signers.add(execution.from);
+  // who executed it at once signed it, or sending it was their approval
+  if (signedBy !== undefined && now.owners.includes(signedBy)) signers.add(signedBy);
   const silent = now.owners.filter((owner) => !signers.has(owner));
   for (const owner of yield* approvedBy(safe, safeTxHash, silent)) signers.add(owner);
   const confirmedBy = [...signers];

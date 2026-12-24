@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Result } from "effect";
-import { type Address, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
+import { type Address, Hash, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -29,6 +29,15 @@ const ABC = [alice, bob, carol].map(({ address }) => address);
 const said = (pending: Tx.Pending) => Option.getOrThrow(Safe.submitted(pending));
 
 const pay = (value: bigint) => ({ to: nobody, value });
+
+// `digestOf`, of the page of `Safe.messageTypedData`
+const bytes = (text: string) => new TextEncoder().encode(text);
+const digestOf = (message: string) => {
+  const text = bytes(message);
+  return Hash.keccak256(
+    new Uint8Array([...bytes(`\x19Ethereum Signed Message:\n${text.length}`), ...text]),
+  );
+};
 
 anvil("Safe.signer", (it) => {
   it.effect.each(Safes.versions)("executes at once when one signature is enough: %s", (version) =>
@@ -182,10 +191,16 @@ anvil("Safe.signer", (it) => {
         Layer.provide(signerOf(Safes.stranger)),
       );
       const owner = contractOf(bob.address, bob);
-      const [receipt] = yield* Tx.send([pay(1n)]).pipe(
-        Effect.provide(Safe.signer(safe).pipe(Layer.provide(Layer.merge(owner, pays)))),
-      );
-      expect(receipt!.from).toBe(Safes.stranger.address);
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit([pay(1n)]);
+        expect(said(pending)).toMatchObject({
+          signedBy: bob.address,
+          execution: { from: Safes.stranger.address },
+        });
+        const [receipt] = yield* Tx.wait(pending);
+        expect(receipt!.from).toBe(Safes.stranger.address);
+        expect(yield* Safe.status(pending)).toMatchObject({ confirmedBy: [bob.address] });
+      }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(Layer.merge(owner, pays)))));
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
@@ -233,6 +248,87 @@ anvil("Safe.signer", (it) => {
       expect(reason).toBeInstanceOf(Failed);
       expect(reason).toMatchObject({ sender: safe, value: 8n });
     }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  /** What is sent now is in a block once the Safe has nothing left, and its calls revert there. */
+  const revertedIn = Effect.fnUntraced(function* <A, E, R>(
+    safe: Address.Address,
+    submit: Effect.Effect<A, E, R>,
+  ) {
+    yield* Anvil.setAutomine(false);
+    const pending = yield* submit;
+    yield* Anvil.setBalance(safe, 0n);
+    yield* Anvil.mine();
+    yield* Anvil.setAutomine(true);
+    return pending;
+  });
+
+  it.effect.each(Safes.versions)("is over when what it sent at once reverted: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      yield* Effect.gen(function* () {
+        const first = yield* revertedIn(safe, Tx.submit([pay(5n)]));
+        expect(yield* Effect.flip(Tx.wait(first))).toMatchObject({ _tag: "TxReverted" });
+        const [hash] = (said(first).execution as Tx.Transactions).hashes;
+        expect(yield* Safe.status(first)).toMatchObject({ _tag: "Failed", hash });
+        expect((yield* Safe.info(safe)).nonce).toBe(0);
+
+        // nobody can execute it: the approval of the owner was that transaction
+        const { input } = (yield* Eth.getTransactionByHash(hash!))!;
+        yield* Anvil.setBalance(safe, 10n);
+        yield* Effect.flip(
+          Eth.estimateGas({ from: Safes.stranger.address, to: safe, data: input }),
+        );
+
+        // sent again, it takes the same nonce: the two are one transaction of the Safe, paid once
+        const again = yield* Tx.submit([pay(5n)]);
+        expect(said(again).safeTxHash).toBe(said(first).safeTxHash);
+        const [receipt] = yield* Tx.wait(again);
+        expect(yield* Safe.status(first)).toMatchObject({
+          _tag: "Executed",
+          hash: receipt!.transactionHash,
+        });
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+      expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)(
+    "is not over when what it sent at once reverted, and has the signature of an owner: %s",
+    (version) =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ version, owners: ABC });
+        yield* Effect.gen(function* () {
+          const pending = yield* revertedIn(
+            safe,
+            Tx.submit([pay(5n)]).pipe(Tx.fields({ nonce: 0 })),
+          );
+          expect(yield* Effect.flip(Tx.wait(pending))).toMatchObject({ _tag: "TxReverted" });
+          expect(said(pending).signedBy).toBe(alice.address);
+          expect(yield* Safe.status(pending)).toMatchObject({
+            _tag: "Confirmed",
+            confirmedBy: [alice.address],
+          });
+
+          // anyone sends the same bytes, once the Safe has what it takes
+          const [hash] = (said(pending).execution as Tx.Transactions).hashes;
+          const { input } = (yield* Eth.getTransactionByHash(hash!))!;
+          yield* Anvil.setBalance(safe, 10n);
+          const { transactionHash } = yield* Eth.sendTransactionSync({
+            from: Safes.stranger.address,
+            to: safe,
+            data: input,
+          });
+          expect(yield* Safe.status(pending)).toMatchObject({
+            _tag: "Executed",
+            hash: transactionHash,
+          });
+          // the same nonce again pays nobody twice
+          const twice = Tx.submit([pay(5n)]).pipe(Tx.fields({ nonce: 0 }));
+          expect((yield* Effect.flip(twice)).message).toContain("The nonce 0 of");
+        }).pipe(Effect.provide(safeOf(safe, alice)));
+        expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+      }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
   it.effect("is followed after a reload, by a program that has the queue no more", () =>
@@ -285,6 +381,9 @@ anvil("Safe.signer", (it) => {
 
   it.effect("has several owners sign a message by hand", () =>
     Effect.gen(function* () {
+      for (const text of ["", "hello", "déjà vu"]) {
+        expect(digestOf(text)).toBe(Result.getOrThrow(Message.digest(text)));
+      }
       const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
       const refused = yield* Effect.flip(
         Signer.signMessage("hello").pipe(Effect.provide(safeOf(safe, alice))),
@@ -292,7 +391,7 @@ anvil("Safe.signer", (it) => {
       expect(refused).toMatchObject({ _tag: "SignerError", reason: "Unauthorized" });
       expect(refused.message).toContain("Safe.pack");
 
-      const digest = Result.getOrThrow(Message.digest("hello"));
+      const digest = digestOf("hello");
       const data = Safe.messageTypedData({ safe, chainId: ANVIL, digest });
       const signature = yield* Safe.pack([
         { owner: alice.address, signature: yield* Signer.signTypedData(data).pipe(as(alice)) },

@@ -5,8 +5,10 @@ import {
   type Call,
   Connection,
   Erc20,
+  type Hash,
   Signature,
   Signer,
+  Signing,
   Tx,
   Wallets,
 } from "../../src/index.ts";
@@ -86,8 +88,9 @@ const ownedBy = (owner: Address.Address, saved: ReadonlyArray<Address.Address>) 
 const payFrom = (safe: Address.Address, calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Tx.submit(calls).pipe(Effect.provide(Safe.signer(safe)));
 
-const sentence = ({ _tag, confirmedBy, required }: Safe.Status): string => {
-  if (_tag === "Confirming") return `${confirmedBy.length} of ${required} signed`;
+const sentence = ({ _tag, confirmedBy, notYet, required }: Safe.Status): string => {
+  if (_tag === "Confirming")
+    return `${confirmedBy.length} of ${required} signed. Not yet: ${notYet.map(Address.checksum).join(", ")}`;
   if (_tag === "Confirmed") return "Signed. An owner has to execute it";
   if (_tag === "Executed") return "Paid";
   if (_tag === "Failed") return "The payment reverted, and nobody was paid";
@@ -151,21 +154,24 @@ const waiting = (safe: Address.Address, usdc: Address.Address) =>
   Effect.gen(function* () {
     const transactions = yield* Safe.waiting(safe);
     return transactions.map((transaction) => {
-      const lines = Safe.describe(transaction, [Erc20(usdc)]).map((call) =>
-        call.name === undefined
-          ? `UNKNOWN ${call.operation} on ${Address.checksum(call.to)}`
-          : `${call.name}(${call.args.join(", ")}) on ${Address.checksum(call.to)}`,
-      );
-      return { transaction, says: `#${transaction.fields.nonce} ${lines.join(", ")}` };
+      const lines = Safe.describe(transaction, [Erc20(usdc)]).map(({ text }) => text);
+      return { transaction, says: [`#${transaction.fields.nonce}`, ...lines].join("\n") };
     });
   });
+
+const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
+  Effect.map(
+    Safe.waiting(safe),
+    Array.findFirst((one) => one.safeTxHash === safeTxHash),
+  );
 
 const approve = (transaction: Safe.Transaction) =>
   Effect.gen(function* () {
     const signed = yield* Safe.sign(transaction);
     yield* Safe.propose(signed);
     const { _tag } = yield* Safe.status(signed);
-    if (_tag === "Confirmed") yield* Safe.execute(signed);
+    const { nonce } = yield* Safe.info(signed.safe);
+    if (_tag === "Confirmed" && signed.fields.nonce === nonce) yield* Safe.execute(signed);
   });
 
 // --- `first-owner.ts` and `last-owner.ts` ------------------------------------------------------
@@ -208,11 +214,16 @@ anvil("guides/send-from-a-safe", (it) => {
           const [found, ...others] = yield* waiting(safe, usdc);
           assert.deepStrictEqual(others, []);
           const token = Address.checksum(usdc);
-          assert.strictEqual(
-            found!.says,
-            `#0 transfer(${nobody}, 200) on ${token}, transfer(${carol.address}, 150) on ${token}`,
-          );
+          assert.deepStrictEqual(found!.says.split("\n"), [
+            "#0",
+            `transfer(${Address.checksum(nobody)}, 200) on ${token}`,
+            `transfer(${Address.checksum(carol.address)}, 150) on ${token}`,
+          ]);
+          // from a link, by the hash that is in it
+          const { safeTxHash } = Option.getOrThrow(Safe.submitted(pending));
+          assert.deepStrictEqual(yield* find(safe, safeTxHash), Option.some(found!.transaction));
           yield* approve(found!.transaction);
+          assert.isTrue(Option.isNone(yield* find(safe, safeTxHash)));
         }).pipe(as(bob));
 
         const [receipt] = yield* Fiber.join(waited);
@@ -221,6 +232,46 @@ anvil("guides/send-from-a-safe", (it) => {
         assert.strictEqual(yield* Erc20(usdc).balanceOf(carol.address), 150n);
         assert.deepStrictEqual(yield* waiting(safe, usdc), []);
       }).pipe(Effect.provide(Treasury));
+    }).pipe(quickly),
+  );
+
+  it.effect("approves one that waits behind another, and executes it when it is its turn", () =>
+    Effect.gen(function* () {
+      const { safe, usdc } = yield* funded(2);
+      yield* Effect.gen(function* () {
+        const first = yield* submitted(usdc);
+        const second = yield* corrected(usdc, nobody, 1);
+        const [one, two] = yield* waiting(safe, usdc);
+        // the signature is kept, and nothing is executed: the first one is not
+        yield* approve(two!.transaction).pipe(as(bob));
+        assert.strictEqual((yield* Safe.status(second))._tag, "Confirmed");
+        assert.strictEqual((yield* Safe.info(safe)).nonce, 0);
+        yield* approve(one!.transaction).pipe(as(bob));
+        yield* Tx.wait(first);
+        // any owner executes it now, with the signatures that are there
+        const [left] = yield* waiting(safe, usdc);
+        assert.lengthOf(left!.transaction.confirmations, 2);
+        yield* approve(left!.transaction).pipe(as(carol));
+        yield* Tx.wait(second);
+        assert.strictEqual(yield* Erc20(usdc).balanceOf(nobody), 215n);
+      }).pipe(Effect.provide(Safe.signer(safe)), as(alice), Effect.provide(SafeQueue.memory));
+    }).pipe(quickly),
+  );
+
+  it.effect("only proposes, with a key that sends nothing, even when it is enough", () =>
+    Effect.gen(function* () {
+      const { safe, usdc } = yield* funded(1);
+      // `bot`, of "Propose, and never execute"
+      const Bot = Safe.proposer(safe).pipe(
+        Layer.provide(Signing.privateKey(Redacted.make(alice.hex))),
+        Layer.provideMerge(SafeQueue.memory),
+      );
+      yield* Effect.gen(function* () {
+        const pending = yield* submitted(usdc);
+        assert.strictEqual((yield* Safe.status(pending))._tag, "Confirmed");
+        assert.strictEqual((yield* Safe.info(safe)).nonce, 0);
+        assert.lengthOf(yield* waiting(safe, usdc), 1);
+      }).pipe(Effect.provide(Bot));
     }).pipe(quickly),
   );
 
@@ -290,7 +341,7 @@ anvil("guides/send-from-a-safe", (it) => {
       yield* component.pay(safe);
       assert.strictEqual(component.view().error, "");
       const { renders } = component.show(component.view().pending!);
-      yield* eventually(() => last(renders) === "1 of 2 signed");
+      yield* eventually(() => last(renders)?.startsWith("1 of 2 signed. Not yet: 0x7099") === true);
 
       // the second owner signs, and executes: in this page too, with the key of bob
       const [found] = yield* yield* app.click(waiting(safe, usdc));

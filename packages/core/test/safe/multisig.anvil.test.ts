@@ -1,16 +1,18 @@
 import { expect } from "@effect/vitest";
 import { Effect } from "effect";
 import { hashTypedData, keccak256, pad, toHex } from "viem";
-import { type Address, Err, type Hex, Revert, Tx } from "../../src/index.ts";
+import { type Address, Erc20, Err, type Hex, Revert, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { bytesOf } from "../../src/safe/hash.ts";
+import { Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
-import { quickly } from "../tx/kit.ts";
+import { quickly, sendNow } from "../tx/kit.ts";
 import {
   alice,
   as,
@@ -356,6 +358,49 @@ anvil("A Safe, one step at a time", (it) => {
         });
         expect((yield* Safe.info(safe)).nonce).toBe(1);
       }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)(
+    "pays no more than the refund it is described with: %s",
+    (version) =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ version, owners: ABC });
+        const token = yield* deploy(TokenCode);
+        yield* sendNow(alice.address, { to: token, data: Token.mint(safe, 10n ** 30n) });
+        const probe = Probe(yield* deploy(ProbeCode));
+        const fresh = `0x${"f1".repeat(20)}` as Address.Address;
+        const inToken = { gasToken: token, refundReceiver: nobody, gasPrice: 7n };
+        const refunds: ReadonlyArray<
+          readonly [Parameters<typeof Safe.prepare>[1][number], Partial<Safe.Fields>]
+        > = [
+          // the calls have no gas at all, and the refund is paid
+          [probe.set(5n), { ...inToken, baseGas: 500_000n }],
+          // an account that is not there yet: what costs the most to call
+          [{ to: fresh, value: 1n }, inToken],
+          // calls that take all the gas they are given
+          [probe.set(5n), { ...inToken, safeTxGas: 60_000n }],
+          [
+            { to: nobody, value: 1n },
+            { gasPrice: 1_000n, baseGas: 21_000n },
+          ],
+        ];
+        for (const [call, fields] of refunds) {
+          const transaction = yield* having(yield* Safe.prepare(safe, [call]), fields);
+          const last = Safe.describe(transaction).at(-1)!;
+          const held =
+            fields.gasToken === undefined
+              ? Eth.getBalance(safe, "latest")
+              : Erc20(token).balanceOf(safe);
+          const before = yield* held;
+          const signed = yield* Safe.sign(transaction);
+          // an estimate is made with no gas price, and counts no refund in ether
+          yield* Tx.wait(yield* Safe.execute(signed).pipe(Tx.fields({ gas: 1_000_000n })));
+          const paid = before - (yield* held);
+          expect(paid).toBeGreaterThan(0n);
+          expect(last).toMatchObject({ _tag: "Refund" });
+          expect(paid).toBeLessThanOrEqual((last as Safe.Refund).atMost);
+        }
+      }).pipe(quickly, as(alice)),
   );
 
   it.effect.each(Safes.versions)("rejects a transaction with another of its nonce: %s", (version) =>

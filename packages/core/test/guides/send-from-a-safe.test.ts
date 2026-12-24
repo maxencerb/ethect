@@ -21,7 +21,11 @@ async function safeQueue(request: Request, apiKey: string): Promise<Response> {
     headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
     ...(request.method === "POST" && { body: await request.text() }),
   });
-  return new Response(answer.body, { status: answer.status });
+  const reset = answer.headers.get("x-ratelimit-reset");
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: reset === null ? {} : { "x-ratelimit-reset": reset },
+  });
 }
 
 const safe = `0x${"5a".repeat(20)}` as Address.Address;
@@ -111,6 +115,29 @@ describe("guides/send-from-a-safe, server.ts", () => {
       );
       assert.strictEqual(other.status, 404);
       assert.lengthOf(service.received, 2);
+    }),
+  );
+
+  it.effect("passes on how long to wait after too many requests", () =>
+    Effect.gen(function* () {
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          new Response("{}", { status: 429, headers: { "x-ratelimit-reset": "60" } }),
+        ),
+      );
+      const Page = SafeQueue.layer({ url: "https://example.com/safe" }).pipe(
+        Layer.provide(FetchHttpClient.layer),
+        Layer.provide(
+          Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
+            safeQueue(new Request(input as string, init), "the-key"),
+          ),
+        ),
+      );
+      const refused = yield* SafeQueue.SafeQueue.use((queue) =>
+        Effect.flip(queue.waiting({ safe, chainId: 1 })),
+      ).pipe(Effect.provide(Page));
+      assert.strictEqual(refused.reason, "RateLimited");
+      assert.isDefined(refused.retryAt);
     }),
   );
 });

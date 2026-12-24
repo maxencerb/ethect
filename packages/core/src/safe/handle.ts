@@ -7,6 +7,7 @@
  * 0x9f…e1.42.21500000.0xa1…:0x5c…07         executed at once: who sent it, and the transaction
  * 0x9f…e1.42.21500000.0xa1…:eip5792:0x77…   executed at once, by a sender that gave a handle: its
  *                                           account, its kind and its id
+ * 0x9f…e1.42.21500000.0xb2….0xa1…:0x5c…07   executed at once, with the signature of the owner 0xb2…
  * └ the hash the owners sign
  *         └ its nonce
  *            └ the block from which it is looked for
@@ -22,19 +23,23 @@ import type * as Safe from "./Safe.ts";
 export const KIND = "safe";
 
 const ID_REGEXP =
-  /^(0x[0-9a-f]{64})\.(\d{1,15})\.(\d{1,30})(?:\.(0x[0-9a-f]{40}):(?:(0x[0-9a-f]{64})|([^:]+):(.+)))?$/s;
+  /^(0x[0-9a-f]{64})\.(\d{1,15})\.(\d{1,30})(?:(?:\.(0x[0-9a-f]{40}))?\.(0x[0-9a-f]{40}):(?:(0x[0-9a-f]{64})|([^:]+):(.+)))?$/s;
 
 const executedBy = (execution: Tx.Pending): string =>
   `.${execution.from}:${execution._tag === "Handle" ? `${execution.kind}:${execution.id}` : execution.hashes[0]}`;
 
-/** The handle of a transaction, and what its sender answered when it is executed at once. */
+/**
+ * The handle of a transaction, and what its sender answered when it is executed at once, with the
+ * owner who signed it when sending it was not the approval.
+ */
 export const handleOf = (
   { safe, chainId, safeTxHash, fields, since }: Safe.Transaction,
   execution?: Tx.Pending,
+  signedBy?: Address.Address,
 ): Tx.Handle => ({
   _tag: "Handle",
   kind: KIND,
-  id: `${safeTxHash}.${fields.nonce}.${since}${execution === undefined ? "" : executedBy(execution)}`,
+  id: `${safeTxHash}.${fields.nonce}.${since}${signedBy === undefined ? "" : `.${signedBy}`}${execution === undefined ? "" : executedBy(execution)}`,
   from: safe,
   chainId,
 });
@@ -49,7 +54,7 @@ export const submitted = (pending: Tx.Pending): Option.Option<Safe.Submitted> =>
   const read = pending._tag === "Handle" && pending.kind === KIND && ID_REGEXP.exec(pending.id);
   if (!read) return Option.none();
   const { chainId, from: safe } = pending;
-  const [, safeTxHash, nonce, since, account, hash, kind = "", id = ""] = read;
+  const [, safeTxHash, nonce, since, signedBy, account, hash, kind = "", id = ""] = read;
   const from = account as Address.Address;
   return Option.some({
     safe,
@@ -57,6 +62,7 @@ export const submitted = (pending: Tx.Pending): Option.Option<Safe.Submitted> =>
     safeTxHash: safeTxHash as Hash.Hash,
     nonce: Number(nonce),
     since: BigInt(since!),
+    ...(signedBy !== undefined && { signedBy: signedBy as Address.Address }),
     ...(account !== undefined && {
       execution:
         hash === undefined

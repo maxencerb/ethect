@@ -9,7 +9,7 @@
  * | The step            | Needs                  | Does                                                   |
  * | ------------------- | ---------------------- | ------------------------------------------------------ |
  * | `prepare`           | the node               | calls become a transaction, at a nonce of the Safe     |
- * | `describe`          | nothing                | what it does, with the names of the contracts it calls |
+ * | `describe`          | nothing                | what it does and pays, a line for each                 |
  * | `sign`              | an owner, the node     | hashes its fields again, then asks for a signature     |
  * | `propose`           | the queue              | leaves it to the other owners                          |
  * | `waiting`           | the queue, the node    | what the owners still have to sign or execute          |
@@ -90,7 +90,10 @@ export type Status =
   | (Progress & { readonly _tag: "Confirmed" })
   /** Executed, in the transaction `hash`. */
   | (Progress & { readonly _tag: "Executed"; readonly hash: Hash.Hash })
-  /** Executed, and its calls failed: nothing of them is kept, and its nonce is used. */
+  /**
+   * Executed in the transaction `hash`, and its calls failed: nothing of them is kept. It will not
+   * run any more. One that reverted and that an owner signed still can: that is `"Confirmed"`.
+   */
   | (Progress & { readonly _tag: "Failed"; readonly hash: Hash.Hash })
   /** The owners executed another transaction with its nonce: this one never will be. */
   | (Progress & { readonly _tag: "Replaced" });
@@ -111,9 +114,9 @@ export interface Action {
 
 /** What the owners sign: the ten fields of a transaction. */
 export interface Fields extends Action {
-  /** Gas set aside for the calls. When it is not 0, calls that fail use up the nonce. */
+  /** Gas set aside for the calls. When it or `gasPrice` is not 0, calls that fail use up the nonce. */
   readonly safeTxGas: bigint;
-  /** The next four pay back who executes it, from the Safe. {@link prepare} pays nobody. */
+  /** The next four are a {@link Refund}, when `gasPrice` is not 0. {@link prepare} asks for none. */
   readonly baseGas: bigint;
   readonly gasPrice: bigint;
   readonly gasToken: Address.Address;
@@ -180,21 +183,55 @@ export const rejection: (transaction: Transaction) => Effect.Effect<Transaction,
   Transactions.rejection;
 
 /**
- * What a transaction does, with the names of the functions it calls: those of the contracts given,
- * each at its address, and those of the Safe itself. A call to anything else has no `name`.
+ * What a transaction does and pays, for whoever is about to sign it. Each entry has a `text`: a
+ * program that prints them all hides nothing.
+ *
+ * The calls come first, in their order, with the names of the functions they call: those of the
+ * contracts given, each at its address, and those of the Safe itself. A call to anything else has no
+ * `name`. When somebody asked for a refund, it is the last entry.
  *
  * It asks nothing, and never fails: a call whose bytes are not exactly what its function writes
  * has no name either.
  */
 export const describe: <const Known extends ReadonlyArray<object> = readonly []>(
-  transaction: Pick<Transaction, "safe" | "calls">,
+  transaction: Pick<Transaction, "safe" | "calls" | "fields">,
   contracts?: Known,
 ) => ReadonlyArray<Described<Known[number] | Contracts.Bound<typeof SafeContract>>> =
   Describe.describe as never;
 
-/** A call of a transaction: with the `name` of its function and its `args` when its contract is known. */
+/** What the Safe pays beside the calls of a transaction, whether they succeed or fail. */
+export interface Refund {
+  readonly _tag: "Refund";
+  /** All of it in one line. */
+  readonly text: string;
+  /** The most that is paid: in wei, or in the smallest unit of `token`. */
+  readonly atMost: bigint;
+  /** The token it is paid in. Absent for the coin of the chain. */
+  readonly token?: Address.Address;
+  /** Who gets it. Absent for whoever executes the transaction. */
+  readonly to?: Address.Address;
+}
+
+/**
+ * One thing a transaction does: a call, with the `name` of its function and its `args` when its
+ * contract is known, the code of another contract run as the Safe itself, or a refund.
+ */
 export type Described<Known> =
-  | (Action & { readonly name?: undefined; readonly args?: undefined })
+  | (Action & {
+      readonly _tag: "Call";
+      /** All of it in one line: an unknown call has its data. */
+      readonly text: string;
+      readonly name?: undefined;
+      readonly args?: undefined;
+    })
+  | (Action & {
+      readonly _tag: "Delegatecall";
+      /** All of it in one line. */
+      readonly text: string;
+      readonly name?: undefined;
+      readonly args?: undefined;
+    })
+  | Refund
   | (Known extends unknown
       ? {
           [K in keyof Known & string]: Known[K] extends (
@@ -202,7 +239,13 @@ export type Described<Known> =
           ) => Call.Call<any, any, any>
             ? // a name that several functions share: each of them is under its signature
               Extract<keyof Known, `${K}(${string}`> extends never
-              ? Action & { readonly name: K; readonly args: Readonly<Args> }
+              ? Action & {
+                  readonly _tag: "Call";
+                  /** All of it in one line. */
+                  readonly text: string;
+                  readonly name: K;
+                  readonly args: Readonly<Args>;
+                }
               : never
             : never;
         }[keyof Known & string]
@@ -300,6 +343,11 @@ export interface Submitted {
   readonly since: bigint;
   /** What the owner sent, when one signature was enough: its hash is the transaction's. */
   readonly execution?: Tx.Pending;
+  /**
+   * The owner who signed what was sent at once. Absent when sending it was the approval. Whoever
+   * reads that signature on the chain can execute the transaction while its nonce is free.
+   */
+  readonly signedBy?: Address.Address;
 }
 
 /** What the pending of a {@link signer} says. None for the pending of another signer. */

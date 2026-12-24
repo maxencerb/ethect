@@ -173,13 +173,15 @@ const build = Effect.fnUntraced(function* (
     const payer = (yield* sender.accounts).find(
       (account) => now.owners.includes(account) && (owner === undefined || account === owner),
     );
-    const approvals =
-      given === undefined && payer !== undefined
-        ? [{ owner: payer, approved: true } as const]
-        : (yield* signedAs(signer, transaction, now, owner)).confirmations;
-    const signatures = yield* Effect.fromResult(pack(approvals));
     const pays = payer ?? (yield* senderOf(sender, undefined));
-    return handleOf(transaction, yield* send(sender, transaction, signatures, pays));
+    if (given === undefined && payer !== undefined) {
+      const approval = yield* Effect.fromResult(pack([{ owner: payer, approved: true }]));
+      return handleOf(transaction, yield* send(sender, transaction, approval, pays));
+    }
+    const { confirmations } = yield* signedAs(signer, transaction, now, owner);
+    const signatures = yield* Effect.fromResult(pack(confirmations));
+    const sent = yield* send(sender, transaction, signatures, pays);
+    return handleOf(transaction, sent, confirmations[0]?.owner);
   });
 
   /** Where a handle of this signer stands. */
