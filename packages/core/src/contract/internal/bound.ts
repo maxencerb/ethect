@@ -27,7 +27,13 @@ function toJSON(this: Bound) {
   const { to, data, value } = this;
   return typeof data === "string"
     ? { to, data }
-    : { to, function: data.fn.name, args: data.args, ...(value && { value }) };
+    : {
+        to,
+        function: data.fn.name,
+        args: data.args,
+        ...(value && { value }),
+        ...(data.suffix && { suffix: data.suffix }),
+      };
 }
 
 /** The reader, as `Context.getOrUndefined` looks a service up: by its key alone. */

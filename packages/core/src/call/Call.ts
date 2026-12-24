@@ -35,6 +35,7 @@ export { hydrate } from "./cache/hydrate.ts";
 export { batching } from "./batching/batching.ts";
 export { reader } from "./complete.ts";
 export { direct } from "./directly.ts";
+export { attribution, suffix } from "./suffix.ts";
 export { balance, baseFee, blockHash, blockNumber, chainId, gasLimit, timestamp } from "./state.ts";
 
 /**
@@ -280,7 +281,13 @@ export const Reader: Context.Service<Reader, Reader> = reader;
 export const key = (call: Call<any, any, any>): string =>
   written(
     typeof call.data === "object"
-      ? [call.to, call.data.fn.signature, call.data.args, call.value ?? 0n]
+      ? [
+          call.to,
+          call.data.fn.signature,
+          call.data.args,
+          call.value ?? 0n,
+          ...(call.data.suffix === undefined ? [] : [call.data.suffix]),
+        ]
       : [call.to, call.data ?? "0x", [], call.value ?? 0n],
   );
 

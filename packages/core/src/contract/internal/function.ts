@@ -155,6 +155,18 @@ export const encodeInput = (
     ),
   );
 
+/** The calldata of the data of a function, with the bytes said to follow it. */
+export const encodeData = ({
+  fn,
+  args,
+  suffix,
+}: Fn.Data<any, any, any, any>): Result.Result<Hex.Hex, Failed> => {
+  const bytes = encodeInput(fn, args);
+  return suffix === undefined
+    ? bytes
+    : Result.map(bytes, (bytes) => `${bytes}${suffix.slice(2)}` as Hex.Hex);
+};
+
 /**
  * What a function returned, from the bytes a node answered. `to` is the
  * address called, when it is known: it is named where nothing came back.
