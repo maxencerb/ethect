@@ -74,6 +74,7 @@ anvil("An app in a Safe", (it) => {
             wallet: "safe",
             accounts: [page.address],
             chainId: 31337,
+            host: true,
           });
           assert.deepStrictEqual(yield* SafeApp.info, {
             address: page.address,

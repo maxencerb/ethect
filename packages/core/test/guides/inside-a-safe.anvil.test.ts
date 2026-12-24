@@ -181,6 +181,7 @@ anvil("guides/inside-a-safe", (it) => {
           wallet: "safe",
           accounts: [page.address],
           chainId: 31337,
+          host: true,
         });
         const component = payroll(app, localStorage, props);
         assert.isUndefined(component.view().pending);
