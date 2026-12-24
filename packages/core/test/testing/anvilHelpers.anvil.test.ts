@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Call } from "../../src/index.ts";
+import { Address, Call, Delegation, Tx } from "../../src/index.ts";
 import { Eth, Txpool } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
@@ -9,6 +9,8 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { Alice, bob, carol } from "../signer/local/kit.ts";
+import { quickly } from "../tx/kit.ts";
 
 /** Where Multicall3 is, on every chain that has it. */
 const MULTICALL3 = Address.makeUnsafe("0xca11bde05977b3631167028862be2a173976ca11");
@@ -137,4 +139,34 @@ anvil("AnvilNode.placeMulticall3", (it) => {
       );
     }),
   );
+});
+
+anvil("AnvilNode.placeDelegate", (it) => {
+  it.effect("lets a key send several calls as one transaction on a fresh anvil", () =>
+    Effect.gen(function* () {
+      const calls = [
+        { to: bob.address, value: 1n },
+        { to: carol.address, value: 2n },
+      ];
+      const pay = Tx.send(calls, { batch: "atomic" }).pipe(
+        Effect.provide(Alice.pipe(Delegation.batching(Delegation.simple7702))),
+        quickly,
+      );
+      const refused = yield* Effect.flip(pay);
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason, "atomic");
+
+      const counting = Counting.make();
+      yield* AnvilNode.placeDelegate(Delegation.simple7702).pipe(counting.provide);
+      assert.deepStrictEqual(methods(counting), ["anvil_setCode"]);
+      assert.lengthOf(yield* pay, 1);
+      assert.strictEqual(yield* Eth.getBalance(carol.address, "latest"), 10n ** 22n + 2n);
+    }),
+  );
+
+  it("takes the delegate whose code it has, and no other", () => {
+    // @ts-expect-error the code of MetaMask's is not here
+    void AnvilNode.placeDelegate(Delegation.metaMask);
+    // @ts-expect-error nor that of any other contract
+    void AnvilNode.placeDelegate(Delegation.erc7821(Delegation.simple7702.address));
+  });
 });
