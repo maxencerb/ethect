@@ -50,6 +50,20 @@ describe("the nonce of an authorization", () => {
       Object.assign(node.state, { count: 1, mined });
     });
 
+  it.effect("is asked about where the count of the node stops, and nowhere else", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* behind(node, 0);
+      // a node that counts without its pool: nothing is known of nonce 0 either
+      node.state.count = 0;
+      const asked = yield* node.asks(send(open, 3n));
+      assert.lengthOf(
+        asked.filter((method) => method === "eth_getTransactionCount"),
+        1,
+      );
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("is free once another program's transaction is mined in the place of ours", () => {
     const node = pool();
     return Effect.gen(function* () {

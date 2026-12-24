@@ -23,8 +23,9 @@
  *   it is lost         the same, and its nonce is given back: the next one sent takes it
  *   replaced here      before the new one leaves
  *
- * what was cut         by a timeout, a race or a scope that closes, once it left: the program has no
- *                      pending, and may sign the payment again: these bytes are never sent again.
+ * what was cut         by a timeout, a race or a scope that closes, once it left and before the node
+ *                      answered: the program has no pending, and may sign the payment again. These
+ *                      bytes are never sent again. Accepted, it is kept as above, cut or not.
  *                      eth_getTransactionByHash, at each read of a count that is not past it:
  *   there              its nonces are nobody else's
  *   not there          they are given back, once it had 3 seconds to arrive
@@ -299,8 +300,8 @@ export const read = (counter: Counter): Effect.Effect<number, Error, Transport> 
       for (const nonce of counter.sent.keys()) {
         if (nonce < counter.floor - KEPT) counter.sent.delete(nonce);
       }
-      // nor does the answer hold when something was sent there, or a `reset` came, since it was asked
-      const isOpen = (cut: Cut) => counter.cut.includes(cut) && !counter.taken.has(cut.nonce);
+      // nor does the answer hold while something is on its way there: it may be refused
+      const isOpen = ({ nonce }: Cut) => !counter.taken.has(nonce);
       Object.assign(counter, by(counter, count, gone.filter(isOpen)));
       // a doubt raised while the node was being asked is not answered by this count
       counter.answered = Math.max(counter.answered, doubts);
@@ -365,12 +366,12 @@ export const peek = (counter: Counter, count = 1): Effect.Effect<number, Error, 
 
 /**
  * Gives nonces back: nothing was sent with them, so the next {@link take} gives them again. Not one
- * that something else was sent at since.
+ * that something else was sent at since, or where the send was cut: the node says what became of it.
  */
 export const release = (counter: Counter, nonce: number, count = 1): void => {
   for (const at of span(nonce, count)) counter.taken.delete(at);
   counter.next = Math.max(counter.next, nonce + count);
-  const free = span(nonce, count).filter((at) => at >= counter.floor && !counter.sent.has(at));
+  const free = span(nonce, count).filter((at) => at >= counter.floor && isNobodys(counter, at));
   counter.holes = inOrder([...counter.holes, ...free]);
 };
 
@@ -581,8 +582,8 @@ export type Sending<A extends Kept, E, R> = (
  * `mayFollow`.
  *
  * What was kept there is forgotten first: from the moment something else may reach the node, the
- * old bytes may be a second payment. For the same reason, the bytes of a send that is cut are never
- * sent again, but for one that replaces another: at its nonce it is no second payment, and the first
+ * old bytes may be a second payment. For the same reason, the bytes of a send that is cut before its
+ * answer are never sent again, but for one that replaces another: at its nonce it is no second payment, and the first
  * one must not come back.
  */
 const place = <A extends Kept, E, R>(
@@ -721,9 +722,7 @@ export const instead = <A extends Kept, E, R>(
       // a program that sent something itself said nothing of what it is, nor has it what was cut
       const isIts = ({ content }: { readonly content?: Hash.Hash }) =>
         content !== undefined && replaces.includes(content);
-      if (kept === undefined) {
-        return cutAt(counter, at).every((cut) => cut.nonce === nonce && isIts(cut));
-      }
+      if (kept === undefined) return cutAt(counter, at).every(isIts);
       return at === nonce ? isIts(kept) : "of" in kept && kept.of === nonce;
     },
     true,
@@ -787,7 +786,7 @@ export const delegates = (counter: Counter): Effect.Effect<boolean, Error, Trans
     const { doubts } = counter;
     const waiting = () =>
       [...counter.sent].some(([nonce, kept]) => "of" in kept && nonce >= counter.floor) ||
-      counter.cut.some(({ nonce, count }) => count > 1 && nonce + count > counter.floor);
+      counter.cut.some(({ count }) => count > 1);
     if (!waiting()) return Effect.succeed(false);
     return Effect.map(ask(getTransactionCount(counter.account, "latest")), (count) => {
       if (counter.doubts === doubts) mined(counter, count - 1);
@@ -804,7 +803,7 @@ export const gaps = (counter: Counter): Effect.Effect<ReadonlyArray<number>, Err
 
 /** Takes one nonce among those given back. `false` when a send took it first. */
 export const claim = (counter: Counter, nonce: number): boolean => {
-  const isHole = !isCut(counter, nonce) && dropHole(counter, nonce);
+  const isHole = dropHole(counter, nonce);
   if (isHole) counter.taken.set(nonce, undefined);
   return isHole;
 };
