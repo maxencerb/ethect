@@ -112,7 +112,7 @@ A call reverted: in its block, or before anything was sent.
 | `reason` | `E \| Revert.Revert \| Tx.Unexplained` | why: one of the errors of the calls, a plain [`Revert`](/reference/revert/), or [`Tx.Unexplained`](#txunexplained) when it is not sure |
 | `call` | `number`, optional | which call, when it is known: its index among the calls given to the function that failed |
 | `receipts` | `ReadonlyArray<Receipt>` | what is in a block, the reverted transaction included. Empty when nothing was sent |
-| `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, or why a transaction could not be run again |
+| `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, of a revert with words and no data, or why a transaction could not be run again |
 | `message` | `string` | `The call at index 1 reverted: ` and the message of the reason. With a `cause`, what the node said follows |
 
 ```ts {7-9}
@@ -219,20 +219,36 @@ that lists no error.
 
 A receipt says that a transaction reverted, and not why. ethect runs it again to find out: once
 on the state before its block, once on the state after. When both revert alike, that is the
-reason. When they do not, the `reason` is `Tx.Unexplained`, which says what is `likely`.
+reason. When they do not, the `reason` is `Tx.Unexplained`, which says what is `likely`. Rarely, a
+transaction reverts alike before and after its block, and otherwise in it.
 
-```ts {6-8}
+```ts {15-21}
 import { Effect } from "effect";
-import { Tx, type Hash } from "@ethect/core";
+import { Abi, type Address, Contract, Erc4626, Signer, Tx } from "@ethect/core";
 
-const deposited = (hash: Hash.Hash) =>
-  Tx.wait(hash).pipe(
+const Vault = Contract.extend(
+  Erc4626,
+  Abi.parse(["error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)"]),
+);
+
+const deposit = (vault: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    return yield* Tx.send(Vault(vault).deposit(amount, me));
+  }).pipe(
     Effect.map(() => "Deposited"),
     Effect.catchReason("TxReverted", "TxUnexplained", ({ likely }) =>
-      Effect.succeed(likely ? `It failed, most likely because: ${likely.message}` : "It failed. Try again"),
+      Effect.succeed(
+        likely?._tag === "ERC20InsufficientBalance"
+          ? "It failed. You may not have enough of the token"
+          : "It failed. Try again",
+      ),
     ),
   );
 ```
+
+`likely` is read with the errors of the calls. A wait that has only a pending or a hash is given
+them: `Tx.wait(pending, { errors })`, [`Tx.receipt(hash, { errors })`](/reference/tx/receipt/).
 
 | Before its block | After it | The `reason` | `likely` |
 | --- | --- | --- | --- |
@@ -242,6 +258,10 @@ const deposited = (hash: Hash.Hash) =>
 | reverts | passes | `Tx.Unexplained`, `"inconclusive"` | what it reverts with before |
 | passes | passes | `Tx.Unexplained`, `"inconclusive"` | none |
 | one of the two could not be run | | `Tx.Unexplained`, `"unanswered"` | what the other one reverts with, if it does |
+
+The receipt has a word too. What runs out of gas uses all it was given, and what reverts leaves
+some. When both runs say what the receipt disproves, the `reason` is `"inconclusive"` as well. When
+one does, the other one is `likely`.
 
 Someone who approves and deposits in one block, with no tokens, shows why both are asked. Before
 the block there was no allowance yet: run there alone, the deposit says
@@ -256,11 +276,13 @@ the block there was no allowance yet: run there alone, the deposit says
 - **Neither is a transaction that ran out of gas**, both times it is run again. Its reason is the
   same `Revert.Unknown`, and the `cause` of the `Tx.Reverted` says `out of gas`.
 - **It takes ten seconds at most.** The revert is said even when the node says nothing more: that
-  is `"unanswered"`.
+  is `"unanswered"`. What it said in time is `likely`.
+- **Some nodes give a reason in words, and no data.** The `reason` is then a `Revert.Unknown`, and
+  the words are in the `cause`.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `replay` | `"inconclusive" \| "unanswered"` | whether running it again settled nothing, or the node could not do it. Then the `cause` of the `Tx.Reverted` is what it said |
+| `replay` | `"inconclusive" \| "unanswered"` | whether running it again settled nothing, or the node could not do it. When the node said why, the `cause` of the `Tx.Reverted` holds it |
 | `likely` | `{ _tag: string; message: string }`, optional | what it most likely reverted with: one of the errors you gave, an instance of its class, or a plain [`Revert`](/reference/revert/) |
 | `message` | `string` | the same as a sentence, with what to do |
 
