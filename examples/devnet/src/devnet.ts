@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Call, Hash, Hex, Transport, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { anvil, mainnet } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
 import * as Addresses from "./addresses.ts";
@@ -120,14 +120,30 @@ export interface Options {
   readonly fork?: string;
 }
 
+/** The block to fork at: one for a process, so that anvil keeps what it read for the next fork. */
+let block: bigint | undefined;
+const forkBlock = (url: string) =>
+  Effect.gen(function* () {
+    block ??= yield* Eth.blockNumber();
+    return block;
+  }).pipe(Effect.provide(Transport.bare(mainnet.pipe(Transport.http(url)))));
+
 /**
  * An anvil with the contracts of the examples, and the transport that reaches it. Its chain id is
  * 31337, on a fork too: a wallet of the developer that is on mainnet cannot send there by mistake.
  */
 export const layer = (options: Options = {}) => {
-  const Node = AnvilNode.layer({
-    args: options.fork === undefined ? [] : ["--fork-url", options.fork, "--chain-id", "31337"],
-  });
+  const { fork } = options;
+  const Node =
+    fork === undefined
+      ? AnvilNode.layer()
+      : Layer.unwrap(
+          Effect.map(forkBlock(fork), (block) =>
+            AnvilNode.layer({
+              args: ["--fork-url", fork, "--fork-block-number", `${block}`, "--chain-id", "31337"],
+            }),
+          ),
+        );
   const Http = Layer.unwrap(
     Effect.map(AnvilNode.AnvilNode, (node) =>
       Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),

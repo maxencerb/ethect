@@ -117,10 +117,14 @@ describe.concurrent("morpho-deposit", () => {
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await app.approve();
     await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    // The wallet measures the gas at the time of the last block. In the block of the deposit no
+    // interest is due yet, and paying it out takes more gas than that.
+    await app.run(Anvil.mine());
     await submit(app, "Withdraw", STEAKHOUSE, "40");
     await app.approve();
     await expect(status(app)).toHaveText("Withdrew 40 USDC from Steakhouse USDC");
     await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(59\.99|60) USDC$/);
+    await app.run(Anvil.mine());
     await submit(app, "Withdraw", STEAKHOUSE, "Max");
     await app.approve();
     await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");

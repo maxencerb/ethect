@@ -97,6 +97,15 @@ describe.concurrent("weth", () => {
     await expect(app.page.getByRole("alert")).toBeHidden();
   });
 
+  test("connects a wallet while the node keeps the page waiting", async ({ app }) => {
+    app.node("silent");
+    await app.page.reload();
+    await connect(app);
+    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
+    app.node("up");
+    await expect(app.page.locator("#ether")).toHaveText("10000");
+  });
+
   test("says that a node asks for less, when it answers 429", async ({ app }) => {
     await connect(app);
     await expect(app.page.locator("#ether")).toHaveText("10000");

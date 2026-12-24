@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 import { Block, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { chain } from "./chain.ts";
 
+/** A node that takes more than ten seconds is a node that does not answer. */
+const fetchInTime: typeof fetch = (input, init) => {
+  const signals = [AbortSignal.timeout(10_000), ...(init?.signal ? [init.signal] : [])];
+  return fetch(input, { ...init, signal: AbortSignal.any(signals) });
+};
+
 // The app, read from the bottom up.
 const App = Signer.connected().pipe(
   // 4. signs with the connected wallet
@@ -13,6 +19,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(chain)), // 1. the node it reads from
   Layer.provide(FetchHttpClient.layer),
+  Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchInTime)),
   // Most nodes refuse a page that sends them a `traceparent` header.
   Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
 );
