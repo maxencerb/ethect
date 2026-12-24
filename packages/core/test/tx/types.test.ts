@@ -264,6 +264,7 @@ describe("types of Tx.plan and Tx.submit", () => {
       | Signer.Rejected
       | Tx.Unsupported
       | Tx.Partial
+      | Tx.Lost
       | Tx.Reverted<E>
       | AbiError.AbiError
       | Signer.Error

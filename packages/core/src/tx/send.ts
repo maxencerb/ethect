@@ -8,24 +8,27 @@
  *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
  *              of the call that reverted come first
  *              without its check of the chain: the step was submitted on this transport
+ *              nobody answers → TxLost "unanswered", with the pending
+ *   a failure that says nothing was sent, after other steps were mined → TxPartial
  *
- * One rule on top. Under batch "auto", a step of several calls that the signer refuses
- * (TxUnsupported) is planned again with batch "never", and the loop goes on with those steps.
+ * One rule on top. Under batch "auto", a step of several calls that cannot go together
+ * (TxUnsupported "atomic", "upgradeRejected" or "gas") is planned again with batch "never", and
+ * the loop goes on with those steps. Any other refusal ends the send: nothing went out.
  * ```
  */
 import { Effect } from "effect";
-import type * as Call from "../call/Call.ts";
+import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type { Input } from "../internal/calls.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxDropped, TxLost, TxReverted, TxUnsupported } from "./errors.ts";
+import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submit } from "./submit.ts";
-import type { Failure, Fields, SendOptions, Step } from "./Tx.ts";
+import type { Failure, Fields, Pending, SendOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
 
 /** What sending needs: a signer that sends, a node to follow what was sent. */
@@ -38,83 +41,99 @@ const fieldsOf = (
   { calls }: Step<unknown, unknown>,
 ) => (Array.isArray(fields) ? fields.slice(first, first + calls.length) : fields);
 
-/** The failures of a wait that hold receipts. */
-const holders = [TxReverted, TxDropped, TxLost];
-
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
- * first call sent, and its receipts come after those of the signatures before it. Whatever
- * else the failure holds, it keeps.
+ * first call sent, and the receipts of the signatures before it come first. Three failures say
+ * what became of what was sent. Any other says that nothing was, which is no longer true once a
+ * signature before it went out: it is the cause of a `TxPartial`.
  */
 const placed =
-  (first: number, before: ReadonlyArray<Receipt.Receipt>) =>
-  <E>(error: E): E => {
-    const Failed = holders.find((holder) => error instanceof holder);
-    if (Failed === undefined) return error;
-    const failure: TxReverted = error as E & TxReverted;
-    const { call, cause, receipts } = failure;
-    return new (Failed as new (fields: object) => E)({
-      ...Object.fromEntries(Object.entries(failure)),
-      receipts: [...before, ...receipts],
-      ...(call !== undefined && { call: first + call }),
-      // read by name: an `Error` keeps this one out of the keys it lists
-      ...(cause !== undefined && { cause }),
+  (
+    { from, chainId }: Step<unknown, unknown>,
+    first: number,
+    before: ReadonlyArray<Receipt.Receipt>,
+  ) =>
+  (error: Failure<unknown>): Failure<unknown> => {
+    if (first === 0) return error;
+    if (error instanceof TxReverted || error instanceof TxDropped || error instanceof TxLost) {
+      const { call } = error as TxReverted;
+      return changed<TxReverted | TxDropped | TxLost>(error, {
+        receipts: [...before, ...error.receipts],
+        ...(call !== undefined && { call: first + call }),
+      });
+    }
+    // a signer that sends several in a row may have stopped among them
+    const [own, cause] = error instanceof TxPartial ? [error, error.cause] : [undefined, error];
+    const hashes = before.map(({ transactionHash }) => transactionHash);
+    return new TxPartial({
+      sent: {
+        _tag: "Transactions",
+        hashes: [...hashes, ...(own?.sent.hashes ?? [])],
+        from,
+        chainId,
+      },
+      receipts: [...before, ...(own?.receipts ?? [])],
+      failedAt: first + (own?.failedAt ?? 0),
+      cause,
     });
   };
 
-/**
- * One signature, and its receipts, added to those of the send. `first` is the place of its
- * first call among those sent.
- */
-const sign = Effect.fnUntraced(
-  function* (
-    options: SendOptions,
-    receipts: Array<Receipt.Receipt>,
-    step: Step<unknown, unknown>,
-    first: number,
-  ) {
-    const { confirmations, fields: set } = options;
-    const fields = fieldsOf(set, first, step);
-    const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
-    const depth = confirmations === undefined ? {} : { confirmations };
-    // on the transport it was just submitted on: the chain is not compared again
-    receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
-  },
-  // the receipts of the signatures before it, as they are when this one is asked for
-  (signed, _options, receipts, _step, first) =>
-    Effect.mapError(signed, placed(first, [...receipts])),
-);
-
-/** The one rule: calls the signer refuses to take together are planned again, one each. */
-const signOrSplit = (
-  options: SendOptions,
-  receipts: Array<Receipt.Receipt>,
+/** One signature, and its receipts. */
+const sign = Effect.fnUntraced(function* (
+  { confirmations, fields: set, ...options }: SendOptions,
   step: Step<unknown, unknown>,
   first: number,
-): Effect.Effect<void, unknown, Needs> =>
-  (options.batch ?? "auto") !== "auto" || step.calls.length < 2
-    ? sign(options, receipts, step, first)
-    : Effect.catchIf(
-        sign(options, receipts, step, first),
-        (error) => error instanceof TxUnsupported,
-        () =>
-          Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
-            run(options, receipts, each, first),
-          ),
-      );
+): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
+  const fields = fieldsOf(set, first, step);
+  const pending = yield* submit(step, { ...options, ...(fields && { fields }) }) as Effect.Effect<
+    Pending,
+    Failure<unknown>,
+    Needs
+  >;
+  const depth = confirmations === undefined ? {} : { confirmations };
+  // on the transport it was just submitted on: the chain is not compared again
+  return yield* settled(pending, { calls: step.calls }, depth).pipe(
+    // it was sent, and nobody answers any more: not a failure that says nothing was
+    Effect.mapError((error) =>
+      error._tag === "RpcError" || error._tag === "TransportError" || error._tag === "SignerError"
+        ? new TxLost({ reason: "unanswered", pending, receipts: [], cause: error })
+        : error,
+    ),
+  );
+});
+
+/** The reasons that mean "not together": each call may still go alone. */
+const APART: ReadonlySet<TxUnsupported["reason"]> = new Set(["atomic", "upgradeRejected", "gas"]);
 
 /** Each step in turn: one is signed once the one before it is in a block. */
-const run = Effect.fnUntraced(function* (
-  options: SendOptions,
-  receipts: Array<Receipt.Receipt>,
-  steps: ReadonlyArray<Step<unknown, unknown>>,
-  first: number,
-) {
-  let at = first;
-  for (const step of steps) {
-    yield* signOrSplit(options, receipts, step, at);
-    at += step.calls.length;
+const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
+  const receipts: Array<Receipt.Receipt> = [];
+  let steps: ReadonlyArray<Step<unknown, unknown>> = yield* plan(input, options);
+  let first = 0;
+  // An argument that is no value of its type is found before anything is signed.
+  if (steps.length > 1) {
+    yield* Effect.forEach(steps, ({ calls }) => Effect.forEach(calls, Call.encode));
   }
+  while (steps[0] !== undefined) {
+    const [step, ...next] = steps;
+    // The one rule: calls that cannot go together are planned again, one each.
+    const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
+    const signed = yield* sign(options, step, first).pipe(
+      Effect.catchIf(
+        (error) => splits && error instanceof TxUnsupported && APART.has(error.reason),
+        () => Effect.undefined,
+      ),
+      Effect.mapError(placed(step, first, receipts)),
+    );
+    if (signed === undefined) {
+      steps = [...(yield* plan(step.calls, { batch: "never", from: step.from })), ...next];
+    } else {
+      receipts.push(...signed);
+      first += step.calls.length;
+      steps = next;
+    }
+  }
+  return receipts;
 });
 
 /**
@@ -165,8 +184,7 @@ export const send: <
   given?: SendOptions,
 ): Effect.fn.Return<any, unknown, Needs> {
   const options = merge(yield* Options, given);
-  const receipts: Array<Receipt.Receipt> = [];
-  yield* run(options, receipts, yield* plan(input, options), 0);
+  const receipts = yield* run(options, input);
   return isCalls(input) ? receipts : receipts[0];
   // what it gives and fails with is said by the signature
 }) as never;

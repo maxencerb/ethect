@@ -4,6 +4,7 @@
  * when it is known: two contracts may each have their own class for an error of one signature.
  */
 import * as Err from "../contract/Err.ts";
+import type { RpcError } from "../errors/RpcError.ts";
 import type { Calls, Constructors } from "../internal/calls.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -12,10 +13,11 @@ import { TxReverted } from "./errors.ts";
 /** What a revert is read with: the calls of one signature, or the errors `Tx.wait` is given. */
 export type Source = { readonly calls: Calls } | { readonly errors: Constructors };
 
-/** What is known of a revert: the index of its call, and its data. */
+/** What is known of a revert: the index of its call, its data, or the words of a wallet. */
 interface Known {
   readonly call?: number | undefined;
   readonly data?: Hex.Hex | undefined;
+  readonly cause?: RpcError | undefined;
 }
 
 /**
@@ -24,7 +26,7 @@ interface Known {
  * someone else's contract, says nothing.
  */
 export const reverted = (
-  { call, data = "0x" }: Known,
+  { call, data = "0x", cause }: Known,
   source: Source,
   receipts: ReadonlyArray<Receipt.Receipt>,
 ): TxReverted<unknown> => {
@@ -40,5 +42,6 @@ export const reverted = (
     reason: Err.decode(errors, data),
     receipts,
     ...(known && { call: said }),
+    ...(cause !== undefined && { cause }),
   });
 };

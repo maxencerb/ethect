@@ -10,7 +10,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxPartial, TxUnsupported } from "../tx/errors.ts";
+import type { TxLost, TxPartial, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "./errors.ts";
 import type * as Estimate from "./Estimate.ts";
@@ -48,7 +48,12 @@ export class Sender extends Context.Service<
       account: Address.Address,
       chainId: number,
     ) => Effect.Effect<Capabilities, SignerError>;
-    /** Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never sees an ABI. */
+    /**
+     * Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never sees an ABI.
+     *
+     * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`,
+     * nobody can say. A signer that was not answered fails with `Tx.Lost`, reason `"unanswered"`.
+     */
     readonly submit: (request: {
       readonly calls: ReadonlyArray<Call.Encoded>;
       readonly atomic: boolean;
@@ -62,6 +67,7 @@ export class Sender extends Context.Service<
       | SignerRejected
       | TxUnsupported
       | TxPartial
+      | TxLost
       | Estimate.Reverted
       | SignerError
       | Transport.Error,

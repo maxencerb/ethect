@@ -266,7 +266,8 @@ export const sender = (
               : new TxPartial({
                   sent: sent(),
                   failedAt: index,
-                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
+                  receipts: [],
+                  cause: error,
                 }),
           ),
         );

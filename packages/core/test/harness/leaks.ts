@@ -13,7 +13,7 @@ export const written = (error: unknown) =>
   [
     (error as { readonly message: string }).message,
     String(error),
-    JSON.stringify(error),
+    JSON.stringify(error, (_, value) => (typeof value === "bigint" ? `${value}` : value)),
     Cause.pretty(Cause.fail(error)),
     // everything the error holds, however deep and whether or not it is enumerable
     inspect(error, { depth: Infinity, showHidden: true }),

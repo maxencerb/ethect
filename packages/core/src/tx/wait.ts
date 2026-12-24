@@ -38,7 +38,7 @@ import { Sender } from "../signer/service.ts";
 import { TransportUnknownChain } from "../transport/chains.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Source, reverted } from "./declared.ts";
-import { TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
@@ -241,10 +241,14 @@ export const settled = (
   ReadonlyArray<Receipt.Receipt>,
   TxReverted<unknown> | TxDropped | TxLost | SignerError | Transport.Error,
   Sender | Transport.Transport
-> =>
-  pending._tag === "Handle"
-    ? ofHandle(pending, source, confirmations)
-    : ofHashes(pending, source, confirmations);
+> => {
+  const ended: ReturnType<typeof settled> =
+    pending._tag === "Handle"
+      ? ofHandle(pending, source, confirmations)
+      : ofHashes(pending, source, confirmations);
+  // what is lost can be waited for again
+  return Effect.catchTag(ended, "TxLost", (lost) => Effect.fail(changed(lost, { pending })));
+};
 
 /**
  * What was submitted is on a chain, and is waited for on that chain: a pending read back from
