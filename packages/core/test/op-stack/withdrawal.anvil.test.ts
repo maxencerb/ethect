@@ -209,11 +209,11 @@ recorded(
 );
 
 recorded(
-  "watch gives each status once, the first one at once, and ends with the withdrawal",
+  "changes gives each status once, the first one at once, and ends with the withdrawal",
   Effect.gen(function* () {
     const withdrawal = yield* started(optimism, ON_OPTIMISM);
     const seen: Array<Withdrawal.Status["_tag"]> = [];
-    const watching = yield* Withdrawal.watch(withdrawal, { interval: "20 millis" }).pipe(
+    const following = yield* Withdrawal.changes(withdrawal, { interval: "20 millis" }).pipe(
       Stream.runForEach(({ _tag }) => Effect.sync(() => seen.push(_tag))),
       Transport.on(mainnet),
       Effect.forkScoped,
@@ -230,7 +230,7 @@ recorded(
     yield* Tx.send(Withdrawal.finalize(withdrawal, { submitter: alice.address })).pipe(
       Transport.on(mainnet),
     );
-    yield* Fiber.join(watching);
+    yield* Fiber.join(following);
     // proved is seen twice when the game is settled before the time moves: only the tags are compared
     assert.deepStrictEqual(
       seen.filter((tag, index) => tag !== seen[index - 1]),

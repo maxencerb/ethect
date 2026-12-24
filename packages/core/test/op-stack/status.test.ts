@@ -225,6 +225,19 @@ describe("the proofs", () => {
     }),
   );
 
+  it.effect("are used when the withdrawal is finalised between two reads: it is finalised", () =>
+    Effect.gen(function* () {
+      // the block that finalises it comes once its proof was read
+      const l1: ReturnType<typeof L1.make> = L1.make({
+        type: SUPER,
+        games: [settled],
+        proofs: [{ by: account(1), game: 0, at: NOW - 8n * DAY }],
+        finalized: () => l1.asked.includes("provenWithdrawals"),
+      });
+      assert.deepStrictEqual(yield* l1.status(withdrawal), { _tag: "Finalized" });
+    }),
+  );
+
   it.effect("that were deleted are none, and their game is asked nothing", () =>
     Effect.gen(function* () {
       const deleted = { by: account(1), game: 0, at: NOW - 8n * DAY, deleted: true };
@@ -261,14 +274,14 @@ describe("the proofs", () => {
   );
 });
 
-describe("watch", () => {
+describe("changes", () => {
   it.effect("gives a status once, though the end of the games moves with the clock", () =>
     Effect.gen(function* () {
       let now = NOW;
       const proofs: Array<L1.State["proofs"][number]> = [];
       const l1 = L1.make({ type: SUPER, games: [{ clock: HOUR }], proofs, now: () => now });
       const seen: Array<Withdrawal.Status> = [];
-      yield* l1.watch(withdrawal, { interval: "1 minute", submitter: account(1) }).pipe(
+      yield* l1.changes(withdrawal, { interval: "1 minute", submitter: account(1) }).pipe(
         Stream.runForEach((status) => Effect.sync(() => seen.push(status))),
         Effect.forkScoped,
       );

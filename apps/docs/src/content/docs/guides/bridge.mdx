@@ -268,7 +268,7 @@ On Base, a claim that two proof systems agree on is settled after 1 day instead 
 
 Anyone can prove and finalise a withdrawal, and it still goes to its owner. A server can sign
 both, with a key that has ether on Ethereum.
-[`Withdrawal.watch`](/reference/op-stack/withdrawal/status/#watch) is the status as a stream, which
+[`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes) is the status as a stream, which
 ends when the withdrawal does.
 
 ```ts title="server.ts" {8-9}
@@ -279,7 +279,7 @@ import { Withdrawal } from "@ethect/core/op-stack";
 import { next } from "./next";
 
 export const finish = (withdrawal: Withdrawal.Withdrawal) =>
-  Withdrawal.watch(withdrawal, { interval: "10 minutes" }).pipe(
+  Withdrawal.changes(withdrawal, { interval: "10 minutes" }).pipe(
     Transport.on(mainnet),
     Stream.runForEach(() =>
       next(withdrawal).pipe(
@@ -292,7 +292,7 @@ export const finish = (withdrawal: Withdrawal.Withdrawal) =>
 
 Someone else's proof saves you a transaction, and they can push it back by proving again: the wait
 starts over. Name your account to rely on nobody. Only its proof then counts:
-`Withdrawal.status(withdrawal, { submitter: me })`, and the same for `watch`.
+`Withdrawal.status(withdrawal, { submitter: me })`, and the same for `changes`.
 
 ## What a transaction costs
 
