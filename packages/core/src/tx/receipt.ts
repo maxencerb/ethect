@@ -38,7 +38,7 @@ export const receipt: <
       ? Effect.succeed(Option.none())
       : // one transaction, which is no call of a list
         Effect.as(
-          succeeded([found], { errors }, () => undefined),
+          succeeded([found], { errors }, () => ({})),
           Option.some(found),
         ),
   ) as never;

@@ -178,7 +178,7 @@ submits the first row that is not done, then waits for its block.
 | comes back with a wallet that does not know their batch | `failed`, with what the wallet said | asks that wallet again, and signs nothing |
 
 A row shows `error.message`. For a call that fails before it is signed, it names the call with
-whole addresses: `The call at index 0, deposit(101, 0x…) at 0x…, reverted: …`. The end alone is
+whole addresses: `The first call, deposit(101, 0x…) at 0x…, reverted: …`. The end alone is
 `error.reason.message`: `ERC4626ExceededMaxDeposit(receiver: 0x…, assets: 101, max: 100)`. In a batch, the reason is
 what the wallet's own code reverted with, which may be raw data.
 

@@ -65,7 +65,9 @@
  *   module cover it. A path that opens anything else fails, a file under `internal` first of all;
  * - no page names an import path the package does not export (`@ethect/core/Eth`);
  * - a field a sentence names as `fields.gas` is one of a public type: some property
- *   `fields` has a `gas`. What is not ours (`window.ethereum`) is listed in {@link ELSEWHERE};
+ *   `fields` has a `gas`, or some type `Fields` has. A name after a module, `Tx.send`, is one of
+ *   its exports. What an example of the page writes is left to the check of the examples, and
+ *   what is not ours (`window.ethereum`) is listed in {@link ELSEWHERE};
  * - a row of a table is under its table: after an empty line, it is shown as text;
  * - no page says what was true in a version of the package: a changeset does;
  * - every page under src/content/docs is in the sidebar, and none is a placeholder.
@@ -80,6 +82,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { createClient, custom, publicActions, testActions, walletActions } from "viem";
 
 import { sidebar } from "../sidebar.mjs";
 import { runs } from "../src/components/landing/examples.ts";
@@ -860,22 +863,27 @@ function checkDemo(name: string, demo: Demo, count: number) {
  * and the variables of the examples whose type has another name.
  */
 const ELSEWHERE = new Set([
-  ...["window", "document", "it", "client", "abi", "msg", "tx", "org", "cb", "build"],
-  ...["batch.multicall", "error.walk", "data.errorName"],
-  // read off a Schema, whose fields the declarations name in an `Encoded` or a `Type`
-  ...["blockOverrides.number", "head.number", "deleteStrategy.retentionBlocks"],
-  ...["logs.deleteStrategy", "transaction.type"],
-  // the options a page is about, and the name of the function of any call
-  ...["options", "call.data", "data.fn", "fn.name"],
+  ...["window", "document", "navigator", "localStorage", "sessionStorage", "location"],
+  ...["globalThis", "process", "console", "crypto", "import", "headers", "node", "bun"],
+  // a `ManagedRuntime`, and the function a transport hands over
+  ...["runtime", "transport.request"],
+  ...["it", "vi", "abi", "msg", "org", "com", "cb", "build"],
+  ...["tx.origin", "tx.gasprice", "tx.wait", "batch.multicall", "error.walk", "data.errorName"],
+  // the attributes of a span, as OpenTelemetry names them
+  ...["http", "url.scheme", "server.address", "server.port"],
+  // what a decoding failed with: a `SchemaError` of Effect
+  "cause.issue",
+  // the name of the function of any call
+  ...["call.data", "call.fn", "data.fn", "fn.name"],
   // what a node nests, and the field `message` an error keeps as `message_`
   ...["data.data", "error.message_"],
-  // a `TestWallet`, the item of an `Ev` stream, a token an example reads, a `Transport.Connected`
-  ...["wallet", "deposit", "approval", "token", "connected"],
+  // the item of an `Ev` stream, a token an example reads
+  ...["deposit.log", "deposit.owner", "approval.approved", "token.balance"],
 ]);
 
 /**
- * The names of the properties and values the package declares, each with its fields. A param is
- * none of them: its name is not written by who calls.
+ * The names of the properties and values the package declares, each with its fields. Of the
+ * params only `options` is one: the name of another is not written by who calls.
  */
 const fieldsOf = new Map<string, Set<string>>();
 const addFields = (name: string, symbols: ReadonlyArray<ts.Symbol>) => {
@@ -888,7 +896,8 @@ const declaresFields = (node: ts.Node): void => {
     (ts.isPropertySignature(node) ||
       ts.isPropertyDeclaration(node) ||
       ts.isMethodSignature(node) ||
-      ts.isVariableDeclaration(node)) &&
+      ts.isVariableDeclaration(node) ||
+      (ts.isParameter(node) && node.name.getText() === "options")) &&
     ts.isIdentifier(node.name)
   ) {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
@@ -917,33 +926,156 @@ for (const file of program.getSourceFiles()) {
   if (file.fileName.startsWith(join(coreRoot, "dist"))) declaresFields(file);
 }
 
+/**
+ * What a sentence calls a value of a type: `Tx.SimulateOptions` is `simulateOptions`, or
+ * `options`. The name as it is stays a name too: `Tx.Reverted` has a `schema`.
+ */
+const calledAs = (name: string) => {
+  const words = name.split(/(?=[A-Z][a-z])/);
+  return [
+    name,
+    ...words.map((_, at) =>
+      words
+        .slice(at)
+        .join("")
+        .replace(/^[A-Z]/, lowered),
+    ),
+  ];
+};
+/** What the pages call a contract of each kind, and a value of a type when it is not its name. */
+const VARIABLES: Record<string, ReadonlyArray<string>> = {
+  "Connection.State": ["connection"],
+  "Transaction.Transaction": ["tx"],
+  Erc20: ["token", "usdc", "weth"],
+  Erc721: ["token", "nft"],
+  Erc1155: ["token"],
+  Erc4626: ["token", "vault"],
+};
+/** The fields of the objects of a type, which a Schema declares with no name of their own. */
+const addNested = (type: ts.Type, depth = 0): void => {
+  if (type.isUnion()) return type.types.forEach((each) => addNested(each, depth));
+  for (const property of checker.getPropertiesOfType(type)) {
+    const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
+    for (const each of inner.isUnion() ? inner.types : [inner]) {
+      if (checker.isArrayLikeType(each)) {
+        const item = each.getNumberIndexType();
+        if (item !== undefined && depth < 2) addNested(item, depth + 1);
+        continue;
+      }
+      if (!(each.flags & ts.TypeFlags.Object) || each.getCallSignatures().length > 0) continue;
+      addFields(property.name, checker.getPropertiesOfType(each));
+      if (depth < 2) addNested(each, depth + 1);
+    }
+  }
+};
+const lowered = (letter: string) => letter.toLowerCase();
+for (const [path, symbol] of symbols) {
+  const target = resolved(symbol);
+  const name = path.split(".").at(-1)!;
+  // the type and the value of one name, and what each type of a union has
+  const types = [
+    ...(target.flags & ts.SymbolFlags.Type ? [checker.getDeclaredTypeOfSymbol(target)] : []),
+    ...(target.flags & ts.SymbolFlags.Value ? [checker.getTypeOfSymbol(target)] : []),
+  ].flatMap((type) => (type.isUnion() ? type.types : [type]));
+  for (const each of [...calledAs(name), ...(VARIABLES[path] ?? [])]) {
+    for (const type of types) addFields(each, checker.getPropertiesOfType(type));
+  }
+  if (target.flags & ts.SymbolFlags.Type) addNested(checker.getDeclaredTypeOfSymbol(target));
+  // `Tx.Handle.Status`: a type in the namespace of another
+  if (target.flags & ts.SymbolFlags.Namespace) addFields(name, checker.getExportsOfModule(target));
+  // `Tx.send`, and a contract by the name of its module or as a token is called
+  const [module = ""] = path.split(".");
+  addFields(module, [symbol]);
+  for (const each of VARIABLES[module] ?? []) addFields(each, [symbol]);
+}
+/** The modules: a name after one of them is one of its exports. */
+const moduleNames = new Set([...symbols.keys()].map((path) => path.split(".")[0]!));
+
+/** What a client of viem has, which the pages for who comes from viem name. */
+const viemClient = createClient({ transport: custom({ request: async () => undefined }) })
+  .extend(publicActions)
+  .extend(walletActions)
+  .extend(testActions({ mode: "anvil" }));
+fieldsOf.set("client", new Set(Object.keys(viemClient)));
+
+const FENCE = /^( *)(`{3,})[\s\S]*?^\1\2 *$/gm;
+
 /** The code of the sentences and the tables of a page: what is in a fence is type-checked. */
 const outsideFences = (source: string) =>
-  source.replace(/^( *)(`{3,})[\s\S]*?^\1\2 *$/gm, (fence) => fence.replace(/[^\n]/g, ""));
+  source.replace(FENCE, (fence) => fence.replace(/[^\n]/g, ""));
+
+/** `Effect.gen`, `Vault.deposit`: a module of Effect, or a contract of an example. */
+const isForeign = (name: string) => /^[A-Z]/.test(name) && !moduleNames.has(name);
+
+/** Whether `name` has a field `field`, as far as this script knows what it is. */
+const hasField = (name: string, field: string) =>
+  field === "pipe" || ELSEWHERE.has(`${name}.${field}`) || fieldsOf.get(name)?.has(field) === true;
+
+/**
+ * The fields of the variables of the examples of a page, by name: of what a function of the
+ * package gives, and of what is written with its type. After `const page = yield* TestSafe.make(…)`
+ * or `(page: TestSafe.TestSafe) =>`, a sentence of that page may say `page.sign`.
+ */
+function variablesOf(fences: string) {
+  const variables = new Map<string, Set<string>>();
+  const add = (name: string, type: ts.Type) => {
+    const fields = variables.get(name) ?? new Set();
+    variables.set(name, fields);
+    for (const property of checker.getPropertiesOfType(type)) fields.add(property.name);
+  };
+  for (const [, name = "", path = ""] of fences.matchAll(
+    /\bconst (\w+) = (?:yield\* )?([A-Z]\w*\.\w+)\(/g,
+  )) {
+    const symbol = symbols.get(path);
+    if (symbol === undefined) continue;
+    for (const signature of checker.getTypeOfSymbol(resolved(symbol)).getCallSignatures()) {
+      const type = checker.getReturnTypeOfSignature(signature);
+      // what an Effect succeeds with, or the value itself
+      const isEffect = type.symbol?.name === "Effect";
+      const given = isEffect ? checker.getTypeArguments(type as ts.TypeReference)[0] : type;
+      if (given !== undefined) add(name, given);
+    }
+  }
+  for (const [, name = "", path = ""] of fences.matchAll(/\b(\w+): ([A-Z]\w*\.\w+)/g)) {
+    const symbol = symbols.get(path);
+    if (symbol !== undefined && resolved(symbol).flags & ts.SymbolFlags.Type) {
+      add(name, checker.getDeclaredTypeOfSymbol(resolved(symbol)));
+    }
+  }
+  return variables;
+}
 
 /** Why a page is wrong in its sentences and its tables, one line each. */
 function slips(source: string): string[] {
   const text = outsideFences(source);
+  const fences = [...source.matchAll(FENCE)].map(([fence]) => fence).join("\n");
+  const variables = variablesOf(fences);
   const found: string[] = [];
-  for (const [code, path = ""] of text.matchAll(/`([a-z]\w*(?:\.[a-z]\w*)+)`/g)) {
+  for (const [, code = ""] of text.matchAll(
+    /(?<!\bno )`([A-Za-z]\w*(?:\??\.[A-Za-z]\w*)+)(?![\w./@*-])/g,
+  )) {
+    const path = code.replaceAll("?", "");
     // the name of a file, or what an example of the page writes: it is type-checked there
-    if (/\.(?:tsx?|json|sol|eth)$/.test(path) || source.replaceAll(code, "").includes(path))
-      continue;
+    if (/\.(?:[cm]?[jt]sx?|json|sol|eth|md)$/.test(path)) continue;
+    if (new RegExp(`(?<!\\w)${escape(path)}(?!\\w)`).test(fences)) continue;
     const names = path.split(".");
-    const wrong = names.some(
-      (name, index) =>
-        index > 0 &&
-        !fieldsOf.get(names[index - 1]!)?.has(name) &&
-        !ELSEWHERE.has(`${names[index - 1]}.${name}`),
-    );
-    if (wrong && !ELSEWHERE.has(names[0]!))
-      found.push(`names the field ${code}, which no public type has`);
+    if (ELSEWHERE.has(names[0]!) || isForeign(names[0]!)) continue;
+    const isWrong = names.some((name, index) => {
+      const of = names[index - 1];
+      return of !== undefined && !hasField(of, name) && variables.get(of)?.has(name) !== true;
+    });
+    if (isWrong) {
+      found.push(`names \`${code}\`, which nothing public has`);
+    }
   }
-  for (const [, row = ""] of text.matchAll(/^\|.*\n\n(\|.*)\n(?!\| *:?-)/gm)) {
+  for (const [, row = ""] of text.matchAll(/^\|.*\n(?: *\n)+(\|.*)\n(?!\| *:?-)/gm)) {
     found.push(`has a row of a table after an empty line: ${row.slice(0, 60)}`);
   }
-  for (const [version] of text.matchAll(/\b\d+\.\d+\.\d+-alpha\.\d+\b/g)) {
-    found.push(`says what was true in ${version}: that goes in a changeset`);
+  // `@ethect/core@0.1.0-alpha.6` pins a version, and says nothing of what was true in it
+  for (const [said] of text.matchAll(
+    /(?<![@\w.-])\d+\.\d+\.\d+-alpha\.\d+\b|\b(?:since|before|until|as of) (?:v?0\.\d+(?:\.\d+)?\b|this version\b)/gi,
+  )) {
+    found.push(`says what was true in a version, "${said}": that goes in a changeset`);
   }
   return found;
 }

@@ -222,7 +222,10 @@ anvil("the nonces of a local signer", (it) => {
           maxPriorityFeePerGas: left!.maxPriorityFeePerGas,
         },
       ]);
-      assert.include(message, "transaction underpriced");
+      assert.match(
+        message,
+        /^The second call was refused after 1 went out: .*transaction underpriced/,
+      );
       yield* receipts(went);
       const after = yield* sent(alice.address, [pay(bob.address)]);
       assert.deepStrictEqual(after.nonces, [1]);

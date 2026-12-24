@@ -11,20 +11,32 @@ const id = Abi.encodeResult(MarketParams, params).pipe(
 );
 ```
 
-The message of a value that is refused gives its place in words, where a number counted from 0 read as an amount:
+The message of a value that is refused gives its place among the values in words, where a number counted from 0 read as an amount. A place inside a value, as in an array, stays a path: `at [1]`.
 
 ```text
 Cannot encode uint256, value 1 of (address,uint256): -1 does not fit in uint256       before
 Cannot encode uint256, the second of (address,uint256): -1 does not fit in uint256    after
 ```
 
-So does the message of the params of a JSON-RPC method, which also says how many it takes:
+A call that reverted, or that was refused after others left, is named the same way, and has no place when it was alone:
+
+```text
+The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted: Paused()     before
+The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: Paused()         after
+
+The call at index 0, deposit(5, 0xf39f…) at 0x5fbd…, reverted: Paused()     before, for one call
+deposit(5, 0xf39f…) at 0x5fbd… reverted: Paused()                           after
+```
+
+A simulation that reverts and was given no account says so: ``(simulated from the zero address: give `from`)``. An address that is no `Address.Address` is refused with ``Expected an address made by `Address.make` or `Address.makeUnsafe` ``, where the words asked for lowercase hex.
+
+The message of the params of a JSON-RPC method says their places too, and how many it takes:
 
 ```text
 Invalid params for eth_getBlockByNumber: Missing key at [1]                                 before
 Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is missing     after
 ```
 
-In an editor, the list after `Tx.`, `Call.`, `Transport.`, `Signer.` or `Connection.` says what each name is: `Option: …`, `Layer: …`, `Error: …`, `Service: …`, or what it does.
+In an editor, the list after `Tx.`, `Call.`, `Transport.`, `Signer.` or `Connection.` says what each name is: `Option: …`, `Layer: …`, `Transport: …`, `Wrap: …`, `Error: …`, `Service: …`, `Schema: …`, `List: …`, `Reference: …`, or what it does.
 
 **Breaking.** A test that compares one of these messages compares the tag instead, or the new words.

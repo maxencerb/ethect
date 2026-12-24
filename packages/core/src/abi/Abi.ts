@@ -115,7 +115,8 @@ export const encode: {
 
 /**
  * {@link encode} as a `Result`, for code that is no effect: a hash taken in a render, a table
- * built when a file loads. It takes the same types and values, and fails with the same errors.
+ * built when a file loads. It takes the same types and values, and fails with the same errors. It
+ * does not encode what a function returns: the `Result` is what it gives.
  *
  * ```ts
  * const data = Abi.encodeResult(Abi.uint256, 1n) // Result<Hex, AbiError>

@@ -136,8 +136,8 @@ export type Call<A = unknown, E = never, F = never> =
 export type Error = Revert.Revert | AbiError | Transport.Error;
 
 /**
- * Schema: the one of {@link Error}: a revert, an `AbiError`, an `RpcError` or a `TransportError`,
- * each written as its tag and its fields, and read back as its class.
+ * Schema: reads and writes an {@link Error}: a revert, an `AbiError`, an `RpcError` or a
+ * `TransportError`, each written as its tag and its fields, and read back as its class.
  */
 export const Error = Schema.Union([
   Known.revertReason(),

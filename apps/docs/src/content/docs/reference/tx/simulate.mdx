@@ -6,7 +6,8 @@ description: Runs calls in order, each seeing the ones before it, and gives what
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is
-sent, and no signer is needed.
+sent, and no signer is needed. Give `from`, the account that would send: without it, the calls are
+made from the zero address.
 
 ## Usage
 
@@ -59,8 +60,10 @@ export const wrap = Fn.payable()("deposit", { inputs: [] });
 The simulation says what sending would do. Here the user has to hold the 100 USDC, or it
 fails with `Tx.Reverted` as the deposit would: see [a call that reverts](#a-call-that-reverts).
 
-Give `from`. Without it the sender is the zero address, which holds no token and has approved
-nothing. The examples below leave the transport out.
+Without `from`, the answer is that of the zero address. It holds some WETH, so
+`Tx.simulate(Erc20(WETH).transfer(to, 1n))` gives `true` where the same transfer reverts for a user
+who has none. When a call reverts, its message says it: ``simulated from the zero address: give
+`from` ``. The examples below leave the transport out.
 
 ### A call that reverts
 
@@ -205,7 +208,7 @@ function, piped as [`Tx.value`](/reference/tx/options/), beside raw bytes, or al
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
-  the zero address
+  the zero address, and then a call that reverts says so in its message
 
 The sender of every call: what each contract sees as `msg.sender` and as `tx.origin`. Value is
 paid from its balance.
@@ -344,7 +347,7 @@ contracts take one from an account.
 - **What the node said of such a call is its `cause`.** `eth_simulateV1` gives an error for
   each call that failed. When that error is no revert, it is the `cause` of the failure, an
   [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
-  `The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted without data (the node said: out of gas)`. The
+  `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted without data (the node said: out of gas)`. The
   executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.

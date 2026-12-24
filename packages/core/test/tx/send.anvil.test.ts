@@ -480,7 +480,7 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
       );
       assert.include(
         error.message,
-        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
+        `The second call, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
       );
       assert.instanceOf(error.reason, ExceededMaxDeposit);
       assert.notInstanceOf(error.reason, Elsewhere);
@@ -526,7 +526,7 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.strictEqual(yield* Token(token).allowance(alice, vault), 1000n);
       assert.include(
         error.message,
-        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted`,
+        `The second call, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted`,
       );
     }).pipe(quickly),
   );
@@ -577,7 +577,7 @@ anvil("Tx.send: one signature per call", (it) => {
       assert.strictEqual(error.cause, cause);
       assert.strictEqual(
         error.message,
-        `The call at index 1, deposit(40, ${alice}) at ${vault}, reverted without data (the node said: out of gas)`,
+        `The second call, deposit(40, ${alice}) at ${vault}, reverted without data (the node said: out of gas)`,
       );
     }).pipe(quickly),
   );
@@ -602,7 +602,7 @@ anvil("Tx.send: one signature per call", (it) => {
       );
       assert.include(
         error.message,
-        `The call at index 1, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
+        `The second call, deposit(${CAP + 1n}, ${alice}) at ${vault}, reverted: ERC4626`,
       );
     }).pipe(quickly),
   );

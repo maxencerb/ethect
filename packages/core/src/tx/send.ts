@@ -22,6 +22,7 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxDropped, TxReverted, TxUnsupported } from "./errors.ts";
+import { lone } from "../internal/beside.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
@@ -31,6 +32,12 @@ import { settled } from "./wait.ts";
 
 /** What sending needs: a signer that sends, a node to follow what was sent. */
 type Needs = Sender | Transport.Transport;
+
+/** Where the first call of a step is among those sent, and how many are sent. */
+interface Place {
+  readonly first: number;
+  readonly of: number;
+}
 
 /** The transaction fields of the calls of one step: a list has one set per call sent. */
 const fieldsOf = (
@@ -56,13 +63,18 @@ const held = <Fields>(error: Error): Fields =>
  * else the failure holds, it keeps.
  */
 const placed =
-  ({ calls }: Step<unknown, unknown>, first: number, before: ReadonlyArray<Receipt.Receipt>) =>
+  (
+    { calls }: Step<unknown, unknown>,
+    { first, of }: Place,
+    before: ReadonlyArray<Receipt.Receipt>,
+  ) =>
   <E>(error: E): E => {
     if (error instanceof TxReverted) {
       const fields = held<ConstructorParameters<typeof TxReverted<unknown>>[0]>(error);
       const call = fields.call === undefined ? {} : { call: first + fields.call };
       const receipts = [...before, ...fields.receipts];
-      return about(new TxReverted({ ...fields, ...call, receipts }), calls[fields.call ?? -1]) as E;
+      const failure = lone(new TxReverted({ ...fields, ...call, receipts }), of === 1);
+      return about(failure, calls[fields.call ?? -1]) as E;
     }
     if (error instanceof TxDropped) {
       const fields = held<ConstructorParameters<typeof TxDropped>[0]>(error);
@@ -72,26 +84,25 @@ const placed =
   };
 
 /**
- * One signature, and its receipts, added to those of the send. `first` is the place of its
- * first call among those sent.
+ * One signature, and its receipts, added to those of the send.
  */
 const sign = Effect.fnUntraced(
   function* (
     options: SendOptions,
     receipts: Array<Receipt.Receipt>,
     step: Step<unknown, unknown>,
-    first: number,
+    place: Place,
   ) {
     const { confirmations, fields: set } = options;
-    const fields = fieldsOf(set, first, step);
+    const fields = fieldsOf(set, place.first, step);
     const pending = yield* submit(step, { ...options, ...(fields && { fields }) });
     const depth = confirmations === undefined ? {} : { confirmations };
     // on the transport it was just submitted on: the chain is not compared again
     receipts.push(...(yield* settled(pending, { calls: step.calls }, depth)));
   },
   // the receipts of the signatures before it, as they are when this one is asked for
-  (signed, _options, receipts, step, first) =>
-    Effect.mapError(signed, placed(step, first, [...receipts])),
+  (signed, _options, receipts, step, place) =>
+    Effect.mapError(signed, placed(step, place, [...receipts])),
 );
 
 /** The one rule: calls the signer refuses to take together are planned again, one each. */
@@ -99,16 +110,16 @@ const signOrSplit = (
   options: SendOptions,
   receipts: Array<Receipt.Receipt>,
   step: Step<unknown, unknown>,
-  first: number,
+  place: Place,
 ): Effect.Effect<void, unknown, Needs> =>
   (options.batch ?? "auto") !== "auto" || step.calls.length < 2
-    ? sign(options, receipts, step, first)
+    ? sign(options, receipts, step, place)
     : Effect.catchIf(
-        sign(options, receipts, step, first),
+        sign(options, receipts, step, place),
         (error) => error instanceof TxUnsupported,
         () =>
           Effect.flatMap(plan(step.calls, { batch: "never", from: step.from }), (each) =>
-            run(options, receipts, each, first),
+            run(options, receipts, each, place),
           ),
       );
 
@@ -117,11 +128,11 @@ const run = Effect.fnUntraced(function* (
   options: SendOptions,
   receipts: Array<Receipt.Receipt>,
   steps: ReadonlyArray<Step<unknown, unknown>>,
-  first: number,
+  { first, of }: Place,
 ) {
   let at = first;
   for (const step of steps) {
-    yield* signOrSplit(options, receipts, step, at);
+    yield* signOrSplit(options, receipts, step, { first: at, of });
     at += step.calls.length;
   }
 });
@@ -172,7 +183,8 @@ export const send: <
 ): Effect.fn.Return<any, unknown, Needs> {
   const options = merge(yield* Options, given);
   const receipts: Array<Receipt.Receipt> = [];
-  yield* run(options, receipts, yield* plan(input, options), 0);
+  const of = isCalls(input) ? input.length : 1;
+  yield* run(options, receipts, yield* plan(input, options), { first: 0, of });
   return isCalls(input) ? receipts : receipts[0];
   // what it gives and fails with is said by the signature
 }) as never;

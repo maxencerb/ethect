@@ -12,7 +12,7 @@ RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted w
 ```
 
 - The errors a contract declares say it too: `borrow(5) at 0x5fbd… reverted: Paused()`. The words of a contract, `require(…, "paused")`, stay as they are, to show to a person.
-- `Tx.Reverted` names the call from `Tx.send`, `Tx.submit` and `Tx.simulate`: `The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted: Paused()`. A wallet that runs several calls as one does not say which reverted: the message is then `A call reverted: …`.
+- `Tx.Reverted` names the call from `Tx.send`, `Tx.submit` and `Tx.simulate`: `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: Paused()`. A wallet that runs several calls as one does not say which reverted: the message is then `A call reverted: …`.
 - `Call.callOf(error)` gives the call as data, `{ to, function, args }`, for a log or a report.
 - `Call.contractTags` is the list of the tags of a read that failed for the contract, to tell it from a node that fails:
 

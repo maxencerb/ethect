@@ -1,5 +1,6 @@
 /** What a signer finds while it estimates, before anything is signed. */
 import { Data } from "effect";
+import { which } from "../internal/beside.ts";
 import type * as Hex from "../primitives/Hex.ts";
 
 /**
@@ -15,8 +16,7 @@ class EstimateReverted extends Data.TaggedError("EstimateReverted")<{
   readonly data: Hex.Hex | undefined;
 }> {
   override get message(): string {
-    const call = this.call === undefined ? "A call" : `The call at index ${this.call}`;
-    return `${call} would revert`;
+    return `${which(this)} would revert`;
   }
 }
 

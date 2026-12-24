@@ -23,6 +23,7 @@ import type * as Fn from "../../contract/Fn.ts";
 import { about } from "../../contract/internal/error.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
+import { lone, nobody } from "../../internal/beside.ts";
 import type { Input } from "../../internal/calls.ts";
 import * as Address from "../../primitives/Address.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
@@ -140,6 +141,7 @@ const answerOf = (
 const settle = <E>(
   calls: ReadonlyArray<Call<unknown, E, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
+  senderless: boolean,
 ) =>
   Effect.forEach(
     outcomes,
@@ -149,7 +151,8 @@ const settle = <E>(
       if (success) return fromCodec(resultOf(call, data));
       const reason = Err.decode(Err.of([call, ...calls]), data);
       const fields = { call: index, reason, receipts: [], ...(cause && { cause }) };
-      return Effect.fail(about(new TxReverted(fields), call));
+      const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
+      return Effect.fail(about(failure, call));
     },
   );
 
@@ -162,7 +165,7 @@ const settle = <E>(
  * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
  *
  * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
- * the zero address; the block and the state are those of `Call.block` and `Call.stateOverride`,
+ * the zero address, for which a call may do what it does not for your user; the block and the state are those of `Call.block` and `Call.stateOverride`,
  * else the latest block and the state of the chain. `Call.from`, `Call.gas`, `Call.blockOverride`
  * and `Call.unbatched` speak of reads: they do not reach a simulation.
  *
@@ -230,11 +233,12 @@ export const simulate: {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
   // what is piped around it, its argument winning: `Call.from` and `Call.gas` speak of reads
   const reading = yield* Reading;
+  const from = options?.from ?? (yield* Sending).from;
   const answer = yield* answerOf(options?.method, {
-    from: options?.from ?? (yield* Sending).from ?? Address.zero,
+    from: from ?? Address.zero,
     calls: yield* Effect.forEach(list, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
   });
-  return { results: yield* settle(list, answer.outcomes), gas: answer.gas };
+  return { results: yield* settle(list, answer.outcomes, from === undefined), gas: answer.gas };
 });

@@ -145,28 +145,36 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 
 ### The compiler names what is missing
 
-A program that lacks something does not compile where it runs, at `Effect.runPromise`. The error
-is long. Read its last line: it names one service, and the layer to add is in this table.
+A program that lacks something does not compile where it runs, at `Effect.runPromise`. The error is
+long. Near its end, one line names a service:
 
-| The last line says | Provide |
+```txt
+Type 'HttpClient' is not assignable to type 'never'
+```
+
+Run without a type check, the program stops with `Service not found: effect/HttpClient`. On a
+`ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
+
+| It names | Provide |
 | --- | --- |
-| `Type 'Reader' is not assignable to type 'never'` | [`Transport.layer(chain)`](/reference/transport/layer/): the node a read asks |
-| `Type 'Transport' is not assignable to type 'never'` | [`Transport.layer(chain)`](/reference/transport/layer/), the same |
-| `Type 'HttpClient' is not assignable to type 'never'` | `FetchHttpClient.layer`, after the transport, which sends its requests with it |
-| `Type 'WebSocketConstructor' is not assignable to type 'never'` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after a transport over a WebSocket |
-| `Type 'Chains' is not assignable to type 'never'` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the program picks a chain with `Transport.on` |
-| `Type 'Sender' is not assignable to type 'never'` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/): the program sends |
-| `Type 'Signer' is not assignable to type 'never'` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/): the program signs |
-| `Type 'Connection' is not assignable to type 'never'` | [`Connection.layer()`](/reference/connection/layer/): which wallet the page is connected to |
-| `Type 'Wallets' is not assignable to type 'never'` | [`Wallets.browser`](/reference/wallets/), after the connection: which wallets are installed |
-| `Type 'Ens' is not assignable to type 'never'` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
-| `Type 'Scope' is not assignable to type 'never'` | nothing: pipe the program to `Effect.scoped`, which closes at its end what it opened |
-| `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator` | nothing: pipe the write to `Tx.send`. Alone, it is a call that is not sent, and `yield*` has nothing to run |
+| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node |
+| `HttpClient` | `FetchHttpClient.layer`, after the transport |
+| `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
+| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
+| `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
+| `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
+| `Connection` | [`Connection.layer()`](/reference/connection/layer/) |
+| `Wallets` | [`Wallets.browser`](/reference/wallets/), after the connection |
+| `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
+| `Scope` | nothing: pipe the program to `Effect.scoped` |
+| `unknown` | nothing: fix the error above it first, most often a write without `Tx.send` |
 
-- **After means under.** `program.pipe(Effect.provide(Transport.layer(chain)),
-  Effect.provide(FetchHttpClient.layer))`: a layer is given what the next ones hold. In the
-  other order, the transport still lacks its `HttpClient`, and the last line says so.
-- **One at a time.** The last line names one service of several, and the line above lists them:
+- **A write without `Tx.send`** is a call that is not sent. Under `yield*` it has an error of its own:
+  `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator`.
+- **Order matters.** A layer gets what it needs from the layers provided after it:
+  `program.pipe(Effect.provide(Transport.layer(chain)), Effect.provide(FetchHttpClient.layer))`. In
+  the other order, the transport still lacks its `HttpClient`.
+- **One at a time.** That line names one service of several, and the line above it lists them:
   `Type 'Sender | Transport'`. Add a layer, and read the next one.
 
 ## Run it at the edge

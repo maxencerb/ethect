@@ -1,7 +1,7 @@
 /**
  * The table of "Effect essentials" that says what to provide for each service the compiler
- * names, held to what the compilers say. Each row is read from the page and written as two
- * programs: one without what the row gives, whose error has to end with the words of the row,
+ * names, held to what the compilers say. Each name of a row is read from the page and written as
+ * two programs: one without what the row gives, whose error has to end with a line that names it,
  * and one with it, which has to compile.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ const PAGE = "apps/docs/src/content/docs/guides/effect-essentials.mdx";
 /** The section of the page that holds the table. */
 const HEADING = "### The compiler names what is missing";
 
-const BEFORE = `import { Effect, type Redacted } from "effect";
+const BEFORE = `import { Effect, Layer, ManagedRuntime, type Redacted, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { Address, Connection, Erc20, Signer, Transport, Tx, Wallets } from "@ethect/core";
@@ -20,11 +20,13 @@ import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 
 declare const key: Redacted.Redacted<string>;
+declare const url: string;
 const chain = mainnet;
 const token = Erc20(Address.zero);
 const node = Transport.layer(chain);
-const socket = Transport.layer(chain.pipe(Transport.webSocket("wss://rpc.example.com")));
-export const unused = [Effect, FetchHttpClient, Socket, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, token, node, socket];
+const socket = Transport.layer(chain.pipe(Transport.webSocket(url)));
+const runtime = ManagedRuntime.make(node.pipe(Layer.provide(FetchHttpClient.layer)));
+export const unused = [runtime, Stream, Effect, FetchHttpClient, Socket, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, token, node, socket];
 `;
 
 /** A program that lacks one thing, by what the compiler calls it, and the same with what the page gives. */
@@ -32,6 +34,10 @@ const PROGRAMS: { readonly [name: string]: (given: string | undefined) => string
   Reader: (layer) => run("token.balanceOf(Address.zero)", layer, HTTP),
   Transport: (layer) => run("Eth.blockNumber()", layer, HTTP),
   HttpClient: (layer) => run("token.balanceOf(Address.zero)", "node", layer),
+  Subscriptions: (transport) =>
+    transport === undefined
+      ? run(HEADS, "node", HTTP)
+      : run(HEADS, `Transport.layer(chain.pipe(${transport}))`, WEB_SOCKET),
   WebSocketConstructor: (layer) => run("token.balanceOf(Address.zero)", "socket", layer),
   Chains: (layer) => run("token.balanceOf(Address.zero).pipe(Transport.on(base))", layer, HTTP),
   Sender: (layer) => run("token.approve(Address.zero, 1n).pipe(Tx.send)", layer, "node", HTTP),
@@ -41,9 +47,12 @@ const PROGRAMS: { readonly [name: string]: (given: string | undefined) => string
   Ens: (layer) => run('Ens.address("vitalik.eth")', layer, "node", HTTP),
   Scope: (verb) =>
     `Effect.acquireRelease(Effect.void, () => Effect.void).pipe(${verb === undefined ? "" : `${verb}, `}Effect.runPromise);`,
-  Write: (verb) =>
-    `export const program = Effect.gen(function* () { yield* token.approve(Address.zero, 1n)${verb === undefined ? "" : `.pipe(${verb})`}; });`,
+  // a write that is not sent: its own error, then this one where the program runs
+  unknown: (verb) =>
+    `Effect.gen(function* () { yield* token.approve(Address.zero, 1n)${verb === undefined ? "" : `.pipe(${verb})`}; }).pipe(Effect.provide(Signer.privateKey(key)), Effect.provide(node), Effect.provide(${HTTP}), Effect.runPromise);`,
 };
+const WEB_SOCKET = "Socket.layerWebSocketConstructorGlobal";
+const HEADS = "Eth.subscribe.newHeads().pipe(Stream.runDrain)";
 const HTTP = "FetchHttpClient.layer";
 
 /** A program that runs `effect`: with nothing provided when its first layer is the missing one. */
@@ -57,23 +66,55 @@ function run(effect: string, ...layers: ReadonlyArray<string | undefined>): stri
 export interface Row {
   /** `Reader`: what the compiler names. */
   readonly name: string;
-  /** How the last line of the error ends. */
+  /** The last line of the error, in the form the page shows. */
   readonly says: string;
   /** The code the page gives for it. */
   readonly give: string;
 }
 
-/** The rows of the table of the page. */
-export const rows = (repoRoot: string): ReadonlyArray<Row> => {
+/** The line the page shows, for this name. */
+const SHOWN = "HttpClient";
+
+const sectionOf = (repoRoot: string): string => {
   const text = readFileSync(join(repoRoot, PAGE), "utf8");
-  const section = text.split(`${HEADING}\n`)[1]?.split(/^#{2,3} /m)[0] ?? "";
-  return [...section.matchAll(/^\| `(Type '(\w+).*?)` \| .*?`([^`]+)`/gm)].map(
-    ([, says = "", name = "", give = ""]) => ({ name, says, give }),
+  return text.split(`${HEADING}\n`)[1]?.split(/^#{2,3} /m)[0] ?? "";
+};
+
+/** The names of the table of the page: a row gives one thing for each name of its first cell. */
+export const rows = (repoRoot: string): ReadonlyArray<Row> => {
+  const section = sectionOf(repoRoot);
+  const [, line = ""] = /^```txt\n(.*)\n```$/m.exec(section) ?? [];
+  return [...section.matchAll(/^\| (`\w+`(?:, `\w+`)*) \| .*?`([^`]+)`/gm)].flatMap(
+    ([, names = "", give = ""]) =>
+      [...names.matchAll(/\w+/g)].map(([name]) => ({
+        name,
+        says: line.replace(SHOWN, name),
+        give,
+      })),
   );
 };
 
+/** What the page says beside its table: a program that has the error, and words that are in it. */
+const BESIDE: ReadonlyArray<Row & { readonly program: string }> = [
+  {
+    name: "OnRuntime",
+    says: "Type 'Sender' is not assignable to type 'Reader | Transport'",
+    give: "",
+    program: "runtime.runPromise(token.approve(Address.zero, 1n).pipe(Tx.send));",
+  },
+  {
+    name: "Unsent",
+    says: "Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator",
+    give: "",
+    program: PROGRAMS["unknown"]!(undefined),
+  },
+];
+
 /** What is wrong with the table itself: a row with no program, a program with no row. */
-export const unmatched = (table: ReadonlyArray<Row>): ReadonlyArray<string> => [
+export const unmatched = (repoRoot: string, table: ReadonlyArray<Row>): ReadonlyArray<string> => [
+  ...(sectionOf(repoRoot).includes(BESIDE[1]!.says)
+    ? []
+    : [`${PAGE} does not say what a write that is not sent fails with`]),
   ...table
     .filter(({ name }) => !Object.hasOwn(PROGRAMS, name))
     .map(({ name }) => `${PAGE} has a row for ${name}, and scripts/missing.ts no program`),
@@ -86,10 +127,10 @@ export const unmatched = (table: ReadonlyArray<Row>): ReadonlyArray<string> => [
 export const projects = (packageDir: string, table: ReadonlyArray<Row>) => {
   const directory = resolve(packageDir, "dist/missing");
   rmSync(directory, { recursive: true, force: true });
-  const write = (kind: string, program: (row: Row) => string) => {
+  const write = (kind: string, programs: ReadonlyArray<readonly [name: string, code: string]>) => {
     mkdirSync(join(directory, kind), { recursive: true });
-    for (const row of table) {
-      writeFileSync(join(directory, kind, `${row.name}.ts`), `${BEFORE}\n${program(row)}\n`);
+    for (const [name, code] of programs) {
+      writeFileSync(join(directory, kind, `${name}.ts`), `${BEFORE}\n${code}\n`);
     }
     const project = join(directory, kind, "tsconfig.json");
     writeFileSync(
@@ -99,27 +140,39 @@ export const projects = (packageDir: string, table: ReadonlyArray<Row>) => {
     return project;
   };
   return {
-    without: write("without", ({ name }) => PROGRAMS[name]!(undefined)),
-    provided: write("provided", ({ name, give }) => PROGRAMS[name]!(give)),
+    without: write("without", [
+      ...table.map(({ name }) => [name, PROGRAMS[name]!(undefined)] as const),
+      ...BESIDE.map(({ name, program }) => [name, program] as const),
+    ]),
+    provided: write(
+      "provided",
+      table.map(({ name, give }) => [name, PROGRAMS[name]!(give)] as const),
+    ),
   };
 };
 
-/** The rows whose words are not the last ones a checker prints for the program that lacks them. */
+/**
+ * What a checker does not say: a row whose line is not the last one it prints for the program that
+ * lacks it, and words of the page that are in no line of theirs.
+ */
 export const misquoted = (table: ReadonlyArray<Row>, output: string): ReadonlyArray<string> => {
-  const last = new Map<string, string>();
+  const lines = new Map<string, Array<string>>();
   let name = "";
   for (const line of output.split("\n")) {
     const found = /(\w+)\.ts[(:]\d+/.exec(line)?.[1];
     if (found !== undefined) name = found;
     // what follows an error of a program, and the line of the error itself
-    if (/^\s+Type '|error TS/.test(line)) last.set(name, line.trim());
+    if (/^\s+Type '|error TS/.test(line))
+      lines.set(name, [...(lines.get(name) ?? []), line.trim()]);
   }
-  return table.flatMap((row) => {
-    const said = last.get(row.name) ?? "nothing";
-    const quoted = row.says.split("…").map((part) => part.trim());
-    return quoted.every((part) => said.includes(part)) &&
-      said.replace(/\.$/, "").endsWith(quoted.at(-1)!)
+  const wrong = ({ name, says }: Row, said: ReadonlyArray<string>) => {
+    const quoted = says.split("…");
+    return said.some((line) => quoted.every((part) => line.includes(part)))
       ? []
-      : [`${row.name}: the page says "${row.says}", the checker "${said}"`];
-  });
+      : [`${name}: the page says "${says}", the checker "${said.at(-1) ?? "nothing"}"`];
+  };
+  return [
+    ...table.flatMap((row) => wrong(row, (lines.get(row.name) ?? []).slice(-1))),
+    ...BESIDE.flatMap((row) => wrong(row, lines.get(row.name) ?? [])),
+  ];
 };

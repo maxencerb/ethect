@@ -154,7 +154,7 @@ log shows who called what.
 - **`Effect.gen` leaves no line.** A function written with it alone is not in the trace.
 - **The words of a contract stay as they are.** `require(…, "paused")` has the message
   `paused`, to show to a person. The line under it says the read.
-- **A send says its call too:** `The call at index 1, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
+- **A send says its call too:** `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
   A wallet that runs several calls as one does not say which reverted: the message names none.
 - **A failure of the node names no read.** Every read of the request failed with it.
 - **The arguments of a failed call are in its message.** A signature given to `permit` is one of

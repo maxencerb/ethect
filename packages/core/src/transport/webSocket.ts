@@ -64,7 +64,7 @@ export const layer = (
   );
 
 /**
- * Transport: over one WebSocket connection to `url`, which also serves subscriptions, for the chain
+ * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
  * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
  * seconds unless told otherwise.
  *

@@ -32,7 +32,7 @@ export const address: Type<Address.Address> = elementary(word("address", "addres
   isHex(value, 42, true)
     ? value
     : typeof value === "string"
-      ? new Refusal("Expected an address, 20 bytes of lowercase hex")
+      ? new Refusal("Expected an address made by `Address.make` or `Address.makeUnsafe`")
       : notText(),
 );
 

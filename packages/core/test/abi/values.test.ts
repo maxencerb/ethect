@@ -17,7 +17,8 @@ const refused = <T>(type: Abi.Type<T>, value: unknown) =>
 describe("a value its type refuses is a failure of encoding", () => {
   it.effect("address: 20 bytes of lowercase hex, as `Address.make` gives", () =>
     Effect.gen(function* () {
-      const expected = "Cannot encode address: Expected an address, 20 bytes of lowercase hex";
+      const expected =
+        "Cannot encode address: Expected an address made by `Address.make` or `Address.makeUnsafe`";
       assert.strictEqual(yield* refused(Abi.address, address.toUpperCase()), expected);
       assert.strictEqual(yield* refused(Abi.address, "0x1234"), expected);
       assert.strictEqual(yield* Abi.encode(Abi.address, address), words(address.slice(2)));

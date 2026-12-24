@@ -67,8 +67,8 @@ export { wrapSubscriptions } from "./wrapSubscriptions.ts";
 export type Error = RpcError | TransportError;
 
 /**
- * Schema: the one of {@link Error}: an `RpcError` or a `TransportError`, each written as its tag
- * and its fields, and read back as its class.
+ * Schema: reads and writes an {@link Error}: an `RpcError` or a `TransportError`, each written as
+ * its tag and its fields, and read back as its class.
  */
 export const Error = Schema.Union([rpcError(), transportError()]);
 

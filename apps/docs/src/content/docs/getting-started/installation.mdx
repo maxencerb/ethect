@@ -171,7 +171,7 @@ otherwise: around `Transport.webSocket` they add 1.1 kB and 4.2 kB.
 esbuild does not shake namespace re-exports: it keeps every definition of a namespace a
 program takes from an entry point, `Transport` from `@ethect/core` as `Effect` from `effect`.
 With esbuild 0.28.2, bundled from the built package with `--bundle --minify --format=esm
---platform=browser`, the first two programs are 413.9 kB and 300.2 kB minified. The modules of
+--platform=browser`, the first two programs are 413.9 kB and 303.5 kB minified. The modules of
 the package take each module of Effect from its own path, so what is left is what the program
 imports. With every module imported from its [own path](#module-paths), `import * as Eth from
 "@ethect/core/rpc/Eth"` and `import * as Effect from "effect/Effect"`, the ethect program is

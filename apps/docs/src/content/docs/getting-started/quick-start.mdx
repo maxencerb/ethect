@@ -26,9 +26,10 @@ In a second terminal, and leave it running:
 anvil --fork-url https://ethereum.reth.rs/rpc --chain-id 31337
 ```
 
-It is a copy of Ethereum on your machine, at `http://127.0.0.1:8545`. The contracts and the
-balances are the real ones, and what you send stays in the copy. anvil prints ten accounts,
-each with its private key and 10,000 ether. Any URL of an Ethereum node does after `--fork-url`.
+It is a copy of Ethereum on your machine, at `http://127.0.0.1:8545`. The contracts are the real
+ones, and what you send stays in the copy. anvil adds ten accounts of its own, each with 10,000
+ether, and prints their private keys. Keep `--chain-id 31337`: it is the chain that `anvil` names in
+the files below. Any URL of an Ethereum node does after `--fork-url`.
 
 ## 3. Read a value
 
@@ -62,11 +63,16 @@ It is the balance in wei: 10,000 ether, as a `bigint`.
 
 - **`Call.balance(ACCOUNT)` is a description.** It asks nothing until `Effect.runPromise` runs
   it, and it does not say which node to ask.
+- **`await` alone does nothing.** An effect is no promise: `await weth.deposit().pipe(Tx.send)`
+  sends nothing and reports no error. End with `Effect.runPromise`, or use `yield*` inside
+  `Effect.gen`.
 - **`Effect.provide` gives it what it needs.** [`Transport.layer(anvil)`](/reference/transport/layer/)
   is the node: `anvil` is the [chain](/reference/chains/) of a local one. That node is reached
   over HTTP, and `FetchHttpClient.layer` is how. Leave one out, and your editor shows an error at
-  `Effect.runPromise`. Its last line names what is missing, and
-  [this table](/guides/effect-essentials/#the-compiler-names-what-is-missing) says what to add.
+  `Effect.runPromise`. `node` checks no types: it stops with
+  `Service not found: effect/HttpClient`.
+  [This table](/guides/effect-essentials/#the-compiler-names-what-is-missing) says what to add for
+  each name.
 
 ## 4. Read several at once
 
@@ -107,19 +113,18 @@ node reads.ts
 
 The three values are of one block. `Erc20(WETH)` is a token at its address, here wrapped ether.
 
-An address has two ways in, and the rule is the same everywhere:
+There are two ways to make an address:
 
-| The address is | Use | What is no address is |
+| The address is | Use | If it is wrong |
 | --- | --- | --- |
-| written in your source, as here | [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe) | thrown when the file loads: a typo to fix |
-| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | a failure of an effect: an answer to give |
+| written in your source, as here | [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe) | it throws when the file loads |
+| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | the effect fails with `InvalidAddressError` |
 
 ## 5. Send a transaction
 
-This one wraps an ether: it calls `deposit` on the contract, with the ether, and the contract
-gives as much of its token.
+This one wraps one ether: `deposit` takes the ether and gives the same amount of WETH.
 
-```ts title="send.ts" {13-18,20-24}
+```ts title="send.ts" {14-20,22-26}
 import { Config, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Contract, Erc20, Fn, Signer, Transport, Tx } from "@ethect/core";
@@ -127,13 +132,15 @@ import { anvil } from "@ethect/core/chains";
 
 // Wrapped ether is an ERC-20 token with one more function: `deposit() payable`.
 const Weth = Contract.extend(Erc20, {
+  // the first `()` is for the names of the parameters: `deposit` has none
   deposit: Fn.payable()("deposit", { inputs: [] }),
 });
 const weth = Weth(Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"));
 
 // `Effect.gen` is an `async` function, and `yield*` is its `await`.
 const wrap = Effect.gen(function* () {
-  // One ether goes with the call. It is signed, sent, and waited for until it is in a block.
+  // One ether goes with the call.
+  // It is signed, sent, and waited for until it is in a block.
   const receipt = yield* weth.deposit().pipe(Tx.value(10n ** 18n), Tx.send);
   const wrapped = yield* weth.balanceOf(yield* Signer.address);
   return { block: receipt.blockNumber, wrapped };
@@ -177,7 +184,9 @@ and `wrapped` is no longer `0n`.
 
 ## When it fails
 
-No effect throws. A failure is a value with a tag, and TypeScript knows which ones are possible.
+A failure is a value with a tag, and TypeScript knows which ones are possible. One you do not
+handle rejects the promise of `Effect.runPromise`. Here the program handles a node that does not
+answer:
 
 ```ts title="careful.ts" {11-13}
 import { Effect } from "effect";

@@ -193,7 +193,7 @@ anvil("Tx.simulate", (it) => {
         });
         assert.strictEqual(
           failure.message,
-          `The call at index 1, fail() at ${probe}, reverted: Failed(sender: ${bob}, value: 7)`,
+          `The second call, fail() at ${probe}, reverted: Failed(sender: ${bob}, value: 7)`,
         );
       }
       // one call fails the same way
@@ -203,6 +203,18 @@ anvil("Tx.simulate", (it) => {
       assert.instanceOf(alone, Tx.Reverted);
       assert.strictEqual(alone.call, 0);
       assert.deepStrictEqual(fieldsOf(alone.reason), { _tag: "Failed", sender: bob, value: 0n });
+      const reverted = `fail() at ${probe} reverted: Failed(sender: ${bob}, value: 0)`;
+      assert.strictEqual(alone.message, reverted);
+      // the sender piped around the program is one that was given
+      const piped = yield* Effect.flip(Tx.simulate(calls[1]).pipe(Tx.from(bob)));
+      assert.include(piped.message, `value: 0)`);
+      assert.notInclude(piped.message, "zero address");
+      // with none, it says who called
+      const nobody = yield* Effect.flip(Tx.simulate(calls[1]));
+      assert.strictEqual(
+        nobody.message,
+        `fail() at ${probe} reverted: Failed(sender: ${Address.zero}, value: 0) (simulated from the zero address: give \`from\`)`,
+      );
     }),
   );
 
@@ -220,7 +232,7 @@ anvil("Tx.simulate", (it) => {
       assert.match(said.cause.message, /invalid .*opcode/i);
       assert.strictEqual(
         said.message,
-        `The call at index 1, a call without data to ${broken}, reverted without data (the node said: ${said.cause.message})`,
+        `The second call, a call without data to ${broken}, reverted without data (the node said: ${said.cause.message})`,
       );
       // the executor sees that the call failed, and nothing of why: there is no node to say it
       const unsaid = yield* Effect.flip(Tx.simulate(calls, { ...options, method: "override" }));
@@ -229,7 +241,7 @@ anvil("Tx.simulate", (it) => {
       assert.isUndefined(unsaid.cause);
       assert.strictEqual(
         unsaid.message,
-        `The call at index 1, a call without data to ${broken}, reverted without data`,
+        `The second call, a call without data to ${broken}, reverted without data`,
       );
     }),
   );

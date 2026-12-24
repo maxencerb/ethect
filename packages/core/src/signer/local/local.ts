@@ -10,6 +10,7 @@ import type * as Call from "../../call/Call.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
+import { callAt } from "../../internal/place.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -213,7 +214,7 @@ export const sender = (
               : new TxPartial({
                   sent: sent(),
                   failedAt: index,
-                  message: `The call at index ${index} was refused after ${index} went out: ${error.message}`,
+                  message: `${callAt(index)} was refused after ${index} went out: ${error.message}`,
                 }),
           ),
         );

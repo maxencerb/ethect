@@ -91,9 +91,11 @@ const poolId = (token0: Address.Address, token1: Address.Address) =>
   );
 ```
 
-It takes the same types and values, and fails with the same errors. In an effect, use
-`Abi.encode`: a function you gave to [`Abi.map`](/reference/abi/#abimap) that throws is a defect
-of the effect there, and is thrown by `Abi.encodeResult`.
+It takes the same types and values, and fails with the same errors. It can throw in one case: when
+a function you gave to [`Abi.map`](/reference/abi/#abimap) throws. `Abi.encode` turns that into a
+defect of the effect.
+
+Its name says that it gives a `Result`. It does not encode what a function returns.
 
 ## Returns
 

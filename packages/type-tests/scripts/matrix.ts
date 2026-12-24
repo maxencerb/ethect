@@ -242,7 +242,7 @@ const main = (): number => {
   };
 
   const table = Missing.rows(repoRoot);
-  const gaps = Missing.unmatched(table);
+  const gaps = Missing.unmatched(repoRoot, table);
   if (gaps.length > 0) {
     failures += 1;
     console.log(`FAIL  ${"the page".padEnd(13)} what is missing\n${report(gaps.join("\n"))}`);
@@ -256,7 +256,7 @@ const main = (): number => {
       run(checker, project, [checker.command(join(repoRoot, project))]);
     }
     if (missing !== undefined) {
-      const label = `what is missing, as the docs say it (${table.length} rows)`;
+      const label = `what is missing, as the docs say it (${table.length} names)`;
       const command = checker.command(missing.without);
       if (!("unavailable" in command)) {
         const [bin = "", ...args] = command;
