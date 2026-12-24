@@ -35,9 +35,9 @@ const readFrom = (raw: Hex.Hex) => {
 };
 
 /**
- * What `Signer.signTransaction` gave, as a pending: for `Tx.wait` once the bytes are sent,
- * and for `Tx.toJson`. It is what `Tx.submit` gives of the same transaction from a key, so
- * a nonce that something else took ends the wait in a `TxDropped`. It sends nothing, and never fails.
+ * Makes a pending of what `Signer.signTransaction` gave: for `Tx.wait` once the bytes are sent, and
+ * for `Tx.toJson`. It is what `Tx.submit` gives of the same transaction from a key, so a nonce that
+ * something else took ends the wait in a `TxDropped`. It sends nothing, and never fails.
  *
  * The wait does not send the bytes again when the node forgets them: that is the program's to do.
  */
