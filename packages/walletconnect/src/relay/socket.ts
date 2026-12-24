@@ -42,7 +42,10 @@ import type { Incoming, Relay } from "./service.ts";
 import * as Token from "./token.ts";
 import * as Waking from "./waking.ts";
 
-/** The longest message the relay of Reown takes, in characters. */
+/**
+ * The longest message Reown's relay takes, in characters: a request. Any other kind, the answer to a
+ * request included, stops at 106,496 there, and the relay says so itself.
+ */
 const LONGEST = 399_000;
 /** The most topics of one `irn_batchSubscribe`. */
 const BATCH = 500;
@@ -296,6 +299,13 @@ export const make = (
     const refused = (to: Link, { first, method }: Call, error: unknown) => {
       const { message, data } = Read.fields(error);
       const said = [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", ");
+      // refused each time it comes: it was never taken
+      if (/PayloadSize/.test(said)) {
+        return new RelayError({
+          reason: "TooLong",
+          message: `This message is too long for the relay ${name}, which says ${said}`,
+        });
+      }
       // The relay may have taken it on the connection that was lost, and refuse what comes twice.
       if (method === "irn_publish" && first !== to)
         return unconfirmed(`it was sent twice, and refused the second time, ${said}`);

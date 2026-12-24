@@ -12,7 +12,11 @@
  * | `wc_sessionDelete`    | 1112        | 1 day             |               |
  * | `wc_sessionPing`      | 1114        | 1 day             |               |
  * | the answer to one     | the next    | as long           |               |
+ * | a proposal refused    | 1120, 1121  | 5 minutes         |               |
  * | anything else         | 0           | 1 day             |               |
+ *
+ * The times are those of the SDK. The specification has 5 minutes for a request, and 30 seconds for a
+ * ping: a phone that is in a pocket takes longer.
  *
  * The tag is all the relay knows of a message. A reader goes by the method, never by the tag.
  */
@@ -53,10 +57,18 @@ const other: Posting = { tag: 0, ttl: DAY, prompt: false };
 /** How a request of a method is handed to the relay. */
 export const asking = (method: string): Posting => postings[method] ?? other;
 
-/** How the answer to a request of a method is. */
-export const answering = (method: string): Posting => {
+/**
+ * How the answer to a request of a method is. A proposal that is refused has tags of its own: one for
+ * the no of a person, and one for that of the wallet itself.
+ */
+export const answering = (method: string, refusal?: Refusal): Posting => {
   const asked = postings[method];
-  return asked === undefined ? other : { tag: asked.tag + 1, ttl: asked.ttl, prompt: false };
+  if (asked === undefined) return other;
+  const { ttl } = asked;
+  if (method === "wc_sessionPropose" && refusal !== undefined) {
+    return { tag: refusal.code === rejected.code ? 1120 : 1121, ttl, prompt: false };
+  }
+  return { tag: asked.tag + 1, ttl, prompt: false };
 };
 
 /** The code and the words a request is refused with. A wallet may leave out both. */
@@ -65,6 +77,15 @@ export class Refusal extends Data.TaggedError("Refusal")<{
   readonly message: string;
   readonly data?: unknown;
 }> {}
+
+/** A person's no to a proposal. */
+export const rejected = new Refusal({ code: 5000, message: "User rejected." });
+
+/** The answer to an app that changes what is in a session. */
+export const notYours = new Refusal({
+  code: 3003,
+  message: "Unauthorized update request: the wallet decides what is in a session",
+});
 
 /** The answer to a change whose id is no whole number: it has no place among those applied. */
 export const unordered = {
