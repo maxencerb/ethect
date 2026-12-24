@@ -76,6 +76,8 @@ interface Placed {
   /** The code to put back. */
   readonly own: Hex.Hex;
   readonly pending: Set<Hash.Hash>;
+  /** Kept there until the scope closes: the account is a contract. */
+  held: boolean;
 }
 
 /** Sends batches, and puts back the code of the accounts that sent them. */
@@ -92,6 +94,8 @@ export interface Batches {
   ) => Effect.Effect<Hash.Hash, Error, Transport>;
   /** Puts back the code of every account whose batches are all mined or dropped. */
   readonly settle: Effect.Effect<void, Error>;
+  /** Makes an account of the transport in context a contract, which runs batches, until the scope closes. */
+  readonly hold: (account: Address.Address) => Effect.Effect<void, Error, Transport>;
 }
 
 /**
@@ -113,21 +117,35 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
     Effect.gen(function* () {
       const own = yield* ask(getCode(account, "latest"));
       yield* ask(setCode(account, runtime));
-      const entry: Placed = { transport, account, own, pending: new Set() };
+      const entry: Placed = { transport, account, own, pending: new Set(), held: false };
       placed.add(entry);
       return entry;
     });
 
+  /** The account with the code of a batch, put there when it is not. */
+  const placedAt = (transport: Transport["Service"], account: Address.Address) =>
+    Effect.suspend(() => {
+      const there = [...placed].find(
+        (entry) => entry.transport === transport && entry.account === account,
+      );
+      return there === undefined ? place(transport, account) : Effect.succeed(there);
+    });
+
+  const hold: Batches["hold"] = (account) =>
+    Transport.use((transport) =>
+      Effect.map(placedAt(transport, account), (entry) => {
+        entry.held = true;
+      }),
+    ).pipe(Semaphore.withPermit(lock));
+
   const send: Batches["send"] = (from, calls, fields) =>
     Transport.use((transport) =>
       Effect.gen(function* () {
-        const entry =
-          [...placed].find((entry) => entry.transport === transport && entry.account === from) ??
-          (yield* place(transport, from));
+        const entry = yield* placedAt(transport, from);
         const hash = yield* ask(sendTransaction({ ...fields, ...request(from, calls) })).pipe(
           // Nothing left to run: the code has no reason to stay.
           Effect.tapError(() =>
-            entry.pending.size === 0 ? Effect.ignore(restore(entry)) : Effect.void,
+            entry.pending.size === 0 && !entry.held ? Effect.ignore(restore(entry)) : Effect.void,
           ),
         );
         entry.pending.add(hash);
@@ -140,7 +158,7 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
       for (const hash of entry.pending) {
         if ((yield* standing(hash)) !== "pending") entry.pending.delete(hash);
       }
-      if (entry.pending.size === 0) yield* restore(entry);
+      if (entry.pending.size === 0 && !entry.held) yield* restore(entry);
     }).pipe(Effect.provideService(Transport, entry.transport));
 
   const settle = Effect.suspend(() =>
@@ -151,5 +169,5 @@ export const make: Effect.Effect<Batches, never, Scope.Scope> = Effect.gen(funct
   yield* Effect.addFinalizer(() =>
     Effect.forEach([...placed], (entry) => Effect.ignore(restore(entry)), { discard: true }),
   );
-  return { send, settle };
+  return { send, settle, hold };
 });

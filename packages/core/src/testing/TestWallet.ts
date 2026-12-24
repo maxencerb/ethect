@@ -27,7 +27,7 @@ export { profiles } from "./profiles.ts";
  */
 export interface Profile {
   /** The wallet. */
-  readonly _tag: "Ambire" | "MetaMask" | "Rainbow" | "Rabby";
+  readonly _tag: "Ambire" | "MetaMask" | "Rainbow" | "Rabby" | "Safe";
   /** The release its source was read at. */
   readonly release: string;
   /** The files it was read in: links to their lines, at the commit of that release. */
@@ -225,6 +225,8 @@ export const make = (
           yield* asked;
           const hash = yield* node(batches.send(account, batch));
           sent.set(id ?? hash, { hash, chainId });
+          // Mined as it is sent, on most test nodes: the account is no contract any more.
+          yield* Effect.ignore(batches.settle);
           return { id: id ?? hash };
         }),
       ),
@@ -297,6 +299,15 @@ export const make = (
       among.find((handler) => handler.method === method)?.respond(params) ??
       node(transport.request(method, params as Params));
 
+    /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */
+    const contracts = Effect.suspend(() =>
+      options.like?._tag === "Safe"
+        ? Effect.forEach(accounts, (account) => node(batches.hold(account)), { discard: true })
+        : Effect.void,
+    );
+    // A node that fails here fails the first request too, which says so.
+    yield* Effect.ignore(contracts);
+
     // What the wallet of `like` answers in its own way, before the rest.
     const own =
       options.like === undefined
@@ -308,6 +319,8 @@ export const make = (
             known,
             statusOf,
             standing: (hash) => node(Batch.standing(hash)),
+            follow: (hash) =>
+              Effect.map(chain, (chainId) => void sent.set(hash, { hash, chainId })),
             standard: (method, params) => respond(handlers, method, params),
           });
 
@@ -315,9 +328,9 @@ export const make = (
     const answer = ({ method, params = [] }: (typeof log)[number]) => {
       if (!connected) return Effect.fail(disconnected);
       // Before anything else: an account whose batch is mined has its own code back.
-      return Effect.andThen(
-        Effect.mapError(batches.settle, toWire),
-        Effect.suspend(() => respond([...own, ...handlers], method, params)),
+      return Effect.mapError(batches.settle, toWire).pipe(
+        Effect.andThen(contracts),
+        Effect.andThen(Effect.suspend(() => respond([...own, ...handlers], method, params))),
       );
     };
 

@@ -21,7 +21,7 @@ import { TestWallet } from "@ethect/core/testing";
 | [`TestWallet.make(options)`](#returns) | function | A wallet over the node of the transport in context. |
 | [`TestWallet.Options`](#parameters) | type | `accounts`, and optionally `atomic`, `approve`, `chains`, `like` and `silent`. |
 | [`TestWallet.TestWallet`](#returns) | type | The wallet: its `provider`, and what a test drives and reads it with. |
-| [`TestWallet.profiles`](#profiles) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`. |
+| [`TestWallet.profiles`](#profiles) | constant | The wallets read so far: `ambire`, `metamask`, `rainbow`, `rabby`, `safe`. |
 | [`TestWallet.Profile`](#profiles) | type | One of them: `_tag`, `release`, `sources`, and MetaMask's `eip7702`. |
 
 ## Usage
@@ -359,6 +359,23 @@ none either, and answer the same.
 Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/rpcFlow.ts#L67-L92)
 and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508d13aacbf817ac22bdf254/src/background/controller/provider/controller.ts#L1645-L1830).
 
+### `safe`
+
+Safe{Wallet} web-v1.117.0, connected by WalletConnect. The account is a contract, and what it
+answers is the hash its owners sign, not the hash of a transaction. Its owners have all signed
+here, and the transaction is mined at once.
+
+| Request | It answers |
+| --- | --- |
+| `eth_sendTransaction` | The hash the owners sign. No node knows it. |
+| `wallet_sendCalls` | The same, as the `id`. The id the app gave is not read. Another chain, or a `from` that is not its address in EIP-55 form: `-32000`. |
+| `wallet_getCallsStatus` | `receipts` only once a transaction ran the calls: one per call, all of that transaction. An id it does not know: `-32000`, not `5730`. |
+| `wallet_getCapabilities` | Its address in EIP-55 form, and no other case: `{}` in lowercase. |
+
+The accounts have code for as long as the wallet lives, as a contract has.
+
+Read in [`safe-wallet-provider/index.ts`](https://github.com/safe-global/safe-wallet-monorepo/blob/37ffe790823fb6c4b80cdd89b6126f3fa866f5fa/apps/web/src/services/safe-wallet-provider/index.ts#L342-L527).
+
 ## What it answers
 
 | Request | It does |
@@ -381,9 +398,9 @@ and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/449bbbca69e34ed9508
   address, has the account send itself one transaction that carries the calls, and puts the
   account's own code back. Every call sees the account as `msg.sender` and as `tx.origin`. One
   hash, all or nothing.
-- **The account has code while its batch is pending.** It gets its own back the next time the
-  wallet is asked anything once the transaction is mined or dropped, and at the latest when the
-  scope closes. With that code the account takes tokens (ERC-721, ERC-1155) and validates its
+- **The account has code while its batch is pending.** It gets its own back as the batch is
+  sent, on a node that mines at once. On another, the next time the wallet is asked anything once
+  the transaction is mined or dropped, and at the latest when the scope closes. With that code the account takes tokens (ERC-721, ERC-1155) and validates its
   own signatures (ERC-1271), as a wallet that batches does. A contract that refuses callers
   with code refuses a call of a batch.
 - **A reorg does not run a batch again.** Once the batch is mined, the account has its own

@@ -110,7 +110,7 @@ test says what its user does.
 | approves, or refuses | `approve: (request) => boolean`. The request is what your app sent: refuse by `method` |
 | changes account, or chain | `wallet.setAccounts([bob])`, `wallet.setChain(1)`: the wallet emits the event a wallet emits |
 | has a wallet that batches, or not | `atomic: "supported"`, `"ready"`, `"unsupported"` or `"none"` |
-| has Ambire, MetaMask, Rainbow or Rabby | `like: TestWallet.profiles.ambire`: the wallet answers as that one does |
+| has Ambire, MetaMask, Rainbow, Rabby or a Safe | `like: TestWallet.profiles.ambire`: the wallet answers as that one does |
 | has a wallet that is locked | `silent: ["wallet_getCapabilities"]`, until `wallet.unlock` |
 | disconnects | `wallet.disconnect` |
 
