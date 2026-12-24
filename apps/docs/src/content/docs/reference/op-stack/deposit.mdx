@@ -9,7 +9,7 @@ Ether, ERC-20 tokens and calls, from Ethereum to a chain of the OP Stack. Each i
 [`Tx.send`](/reference/tx/send/) takes on Ethereum. The receipt says which transaction of the L2
 it becomes.
 
-```ts {9-12,14-15}
+```ts {9-11,13}
 import { Effect } from "effect";
 import { type Address, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -18,13 +18,11 @@ import { Deposit } from "@ethect/core/op-stack";
 export const deposit = (to: Address.Address, value: bigint) =>
   Effect.gen(function* () {
     // on Ethereum
-    const sent = yield* Deposit.ether(base, { to, value }).pipe(
-      Tx.send,
+    const sent = yield* Tx.send(Deposit.ether(base, { to, value }), { confirmations: 5 }).pipe(
       Transport.on(mainnet),
     );
     // on Base, one to three minutes later
-    const deposits = Deposit.of(base, sent);
-    return yield* Deposit.wait(deposits).pipe(Transport.on(base));
+    return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
   });
 ```
 
@@ -37,6 +35,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
 | [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
 | [`Deposit.Message`](#a-call-on-the-l2) | type | The options of a call to make on the L2. |
 | [`Deposit.Token`](#erc20) | type | The options of a deposit of a token. |
+| [`Deposit.Missing`](#errors), [`Deposit.Undelivered`](#errors) | error | What `wait` fails with. |
 
 ## ether
 
@@ -65,7 +64,9 @@ import { Deposit } from "@ethect/core/op-stack";
 // calls a contract of Base, from Ethereum
 export const callOnBase = (to: Address.Address, data: Hex.Hex) =>
   // the gas is asked for: nothing on Ethereum can estimate it
-  Deposit.ether(base, { to, data, gas: 300_000n }).pipe(Tx.send, Transport.on(mainnet));
+  Tx.send(Deposit.ether(base, { to, data, gas: 300_000n }), { confirmations: 5 }).pipe(
+    Transport.on(mainnet),
+  );
 ```
 
 `value` is optional there. The gas is at least 21,000, and 40 more for each byte of `data`.
@@ -86,9 +87,9 @@ allows it first: `Erc20(token).approve(chain.opStack.l1StandardBridge, amount)`.
 | `gas` (optional) | `bigint` | the gas bought for the L2. Default 200,000 |
 | `data` (optional) | [`Hex`](/reference/primitives/hex/) | written in the events of the deposit. The receiver is not called with it |
 
-Two addresses that are no pair lose the deposit. Read
+If the two addresses are not the same token, the deposit is lost. Read
 [`MintableErc20(remoteToken).remoteToken()`](/reference/op-stack/mintable-erc20/) on the L2
-first: it says which token of Ethereum it stands for. The guide has
+before you send: it says which token of Ethereum it stands for. The guide has
 [the whole program](/guides/bridge/#deposit-a-token).
 
 A token with a bridge of its own does not go through this one. USDC on Base is one: its issuer
@@ -120,18 +121,32 @@ export const resume = Effect.gen(function* () {
 });
 ```
 
-A receipt with no deposit to `chain` gives no hash, and the wait for it ends at once with an
-empty list.
+A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) fails with
+`DepositMissing`. A deposit sent on the wrong chain looks like this.
 
 ## wait
 
-- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Transport.UnknownChain | Transport.Error, Transport>`
+- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Deposit.Missing | Deposit.Undelivered | Transport.UnknownChain | Transport.Error, Transport>`
 
 Waits for the deposits to be in a block of the L2, and gives their receipts. The options are
 those of [`Tx.wait`](/reference/tx/wait/#parameters): `confirmations` and `errors`.
 
-It is `Tx.wait` that never says `TxDropped`. A deposit is in a block of Ethereum, so the L2 has
-to include it, however long its node says nothing of the hash.
+It works as `Tx.wait`, and never fails with `TxDropped`: a deposit is in a block of Ethereum, so
+the L2 includes it, however long its node says nothing of the hash.
+
+A token that the L2 did not give is a failure, though its transaction succeeded there. It is still
+held by the bridge on Ethereum. When the message only lacked gas, anyone can run it again on the
+messenger of the L2, `0x4200…0007`, with `relayMessage`. With two addresses that are not the same
+token it fails each time.
+
+### Confirmations
+
+The hash of a deposit is computed from the hash of its Ethereum block. If Ethereum replaces that
+block, the deposit has another hash, and the wait never ends. So send with
+[`confirmations: 5`](/reference/tx/options/).
+
+It costs no time: an L2 takes the blocks of Ethereum later than that. In 24 readings on 24 December
+2026, Base was 14 to 15 blocks behind the last one, and OP Mainnet and Unichain 5 to 7.
 
 ## Behavior
 
@@ -148,6 +163,8 @@ to include it, however long its node says nothing of the hash.
 | Error | From | When |
 | --- | --- | --- |
 | `TxReverted` | `Tx.send` | the portal refused the deposit. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors), as `GasLimitTooLow` |
+| `DepositMissing` (`Deposit.Missing`) | `Deposit.wait` | the receipt holds no deposit to the chain. It has `chainId` |
+| `DepositUndelivered` (`Deposit.Undelivered`) | `Deposit.wait` | the message of a token failed on the L2. It has `messageHash`, what the messenger knows it by, and `receipts` |
 | `TxReverted` | `Deposit.wait` | the transaction reverted on the L2. Its ether is then on the L2, at the address that sent it |
 | `TransportUnknownChain` | `Deposit.wait` | the program is not on the L2. Nothing was asked |
 | [`Transport.Error`](/reference/transport/) | `Deposit.wait` | the node did not answer, or answered an error |

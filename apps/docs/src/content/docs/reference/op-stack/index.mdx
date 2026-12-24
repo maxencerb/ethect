@@ -3,26 +3,8 @@ title: OP Stack
 description: The @ethect/core/op-stack entry point, for Base, OP Mainnet, Unichain and the other chains of the OP Stack. Deposits, withdrawals, and what a transaction costs.
 ---
 
-What a chain of the OP Stack adds to a chain: deposits from Ethereum, withdrawals back to it,
-and the cost of publishing a transaction there. Base, OP Mainnet and Unichain are three of them.
-
-```ts {10-13,14}
-import { Effect } from "effect";
-import { type Address, Transport, Tx } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { Deposit } from "@ethect/core/op-stack";
-
-// 0.01 ETH, from Ethereum to an account on Base
-export const deposit = (to: Address.Address) =>
-  Effect.gen(function* () {
-    // sent on Ethereum
-    const sent = yield* Deposit.ether(base, { to, value: 10n ** 16n }).pipe(
-      Tx.send,
-      Transport.on(mainnet),
-    );
-    return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
-  });
-```
+Move ether and tokens between Ethereum and Base, OP Mainnet, Unichain or another chain of the OP
+Stack, and know what a transaction costs there.
 
 The import is `@ethect/core/op-stack`, an entry point of its own. The guide
 [Bridge to an L2](/guides/bridge/) goes through a deposit and a withdrawal from start to end.
@@ -53,9 +35,12 @@ with [`Transport.chains`](/reference/transport/chains/), and put each step on it
 | `Withdrawal.finalize` | sent | |
 | `Fee.estimate` | | asked |
 
-`Deposit.of` and `Fee.paid` ask no node. `Deposit.wait`, `status` and `prove` check the chain
-they run on: on another one they fail with
+`Deposit.of` and `Fee.paid` ask no node. `Deposit.wait`, `Withdrawal.of`, `status` and `prove`
+check the chain they run on: on another one they fail with
 [`TransportUnknownChain`](/reference/transport/chains/), and ask nothing.
+
+A send does not: ether sent on the wrong chain is lost.
+[`Transport.chainId`](/reference/transport/chains/#chainid) says which one a program is on.
 
 ## The chains it takes
 
@@ -90,13 +75,16 @@ const deposit = Deposit.ether(ink, { to: TO, value: 1n });
 Deposit.ether(mainnet, { to: TO, value: 1n });
 ```
 
+The two addresses are on Ethereum, and nothing checks that they belong to the chain: take them from
+its own documentation, or from the [Superchain registry](https://github.com/ethereum-optimism/superchain-registry).
+
 ## Limits
 
 - **A withdrawal needs a portal of version 4 or later.** An older one has no dispute games in the
   form read here: `Withdrawal.status` fails with `WithdrawalUnsupported`. Deposits work on every
   version.
-- **A withdrawal was followed on Base and on OP Mainnet**, with the code of their real contracts.
-  The others share that code, or its interface.
+- **Tested with the contracts of Base and OP Mainnet.** Other chains share their code or their
+  interface.
 - **The chain pays its gas in ether.** With another gas token the portal refuses ether, with
   `OptimismPortal_NotAllowedOnCGTMode`.
-- **Messages between two L2s are not here.**
+- **Messages between two L2s are not supported.**

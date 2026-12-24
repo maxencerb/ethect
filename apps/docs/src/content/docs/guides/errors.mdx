@@ -144,6 +144,8 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `HttpStatus`, `ConnectionLost`… |
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
 | `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
+| `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
+| `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum |
 | `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
 | `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
 | `InvalidAddressError` | `Address.make` | The text is not an address, or its checksum is wrong |

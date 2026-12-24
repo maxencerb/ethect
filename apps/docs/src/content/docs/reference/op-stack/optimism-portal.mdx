@@ -32,45 +32,44 @@ make the calls it takes. Use the contract itself to read a setting, an event or 
 It is a [contract](/reference/contract/): `OptimismPortal(address)` gives its functions bound to
 one portal. Each definition is also exported alone from `@ethect/core/op-stack/OptimismPortal`.
 
-| Export | Kind | Gives |
+### Reads
+
+| Function | Takes | Gives |
 | --- | --- | --- |
-| `OptimismPortal.depositTransaction(to, value, gasLimit, isCreation, data)` | `payable` | |
-| `OptimismPortal.proveWithdrawalTransaction(withdrawal, disputeGameIndex, outputRootProof, withdrawalProof)` | `nonpayable` | |
-| `OptimismPortal.finalizeWithdrawalTransactionExternalProof(withdrawal, proofSubmitter)` | `nonpayable` | |
-| `OptimismPortal.checkWithdrawal(withdrawalHash, proofSubmitter)` | `view` | nothing. It reverts unless the withdrawal can be finalised now |
-| `OptimismPortal.finalizedWithdrawals(withdrawalHash)` | `view` | `boolean` |
-| `OptimismPortal.numProofSubmitters(withdrawalHash)` | `view` | `bigint` |
-| `OptimismPortal.proofSubmitters(withdrawalHash, index)` | `view` | `Address` |
-| `OptimismPortal.provenWithdrawals(withdrawalHash, proofSubmitter)` | `view` | `{ disputeGameProxy, timestamp }`. Zeros when that account made no proof |
-| `OptimismPortal.proofMaturityDelaySeconds()` | `view` | `bigint`: how old a proof has to be |
-| `OptimismPortal.disputeGameFinalityDelaySeconds()` | `view` | `bigint`: how long ago its game has to be settled |
-| `OptimismPortal.paused()` | `view` | `boolean` |
-| `OptimismPortal.disputeGameFactory()`, `OptimismPortal.anchorStateRegistry()`, `OptimismPortal.systemConfig()` | `view` | `Address` |
-| `OptimismPortal.TransactionDeposited` | event | `from`, `to`, `version`, `opaqueData` |
-| `OptimismPortal.WithdrawalProven` | event | `withdrawalHash`, `from`, `to` |
-| `OptimismPortal.WithdrawalFinalized` | event | `withdrawalHash`, `success`: whether the call to the target succeeded |
+| `OptimismPortal.checkWithdrawal` | `withdrawalHash`, `proofSubmitter` | nothing. It reverts unless the withdrawal can be finalised now |
+| `OptimismPortal.finalizedWithdrawals` | `withdrawalHash` | `boolean` |
+| `OptimismPortal.numProofSubmitters` | `withdrawalHash` | `bigint` |
+| `OptimismPortal.proofSubmitters` | `withdrawalHash`, `index` | `Address` |
+| `OptimismPortal.provenWithdrawals` | `withdrawalHash`, `proofSubmitter` | `{ disputeGameProxy, timestamp }`. Zeros when that account made no proof |
+| `OptimismPortal.proofMaturityDelaySeconds` | | `bigint`: how old a proof has to be |
+| `OptimismPortal.disputeGameFinalityDelaySeconds` | | `bigint`: how long ago its game has to be settled |
+| `OptimismPortal.paused` | | `boolean` |
+| `OptimismPortal.disputeGameFactory` | | `Address` |
+| `OptimismPortal.anchorStateRegistry` | | `Address` |
+| `OptimismPortal.systemConfig` | | `Address` |
+
+### Writes
+
+| Function | Takes | Made by |
+| --- | --- | --- |
+| `OptimismPortal.depositTransaction` | `to`, `value`, `gasLimit`, `isCreation`, `data`, and ether | [`Deposit.ether`](/reference/op-stack/deposit/#ether) |
+| `OptimismPortal.proveWithdrawalTransaction` | `withdrawal`, `disputeGameIndex`, `outputRootProof`, `withdrawalProof` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) |
+| `OptimismPortal.finalizeWithdrawalTransactionExternalProof` | `withdrawal`, `proofSubmitter` | [`Withdrawal.finalize`](/reference/op-stack/withdrawal/#finalize) |
+
+### Events
+
+| Event | Holds |
+| --- | --- |
+| `OptimismPortal.TransactionDeposited` | `from`, `to`, `version`, `opaqueData` |
+| `OptimismPortal.WithdrawalProven` | `withdrawalHash`, `from`, `to` |
+| `OptimismPortal.WithdrawalFinalized` | `withdrawalHash`, `success`: [whether the call to the target succeeded](/reference/op-stack/withdrawal/#whether-the-ether-arrived) |
 
 What is declared is what the portals of version 4 and later share.
-
-## Whether the ether arrived
-
-`Finalized` says that a withdrawal is over. The event of the last transaction says whether the
-call to its target succeeded.
-
-```ts {7}
-import { Ev } from "@ethect/core";
-import type { Receipt } from "@ethect/core/rpc";
-import { OptimismPortal } from "@ethect/core/op-stack";
-
-/** Of the receipt of `Withdrawal.finalize`. */
-export const arrived = (receipt: Receipt.Receipt) =>
-  Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).every(({ success }) => success);
-```
 
 ## Errors
 
 A send that the portal refuses fails with `TxReverted`, whose `reason` is one of these. Its
-`_tag` is the name the contract gives it: `OptimismPortal_GasLimitTooLow`.
+`_tag` is the name the contract gives it, as `OptimismPortal_GasLimitTooLow` or `OutOfGas`.
 
 | Class | When | From |
 | --- | --- | --- |
@@ -78,21 +77,22 @@ A send that the portal refuses fails with `TxReverted`, whose `reason` is one of
 | `OptimismPortal.CalldataTooLarge` | the data is past 120,000 bytes | a deposit |
 | `OptimismPortal.BadTarget` | the address called is one the portal refuses: its own, or the one of its ether | each |
 | `OptimismPortal.NotAllowedOnCGTMode` | the gas token of the chain is not ether | each |
-| `OptimismPortal.CallPaused` | the portal is paused | a proof, an end |
-| `OptimismPortal.InvalidDisputeGame` | the game is not of a trusted type, or its claim was proved false | a proof |
-| `OptimismPortal.ImproperDisputeGame` | the game is blacklisted, retired, or of another factory | a proof |
-| `OptimismPortal.InvalidOutputRootProof` | the state given is not the one the game claims | a proof |
-| `OptimismPortal.InvalidMerkleProof` | the withdrawal is not in that state | a proof |
-| `OptimismPortal.InvalidProofTimestamp` | the proof is not later than its game | a proof, an end |
-| `OptimismPortal.Unproven` | that account did not prove the withdrawal | an end |
-| `OptimismPortal.ProofNotOldEnough` | the proof is too recent | an end |
-| `OptimismPortal.InvalidRootClaim` | the game is not settled, or its claim was proved false | an end |
-| `OptimismPortal.AlreadyFinalized` | the withdrawal was finalised before | an end |
-| `OptimismPortal.L1CDMCallFailed` | the messenger of Ethereum refused the message. It can be finalised again | an end |
-| `OptimismPortal.DelegatedTargetCallFailed` | the target is an account with delegated code that refused the call. It can be finalised again | an end |
+| `OptimismPortal.OutOfGas` | the deposits of this block of Ethereum buy more gas than the portal sells in one, 20,000,000 on most chains. A later block may take it, if it asks for less than that alone | a deposit |
+| `OptimismPortal.CallPaused` | the portal is paused | `prove`, `finalize` |
+| `OptimismPortal.InvalidDisputeGame` | the game is not of a trusted type, or its claim was proved false | `prove` |
+| `OptimismPortal.ImproperDisputeGame` | the game is blacklisted, retired, or of another factory | `prove` |
+| `OptimismPortal.InvalidOutputRootProof` | the state given is not the one the game claims | `prove` |
+| `OptimismPortal.InvalidMerkleProof` | the withdrawal is not in that state | `prove` |
+| `OptimismPortal.InvalidProofTimestamp` | the proof is not later than its game | `prove`, `finalize` |
+| `OptimismPortal.Unproven` | that account did not prove the withdrawal | `finalize` |
+| `OptimismPortal.ProofNotOldEnough` | the proof is too recent | `finalize` |
+| `OptimismPortal.InvalidRootClaim` | the game is not settled, or its claim was proved false | `finalize` |
+| `OptimismPortal.AlreadyFinalized` | the withdrawal was finalised before | `finalize` |
+| `OptimismPortal.L1CDMCallFailed` | the messenger of Ethereum refused the message. It can be finalised again | `finalize` |
+| `OptimismPortal.DelegatedTargetCallFailed` | the target is an account with delegated code that refused the call. It can be finalised again | `finalize` |
 
-Any other revert, an administrator's or one of an older portal, is a plain
-[`Revert`](/reference/revert/).
+A revert that is not in this table is a plain [`Revert`](/reference/revert/), with its data: one of
+an older portal, for instance.
 
 | Type | Is |
 | --- | --- |

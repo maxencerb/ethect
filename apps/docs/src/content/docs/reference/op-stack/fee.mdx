@@ -1,12 +1,12 @@
 ---
 title: Transaction costs (Fee)
-description: What a transaction costs on a chain of the OP Stack. Its gas, its bytes published on Ethereum, and the fee of the operator, before it is sent and after.
+description: What a transaction costs on a chain of the OP Stack. Its gas, its bytes published on Ethereum, and a fee of the chain itself, before it is sent and after.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-What a transaction costs on a chain of the OP Stack: its gas, its bytes published on Ethereum,
-and the fee of the operator.
+On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction on
+Ethereum, and may add a fee of its own.
 
 ```ts {9,13}
 import { Effect } from "effect";
@@ -40,11 +40,11 @@ A `Fee.Fee` is in wei.
 | --- | --- |
 | `execution` | the gas of the transaction, at the price of the chain |
 | `l1` | its bytes, published on Ethereum |
-| `operator` | what the operator of the chain adds. It was 0 on Base, OP Mainnet and Unichain on 24 December 2026 |
+| `operator` | what the operator, whoever runs the chain, adds. Often 0 |
 | `total` | the three together. The ether the transaction sends is not in it |
 
-A node that estimates gas says the first part only. An account that sends all its ether has to
-leave the three.
+`eth_estimateGas` covers the first part only. To send all the ether of an account, leave `total`
+behind.
 
 ## estimate
 
@@ -84,8 +84,10 @@ this one.
 What a transaction did cost, from its receipt. No node is asked.
 
 - **On a chain that is not of the OP Stack**, it is the cost of the gas alone.
-- **A deposit costs nothing on the L2.** Its gas was bought on Ethereum. The transaction of type
-  `0x7d` that a sequencer adds at the end of a block costs nothing either: nobody sent it.
+- **A deposit costs nothing on the L2.** Its gas was bought on Ethereum. Neither does the `0x7d`
+  transaction that the chain itself adds to a block.
+- **On Celo, a transaction of type `0x7b` pays its gas in a token.** `execution` is then an amount
+  of that token, and `total` is no amount of ether.
 
 It reads four fields that a chain of the OP Stack adds to a
 [receipt](/rpc/types/receipt/#fields): `l1Fee`, `operatorFeeScalar`, `operatorFeeConstant` and
@@ -93,6 +95,8 @@ It reads four fields that a chain of the OP Stack adds to a
 
 ## Behavior
 
+- **An older chain has no fee of an operator.** Its oracle does not have the function, and
+  `operator` is 0.
 - **The size of the transaction is what is charged**, compressed. The oracle is given the bytes
   the account would sign, so a long `data` costs more than its gas says.
 - **The signature is counted** by the oracle.

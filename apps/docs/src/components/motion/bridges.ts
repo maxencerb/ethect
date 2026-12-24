@@ -2,7 +2,7 @@ import type { Trace } from "./trace.ts";
 
 export const bridges = {
   "guides/bridge": {
-    question: "Which chain is asked, and which one is signed for, at each step?",
+    question: "Which chain does each step talk to?",
     paths: [
       {
         label: "Deposit",
@@ -10,7 +10,7 @@ export const bridges = {
         demo: {
           api: "Deposit.ether → Deposit.wait",
           moves: [
-            ["Mainnet", "0.01 ETH → portal", "Deposit", "In block"],
+            ["Mainnet", "0.01 ETH → bridge", "Deposit", "5 deep"],
             ["hash", ["log 274", "0.01 ETH"], "On Base", "0xea49…21a4"],
             ["Base", "0xea49…21a4", "Deposit", "null"],
             ["chain", ["+1 min", "+2 min", "+3 min"], "Time", "+3 min"],
@@ -21,7 +21,7 @@ export const bridges = {
         steps: [
           [
             "Node",
-            "Ethereum includes the transaction that gives the ether to the portal of Base.",
+            "Ethereum includes the transaction that gives the ether to the bridge of Base.",
             "depositTransaction",
           ],
           [
@@ -40,11 +40,11 @@ export const bridges = {
       },
       {
         label: "Withdrawal",
-        summary: "Burn ether on Base, prove it on Ethereum, then finalise it five days later.",
+        summary: "Burn ether on Base, prove it on Ethereum, then come back to finalise it.",
         demo: {
           api: "Withdrawal.ether → prove → finalize",
           moves: [
-            ["Base", "burn 0.01 ETH", "Status", "WaitingToProve"],
+            ["Base", "burn 0.01 ETH", "Status", "Started"],
             ["Mainnet", "status", "Status", "ReadyToProve"],
             ["Base", "eth_getProof", "Proof", "8 nodes"],
             ["Mainnet", "proof", "Status", "ChallengePeriod"],
@@ -62,8 +62,8 @@ export const bridges = {
             "Withdrawal.prove",
           ],
           ["Node", "Ethereum checks the proof and keeps it.", "proveWithdrawal…"],
-          ["Program", "Come back when `until` says, five days later.", "status.until"],
-          ["Node", "Ethereum gives the ether to its owner.", "Withdrawal.finalize"],
+          ["Program", "Come back when `until` says.", "status.until"],
+          ["Node", "Ethereum calls the owner with the ether.", "Withdrawal.finalize"],
         ],
       },
       {
@@ -101,7 +101,7 @@ export const bridges = {
         demo: {
           api: "Deposit.of(base, receipt)",
           moves: [
-            ["decode", "TransactionDeposited", "Deposit", "0.01 ETH"],
+            ["decode", "log 274", "Deposit", "0.01 ETH"],
             ["pack", ["0x7e", "source", "0.01 ETH"], "Bytes", "0x7ef8…"],
             ["hash", ["0x7ef8…"], "On Base", "0xea49…21a4"],
             ["Base", "0xea49…21a4", "Deposit", "Arrived"],
@@ -231,7 +231,7 @@ export const bridges = {
           ["Node", "Read the last twenty claims, and the block each is about.", "findLatestGames"],
           [
             "Node",
-            "Leave the claims that are blacklisted, retired or proved false.",
+            "Drop the claims that are blacklisted, retired or proved false.",
             "AnchorStateRegistry",
           ],
           ["Program", "Give the games, the one that ends first in front.", "ReadyToProve"],
@@ -244,7 +244,7 @@ export const bridges = {
           api: "Withdrawal.status(withdrawal)",
           moves: [
             ["Mainnet", "portal: 8 reads", "Portal", "1 proof"],
-            ["Mainnet", "checkWithdrawal", "Portal", "Not yet"],
+            ["Mainnet", "checkWithdrawal", "Portal", "Not yet", true],
             ["pack", ["proof + 1 day", "claim + 5 days"], "Until", "29 Dec 01:12"],
           ],
         },
@@ -265,8 +265,8 @@ export const bridges = {
         demo: {
           api: "Withdrawal.status(withdrawal)",
           moves: [
-            ["Mainnet", "portal: 8 reads", "Portal", "Finalised"],
-            ["store", "Finalised", "Status", "Finalized"],
+            ["Mainnet", "portal: 8 reads", "Finalised", "Yes"],
+            ["store", "Yes", "Status", "Finalized"],
           ],
         },
         names: ["Portal", "Answer"],
@@ -296,7 +296,7 @@ export const bridges = {
         steps: [
           ["Node", "Give the block the claim is about.", "eth_getBlockByNumber"],
           ["Node", "Prove the slot where Base keeps the withdrawal.", "eth_getProof"],
-          ["Program", "Hash the state and compare it with the claim.", "Output root"],
+          ["Program", "Hash the state and compare it with the claim.", "State against claim"],
           ["Program", "Give the call to send on Ethereum.", "proveWithdrawal…"],
         ],
       },
@@ -306,17 +306,19 @@ export const bridges = {
         demo: {
           api: "Withdrawal.prove(withdrawal, games)",
           moves: [
-            ["decode", "claim at 01:59:59", "Time", "01:59:59"],
-            ["Node", "blocks near then", "Block", "01:59:59"],
+            ["decode", "super game", "Claim", "at 01:59:59"],
+            ["Node", "blocks near then", "Block", "161,239,411"],
             ["Node", "eth_getProof", "Proof", "8 nodes"],
+            ["test", ["0x4c02…d7e8", "0x4c02…d7e8"], "Claim", "Agrees"],
             ["pack", ["game 228", "8 nodes"], "Proof", "Call to send"],
           ],
         },
-        names: ["Time", "Block", "Proof", "Call"],
+        names: ["Time", "Block", "Proof", "Compare", "Call"],
         steps: [
           ["Program", "The claim is about several chains at one time.", "Claim about a time"],
           ["Node", "Find the last block of OP Mainnet at that time.", "eth_getBlockByNumber"],
           ["Node", "Prove the slot of the withdrawal in that block.", "eth_getProof"],
+          ["Program", "Hash the state and compare it with the claim.", "State against claim"],
           ["Program", "Give the call to send on Ethereum.", "proveWithdrawal…"],
         ],
       },
@@ -334,7 +336,7 @@ export const bridges = {
         names: ["Block", "Compare", "Fail"],
         steps: [
           ["Node", "Give the block the only claim is about.", "eth_getBlockByNumber"],
-          ["Program", "The claim is of another state.", "Output root"],
+          ["Program", "The claim is of another state.", "State against claim"],
           ["Program", "Fail with `WithdrawalNoGame`: a newer claim will come.", "WithdrawalNoGame"],
         ],
       },
@@ -415,7 +417,7 @@ export const bridges = {
           api: "Tx.send(Withdrawal.finalize(…))",
           moves: [
             ["Mainnet", "finalize", "Portal", "Reverts", true],
-            ["decode", "Reverts", "Reason", "ProofNotOldEnough", true],
+            ["decode", "Reverts", "Reason", "TooRecent", true],
           ],
         },
         names: ["Try", "Reason"],
@@ -441,7 +443,7 @@ export const bridges = {
           moves: [
             ["pack", ["getL1Fee", "getOperatorFee", "balanceOf"], "Calls", "3"],
             ["Base", "eth_call", "Answers", "3 results"],
-            ["decode", "3 results", "Answers", "{ l1, operator, … }"],
+            ["decode", "3 results", "Answers", "3 values"],
           ],
         },
         names: ["Merge", "Ask", "Read"],

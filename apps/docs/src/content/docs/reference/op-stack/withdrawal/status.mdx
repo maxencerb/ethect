@@ -10,18 +10,37 @@ step needs, or when to come back.
 
 ## Usage
 
-```ts {9,10}
+```ts {30}
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
-// "ChallengePeriod until 2026-12-29T01:12:08.000Z"
-export const describe = (withdrawal: Withdrawal.Withdrawal) =>
+const date = (at: DateTime.Utc) =>
+  DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "short" });
+
+/** What the page says. */
+const sentence = (status: Withdrawal.Status): string => {
+  switch (status._tag) {
+    case "WaitingToProve":
+      return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
+    case "ReadyToProve":
+      return "Prove your withdrawal";
+    case "ChallengePeriod":
+      return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
+    case "ReadyToFinalize":
+      return "Finish your withdrawal";
+    case "Paused":
+      return "The bridge is paused. Come back later";
+    case "Finalized":
+      return "Finished";
+  }
+};
+
+// "Ready to finish on Dec 29, 2026, 1:12 AM"
+export const show = (withdrawal: Withdrawal.Withdrawal) =>
   Effect.gen(function* () {
-    const status = yield* Withdrawal.status(withdrawal);
-    if (!("until" in status) || status.until === undefined) return status._tag;
-    return `${status._tag} until ${DateTime.formatIso(status.until)}`;
+    return sentence(yield* Withdrawal.status(withdrawal));
   }).pipe(Transport.on(mainnet));
 ```
 
@@ -37,6 +56,14 @@ export const describe = (withdrawal: Withdrawal.Withdrawal) =>
 
 What [`Withdrawal.of`](/reference/op-stack/withdrawal/#of) gave, or what was stored of it.
 
+### options.submitter (optional)
+
+- **Type:** [`Address`](/reference/primitives/address/)
+- **Default:** the proofs of every account count
+
+The only account whose [proof](#proof) counts. The status is `ReadyToProve` until that account
+proves the withdrawal, whoever else did.
+
 ## Status
 
 `Withdrawal.Status` is one of six, told apart by `_tag`. `Withdrawal.Status.ReadyToProve` is the
@@ -51,8 +78,12 @@ type of one of them.
 | `"Paused"` | | the portal is paused: nothing is proved nor finalised |
 | `"Finalized"` | | it is over, whether or not the call to its target succeeded |
 
-`until` is a `DateTime.Utc` of Effect: the first second the contract accepts. While `resolved` is
-`false`, it holds if nobody disputes the claim.
+`until` is a `DateTime.Utc` of Effect. Do not come back before it:
+
+- For `ChallengePeriod` it is the first second the contract can accept. `resolved: false` means the
+  claim can still be disputed, and a dispute moves `until`.
+- For `WaitingToProve` it is an estimate.
+- On Base, a claim is settled after the one it builds on. If that one is late, `until` is too early.
 
 ## Game
 
@@ -67,9 +98,10 @@ Nothing says that it is true until it is settled, and
 | `type` | `number` | its kind. It changes when a chain moves to another proof system |
 | `root` | `Hash` | the state it claims for the chain of the withdrawal |
 | `at` | `{ _tag: "Block", number }` or `{ _tag: "Timestamp", timestamp }` | what the claim is about: a block of the L2, or its last block at a time |
-| `finalizableAt` (optional) | `DateTime.Utc` | when a withdrawal proved now with it could be finalised, if nobody disputes it |
+| `finalizableAt` (optional) | `DateTime.Utc` | when a withdrawal proved now with it could be finalised, if nobody disputes it. Absent during a dispute |
 
-At most five games are given.
+At most five games are given. A new claim comes about every 20 minutes on Base, and every hour on
+OP Mainnet and Unichain: that was the pace on 24 December 2026.
 
 ## Proof
 
@@ -81,15 +113,22 @@ Each account that proves a withdrawal has a proof of its own.
 | `game` | `Address` | the game it was proved with |
 | `provenAt` | `DateTime.Utc` | when |
 
-The last ten proofs are looked at, whoever made them. One made with a claim that was proved false
-counts for nothing.
+Every proof is looked at, whoever made it, and the one that ends first counts. One made with a claim
+that was proved false counts for nothing.
+
+An account can prove again, and its wait starts over. So a stranger whose proof is the one that
+counts can push `until` back. Compare `proof.submitter` with your account to see it, and use
+[`submitter`](#optionssubmitter-optional) to count on your own proof alone.
 
 ## watch
 
-- **Type:** `(withdrawal: Withdrawal.Withdrawal, options?: { interval?: Duration.Input }) => Stream<Withdrawal.Status, …>`
+- **Type:** `(withdrawal: Withdrawal.Withdrawal, options?: { interval?: Duration.Input; submitter?: Address }) => Stream<Withdrawal.Status, …>`
 
 The status as a stream: the first one, then each that differs from the one before. It ends after
-`Finalized`. It asks again every minute, or at each `interval`.
+`Finalized`. It asks again every minute, or at each `interval`. `submitter` is the one of `status`.
+
+On OP Mainnet the `finalizableAt` of a game moves with the clock. That alone is no new status:
+`ReadyToProve` comes once, and again when the games change.
 
 ```ts {8}
 import { Effect, Stream } from "effect";
@@ -117,7 +156,8 @@ It fails with what `status` fails with.
   anyone can. Until then the status stays `ChallengePeriod`, and `until` moves on with the clock.
 - **The clock is the one of Ethereum**: the time of its last block.
 - **`Finalized` does not say that the call to the target succeeded.** The event
-  `WithdrawalFinalized` of the [portal](/reference/op-stack/optimism-portal/) does.
+  `WithdrawalFinalized` does: see
+  [whether the ether arrived](/reference/op-stack/withdrawal/#whether-the-ether-arrived).
 
 ## Errors
 
@@ -132,17 +172,18 @@ It fails with what `status` fails with.
 <Trace />
 
 Every read goes through [`Call.Reader`](/reference/call/reader/), so the reads of one row are one
-request.
+request. A withdrawal that is over takes 1, and a proved one 4. While claims are looked for it takes
+5 to 11: the most is for a withdrawal of months ago on Base.
 
 <Requests>
   <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs</Request>
   <Case when="finalised, or paused">the status, after this one request</Case>
-  <Request to="node" label="node of Ethereum" method="eth_call">the kind of game that is trusted, and who made the last proofs</Request>
+  <Request to="node" label="node of Ethereum" method="eth_call">the kind of game that is trusted, and who made the proofs, by a hundred</Request>
   <Case when="there are proofs">
     <Request to="node" label="node of Ethereum" method="eth_call">each proof</Request>
     <Request to="node" label="node of Ethereum" method="eth_call">`checkWithdrawal`, and how its game goes</Request>
   </Case>
   <Case when="none of them holds">
-    <Request to="node" label="node of Ethereum" method="eth_call" repeat="about five">the last twenty games, what each is about, and how the sound ones go</Request>
+    <Request to="node" label="node of Ethereum" method="eth_call" repeat="3 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
   </Case>
 </Requests>

@@ -23,8 +23,8 @@ export const program = Effect.gen(function* () {
 }).pipe(Transport.on(base));
 ```
 
-Read it before [a deposit](/reference/op-stack/deposit/#erc20): two tokens that are no pair lose
-what is deposited.
+Read it before [a deposit](/reference/op-stack/deposit/#erc20): if the two addresses are not the
+same token, the deposit is lost.
 
 | Export | Kind | Gives |
 | --- | --- | --- |
@@ -38,19 +38,21 @@ balances and its transfers.
 
 - **Both are kept for good.** They never change, so each is asked once per token and chain. See
   [the rules of a definition](/reference/fn/rules/).
+- **The first tokens of the bridge work too**, as USDT and WBTC on OP Mainnet. They have the same
+  functions under the names `l1Token()` and `l2Bridge()`. Both names are asked in one request.
 - **It is a [contract](/reference/contract/)**, with `remoteToken` and `bridge` also exported
   alone from `@ethect/core/op-stack/MintableErc20`.
 
 ## Errors
 
 A read fails with [`Call.Error`](/reference/call/#what-a-read-fails-with). A token the bridge did
-not make has no such function, and the read reverts: USDC on Base is one.
+not make has neither function, and the read reverts: USDC on Base is one.
 
 ## Under the hood
 
 <Trace />
 
 <Requests>
-  <Request to="node" label="node of the L2" method="eth_call({ to: token, data: remoteToken() })">the first time</Request>
+  <Request to="node" label="node of the L2" method="eth_call({ to: token, data })">the first time: `remoteToken()` and `l1Token()`, in one request</Request>
   <Request to="program">every other time: nothing is sent</Request>
 </Requests>

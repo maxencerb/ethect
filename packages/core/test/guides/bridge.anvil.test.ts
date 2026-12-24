@@ -3,18 +3,39 @@ import { DateTime, Effect, Option } from "effect";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import { Abi, Call, Contract, Fn, Signer, Transport, Tx } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
-import { alice, at, local, recorded, started, statusOf } from "../op-stack/kit.ts";
+import { alice, at, local, recorded, started } from "../op-stack/kit.ts";
 
 // The programs of `guides/bridge`, run as the page has them, over the real contracts of
 // Ethereum. The days go by because the test moves the clock of the anvil.
 
-/** `advance.ts`, with the L2 of the withdrawal in place of Base. */
-const later = (until: DateTime.Utc | undefined) =>
-  until === undefined
-    ? "Come back later"
-    : `Come back on ${DateTime.formatLocal(until, { dateStyle: "medium", timeStyle: "short" })}`;
+const date = (at: DateTime.Utc) =>
+  DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "short" });
 
-const advance = (withdrawal: Withdrawal.Withdrawal) =>
+/** `show.ts`. */
+const sentence = (status: Withdrawal.Status): string => {
+  switch (status._tag) {
+    case "WaitingToProve":
+      return status.until ? `Ready to prove on ${date(status.until)}` : "Not ready to prove yet";
+    case "ReadyToProve":
+      return "Prove your withdrawal";
+    case "ChallengePeriod":
+      return status.until ? `Ready to finish on ${date(status.until)}` : "On hold: no date yet";
+    case "ReadyToFinalize":
+      return "Finish your withdrawal";
+    case "Paused":
+      return "The bridge is paused. Come back later";
+    case "Finalized":
+      return "Finished";
+  }
+};
+
+const show = (withdrawal: Withdrawal.Withdrawal) =>
+  Effect.gen(function* () {
+    return sentence(yield* Withdrawal.status(withdrawal));
+  }).pipe(Transport.on(mainnet));
+
+/** `next.ts`, with the L2 of the withdrawal in place of Base. */
+const next = (withdrawal: Withdrawal.Withdrawal) =>
   Effect.gen(function* () {
     const status = yield* Withdrawal.status(withdrawal).pipe(Transport.on(mainnet));
     if (status._tag === "ReadyToProve") {
@@ -23,15 +44,10 @@ const advance = (withdrawal: Withdrawal.Withdrawal) =>
         Transport.on(withdrawal.chainId),
       );
       yield* Tx.send(proof).pipe(Transport.on(mainnet));
-      return "Proved";
     }
     if (status._tag === "ReadyToFinalize") {
       yield* Tx.send(Withdrawal.finalize(withdrawal, status.proof)).pipe(Transport.on(mainnet));
-      return "Your ether is on Ethereum";
     }
-    if (status._tag === "Finalized") return "Your ether is on Ethereum";
-    if (status._tag === "Paused") return "The bridge is paused";
-    return later(status.until);
   });
 
 /** What a proved withdrawal waits for. */
@@ -81,9 +97,13 @@ recorded(
       optimism,
       "0x128b8201f0d7a3a8a76d97694ba83390364592ccedefdbe63da41ba72311bebd",
     );
-    assert.strictEqual(yield* advance(withdrawal), "Proved");
+    assert.strictEqual(yield* show(withdrawal), "Prove your withdrawal");
+    yield* next(withdrawal);
     const { proof, until } = yield* waitOf(withdrawal);
-    assert.strictEqual(yield* advance(withdrawal), later(until));
+    assert.strictEqual(yield* show(withdrawal), `Ready to finish on ${date(until!)}`);
+    // a click too early: nothing is sent, and the wait is the same
+    yield* next(withdrawal);
+    assert.deepStrictEqual((yield* waitOf(withdrawal)).until, until);
 
     // what the page says of OP Mainnet: seven days after the proof
     const now = yield* Call.timestamp.pipe(Transport.on(mainnet));
@@ -98,9 +118,10 @@ recorded(
     yield* Tx.send(Game(proof.game).resolve()).pipe(Transport.on(mainnet));
 
     yield* at(moment);
-    assert.strictEqual(yield* advance(withdrawal), "Your ether is on Ethereum");
-    assert.strictEqual((yield* statusOf(withdrawal))._tag, "Finalized");
+    assert.strictEqual(yield* show(withdrawal), "Finish your withdrawal");
+    yield* next(withdrawal);
+    assert.strictEqual(yield* show(withdrawal), "Finished");
     // once more: nothing is sent
-    assert.strictEqual(yield* advance(withdrawal), "Your ether is on Ethereum");
+    yield* next(withdrawal);
   }),
 );

@@ -89,6 +89,7 @@ export const parts = [
             items: [
               { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
               { label: "A button with steps", slug: "guides/transaction-button" },
+              { label: "Bridge to an L2", slug: "guides/bridge" },
               { label: "Render on the server", slug: "guides/ssr" },
               { label: "Errors across a boundary", slug: "guides/errors-across" },
               { label: "Talk to a wallet directly", slug: "guides/wallets" },
@@ -102,7 +103,6 @@ export const parts = [
               { label: "Simulate before sending", slug: "guides/simulation" },
               { label: "Send fast", slug: "guides/fast-sending" },
               { label: "Several chains", slug: "guides/multi-chain" },
-              { label: "Bridge to an L2", slug: "guides/bridge" },
               { label: "Resolve ENS names", slug: "guides/names" },
               { label: "Testing", slug: "guides/testing" },
             ],
@@ -375,20 +375,32 @@ export const parts = [
               { label: "avatar", slug: "reference/ens/avatar" },
             ],
           },
-          // An entry point of its own, with several modules: each row is named after its API.
+          // An entry point of its own, with several modules: each row is one, with its badge.
           {
             label: "OP Stack",
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/op-stack" },
-              { label: "Deposit", slug: "reference/op-stack/deposit" },
-              { label: "Withdrawal", slug: "reference/op-stack/withdrawal" },
+              { label: "Deposits", badge: "Deposit", slug: "reference/op-stack/deposit" },
+              { label: "Withdrawals", badge: "Withdrawal", slug: "reference/op-stack/withdrawal" },
               { label: "Withdrawal.status", slug: "reference/op-stack/withdrawal/status" },
               { label: "Withdrawal.prove", slug: "reference/op-stack/withdrawal/prove" },
-              { label: "Fee", slug: "reference/op-stack/fee" },
-              { label: "OptimismPortal", slug: "reference/op-stack/optimism-portal" },
-              { label: "GasPriceOracle", slug: "reference/op-stack/gas-price-oracle" },
-              { label: "MintableErc20", slug: "reference/op-stack/mintable-erc20" },
+              { label: "Transaction costs", badge: "Fee", slug: "reference/op-stack/fee" },
+              {
+                label: "The portal",
+                badge: "OptimismPortal",
+                slug: "reference/op-stack/optimism-portal",
+              },
+              {
+                label: "The fee oracle",
+                badge: "GasPriceOracle",
+                slug: "reference/op-stack/gas-price-oracle",
+              },
+              {
+                label: "A bridged token",
+                badge: "MintableErc20",
+                slug: "reference/op-stack/mintable-erc20",
+              },
             ],
           },
         ],
