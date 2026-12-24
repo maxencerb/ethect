@@ -135,7 +135,7 @@ what they need. Open the nearest existing page next to yours and match it.
   _provider_ is the EIP-1193 object only.
 - **Callouts are rare.** `:::caution` for a trap that gives a wrong result or sends twice.
 - **Only confirmed behaviour and measured numbers.** State what the code, a test or a run
-  shows. The bundle sizes on the Installation page say how they were measured.
+  shows. The bundle sizes on the Bundle size page say how they were measured.
 - **Nothing that is not built.** Every export of the package is built, and the coverage gate
   fails when one is named on no page of its module. A page never documents what is planned.
 - **Imports follow the entry points.** The modules of the library, `Address`, `Hex`, `Hash`,
