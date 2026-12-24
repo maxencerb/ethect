@@ -66,6 +66,12 @@
       "typescript": "^6.0.3",
       "typescript-7": "npm:typescript@^7.0.2"
     },
+    "examples": {
+      "@types/react": "^19.3.3",
+      "@types/react-dom": "^19.3.0",
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1"
+    },
     "checkers": {
       "tsrs": "7.1.0-beta.tsrs4"
     }

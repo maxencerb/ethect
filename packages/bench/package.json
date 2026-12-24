@@ -18,6 +18,10 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/react": "catalog:examples",
+    "@types/react-dom": "catalog:examples",
+    "react": "catalog:examples",
+    "react-dom": "catalog:examples",
     "typescript": "catalog:"
   }
 }
