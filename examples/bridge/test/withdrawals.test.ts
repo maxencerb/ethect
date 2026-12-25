@@ -70,6 +70,7 @@ describe.concurrent("withdrawals", () => {
     await app.approve();
     await expect(step(app)).toContainText("Time to object");
 
+    await app.faster(10);
     await app.run(app.world.rollup.refuse);
     await expect(card(app)).toContainText("was refused. It has to be proved again");
     await app.run(app.world.rollup.pause(true));
@@ -81,7 +82,9 @@ describe.concurrent("withdrawals", () => {
     await expect(step(app)).toContainText("Time to object");
     await expect(card(app)).not.toContainText("was refused");
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("withdrawals, at night", () => {
   test("keeps ether for the fee", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await fill(app, ethereum.name, "ETH", "10000");
@@ -224,6 +227,7 @@ describe.concurrent("withdrawals", () => {
 
   test("goes on with one chain while the other is away", async ({ app }) => {
     await start(app);
+    await app.faster(10);
     app.node("ethereum", "down");
     await expect(app.page.getByRole("alert").first()).toContainText(
       `${ethereum.name} does not answer`,

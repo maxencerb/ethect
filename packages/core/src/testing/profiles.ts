@@ -1,7 +1,7 @@
 /**
  * The wallets `TestWallet` can answer as, each with the files its behaviour was
- * read in: links to their lines, at the commit of the release read. The weekly
- * drift check (`.github/workflows/wallet-drift.yml`) fetches each file at the
+ * read in: links to their lines, at the commit of the release read. Every night,
+ * the job `drift` of `.github/workflows/night.yml` fetches each file at the
  * wallet's latest release, and fails when one differs.
  *
  * Plain data, with no import that runs: the drift check reads this file alone.

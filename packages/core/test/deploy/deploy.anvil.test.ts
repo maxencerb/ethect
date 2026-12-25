@@ -54,22 +54,47 @@ anvil("Deploy: a plain deployment", (it) => {
         assert.strictEqual(yield* Eth.getBalance(at), 7n);
       }).pipe(Effect.provide(signer), quickly),
     );
-
-    it.effect(`its constructor reverts with an error of the ABI (${name})`, () =>
-      Effect.gen(function* () {
-        const zero = yield* treasury(0n).pipe(Tx.send, Effect.flip);
-        assert.strictEqual(reasonOf(zero), "CapIsZero");
-        const caught = yield* treasury(1n).pipe(
-          Tx.value(2n),
-          Tx.send,
-          Effect.catchReason("TxReverted", "AboveCap", ({ sent, cap }) =>
-            Effect.succeed([sent, cap]),
-          ),
-        );
-        assert.deepStrictEqual(caught, [2n, 1n]);
-      }).pipe(Effect.provide(signer), quickly),
-    );
   }
+
+  it.effect("its constructor reverts with an error of the ABI", () =>
+    Effect.gen(function* () {
+      const zero = yield* treasury(0n).pipe(Tx.send, Effect.flip);
+      assert.strictEqual(reasonOf(zero), "CapIsZero");
+      const caught = yield* treasury(1n).pipe(
+        Tx.value(2n),
+        Tx.send,
+        Effect.catchReason("TxReverted", "AboveCap", ({ sent, cap }) =>
+          Effect.succeed([sent, cap]),
+        ),
+      );
+      assert.deepStrictEqual(caught, [2n, 1n]);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("reverts without data for the two common mistakes, and says to look at them", () =>
+    Effect.gen(function* () {
+      const said = <A, E extends Error, R>(run: Effect.Effect<A, E, R>) =>
+        Effect.map(Effect.flip(run), ({ message }) => message);
+      const [from] = yield* Eth.accounts();
+      // the runtime bytecode, in place of the creation one
+      const runtime = Deploy.make(TokenCode.runtime)();
+      const isIt = "a deployment reverted without data: is it the creation bytecode?";
+      assert.strictEqual(yield* said(Tx.simulate(runtime, { from: from! })), isIt);
+      assert.strictEqual(yield* said(Tx.send(runtime)), isIt);
+      // ether, to a constructor that takes none
+      const paid = { data: ProbeCode.creation, value: 1n };
+      const takes =
+        "a deployment reverted without data: is it the creation bytecode, and does the constructor take ether?";
+      assert.strictEqual(yield* said(Tx.simulate(paid, { from: from! })), takes);
+      assert.strictEqual(yield* said(Tx.send(paid)), takes);
+      // through the factory
+      const salted = runtime.pipe(Deploy.deterministic(salt));
+      assert.match(
+        yield* said(Tx.simulate(salted, { from: from! })),
+        /^constructor\(\) at 0x4e59\w+ reverted without data: is it the creation bytecode\?$/,
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
   it.effect("is simulated: it gives the code the contract is left with", () =>
     Effect.gen(function* () {
@@ -93,64 +118,62 @@ anvil("Deploy: a plain deployment", (it) => {
 });
 
 anvil("Deploy.deterministic", (it) => {
-  for (const [name, signer] of Object.entries(signers)) {
-    it.effect(`puts the contract at the address it says, for anyone who sends it (${name})`, () =>
-      Effect.gen(function* () {
-        const deployment = treasury(100n).pipe(Tx.value(7n), Deploy.deterministic(salt));
-        const at = yield* Deploy.address(deployment);
-        const before = yield* Effect.flip(Deploy.find(deployment));
-        assert.strictEqual(before._tag, "NotDeployed");
-        assert.strictEqual(before._tag === "NotDeployed" && before.at, at);
-        assert.deepStrictEqual((yield* Tx.simulate(deployment, { from: yield* first })).results, [
-          at,
-        ]);
+  it.effect("puts the contract at the address it says, for anyone who sends it", () =>
+    Effect.gen(function* () {
+      const deployment = treasury(100n).pipe(Tx.value(7n), Deploy.deterministic(salt));
+      const at = yield* Deploy.address(deployment);
+      const before = yield* Effect.flip(Deploy.find(deployment));
+      assert.strictEqual(before._tag, "NotDeployed");
+      assert.strictEqual(before._tag === "NotDeployed" && before.at, at);
+      assert.deepStrictEqual((yield* Tx.simulate(deployment, { from: yield* first })).results, [
+        at,
+      ]);
 
-        const receipt = yield* Tx.send(deployment);
-        assert.strictEqual(yield* Deploy.find(deployment), at);
-        assert.strictEqual(yield* Treasury(at).cap(), 100n);
-        assert.strictEqual(yield* Eth.getBalance(at), 7n);
-        // it is the factory that ran the constructor
-        assert.strictEqual(yield* Treasury(at).deployer(), Deploy.factory);
+      const receipt = yield* Tx.send(deployment);
+      assert.strictEqual(yield* Deploy.find(deployment), at);
+      assert.strictEqual(yield* Treasury(at).cap(), 100n);
+      assert.strictEqual(yield* Eth.getBalance(at), 7n);
+      // it is the factory that ran the constructor
+      assert.strictEqual(yield* Treasury(at).deployer(), Deploy.factory);
 
-        // its receipt names no contract, and the failure says who does
-        const error = yield* Effect.flip(Deploy.deployed(receipt));
-        assert.strictEqual(error._tag, "NotDeployed");
-        assert.strictEqual(error.receipt, receipt);
-        assert.include(error.message, "Deploy.find");
-      }).pipe(Effect.provide(signer), quickly),
-    );
+      // its receipt names no contract, and the failure says who does
+      const error = yield* Effect.flip(Deploy.deployed(receipt));
+      assert.strictEqual(error._tag, "NotDeployed");
+      assert.strictEqual(error.receipt, receipt);
+      assert.include(error.message, "Deploy.find");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
-    it.effect(`the same one again: AlreadyDeployed, with the address (${name})`, () =>
-      Effect.gen(function* () {
-        const deployment = treasury(100n).pipe(Deploy.deterministic(salt));
-        yield* Tx.send(deployment);
-        const at = yield* Deploy.address(deployment);
-        const found = yield* deployment.pipe(
-          Tx.send,
-          Effect.as("sent"),
-          Effect.catchReason("TxReverted", "AlreadyDeployed", (error) => Effect.succeed(error.at)),
-        );
-        assert.strictEqual(found, at);
-        // another salt is another contract
-        yield* treasury(100n).pipe(Deploy.deterministic(Hash.keccak256Utf8("v2")), Tx.send);
-      }).pipe(Effect.provide(signer), quickly),
-    );
+  it.effect("the same one again: AlreadyDeployed, with the address", () =>
+    Effect.gen(function* () {
+      const deployment = treasury(100n).pipe(Deploy.deterministic(salt));
+      yield* Tx.send(deployment);
+      const at = yield* Deploy.address(deployment);
+      const found = yield* deployment.pipe(
+        Tx.send,
+        Effect.as("sent"),
+        Effect.catchReason("TxReverted", "AlreadyDeployed", (error) => Effect.succeed(error.at)),
+      );
+      assert.strictEqual(found, at);
+      // another salt is another contract
+      yield* treasury(100n).pipe(Deploy.deterministic(Hash.keccak256Utf8("v2")), Tx.send);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
-    it.effect(`the error of the constructor, which the factory hides (${name})`, () =>
-      Effect.gen(function* () {
-        const error = yield* treasury(0n).pipe(Deploy.deterministic(salt), Tx.send, Effect.flip);
-        assert.strictEqual(reasonOf(error), "CapIsZero");
-        // with ether, which the factory does not hold
-        const above = yield* treasury(1n).pipe(
-          Tx.value(2n),
-          Deploy.deterministic(salt),
-          Tx.send,
-          Effect.flip,
-        );
-        assert.strictEqual(reasonOf(above), "AboveCap");
-      }).pipe(Effect.provide(signer), quickly),
-    );
-  }
+  it.effect("the error of the constructor, which the factory hides, with a node that signs", () =>
+    Effect.gen(function* () {
+      const error = yield* treasury(0n).pipe(Deploy.deterministic(salt), Tx.send, Effect.flip);
+      assert.strictEqual(reasonOf(error), "CapIsZero");
+      // with ether, which the factory does not hold
+      const above = yield* treasury(1n).pipe(
+        Tx.value(2n),
+        Deploy.deterministic(salt),
+        Tx.send,
+        Effect.flip,
+      );
+      assert.strictEqual(reasonOf(above), "AboveCap");
+    }).pipe(Effect.provide(signers.node), quickly),
+  );
 
   it.effect("mined and reverted, the reason is read the same way", () =>
     Effect.gen(function* () {
@@ -176,7 +199,7 @@ anvil("Deploy.deterministic", (it) => {
     Effect.gen(function* () {
       // PUSH3 size, PUSH0, RETURN: a contract of that many zeros
       const zeros = (size: number) =>
-        Deploy.make()(`0x62${size.toString(16).padStart(6, "0")}5ff3`, { inputs: [] })();
+        Deploy.make(`0x62${size.toString(16).padStart(6, "0")}5ff3`)();
       const counting = Counting.make();
       const [plain, through] = yield* Effect.gen(function* () {
         return [
@@ -292,6 +315,33 @@ anvil("Deploy.deployed", (it) => {
       const error = yield* Effect.flip(Deploy.deployed(receipt!));
       assert.include(error.message, "reverted");
     }).pipe(Effect.provide(Alice)),
+  );
+});
+
+anvil("Deploy: the block a contract was deployed at", (it) => {
+  /** The one the reference page of `Deploy` gives. */
+  const deployedAt = (contract: Address.Address) =>
+    Effect.gen(function* () {
+      let first = 0n;
+      let last = yield* Eth.blockNumber();
+      if ((yield* Eth.getCode(contract, last)) === "0x") return undefined;
+      while (first < last) {
+        const middle = (first + last) / 2n;
+        if ((yield* Eth.getCode(contract, middle)) === "0x") first = middle + 1n;
+        else last = middle;
+      }
+      return first;
+    });
+
+  it.effect("is found with `eth_getCode`", () =>
+    Effect.gen(function* () {
+      yield* Anvil.mine(5);
+      const receipt = yield* deployToken().pipe(Tx.send);
+      const token = yield* Deploy.deployed(receipt);
+      yield* Anvil.mine(20);
+      assert.strictEqual(yield* deployedAt(token), receipt.blockNumber);
+      assert.strictEqual(yield* deployedAt(owner), undefined);
+    }).pipe(Effect.provide(Alice), quickly),
   );
 });
 

@@ -1,13 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 
@@ -26,17 +25,12 @@ const http = (
     ),
   );
 
-/** An HTTP client to several nodes on chain 1: those that `answers` leaves out are silent. */
+/** Several nodes on chain 1: those that `answers` leaves out are silent. */
 const nodes = (answers: (host: string) => boolean) =>
-  Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request) => {
-      const { body } = request.body as { body: Uint8Array };
-      const answer = () =>
-        MockHttp.json(MockHttp.result(JSON.parse(new TextDecoder().decode(body)), "0x1"));
-      return answers(new URL(request.url).host)
-        ? Effect.sync(() => HttpClientResponse.fromWeb(request, answer()))
-        : Effect.never;
-    }),
+  MockFetch.make(({ body, url }) =>
+    answers(new URL(url).host)
+      ? Effect.sync(() => MockHttp.json(MockHttp.result(JSON.parse(body), "0x1")))
+      : Effect.never,
   );
 
 /** A WebSocket to a node that says its chain and nothing else, or that never opens. */
@@ -67,7 +61,7 @@ const webSocket = (opens: boolean, options?: Transport.SocketOptions) =>
     chain(1).pipe(Transport.webSocket("wss://node.test/k3y", { keepAlive: false, ...options })),
   ).pipe(
     Layer.provide(
-      Layer.succeed(Socket.WebSocketConstructor)(
+      Layer.succeed(Transport.WebSocketConstructor)(
         () => new Silent(opens) as unknown as globalThis.WebSocket,
       ),
     ),

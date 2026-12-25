@@ -108,6 +108,17 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.isBelow(code.length, 300);
   });
 
+  it("a program over HTTP or a WebSocket ships Effect's HTTP client when it names it, and only then", async () => {
+    const over = (transport: string) =>
+      bundled(`import { Transport } from ${entry("index")}; import { mainnet } from ${entry("chains")};
+        console.log(Transport.layer(mainnet.pipe(Transport.${transport}("https://node.example"))));`);
+    const client = /from "effect\/http\/HttpClient/;
+    for (const transport of ["http", "webSocket", "httpFromEnv"]) {
+      assert.notMatch(await over(transport), client, transport);
+    }
+    assert.match(await over("httpClient"), client);
+  });
+
   it("an application ships a constant and no error class beside it, even one that is a Schema", async () => {
     // A module as the package writes one: a constant, and an error class that is its own Schema.
     // The base of the class reads `Schema.String` and `Schema.Literals`: marked pure, the call

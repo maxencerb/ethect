@@ -222,7 +222,7 @@ its kind and its signature instead, `function then(uint256)`, and nothing is und
 | --- | --- |
 | `type: "function"`, by its `stateMutability` | [`Fn.view`, `Fn.pure`, `Fn.nonpayable` or `Fn.payable`](/reference/fn/view/) |
 | no output | a function that returns `void` |
-| one output | `output`: that value |
+| one output | `outputs: Abi.string`: that value |
 | several outputs, all with a name | `outputs`: an object by name |
 | several outputs, one without a name | a tuple |
 | `tuple` whose `components` all have a name | [`Abi.struct`](/reference/abi/struct/): an object |

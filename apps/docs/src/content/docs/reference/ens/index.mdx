@@ -37,7 +37,7 @@ const found = await program.pipe(Effect.provide(Names), Effect.runPromise);
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Ens.layer(options?)`](/reference/ens/layer/) | layer | ENS through its Universal Resolver, on the chain of the transport it is given. It needs the transport and a reader, which [`Transport.layer`](/reference/transport/layer/) gives, and an `HttpClient`, for offchain names and avatars. |
+| [`Ens.layer(options?)`](/reference/ens/layer/) | layer | ENS through its Universal Resolver, on the chain of the transport it is given. It needs the transport and a reader, which [`Transport.layer`](/reference/transport/layer/) gives. |
 | [`Ens.address(name, options?)`](/reference/ens/address/) | function | The address a name points to. |
 | [`Ens.name(address, options?)`](/reference/ens/name/) | function | The primary name of an address, checked to point back to it. |
 | [`Ens.text(name, key)`](/reference/ens/text/) | function | A text record of a name. |
@@ -152,7 +152,7 @@ sent:
 | --- | --- |
 | the address of the contract that asks | the URL of your node |
 | the call that contract wants answered: it holds the name, and the record asked for | your account, unless it is the address being looked up |
-| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, or a trace header: the ones Effect's client writes by default are turned off for these requests |
+| what an HTTP request always carries: your IP address, and what a [`fetch` you gave](/reference/transport/http/#a-fetch-of-your-own) adds to every request | a cookie, or a trace header |
 
 The request is a `GET` of the gateway's URL with `{sender}` and `{data}` replaced, or a `POST`
 of `{ "data", "sender" }` as JSON when the URL has no `{data}`.

@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import * as Service from "../harness/safeService.ts";
@@ -38,27 +38,13 @@ describe("guides/send-from-a-safe, server.ts", () => {
     Effect.gen(function* () {
       const service = Service.make([alice.address]);
       // what the server asks is asked of the service
-      vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
-        Effect.gen(function* () {
-          const method = init.method === "POST" ? "POST" : "GET";
-          const response = yield* HttpClient.execute(
-            HttpClientRequest.make(method)(url, {
-              headers: init.headers as Record<string, string>,
-            }).pipe(
-              typeof init.body === "string"
-                ? HttpClientRequest.bodyText(init.body, "application/json")
-                : (request) => request,
-            ),
-          );
-          return new Response(yield* response.text, { status: response.status });
-        }).pipe(Effect.provide(service.layer), Effect.runPromise),
-      );
+      const served = yield* FetchHttpClient.Fetch.pipe(Effect.provide(service.layer));
+      vi.stubGlobal("fetch", served);
       // and what the page asks is asked of the server
       const Page = SafeQueue.layer({
         url: "https://example.com/safe",
         apiKey: Redacted.make("never-sent"),
       }).pipe(
-        Layer.provide(FetchHttpClient.layer),
         Layer.provide(
           Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
             safeQueue(new Request(input as string, init), "the-key"),
@@ -126,7 +112,6 @@ describe("guides/send-from-a-safe, server.ts", () => {
         ),
       );
       const Page = SafeQueue.layer({ url: "https://example.com/safe" }).pipe(
-        Layer.provide(FetchHttpClient.layer),
         Layer.provide(
           Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
             safeQueue(new Request(input as string, init), "the-key"),

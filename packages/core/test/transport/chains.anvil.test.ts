@@ -1,7 +1,5 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Block, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -17,7 +15,7 @@ const Chains = Layer.unwrap(
       mainnet.pipe(Transport.webSocket(node.wsUrl)),
     ]),
   ),
-).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
+);
 
 anvil("Transport.chains", (it) => {
   it.effect("puts a program on the node of its chain", () =>

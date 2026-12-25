@@ -10,7 +10,7 @@ on.
 
 ## Usage
 
-```ts {5-7,18}
+```ts
 import { Effect } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
@@ -46,7 +46,7 @@ catches, and returns the amounts. Read off
 that ABI, its call is a write, and `yield*` does not compile. Said to have no side effects, its
 call is a read: an effect, batched, merged and kept like a view's.
 
-```ts {12-15,18-24}
+```ts
 import { Abi, Address, Fn } from "@ethect/core";
 
 const QuoterV2 = Abi.parse([
@@ -89,10 +89,10 @@ To say it of a function inside its contract, so that `Quoter(quoter).quoteExactI
 reads, use [`Contract.rules`](/reference/contract/rules/#a-function-that-writes-and-leaves-nothing-behind).
 [Read many things at once](/guides/reading/#quotes) reads a hundred quotes in one request.
 
-```ts {6,8,11}
+```ts
 import { Fn, Erc20 } from "@ethect/core";
 
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 
 // @ts-expect-error a view has nothing to say about side effects
 Fn.rules(Erc20.balanceOf, { sideEffects: false });
@@ -116,7 +116,7 @@ what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the loo
 | `"Infinity"` | The answer holds at every block. The key of such a function has no block |
 | `(exit) => …` | Decided by the answer, a revert included: a pool once made, a market that exists |
 
-```ts {5-11,15-17}
+```ts
 import { Exit } from "effect";
 import { Erc4626, Fn } from "@ethect/core";
 
@@ -159,7 +159,7 @@ function said to have no side effects.
 [`Fn.RulesBy`](#types) and [`Fn.ReadAs`](#types). So passed bare to a function of your own, it
 keeps its types. A function that names its return type writes `Fn.ReadAs<M>[M]`:
 
-```ts {14}
+```ts
 import { Fn } from "@ethect/core";
 
 // a minute, for any function that reads:
@@ -192,7 +192,7 @@ it is not read, so a read rule means nothing for it.
 
 A function generic over the function it takes can call it:
 
-```ts {11}
+```ts
 import { Fn } from "@ethect/core";
 
 // a minute, for any function that reads and answers a bigint
@@ -246,7 +246,7 @@ says nothing of the cache.
 | `timeToLive` | `Duration.Input \| ((exit: Exit<A, E>) => Duration.Input)` | how long an answer holds after it is read. Without one, nothing is kept: a `cache` that says only `capacity` is still a rule, and shares a read on its way |
 | `capacity` | `number` | answers kept, per chain. Past it, the answer read the longest ago leaves first. Default 1,000. `0` keeps none in memory, and reads on their way are still shared |
 
-```ts {5}
+```ts
 import type { Erc20, Fn } from "@ethect/core";
 
 // the rules `Erc20.balanceOf` takes:
