@@ -19,8 +19,8 @@ export const ether = (wei: bigint): string => {
  *
  * ```text
  * to an account that is not there yet   183,600   its state (EIP-8037). 25,000 before the fork
- * that was not read before                2,600   and as much for the code a key delegates to
- * with a value                            9,000
+ * that was not read before                3,000   and as much for the code a key delegates to
+ * with a value                           11,300   2,300 of them for what it runs (EIP-8038)
  * ```
  *
  * That is under 200,000. The rest is for a fork that raises one of them: look at it again then.
