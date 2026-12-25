@@ -10,18 +10,11 @@ const url = import.meta.env["VITE_RPC_URL"];
 const network = import.meta.env.DEV ? anvil : mainnet;
 const chain = url ? network.pipe(Transport.http(url, { timeout: "10 seconds" })) : network;
 
-const Network = Transport.layer(chain);
-
-/**
- * The wallets that are installed, and the signer of the one that is connected. A cookie remembers it
- * for the next visit.
- */
-const Wallet = Connection.page({ wallets: Wallets.browser });
-
-// The page is a layer too. What it needs of a chain and of a wallet are the layers below it.
+// The page is a layer too. What it needs of a wallet and of a chain are the layers below it.
 BrowserHost.mount(Pay, {}, document.getElementById("app")!).pipe(
-  Layer.provide(Wallet),
-  Layer.provide(Network),
+  // The wallets that are installed, and the one that is connected, also at the next visit.
+  Layer.provide(Connection.page({ wallets: Wallets.browser })),
+  Layer.provide(Transport.layer(chain)),
   Layer.launch,
   Effect.runFork,
 );
