@@ -10,6 +10,9 @@ export type Codec = Schema.Codec<any, any, never, never>;
 /**
  * Encodes the params of `method`, failing with a {@link CodecError}. `said` puts the schema's
  * message in the words of the method.
+ *
+ * To encode is to decode with the schema turned around: a decoder does it, built on the first call
+ * and checking every digit. What it does not take is encoded by Schema, which says what is wrong.
  */
 export const encodeParams = <S extends Codec>(
   method: string,
@@ -17,14 +20,19 @@ export const encodeParams = <S extends Codec>(
   said?: (message: string, params: S["Type"]) => string,
 ) => {
   const encode = Schema.encodeEffect(schema);
-  return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> =>
-    Effect.mapError(encode(params), (cause) => {
+  let write: Decoder.Decoder | undefined;
+  return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> => {
+    write ??= Decoder.read(SchemaAST.flip(schema.ast), "strict");
+    const value = write(params);
+    if (value !== Decoder.invalid) return Effect.succeed(value);
+    return Effect.mapError(encode(params), (cause) => {
       if (said !== undefined) {
         // `message` is a getter of the class: the issue stays as Schema made it
         Object.defineProperty(cause, "message", { value: said(cause.message, params) });
       }
       return new CodecError({ method, on: "params", value: params, cause });
     });
+  };
 };
 
 /**
@@ -41,13 +49,11 @@ export const encodeParams = <S extends Codec>(
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
-  const compiled: { [Check in Hex.Check]?: Decoder.Decoder | undefined } = {};
+  const readers: { [Check in Hex.Check]?: Decoder.Decoder } = {};
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
     Effect.withFiber((fiber) => {
       const check = fiber.getRef(Hex.Check);
-      if (!(check in compiled)) compiled[check] = Decoder.compile(schema.ast, check);
-      const decoder = compiled[check];
-      const value = decoder === undefined ? Decoder.invalid : decoder(result);
+      const value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
       if (value !== Decoder.invalid) return Effect.succeed(value);
       return Effect.mapError(
         decode(result),
@@ -91,7 +97,7 @@ const tuple = <Params extends ReadonlyArray<Codec>>(params: Params): Schema.Tupl
 export const trimEnd = (args: ReadonlyArray<unknown>): ReadonlyArray<unknown> => {
   let length = args.length;
   while (length > 0 && args[length - 1] === undefined) length--;
-  return length === args.length ? args : args.slice(0, length);
+  return args.slice(0, length);
 };
 
 /** `it takes 2 parameters`, or `it takes 1 or 2 parameters` when some may be left out. */
