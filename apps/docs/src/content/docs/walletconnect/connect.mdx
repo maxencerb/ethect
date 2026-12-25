@@ -63,6 +63,11 @@ import { WalletConnect } from "@ethect/walletconnect";
 const quick = WalletConnect.connect({ timeout: "1 minute" });
 ```
 
+### One code, one phone
+
+The relay gives your proposal to the first wallet that scans the code. A second phone that scans the same
+one sees nothing: show it a new code.
+
 ### When the page closes meanwhile
 
 On a phone, the browser may close your page while the user is in the wallet. The code is kept in the
