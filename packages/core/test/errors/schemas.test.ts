@@ -689,6 +689,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       UnknownChain: { _tag: "UnknownChain" },
       Disconnected: { _tag: "Disconnected" },
       InvalidKey: { _tag: "InvalidKey" },
+      MissingKey: { _tag: "MissingKey", variable: "PRIVATE_KEY" },
       UnknownBatch: { _tag: "UnknownBatch" },
       MissingNonce: { _tag: "MissingNonce", nonce: 0 },
       Unknown: { _tag: "Unknown" },

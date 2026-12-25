@@ -7,6 +7,7 @@ import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
 import { named, reveal, sealing, type Url } from "./url.ts";
+import { constructing } from "./webSocketConstructor.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
@@ -54,21 +55,30 @@ const sealed =
 export const layer = (
   url: Url,
   options?: SocketTransport.Options,
-): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
+): Layer.Layer<Transport | Subscriptions> =>
   SocketTransport.layer(Framing.messages, named(url), { keepAlive: "30 seconds", ...options }).pipe(
     // asked for at each connection: a secret URL is unwrapped there, and nowhere else
-    Layer.provide(Socket.layerWebSocket(Effect.sync(() => reveal(url)))),
+    Layer.provide(constructing(Socket.layerWebSocket(Effect.sync(() => reveal(url))))),
     sealed(url),
   );
+
+/** How the URL of a WebSocket starts. */
+export const schemes = "wss://, or ws://";
+
+const connector = located({
+  verb: "Transport.webSocket",
+  schemes,
+  // no chain has a public URL of a WebSocket that is used for it
+  instead: () => "use Transport.http",
+});
 
 /**
  * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
  * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
- * seconds unless told otherwise.
+ * seconds unless told otherwise. It needs nothing else.
  *
- * The WebSocket implementation comes from context: provide
- * `Socket.layerWebSocketConstructorGlobal` where a global `WebSocket` exists
- * (browsers, Node 22+, Bun, Deno), or a constructor from the platform package.
+ * The connection is a `WebSocket` of the platform, which browsers, Node 22, Bun and Deno have. The
+ * reference `Transport.WebSocketConstructor`, given to the layer, makes another in its place.
  *
  * A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
  * holds it, host included.
@@ -76,12 +86,5 @@ export const layer = (
 export const webSocket = (
   url: Url,
   options?: SocketTransport.Options,
-): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
+): Connector<never, Transport | Subscriptions> =>
   connector(url, layer(url, options), options?.timeout);
-
-const connector = located({
-  verb: "Transport.webSocket",
-  schemes: "wss://, or ws://",
-  // no chain has a public URL of a WebSocket that is used for it
-  instead: () => "use Transport.http",
-});

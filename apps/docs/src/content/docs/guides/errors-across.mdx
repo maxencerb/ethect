@@ -330,8 +330,8 @@ export const Node = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-- **Read the URL with `Config.Redacted`.** A failure of a `Redacted` URL names it
-  `<redacted>`: its message, the body of an `HttpStatus`, nothing holds it. The host of a plain
+- **Read the URL with `Transport.httpFromEnv`.** A failure names it by its variable,
+  `<redacted:RPC_URL>`: its message, the body of an `HttpStatus`, nothing holds it. The host of a plain
   string URL is in the message.
 - **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
   client and the system, which can contain an internal address.

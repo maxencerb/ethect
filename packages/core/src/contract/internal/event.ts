@@ -9,7 +9,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Wire from "../../rpc/shapes/chain/Log.ts";
 import type * as Ev from "../Ev.ts";
 import { type Fields, fieldsOf } from "./fields.ts";
-import { hashOf, signatureOf } from "./signature.ts";
+import { Signature } from "./signature.ts";
 
 /** The key under which an event class holds its definition. */
 export const TypeId = "~@ethect/core/Ev";
@@ -45,9 +45,17 @@ export const define = (name: string, written: Written): Definition => {
     const kept = names.filter((_, index) => isIndexed(types[index]!) === indexed);
     return { names: kept, types: kept.map((field) => written[field]!) };
   };
-  const signature = signatureOf(name, types.map(declared));
-  const topic = hashOf(signature);
-  return { name, signature, topic, indexed: only(true), data: only(false), refused };
+  const known = new Signature(name, types.map(declared));
+  return {
+    name,
+    signature: known.text,
+    get topic() {
+      return known.topic;
+    },
+    indexed: only(true),
+    data: only(false),
+    refused,
+  };
 };
 
 /** The definition of an event class. None for a class that `Ev.make` did not build. */

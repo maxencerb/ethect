@@ -1,6 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Layer, type Option } from "effect";
-import type { HttpClient } from "effect/http";
 import {
   Address,
   type Call,
@@ -53,9 +52,9 @@ describe("the types of Ens", () => {
     void Ens.text("vitalik.eth");
   });
 
-  it("the layer needs a transport of its own, a reader and an HTTP client, and cannot fail to be built", () => {
+  it("the layer needs a transport of its own and a reader, and cannot fail to be built", () => {
     expectTypeOf(Ens.layer()).toEqualTypeOf<
-      Layer.Layer<Ens.Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader>
+      Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader>
     >();
     expectTypeOf(Ens.layer).toBeCallableWith({
       resolver: user,

@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Context, Effect, Exit, Layer, Option, PubSub, Stream } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
 import { mainnet as ethereum } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Block, Chain, Erc20, Transport, TransportError } from "../../src/index.ts";
@@ -12,6 +11,7 @@ import { askedOnce } from "../harness/askedOnce.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 
 /** A node as a transport's layer, which notes how many times it is built and closed. */
 const transportOf = (node: MockChain.MockChain) => {
@@ -58,19 +58,13 @@ const twoChains = () => {
 /** An HTTP server that answers as a node of `node` does, and notes the URLs it was asked at. */
 const serving = (node: MockChain.MockChain) => {
   const urls: Array<string> = [];
-  const decoder = new TextDecoder();
-  const layer = Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        urls.push(request.url);
-        const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
-        const result = node.answer(body.method, body.params);
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result })),
-        );
-      }),
-    ),
+  const layer = MockFetch.make((request) =>
+    Effect.sync(() => {
+      urls.push(request.url);
+      const body = JSON.parse(request.body);
+      const result = node.answer(body.method, body.params);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
+    }),
   );
   return { urls, layer };
 };
@@ -602,9 +596,11 @@ describe("Transport.fromChains", () => {
 
   it.effect("a name and two balances: four requests, and six when the names have a node", () =>
     Effect.gen(function* () {
-      const http = Layer.succeed(HttpClient.HttpClient)(
-        HttpClient.make(() => Effect.die("no gateway is asked")),
-      );
+      let gateways = 0;
+      const http = MockFetch.make(() => {
+        gateways++;
+        return Effect.die("no gateway is asked");
+      });
       /** What the nodes of mainnet and Base are asked, with the names on the transport given. */
       const asked = Effect.fnUntraced(function* (
         namesOn: (
@@ -637,6 +633,7 @@ describe("Transport.fromChains", () => {
           ),
         );
         assert.deepStrictEqual([onMainnet, onBase], [1_500_000n, 1_500_000n]);
+        assert.strictEqual(gateways, 0);
         return [one, two].map((node) => node.requests.map(({ method }) => method));
       });
 

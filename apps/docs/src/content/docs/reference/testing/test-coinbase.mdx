@@ -151,7 +151,7 @@ const approvesAndLeaves = (
 
 | Member | Type | Does |
 | --- | --- | --- |
-| `layer` | `Layer<Popup \| HttpClient>` | The popup, and the nodes the wallet names. For [`CoinbaseWallet.onPopup`](/reference/coinbase/#onpopup). |
+| `layer` | `Layer<Popup>` | The popup, and the nodes the wallet names. For [`CoinbaseWallet.onPopup`](/reference/coinbase/#onpopup). |
 | `wallet` | [`TestWallet`](/reference/testing/test-wallet/#returns) | The wallet behind the popup: its `requests`, its accounts, its chain. |
 | `opened` | `Effect<number>` | How many popups were opened. |
 | `block(blocked)` | `Effect<void>` | With `true`, the browser blocks every popup from now on. With `false`, it lets them open again. |
@@ -236,6 +236,6 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
     <Request to="program" method='"PopupUnload"'>the popup is closed</Request>
   </Phase>
   <Phase when="`wallet_getCallsStatus`, or a read through the provider">
-    <Request to="node" label="Transport">asked through the `HttpClient` of `coinbase.layer`: no network</Request>
+    <Request to="node" label="Transport">asked through the `fetch` of `coinbase.layer`: no network</Request>
   </Phase>
 </Requests>
