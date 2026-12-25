@@ -1,8 +1,18 @@
-import { Clock, type Context, Duration, Effect, Exit, Layer, Option, type Tracer } from "effect";
+import {
+  Clock,
+  type Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  type Tracer,
+} from "effect";
 import type * as Fiber from "effect/Fiber";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { type Answered, asking, inSpan } from "../internal/fetch.ts";
+import { type Answered, asking, inSpan, leadsTo, notFollowed } from "../internal/fetch.ts";
 import type * as Chain from "../chain/Chain.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Connector, located } from "./connector.ts";
@@ -61,9 +71,10 @@ export interface Posting {
 export interface Posted {
   readonly status: number;
   readonly retryAfter: string | null | undefined;
+  /** Empty for a redirect: its page would repeat the URL it leads to. */
   readonly text: string;
-  /** Whether another address answered, where the one that was asked sent the request to. */
-  readonly redirected?: boolean;
+  /** Where it leads, for a redirect that was not followed: see `leadsTo`. */
+  readonly elsewhere: string | undefined;
 }
 
 /** A way to post: `fetch`, or the `HttpClient` of the program. It fails with what it met. */
@@ -73,15 +84,20 @@ export interface Post {
   readonly isUntraced?: (fiber: Fiber.Fiber<unknown, unknown>, url: string | URL) => boolean;
 }
 
-/** Posts with `fetch`. */
-export const fetching: Effect.Effect<Post> = Effect.map(asking, (ask) => ({
+/** Posts with `fetch`. A redirect is not followed, unless `FetchHttpClient.RequestInit` says so. */
+export const fetching: Effect.Effect<Post> = Effect.map(asking({ redirect: "manual" }), (ask) => ({
   send: (url, posting) =>
-    ask(url, { method: "POST", ...posting }, async (response) => ({
-      status: response.status,
-      retryAfter: response.headers.get("retry-after"),
-      text: await response.text(),
-      redirected: response.redirected,
-    })),
+    ask(url, { method: "POST", ...posting }, async (response) => {
+      const { headers, status } = response;
+      const elsewhere = leadsTo(status, headers.get("location"), url);
+      const retryAfter = headers.get("retry-after");
+      if (elsewhere === undefined) {
+        return { status, retryAfter, elsewhere, text: await response.text() };
+      }
+      // nobody reads it: the connection is free again
+      await response.body?.cancel();
+      return { status, retryAfter, elsewhere, text: "" };
+    }),
 }));
 
 /** What came back, as JSON, and the failure of whatever in it is not a JSON-RPC answer. */
@@ -102,17 +118,14 @@ const traceOf = ({ parent, sampled, spanId, traceId }: Tracer.Span) => ({
  * The failure of an answer that is none, in words that say what came. They are added once `failure`
  * is sealed: they start as its body does, and a key that was cut in two is found no more.
  */
-const saying = (failure: Error, redirected: boolean | undefined): Error => {
+const saying = (failure: Error): Error => {
   if (failure._tag === "RpcError") return failure;
   const { cause, message, reason } = failure;
   const said = reason._tag === "HttpStatus" ? JsonRpc.startOf(reason.body) : "";
-  const moved = redirected
-    ? ". The server redirected the request, and a redirect may drop its body: give the URL it leads to"
-    : "";
-  if (said === "" && moved === "") return failure;
+  if (said === "") return failure;
   return new TransportError({
     reason,
-    message: `${message}${said === "" ? "" : `: ${said}`}${moved}`,
+    message: `${message}: ${said}`,
     // a failure that had no cause gets none
     ...(cause === undefined ? {} : { cause }),
   });
@@ -139,6 +152,7 @@ export const over = <R>(
       const { isUntraced, send: sent } = yield* posting;
       const seal = sealing(url, options.headers);
       const name = named(url);
+      // the key of a secret URL may be in the host it leads to
       let nextId = 0;
 
       // Sends a request and returns what came back as JSON, with the failure of whatever in it
@@ -159,7 +173,7 @@ export const over = <R>(
             }),
           );
         });
-        const { redirected, status, text } = answer;
+        const { elsewhere, status, text } = answer;
         // An error status, kept with whatever error the body holds.
         const http =
           status >= 200 && status < 300
@@ -173,10 +187,12 @@ export const over = <R>(
                 ? JsonRpc.malformed(text)
                 : new TransportError({
                     reason: { _tag: "HttpStatus", body: text, ...http },
-                    message: `${name} answered with HTTP status ${status}`,
+                    message:
+                      elsewhere === undefined
+                        ? `${name} answered with HTTP status ${status}`
+                        : `${name} ${notFollowed(elsewhere, Redacted.isRedacted(url))}`,
                   }),
             ),
-            redirected,
           ));
         answered(status, unanswered);
         const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
@@ -252,10 +268,10 @@ export const over = <R>(
         for (const element of json) {
           const message = read(element);
           if (message._tag === "Answer") {
-            byId.set(String(message.id), Exit.mapError(message.outcome, seal));
+            byId.set(JsonRpc.keyOf(message.id), Exit.mapError(message.outcome, seal));
           }
           if (message._tag === "Unreadable") {
-            byId.set(String(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
+            byId.set(JsonRpc.keyOf(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
           }
         }
         return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
@@ -360,7 +376,8 @@ const connector = located({
  * into: `base.pipe(Transport.http(url))`. It needs nothing else.
  *
  * Another `fetch` is given with Effect's reference `FetchHttpClient.Fetch`, around the request or
- * to the layer. {@link httpClient} posts with an `HttpClient` of your own instead.
+ * to the layer. {@link httpClient} posts with an `HttpClient` of your own instead. A redirect is a
+ * failure, and is followed when `FetchHttpClient.RequestInit` says `redirect: "follow"`.
  *
  * A request has the header `content-type`, and those of `headers`. Each is a span, `POST`, with
  * the host, the port and the HTTP status, and never the URL. A failure names a `url` by its host.

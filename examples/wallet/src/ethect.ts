@@ -24,12 +24,13 @@ const metadata = {
 };
 
 /** What apps reach the wallet through: a relay on this machine, or the one all apps are on. */
-const relay = DEV
-  ? Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })
-  : Relay.reown({ projectId: VITE_REOWN_PROJECT_ID ?? "" });
-
-/** The page has the relay too, to say when it is away. */
-const Apps = Wallet.onRelay({ metadata }).pipe(Layer.provideMerge(Relay.acrossTabs(relay)));
+const Apps = DEV
+  ? Wallet.onRelay({ metadata }).pipe(
+      Layer.provideMerge(
+        Relay.acrossTabs(Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })),
+      ),
+    )
+  : Wallet.layer({ metadata, projectId: VITE_REOWN_PROJECT_ID ?? "" });
 
 /** The wallet, once its key is known. */
 const layer = (key: Redacted.Redacted<string>) =>

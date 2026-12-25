@@ -5,7 +5,7 @@
  */
 import { Clock, Deferred, Effect, Ref, Result, Semaphore } from "effect";
 import { attributesOf } from "../transport/url.ts";
-import { type Ask, askingInSpan } from "./fetch.ts";
+import { type Ask, askingInSpan, leadsTo } from "./fetch.ts";
 
 /** How long a server has to answer, its body included, in seconds. */
 const TIMEOUT = 10;
@@ -23,9 +23,6 @@ const MAX_REQUESTS = 256;
 
 /** How many requests a layer has on their way, those of all its lookups together. */
 const MAX_AT_ONCE = 16;
-
-/** What `fetch` says of a server that is down, and of one that redirects, is the same failure. */
-const UNREACHED = "it cannot be reached, or it answered with a redirect";
 
 /** What a lookup may still ask of servers. */
 interface Budget {
@@ -168,7 +165,7 @@ const exchange = (
   { ask, budget }: Http,
   url: string,
   body: unknown,
-  redirect: "error" | "follow",
+  redirect: "manual" | "follow",
 ): Effect.Effect<Answer, string> =>
   ask(attributesOf(url))(
     url,
@@ -181,13 +178,23 @@ const exchange = (
         body: JSON.stringify(body),
       }),
     },
-    async (response, signal) =>
-      Result.map(await textOf(response, budget.bytes, signal), (body): Answer => {
-        const type = response.headers.get("content-type") ?? "";
-        return { status: response.status, json: type.startsWith("application/json"), body };
-      }),
+    async (response, signal): Promise<Result.Result<Answer, string>> => {
+      const { headers, status } = response;
+      const elsewhere = leadsTo(status, headers.get("location"), url);
+      if (elsewhere !== undefined) {
+        await response.body?.cancel();
+        return Result.fail(
+          `it redirects${elsewhere === "" ? "" : ` to ${elsewhere}`}, and is not followed`,
+        );
+      }
+      return Result.map(await textOf(response, budget.bytes, signal), (body) => ({
+        status,
+        json: (headers.get("content-type") ?? "").startsWith("application/json"),
+        body,
+      }));
+    },
   ).pipe(
-    Effect.mapError(() => UNREACHED),
+    Effect.mapError(() => "it cannot be reached"),
     Effect.flatMap(Effect.fromResult),
   );
 
@@ -212,7 +219,7 @@ export const send: (
   url: string,
   options?: { readonly body?: unknown; readonly redirect?: "follow" },
 ) => Effect.Effect<Answer, string> = Effect.fnUntraced(function* (http, url, options) {
-  const { body, redirect = "error" } = options ?? {};
+  const { body, redirect = "manual" } = options ?? {};
   const reason = refused(url, http.hosts);
   if (reason !== undefined) return yield* Effect.fail(reason);
   yield* spend(http.budget.requests);

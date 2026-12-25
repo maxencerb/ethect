@@ -85,18 +85,11 @@ export const useWallets = () => useStream(Wallets.changes, []);
 export const useConnection = (initial: Connection.State) =>
   useStream(Connection.changes, initial);
 ```
-```ts title="server.ts" {8-11,14-24,26,30-32,39-42,67-71}
+```ts title="server.ts" {7-16,18,22-24,31-34,59-63}
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
-
-// A node that sends the server elsewhere fails:
-// no redirect is followed.
-const Direct = Layer.succeed(FetchHttpClient.RequestInit)({
-  redirect: "error",
-});
 
 // 1. As long as the server: its nodes, and the names, on the same mainnet.
 const Nodes = Ens.layer().pipe(
@@ -108,7 +101,6 @@ const Nodes = Ens.layer().pipe(
       base,
     ]),
   ),
-  Layer.provide(Direct),
 );
 
 const server = ManagedRuntime.make(Nodes);

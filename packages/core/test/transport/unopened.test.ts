@@ -2,19 +2,23 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
-import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import * as MockSocket from "../harness/mockSocket.ts";
 import { alone } from "../harness/transports.ts";
 
 // Why a socket that does not open, or does not last, is not there: as much as the platform tells.
 
-/** What a call fails with over a `WebSocket` whose events are those `fail` gives it. */
-const failing = (fail: (socket: EventTarget) => void) => {
+/** What a call fails with over a `WebSocket` whose events are those `fail` gives it, and the next. */
+const failingTwice = (
+  fail: (socket: EventTarget) => void,
+  onSend: (socket: EventTarget) => void = () => {},
+) => {
   class Failing extends EventTarget {
     readyState = 0;
+    send() {
+      onSend(this);
+    }
     constructor() {
       super();
       queueMicrotask(() => {
@@ -28,11 +32,13 @@ const failing = (fail: (socket: EventTarget) => void) => {
   const given = Layer.succeed(Transport.WebSocketConstructor)(
     () => new Failing() as unknown as WebSocket,
   );
-  return Eth.chainId().pipe(
-    Effect.flip,
+  return Effect.all([Effect.flip(Eth.chainId()), Effect.flip(Eth.chainId())]).pipe(
     Effect.provide(alone(Transport.webSocket("wss://node.test/k3y")).pipe(Layer.provide(given))),
   );
 };
+
+const failing = (fail: (socket: EventTarget) => void) =>
+  Effect.map(failingTwice(fail), ([first]) => first);
 
 const event = (type: string, fields: object) => Object.assign(new Event(type), fields);
 
@@ -92,24 +98,17 @@ describe("a WebSocket that does not open", () => {
 describe("a WebSocket that closes", () => {
   it.effect("says the code and the words of the server, to the call it had and to the next", () =>
     Effect.gen(function* () {
-      const node = MockSocket.make((_, node) => {
-        node.drop(
-          new Socket.SocketError({
-            reason: new Socket.SocketCloseError({ code: 1008, closeReason: "rate limited" }),
-          }),
-        );
-      });
-      const [first, next] = yield* Effect.all([
-        Effect.flip(Eth.chainId()),
-        Effect.flip(Eth.chainId()),
-      ]).pipe(Effect.provide(alone(Transport.ipc()).pipe(Layer.provide(node.layer))));
+      const [first, next] = yield* failingTwice(
+        (socket) => socket.dispatchEvent(new Event("open")),
+        (socket) => socket.dispatchEvent(event("close", { code: 1008, reason: "rate limited" })),
+      );
       assert.strictEqual(
         message(first),
         "The socket closed before the node answered: closed with 1008: rate limited",
       );
       assert.strictEqual(
         message(next),
-        "The node cannot be reached: the last connection closed soon after it opened, closed with 1008: rate limited",
+        "node.test cannot be reached: the last connection closed soon after it opened, closed with 1008: rate limited",
       );
     }),
   );
