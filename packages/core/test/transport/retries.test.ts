@@ -229,6 +229,10 @@ describe("Transport.Retries, and what is never sent twice", () => {
     "trace_replayTransaction",
     "debug_traceCall",
     "debug_getRawBlock",
+    // what the bundlers add to those of the standard
+    "pimlico_getUserOperationGasPrice",
+    "pimlico_getUserOperationStatus",
+    "rundler_getUserOperationGasPrice",
   ])("%s reads: it is asked again", (method) =>
     Effect.gen(function* () {
       const a = node(() => Effect.fail(down));
@@ -258,6 +262,8 @@ describe("Transport.Retries, and what is never sent twice", () => {
     "debug_setHead",
     "debug_getUnknown",
     "debug_traceUnknown",
+    "pimlico_sendUserOperationNow",
+    "rundler_unknown",
     // and what ends as the methods of filters do
     "eth_unknownFilter",
     "acme_newFilter",

@@ -90,7 +90,7 @@ export const deposit = (
     ]);
   });
 ```
-```ts title="gas.ts" {38-39,52-53}
+```ts title="gas.ts" {39-40,53-54}
 // On your server, at /api/gas.
 import { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -121,6 +121,7 @@ const questions = new Set<unknown>([
   "eth_chainId",
   "eth_getUserOperationReceipt",
   "eth_getUserOperationByHash",
+  "pimlico_getUserOperationStatus",
   "pimlico_getUserOperationGasPrice",
   "rundler_getUserOperationGasPrice",
 ]);

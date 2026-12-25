@@ -3,9 +3,9 @@ title: The methods of a bundler (BundlerRpc)
 description: What an ERC-4337 bundler serves (ERC-7769). Send a user operation, estimate its gas, follow it, and ask for the fees the bundler takes.
 ---
 
-What an ERC-4337 bundler serves ([ERC-7769](https://eips.ethereum.org/EIPS/eip-7769)), and the
-two methods open bundlers add for their fees. To send from a smart account you need none of
-them: see the [guide](/guides/smart-accounts/).
+What an ERC-4337 bundler serves ([ERC-7769](https://eips.ethereum.org/EIPS/eip-7769)), and three
+methods that open bundlers add. To send from a smart account you need none of them: see the
+[guide](/guides/smart-accounts/).
 
 ```ts {8,11}
 import { Effect } from "effect";
@@ -34,6 +34,7 @@ request to it. Without it, the request goes to your node, which often does not h
 | [`getUserOperationReceipt`](#getuseroperationreceipt) | `UserOperation.OperationReceipt \| null` | What became of an operation. |
 | [`getUserOperationByHash`](#getuseroperationbyhash) | `UserOperation.Found \| null` | An operation, and where it is. |
 | [`supportedEntryPoints`](#supportedentrypoints) | `Address[]` | The entry points the bundler sends to. |
+| [`pimlicoStatus`](#pimlicostatus) | `{ status, transactionHash }` | Where Alto has an operation. |
 | [`pimlicoGasPrice`](#pimlicogasprice) | three `UserOperation.Fees` | The fees Alto takes. |
 | [`rundlerGasPrice`](#rundlergasprice) | `{ suggested }` | The fees Rundler suggests. |
 | [`chainId`](/rpc/eth/chain-id/) | `number` | The same as `Eth.chainId`. |
@@ -92,7 +93,8 @@ An operation by its hash, and where it is.
 - **Parameters:** `hash` (`Hash`).
 - **Returns:** `UserOperation.Found | null`. The three fields of its block are `null` while it is
   pending.
-- Some bundlers answer `null` for a pending operation: Alto does.
+- Some bundlers answer `null` for a pending operation: Alto does. Ask it
+  [`pimlicoStatus`](#pimlicostatus).
 
 ## supportedEntryPoints
 
@@ -102,9 +104,44 @@ The entry points the bundler sends operations to, the one it prefers first.
 - **Parameters:** none.
 - **Returns:** `ReadonlyArray<Address>`.
 
+## pimlicoStatus
+
+Where Alto, the bundler of Pimlico, has an operation. No standard has this method.
+
+```ts {8}
+import { Effect } from "effect";
+import type { Hash } from "@ethect/core";
+import { Bundler } from "@ethect/core/erc4337";
+import { BundlerRpc } from "@ethect/core/rpc";
+
+const sentIn = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const { status, transactionHash } = yield* BundlerRpc.pimlicoStatus(hash);
+    return status === "submitted" ? transactionHash : null;
+  }).pipe(Bundler.ask);
+// "0x9bd0…2ac3"
+```
+
+- **JSON-RPC:** `pimlico_getUserOperationStatus`
+- **Parameters:** `hash` (`Hash`).
+- **Returns:** `{ status, transactionHash }`. The hash is `null` until a bundle has the operation, and
+  another bundle can take its place.
+
+| `status` | The operation |
+| --- | --- |
+| `queued` | waits for the one before it, by its nonce |
+| `not_submitted` | waits for a bundle |
+| `submitted` | is in a transaction that no block has yet |
+| `included` | is in a block |
+| `reverted`, `failed` | its transaction is in a block and reverted, or could not be read |
+| `rejected` | was given up |
+| `not_found` | is unknown: it was refused at once, an hour has passed, Alto was started again, or another bundler has it |
+
+[`Tx.wait`](/reference/tx/wait/) asks it before it says that an operation is lost.
+
 ## pimlicoGasPrice
 
-The fees that Alto, the bundler of Pimlico, takes now. No standard has this method.
+The fees that Alto takes now. No standard has this method.
 
 ```ts {4}
 import { Bundler } from "@ethect/core/erc4337";

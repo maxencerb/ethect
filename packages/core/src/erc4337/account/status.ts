@@ -18,8 +18,13 @@
  *                                                   nobody says                         → below
  *                                                   (the next look starts where this one ended)
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
- *                                                   it does not: 3 looks in a row, and for two
- *                                                   minutes                             → UnknownBatch
+ *                                                   it does not                         → unknown
+ *   unknown for a minute:
+ * bundler   pimlico_getUserOperationStatus(hash)    Alto names its transaction          → as above
+ *                                                   it has it, or put it in a block     → pending
+ *                                                   no answer: nobody can say           → the failure
+ *                                                   it does not, or is another bundler  → unknown
+ *   unknown for two minutes, and at 3 looks in a row since both are asked               → UnknownBatch
  * ```
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
@@ -33,9 +38,11 @@ import type * as Hex from "../../primitives/Hex.ts";
 import {
   getUserOperationByHash,
   getUserOperationReceipt,
+  pimlicoStatus,
 } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import { SignerError } from "../../signer/errors.ts";
+import { isUnasked } from "../../signer/refusals.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
@@ -112,22 +119,58 @@ const inside = Effect.fnUntraced(function* (
   return found;
 });
 
+/** For how long an operation is unknown before Alto is asked in its own way: most ran by then. */
+const LATE = 60_000;
+
+/** What Alto says of an operation that it has, or that it saw in a block. */
+const HELD: ReadonlyArray<string> = ["queued", "not_submitted", "submitted", "included"];
+
+/** What a bundler says of an operation that the chain does not show. */
+interface Said {
+  readonly isHeld: boolean;
+  /** The transaction it is in, or was in. */
+  readonly transaction?: Hash.Hash | undefined;
+}
+
 /**
- * Whether nobody knows an operation, and has not for two minutes. A bundler may have lost it, or
- * never got it: the chain says nothing of it either, so it may still run.
+ * What Alto says of an operation. The standard lets a bundler give nothing by the hash of one that
+ * waits, and Alto does, however long it waits. Any other bundler does not take the question. With
+ * no answer it fails: the bundler may have it.
  */
-const isForgotten = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
+const askAlto = (hash: Hash.Hash): Effect.Effect<Said, Error, Bundler> =>
+  ask(answered(pimlicoStatus(hash))).pipe(
+    Effect.map(({ status, transactionHash }) => ({
+      isHeld: HELD.includes(status),
+      transaction: transactionHash ?? undefined,
+    })),
+    Effect.catchIf(
+      (error) => isUnasked(error, pimlicoStatus.method),
+      () => Effect.succeed({ isHeld: false }),
+    ),
+  );
+
+/**
+ * What the bundler says of an operation, and whether nobody has known it for two minutes. It may
+ * have lost it, or never got it: the chain says nothing of it either, so it may still run.
+ */
+const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
   const known = yield* Effect.result(ask(answered(getUserOperationByHash(hash))));
   // a bundler that does not say proves nothing
-  if (Result.isFailure(known)) return false;
-  if (known.success !== null) {
-    unknown.delete(hash);
-    return false;
-  }
+  if (Result.isFailure(known)) return { isForgotten: false };
   const now = yield* Clock.currentTimeMillis;
-  const sign = seen(unknown.get(hash), now);
+  const isLate = now - (unknown.get(hash)?.since ?? now) >= LATE;
+  const { isHeld, transaction }: Said =
+    known.success === null && isLate ? yield* askAlto(hash) : { isHeld: known.success !== null };
+  if (isHeld) {
+    unknown.delete(hash);
+    return { isForgotten: false, transaction };
+  }
+  // read again: somebody else who looks may have found it meanwhile
+  const before = unknown.get(hash) ?? { times: 0, since: now };
+  // counted once both are asked: one answer decides nothing when the machine slept since the last
+  const sign = isLate ? seen(before, now) : before;
   unknown.set(hash, sign);
-  return isSure(sign, now, FORGOTTEN);
+  return { isForgotten: isSure(sign, now, FORGOTTEN), transaction };
 });
 
 /** The operations the bundler did not know at the last look, and since when. */
@@ -146,6 +189,13 @@ export const statusOf: (
 ) => Effect.Effect<Tx.Handle.Status, AbiError | SignerError | Error, Bundler | Transport> =
   Effect.fnUntraced(function* (account, { lanes, over, unknown }, hash) {
     const { address: sender, entryPoint } = account;
+    /** What was found of it, told to what the signer keeps. */
+    const told = ({ status, usedAt }: Found): Tx.Handle.Status => {
+      unknown.delete(hash);
+      if (status._tag !== "pending") lanes.settled(hash, usedAt);
+      over(hash, status._tag === "included" || status._tag === "reverted");
+      return status;
+    };
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
     const named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
     const flight = lanes.flight(hash);
@@ -172,16 +222,14 @@ export const statusOf: (
           if (fate.seen !== undefined) flight.since = fate.seen;
       }
     }
-    if (found !== undefined) {
-      const { status, usedAt } = found;
-      unknown.delete(hash);
-      if (status._tag !== "pending") lanes.settled(hash, usedAt);
-      over(hash, status._tag === "included" || status._tag === "reverted");
-      return status;
-    }
+    if (found !== undefined) return told(found);
     // the node has nothing of it yet: what the bundler could not say may be the reason
     if (Result.isFailure(said)) return yield* said.failure;
-    if (named === undefined && (yield* isForgotten(hash, unknown))) {
+    if (named !== undefined) return pending;
+    const { isForgotten, transaction } = yield* lookUp(hash, unknown);
+    const late = transaction && (yield* inside(account, transaction, hash));
+    if (late !== undefined) return told(late);
+    if (isForgotten) {
       return yield* new SignerError({
         reason: { _tag: "UnknownBatch" },
         message: `The bundler does not know the operation ${hash}, and the chain does not show that it ran`,

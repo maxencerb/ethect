@@ -3,7 +3,7 @@
  * nodes that lose their answers, that are behind, and that say what is wrong.
  */
 import { assert } from "@effect/vitest";
-import { Clock, Context, Effect, Fiber, Layer, Logger } from "effect";
+import { Clock, Context, Deferred, Effect, Fiber, Layer, Logger } from "effect";
 import { anvil as anvilChain } from "../../src/chains.ts";
 import { uint192 } from "../../src/abi/types/integers.ts";
 import * as Fn from "../../src/contract/Fn.ts";
@@ -446,17 +446,21 @@ anvil("A payment is made once", (it) => {
       }),
   );
 
-  /** A payment of four that waits in a bundler, and what a look at it says, or fails with. */
+  /** What a look at a payment says, or fails with. */
+  const whatIsSaid = (clock: ReturnType<typeof aheadOfTime>, pending: Tx.Pending) =>
+    Effect.match(clock.provide(lookAt(pending)), {
+      onSuccess: ({ _tag }) => _tag as string,
+      onFailure: (error) => (error._tag === "SignerError" ? error.reason._tag : error._tag),
+    });
+
+  /** A payment of four that waits in a bundler, and a look at it. */
   const waiting = Effect.fnUntraced(function* (token: Address.Address) {
     const clock = aheadOfTime();
     const first = yield* Tx.submit(giving(token, yield* funded, 0n));
     yield* bundled;
     yield* Tx.wait(first);
     const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
-    const look = Effect.match(clock.provide(lookAt(pending)), {
-      onSuccess: ({ _tag }) => _tag,
-      onFailure: (error) => (error._tag === "SignerError" ? error.reason._tag : error._tag),
-    });
+    const look = whatIsSaid(clock, pending);
     /** Two looks, and two minutes with none. */
     const twice = Effect.tap(Effect.all([look, look]), () => clock.skip(TWO_MINUTES));
     return { clock, pending, look, twice };
@@ -476,16 +480,319 @@ anvil("A payment is made once", (it) => {
         yield* Effect.gen(function* () {
           const { look, twice } = yield* waiting(token);
           const looks = [...(yield* twice)];
-          // no answer proves nothing
+          // no answer proves nothing, however often there is none
           isBusy = true;
-          looks.push(yield* look);
+          looks.push(yield* look, yield* look, yield* look);
           // it is there: the two minutes start again
           isThere = true;
           looks.push(yield* look);
           [isThere, isBusy] = [false, false];
-          looks.push(...(yield* twice), yield* look);
-          assert.deepStrictEqual(looks, [...Array(6).fill("pending"), "UnknownBatch"]);
+          looks.push(...(yield* twice), yield* look, yield* look, yield* look);
+          assert.deepStrictEqual(looks, [...Array(10).fill("pending"), "UnknownBatch"]);
         }).pipe(Effect.provide(Mine()), forgetting);
+      }).pipe(Effect.provide(Manual)),
+  );
+
+  /**
+   * Alto: it gives nothing by the hash of an operation, as until a block has it, and says where one
+   * is in its own way.
+   */
+  const inAlto = (says: () => Effect.Effect<unknown, Transport.Error>) =>
+    between((request) => (method, params) => {
+      if (method === "eth_getUserOperationByHash") return Effect.succeed(null);
+      return method === "pimlico_getUserOperationStatus"
+        ? Effect.suspend(says)
+        : request(method, params);
+    });
+  const standing = (status: string) => Effect.succeed({ status, transactionHash: null });
+
+  it.effect("and not while Alto has it, which says so in its own way", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      let said = "";
+      let asked = 0;
+      const alto = inAlto(() => {
+        asked += 1;
+        return standing(said);
+      });
+      yield* Effect.gen(function* () {
+        const { clock, look, twice } = yield* waiting(token);
+        for (said of ["queued", "not_submitted", "submitted", "included"]) {
+          assert.deepStrictEqual([...(yield* twice), yield* look], Array(3).fill("pending"));
+        }
+        // each time the two minutes start again, and in the first of them it is not asked
+        assert.strictEqual(asked, 4);
+        const looks = [yield* look];
+        for (said of ["not_found", "not_found", "rejected", "failed", "reverted"]) {
+          yield* clock.skip(TWO_MINUTES / 4);
+          looks.push(yield* look);
+        }
+        const isLost = Array(2).fill("UnknownBatch");
+        assert.deepStrictEqual(looks, [...Array(4).fill("pending"), ...isLost]);
+        assert.strictEqual(asked, 8);
+        yield* bundled;
+        assert.strictEqual(yield* look, "included");
+      }).pipe(Effect.provide(Mine()), alto);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  for (const [what, says] of [
+    ["has too many requests", answered(-32005, "Too many requests")],
+    ["has too many requests: HTTP 429", httpStatus(429)],
+    ["is restarted: HTTP 503", httpStatus(503)],
+    ["does not answer", silence],
+    ["is slow: HTTP 408", httpStatus(408)],
+    ["fails at it", answered(-32603, "Internal error")],
+    [
+      "fails at it, in many words",
+      answered(-32603, "The method failed: its store is not available"),
+    ],
+    ["passes on what its database said", answered(-32000, "request timed out")],
+    ["says what nobody can read", Effect.succeed(null)],
+    ["has a word for it that nobody knows", standing("resting")],
+  ] as const) {
+    it.effect(`and not because Alto ${what}: that look fails, and the next one asks again`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        let isAway = true;
+        const alto = inAlto(() => (isAway ? says : standing("not_submitted")));
+        yield* Effect.gen(function* () {
+          const { look, twice } = yield* waiting(token);
+          yield* twice;
+          assert.deepStrictEqual([yield* look, yield* look], ["Unknown", "Unknown"]);
+          isAway = false;
+          assert.strictEqual(yield* look, "pending");
+        }).pipe(Effect.provide(Mine()), alto);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  for (const [what, refusal] of [
+    ["is another one", answered(-32601, "Method not found")],
+    ["is that of Candide", answered(-32600, "Unsupported method")],
+    ["is behind a server that lets nobody ask: HTTP 401", httpStatus(401)],
+    ["is behind a server that does not pass that on: HTTP 403", httpStatus(403)],
+    ["is behind one that has nothing there: HTTP 404", httpStatus(404)],
+    ["is behind one that never will: HTTP 501", httpStatus(501)],
+    ["is behind one that says so as a wallet does", answered(4200, "Not by me")],
+    ["says so in words", answered(-32603, "Method not found")],
+    [
+      "says so in the words of Geth",
+      answered(-32000, "the method pimlico_getUserOperationStatus does not exist/is not available"),
+    ],
+    [
+      "is behind a server that says so in its own words",
+      answered(-32501, "Not served: pimlico_getUserOperationStatus"),
+    ],
+  ] as const) {
+    it.effect(`but it is lost after two minutes, as before, when the bundler ${what}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        yield* Effect.gen(function* () {
+          const { clock, look } = yield* waiting(token);
+          const looks = [yield* look];
+          for (const _ of [1, 2, 3, 4]) {
+            yield* clock.skip(TWO_MINUTES / 4);
+            looks.push(yield* look);
+          }
+          assert.deepStrictEqual(looks, [...Array(4).fill("pending"), "UnknownBatch"]);
+        }).pipe(
+          Effect.provide(Mine()),
+          inAlto(() => refusal),
+        );
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("and not by one answer, when the machine slept since the last one", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const { clock, look } = yield* waiting(token);
+        const looks = [yield* look, yield* look, yield* look];
+        yield* clock.skip(5 * TWO_MINUTES);
+        looks.push(yield* look, yield* look, yield* look);
+        assert.deepStrictEqual(looks, [...Array(5).fill("pending"), "UnknownBatch"]);
+      }).pipe(
+        Effect.provide(Mine()),
+        inAlto(() => standing("not_found")),
+      );
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  /**
+   * The page of a payment that ran is opened again: it has the handle, and nothing else. Its Alto
+   * has a status of the operation, and may have a receipt.
+   */
+  const reopened = <A, E, R>(
+    seen: (page: {
+      readonly clock: ReturnType<typeof aheadOfTime>;
+      readonly ran: Hash.Hash;
+      readonly says: { status: string; transactionHash: Hash.Hash | null; hasReceipt: boolean };
+      readonly look: ReturnType<typeof whatIsSaid>;
+    }) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { pending, ran } = yield* Effect.gen(function* () {
+        const { pending } = yield* waiting(token);
+        yield* bundled;
+        const [receipt] = yield* Tx.wait(pending);
+        return { pending, ran: receipt!.transactionHash };
+      }).pipe(Effect.provide(Mine()));
+      const says: Parameters<typeof seen>[0]["says"] = {
+        status: "not_found",
+        transactionHash: null,
+        hasReceipt: false,
+      };
+      const alto = between((request) => (method, params) => {
+        if (method === "pimlico_getUserOperationStatus") {
+          const { status, transactionHash } = says;
+          return Effect.succeed({ status, transactionHash });
+        }
+        const isKept = method === "eth_getUserOperationReceipt" && says.hasReceipt;
+        return method.startsWith("eth_getUserOperation") && !isKept
+          ? Effect.succeed(null)
+          : request(method, params);
+      });
+      const clock = aheadOfTime();
+      yield* seen({ clock, ran, says, look: whatIsSaid(clock, pending) }).pipe(
+        Effect.provide(Mine()),
+        alto,
+      );
+    }).pipe(Effect.provide(Manual));
+  const nowhere = `0x${"ab".repeat(32)}` as Hash.Hash;
+
+  it.effect("and not when Alto names the transaction it is in, though it has no receipt", () =>
+    reopened(
+      Effect.fnUntraced(function* ({ clock, ran, says, look }) {
+        says.status = "included";
+        // one that the node does not have yet
+        says.transactionHash = nowhere;
+        const looks = [yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look);
+        says.transactionHash = ran;
+        yield* clock.skip(TWO_MINUTES);
+        // Alto had it: the two minutes started again
+        looks.push(yield* look);
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look);
+        assert.deepStrictEqual(looks, ["pending", "pending", "pending", "included"]);
+      }),
+    ),
+  );
+
+  it.effect("and not at a look that finds it, though Alto gave it up", () =>
+    reopened(
+      Effect.fnUntraced(function* ({ clock, ran, says, look }) {
+        says.status = "failed";
+        says.transactionHash = nowhere;
+        const looks = [yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look, yield* look);
+        says.transactionHash = ran;
+        looks.push(yield* look);
+        assert.deepStrictEqual(looks, ["pending", "pending", "pending", "included"]);
+      }),
+    ),
+  );
+
+  it.effect("and the two minutes start again once it was seen in a block", () =>
+    reopened(
+      Effect.fnUntraced(function* ({ clock, says, look }) {
+        const looks = [yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look, yield* look);
+        says.hasReceipt = true;
+        looks.push(yield* look);
+        says.hasReceipt = false;
+        looks.push(yield* look);
+        const before = ["pending", "pending", "pending"];
+        assert.deepStrictEqual(looks, [...before, "included", "pending"]);
+      }),
+    ),
+  );
+
+  it.effect("and not when one of two bundlers behind one address does not have it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      let asked = 0;
+      const either = inAlto(() => standing(++asked % 2 === 0 ? "not_submitted" : "not_found"));
+      yield* Effect.gen(function* () {
+        const { clock, look } = yield* waiting(token);
+        for (let seconds = 0; seconds < 600; seconds += 10) {
+          assert.strictEqual(yield* look, "pending");
+          yield* clock.skip(10_000);
+        }
+        assert.isAtLeast(asked, 8);
+      }).pipe(Effect.provide(Mine()), either);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("nor when somebody else who looks finds it before an answer that was slow", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const slow = yield* Deferred.make<void>();
+      let asked = 0;
+      const alto = inAlto(() =>
+        ++asked === 1
+          ? Effect.andThen(Deferred.await(slow), standing("not_found"))
+          : standing("not_submitted"),
+      );
+      yield* Effect.gen(function* () {
+        const { look, twice } = yield* waiting(token);
+        yield* twice;
+        const first = yield* Effect.forkChild(look);
+        yield* eventually(() => asked === 1);
+        const second = yield* look;
+        yield* Deferred.succeed(slow, undefined);
+        assert.deepStrictEqual([yield* Fiber.join(first), second], ["pending", "pending"]);
+      }).pipe(Effect.provide(Mine()), alto);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect(
+    "and when Alto does not say for a minute, its wait fails with why: it is not lost",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        let looks = 0;
+        const counted = between((request) => (method, params) => {
+          if (method === "eth_getUserOperationByHash") looks += 1;
+          return request(method, params);
+        });
+        yield* Effect.gen(function* () {
+          const { clock, pending } = yield* waiting(token);
+          const wait = yield* Effect.forkChild(
+            clock.provide(quickly(Effect.flip(Tx.wait(pending)))),
+          );
+          // it looks at each block
+          const again = Effect.gen(function* () {
+            const before = looks;
+            yield* Chain.mine();
+            yield* eventually(() => looks > before || wait.pollUnsafe() !== undefined);
+          });
+          yield* eventually(() => looks > 0);
+          yield* clock.skip(TWO_MINUTES / 2);
+          for (const _ of [1, 2, 3, 4]) yield* again;
+          assert.isUndefined(wait.pollUnsafe());
+          yield* clock.skip(TWO_MINUTES / 2);
+          while (wait.pollUnsafe() === undefined) yield* again;
+          const error = yield* Fiber.join(wait);
+          assert(error._tag === "SignerError");
+          assert.deepStrictEqual(
+            [error.reason._tag, error.message],
+            ["Unknown", "Too many requests"],
+          );
+          yield* bundled;
+          assert.lengthOf(yield* Tx.wait(pending), 1);
+        }).pipe(
+          Effect.provide(Mine()),
+          counted,
+          inAlto(() => answered(-32005, "Too many requests")),
+        );
       }).pipe(Effect.provide(Manual)),
   );
 

@@ -96,6 +96,10 @@ A second node is asked only for what may be done twice.
 | `eth_sendRawTransaction`, `eth_sendRawTransactionSync`, `eth_sendUserOperation` | goes to the next member. What is sent is signed: every node gets the same transaction, with the same hash |
 | `eth_sendTransaction`, `eth_sign…`, `wallet_…`, and a method the library does not know | goes on only when the member certainly did not take it: it is over its rate, answered HTTP 401 or 403, has no such method, or is a socket with no connection |
 
+**Where Alto has an operation.** `pimlico_getUserOperationStatus` has a rule of its own, as an
+operation waits at the one bundler that took it. When that one fails and the next one has no such
+method, the failure is the result: the operation may still wait there.
+
 **Why the last row stops.** The node or the wallet that gets `eth_sendTransaction` signs it. When
 its answer is lost, it may have sent it, and the next one would sign another transaction. After
 `Timeout`, `ConnectionLost`, or an `Unreachable` over HTTP, that failure is the result: look for

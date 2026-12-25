@@ -1,7 +1,7 @@
 /**
- * What an ERC-4337 bundler serves (ERC-7769), and how each of the two that are open source is
- * asked for the fees it takes. A bundler is a server of its own: `Bundler.ask` of
- * `@ethect/core/erc4337` sends a request to it, rather than to the node a program reads.
+ * What an ERC-4337 bundler serves (ERC-7769), and what the two that are open source add to it: the
+ * fees each takes, and where Alto has an operation. A bundler is a server of its own: `Bundler.ask`
+ * of `@ethect/core/erc4337` sends a request to it, rather than to the node a program reads.
  */
 import { Schema } from "effect";
 import type { _ } from "../../internal/names.ts";
@@ -65,7 +65,30 @@ export const supportedEntryPoints = Method.make()(
   Schema.Array(Address.wireSchema),
 );
 
-/** The fees Alto, the bundler of Pimlico, takes now, at three speeds. No standard has it. */
+/**
+ * Where Alto, the bundler of Pimlico, has an operation. It says so for an hour. To
+ * `getUserOperationByHash` it answers `null` until the operation is in a block, also while it waits.
+ * `transactionHash` is the bundle it was last sent in. No standard has it.
+ */
+export const pimlicoStatus = Method.make<[hash: _]>()(
+  "pimlico_getUserOperationStatus",
+  [Hash.schema],
+  Schema.Struct({
+    status: Schema.Literals([
+      "not_found",
+      "queued",
+      "not_submitted",
+      "submitted",
+      "included",
+      "reverted",
+      "rejected",
+      "failed",
+    ]),
+    transactionHash: Schema.NullOr(Hash.schema),
+  }),
+);
+
+/** The fees Alto takes now, at three speeds. No standard has it. */
 export const pimlicoGasPrice = Method.make()(
   "pimlico_getUserOperationGasPrice",
   [],

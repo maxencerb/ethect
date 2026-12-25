@@ -197,6 +197,14 @@ describe("BundlerRpc", () => {
     }).pipe(against(provider));
   });
 
+  it.effect("reads where Alto has an operation", () => {
+    const waiting = { status: "not_submitted", transactionHash: null } as const;
+    const provider = MockProvider.make([raw(BundlerRpc.pimlicoStatus, waiting)]);
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(yield* BundlerRpc.pimlicoStatus(hash), waiting);
+    }).pipe(against(provider));
+  });
+
   it.effect("reads the fees of Alto and of Rundler", () => {
     const price = { maxFeePerGas: "0x2", maxPriorityFeePerGas: "0x1" };
     const provider = MockProvider.make([
