@@ -159,7 +159,7 @@ const explain: Explain = Effect.fnUntraced(
 export class AlreadyDeployed extends (Object.assign(
   Err.make("AlreadyDeployed", { at: Abi.address }),
   { [Why]: explain },
-) as Err.Class<"AlreadyDeployed", { readonly at: typeof Abi.address }>) {
+) as Err.Class<"AlreadyDeployed", { readonly at: Address.Address }>) {
   override get message(): string {
     return `The contract is already at ${this.at}, deployed with the same bytecode, arguments and salt. Use it there, or change the salt to deploy another one`;
   }

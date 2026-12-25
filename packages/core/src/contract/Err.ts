@@ -23,23 +23,22 @@ import type * as Revert from "./Revert.ts";
 export type Any = new (value: any) => Cause.YieldableError & { readonly _tag: string };
 
 /**
- * An instance of a custom error: its fields, its tag, and what an error has. A field named
+ * An instance of a custom error: its values, its tag, and what an error has. A field named
  * `_tag` is not kept: the tag is the error's name. A field named `message` that is no
  * `Abi.string` is under `message_`, or `message__` when the error has a `message_` too: the
  * message is the error in words.
  */
-export type Instance<Name extends string, F extends Abi.Fields> = Cause.YieldableError &
-  ErrorFieldsOf<{ readonly [K in keyof F as K extends "_tag" ? never : K]: F[K] }> & {
-    readonly _tag: Name;
-  };
+export type Instance<Name extends string, Values> = Cause.YieldableError &
+  Values & { readonly _tag: Name };
 
 /**
- * A custom error class. It is no Schema: `Err.schema(C)` is its Schema, which writes its
- * fields by their Solidity types: a `uint` as a decimal string in JSON, an `address` in EIP-55,
- * read in any case.
+ * A custom error class, by its name and the values it holds:
+ * `Err.Class<"TooMuch", { readonly asked: bigint }>`. It is no Schema: `Err.schema(C)` is its
+ * Schema, which writes its fields by their Solidity types: a `uint` as a decimal string in JSON,
+ * an `address` in EIP-55, read in any case.
  */
-export interface Class<Name extends string, F extends Abi.Fields> {
-  new (value: ErrorFieldsOf<F>): Instance<Name, F>;
+export interface Class<Name extends string, Values> {
+  new (value: Values): Instance<Name, Values>;
   /** `ERC20InsufficientBalance(address,uint256,uint256)` */
   readonly signature: string;
   /** The first four bytes of the hash of the signature: what its revert data starts with. */
@@ -80,7 +79,7 @@ const untagged = (value: object): { readonly [field: string]: unknown } =>
 export const make = <const Name extends string, const F extends Abi.Fields>(
   name: Name,
   fields: F & Solidity<F>,
-): Class<Name, F> => {
+): Class<Name, ErrorFieldsOf<F>> => {
   const defined = errorFieldsOf(fields);
   const known = new Signature(name, defined.types);
   const definition: Internal.Definition = {

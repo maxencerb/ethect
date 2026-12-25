@@ -103,10 +103,11 @@ class Unauthorized extends Err.make("Unauthorized", {}) {}
 
 ## Returns
 
-`Err.Class<Name, F>`
+`Err.Class<Name, Values>`
 
-A class. An instance is an `Err.Instance<Name, F>`: an `Error` with the fields of the error as
-properties, and a failure of an `Effect`: `yield*` on one fails with it.
+A class. An instance is an `Err.Instance<Name, Values>`: an `Error` with the fields of the error as
+properties, and a failure of an `Effect`: `yield*` on one fails with it. `Values` is what the
+fields hold, `{ readonly balance: bigint }`.
 
 | On the class | Type | Is |
 | --- | --- | --- |
@@ -115,8 +116,8 @@ properties, and a failure of an `Effect`: `yield*` on one fails with it.
 
 | Type | Is |
 | --- | --- |
-| `Err.Class<Name, F>` | the class: `new (value) => Err.Instance<Name, F>`, `signature` and `selector` |
-| `Err.Instance<Name, F>` | `YieldableError & Fields & { readonly _tag: Name }`: what decoding gives, typed. At run time it is an instance of your class |
+| `Err.Class<Name, Values>` | the class: `new (value) => Err.Instance<Name, Values>`, `signature` and `selector` |
+| `Err.Instance<Name, Values>` | `YieldableError & Values & { readonly _tag: Name }`: what decoding gives, typed. At run time it is an instance of your class |
 
 ## As a Schema
 

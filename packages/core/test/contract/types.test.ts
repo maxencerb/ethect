@@ -687,6 +687,19 @@ describe("the types of Err", () => {
     void (() => Err.make("Broken", { 0: Abi.uint256 }));
   });
 
+  it("a class and its instance are written with the values the fields hold", () => {
+    const TooMuch = Err.make("TooMuch", { asked: Abi.uint256, to: Abi.address });
+    type Values = { readonly asked: bigint; readonly to: Address.Address };
+    expectTypeOf(TooMuch).toEqualTypeOf<Err.Class<"TooMuch", Values>>();
+    const { count } = Contract.make({ count: Fn.view("count"), TooMuch });
+    expectTypeOf(count).toEqualTypeOf<
+      Fn.Fn<"count", readonly [], void, Err.Instance<"TooMuch", Values>, "view">
+    >();
+    // a field named as the tag is not one of them
+    const Tagged = Err.make("Tagged", { _tag: Abi.uint8, code: Abi.uint8 });
+    expectTypeOf(Tagged).toEqualTypeOf<Err.Class<"Tagged", { readonly code: number }>>();
+  });
+
   it("decoding gives one of the errors, or a plain revert", () => {
     expectTypeOf(Err.decode([ExceededMaxDeposit, NonexistentToken], data)).toEqualTypeOf<
       ExceededMaxDeposit | NonexistentToken | Revert.Revert
