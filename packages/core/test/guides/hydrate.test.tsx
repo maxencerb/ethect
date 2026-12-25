@@ -12,7 +12,6 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { HttpClient } from "effect/http";
 import { Window } from "happy-dom";
 import { StrictMode, useEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
@@ -132,7 +131,7 @@ const machine = (contract = token, silent = false) => {
           ),
         ),
   );
-  const over = <R, E>(layer: Layer.Layer<R, E, HttpClient.HttpClient>) =>
+  const over = <R, E>(layer: Layer.Layer<R, E>) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         ManagedRuntime.make(

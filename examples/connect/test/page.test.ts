@@ -260,7 +260,7 @@ test("takes no account from a node that is away, and says so", async ({ app }) =
   const { page } = app;
   app.node("down");
   await pick(page, "Local key");
-  await expect(page.getByRole("alert")).toHaveText(/could not connect: .* failed$/);
+  await expect(page.getByRole("alert")).toHaveText(/could not connect: .* failed: /);
   app.node("up");
   await list(page).getByText("Local key", { exact: true }).click();
   await expect(account(page, "Local key")).toBeVisible();
