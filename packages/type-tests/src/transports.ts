@@ -21,13 +21,23 @@ const http = Transport.http("http://localhost:8545");
 const batched = Transport.http("http://localhost:8545", { batch: { maxSize: 10 } });
 const webSocket = Transport.webSocket("ws://localhost:8545");
 const ipc = Transport.ipc();
+const client = Transport.httpClient("http://localhost:8545", { batch: {} });
+const httpFromEnv = Transport.httpFromEnv("RPC_URL", { headers: { "x-api-key": "key" } });
+const webSocketFromEnv = Transport.webSocketFromEnv("RPC_URL");
 declare const provider: Eip1193.Provider;
 const wallet = Transport.eip1193(provider);
 
 // each is the way to reach a node, for the chain it is piped into
 expectType<Same<typeof http, Transport.Connector>>();
 expectType<Same<typeof batched, typeof http>>();
-expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
+expectType<Same<typeof webSocket, Transport.Connector<never, Pushing>>>();
+// Effect's client is asked for by the one that uses it, and by no other
+expectType<Same<typeof client, Transport.Connector<HttpClient.HttpClient>>>();
+expectType<Same<typeof httpFromEnv, typeof http>>();
+expectType<Same<typeof webSocketFromEnv, typeof webSocket>>();
+// the reference has the type of Effect's service, which it takes
+const constructor = Layer.effect(Transport.WebSocketConstructor)(Socket.WebSocketConstructor);
+expectType<Same<typeof constructor, Layer.Layer<never, never, Socket.WebSocketConstructor>>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
 // a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or

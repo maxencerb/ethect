@@ -120,22 +120,7 @@ its host. A node that repeats the key alone still shows the key of a plain one.
 | the reason a node gave when it closed the connection | with the host, where the node repeats the URL or its path | with `<redacted>`, where the node repeats the URL or a part of it |
 | the message of the node's own error | the same | the same |
 
-```ts {7-12}
-import { Config, Effect, Layer } from "effect";
-import { Socket } from "effect/socket";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-const WebSocket = Layer.unwrap(
-  // a Redacted<string>, read from the environment
-  Effect.map(Config.Redacted("RPC_WS_URL"), (url) =>
-    Transport.layer(
-      mainnet.pipe(Transport.webSocket(url, { keepAlive: "20 seconds" })),
-    ),
-  ),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
-// Layer<Transport | Subscriptions, ConfigError | Transport.UnknownChain>
-```
+[`webSocketFromEnv`](#websocketfromenv) reads it from the environment.
 
 This holds for the failures of calls and of subscriptions, read with `subscribe` or with
 [`opened`](/reference/transport/#opened). The `message` of a socket failure never names the
@@ -166,10 +151,47 @@ const node = Transport.webSocket("ws://127.0.0.1:8545", {
   keepAlive: "10 seconds",
 });
 
-const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+const WebSocket = Transport.layer(anvil.pipe(node));
+```
+
+## webSocketFromEnv
+
+`(name: string, options?: Transport.SocketOptions) => Transport.Connector<never, Transport | Subscriptions>`
+
+`Transport.webSocket` to the URL in a variable of the environment.
+
+```ts {5}
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const WebSocket = Transport.layer(
+  mainnet.pipe(Transport.webSocketFromEnv("RPC_WS_URL")),
 );
 ```
+
+The variable is read, and one that is missing or wrong is named, as with
+[`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv).
+
+## WebSocketConstructor
+
+`Context.Reference<(url: string, options?) => WebSocket>`
+
+What opens a socket: `new WebSocket(url)` of the platform by default. Give another one to the
+layer to use the `ws` package, or the fake of a test. The layers of
+[`@ethect/walletconnect`](/walletconnect/) open theirs with it too.
+
+```ts {4-7}
+import { Layer } from "effect";
+import { Transport } from "@ethect/core";
+
+const Logged = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+  console.log("a socket is opened");
+  return new WebSocket(url);
+});
+```
+
+Effect has a service of the same name, `Socket.WebSocketConstructor`. ethect does not ask for it:
+[the example above](#on-node-with-the-ws-package) gives it here.
 
 ## Behavior
 
