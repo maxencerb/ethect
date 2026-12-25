@@ -27,22 +27,25 @@ export interface Reached {
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
 }
 
-/** The failure of a limit that is over, for the calls that were signed for. */
+/** The failure of a limit that is over, for the calls that were signed for, `after` others or not. */
 export const timedOut = (
   { left, receipts }: Reached,
   step?: Pick<Step<unknown, unknown>, "calls" | "atomic">,
+  after = false,
 ): SignerError | TxLost | TxPartial => {
   const reason = { _tag: "TimedOut" } as const;
-  const nothing = new SignerError({
-    reason,
-    message: "The time limit was over before anything left: nothing was sent",
-  });
-  if (left === "nothing") return nothing;
+  const over = "The time limit was over";
+  // the cause of a `TxPartial`, which says itself what went out
+  const stopped = new SignerError({ reason, message: over });
+  if (left === "nothing") {
+    if (after) return stopped;
+    return new SignerError({ reason, message: `${over} before anything left: nothing was sent` });
+  }
   if (left === "unnamed") return new TxLost({ reason, receipts: [] });
   if (left._tag === "Handle") return new TxLost({ reason, pending: left, receipts });
   const { hashes } = left;
   if (step !== undefined && !step.atomic && hashes.length < step.calls.length) {
-    return new TxPartial({ sent: left, receipts, failedAt: hashes.length, cause: nothing });
+    return new TxPartial({ sent: left, receipts, failedAt: hashes.length, cause: stopped });
   }
   const transaction = hashes.find((hash) =>
     receipts.every(({ transactionHash }) => transactionHash !== hash),

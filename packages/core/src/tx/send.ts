@@ -274,7 +274,7 @@ export const send: <
     const of = isCalls(input) ? input.length : 1;
     // the last one was mined as the time was over
     if (step !== undefined && first >= of) return Effect.succeed(receipts);
-    const failure = timedOut(reached, step);
+    const failure = timedOut(reached, step, first > 0);
     return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
   });
   const receipts = yield* raised(sending);

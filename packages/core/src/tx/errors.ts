@@ -280,7 +280,7 @@ const lostBecause = (lost: TxLost): string => {
 /** What is known of what was sent when the time was over, and what to do. */
 const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
   if (pending === undefined && transaction === undefined) {
-    return "The time limit was over, and the wallet had not answered. Its prompt may still be open, and be approved later: close it there, and look at its activity, before you send again";
+    return "The time limit was over, and the signer had not answered: this may be sent, now or later. A wallet may still show its prompt: close it there, and look at its activity, before you send again";
   }
   const what = pending === undefined ? `the transaction ${transaction}` : sentAs(pending);
   const again = pending === undefined ? "for it" : "for `pending`";
@@ -499,8 +499,20 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
     if (this.sent.others !== undefined) {
       return `Some of the transactions were replaced, and one was not: ${this.cause.message}`;
     }
-    const calls = this.failedAt === 1 ? "1 call" : `${this.failedAt} calls`;
-    return `${calls} went out, and ${placeOf(this.failedAt)} did not: ${this.cause.message}`;
+    const { cause, failedAt, receipts, sent } = this;
+    const calls = (count: number) => (count === 1 ? "1 call" : `${count} calls`);
+    const last = sent.hashes.at(-1);
+    // cut as the last one left, or later: only its receipt says that a node has it
+    const isUnsure =
+      cause._tag === "SignerError" &&
+      cause.reason._tag === "TimedOut" &&
+      receipts.every(({ transactionHash }) => transactionHash !== last);
+    const out = !isUnsure
+      ? `${calls(failedAt)} went out,`
+      : failedAt === 1
+        ? "1 call may have gone out,"
+        : `${calls(failedAt - 1)} went out, ${placeOf(failedAt - 1)} may have,`;
+    return `${out} and ${placeOf(failedAt)} did not: ${cause.message}`;
   }
 }
 

@@ -74,6 +74,13 @@ const unsent = (error: unknown) => {
   assert.include(error.message, "nothing was sent");
 };
 
+/** What stopped a list says that the time was over, and not that nothing was sent. */
+const stopped = ({ cause, message }: Tx.Partial, out: string) => {
+  assert.instanceOf(cause, Signer.Error);
+  assert.deepStrictEqual(cause.reason, { _tag: "TimedOut" });
+  assert.strictEqual(message, `${out}: The time limit was over`);
+};
+
 const timeout = "1 minute";
 const hashes = (pending: Tx.Pending | undefined) =>
   pending?._tag === "Transactions" ? pending.hashes : undefined;
@@ -219,7 +226,21 @@ describe("Tx.timeout, with a key", () => {
         assert.instanceOf(error, Tx.Partial);
         assert.deepStrictEqual(error.sent.hashes, [keccak256(node.sends[0]!)]);
         assert.deepStrictEqual([error.failedAt, error.receipts], [1, []]);
-        unsent(error.cause);
+        stopped(error, "1 call may have gone out, and the second did not");
+      }),
+    ),
+  );
+
+  it.effect("a list of three, cut as the second one leaves: the first is out for sure", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const calls = [1n, 2n, 3n].map((value) => pay(bob.address, value));
+        let signed = 0;
+        const onSigned = () => Effect.sync(() => ++signed === 2 && silent.add(SEND));
+        const error = yield* after(Tx.submit(calls, { fields, timeout, onSigned }));
+        assert.lengthOf(node.sends, 2);
+        assert.instanceOf(error, Tx.Partial);
+        stopped(error, "1 call went out, the second may have, and the third did not");
       }),
     ),
   );
@@ -382,7 +403,7 @@ describe("Tx.timeout, with onSigned", () => {
         const error = yield* after(Tx.submit(calls, { fields, timeout, onSigned }));
         assert.instanceOf(error, Tx.Partial);
         assert.deepStrictEqual([error.sent.hashes, error.failedAt], [[saved[0]!.hash], 1]);
-        unsent(error.cause);
+        stopped(error, "1 call may have gone out, and the second did not");
         assert.deepStrictEqual(node.sends, [saved[0]!.raw]);
       }),
     ),
@@ -395,7 +416,7 @@ describe("Tx.timeout, with a wallet", () => {
       Effect.gen(function* () {
         const error = lostOf(yield* after(Tx.send(call, { timeout })));
         assert.deepStrictEqual([error.pending, error.receipts], [undefined, []]);
-        assert.include(error.message, "prompt may still be open");
+        assert.include(error.message, "may still show its prompt");
         const next = yield* Effect.forkChild(Tx.send(call));
         yield* TestClock.adjust("1 second");
         assert.strictEqual(prompts.length, 2, "the next send waits behind the prompt");
@@ -527,7 +548,7 @@ describe("Tx.timeout, with a signer of a program", () => {
       );
       assert.instanceOf(error, Tx.Partial);
       assert.deepStrictEqual([error.failedAt, error.receipts.length], [1, 1]);
-      unsent(error.cause);
+      stopped(error, "1 call went out, and the second did not");
     }),
   );
 });

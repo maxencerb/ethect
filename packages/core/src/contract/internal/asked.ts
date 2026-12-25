@@ -5,6 +5,7 @@
  */
 import { Predicate } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
+import { reads } from "./bound.ts";
 import type { Any } from "./call.ts";
 import { inLine, shown } from "./text.ts";
 
@@ -124,7 +125,12 @@ export const hint = (error: object): string => {
   }
   const isNamed = nameOf(call) !== "0x";
   const count = callsBeside(error);
-  if (count === undefined) return isNamed ? ": there may be no such function there" : "";
+  if (count === undefined) {
+    if (!isNamed) return "";
+    // an old token refuses a transfer with a bare `require`
+    const isWrite = typeof call.data === "object" && !reads(call.data.fn);
+    return `: there may be no such function there${isWrite ? ", or it refuses without saying why" : ""}`;
+  }
   const missing = isNamed ? ", or there is no such function there" : "";
   return `, in a multicall of ${count}: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`)${missing}`;
 };

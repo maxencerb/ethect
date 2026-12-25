@@ -182,10 +182,11 @@ node said. A `cause` ends the `message`:
 The second call, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
 ```
 
-A function the contract does not have reverts without data, and the node says nothing more of it:
+A function the contract does not have reverts without data, and the node says nothing more of it.
+An old token refuses a transfer in the same way:
 
 ```text wrap
-deposit(5, 0xf39f…2266) at 0x5fbd…0aa3 reverted without data: there may be no such function there
+deposit(5, 0xf39f…2266) at 0x5fbd…0aa3 reverted without data: there may be no such function there, or it refuses without saying why
 ```
 
 `Tx.send`, `Tx.submit` and `Tx.simulate` name the function and the contract, and
@@ -441,7 +442,8 @@ another hash, sped up in the wallet.
 - **`Unanswered`, with a `pending`:** wait for it again. The node, or the signer, had stopped
   answering.
 - **`TimedOut`:** the [`timeout`](/reference/tx/send/#a-time-limit) was over. With a `pending`, wait
-  for it again, or cancel it. Without one, the prompt of the wallet may still be open.
+  for it again, or cancel it. Without one, the signer had not answered: a wallet may still show its
+  prompt.
 - **`UnknownTransaction`, with a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
@@ -479,7 +481,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `Unanswered` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` | |
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
-| `TimedOut` | the `timeout` of a send, a submit or a wait was over, and something may have left. There is no `pending` when a wallet was asked for one transaction and had not answered | |
+| `TimedOut` | the `timeout` of a send, a submit or a wait was over, and something may have left. There is no `pending` when a wallet was asked for one transaction, or a [signer of your own](/reference/signer/#a-sender-of-your-own) for anything, and had not answered | |
 | `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap
@@ -588,7 +590,7 @@ calls before `failedAt` went out.
 | `receipts` | `ReadonlyArray<Receipt>` | the receipts of those in a block already. Empty from a key, which sends several before any is mined |
 | `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
 | `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.NoContract`](#txnocontract), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
-| `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause` |
+| `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause`. `1 call may have gone out` when a time limit cut the last one before its answer |
 
 With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
 arrived: the wait for `sent` says so.

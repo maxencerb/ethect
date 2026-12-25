@@ -18,7 +18,7 @@ An `Effect.timeout` says `TimeoutError`, and the payment may still be made. This
 | nothing left, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
 | a wallet shows its prompt | `Tx.Lost` `TimedOut`: it may still be approved. For a batch, with its `pending` |
 | it was sent, and is not in a block, or not as deep as asked | `Tx.Lost` `TimedOut`, with its `pending`, its nonce and its `receipts` |
-| a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |
+| a part of a list was sent | `Tx.Partial`, whose `cause` is a `Signer.Error` `TimedOut`. When nobody answered for the last one: `1 call may have gone out, and the second did not` |
 
 `Tx.sendOnce` takes it too, as one limit for the signature and the wait. What was sent stays under the key, and the next call waits for it.
 
