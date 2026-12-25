@@ -19,16 +19,22 @@
  *                                 signer said that it asks somebody, or that something leaves
  *     the signer did not say      what is there stays, with what it was asked for when that has a name
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
- *                                 the node has them not, are sent again
+ *                                 the node has them not, are sent again. The operation of a smart
+ *                                 account too, "Asked" or "Sent", when no bundler has it
  *     of other calls              → TxUnsupported OtherCalls
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
  *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
  *   these                         to leave in it, that is waited for
  *
+ * then `onSent` runs              with what was sent, each time it is found there too, and the wait begins
+ *                                 when it ends. Not with what a signer was only asked for
+ *
  * the wait gives the receipts     what is there stays: asked again, the same receipts. A wallet may
  *                                 forget its batch, or another one be connected: the transactions of
  *                                 a handle are written beside it, and the node gives them then
+ *   of the same call, under       two payments alike took one nonce, and the other one was mined. The
+ *   another key                   fees of what was mined say it: internal/mark.ts. → TxDropped
  *   nothing of it was made        → TxReverted, TxDropped. It is removed
  *   anything else                 it stays
  *
@@ -41,17 +47,32 @@
  *
  * The fibers of one program that ask for a key together share one answer, a refusal too.
  */
-import { Cause, Data, Deferred, Duration, Effect, Exit, Option, type Scope } from "effect";
+import {
+  Cause,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  identity,
+  Option,
+  type Scope,
+} from "effect";
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
+import { TransportError } from "../errors/TransportError.ts";
+import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
 import { isOurs, type Left, leaves, type Listener } from "../internal/limit.ts";
+import * as Mark from "../internal/mark.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
+import { Resends } from "../internal/resends.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
+import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Broadcast } from "../signer/local/broadcast.ts";
@@ -59,7 +80,7 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender, type Signed } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
-import { isOutcome, TxLost, TxOnceError, TxReverted, TxUnsupported } from "./errors.ts";
+import { isOutcome, TxDropped, TxLost, TxOnceError, TxReverted, TxUnsupported } from "./errors.ts";
 import { durationOf, limited, timedOut } from "./limited.ts";
 import * as Kept from "./once/kept.ts";
 import { Once } from "./once/service.ts";
@@ -68,6 +89,7 @@ import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
 import type { Failure, Handle, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
+import { besideSend, isUnsent } from "./unsent.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
@@ -77,7 +99,7 @@ type Needs = Sender | Transport.Transport;
 type Refusal = Failure<unknown> | TxOnceError;
 
 /** The options, with what is left of the time limit in the place of the limit. */
-interface Asked extends Omit<SendOnceOptions, "timeout"> {
+interface Asked extends Omit<SendOnceOptions, "timeout" | "onSent"> {
   readonly left: Effect.Effect<Duration.Duration | undefined>;
   /** What the calls do. */
   readonly contents: Hash.Hash;
@@ -91,6 +113,8 @@ interface Sent {
   readonly raw?: Hex.Hex | undefined;
   /** The transactions its receipts were of, when it is a handle that gave some. */
   readonly mined?: ReadonlyArray<Hash.Hash> | undefined;
+  /** Its signer was asked for it, and did not say that it sent it. */
+  readonly isAsked?: boolean;
 }
 
 /** What is left of a time limit that begins here, each time it is asked. */
@@ -164,7 +188,7 @@ const read = (
   return Effect.succeed({
     text,
     pending: kept.sent,
-    ...(kept._tag === "Sent" && { raw: kept.raw, mined: kept.mined }),
+    ...(kept._tag === "Sent" ? { raw: kept.raw, mined: kept.mined } : { isAsked: true }),
   });
 };
 
@@ -211,6 +235,8 @@ const asking = Effect.fnUntraced(function* (
     if (sent !== undefined) return sent;
     there = [found];
   }
+  /** Whoever wrote that they are about to sign may still do: that this one sent nothing says little. */
+  const told: typeof besideSend = there[0] === mark ? identity : besideSend;
 
   // nobody was asked for a signature yet
   const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = together(
@@ -222,6 +248,7 @@ const asking = Effect.fnUntraced(function* (
   ).pipe(
     restore,
     Effect.onError(() => free),
+    told,
   );
   /** Whether somebody was asked, or something may have left. */
   let isAsked = false;
@@ -262,11 +289,11 @@ const asking = Effect.fnUntraced(function* (
     sent._tag === "Transactions" && sent.hashes.some((hash) => hash === signed)
       ? Effect.void
       : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
-  /** Nothing was sent, but for the failures that say that something may have been. */
-  const refused = ({ _tag }: { readonly _tag: string }) =>
-    ["TxLost", "TxPartial", "Overtaken"].includes(_tag)
-      ? Effect.void
-      : later(key, Effect.as(put(undefined), true));
+  /** What is there goes when nothing was sent. Of what was not kept, nothing left. */
+  const refused = (error: { readonly _tag: string }) =>
+    isUnsent(error) || error._tag === "TxOnceError"
+      ? later(key, Effect.as(put(undefined), true))
+      : Effect.void;
   const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));
   const timeout = yield* left;
   const submitted = submit(step, {
@@ -276,6 +303,7 @@ const asking = Effect.fnUntraced(function* (
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
+    Effect.provideService(Mark.Marking, (fees) => Mark.write(Mark.of(key), fees)),
     Effect.tap(write),
     Effect.tapError((error) => {
       if (error._tag !== "TxLost" || error.pending === undefined) return refused(error);
@@ -292,6 +320,7 @@ const asking = Effect.fnUntraced(function* (
       isCut = true;
       return free;
     }),
+    told,
   );
   return { text: there.at(-1)!, pending };
 });
@@ -379,6 +408,36 @@ const again = ({ pending, raw }: Sent): Effect.Effect<void, never, Transport.Tra
 };
 
 /**
+ * Fails when what was mined is the payment of another key. A wait takes the transaction that took a
+ * nonce and does the same for the same one, sped up. It is another payment when its fees have the mark
+ * of another key: this one was signed at that nonce, and can never be mined.
+ */
+const ownOf = Effect.fnUntraced(function* (
+  key: string,
+  pending: Pending,
+  receipts: ReadonlyArray<Receipt.Receipt>,
+) {
+  // a signer that signs here says the nonce. The fees of a wallet are its own
+  if (pending._tag !== "Transactions" || pending.nonces === undefined) return;
+  const replacedBy = receipts.find(
+    ({ transactionHash }) => !pending.hashes.includes(transactionHash),
+  )?.transactionHash;
+  if (replacedBy === undefined) return;
+  const taker = yield* ask(getTransactionByHash(replacedBy));
+  if (taker === null) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node has a receipt of the transaction ${replacedBy}, and not the transaction: nothing says whether it is this payment`,
+    });
+  }
+  const mark = "maxFeePerGas" in taker ? Mark.read(taker) : undefined;
+  if (mark === undefined || mark === Mark.of(key)) return;
+  const reason = { _tag: "Replaced" } as const;
+  const transaction = pending.hashes[0]!;
+  return yield* new TxDropped({ reason, transaction, replacedBy, receipts: [] });
+});
+
+/**
  * Whether a failure of a wait leaves nothing that was made: the calls may be signed again. Of calls
  * that run as one, the transaction may be a success: a smart account or a Safe reverts inside it, and
  * an account that lost its code runs none of its batch.
@@ -400,7 +459,13 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  * looks in it, then {@link forget} frees the key.
  *
  * With a key of the program, what is signed is kept before it leaves: a program that stopped, wherever
- * it did, finds its payment, and sends the same bytes again when the node has them not.
+ * it did, finds its payment, and sends the same bytes again when the node has them not. So it is with the
+ * operation of a smart account, when its bundler has it not.
+ *
+ * Two payments alike stay two: with no fees given, a signer of this library ends both fees with digits
+ * that come from the key. One that lost its nonce to the other fails with a `Tx.Dropped`.
+ *
+ * `onSent` has what was sent before the wait, to show its hash. It fails nothing, and costs no payment.
  *
  * The calls take one signature. Several that the signer does not take as one are
  * `Tx.Unsupported` `Atomic`. A `timeout` is one limit for all of it, and a second call under the key
@@ -413,31 +478,42 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  *           eth_getTransactionByHash. Then what Tx.wait asks
  * ```
  */
-export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
+export const sendOnce: <
+  const I extends Sendable | ReadonlyArray<Sendable>,
+  // what `onSent` needs
+  Needs = never,
+>(
   calls: I,
-  options: SendOnceOptions,
+  options: SendOnceOptions<Needs>,
 ) => Effect.Effect<
   Effect.Success<ReturnType<typeof send<I>>>,
   Effect.Error<ReturnType<typeof send<I>>> | TransportUnknownChain | TxOnceError,
-  Once | Sender | Transport.Transport
+  // not inferred from what a caller expects, as `Effect.all` does: it would be `any`
+  Once | Sender | Transport.Transport | NoInfer<Needs>
 > = Effect.fnUntraced(function* (
   input: Input,
-  given: SendOnceOptions,
+  given: SendOnceOptions<any>,
 ): Effect.fn.Return<any, Refusal | TransportUnknownChain, Once | Needs> {
   const calls = isCalls(input) ? input : [input];
   if (calls.length === 0) return [];
   const once = yield* Once;
-  const { timeout, ...options } = merge<SendOnceOptions>(yield* Options, given);
+  const { timeout, onSent, ...options } = merge<SendOnceOptions<any>>(yield* Options, given);
   const { key } = options;
-  yield* checkedDepth(options.confirmations);
-  const left = yield* leftOf(timeout);
+  // an option that is none says nothing of what was sent under the key before
+  yield* besideSend(checkedDepth(options.confirmations));
+  const left = yield* besideSend(leftOf(timeout));
   const contents = yield* Kept.contentsOf(calls);
   const sent = yield* alone(once, { ...options, left, contents }, input);
-  const { mined, pending, text } = sent;
+  const { isAsked = false, mined, pending, text } = sent;
   const { from, chainId } = pending;
   const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
     Effect.andThen(again(sent)),
-    Effect.andThen(settled(pending, { calls }, options)),
+    Effect.andThen(
+      onSent === undefined || isAsked ? Effect.void : Effect.suspend(() => onSent(pending)),
+    ),
+    // a smart account gives its operation to a bundler that has it not
+    Effect.andThen(Effect.provideService(settled(pending, { calls }, options), Resends, true)),
+    Effect.tap((receipts) => ownOf(key, pending, receipts)),
     Effect.catchTag("TxLost", (lost) =>
       mined === undefined || lost.reason._tag !== "UnknownBatch"
         ? Effect.fail(lost)

@@ -56,6 +56,7 @@ import { changed, TxDropped, TxLost, type TxUnsupported } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
+import { besideSend } from "./unsent.ts";
 import type {
   Reverted,
   Handle,
@@ -576,4 +577,4 @@ export const wait: {
       Effect.fail(new TxLost({ reason: { _tag: "TimedOut" }, transaction: pending, receipts })),
     );
     return Effect.andThen(checkedDepth(options.confirmations), waited);
-  });
+  }).pipe(besideSend);

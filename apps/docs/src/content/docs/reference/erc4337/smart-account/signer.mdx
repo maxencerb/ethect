@@ -146,7 +146,7 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
 | a receipt | it ran. The receipt has your logs only: a bundle holds the operations of others too |
 | `TxReverted` | it is in a block, and its calls were undone |
 | `TxDropped` | the chain shows that it can never run: another operation used its nonce, or deployed its account. `replacedBy` is the transaction of that one |
-| [`TxLost`](/reference/tx/failures/#txlost), reason `UnknownBatch` | for two minutes, no bundler of your list knew it, and the chain does not show it. It may still run: give its `pending` to [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send), and it runs once |
+| [`TxLost`](/reference/tx/failures/#txlost), reason `UnknownBatch` | for two minutes, no bundler of your list knew it, and the chain does not show it. It may still run: give its `pending` to [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send), and it runs once. [`Tx.sendOnce`](/reference/tx/send-once/#a-server-that-stopped) does that itself |
 | `SignerError` | for a minute, nobody could be asked. The message names the request that failed, as `eth_getLogs` |
 
 - **`TxDropped` waits for a proof that lasts**: as many blocks as `confirmations`, with one more on top.

@@ -63,6 +63,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.OnceError`](/reference/tx/send-once/#txonceerror) | error | A `Tx.Once` could not read or write a key. Nothing was sent. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
+| [`Tx.isUnsent(error)`](/reference/tx/failures/#txisunsent) | function | Whether a failed send says that nothing was sent, and that nobody holds it: the same calls can be sent again. |
 | [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`, or an end of a deposit to an L2. Anything else is no end: nobody knows, or nobody answered. |
 | [`Tx.Failure<E>`](/reference/tx/failures/#types) | type | Everything sending can fail with. `E` is the errors the calls declare. |
 | [`Tx.Sendable`](/reference/tx/send/#txsendable) | type | A call that can be sent. One that only reads is none. |
@@ -83,7 +84,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
-| [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key`, for `sendOnce`. |
+| [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |

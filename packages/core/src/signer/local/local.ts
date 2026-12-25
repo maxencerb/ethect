@@ -24,6 +24,7 @@ import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
 import { leaves, Limit, own } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
+import { marked } from "../../internal/mark.ts";
 import * as Now from "../../internal/now.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -150,7 +151,7 @@ export const sender = (
         own: Effect.mapError(
           Effect.all(
             {
-              fees: Effect.forEach(fields, (fields) => feesOf(fields, market)),
+              fees: Effect.forEach(fields, (fields) => marked(fields, feesOf(fields, market))),
               gas: measure(market.blockGas),
             },
             { concurrency: "unbounded" },

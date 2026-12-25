@@ -19,9 +19,10 @@
  * signer names under its key before that leaves, so that a program that stops finds it again. It hears
  * what a wallet answered too: the prompt stays open when nobody waits for it any more.
  */
-import { Context, Effect, type Exit } from "effect";
+import { Clock, Context, Duration, Effect, type Exit } from "effect";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
+import { Deadline } from "../transport/deadline.ts";
 import type * as Tx from "../tx/Tx.ts";
 
 /** What may have left: nothing, something that has no name here, or what can be waited for. */
@@ -176,3 +177,19 @@ export const relaying =
         }
       );
     });
+
+/**
+ * Gives a person this long to answer, then does what `over` says. A wallet that has a place for it is
+ * told when nobody waits any more. It is for what only signs: nothing leaves, so nobody listens.
+ */
+export const answeredWithin =
+  <B, E2, R2>(duration: Duration.Duration, over: () => Effect.Effect<B, E2, R2>) =>
+  <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A | B, E | E2, R | R2> =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      work.pipe(
+        Effect.updateService(Deadline, (outer) =>
+          Math.min(outer ?? Number.POSITIVE_INFINITY, now + Duration.toMillis(duration)),
+        ),
+        Effect.timeoutOrElse({ duration, orElse: over }),
+      ),
+    );

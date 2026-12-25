@@ -124,6 +124,9 @@ const confirm = (session: WalletConnect.Session) =>
 The phone has one minute to answer. `Effect.timeout` alone stops the wait in your program: the request
 stays on the phone, and can be signed for 15 minutes.
 
+The `timeout` of [`Siwe.signIn`](/reference/siwe/sign-in/#a-time-limit) and of
+[`Tx.send`](/reference/tx/send/#a-time-limit) does both: it stops the wait, and tells the phone.
+
 ### When the phone does not answer
 
 A phone that is off, or has its wallet closed, says nothing: a session with it looks like any other until
@@ -151,6 +154,10 @@ The sessions there are, the latest first. The store is read each time, so those 
 in it, and those another tab made since. The wallets are asked nothing. A session is the same object
 each time.
 
+When your last page was [closed with its code on screen](/walletconnect/connect/#when-the-page-closes-meanwhile),
+the first call waits until the relay said whether a wallet approved that code. That is a round trip or two,
+and 5 seconds at most. With no such code it waits for nothing.
+
 ```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -163,11 +170,25 @@ const signOut = Effect.gen(function* () {
 });
 ```
 
+### A wallet that left while the page was closed
+
+`sessions` does not ask the relay about each session, so the first list may have one that the wallet ended.
+The page hears of it a moment later.
+
+| Your program | Sees |
+| --- | --- |
+| reads `sessions` or `session.get` at once | the session and its accounts, as they were |
+| signs or sends with it | `SignerError`, reason `Disconnected`. The relay is asked first, so nothing is sent |
+| follows [`changes`](#changes) | the list without it, as soon as the relay said so |
+
+Follow `changes` in a page that shows who is connected.
+
 ## changes
 
 - **Type:** `Stream<ReadonlyArray<Session>, never, WalletConnect>`
 
-The same list now, and again each time a session is made, changed or ended. If the store cannot be read,
+The same list now, and again each time a session is made, changed or ended. It waits for no code of an
+earlier page: a session that comes of one is in the next list. If the store cannot be read,
 that is logged, and the stream goes on with the sessions this program knows.
 
 Two tabs share their sessions through the store. A change or an end that the wallet says reaches both, and so does a

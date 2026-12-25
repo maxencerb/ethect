@@ -73,8 +73,12 @@ export interface Pairing {
    */
   readonly uri: string;
   /**
-   * Waits until the person approves in the wallet, and gives the session. Interrupted, the code is
-   * given up: a wallet that shows it is told so. Of several who wait, the last one gives it up.
+   * Waits until the person approves in the wallet, and gives the session. When they approve the code
+   * of an earlier page meanwhile, one the browser closed, it gives that session, and this code is
+   * given up.
+   *
+   * Interrupted, the code is given up: a wallet that shows it is told so. Of several who wait, the
+   * last one gives it up. A session that is one of `sessions` by then stays.
    */
   readonly approval: Effect.Effect<Session, Signer.Rejected | WalletConnectError | RelayError>;
 }
@@ -117,7 +121,15 @@ export const connect = (
 ): Effect.Effect<Pairing, WalletConnectError | RelayError, WalletConnect> =>
   WalletConnect.use((service) => service.connect(options));
 
-/** The sessions there are, those of earlier visits included, the latest first. */
+/**
+ * The sessions there are, those of earlier visits included, the latest first.
+ *
+ * When an earlier page was closed with its code on screen, the first call waits until the relay said
+ * whether a wallet approved that code: 5 seconds at most. With no such code it waits for nothing.
+ *
+ * A wallet that disconnected while the page was closed is still in the first list: the page hears of it
+ * a moment later, in `changes`. A request on such a session fails with `Disconnected`: nothing is sent.
+ */
 export const sessions: Effect.Effect<
   ReadonlyArray<Session>,
   WalletConnectError,
@@ -125,8 +137,9 @@ export const sessions: Effect.Effect<
 > = WalletConnect.use((service) => service.sessions);
 
 /**
- * The same list, and again each time a session is made, changed or ended. A store that cannot be
- * read is logged, and the sessions this program knows are given.
+ * The same list, and again each time a session is made, changed or ended. It has what is known now, and
+ * does not wait for a code of an earlier page. A store that cannot be read is logged, and the sessions
+ * this program knows are given.
  */
 export const changes: Stream.Stream<ReadonlyArray<Session>, never, WalletConnect> = Stream.unwrap(
   WalletConnect.useSync((service) => service.changes),

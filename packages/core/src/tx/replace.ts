@@ -48,6 +48,7 @@ import { checked as handed, raised as failing, saving } from "./onSigned.ts";
 import { Options } from "./options.ts";
 import { raise, raiseMore } from "./replace/raise.ts";
 import type { Fields, OnSigned, Pending, ReplaceOptions, Transactions } from "./Tx.ts";
+import { besideSend } from "./unsent.ts";
 
 /** What stands at one nonce of a pending. */
 interface Placed {
@@ -270,7 +271,7 @@ const replacing = (
         const reason = { _tag: "TimedOut" } as const;
         return yield* new TxLost({ reason, pending: stands, receipts: [] });
       });
-      return failing(limited(replace(pending, options), options.timeout, over));
+      return besideSend(failing(limited(replace(pending, options), options.timeout, over)));
     }) as never;
 };
 
