@@ -41,8 +41,10 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {18-20,30,36,61-62}
+```ts title="wallet.ts" {20-23,32,38,65-67}
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -93,6 +95,8 @@ const App = Layer.effectDiscard(
   Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
   Layer.provide(Wallets.storage), // where sessions are kept
   // how a socket is opened
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 export const runtime = ManagedRuntime.make(App);
@@ -553,7 +557,8 @@ const test = Effect.gen(function* () {
 }).pipe(Effect.scoped, Effect.provide(BothSides));
 ```
 
-Still to provide: `Signer.privateKey(key)` and `Transport.chains([anvil])`. No node is needed to sign a message.
+Still to provide: `Signer.privateKey(key)`, `Transport.chains([anvil])` and `FetchHttpClient.layer`. No node is
+needed to sign a message.
 
 ## What it was tried with
 

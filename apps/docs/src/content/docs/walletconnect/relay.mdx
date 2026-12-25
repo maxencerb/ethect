@@ -49,14 +49,14 @@ const WalletConnectLive = WalletConnect.onRelay({
 
 ## reown
 
-- **Type:** `(options: { projectId: string }) => Layer<Relay, never, KeyValueStore>`
+- **Type:** `(options: { projectId: string }) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
 
 `wss://relay.walletconnect.org`, with the id of your project. `WalletConnect.layer` is already on it:
 name it only to change what is around it.
 
 ## webSocket
 
-- **Type:** `(options: Relay.Options) => Layer<Relay, never, KeyValueStore>`
+- **Type:** `(options: Relay.Options) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
 
 | Option | Type | Description |
 | --- | --- | --- |

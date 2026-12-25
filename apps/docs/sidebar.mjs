@@ -562,7 +562,7 @@ export const parts = [
               { label: "Overview", slug: "reference/transport" },
               { label: "layer, bare", slug: "reference/transport/layer" },
               { label: "chains, bareChains", slug: "reference/transport/chains" },
-              { label: "http, httpClient, httpFromEnv", slug: "reference/transport/http" },
+              { label: "http, httpFromEnv", slug: "reference/transport/http" },
               { label: "webSocket, webSocketFromEnv", slug: "reference/transport/web-socket" },
               { label: "ipc", slug: "reference/transport/ipc" },
               { label: "eip1193", slug: "reference/transport/eip1193" },

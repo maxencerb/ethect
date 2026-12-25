@@ -322,7 +322,7 @@ Two processes on one key each have a counter. A send that asks for its fees sees
 one sent, and goes on after it. Two sends at the same moment take the same nonce. Write a
 strategy that shares one counter: a row lock in a database does it.
 
-```ts {14-16,19}
+```ts {14-17,19}
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 

@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 An account with a key can take the code of a contract as its own (EIP-7702). It then does what
 that contract does, such as several calls in one transaction.
 
-```ts {3-5}
+```ts {4}
 import { Delegation, Signer } from "@ethect/core";
 
 const Script = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(

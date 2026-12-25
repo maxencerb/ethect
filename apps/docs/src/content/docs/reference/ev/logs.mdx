@@ -10,8 +10,9 @@ it accepts.
 
 ## Usage
 
-```ts {11-14}
+```ts {12-16}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -35,6 +36,7 @@ const program = Effect.gen(function* () {
 
 const moved = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

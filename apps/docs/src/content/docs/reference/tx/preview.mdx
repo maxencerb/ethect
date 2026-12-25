@@ -15,8 +15,9 @@ An empty list does not mean the calls are safe: see [what is not seen](#what-is-
 
 Give `from`: without it, the sender is the zero address, which holds other tokens than the user.
 
-```ts {10-15}
+```ts {11-17}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Erc4626, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -37,6 +38,7 @@ const program = Effect.gen(function* () {
 
 const preview = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

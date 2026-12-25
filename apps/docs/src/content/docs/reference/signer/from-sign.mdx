@@ -71,9 +71,9 @@ transaction says which key signs it.
 import { Signer } from "@ethect/core";
 import { Treasury } from "./treasury";
 
-const Team = // the first account is the one of the key:
-  // the sender when no `from` is given
-  Signer.all(Signer.privateKeyFromEnv("PRIVATE_KEY"), Treasury);
+// The first account is the one of the key:
+// the sender when no `from` is given.
+const Team = Signer.all(Signer.privateKeyFromEnv("PRIVATE_KEY"), Treasury);
 ```
 
 ## Returns

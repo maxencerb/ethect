@@ -42,8 +42,9 @@ You need three things:
   </TabItem>
 </Tabs>
 
-```ts title="app.ts" {10-11,13-15}
+```ts title="app.ts" {11-12,14-17}
 import { Effect, Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Signer, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -73,6 +74,7 @@ const WalletConnectLive = WalletConnect.layer({
 }).pipe(
   Layer.provide(Wallets.storage), // where sessions are kept
   // how a socket is opened
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
 const signature = await program.pipe(
@@ -103,9 +105,11 @@ wallets of the browser. The picker of [Let the user pick a wallet](/guides/walle
 as it is. The page has one thing more to draw: the code.
 
 <Files>
-```tsx title="ethect.tsx" {5,7-16,20-22}
+```tsx title="ethect.tsx" {7,9-18,22-24}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -127,6 +131,10 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
   Layer.provideMerge(WalletConnectLive),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide([
+    FetchHttpClient.layer,
+    Socket.layerWebSocketConstructorGlobal,
+  ]),
 );
 type Services = Layer.Success<typeof App>;
 

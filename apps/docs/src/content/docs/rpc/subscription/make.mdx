@@ -8,8 +8,9 @@ params and the schema of the items the node pushes.
 
 ## Usage
 
-```ts {7-10}
+```ts {8-12}
 import { Effect, Schema, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Hash, Quantity, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Subscription } from "@ethect/core/rpc";
@@ -27,6 +28,7 @@ const nextTwo = await newHeadIds().pipe(
   Effect.provide(
     Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
   ),
+  Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
 // [{ number: 1n, hash: "0x…" }, { number: 2n, hash: "0x…" }]

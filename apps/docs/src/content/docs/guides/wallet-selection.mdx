@@ -54,6 +54,7 @@ export function WalletPicker() {
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -63,6 +64,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
+  Layer.provide(FetchHttpClient.layer), // how HTTP requests are made
 );
 type Services = Layer.Success<typeof App>;
 
@@ -207,8 +209,9 @@ the state changes, and every component that calls `useConnection` renders again.
 it connects at once, with no prompt. To have the wallet forget the page, change the second line of
 `App` in `ethect.tsx`:
 
-```ts {8}
+```ts {9}
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -217,6 +220,7 @@ const App = Signer.connected().pipe(
   // 2. the wallets
   Layer.provideMerge(Wallets.browser.pipe(Wallets.map(Wallets.revoking))),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -248,9 +252,11 @@ A phone, a passkey and the Safe around the page are sources of wallets too.
 `ethect.tsx` above, and the picker stays as it is:
 
 <Files>
-```tsx title="setup.tsx" {18-22,29-33}
+```tsx title="setup.tsx" {20-25,31-37}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -285,7 +291,11 @@ const App = Signer.connected().pipe(
     ),
   ),
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(Wallets.storage),
+  Layer.provide([
+    Wallets.storage,
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
 );
 type Services = Layer.Success<typeof App>;
 

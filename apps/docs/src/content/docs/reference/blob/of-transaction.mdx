@@ -87,8 +87,9 @@ The hash of a transaction in a block.
 
 `Blob.beacon(url)` is a beacon node, as the source of blobs.
 
-```ts {8}
+```ts {9}
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob } from "@ethect/core";
 
 // a provider puts its key in the URL: read it as a secret
@@ -97,11 +98,11 @@ const Beacon = Layer.unwrap(
     const url = yield* Config.Redacted("BEACON_URL");
     return Blob.beacon(url);
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 - **Parameters:** `url`, a `string | Redacted<string>`. Given as a `Redacted`, no failure holds it.
-- **Returns:** `Layer.Layer<Blob.Source>`.
+- **Returns:** `Layer.Layer<Blob.Source, never, HttpClient>`.
 
 **Most beacon nodes keep a part of each blob**, since the Fusaka upgrade in December 2025. They
 answer that they do not have it. Ask your provider for a node that serves whole blobs.

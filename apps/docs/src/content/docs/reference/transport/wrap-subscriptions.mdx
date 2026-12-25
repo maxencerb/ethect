@@ -21,8 +21,9 @@ subscriptions of the library: two counters.
 
 ## Usage
 
-```ts {6-11,18}
-import { Effect, Stream } from "effect";
+```ts {7-16,19}
+import { Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -40,7 +41,7 @@ const watched = Transport.wrapSubscriptions({
 
 const Base = Transport.layer(
   base.pipe(Transport.webSocket("wss://base.example"), watched),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const head = await Block.watch.pipe(
   Stream.runHead,
@@ -236,8 +237,8 @@ type does not compile.
   sees are already [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.webSocket(url), watched)` is a
   member. A wrap alone in the list of a merged transport does not compile.
-- **It ships the streams it follows.** Around `Transport.http` it adds 18.3 kB to a minified
-  bundle, 6.3 kB gzipped, which is why it is not part of `Transport.wrap`. A WebSocket and a
+- **It ships the streams it follows.** Around `Transport.http` it adds 10.7 kB to a minified
+  bundle, 3.7 kB gzipped, which is why it is not part of `Transport.wrap`. A WebSocket and a
   merged transport already ship most of it: around `Transport.webSocket` it adds 1.1 kB, and
   around a `Transport.fallback` 0.8 kB.
 

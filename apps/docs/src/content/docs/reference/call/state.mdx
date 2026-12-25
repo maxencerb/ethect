@@ -11,8 +11,9 @@ Beside others, they are read inside the same `eth_call`, so they are of the same
 
 ## Usage
 
-```ts {10,13-17}
+```ts {11,14-19}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -35,6 +36,7 @@ const program = Effect.gen(function* () {
 
 const state = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

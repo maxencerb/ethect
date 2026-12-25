@@ -8,10 +8,11 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {10-13,22,33,49}
+```ts title="pay.test.ts" {11-15,23,36,52}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -33,7 +34,9 @@ const Http = Layer.unwrap(
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
 );
-const Chain = Layer.provideMerge(Http, Node);
+const Chain = Layer.provideMerge(Http, Node).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   "a payment",
@@ -155,10 +158,11 @@ asked. For what a wallet over a node does not cover:
 with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
 wallet answers as Ambire does, read in its source.
 
-```ts title="split.test.ts" collapse={1-15} {34,52-54,56-57}
+```ts title="split.test.ts" collapse={1-18} {37,55-57,59-61}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -170,7 +174,9 @@ const Http = Layer.unwrap(
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
 );
-const Chain = Layer.provideMerge(Http, Node);
+const Chain = Layer.provideMerge(Http, Node).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // What the button does: plan, then a signature and a wait for each step.
 const split = (friends: ReadonlyArray<Address.Address>) =>

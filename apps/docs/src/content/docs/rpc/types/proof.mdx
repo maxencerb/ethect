@@ -36,8 +36,9 @@ Checks a proof against the state root of a block, and gives it back. It asks no 
 The state root has to come from someone else than the proof: a second node, best your own. Both
 would then have to tell the same lie.
 
-```ts {20-21,24}
+```ts {21-23,25}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth, Proof } from "@ethect/core/rpc";
@@ -67,7 +68,9 @@ const balance = Effect.gen(function* () {
   return (yield* Proof.verify(proof, block.stateRoot)).balance;
 });
 
-console.log(await balance.pipe(Effect.runPromise));
+console.log(
+  await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise),
+);
 // 5992177369643463469n
 ```
 

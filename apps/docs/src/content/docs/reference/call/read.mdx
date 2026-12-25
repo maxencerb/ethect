@@ -11,8 +11,9 @@ the function returns, or fails with the error it reverts with. It is still `{ to
 
 ## Usage
 
-```ts {9,11-13}
+```ts {10,12-14}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -31,6 +32,7 @@ const program = Effect.gen(function* () {
 // the transport and the reader: Transport.layer gives both
 const change = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```
@@ -125,14 +127,15 @@ const reserves = (pair: Address.Address) => getReserves().at(pair);
 A read asks for `Call.Reader` and the `Transport`. Its type says so: a program given the
 transport alone does not compile.
 
-```ts {10-11}
+```ts {11-12}
 import { Effect } from "effect";
+import type { HttpClient } from "effect/http";
 import { Erc20, Transport, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 declare const USDC: Address.Address;
 declare const USER: Address.Address;
-type Run = Effect.Effect<bigint, unknown>;
+type Run = Effect.Effect<bigint, unknown, HttpClient.HttpClient>;
 
 const read = Erc20(USDC).balanceOf(USER);
 // @ts-expect-error: Call.Reader is missing, Transport.bare gives no reader

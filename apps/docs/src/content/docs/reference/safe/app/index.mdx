@@ -7,8 +7,9 @@ What an app opened in Safe\{Wallet} needs: the Safe around the page as a wallet,
 the app submitted, and what the Safe holds. It takes two layers.
 [An app inside Safe\{Wallet}](/guides/inside-a-safe/) is the guide.
 
-```ts {9-10}
+```ts {10-11}
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
@@ -19,6 +20,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

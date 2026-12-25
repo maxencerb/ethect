@@ -8,8 +8,9 @@ EIP-1186.
 
 ## Usage
 
-```ts {15}
+```ts {16}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -28,6 +29,7 @@ const program = Effect.gen(function* () {
 
 const proof = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // proof.nonce: 1

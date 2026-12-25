@@ -186,8 +186,9 @@ never need ETH.
 Give them an account of your app, owned by a passkey: a finger or a face, and nothing to install. A
 paymaster pays for each send, the first one included.
 
-```ts title="passkey.ts" {12-16,27-28}
+```ts title="passkey.ts" {13-18,29-30}
 import { Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Passkey } from "@ethect/core/erc4337";
@@ -205,6 +206,7 @@ const accountOf = (passkey: Passkey.Credential) => {
       Bundler.layer(service),
     ]),
     Layer.provideMerge(Transport.layer(base)),
+    Layer.provide(FetchHttpClient.layer),
   );
 };
 

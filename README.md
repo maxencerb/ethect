@@ -126,7 +126,7 @@ The key is read from the environment as a `Redacted`: it never ends up in a log 
 
 ```ts
 const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
-const Script = Layer.merge(Mainnet, Key);
+const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.layer));
 
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
@@ -145,12 +145,15 @@ The injected provider in one line, or every installed wallet as it announces its
 user picks. The program is the same.
 
 ```ts
-const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum));
+const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const Browser = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Mainnet),
+  Layer.provide(FetchHttpClient.layer),
 );
 const runtime = ManagedRuntime.make(Browser);
 
@@ -194,7 +197,7 @@ const Fork = Layer.unwrap(
   Layer.provideMerge(
     AnvilNode.layer({ args: ["--fork-url", "https://ethereum-rpc.publicnode.com"] }),
   ),
-  Layer.provide(NodeServices.layer),
+  Layer.provide([NodeServices.layer, FetchHttpClient.layer]),
 );
 
 layer(Fork)("deposit", (it) =>

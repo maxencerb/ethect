@@ -11,8 +11,9 @@ made from the zero address.
 
 ## Usage
 
-```ts {12-17}
+```ts {13-19}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Vault } from "./vault";
@@ -35,6 +36,7 @@ const program = Effect.gen(function* () {
 
 const shares = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

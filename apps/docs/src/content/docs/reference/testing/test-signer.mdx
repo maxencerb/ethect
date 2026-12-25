@@ -24,10 +24,11 @@ import { TestSigner } from "@ethect/core/testing";
 A transfer, sent with [`Tx.send`](/reference/tx/send/): the signer in context signs it, the
 node mines it, and the test gets its receipt.
 
-```ts title="transfer.test.ts" {17,25-26}
+```ts title="transfer.test.ts" {18,26-27}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
@@ -38,7 +39,7 @@ const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 const Chain = Layer.provideMerge(Http, Node);
 // A signer over the accounts of that node: no key anywhere.
 const Dev = Layer.merge(Chain, TestSigner.layer({ unattended: true }));

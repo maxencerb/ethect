@@ -10,8 +10,9 @@ written anywhere.
 
 ## Usage
 
-```ts title="script.ts" {7,16}
+```ts title="script.ts" {8,15}
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -19,7 +20,7 @@ import { mainnet } from "@ethect/core/chains";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -64,13 +65,15 @@ The signer signs for the chain of the transport it is called with. One key works
 chain of [`Transport.chains`](/reference/transport/chains/), each with a nonce counter of its
 own.
 
-```ts {9,11}
+```ts {11,13}
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 const App = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
   Layer.provideMerge(Transport.chains([mainnet, base])),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const onMainnet = Signer.capabilities().pipe(Transport.on(mainnet));

@@ -30,9 +30,10 @@ export const Sources = Wallets.all(
   CoinbaseWallet.wallets,
 ).pipe(Layer.provideMerge(Coinbase));
 ```
-```tsx title="ethect.tsx" {5,15}
+```tsx title="ethect.tsx" {6,17}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Sources } from "./wallets";
@@ -43,9 +44,12 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(
     Connection.layer({ initial: Connection.fromCookie(cookies) }),
   ),
-  // the wallets of the browser, then Coinbase Wallet
+  // the wallets of the browser, then Coinbase Wallet.
+  // It asks for the `HttpClient` below:
+  // its popup only answers what a person decides
   Layer.provideMerge(Sources),
   Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 
@@ -297,7 +301,7 @@ speaks the wallet's protocol, and needs no browser.
     <Request to="program">the account and the chain are read from the store. No popup</Request>
   </Phase>
   <Phase when="a batch is waited for">
-    <Request to="node" label="fetch" method="wallet_getCallsStatus(id)">the node the wallet named for the chain</Request>
+    <Request to="node" label="HttpClient" method="wallet_getCallsStatus(id)">the node the wallet named for the chain</Request>
   </Phase>
 </Requests>
 

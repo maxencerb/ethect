@@ -315,7 +315,9 @@ value out of range given to `new`. Data that is no failure of the union fails to
 A failure that crosses is written in clear: into a page, a message log, a log of your server.
 What it holds, and what it never does:
 
-```ts title="node.ts" {6-8}
+```ts title="node.ts" {9}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -323,12 +325,12 @@ import { mainnet } from "@ethect/core/chains";
 // no failure writes it, in its message or anywhere else.
 export const Node = Transport.layer(
   mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 - **Read the URL with `Transport.httpFromEnv`.** A failure names it by its variable,
-  `<redacted:RPC_URL>`: its message, the body of an `HttpStatus`, nothing holds it. The host of a plain
-  string URL is in the message.
+  `<redacted:RPC_URL>`: its message, the body of an `HttpStatus`, nothing holds it. The host of a
+  plain string URL is in the message.
 - **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
   client and the system, which can contain an internal address.
 - **What a node sent is passed on.** The `data` of an `RpcError` and the `value` of a

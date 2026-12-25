@@ -10,8 +10,9 @@ and the account pays for its gas. [`sponsored`](#sponsored) has somebody else pa
 
 ## Usage
 
-```ts title="account.ts" {11}
+```ts title="account.ts" {12}
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, SmartAccount } from "@ethect/core/erc4337";
@@ -24,6 +25,7 @@ const Service = Bundler.layer(
 export const App = SmartAccount.signer(SmartAccount.coinbase()).pipe(
   Layer.provide([Owner, Service]),
   Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

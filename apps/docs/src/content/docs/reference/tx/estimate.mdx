@@ -10,8 +10,9 @@ works even when the account cannot pay.
 
 ## Usage
 
-```ts {10-12}
+```ts {11-14}
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -29,6 +30,7 @@ const program = Effect.gen(function* () {
 
 const label = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```
