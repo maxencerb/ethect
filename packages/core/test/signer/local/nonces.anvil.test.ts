@@ -409,27 +409,45 @@ anvil("pipelined nonces", (it) => {
 
   /**
    * A broadcast that refuses the transaction at `nonce`, the first time it
-   * comes, once `after` others were accepted.
+   * comes, once `after` others were accepted. Those at `held` and above wait
+   * until another one was accepted at the nonce that was refused, and the
+   * refusal waits for the first of them.
    */
-  const refusingOnce = (nonce: number, after = 0) => {
+  const refusingOnce = (nonce: number, { after = 0, held = Infinity } = {}) => {
     let refused = false;
+    let retaken = false;
+    let waiting = held === Infinity;
     let inFlight = 0;
     const seen = { most: 0, accepted: 0 };
-    const accept = (raw: Hex.Hex) =>
-      Effect.tap(toNode(raw), () => Effect.sync(() => void seen.accepted++));
+    const until = (isOver: () => boolean) =>
+      Effect.repeat(Effect.sleep("5 millis"), { until: isOver });
     const broadcast = Tx.Broadcast.of({
       send: (raw) =>
-        Effect.suspend(() => {
-          seen.most = Math.max(seen.most, ++inFlight);
-          if (nonceOf(raw) !== nonce || refused) return accept(raw);
-          refused = true;
-          return Effect.sleep("5 millis").pipe(
-            Effect.repeat({ until: () => seen.accepted >= after }),
-            Effect.andThen(
-              Effect.fail(RpcError.fromWire({ code: -32000, message: "transaction underpriced" })),
-            ),
-          );
-        }).pipe(Effect.ensuring(Effect.sync(() => void inFlight--))),
+        Effect.gen(function* () {
+          const at = nonceOf(raw);
+          if (at === nonce && !refused) {
+            refused = true;
+            yield* until(() => seen.accepted >= after && waiting);
+            return yield* Effect.fail(
+              RpcError.fromWire({ code: -32000, message: "transaction underpriced" }),
+            );
+          }
+          if (at >= held) {
+            waiting = true;
+            yield* until(() => retaken);
+          }
+          const hash = yield* toNode(raw);
+          seen.accepted++;
+          if (at === nonce) retaken = true;
+          return hash;
+        }).pipe(
+          (sending) =>
+            Effect.suspend(() => {
+              seen.most = Math.max(seen.most, ++inFlight);
+              return sending;
+            }),
+          Effect.ensuring(Effect.sync(() => void inFlight--)),
+        ),
     });
     return { broadcast, seen };
   };
@@ -454,8 +472,9 @@ anvil("pipelined nonces", (it) => {
 
   it.effect("a refusal in the middle: the next send takes the hole first", () =>
     Effect.gen(function* () {
-      // early: the node is asked about the refused one while the others go on
-      const { broadcast } = refusingOnce(4);
+      // Those above it are on their way until a later send takes its nonce. Were all of them over
+      // before the next one asks for a nonce, nobody would seem to come, and the hole be filled
+      const { broadcast } = refusingOnce(4, { held: 5 });
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 50 }, (_, index) => BigInt(index + 1)),
         (value) => Effect.result(sent(alice.address, [pay(bob.address, value)])),
@@ -479,7 +498,7 @@ anvil("pipelined nonces", (it) => {
   const withHole = (gap: "fill" | "leave") =>
     Effect.gen(function* () {
       const logs: Array<string> = [];
-      const { broadcast } = refusingOnce(10, 19);
+      const { broadcast } = refusingOnce(10, { after: 19 });
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 20 }, (_, index) => BigInt(index + 1)),
         (value) => Effect.result(sent(alice.address, [pay(bob.address, value)])),
