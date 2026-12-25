@@ -298,6 +298,42 @@ describe("the types of Call.all", () => {
     >();
   });
 
+  it("gives `undefined` in the place of a call that may not be asked, in both modes", () => {
+    const token = Erc20(TOKEN);
+    const asked = (owner: Address.Address | undefined) => ({
+      supply: token.totalSupply(),
+      mine: owner && token.balanceOf(owner),
+      rows: [owner && { units: token.balanceOf(owner) }],
+    });
+    expectTypeOf(Call.all(asked(user))).toEqualTypeOf<
+      Effect.Effect<
+        {
+          readonly supply: bigint;
+          readonly mine: bigint | undefined;
+          readonly rows: ReadonlyArray<{ readonly units: bigint } | undefined>;
+        },
+        ReadError,
+        Needs
+      >
+    >();
+    const maybe = undefined as { to: Address.Address; data: Hex.Hex } | undefined;
+    const settled = Call.all([maybe, undefined], { mode: "result" });
+    expectTypeOf<Effect.Success<typeof settled>>().toEqualTypeOf<
+      readonly [Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError> | undefined, undefined]
+    >();
+    // the errors are those of the calls, whether they are asked or not
+    const owner = undefined as Call.Read<Address.Address, NonexistentToken> | undefined;
+    expectTypeOf(Call.all([owner])).toEqualTypeOf<
+      Effect.Effect<readonly [Address.Address | undefined], NonexistentToken | ReadError, Needs>
+    >();
+    // @ts-expect-error `undefined` alone says it: not `false`
+    void (() => Call.all({ mine: false }));
+    // @ts-expect-error nor `null`
+    void (() => Call.all([null]));
+    // @ts-expect-error and not in the place of the whole
+    void (() => Call.all(undefined));
+  });
+
   it("is written over any calls in a function of the program's own", () => {
     const titled = <const C extends Call.Calls>(title: string, calls: C) =>
       Call.all({ calls, height: Call.blockNumber }).pipe((read) => ({ title, read }));

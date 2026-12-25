@@ -95,10 +95,13 @@ const outcomesOf = (
     }),
   );
 
-/** What `Call.all` takes: a list or a record of calls that read, nested as you like. */
+/**
+ * What `Call.all` takes: a list or a record of calls that read, nested as you like. `undefined` in
+ * the place of a call asks nothing, and is given back.
+ */
 export type Calls =
-  | ReadonlyArray<View<any, any, any> | Raw | Calls>
-  | { readonly [key: string]: View<any, any, any> | Raw | Calls };
+  | ReadonlyArray<View<any, any, any> | Raw | Calls | undefined>
+  | { readonly [key: string]: View<any, any, any> | Raw | Calls | undefined };
 
 // The first line of each type is for `Calls` itself, whose shape has no end: it is told from `{}`,
 // which `Calls` fits as well, by a number, which fits `{}` alone.
@@ -113,7 +116,9 @@ export type Answers<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
     ? A
     : C extends Raw
       ? Hex.Hex
-      : { readonly [K in keyof C]: Answers<C[K]> };
+      : C extends undefined
+        ? undefined
+        : { readonly [K in keyof C]: Answers<C[K]> };
 
 /** What `Call.all` gives for `C` in `mode: "result"`: each call has a `Result` in its place. */
 export type Outcomes<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
@@ -122,14 +127,16 @@ export type Outcomes<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
     ? Result.Result<A, E | F | Revert.Revert | AbiError>
     : C extends Raw
       ? Result.Result<Hex.Hex, Revert.Revert | AbiError>
-      : { readonly [K in keyof C]: Outcomes<C[K]> };
+      : C extends undefined
+        ? undefined
+        : { readonly [K in keyof C]: Outcomes<C[K]> };
 
 /** The errors the calls of `C` declare, at any depth: what `Call.all` fails with, beside `Call.Error`. */
 export type Failures<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
   ? unknown
   : C extends View<any, infer E, infer F>
     ? E | F
-    : C extends Raw
+    : C extends Raw | undefined
       ? never
       : C extends ReadonlyArray<infer U>
         ? Failures<U>
@@ -151,6 +158,8 @@ const isRecord = (entry: object): entry is Readonly<Record<string, unknown>> => 
  * was met, as `[0].symbol`.
  */
 const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
+  // a call the program does not ask, as `user && token.balanceOf(user)` is when there is no user
+  if (entry === undefined) return () => undefined;
   if (typeof entry !== "object" || entry === null) return "";
   const { to, data }: Internal.Any = entry;
   // raw bytes are `{ to, data }`, as a record of two calls may be: a call has a string there, an
@@ -181,9 +190,10 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
 /**
  * Reads several calls together: lists and records of them, nested as you like. The answer has the
  * shape of the question. Each call is one that reads, `Erc20(USDC).balanceOf(owner)`, raw bytes
- * (`Call.raw`), or a state read (`Call.blockNumber`). A `Call.all`, or an effect that is not a
- * call, does not compile in it. Its options are those of a read, as a second argument or piped
- * (`Call.block(n)`); its key wins.
+ * (`Call.raw`), or a state read (`Call.blockNumber`). `undefined` in the place of a call asks
+ * nothing and is given back: `user && token.balanceOf(user)`. A `Call.all`, or an effect that is
+ * not a call, does not compile in it. Its options are those of a read, as a second argument or
+ * piped (`Call.block(n)`); its key wins.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
@@ -230,7 +240,7 @@ export const all: <const C extends Calls, M extends "result" | undefined = undef
 ): Effect.Effect<any, any, Transport.Transport | Reader> => {
   const { mode, ...read } = options ?? {};
   const flat: Array<Internal.Any> = [];
-  const filled = gather(calls, flat);
+  const filled = calls === undefined ? "" : gather(calls, flat);
   // the types refuse it: a program that silenced them is told what it gave, before anyone is asked
   if (typeof filled === "string") {
     return Effect.die(

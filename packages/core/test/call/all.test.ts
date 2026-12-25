@@ -192,6 +192,26 @@ describe("Call.all", () => {
     }),
   );
 
+  it.effect("asks nothing for `undefined`, and gives it back in its place, in both modes", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const none = undefined as Call.Read<bigint> | undefined;
+      const calls = { one: echoed(1n), none, rows: [none, echoed(2n)] };
+      const read = Effect.all([Call.all(calls), Call.all(calls, { mode: "result" })]);
+      const [values, outcomes] = yield* read.pipe(node.provide);
+      assert.deepStrictEqual(values, { one: 1n, none: undefined, rows: [undefined, 2n] });
+      assert.deepStrictEqual(outcomes, {
+        one: Result.succeed(1n),
+        none: undefined,
+        rows: [undefined, Result.succeed(2n)],
+      });
+      assert.strictEqual(callsOf(node)[0]!.calls?.length, 2);
+      const sent = node.requests.length;
+      assert.deepStrictEqual(yield* Call.all([none]).pipe(node.provide), [undefined]);
+      assert.lengthOf(node.requests, sent);
+    }),
+  );
+
   it.effect("reads the entries of a list, and not a key the program put on it", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
@@ -358,8 +378,12 @@ describe("Call.all", () => {
       const effect = Call.all({ one: echoed(1n), two: Effect.succeed(2n) });
       // @ts-expect-error a function that gives a call is not one
       const uncalled = Call.all([{ symbol: () => echoed(1n) }]);
-      // @ts-expect-error nothing is no call
+      // @ts-expect-error `undefined` alone is let through: `null` is no call
       const missing = Call.all({ one: null });
+      // @ts-expect-error nor is `false`
+      const off = Call.all([false]);
+      // @ts-expect-error and there is something to read
+      const nothing = Call.all(undefined);
       // what has no key of its own: read as a record, it would give nothing, and say nothing
       // @ts-expect-error a Map is no record
       const map = Call.all([new Map([["one", echoed(1n)]])]);
@@ -373,6 +397,8 @@ describe("Call.all", () => {
         ["calls.two", effect],
         ["calls[0].symbol", uncalled],
         ["calls.one", missing],
+        ["calls[0]", off],
+        ["calls", nothing],
         ["calls[0]", map],
         ["calls.one", promise],
       ];
