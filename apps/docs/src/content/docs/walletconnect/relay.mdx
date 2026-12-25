@@ -77,6 +77,8 @@ both yours.
   the other side may have it.
 - **A message is never sent after its time.** A computer that slept for an hour does not send, when it wakes, what was
   asked before.
+- **A message you no longer wait for is not sent later.** Interrupt `publish` while the relay is away, and it stays
+  unsent. One that is at the relay already stays there.
 - **An identity is made once**, and kept in the `KeyValueStore`. The relay knows your app by it.
 
 ## memory

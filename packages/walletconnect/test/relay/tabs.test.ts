@@ -846,6 +846,66 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  it.effect("a payment that is cancelled while the relay is away is not sent once it is back", () =>
+    Effect.gen(function* () {
+      const { first, live, second } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      live.unreachable = true;
+      live.drop();
+      const paying = yield* Effect.forkChild(second.relay.publish(message("pay")));
+      const kept = yield* Effect.forkChild(second.relay.publish(message("another")));
+      yield* pass(4);
+      yield* Fiber.interrupt(paying);
+      yield* pass(4);
+      live.unreachable = false;
+      yield* pass(10);
+      yield* Fiber.join(kept);
+      assert.deepStrictEqual(
+        live.asked("irn_publish").map(({ params }) => params.message),
+        ["another"],
+      );
+    }),
+  );
+
+  for (const how of ["gives up", "is closed"] as const) {
+    it.effect(`a tab that ${how} as it asks for a topic takes nothing from who wants it too`, () =>
+      Effect.gen(function* () {
+        const { first, live, second, wallet } = yield* opened;
+        yield* listening(first.relay, "0b".repeat(32));
+        live.unanswered.add("irn_subscribe");
+        const [asking, leaving] = how === "is closed" ? [first, second] : [second, first];
+        const one = yield* Effect.forkChild(Effect.scoped(listening(leaving.relay)));
+        yield* until(() => live.asked("irn_subscribe").length === 2);
+        const two = yield* Effect.forkScoped(listening(asking.relay));
+        yield* pause;
+        if (how === "is closed") yield* leaving.close;
+        else yield* Fiber.interrupt(one);
+        live.unanswered.clear();
+        live.drop();
+        yield* pass(12);
+        yield* wallet.relay.publish(message("one"));
+        yield* pause;
+        assert.deepStrictEqual(two.pollUnsafe(), Exit.succeed(["one"]));
+      }),
+    );
+  }
+
+  it.effect("a tab that is closed has nothing sent later of what it waited for", () =>
+    Effect.gen(function* () {
+      const { first, live, second } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      live.unreachable = true;
+      live.drop();
+      const paying = yield* Effect.forkChild(Effect.flip(second.relay.publish(message("pay"))));
+      yield* pass(4);
+      yield* second.close;
+      assert.strictEqual((yield* Fiber.join(paying)).reason._tag, "Unconfirmed");
+      live.unreachable = false;
+      yield* pass(10);
+      assert.lengthOf(live.asked("irn_publish"), 0);
+    }),
+  );
+
   it.effect("a first tab that loses its place, and has it back, may have sent a message", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

@@ -9,6 +9,7 @@
  * a Web Lock           who holds it is the first tab. It is free as soon as that tab is closed,
  *                      and the next one has it: it says so, and each tab asks again for what it wants
  * a tab → the first    publish this, follow this topic, leave it. Answered when the relay has it
+ * a tab → the first    drop this message: nobody waits for it. Not written yet, it never is
  * the first → all      a message of the relay, and one that a tab published
  * a tab → the first    this message was read. Only then is the relay told so: a message that only a
  *                      closed tab was waiting for is still there for the next one
@@ -29,7 +30,7 @@
  *
  * What goes between tabs is what goes through the relay: sealed messages, and no key.
  */
-import { Clock, Deferred, Effect, Exit, Latch, Queue, Scope, Stream } from "effect";
+import { Clock, Deferred, Effect, Exit, Fiber, Latch, Queue, Scope, Stream } from "effect";
 import { endOf } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Locks from "./locks.ts";
@@ -87,6 +88,7 @@ type Said =
   /** Where the connection of the first tab stands. */
   | { readonly _tag: "State"; readonly state: Standing }
   | Answer
+  | { readonly _tag: "Drop"; readonly from: string; readonly call: number }
   | { readonly _tag: "Leave"; readonly from: string; readonly topic: string }
   /** `id` is of a message to be read: one that a tab published has none. */
   | { readonly _tag: "Message"; readonly message: Incoming; readonly id?: string }
@@ -136,7 +138,7 @@ interface First {
   readonly scope: Scope.Scope;
   readonly topics: Map<string, Followed>;
   /** The questions being answered: a tab asks again while it waits. */
-  readonly running: Set<string>;
+  readonly running: Map<string, Fiber.Fiber<void>>;
   /** What was said of each message, for as long as the message is good. */
   readonly answers: Map<string, { readonly answer: Answer; readonly until: number }>;
 }
@@ -214,6 +216,11 @@ export const make = (
           ? { ...entry.ask, isAgain: entry.passed, ...(leader === undefined ? {} : { to: leader }) }
           : entry.ask;
       say({ _tag: "Ask", from: me, call, ask, at });
+    };
+
+    /** A topic may be wanted by another tab too: it is left, and not dropped. */
+    const giveUp = (call: number, { ask }: Asked) => {
+      if (ask._tag === "Publish") say({ _tag: "Drop", from: me, call });
     };
 
     // --- the first tab --------------------------------------------------------------------------
@@ -300,7 +307,6 @@ export const make = (
       const isTriedAgain =
         known?.why?.reason._tag === "Unreachable" && isMessage && ask.isAgain === true;
       if (known !== undefined && !isTriedAgain) return Effect.sync(() => say(known));
-      running.add(key);
       const end = (why?: Problem) => {
         const answer: Answer = {
           _tag: "Done",
@@ -314,7 +320,11 @@ export const make = (
       return Effect.matchEager(work(from, ask), {
         onSuccess: () => end(),
         onFailure: ({ message, reason }) => end({ reason, message }),
-      }).pipe(Effect.ensuring(Effect.sync(() => running.delete(key))), Effect.forkIn(scope));
+      }).pipe(
+        Effect.ensuring(Effect.sync(() => running.delete(key))),
+        Effect.forkIn(scope),
+        Effect.map((fiber) => running.set(key, fiber)),
+      );
     };
 
     const remember = (
@@ -326,6 +336,12 @@ export const make = (
       const now = clock.currentTimeMillisUnsafe();
       for (const [old, { until }] of answers) if (until <= now) answers.delete(old);
       answers.set(key, { answer, until: endOf(message, now) });
+    };
+
+    /** Ends what is done for a message: one that no socket took is never sent then. */
+    const drop = (key: string) => {
+      first?.running.get(key)?.interruptUnsafe();
+      first?.running.delete(key);
     };
 
     const leave = (tab: string, topic: string) => {
@@ -346,6 +362,8 @@ export const make = (
           return first === undefined || clock.currentTimeMillisUnsafe() - what.at > HEARING
             ? Effect.void
             : answer(what, first);
+        case "Drop":
+          return Effect.sync(() => drop(`${what.from}:${what.call}`));
         case "Leave":
           return leave(what.from, what.topic);
         case "Read": {
@@ -419,7 +437,12 @@ export const make = (
         return Effect.acquireUseRelease(
           Effect.sync(() => asked.set(number, entry)),
           () => Effect.raceFirst(Deferred.await(entry.done), again),
-          () => Effect.sync(() => asked.delete(number)),
+          () =>
+            Effect.sync(() => {
+              asked.delete(number);
+              // given up, a message that was not sent yet is not to be sent later
+              if (!Deferred.isDoneUnsafe(entry.done)) giveUp(number, entry);
+            }),
         );
       });
 
@@ -429,6 +452,7 @@ export const make = (
       }),
       () =>
         Effect.sync(() => {
+          for (const [call, entry] of asked) giveUp(call, entry);
           closed = true;
           channel.close();
           for (const { ask, done } of asked.values()) {
@@ -499,7 +523,7 @@ export const make = (
               name: by,
               scope: own,
               topics: new Map(),
-              running: new Set(),
+              running: new Map(),
               answers: new Map(),
             };
             say({ _tag: "First", by });
