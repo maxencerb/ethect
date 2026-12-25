@@ -79,7 +79,9 @@ const pays = (value: bigint, fields: Tx.Fields = open) =>
 const timesSent = (node: Node, value: bigint) =>
   node.sends.filter((raw) => valueOf(raw) === value).length;
 
-const Fast = Signer.privateKey(keyOf(alice), { nonces: Signer.Nonces.pipelined({ inFlight: 4 }) });
+const Fast = Signer.privateKey(keyOf(alice), {
+  nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
+});
 
 /** The ways a send is cut: while its answer is held, and in its round trip. */
 const ways = [

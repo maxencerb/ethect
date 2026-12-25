@@ -318,7 +318,7 @@ describe("a transaction the node lost", () => {
   it.effect("one that is on its way is not lost, however long the node takes", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     });
     return Effect.gen(function* () {
       yield* send();
@@ -753,7 +753,7 @@ describe("what a wait says of a nonce, and what is kept there", () => {
 describe("a payment that is lost, sent again at its nonce", () => {
   const strategies: Record<string, Signer.Nonces> = {
     serial: Signer.Nonces.serial,
-    pipelined: Signer.Nonces.pipelined({ inFlight: 4 }),
+    pipelined: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     "a strategy of the program": (() => {
       let next = 0;
       return { use: (_account, _chainId, send) => Effect.suspend(() => send(next++)) };
@@ -1179,7 +1179,7 @@ describe("a nonce nothing of ours is at", () => {
 
   it.effect("that a send has, and signs for an hour, is no failure of the others", () => {
     const node = pool();
-    const nonces = Signer.Nonces.pipelined({ inFlight: 4 });
+    const nonces = Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" });
     return Effect.gen(function* () {
       yield* Effect.forkChild(nonces.use(alice.address, ANVIL, () => Effect.sleep("1 hour")));
       yield* TestClock.adjust(1);
@@ -1411,7 +1411,7 @@ describe("Signer.Nonces", () => {
   it.effect("a nonce given back is filled with the gas the node measures, as on Arbitrum", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.gas = "0x5382"; // 21,378 for a transfer to oneself
@@ -1437,7 +1437,7 @@ describe("Signer.Nonces", () => {
   it.effect("a nonce given back is left to a send that waits for its turn", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.price = "0x3b9aca00";
@@ -1457,7 +1457,7 @@ describe("Signer.Nonces", () => {
   it.effect("a nonce given back that could not be filled is the next one", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
@@ -1599,7 +1599,7 @@ describe("Signer.Nonces.reset", () => {
   it.effect("does not give out a nonce that is on its way", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.count = 0;
@@ -1712,7 +1712,7 @@ describe("a broadcast of the program", () => {
           ),
       });
       const Fast = Signer.privateKey(keyOf(alice), {
-        nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+        nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
       });
       return Effect.gen(function* () {
         const first = yield* Effect.forkChild(send(open));

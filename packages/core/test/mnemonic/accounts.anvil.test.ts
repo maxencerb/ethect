@@ -18,7 +18,7 @@ anvil("the accounts of a phrase", (it) => {
       const [, bob] = accounts;
       const Accounts = Mnemonic.signer(phrase, {
         paths: [Mnemonic.path(0), Mnemonic.path(1)],
-        nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+        nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
       });
       yield* Effect.gen(function* () {
         const held = yield* Signer.accounts;

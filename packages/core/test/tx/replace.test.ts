@@ -336,7 +336,7 @@ describe("a nonce has one send at a time", () => {
     on((node) =>
       Effect.gen(function* () {
         const pipelined = Signer.privateKey(keyOf(alice), {
-          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+          nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
         });
         node.state.price = "0x1";
         node.state.answersIn = 100;
@@ -366,7 +366,7 @@ describe("a nonce has one send at a time", () => {
     on((node) =>
       Effect.gen(function* () {
         const pipelined = Signer.privateKey(keyOf(alice), {
-          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+          nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
         });
         node.state.price = "0x1";
         node.state.gas = "no number";
@@ -748,7 +748,7 @@ describe("a wait that does not know of a raise", () => {
 describe("a raise that is refused after a reload", () => {
   it.effect.each([
     ["serial", Signer.Nonces.serial],
-    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4 })],
+    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" })],
   ] as const)("%s, beside a send: the payment keeps its nonce", ([, nonces]) =>
     on((node) =>
       Effect.gen(function* () {

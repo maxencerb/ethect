@@ -678,7 +678,7 @@ describe("two sends at once", () => {
     five(() =>
       Effect.gen(function* () {
         const filled: Array<number> = [];
-        const { use } = Signer.Nonces.pipelined({ inFlight: 3 });
+        const { use } = Signer.Nonces.pipelined({ inFlight: 3, gap: "fill" });
         const sends = <A, E, R>(ending: Effect.Effect<A, E, R>, after: Duration.Input) =>
           Effect.exit(use(alice.address, 1, () => Effect.delay(ending, after)));
         const refused = sends(Effect.fail("not signed"), "1 second");

@@ -101,7 +101,7 @@ import { Signer } from "@ethect/core";
 const Fast = Layer.unwrap(
   Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
     Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
     }),
   ),
 );

@@ -123,10 +123,14 @@ describe("types of the local signers", () => {
     expectTypeOf(used).toEqualTypeOf<
       Effect.Effect<"sent", "refused" | Transport.Error, Transport.Transport>
     >();
-    expectTypeOf(Signer.Nonces.pipelined({ inFlight: 16 })).toEqualTypeOf<Signer.Nonces>();
+    expectTypeOf(
+      Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+    ).toEqualTypeOf<Signer.Nonces>();
     expectTypeOf(Signer.Nonces.pipelined).toBeCallableWith({ inFlight: 16, gap: "leave" });
     // @ts-expect-error how many at once has to be said
-    void Signer.Nonces.pipelined({});
+    void Signer.Nonces.pipelined({ gap: "fill" });
+    // @ts-expect-error and what becomes of a hole: to fill it is paid for
+    void Signer.Nonces.pipelined({ inFlight: 16 });
     // @ts-expect-error a hole is filled or left
     void Signer.Nonces.pipelined({ inFlight: 16, gap: "skip" });
     // a strategy that does not look at how many nonces a transaction takes is still one

@@ -26,7 +26,7 @@ const Script = Layer.unwrap(Effect.map(key, (key) => Signer.privateKey(key)));
 const Bot = Layer.unwrap(
   Effect.map(key, (key) =>
     Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
     }),
   ),
 );
@@ -201,6 +201,10 @@ const payAll = (recipients: ReadonlyArray<Address.Address>) =>
 `Signer.Nonces.pipelined(options)` gives a strategy that lets up to `inFlight` sends of an
 account run at once. The lock covers only taking the number.
 
+**A refused transaction can leave a hole: a nonce that nothing has, with accepted transactions above
+it.** None of those is mined until something takes it. `gap` says what happens when no send is left to
+take it, and it has no default: `"fill"` costs gas.
+
 ```ts
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
@@ -214,12 +218,13 @@ const Fast = Layer.unwrap(
 );
 ```
 
-- **A refused nonce leaves a hole.** Transactions above it may be accepted already: a node
-  mines none of them until the hole is taken. The next send takes the lowest hole first.
-- **A hole nothing came to take is filled.** When no send is left and accepted transactions
-  wait behind a hole, an empty transaction is sent to the account itself at that nonce, and a
-  warning is logged. It costs the gas of a transfer.
-- **The last send gives its pending once the hole is filled.** The node has its transaction by then.
+| `gap` | A hole that no send is left to take | It costs |
+| --- | --- | --- |
+| `"fill"` | an empty transaction of the account to itself takes it, and a warning is logged | the gas of a transfer |
+| `"leave"` | stays. What is above it waits until you send again, or [at that nonce](#a-missing-nonce) | nothing |
+
+- **The next send takes the lowest hole first**, with either.
+- **With `"fill"`, the last send gives its pending once the hole is filled.** The node has its transaction by then.
   With a node that does not answer, that is up to two minutes later.
 
 ### Parameters
@@ -227,7 +232,7 @@ const Fast = Layer.unwrap(
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `options.inFlight` | `number` | How many sends of an account may be on their way at once. At least 1. |
-| `options.gap` (optional) | `"fill" \| "leave"` | What to do with a hole nothing came to take. `"fill"`, the default, sends an empty transaction to self at that nonce. `"leave"` does nothing: the transactions above it wait until you send at that nonce. |
+| `options.gap` | `"fill" \| "leave"` | What to do with a hole that no send is left to take. |
 
 ### Returns
 
@@ -476,7 +481,7 @@ Only the `Transport` in context is asked.
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again</Request>
     <Request to="program" method="send(nonce)">once more</Request>
   </Phase>
-  <Phase when="pipelined, a hole nothing came to take">
+  <Phase when='with `gap: "fill"`, a hole that no send is left to take'>
     <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas, eth_estimateGas'>the fees, and the gas of a transfer to self</Request>
     <Request to="node" method="eth_sendRawTransaction(an empty transaction to self)">through `Tx.Broadcast`</Request>
   </Phase>
