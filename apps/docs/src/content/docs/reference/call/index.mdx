@@ -46,7 +46,8 @@ const program = Effect.gen(function* () {
 | [`Call.caching(options)`](/reference/call/caching/) | layer | How the program keeps answers, on any reader: capacity, shared by chain, a store, rules for some functions, or `false`. |
 | [`Call.rule(fn, caching)`](/reference/call/caching/#rule) | function | The program's rule for one function, field by field in place of its definition's. A function it names goes through the cache, or past it with `false`. |
 | [`Call.cacheOf(fn)`](/reference/call/cache/) | function | The memory of a function on the program's chain, as Effect's `Cache`: seed it, drop from it, count it. |
-| [`Call.keyOf(call, options?)`](/reference/call/cache/#keyof) | function | The key of a call in the memory of its function. |
+| [`Call.forget(call, options?)`](/reference/call/cache/#forget) | function | Drops what a read kept, in memory and in the store: the next one asks the node. |
+| [`Call.cacheKey(call, options?)`](/reference/call/cache/#cachekey) | function | The key of a call in the memory of its function. |
 | [`Call.dehydrate`](/reference/call/dehydrate/) | effect | What every request of the program read and kept by a rule, as plain JSON a browser takes: for what every visitor may see. |
 | [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) | function | Runs an effect, and gives with its result what its reads asked for and is still kept: one render's answers. |
 | [`Call.hydrate(dehydrated)`](/reference/call/dehydrate/#hydrate) | function | Takes what a server sent into the program's memories, before the first read. |
@@ -78,7 +79,7 @@ const program = Effect.gen(function* () {
 | [`Call.Caching<E, R>`](/reference/call/caching/#types) | type | The options of `Call.caching`: `capacity`, `shared`, `store`, `functions`. |
 | [`Call.Rule`](/reference/call/caching/#types) | type | The program's rule for one function, as `Call.rule` gives it. |
 | [`Call.FunctionCaching<A, E>`](/reference/call/caching/#types) | type | What `Call.rule` takes: `timeToLive`, `capacity`, `shared`, `store`. |
-| [`Call.Store`](/reference/call/caching/#the-store) | type | A store behind the memory: `get` and `set`, each an effect. |
+| [`Call.Store`](/reference/call/caching/#the-store) | type | What the cache calls of a store: a `KeyValueStore` of Effect is one. |
 | [`Call.Dehydrated`](/reference/call/dehydrate/#what-is-sent) | type | What a server sends: by key, each answer encoded back and when it ends. |
 
 ## What a call is
@@ -157,8 +158,8 @@ contract ships none of it on [`Transport.bare`](/reference/transport/layer/#bare
 
 ## What is kept
 
-A definition says how long its answer holds, and every reader follows it. `Erc20.decimals`,
-`symbol` and `name` are kept for good, once per token and chain. A function that says nothing
+A definition says how long its answer holds, and every reader follows it. `Erc20.decimals` is kept
+for good, once per token and chain, `symbol` and `name` for a day. A function that says nothing
 has no rule: it is read past the cache, and each read of a `balanceOf` asks the node. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
 still makes a read that starts while the same one is on its way wait for its answer.
 
@@ -210,6 +211,7 @@ const twice = (
 | give a function of the program a rule | [`Call.rule(fn, …)`](/reference/call/caching/#rule) in `Call.caching` |
 | keep an answer that never changes | [`cache: { timeToLive: "Infinity" }`](/reference/fn/view/#definitioncache-optional) on its definition |
 | read again what is kept | `.pipe(Call.fresh)` |
+| forget what a read kept, after a write | [`Call.forget(balance)`](/reference/call/cache/#forget) |
 | read past the cache | `.pipe(Call.uncached)`, `Call.rule(fn, false)` for one function, or `Call.caching(false)` for the program |
 | send a write | `call.pipe(Tx.send)`, or `Tx.send([a, b])` |
 

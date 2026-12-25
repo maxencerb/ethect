@@ -9,7 +9,7 @@ import { gunzipSync } from "node:zlib";
 import { Effect } from "effect";
 import { bytesToHex, encodeAbiParameters, parseAbiParameters } from "viem";
 import { labelhash, packetToBytes } from "viem/ens";
-import { Abi, Address, type Call, Hex, Signer, Tx } from "../../src/index.ts";
+import { Abi, Address, type Call, Fn, Hex, Signer, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -107,11 +107,21 @@ export const packet = (name: string): Hex.Hex => bytesToHex(packetToBytes(name))
 const Permissioned = Abi.parse([
   "struct Grant { address account; uint256 roleBitmap; }",
   "function initialize(Grant[] grants, bytes[] calls)",
+  "function grantSetterRoles(bytes setter, address account)",
 ]);
 
 /** The roles of a resolver of ENSv2 that let an account write. */
 export const SET_ADDRESS = 1n << 0n;
 export const SET_TEXT = 1n << 4n;
+
+/** The same roles, and the right to give them to others. */
+export const withAdmin = (roles: bigint): bigint => roles | (roles << 128n);
+
+/** The call that lets an account write one record of a name of ENSv2: the one that `write` writes. */
+export const letWrite = (write: Call.Write<unknown, unknown>, account: Address.Address) =>
+  Effect.map(Fn.encode(write.data), (data) =>
+    Permissioned(write.to).grantSetterRoles(data, account),
+  );
 
 /** A resolver of ENSv2, on which an account may write text records and addresses. */
 export const permissioned = (account: Address.Address, roleBitmap = SET_ADDRESS | SET_TEXT) =>
