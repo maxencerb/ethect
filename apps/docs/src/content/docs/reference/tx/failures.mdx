@@ -86,14 +86,14 @@ A program that waits again asks it first. `settled` waits until it is known how 
 
 ```ts title="settled.ts"
 import { Effect, Schedule } from "effect";
-import { type Call, Err, Tx } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
 /** Waits until it is known how it ended, however long nobody answers. */
 export const settled = <E>(
   pending: Tx.Pending,
   calls: ReadonlyArray<Call.Call<unknown, E>>,
 ) =>
-  Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+  Tx.wait(pending, { calls }).pipe(
     Effect.retry({
       // over, lost, or of another chain: asking again changes nothing
       while: (error) =>

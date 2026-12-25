@@ -5,8 +5,7 @@
  * steps = Tx.plan(calls, options), which looks at the first call: is its contract there
  * for each step
  *   pending  = Tx.submit(step, options), which looks at the first call of the later steps
- *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
- *              of the call that reverted come first
+ *   receipts = Tx.wait(pending, { confirmations, calls: step.calls })
  *              without its check of the chain: the step was submitted on this transport
  *              nobody answers → TxLost Unanswered, with the pending
  *   a failure that says nothing was sent, after other steps were mined → TxPartial

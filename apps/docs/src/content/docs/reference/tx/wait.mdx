@@ -145,12 +145,13 @@ the wait says that something is over, it checks that
 
 ### What a revert may be
 
-A receipt says that a transaction reverted, and not why. `errors` gives the custom errors to
-read the reason with: [`Err.of(calls)`](/reference/err/of/) gives those of the calls.
+A receipt says that a transaction reverted, and not why. Give the wait the `calls` that were
+submitted: the failure then says what that of `Tx.send` says, after a reload too. It names the call,
+and its reason is one of the errors that the calls declare.
 
 ```ts
 import { Effect } from "effect";
-import { type Address, Err, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 import { Token } from "./token";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
@@ -158,7 +159,7 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
     const call = Token(usdc).transfer(to, 1_000_000n);
     const pending = yield* Tx.submit(call, { fields: { gas: 80_000n } });
 
-    return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
+    return yield* Tx.wait(pending, { calls: call }).pipe(
       Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
         Effect.succeed(reason.needed),
       ),
@@ -166,10 +167,10 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
   });
 ```
 
-Without `errors`, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or
-the data as it is.
+Without them, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or the data as
+it is. For a hash whose call is not at hand, [`errors`](#optionserrors-optional) gives the errors alone.
 
-The type of the reason comes from the type of the calls given to `Err.of`. Calls typed
+The type of the reason comes from the type of the calls. Calls typed
 `ReadonlyArray<Call.Call<unknown, unknown>>` still decode the revert, and type its reason
 `unknown`: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
 
@@ -221,7 +222,7 @@ const outcome = (pending: Tx.Pending) =>
 
 ## Returns
 
-`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.Error, Transport>` for a hash.
+`Effect<Receipt, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.Error, Transport>` for a hash.
 
 `Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Transport.Error, Transport>`
 for a `Tx.Transactions`.
@@ -230,7 +231,7 @@ for a `Tx.Transactions`.
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
-given in `errors`.
+that the `calls` declare, and those given in `errors`.
 
 ## Parameters
 
@@ -261,12 +262,21 @@ How long to wait. Then it fails with [`Tx.Lost`](/reference/tx/failures/#txlost)
 `pending` can be waited for again, and `receipts` is what is in a block already. Piped:
 [`Tx.timeout`](/reference/tx/options/#timeout).
 
+### options.calls (optional)
+
+- **Type:** one [call](/reference/call/), or a list of them
+
+The calls that were submitted, in their order. When there is not one hash for each, as for one step of
+a list, their errors are read and no call is named.
+
 ### options.errors (optional)
 
 - **Type:** `ReadonlyArray<new (value: any) => unknown>`
 
 The custom errors a revert may be, as [`Err.make`](/reference/err/make/) builds them. They type
-the `reason` of a `TxReverted`. This type and the two above are `Tx.WaitOptions`.
+the `reason` of a `TxReverted`. Beside `calls`, they are for an error that the calls do not declare.
+
+This type and the ones above are `Tx.WaitOptions`.
 
 ## What is given to it
 

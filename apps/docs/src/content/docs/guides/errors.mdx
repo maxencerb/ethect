@@ -260,7 +260,6 @@ import {
   Contract,
   Erc20,
   Erc4626,
-  Err,
   Tx,
   type Address,
   type Call,
@@ -273,14 +272,14 @@ export const simulate = <
   calls: C,
 ) => Tx.simulate(calls);
 
-// `C` types the reason. `Err.of(calls)` is
-// what the wait decodes the revert with.
+// `C` types the reason, and the calls are
+// what the wait reads the revert with.
 export const wait = <
   const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
 >(
   pending: Tx.Pending,
   calls: C,
-) => Tx.wait(pending, { errors: Err.of(calls) });
+) => Tx.wait(pending, { calls });
 
 const Vault = Contract.extend(
   Erc4626,
@@ -319,8 +318,8 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 - **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown>>`
   types every call alike, and `reason` is `unknown`.
-- **`Tx.wait` still needs `Err.of(calls)`.** A pending holds hashes or the id of a batch, not
-  the calls: the wait decodes a revert with the errors you give it, whatever the type says.
+- **`Tx.wait` still needs the `calls`.** A pending holds hashes or the id of a batch: the wait decodes
+  a revert with the errors of the calls you give it, whatever the type says.
 
 ## Every failure
 

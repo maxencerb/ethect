@@ -99,8 +99,8 @@ export const unexplained = (unsure: Unsure, likely: unknown): TxUnexplained =>
 /**
  * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
  * it is known, and `Call.callOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A wallet
- * that runs several calls as one does not say which reverted, and the message names none. A
- * `Tx.wait` is given no call: it says its place alone, when there were several.
+ * that runs several calls as one does not say which reverted, and the message names none.
+ * `Tx.wait` names it when it is given the `calls`, and says its place alone otherwise.
  *
  * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
  * revert: a custom error is known by its class, so it has to be listed, with

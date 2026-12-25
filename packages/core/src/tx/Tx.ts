@@ -219,10 +219,18 @@ export interface SubmitOptions {
 export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
 
 /** How long to wait, and what a revert may be. */
-export interface WaitOptions<Errors extends Constructors = readonly []> {
+export interface WaitOptions<
+  Errors extends Constructors = readonly [],
+  Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+> {
   /** How deep the transactions must be. Default `1`: in a block. */
   readonly confirmations?: number | "safe" | "finalized";
-  /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
+  /**
+   * The calls that were submitted. A revert is read with the errors they declare, and the failure
+   * names the one that reverted, as that of {@link send} does.
+   */
+  readonly calls?: Calls;
+  /** The custom errors a revert may be, where the calls are not at hand. With them, these too. */
   readonly errors?: Errors;
   /**
    * How long to wait. No limit by default. Then it fails with a {@link Lost} `TimedOut`, whose

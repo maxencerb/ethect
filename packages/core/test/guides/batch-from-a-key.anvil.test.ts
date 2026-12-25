@@ -4,7 +4,6 @@ import {
   Address,
   Call,
   Delegation,
-  Err,
   Ev,
   Erc20,
   RpcError,
@@ -45,7 +44,7 @@ const settle = (signed: Signer.Signed, calls: Calls) =>
       // "already known", or "nonce too low" once it is mined: the wait says which
       Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
     );
-    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { errors: Err.of(calls) });
+    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { calls });
     return receipt;
   });
 

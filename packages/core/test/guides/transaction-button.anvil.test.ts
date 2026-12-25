@@ -9,7 +9,6 @@ import {
   type Eip1193,
   Erc20,
   Erc4626,
-  Err,
   Hex,
   Signer,
   Tx,
@@ -100,7 +99,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
 
   // Waits for the end of it, and forgets it there. What is not over is kept.
   const settled = (pending: Tx.Pending, calls: Calls) =>
-    Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+    Tx.wait(pending, { calls }).pipe(
       Effect.retry({
         // the node did not answer: asked again, for a minute
         while: ({ _tag }) => _tag === "RpcError" || _tag === "TransportError",

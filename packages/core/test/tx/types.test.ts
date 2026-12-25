@@ -418,6 +418,30 @@ describe("types of Tx.wait", () => {
     >().toEqualTypeOf<InvalidSpender>();
   });
 
+  it("the calls given type it too: those of a step, one call, a list, and of a hash", () => {
+    expectTypeOf(Tx.wait(transactions, { calls: approve })).toEqualTypeOf<Waited<OfToken>>();
+    const calls = [approve, deposit] as const;
+    expectTypeOf(Tx.wait(transactions, { calls })).toEqualTypeOf<Waited<OfVault>>();
+    const options = { calls: [approve, deposit], confirmations: 2 };
+    expectTypeOf(Tx.wait(transactions, options)).toEqualTypeOf<Waited<OfVault>>();
+    const step = stepOf([approve]);
+    expectTypeOf(Tx.wait(transactions, { calls: step.calls })).toEqualTypeOf<Waited<OfToken>>();
+    const ofHash = Tx.wait(hash, { calls: approve });
+    expectTypeOf<Extract<Of<typeof ofHash>["e"], Tx.Reverted<any>>>().toEqualTypeOf<
+      Tx.Reverted<OfToken>
+    >();
+    // with errors that they do not declare
+    const both = Tx.wait(transactions, { calls: pay, errors: Err.of([approve]) });
+    expectTypeOf(both).toEqualTypeOf<Waited<OfToken>>();
+    // @ts-expect-error a record of calls is no list
+    void Tx.wait(transactions, { calls: { approve, deposit } });
+  });
+
+  it("piped bare, it says that nothing is known of a revert", () => {
+    const waited = Effect.flatMap(Effect.succeed(handle as Tx.Pending), Tx.wait);
+    expectTypeOf(waited).toEqualTypeOf<Waited<never, Signer.Error, Env>>();
+  });
+
   it("only what says its chain can be on another one: a hash, and a send, cannot", () => {
     type Failed<T> = Extract<Of<T>["e"], { readonly _tag: "TransportUnknownChain" }>;
     expectTypeOf<Failed<ReturnType<typeof Tx.wait<[]>>>>().toEqualTypeOf<Transport.UnknownChain>();
