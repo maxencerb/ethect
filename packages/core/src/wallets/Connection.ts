@@ -17,7 +17,7 @@ import type * as Wallets from "./Wallets.ts";
 
 export { fromCookie, toCookie } from "./connection/cookie.ts";
 export { fromJson, toJson } from "./connection/json.ts";
-export { layer } from "./connection/layer.ts";
+export { layer, type Options } from "./connection/layer.ts";
 export { page } from "./connection/page.ts";
 export { remembered } from "./connection/remembered.ts";
 export { Connection } from "./connection/service.ts";
@@ -70,6 +70,7 @@ export declare namespace State {
   }
 }
 
+/** No wallet: none was connected, the user left it, or it refused the page. */
 export interface Disconnected {
   readonly _tag: "Disconnected";
   /**
@@ -106,6 +107,7 @@ export interface Reconnecting {
   readonly asked?: string;
 }
 
+/** The wallet answered: its accounts and its chain, kept up to date as the user changes them. */
 export interface Connected {
   readonly _tag: "Connected";
   readonly wallet: string;
