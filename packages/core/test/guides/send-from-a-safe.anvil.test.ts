@@ -8,7 +8,7 @@ import {
   type Hash,
   Signature,
   Signer,
-  Signing,
+  SignOnly,
   Tx,
   Wallets,
 } from "../../src/index.ts";
@@ -268,7 +268,7 @@ anvil("guides/send-from-a-safe", (it) => {
       const { safe, usdc } = yield* funded(1);
       // `bot`, of "Propose, and never execute"
       const Bot = Safe.proposer(safe).pipe(
-        Layer.provide(Signing.privateKey(Redacted.make(alice.hex))),
+        Layer.provide(SignOnly.privateKey(Redacted.make(alice.hex))),
         Layer.provideMerge(SafeQueue.memory),
       );
       yield* Effect.gen(function* () {

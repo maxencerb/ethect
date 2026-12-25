@@ -61,7 +61,7 @@ const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
     ["Transport.bare, by path", suite("get-balance/ethect-bare-subpaths.ts", "esbuild")],
   ],
   "installation, signing: one Signer.signMessage": [
-    ["Signing.privateKey", suite("sign-message/ethect.ts")],
+    ["SignOnly.privateKey", suite("sign-message/ethect.ts")],
     ["Signer.privateKey", page("signerPrivateKey")],
   ],
   "installation: a seed phrase, to a program that sends with a key": [

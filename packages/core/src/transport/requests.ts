@@ -1,12 +1,12 @@
 /**
- * What a wallet is asked: the requests of an EIP-1193 provider, without what it pushes. A signer and
- * a connection take this one, and carry no code for subscriptions. `provider.ts` adds them.
+ * What a wallet is asked with. `provider.ts` adds what it pushes, its subscriptions: a signer and
+ * a connection need none, and ship none.
  */
 import { Cause, Clock, Effect, Exit, identity, LogLevel, Option } from "effect";
-import type * as Eip1193 from "./Eip1193.ts";
+import * as RpcError from "../errors/RpcError.ts";
 import { mark } from "../internal/chain.ts";
 import { isWire } from "../internal/isWire.ts";
-import * as RpcError from "../errors/RpcError.ts";
+import type * as Eip1193 from "./Eip1193.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Transport } from "./service.ts";
 
@@ -46,26 +46,27 @@ const logged =
 // log, its clock and its annotations are not made at all.
 const debugging = LogLevel.isEnabled("Debug");
 
-/** What a wallet is asked with, and nothing it pushes. */
+/** The `Transport` service over an EIP-1193 provider: each request is one of the provider. */
 export const requests = (provider: Eip1193.Provider): Transport["Service"] => {
   const sent = (method: string, params: JsonRpc.Params) =>
     Effect.tryPromise({
       try: () => provider.request({ method, params }),
       catch: identity,
     });
-  const request: Transport["Service"]["request"] = (method, params) =>
-    Effect.flatMap(debugging, (debug) =>
-      debug
-        ? Effect.flatMap(Clock.currentTimeMillis, (started) =>
-            Effect.onExit(sent(method, params), logged(method, params, started)),
-          )
-        : sent(method, params),
-    ).pipe(
-      Effect.mapError((error) =>
-        isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
+  const transport: Transport["Service"] = {
+    request: (method, params) =>
+      Effect.flatMap(debugging, (debug) =>
+        debug
+          ? Effect.flatMap(Clock.currentTimeMillis, (started) =>
+              Effect.onExit(sent(method, params), logged(method, params, started)),
+            )
+          : sent(method, params),
+      ).pipe(
+        Effect.mapError((error) =>
+          isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
+        ),
       ),
-    );
-  const transport = { request };
+  };
   // on whichever chain the wallet is: a memory of its reads keeps nothing by a rule
   mark(transport);
   return transport;

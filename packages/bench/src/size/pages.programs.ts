@@ -12,7 +12,7 @@ import {
   type Hex,
   Signature,
   Signer,
-  Signing,
+  SignOnly,
   Transport,
   Tx,
   Wallets,
@@ -93,7 +93,7 @@ export const sendMnemonicEnglish = () => sent(phrase(english));
 
 const options = { domain: "app.example.com", uri: URL, chainId: 1, nonce: "0123456789abcdef" };
 const connections = () => Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
-const connected = () => Signing.connected().pipe(Layer.provideMerge(connections()));
+const connected = () => SignOnly.connected().pipe(Layer.provideMerge(connections()));
 
 export const pageConnects = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(Effect.provide(connections()), Effect.runPromise);

@@ -1,8 +1,8 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { Connection, Signing, Wallets } from "@ethect/core";
+import { Connection, SignOnly, Wallets } from "@ethect/core";
 
 // The app, read from the bottom up. It reads no chain: it needs no node.
-const App = Signing.connected().pipe(
+const App = SignOnly.connected().pipe(
   // 3. signs with the connected wallet
   Layer.provideMerge(Connection.remembered()), // 2. the wallet of the last visit, from a cookie
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed

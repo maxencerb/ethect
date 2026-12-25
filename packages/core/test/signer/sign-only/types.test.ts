@@ -6,7 +6,7 @@ import {
   type Connection,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   Tx,
 } from "../../../src/index.ts";
@@ -19,7 +19,7 @@ const never = () => Effect.die("never asked");
 const provider = MockProvider.make([]);
 const call = {} as Call.Call<unknown, never>;
 const Node = Layer.empty as unknown as Layer.Layer<Transport.Transport>;
-const account: Signing.Account = {
+const account: SignOnly.Account = {
   address: Address.zero,
   signMessage: never,
   signTypedData: never,
@@ -30,37 +30,37 @@ describe("types of the signers that only sign", () => {
   it("each provides what signs and not what sends, and fails and needs as its Signer.* twin does", () => {
     type Signs = Signer.Signer | Signer.Authorizer;
     // what signs any digest says so: a key and a KMS, and neither an account nor a wallet
-    expectTypeOf(Signing.privateKey(key)).toEqualTypeOf<
+    expectTypeOf(SignOnly.privateKey(key)).toEqualTypeOf<
       Layer.Layer<Signs | Signer.Digests, Signer.Error>
     >();
-    const kms = Signing.fromSign({
+    const kms = SignOnly.fromSign({
       address: Address.zero,
       sign: (digest) => Effect.succeed(digest),
     });
     expectTypeOf(kms).toEqualTypeOf<Layer.Layer<Signs | Signer.Digests>>();
     // an account, by what it signs: an authorization too, or not
-    expectTypeOf(Signing.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
-    const authorizing = Signing.make({ ...account, signAuthorization: never });
+    expectTypeOf(SignOnly.make(account)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    const authorizing = SignOnly.make({ ...account, signAuthorization: never });
     expectTypeOf(authorizing).toEqualTypeOf<Layer.Layer<Signs>>();
-    expectTypeOf(Signing.wallet(provider)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
-    expectTypeOf(Signing.connected()).toEqualTypeOf<
+    expectTypeOf(SignOnly.wallet(provider)).toEqualTypeOf<Layer.Layer<Signer.Signer>>();
+    expectTypeOf(SignOnly.connected()).toEqualTypeOf<
       Layer.Layer<Signer.Signer, never, Connection.Connection>
     >();
   });
 
   it("takes what its Signer.* twin takes, less what sends", () => {
     // @ts-expect-error a private key is never a plain string
-    void Signing.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+    void SignOnly.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
     // @ts-expect-error nonces are for what sends
-    void Signing.privateKey(key, { nonces: Signer.Nonces.serial });
-    expectTypeOf(Signing.wallet).toBeCallableWith(provider, { onWrongChain: "fail" });
+    void SignOnly.privateKey(key, { nonces: Signer.Nonces.serial });
+    expectTypeOf(SignOnly.wallet).toBeCallableWith(provider, { onWrongChain: "fail" });
     // @ts-expect-error capabilities are asked by what sends
-    void Signing.wallet(provider, { capabilitiesRequestTimeout: "1 second" });
-    expectTypeOf(Signing.connected).toBeCallableWith({ onWrongChain: "switch" });
-    // an account of Signer.make signs messages too: it is an account of Signing.make
+    void SignOnly.wallet(provider, { capabilitiesRequestTimeout: "1 second" });
+    expectTypeOf(SignOnly.connected).toBeCallableWith({ onWrongChain: "switch" });
+    // an account of Signer.make signs messages too: it is an account of SignOnly.make
     const full: Signer.Account = { ...account, signTransaction: never };
-    expectTypeOf(Signing.make).toBeCallableWith(full);
-    expectTypeOf<Signing.Account["signMessage"]>().toEqualTypeOf<
+    expectTypeOf(SignOnly.make).toBeCallableWith(full);
+    expectTypeOf<SignOnly.Account["signMessage"]>().toEqualTypeOf<
       (message: Hex.Hex) => Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error>
     >();
   });
@@ -74,20 +74,20 @@ describe("types of the signers that only sign", () => {
       Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, Signer.Signer>
     >();
     const ready: Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never> = signIn.pipe(
-      Effect.provide(Signing.privateKey(key)),
+      Effect.provide(SignOnly.privateKey(key)),
     );
     void ready;
   });
 
   it("does not send: Signer.Sender is still required, and nothing fails at run time", () => {
-    const sent = Tx.send(call).pipe(Effect.provide(Layer.merge(Signing.privateKey(key), Node)));
+    const sent = Tx.send(call).pipe(Effect.provide(Layer.merge(SignOnly.privateKey(key), Node)));
     expectTypeOf(sent).toEqualTypeOf<
       Effect.Effect<Receipt.Receipt, Tx.Failure<never> | Signer.Error, Signer.Sender>
     >();
     // @ts-expect-error a signer that only signs is not a signer that sends
-    const asSender: Layer.Layer<Signer.Sender, Signer.Error> = Signing.privateKey(key);
+    const asSender: Layer.Layer<Signer.Sender, Signer.Error> = SignOnly.privateKey(key);
     // @ts-expect-error nor is the wallet that only signs
-    const walletSender: Layer.Layer<Signer.Sender> = Signing.wallet(provider);
+    const walletSender: Layer.Layer<Signer.Sender> = SignOnly.wallet(provider);
     void [asSender, walletSender];
   });
 

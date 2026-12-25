@@ -73,6 +73,7 @@ export const signerError = once<typeof SignerError>(() =>
 
 export const signerRejected = once<typeof SignerRejected>(() =>
   ofClass(SignerRejected, "SignerRejected", {
+    chainId: Schema.optionalKey(Schema.Number),
     message: Schema.String,
   }),
 );

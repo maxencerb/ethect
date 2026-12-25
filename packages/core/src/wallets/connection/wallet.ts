@@ -11,7 +11,8 @@
  *   4902, and only an id                 SignerError UnknownChain
  *   -32600                               as 4902: what Rainbow answers
  *   4001                                 SignerRejected
- * eth_chainId                            where the wallet is after the switch
+ * eth_chainId                            where the wallet is after the switch, for two seconds: see
+ *                                        `signer/wallet/chain.ts`
  * ```
  */
 import { Array as Arr, type Duration, Effect, Option, Schema, type Scope } from "effect";
@@ -20,6 +21,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerRejected, SignerError } from "../../signer/errors.ts";
+import type { Prompting } from "../../signer/wallet/chain.ts";
 import { type Link, listen } from "../../signer/wallet/link.ts";
 import { failure, orUnknownChain, refusal } from "../../signer/wallet/failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
@@ -28,7 +30,7 @@ import { Transport } from "../../transport/service.ts";
 import type { Wallet as Listed } from "../service.ts";
 import type { Connected } from "./state.ts";
 
-/** Sends requests to a wallet, which are the only thing its transport does. */
+/** Sends requests to a wallet. */
 export const over = (provider: Eip1193.Provider): Link =>
   Effect.provideService(Transport, requests(provider));
 
@@ -128,19 +130,23 @@ const add = (chain: Chain.Any) =>
     Wallet.addEthereumChain(offered(chain)),
     "RpcError",
     "TransactionRejected",
-    () => new SignerRejected({ message: `The user refused to add chain ${chain.id}` }),
+    () =>
+      new SignerRejected({
+        chainId: chain.id,
+        message: `The user refused to add chain ${chain.id}`,
+      }),
   );
 
 /**
- * Asks the wallet to change chain, and gives the chain it is on afterwards. A
- * wallet that does not know the chain is offered it, when a `Chain` says what
- * it is.
+ * Asks the wallet to change chain. A wallet that does not know the chain is offered it, when a
+ * `Chain` says what it is. Each of the three requests goes through `prompting`.
  */
 export const switchTo = (
   chain: number | Chain.Any,
-): Effect.Effect<number, SignerRejected | SignerError, Transport> => {
+  prompting: Prompting,
+): Effect.Effect<void, SignerRejected | SignerError, Transport> => {
   const id = typeof chain === "number" ? chain : chain.id;
-  const change = Wallet.switchEthereumChain({ chainId: id });
+  const change = prompting(Wallet.switchEthereumChain({ chainId: id }));
   const known = change.pipe(
     orUnknownChain((cause) =>
       Effect.fail(
@@ -158,13 +164,13 @@ export const switchTo = (
   const added =
     typeof chain === "number"
       ? known
-      : change.pipe(orUnknownChain(() => Effect.andThen(add(chain), known)));
+      : change.pipe(orUnknownChain(() => Effect.andThen(prompting(add(chain)), known)));
   return added.pipe(
     Effect.mapError((error) =>
       error._tag === "SignerError" || error._tag === "SignerRejected"
         ? error
-        : refusal(`switch to chain ${id}`)(error),
+        : refusal(`switch to chain ${id}`, id)(error),
     ),
-    Effect.andThen(chainId),
+    Effect.asVoid,
   );
 };

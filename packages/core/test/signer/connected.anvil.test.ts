@@ -6,7 +6,7 @@ import {
   Connection,
   Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   Wallets,
 } from "../../src/index.ts";
@@ -355,10 +355,10 @@ anvil("Signer.connected", (it) => {
 /** The layers of an app that only signs, over the node of the test. */
 const signingApp = (wallets: Layer.Layer<Wallets.Wallets>) =>
   Effect.provide(
-    Signing.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(wallets)),
+    SignOnly.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(wallets)),
   );
 
-anvil("Signing.connected", (it) => {
+anvil("SignOnly.connected", (it) => {
   it.effect("signs with the connected wallet, and with another once that one is", () =>
     Effect.gen(function* () {
       const first = yield* TestWallet.make({ accounts: [alice] });

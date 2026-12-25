@@ -2,7 +2,7 @@
  * The services of a signer. `Signer` signs: messages and typed data. `Sender` sends:
  * transactions, through the node or the wallet. `Authorizer` signs that an account runs the code
  * of a contract (EIP-7702), and `Digests` signs any 32 bytes. A local key provides the four, a
- * wallet the first two, and a signer of the `Signing` module does not provide `Sender`. Sending
+ * wallet the first two, and a signer of the `SignOnly` module does not provide `Sender`. Sending
  * is written against `Sender`, and knows no wallet and no key.
  */
 import { Context, Effect, Layer, type Scope } from "effect";

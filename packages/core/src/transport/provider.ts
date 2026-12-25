@@ -1,8 +1,8 @@
 import { Context, Effect, Layer, PubSub, Schema, Scope, Stream } from "effect";
-import { requests } from "./requests.ts";
 import type * as Eip1193 from "./Eip1193.ts";
 import { addListener } from "../internal/provider.ts";
 import { type Connector, fromLayer, named } from "./connector.ts";
+import { requests } from "./requests.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 
@@ -36,7 +36,6 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
       const transport = requests(provider);
-      const { request } = transport;
 
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
       // From the first subscription on, and not before: the provider Rainbow announces hears
@@ -54,7 +53,7 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
         Context.add(
           Subscriptions,
           SubscriptionsOver.make({
-            request,
+            request: transport.request,
             items,
             scope,
             // The provider owns its connection: there is one, as far as a caller can tell.

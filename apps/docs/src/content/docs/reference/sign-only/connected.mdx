@@ -1,21 +1,24 @@
 ---
-title: Signing.connected
+title: SignOnly.connected
 description: A signer that follows the connection of an app, and only signs. It signs with the wallet that is connected, whichever it is at the time, and sends nothing.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-A signer that follows the [connection](/reference/connection/) of an app, and only signs. It
-signs with the wallet that is connected, whichever it is at the time, and sends nothing.
+The wallet the app is [connected](/reference/connection/) to, as a signer that never sends. When the
+user connects another wallet, the same program signs with that one.
+
+**It asks the wallet to change chain by itself** before typed data for another chain than the one the
+wallet is on. With [`onWrongChain: "fail"`](#optionsonwrongchain-optional) it never does.
 
 ## Usage
 
-```ts {5-8,14-16}
+```ts
 import { Effect, Layer } from "effect";
-import { Connection, Signer, Signing, Wallets } from "@ethect/core";
+import { Connection, Signer, SignOnly, Wallets } from "@ethect/core";
 
 // The layers of an app that signs in, read from the bottom up.
-const App = Signing.connected().pipe(
+const App = SignOnly.connected().pipe(
   // 3. signs with the connected wallet
   Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
@@ -33,15 +36,14 @@ const signIn = (wallet: Wallets.Wallet) =>
   );
 ```
 
-The program names no wallet. When the user connects another wallet, the same program signs
-with that one. An app that sends as well builds its signer with
+An app that sends as well builds its signer with
 [`Signer.connected`](/reference/signer/connected/), which provides both services.
 
 ### By the state of the connection
 
 | The [state](/reference/connection/state/) | `accounts` | `signMessage`, `signTypedData` |
 | --- | --- | --- |
-| `Connected` | the state's accounts | go to that wallet, through [`Signing.wallet`](/reference/signing/wallet/) built for its provider |
+| `Connected` | the state's accounts | go to that wallet, through [`SignOnly.wallet`](/reference/sign-only/wallet/) built for its provider |
 | `Reconnecting` | the state's accounts | `SignerError` `Disconnected` |
 | `Disconnected`, `Connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
 
@@ -67,44 +69,39 @@ fail.
 - **Default:** `"switch"`
 
 What happens when typed data is for another chain than the one the wallet is on: see
-[`Signing.wallet`](/reference/signing/wallet/#a-wallet-on-another-chain).
+[`SignOnly.wallet`](/reference/sign-only/wallet/#a-wallet-on-another-chain).
 
-```ts {4}
-import { Signing } from "@ethect/core";
+```ts
+import { SignOnly } from "@ethect/core";
 
 // Never asks the wallet to change chain.
-const Strict = Signing.connected({ onWrongChain: "fail" });
+const Strict = SignOnly.connected({ onWrongChain: "fail" });
 ```
 
 ## Behavior
 
-- **The wallet is found at each call.** Nothing is decided when the layer is built: each
-  signature goes to the wallet that is connected when it is asked.
-- **One signer per connection.** The signer of a wallet is built the first time something is
-  signed with it, and kept for as long as that wallet is connected.
-- **It goes with the wallet.** When the user disconnects or connects another wallet, the
-  signer of the wallet before is dropped, and nothing listens to that wallet any more.
-- **No capability.** No wallet is asked `wallet_getCapabilities`, and none is listened to for
-  `accountsChanged`.
+- **The wallet is found at each call.** Building the layer decides nothing.
+- **One signer per wallet.** It is built the first time something is signed, and kept while the wallet
+  is connected.
 - **`accounts` asks no wallet.** They are the accounts of the state, the active one first.
-- **A signature waits for a reconnection, and for nothing else.** While `reconnect` runs, a
-  signature waits for it to end. With no `reconnect` running, it fails at once.
-- **Nothing is thrown.** With no wallet, every function fails with a value.
+- **A signature waits for a reconnection, and for nothing else.** With no `reconnect` running, it fails
+  at once.
+- **No capability is asked.** No wallet gets `wallet_getCapabilities`.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerError` | `Disconnected` | no wallet is connected: the state is `Disconnected` or `Connecting`, or it is `Reconnecting` and no `reconnect` runs |
-| `SignerError` | `Unauthorized` | `Signer.address`, and the stored connection of a `Reconnecting` state has no account |
-| anything [`Signing.wallet`](/reference/signing/wallet/#errors) fails with | | the connected wallet answered it |
+| `SignerError` | `Unauthorized` | the account is not one of the connection: its user [changed it](/reference/signer/connected/#the-user-changes-account). Also `Signer.address`, when the stored connection of a `Reconnecting` state has no account |
+| anything [`SignOnly.wallet`](/reference/sign-only/wallet/#errors) fails with | | the connected wallet answered it |
 
 ## Under the hood
 
 <Trace />
 
 The `Connection` is asked which wallet is connected. The wallet is asked the rest, as
-[`Signing.wallet`](/reference/signing/wallet/#under-the-hood) does.
+[`SignOnly.wallet`](/reference/sign-only/wallet/#under-the-hood) does.
 
 <Requests>
   <Phase when="building the layer">
@@ -116,11 +113,12 @@ The `Connection` is asked which wallet is connected. The wallet is asked the res
     <Case when="anything else" fails='`SignerError` `Disconnected`' />
   </Phase>
   <Phase when="`signMessage`, `signTypedData`">
-    <Case when="the state is `Connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signing.wallet`</Case>
+    <Case when="the state is `Connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `SignOnly.wallet`</Case>
+    <Case when="the account is none of the state" fails='`SignerError` `Unauthorized`'>no request</Case>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />
   </Phase>
   <Phase when="the wallet is disconnected, or another one is connected">
-    <Request to="program">the listener of its signer is removed</Request>
+    <Request to="program">its signer is dropped. It listened to nothing</Request>
   </Phase>
 </Requests>

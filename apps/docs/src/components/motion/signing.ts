@@ -1,7 +1,7 @@
 import type { Trace } from "./trace.ts";
 
 export const signing = {
-  "reference/signing": {
+  "reference/sign-only": {
     question: "What does the sign-in example ask of the signer?",
     paths: [
       {
@@ -72,14 +72,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/connected": {
+  "reference/sign-only/connected": {
     question: "Which wallet signs the login message?",
     paths: [
       {
         label: "Connected",
         summary: "Sign in with the active wallet session.",
         demo: {
-          api: "Signing.connected() → signMessage",
+          api: "SignOnly.connected() → signMessage",
           moves: [
             ["store", "account A", "Address", "0xf39f…2266"],
             ["pack", ["wallet A", "account A"], "Session", "Active"],
@@ -111,7 +111,7 @@ export const signing = {
         label: "Reconnecting",
         summary: "Wait for the wallet to confirm the saved account before signing.",
         demo: {
-          api: "Signing.connected() → reconnect",
+          api: "SignOnly.connected() → reconnect",
           moves: [
             ["decode", "cookie", "Address", "0xf39f…2266"],
             ["wait", "reconnect", "Session", "Waiting"],
@@ -133,7 +133,7 @@ export const signing = {
         label: "Stored only",
         summary: "See why an address in storage cannot sign by itself.",
         demo: {
-          api: "Signing.connected() → Disconnected",
+          api: "SignOnly.connected() → Disconnected",
           moves: [
             ["decode", "cookie", "Address", "0xf39f…2266"],
             ["test", ["stored A", "no session"], "Session", "Missing", true],
@@ -157,14 +157,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/from-sign": {
+  "reference/sign-only/from-sign": {
     question: "What does the KMS see when it signs an order?",
     paths: [
       {
         label: "Matching key",
         summary: "Recover the missing parity bit from the remote signature and expected address.",
         demo: {
-          api: "Signing.fromSign → signTypedData",
+          api: "SignOnly.fromSign → signTypedData",
           moves: [
             ["hash", ["EIP-712", "order"], "Digest", "0x7d…24"],
             ["KMS", "0x7d…24", "Signature", "r ‖ s"],
@@ -192,7 +192,7 @@ export const signing = {
         label: "Wrong key",
         summary: "Try both parities and reject a signature from a different key.",
         demo: {
-          api: "Signing.fromSign → InvalidKey",
+          api: "SignOnly.fromSign → InvalidKey",
           moves: [
             ["store", "0x7d…24", "Digest", "0x7d…24"],
             ["KMS", "0x7d…24", "Key", "Other key"],
@@ -214,14 +214,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/make": {
+  "reference/sign-only/make": {
     question: "What does the device get to sign, and what gets checked?",
     paths: [
       {
         label: "Message",
         summary: "Compare the digest a key signs with the message a device receives.",
         demo: {
-          api: "Signing.make → signMessage",
+          api: "SignOnly.make → signMessage",
           moves: [
             ["hash", ["EIP-191", "hello"], "Digest", "0x50b2…7750"],
             ["decode", "hello", "Input", "0x6865…6f"],
@@ -253,7 +253,7 @@ export const signing = {
         label: "Typed data",
         summary: "Compare the typed data shown for approval with its EIP-712 digest.",
         demo: {
-          api: "Signing.make → signTypedData",
+          api: "SignOnly.make → signTypedData",
           moves: [
             ["hash", ["EIP-712", "order"], "Digest", "0x988a…041e"],
             ["pack", ["maker", "1000000n", "expiry"], "Input", "Order"],
@@ -360,14 +360,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/private-key": {
+  "reference/sign-only/private-key": {
     question: "How does one key sign both values without a node?",
     paths: [
       {
         label: "Valid key",
         summary: "Derive the address and sign a message and an order with one key.",
         demo: {
-          api: "Signing.privateKey → hello + order",
+          api: "SignOnly.privateKey → hello + order",
           moves: [
             ["hash", "public key", "Owner", "0xf39f…2266"],
             ["sign", "hello", "Message", "65 bytes"],
@@ -397,7 +397,7 @@ export const signing = {
         label: "Invalid key",
         summary: "Reject the key during setup before signing any data.",
         demo: {
-          api: "Signing.privateKey → InvalidKey",
+          api: "SignOnly.privateKey → InvalidKey",
           moves: [
             ["store", "Redacted", "Key", "Hidden"],
             ["test", ["31 bytes", "32 needed"], "Length", "31", true],
@@ -421,14 +421,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/wallet": {
+  "reference/sign-only/wallet": {
     question: "When does the wallet need to change chains to sign?",
     paths: [
       {
         label: "Message",
         summary: "Ask the wallet to sign the UTF-8 bytes of a message.",
         demo: {
-          api: "Signing.wallet → personal_sign",
+          api: "SignOnly.wallet → personal_sign",
           moves: [
             ["decode", "Sign in as…", "Text", "0x5369…36"],
             ["pack", ["0x5369…36", "0xf39f…2266"], "Request", "2 params"],
@@ -454,7 +454,7 @@ export const signing = {
         label: "Switch",
         summary: "Move to the requested chain before showing a typed-data prompt.",
         demo: {
-          api: "Signing.wallet → signTypedData",
+          api: "SignOnly.wallet → signTypedData",
           moves: [
             ["pack", ["Order", "chain 1"], "Target", "1"],
             ["Wallet", "eth_chainId", "Chain", "8453"],
@@ -484,7 +484,7 @@ export const signing = {
         label: "Fail",
         summary: "Keep the current chain and reject a mismatched request.",
         demo: {
-          api: 'Signing.wallet → onWrongChain: "fail"',
+          api: 'SignOnly.wallet → onWrongChain: "fail"',
           moves: [
             ["store", "chain 1", "Target", "1"],
             ["Wallet", "eth_chainId", "Chain", "8453"],

@@ -1,7 +1,7 @@
 import { Effect, type Layer } from "effect";
 import { type Authorizer, both, type Sender, type Signer, three } from "../service.ts";
 import type { Account, AuthorizingAccount } from "../Signer.ts";
-import type { Account as Signs } from "../Signing.ts";
+import type { Account as Signs } from "../SignOnly.ts";
 import { authorizing, local } from "./local.ts";
 import type { LocalOptions } from "./nonces.ts";
 import { type Authorizations, type Messages, recovered, type Signatures } from "./signs.ts";

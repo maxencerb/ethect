@@ -39,13 +39,13 @@ otherwise. Around `Transport.webSocket` they add 1.1 kB and 4.3 kB.
 
 ## A program that only signs
 
-A login or an order builds its signer with [`Signing`](/reference/signing/). A constructor of
+A login or an order builds its signer with [`SignOnly`](/reference/sign-only/). A constructor of
 `Signer` provides the [`Sender`](/reference/signer/#the-services) as well, and the program then
 ships the nonces, the gas, the fees and the submission.
 
 | One `Signer.signMessage` with a local key | Minified | Gzipped |
 | --- | --- | --- |
-| `Signing.privateKey(key)` | 103.7 kB | 36.2 kB |
+| `SignOnly.privateKey(key)` | 103.7 kB | 36.2 kB |
 | `Signer.privateKey(key)` | 237.3 kB | 82.6 kB |
 
 ## What a feature adds
@@ -117,7 +117,7 @@ docs import from the entry points.
 
 - `@ethect/core/<Module>`: `Amount`, `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`,
   `Ev`, `Revert`, `Contract`, `Deploy`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`,
-  `Signer`, `Signing`, `Keystore`, `Signature`, `Transaction`, `Delegation`, `Blob`, `TypedData`,
+  `Signer`, `SignOnly`, `Keystore`, `Signature`, `Transaction`, `Delegation`, `Blob`, `TypedData`,
   `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`,
   `RpcError`, `TransportError`
 - `@ethect/core/coinbase/<Module>`: `CoinbaseWallet`, `Popup`
@@ -169,6 +169,6 @@ contract from a file that imports neither `Fn` nor `Transport`.
 ## Next steps
 
 - [Choose a transport](/guides/transports/): choosing a transport, and providing it once.
-- [Signing](/reference/signing/): the signers that never send.
+- [SignOnly](/reference/sign-only/): the signers that never send.
 - [Define your own method](/rpc/guides/custom-methods/): what a definition is, and why an unused
   one is dropped.

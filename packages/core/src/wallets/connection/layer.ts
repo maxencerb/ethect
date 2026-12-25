@@ -27,7 +27,8 @@
  *                           accounts → the accounts. None, or a failure → disconnected
  *
  * switchChain(chain)      nothing while the wallet shows a payment, or typed data, for another chain:
- *                         see `signer/wallet/chain.ts`. Then the wallet is asked, and where it is after
+ *                         see `signer/wallet/chain.ts`. Then the wallet is asked, and where it is after.
+ *                         A payment for another chain is refused until it answers
  *
  * reconnect               see `reconnect.ts`
  *
@@ -531,15 +532,14 @@ export const layer = (
       const switchChain = Effect.fnUntraced(function* (chain: number | Chain.Any) {
         const wallet = yield* current;
         const asked = typeof chain === "number" ? chain : chain.id;
+        const { settled } = SubscriptionRef.getUnsafe(kept);
+        const before = settled._tag === "Connected" ? settled.chainId : asked;
         const link = over(wallet.provider);
         // A payment that waits in the wallet may go out on the chain it is moved to.
-        const { moved } = yield* Chains.make(
-          link,
-          "switch",
-          undefined,
-          Chains.deskOf(wallet.provider),
+        const { moved } = yield* Chains.make(wallet.provider, link, "switch");
+        const chainId = yield* moved(asked, before, (prompting) =>
+          link(switchTo(chain, prompting)),
         );
-        const chainId = yield* moved(asked, link(switchTo(chain)));
         // Not every wallet says `chainChanged`: the state has what the wallet answered.
         yield* wallet.answered(chainId);
         if (chainId !== asked) {

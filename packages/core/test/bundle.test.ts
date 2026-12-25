@@ -462,9 +462,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // a program that derives a key and signs with it ships nothing that sends
     const signing = await bundled(
       `import { Mnemonic } from ${entry("mnemonic")};
-       import { Signing } from ${entry("index")};
+       import { SignOnly } from ${entry("index")};
        ${lists}
-       console.log(Mnemonic.make, Mnemonic.toSeed, Mnemonic.privateKey, Signing.privateKey, french);`,
+       console.log(Mnemonic.make, Mnemonic.toSeed, Mnemonic.privateKey, SignOnly.privateKey, french);`,
     );
     assert.deepStrictEqual(holds(signing), ["derivation", "french"]);
     assert.notInclude(signing, "eth_sendRawTransaction");
@@ -481,8 +481,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // what each is made of: the cipher a file names, and the module the slow step comes from
     const marks = ["aes-128-ctr", "@noble/hashes/scrypt.js"];
     const signing = await bundled(
-      `import { Signer, Signing } from ${entry("index")};
-       console.log(Signer.privateKey, Signing.privateKey);`,
+      `import { Signer, SignOnly } from ${entry("index")};
+       console.log(Signer.privateKey, SignOnly.privateKey);`,
     );
     for (const mark of marks) assert.notInclude(signing, mark);
     const opening = await bundled(

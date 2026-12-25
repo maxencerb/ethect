@@ -1,5 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import {
@@ -74,6 +74,46 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
       assert.deepStrictEqual([yield* reading, yield* count], [8453, 2]);
       yield* wallet.setChain(1);
       assert.deepStrictEqual([yield* reading, yield* count], [1, 1]);
+    }),
+  );
+
+  it.effect("a payment that waits as the page moves the wallet, by the wallet", () =>
+    Effect.gen(function* () {
+      const { ambire, metamask, rabby, rainbow } = TestWallet.profiles;
+      const { alice, bob } = yield* users;
+      // what Bob gets on mainnet, where the payment is for, and on Base
+      for (const [like, ...gets] of [
+        [rainbow, 0n, 1n],
+        [rabby, 1n, 0n],
+        [ambire, 1n, 0n],
+        [metamask, 0n, 0n],
+      ] as const) {
+        const asked = yield* Deferred.make<void>();
+        const answer = yield* Deferred.make<boolean>();
+        const wallet = yield* TestWallet.onChains({
+          accounts: [alice],
+          chains: [1, 8453],
+          like,
+          approve: ({ method }) =>
+            method === "eth_sendTransaction"
+              ? Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer))
+              : true,
+        });
+        const before = yield* received(bob);
+        const payment = { from: alice, to: bob, value: 1n, chainId: 1 };
+        const paying = yield* Wallet.sendTransaction(payment).pipe(
+          through(wallet),
+          Effect.exit,
+          Effect.forkChild,
+        );
+        yield* Deferred.await(asked);
+        yield* Wallet.switchEthereumChain({ chainId: 8453 }).pipe(through(wallet));
+        yield* Deferred.succeed(answer, true);
+        yield* Fiber.join(paying);
+        const after = yield* received(bob);
+        const got = after.map((balance, chain) => balance - before[chain]!);
+        assert.deepStrictEqual(got, gets, like._tag);
+      }
     }),
   );
 
