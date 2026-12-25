@@ -74,7 +74,10 @@ import { Effect } from "effect";
 import { Script } from "./script.ts";
 import { deposit } from "./deposit.ts";
 
-const hash = await deposit("100").pipe(Effect.provide(Script), Effect.runPromise);
+const hash = await deposit("100").pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
 console.log(`Deposited: ${hash}`);
 ```
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
