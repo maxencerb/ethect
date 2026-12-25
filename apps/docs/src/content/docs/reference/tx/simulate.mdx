@@ -418,13 +418,19 @@ contracts take one from an account.
   sender's code. A method you name is always asked for.
 - **An override the node ignores is not a success.** When what comes back is not what the
   executor returns, the node is taken as one that refuses overrides.
-- **A call that fails with no data is a revert with no data.** One that ran out of gas, for
-  instance: `reason` is a `Revert.Unknown` whose `data` is `0x`.
+- **A call that fails with no data is a revert with no data.** One that ran out of gas, or met an
+  invalid opcode: contracts written before Solidity 0.8 have one for an `assert`, as USDT for a
+  transfer above the balance. `reason` is a `Revert.Unknown` whose `data` is `0x`.
 - **What the node said of such a call is its `cause`.** `eth_simulateV1` gives an error for
-  each call that failed. When that error is no revert, it is the `cause` of the failure, an
+  each call that failed, and the `eth_call` of one call fails with it. When that error is no revert,
+  it is the `cause` of the failure, an
   [`RpcError`](/reference/errors/rpc-error/), and the `message` ends with it:
   `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted without data (the node said: out of gas)`. The
   executor learns that a call failed and nothing of why, so `"override"` gives no `cause`.
+- **A call that takes all the gas is found.** An invalid opcode does, and the calls of
+  `eth_simulateV1` share the gas of one block: the next one has none, and the node refuses the whole
+  list. Half of the list is then asked for, then more or less of it, until the first one that failed
+  is known. For eight calls it takes three more requests at most.
 - **A token that returns nothing gives `true`.** `Tx.simulate` then asks for its code, once per
   address, and fails with an `AbiError` where there is none. See [a token that returns
   nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
@@ -442,14 +448,14 @@ contracts take one from an account.
 | --- | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | an error the calls declare | a call reverted with it. `call` is its index, `receipts` is empty |
 | `Tx.Reverted` | [`Revert.Reason`](/reference/revert/), [`Revert.Panic`](/reference/revert/#panic-codes), [`Revert.Unknown`](/reference/revert/#what-is-unknown) | a call reverted with a message, a panic, or data no call declares |
-| `Tx.Reverted` | `Revert.Unknown`, with no data | a call failed without reverting: out of gas, an invalid opcode. With `"simulateV1"`, `cause` is what the node said |
+| `Tx.Reverted` | `Revert.Unknown`, with no data | a call failed without reverting: out of gas, an invalid opcode. `cause` is what the node said. With `"override"` there is none |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Simulation` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
 | `Tx.Unsupported` | `Simulation` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `Simulation` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
-| `RpcError` | `BlockGasLimitExceeded` (`-38015`), or `IntrinsicGasTooLow` (`-38013`) with "intrinsic gas too high" from anvil | the list is too long: with `eth_simulateV1` its calls share the gas of one block, and those before left too little for the next one. Cut the list: [how many payments fit](/guides/inside-a-safe/#pay-a-long-list) in one transaction |
+| `RpcError` | `BlockGasLimitExceeded` (`-38015`), or `IntrinsicGasTooLow` (`-38013`) with "intrinsic gas too high" from anvil | the list is too long: with `eth_simulateV1` its calls share the gas of one block, and those before left too little for the next one, though none failed. Cut the list: [how many payments fit](/guides/inside-a-safe/#pay-a-long-list) in one transaction |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
 ## Under the hood
@@ -474,6 +480,7 @@ a simulation is never batched with reads.
     <Case when="2. the sender has no code" gives="the executor's answer" />
     <Case when='3. `"simulateV1"`: the sender has code, or the node refused the override or ignored it'>
       <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, blockOverrides: blockOverride, calls }] }, block)" />
+      <Request to="node" method="the same, with fewer calls">only to find a call that took all the gas</Request>
     </Case>
     <Case when="4. not served" fails="`Tx.Unsupported`" />
   </Phase>
@@ -501,8 +508,9 @@ out   [success (1) | gas used (8) | length (4) | return data] for each call, up 
 | `eth_call` with error `-32602`, `-32601`, `-32004` or `4200` | it refuses the overrides: `eth_simulateV1` is tried |
 | `eth_call` with bytes that are not outcomes | it ignored the override: `eth_simulateV1` is tried |
 | `eth_simulateV1` with error `-32601`, `-32004` or `4200` | it does not serve the method |
+| `eth_simulateV1` with error `-38013` or `-38015` | a call has no gas left: the one that took it all is looked for |
 | a failed call in the outcomes | `Tx.Reverted`, with its data read as an error |
-| a failed call of `eth_simulateV1` whose `error` is no revert | `Tx.Reverted` with no data, and that error as its `cause` |
+| a failed call of `eth_simulateV1` whose `error` is no revert, or an `eth_call` that says so of the one call | `Tx.Reverted` with no data, and that error as its `cause` |
 | any other error | passed on as it is |
 
 The `gas` of `"simulateV1"` is what the node says each call used, and half as much again: a

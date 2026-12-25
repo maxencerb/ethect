@@ -86,9 +86,9 @@ const inner = ({
       }).pipe(
         Effect.map(({ outcomes }) => {
           const call = outcomes.findIndex(({ success }) => !success);
-          return call === -1
-            ? undefined
-            : new Estimate.Reverted({ call, data: outcomes[call]!.data });
+          if (call === -1) return undefined;
+          const { data, cause } = outcomes[call]!;
+          return new Estimate.Reverted({ call, data, ...(cause && { cause }) });
         }),
         Effect.orElseSucceed(() => undefined),
       );
@@ -216,15 +216,16 @@ export const execute: (
   const signatures = yield* enough(transaction, now, from, options);
   // through `Tx.submit`: the fields and the capabilities piped around it are for this transaction
   return yield* submit(running(transaction, signatures), { from }).pipe(
-    Effect.catchTag("TxReverted", ({ reason }) =>
+    Effect.catchTag("TxReverted", ({ reason, cause }) =>
       Effect.flatMap(inner(transaction), (found) =>
         Effect.fail(
           found === undefined
-            ? new TxReverted<never>({ reason, receipts: [] })
+            ? new TxReverted<never>({ reason, receipts: [], ...(cause && { cause }) })
             : new TxReverted<never>({
                 ...(found.call !== undefined && { call: found.call }),
                 reason: Err.decode([], found.data ?? "0x"),
                 receipts: [],
+                ...(found.cause && { cause: found.cause }),
               }),
         ),
       ),
