@@ -91,11 +91,12 @@ const chainId = await Eth.chainId().pipe(
 
 | Guide | Covers |
 | --- | --- |
-| [Calling methods](/rpc/guides/calling-methods/) | params in order, native results, naming a block, several calls |
-| [Batching](/rpc/guides/batching/) | several calls in one HTTP request |
-| [Subscriptions](/rpc/guides/subscriptions/) | `eth_subscribe` as a `Stream` |
-| [Custom methods](/rpc/guides/custom-methods/) | a method the library does not define, or one your chain shapes differently |
-| [Values on the wire](/rpc/guides/values/) | how hex becomes `bigint`, `number`, addresses and names |
+| [Call a method](/rpc/guides/calling-methods/) | the first program, naming a block, what may not exist |
+| [Batch requests](/rpc/guides/batching/) | several calls in one HTTP request |
+| [Subscribe](/rpc/guides/subscriptions/) | `eth_subscribe` as a `Stream` |
+| [Ask a wallet](/rpc/guides/wallets/) | the provider of a wallet in place of a node |
+| [Add a method](/rpc/guides/custom-methods/) | a method the library does not define, or one your chain shapes differently |
+| [Value types](/rpc/guides/values/) | how hex becomes `bigint`, `number`, addresses and names |
 
 ## Clients it has been run against
 
@@ -137,7 +138,7 @@ Era and Abstract trace a block without the `txHash` of each trace, and
 
 ## Next steps
 
-- [Calling methods](/rpc/guides/calling-methods/): the first guide of this layer.
+- [Call a method](/rpc/guides/calling-methods/): the first guide of this layer.
 - [`Eth`](/rpc/eth/): every `eth_` method, by group.
 - [Types](/rpc/types/): the shape of what the methods take and return.
 - [How it works](/concepts/how-it-works/): what a call does between your code and the node.
