@@ -18,7 +18,10 @@ import { latest } from "./moments.ts";
 import { settings } from "./status.ts";
 
 /** How many games are asked: one alone may be in a dispute, or end sooner than the others. */
-const ASKED = 5n;
+const ASKED = 5;
+
+/** How many of the list are looked at, for those of the type that is trusted. */
+const LOOKED = 20;
 
 export const delays: (
   chain: Chain.OpStack,
@@ -43,12 +46,12 @@ export const delays: (
     count: Games.Factory(factory).gameCount(),
   });
   if (count === 0n) return {};
-  const games = yield* Games.Factory(factory).findLatestGames(gameType, count - 1n, ASKED);
+  const listed = yield* Games.listed(factory, count - 1n, LOOKED);
   const clocks = yield* Effect.forEach(
-    games,
-    ({ metadata, timestamp }) =>
-      Effect.map(Games.course(registry, Games.addressOf(metadata)), ({ sound, resolvesAt }) =>
-        sound && resolvesAt !== undefined ? [resolvesAt - timestamp] : [],
+    listed.filter(({ type }) => type === gameType).slice(0, ASKED),
+    ({ address, createdAt }) =>
+      Effect.map(Games.course(registry, address), ({ sound, resolvesAt }) =>
+        sound && resolvesAt !== undefined ? [resolvesAt - createdAt] : [],
       ),
     { concurrency: "unbounded" },
   );

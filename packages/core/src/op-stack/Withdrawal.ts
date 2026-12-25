@@ -32,7 +32,6 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
-import { TRANSACTION } from "../signer/local/gasMargin.ts";
 import { value as sending } from "../tx/options.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
@@ -379,14 +378,16 @@ export const describe: (withdrawal: Withdrawal) => Moved = described;
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
- * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token, 4 with one proof, and 5 to 11
- *           when claims are looked for, 11 being for a withdrawal of months ago on Base
+ * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token; 2 when it can be
+ *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to 11 to choose one,
+ *           11 being for a withdrawal of months ago on Base. When several accounts proved it, one
+ *           more, and one more when the claim of its proof fell
  * ```
  */
 export const status: (
   withdrawal: Withdrawal,
   options?: {
-    /** The only account whose proof counts. The list of all that made one is then not read. */
+    /** The only account whose proof counts. The proofs of the others are then not read. */
     readonly submitter?: Address.Address;
   },
 ) => Effect.Effect<
@@ -494,8 +495,7 @@ export const finalize = (
  * RPC       none
  * ```
  */
-export const retry = ({ messenger, data, gas }: Undelivered): Retry =>
-  again(messenger, data, gas, TRANSACTION);
+export const retry = ({ messenger, data, gas }: Undelivered): Retry => again(messenger, data, gas);
 
 /** The type of {@link schema}, under a name: the types built on it stay short. */
 export interface schema extends Schema.Codec<Withdrawal, schema.Encoded> {}

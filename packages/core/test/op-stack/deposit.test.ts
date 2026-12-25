@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { keccak256, type Log as ViemLog } from "viem";
+import { encodeEventTopics, keccak256, parseAbi, type Log as ViemLog } from "viem";
 import { extractTransactionDepositedLogs, getL2TransactionHash } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
-import { type Address, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Address, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
 import { Receipt } from "../../src/rpc.ts";
 import * as MockChain from "../harness/mockChain.ts";
@@ -37,7 +37,13 @@ describe("Deposit.of", () => {
         ? { ...log, topics: [...log.topics.slice(0, 3), next] }
         : log,
     );
-    assert.deepStrictEqual(Deposit.of(chain, { ...receipt, logs } as typeof receipt).hashes, []);
+    const none: Tx.Transactions = {
+      _tag: "Transactions",
+      hashes: [],
+      from: Address.zero,
+      chainId: chain.id,
+    };
+    assert.deepStrictEqual(Deposit.of(chain, { logs: logs as typeof receipt.logs }), none);
   });
 });
 
@@ -116,6 +122,52 @@ describe("Deposit.erc20 and Withdrawal.erc20", () => {
     assert.deepStrictEqual(argsOf(Withdrawal.ether(ether)), [token, 100_000n, "0x"]);
     assert.strictEqual(argsOf(Withdrawal.ether({ ...ether, gas: 5n }))[1], 5n);
   });
+});
+
+describe("Deposit.retry", () => {
+  const messageHash = `0x${"11".repeat(32)}` as Hash.Hash;
+  const messenger = "0x4200000000000000000000000000000000000007" as Address.Address;
+  /** The gas a retry is sent with, of a deposit that had `gas`. */
+  const gasAfter = (gas: bigint) => {
+    const [{ receipt }] = recorded as [(typeof recorded)[number]];
+    const [event] = encodeEventTopics({
+      abi: parseAbi(["event FailedRelayedMessage(bytes32 indexed msgHash)"]),
+      eventName: "FailedRelayedMessage",
+    });
+    const failed = { ...receipt.logs[0]!, address: messenger, topics: [event, messageHash] };
+    const receipts = [{ ...receipt, logs: [failed] } as typeof receipt];
+    const transaction = {
+      ...MockChain.make().wireAt(0),
+      type: "0x7e",
+      hash: receipt.transactionHash,
+      from: ALICE,
+      to: messenger,
+      input: "0x1234",
+      value: "0x0",
+      nonce: "0x0",
+      gas: `0x${gas.toString(16)}`,
+      gasPrice: "0x0",
+      transactionIndex: "0x0",
+      blockHash: receipt.blockHash,
+      blockNumber: "0x1",
+    };
+    return Deposit.retry(new Deposit.Undelivered({ messageHash, receipts })).pipe(
+      Effect.map(({ fields }) => fields.gas),
+      Effect.provideService(
+        Transport.Transport,
+        Transport.Transport.of({ request: () => Effect.succeed(transaction) }),
+      ),
+    );
+  };
+
+  it.effect("asks for twice the gas, and never for more than a transaction may have", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* gasAfter(200_000n), 400_000n);
+      // a deposit can buy 20,000,000 on Ethereum, and no other transaction of the L2 has as much
+      assert.strictEqual(yield* gasAfter(8_388_609n), 16_777_216n);
+      assert.strictEqual(yield* gasAfter(20_000_000n), 16_777_216n);
+    }),
+  );
 });
 
 describe("Tx.isOutcome", () => {

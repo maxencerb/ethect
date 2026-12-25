@@ -10,7 +10,7 @@ step needs, or when to come back.
 
 ## Usage
 
-```ts {37}
+```ts
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -121,7 +121,7 @@ Nothing says that it is true until it is settled, and
 | --- | --- | --- |
 | `index` | `bigint` | its place in the list of the factory |
 | `address` | `Address` | the contract of the game |
-| `type` | `number` | its kind. It changes when a chain moves to another proof system |
+| `type` | `number` | its kind. It changes when a chain moves to another proof system, and the games of a list can then be of two |
 | `root` | `Hash` | the state it claims for the chain of the withdrawal |
 | `at` | `{ _tag: "Block", number }` or `{ _tag: "Timestamp", timestamp }` | what the claim is about: a block of the L2, or its last block at a time |
 | `finalizableAt` (optional) | `DateTime.Utc` | when a withdrawal proved now with it could be finalised, if nobody disputes it. Absent during a dispute |
@@ -177,9 +177,10 @@ The status as a stream: the first one, then each that differs from the one befor
 `Finalized`. It asks again every minute, or at each `interval`. `submitter` is the one of `status`.
 
 `readAt` moves with the clock and, on OP Mainnet, so does the `finalizableAt` of a game. That alone
-is no new status: `ReadyToProve` comes once, and again when the games change.
+is no new status: `ReadyToProve` comes once, and again when the games change. A new `until` is one:
+once a game should be settled and is not, it moves at each interval.
 
-```ts {11}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { optimism } from "@ethect/core/chains";
@@ -196,7 +197,13 @@ export const follow = (
   );
 ```
 
-It fails with what `status` fails with.
+It fails with what `status` fails with, and ends there: a node that is away for longer than the
+[retries of the transport](/reference/transport/) ends it. A page starts it again with `Effect.retry`.
+
+:::note[To send the steps, repeat the status instead]
+A status comes once. When a step fails after it, nothing asks for that step again, and the withdrawal
+stays where it is. A server repeats [a visit](/reference/op-stack/withdrawal/#after-a-restart).
+:::
 
 ## Behavior
 
@@ -210,6 +217,9 @@ It fails with what `status` fails with.
 - **Somebody has to settle the game** once its time is over. Whoever runs the chain does, and
   anyone can. Until then the status stays `ChallengePeriod`, and `until` moves on with the clock.
 - **The clock is the one of Ethereum**: the time of its last block, which is `readAt`.
+- **A `Finalized` that was just read can be undone** by a reorganization of Ethereum, as any last
+  block. `Withdrawal.status(withdrawal).pipe(Call.block("finalized"))` reads it 15 to 20 minutes
+  behind, where nothing is undone.
 
 ## Errors
 
@@ -224,18 +234,29 @@ It fails with what `status` fails with.
 <Trace />
 
 Every read goes through [`Call.Reader`](/reference/call/reader/), so the reads of one row are one
-request. A withdrawal that is over takes 1, or 2 for a token, and a proved one 4. While claims are looked for it takes
-5 to 11: the most is for a withdrawal of months ago on Base.
+request. How many a status takes depends on where the withdrawal is:
+
+| Status | Requests |
+| --- | --- |
+| `Finalized`, `Paused` | 1. For a token that is over, 2 |
+| `ReadyToFinalize` | 2 |
+| `ChallengePeriod` | 3 |
+| `WaitingToProve` | 4 |
+| `ReadyToProve` | 5. Up to 11 for a withdrawal of months ago on Base |
+
+One more when several accounts proved it, and one more when the claim of its proof fell.
 
 <Requests>
-  <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs</Request>
+  <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs and who made the first</Request>
   <Case when="finalised, or paused">the status, after this one request. For a token that is over, one more: whether the messenger of Ethereum keeps its message as failed</Case>
-  <Request to="node" label="node of Ethereum" method="eth_call">the kind of game that is trusted, and who made the proofs, by a hundred</Request>
-  <Case when="there are proofs">
-    <Request to="node" label="node of Ethereum" method="eth_call">each proof</Request>
-    <Request to="node" label="node of Ethereum" method="eth_call">`checkWithdrawal`, whether it is finalised by now, and how its game goes</Request>
+  <Request to="node" label="node of Ethereum" method="eth_call">the first proof, `checkWithdrawal` for it, and the kind of game that is trusted</Request>
+  <Case when="several accounts proved it">
+    <Request to="node" label="node of Ethereum" method="eth_call">the same for the other proofs. Who made them is read beside the first, by a hundred</Request>
   </Case>
-  <Case when="none of them holds">
-    <Request to="node" label="node of Ethereum" method="eth_call" repeat="3 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
+  <Case when="there is a proof the portal does not take yet">
+    <Request to="node" label="node of Ethereum" method="eth_call">how its game goes</Request>
+  </Case>
+  <Case when="there is none, or its game fell">
+    <Request to="node" label="node of Ethereum" method="eth_call" repeat="2 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
   </Case>
 </Requests>

@@ -10,7 +10,7 @@ skips the claims that do not match what the node says.
 
 ## Usage
 
-```ts {13-15,17}
+```ts
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -67,6 +67,10 @@ nothing of the past refuses. On 24 December 2026:
 A withdrawal can be proved with the newest claim, so a few hours are enough. When the node has the
 state of no claim, `prove` fails with what the node answered.
 
+For a withdrawal that is days old, an older claim is in front: it ends sooner. A node that no longer
+has its state makes `prove` pass on to a newer one, and the wait is longer. Use a node that keeps
+more of the past to avoid it.
+
 ## Behavior
 
 - **A claim is checked before it is used.** A game can claim anything until it is disputed. A
@@ -86,7 +90,7 @@ A claim can be true, of a later block than the withdrawal was in, and be without
 latest block is asked too. When it is not there either, `prove` fails with `WithdrawalUndone`. No
 later claim will have it, so do not wait: what it moved is in its account on the L2.
 
-```ts {13-16}
+```ts
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";

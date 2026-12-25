@@ -4,14 +4,12 @@
  * and the AnchorStateRegistry says which ones the portal trusts.
  */
 import { Effect, Option, Result } from "effect";
-import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { bytes32 } from "../../abi/types/fixedBytes.ts";
-import { address, bytes } from "../../abi/types/hex.ts";
+import { address } from "../../abi/types/hex.ts";
 import { uint32, uint64, uint8, uint256 } from "../../abi/types/integers.ts";
-import { struct } from "../../abi/types/struct.ts";
 import { all } from "../../call/all.ts";
-import type { Reader } from "../../call/Call.ts";
+import type * as Call from "../../call/Call.ts";
 import * as Contract from "../../contract/Contract.ts";
 import * as Fn from "../../contract/Fn.ts";
 import type { _ } from "../../internal/names.ts";
@@ -20,24 +18,15 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { isNever } from "./moments.ts";
 
-/** A game as `findLatestGames` lists it. `metadata` packs its type, its time and its address. */
-const found = struct({
-  index: uint256,
-  metadata: bytes32,
-  timestamp: uint64,
-  rootClaim: bytes32,
-  extraData: bytes,
-});
-
+/**
+ * The list of the games. `findLatestGames` is not read: it looks for one type through the whole
+ * list, and takes more gas than a node gives when a chain has just moved to a new one.
+ */
 export const Factory = Contract.make({
   gameCount: Fn.view("gameCount", { outputs: uint256 }),
   gameAtIndex: Fn.view<[index: _]>()("gameAtIndex", {
     inputs: [uint256],
     outputs: { gameType: uint32, timestamp: uint64, proxy: address },
-  }),
-  findLatestGames: Fn.view<[gameType: _, start: _, count: _]>()("findLatestGames", {
-    inputs: [uint32, uint256, uint256],
-    outputs: array(found),
   }),
 });
 
@@ -58,6 +47,7 @@ const sometimes = <const Name extends string>(name: Name) =>
 
 const Contracts = Contract.make({
   l2SequenceNumber: Fn.view("l2SequenceNumber", { outputs: uint256 }),
+  rootClaim: Fn.view("rootClaim", { outputs: bytes32 }),
   rootClaimByChainId: Fn.view<[chainId: _]>()("rootClaimByChainId", {
     inputs: [uint256],
     outputs: bytes32,
@@ -91,9 +81,35 @@ const SUPER = new Set([4, 5, 7, 9, 10]);
 /** Whether a game of this type is about a time, and not about a block. */
 export const isSuper = (gameType: number): boolean => SUPER.has(gameType);
 
-/** The address of a game, the last 20 bytes of what the factory packs. */
-export const addressOf = (metadata: string): Address.Address =>
-  `0x${metadata.slice(-40)}` as Address.Address;
+/** A game of the list of the factory. */
+export interface Listed {
+  readonly index: bigint;
+  readonly address: Address.Address;
+  readonly type: number;
+  /** When it was made, in Unix seconds. The list is in this order. */
+  readonly createdAt: bigint;
+}
+
+/** The games of the list from `start` down, whatever their type: `count` of them at most. */
+export const listed = (
+  factory: Address.Address,
+  start: bigint,
+  count: number,
+): Effect.Effect<ReadonlyArray<Listed>, Call.Error, Call.Reader | Transport> =>
+  Effect.forEach(
+    Array.from({ length: Math.min(count, Number(start) + 1) }, (_, back) => start - BigInt(back)),
+    (index) =>
+      Effect.map(
+        Factory(factory).gameAtIndex(index),
+        ({ gameType: type, timestamp: createdAt, proxy: address }) => ({
+          index,
+          address,
+          type,
+          createdAt,
+        }),
+      ),
+    { concurrency: "unbounded" },
+  );
 
 /** How a game goes. */
 export interface Course {
@@ -178,7 +194,7 @@ export const course = Effect.fnUntraced(function* (
 export const rootOf = (
   proxy: Address.Address,
   chainId: number,
-): Effect.Effect<Hash.Hash | undefined, Error, Reader | Transport> =>
+): Effect.Effect<Hash.Hash | undefined, Error, Call.Reader | Transport> =>
   Effect.map(
     all([Contracts(proxy).rootClaimByChainId(BigInt(chainId))], { mode: "result" }),
     ([root]) => Result.getOrUndefined(root),

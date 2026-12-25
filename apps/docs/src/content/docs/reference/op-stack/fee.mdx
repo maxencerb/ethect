@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction on
 Ethereum, and may add a fee of its own.
 
-```ts {13-15,21}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -75,7 +75,7 @@ A `Fee.Estimate` has the fields of a [`Fee.Fee`](#the-three-parts), and two more
 | `maxFee` | the most they can cost. The account has to hold it, beside the ether they send |
 | `fields` | what a send needs to stay under it, one set per call: `Tx.send(calls, { fields })`. For one call it is a tuple of one: `const { fields: [{ gas }] } = yield* Fee.estimate(call)` |
 
-```ts {10,12}
+```ts
 import { Effect } from "effect";
 import { type Address, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
