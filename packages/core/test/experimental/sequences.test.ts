@@ -19,8 +19,8 @@ import * as Node from "./node.ts";
 // Each seed is a sequence of steps. One that fails says its seed and its steps:
 // `SEED=17 vp test run test/experimental/sequences.test.ts` runs it alone.
 
-/** The first seed of each test, of ten. */
-const GROUPS = [1, 11, 21, 41, 251, 321, 651];
+/** The first seed of each test, of five. */
+const GROUPS = [1, 6, 11, 16, 21, 26, 41, 46, 251, 256, 321, 326, 651, 656];
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -408,7 +408,7 @@ describe("a signer of frame transactions: whatever happens, in any order", () =>
     for (const first of only === undefined ? GROUPS : [Number(only)]) {
       it.effect(`a payment is paid once at most, on a node that ${kind}: from seed ${first}`, () =>
         Effect.gen(function* () {
-          const seeds = Array.from({ length: only === undefined ? 10 : 1 }, (_, at) => first + at);
+          const seeds = Array.from({ length: only === undefined ? 5 : 1 }, (_, at) => first + at);
           const runs = yield* Effect.forEach(seeds, (seed) => run(seed, countsPool));
           const sum = (of: "asked" | "paid") => runs.reduce((all, each) => all + each[of], 0);
           // the rules hold for a signer that sends nothing, too
