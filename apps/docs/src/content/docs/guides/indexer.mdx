@@ -8,9 +8,8 @@ import { IndexerPages, Phase, Request, Requests, Trace } from '~/components/docs
 Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
 want: it starts again where it stopped.
 
-```ts title="indexer.ts" {10-11,18-22,27-32}
+```ts title="indexer.ts" {9-10,17-20,26-31}
 import { Effect, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc4626, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -42,11 +41,7 @@ const indexer = Ev.pages(Deposit, {
   confirmations: 64,
 }).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
 
-await indexer.pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+await indexer.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 ```
 
 - **`Ev.pages`** is a stream: many values over time, where an `Effect` is one. It does not end

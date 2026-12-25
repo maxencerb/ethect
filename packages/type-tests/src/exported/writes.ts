@@ -30,7 +30,7 @@ declare const amount: bigint;
 declare const save: (pending: Tx.Pending) => Effect.Effect<void>;
 
 export const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
   withdraw: Fn.nonpayable<[wad: _]>()("withdraw", { inputs: [Abi.uint256] }),
 });
 

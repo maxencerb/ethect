@@ -30,10 +30,9 @@ export const Sources = Wallets.all(
   CoinbaseWallet.wallets,
 ).pipe(Layer.provideMerge(Coinbase));
 ```
-```tsx title="ethect.tsx" {6,17}
+```tsx title="ethect.tsx" {5,15}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Sources } from "./wallets";
@@ -47,7 +46,6 @@ const App = Signer.connected().pipe(
   // the wallets of the browser, then Coinbase Wallet
   Layer.provideMerge(Sources),
   Layer.provideMerge(Transport.layer(base)),
-  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 

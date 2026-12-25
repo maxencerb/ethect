@@ -12,12 +12,11 @@ transport can push. Otherwise the node is asked for its latest block every half 
 The shape of a block on the wire is [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
 
 ```ts
-import { Effect, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = Transport.layer(anvil);
 
 // Logs the latest block, then each new one, until the program is stopped.
 const watch = Block.watch.pipe(

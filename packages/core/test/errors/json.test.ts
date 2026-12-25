@@ -64,7 +64,7 @@ class Exceeded extends Err.make("ERC4626ExceededMaxDeposit", {
   assets: Abi.uint256,
   max: Abi.uint256,
 }) {}
-class Paused extends Err.make("EnforcedPause", {}) {}
+class Paused extends Err.make("EnforcedPause") {}
 class Blocked extends Err.make("Blocked", {
   accounts: Abi.array(Abi.address),
   rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),

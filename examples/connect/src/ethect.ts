@@ -1,6 +1,4 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -17,7 +15,7 @@ const on = DEV ? anvil : mainnet;
 export const chain = url ? on.pipe(Transport.http(url)) : on;
 
 /** Reads from the node of the chain. */
-const Network = Transport.layer(chain).pipe(Layer.provideMerge(FetchHttpClient.layer));
+const Network = Transport.layer(chain);
 
 /** What Coinbase Wallet and a phone show of this page. */
 const app = {
@@ -44,7 +42,7 @@ const Remote = Layer.mergeAll(
         ...app,
         projectId: import.meta.env["VITE_REOWN_PROJECT_ID"] as string,
       }),
-).pipe(Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal]));
+).pipe(Layer.provide(Wallets.storage));
 
 /** Every wallet, in the order the page lists them. */
 const Every = Wallets.all(

@@ -11,18 +11,15 @@ the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the tran
 
 ## Usage
 
-```ts {8-11}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {7-8}
+import { Effect } from "effect";
 import { Address, Erc20, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
 // Base, at this URL: the transport, and the reader that batches
-const Base = Transport.layer(
-  base.pipe(Transport.http("https://base.example")),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Base = Transport.layer(base.pipe(Transport.http("https://base.example")));
 
 const supply = await Erc20(USDC)
   .totalSupply()
@@ -48,16 +45,12 @@ const block = Call.blockNumber.pipe(
 
 A chain given without a transport is asked over HTTP, at its first public URL.
 
-```ts {6-9}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {4-5}
 import { Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
-const Local = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
+const Public = Transport.layer(mainnet);
+const Local = Transport.layer(anvil);
 ```
 
 A public URL is rate limited: it is for trying something. `anvil` is
@@ -68,15 +61,13 @@ A public URL is rate limited: it is for trying something. `anvil` is
 Over a socket, the layer also provides
 [`Subscriptions`](/reference/transport/#subscriptions).
 
-```ts {6-8}
-import { Layer } from "effect";
-import { Socket } from "effect/socket";
+```ts {4-5}
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 const Live = Transport.layer(
   base.pipe(Transport.webSocket("wss://base.example")),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+);
 // Layer<Transport | Subscriptions | Call.Reader, Transport.UnknownChain>
 ```
 
@@ -85,9 +76,7 @@ const Live = Transport.layer(
 [`Transport.fallback`](/reference/transport/fallback/) and its siblings make one transport of
 several. They pipe into a chain like any other.
 
-```ts {6-11}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {4-8}
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -98,7 +87,7 @@ const Base = Transport.layer(
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 ## bare

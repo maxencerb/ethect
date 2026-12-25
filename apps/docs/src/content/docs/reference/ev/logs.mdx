@@ -12,7 +12,6 @@ range. A range the node refuses is read in pieces it accepts, one request each.
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -36,7 +35,6 @@ const program = Effect.gen(function* () {
 
 const moved = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

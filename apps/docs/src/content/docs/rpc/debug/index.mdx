@@ -6,9 +6,8 @@ description: The debug namespace. Blocks, transactions and receipts in their enc
 The `debug_` namespace: blocks, transactions and receipts in their encoded form, and executions
 traced with geth's tracers.
 
-```ts {10-12}
+```ts {9-10}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Debug, Eth } from "@ethect/core/rpc";
@@ -24,7 +23,6 @@ const program = Effect.gen(function* () {
 
 const traced = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // { type: "CALL", value: 1n, gasUsed: 21000n }

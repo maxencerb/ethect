@@ -1,6 +1,6 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, ManagedRuntime, Scope } from "effect";
-import { FetchHttpClient, HttpRouter } from "effect/http";
+import { HttpRouter } from "effect/http";
 import type { Plugin } from "vite";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -20,7 +20,7 @@ export const api = (): Plugin => ({
       Layer.merge(
         Store.layer(":memory:"),
         Transport.layer(url ? anvil.pipe(Transport.http(JSON.parse(url))) : anvil),
-      ).pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
     );
     vite.httpServer?.on("close", () => void runtime.dispose());
     const start = () =>
