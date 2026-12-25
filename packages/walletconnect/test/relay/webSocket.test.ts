@@ -18,9 +18,14 @@ const message = (text: string, more: Partial<Relay.Outgoing> = {}): Relay.Outgoi
   ...more,
 });
 
-/** Lets the other fibers run until `condition` holds. */
+/** Lets the other fibers run until `condition` holds. Nothing here takes ten thousand turns. */
 const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+  Effect.gen(function* () {
+    for (let turn = 0; !condition(); turn++) {
+      if (turn === 10_000) return assert.fail(`It never came to be: ${condition.toString()}`);
+      yield* Effect.yieldNow;
+    }
+  });
 
 /** Lets everything that waits for no clock happen. */
 const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
@@ -289,7 +294,7 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
-  it.effect("sends nothing more for a topic that is left, and forgets what still comes", () =>
+  it.effect("leaves what comes for a topic that is left to who listens to it later", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
       const one = yield* client(live);
@@ -299,8 +304,29 @@ describe("a relay over a WebSocket", () => {
       const heard = yield* Scope.provide(listening(two), scope);
       yield* Scope.close(scope, Exit.void);
       yield* one.publish(message("one"));
-      yield* until(() => live.unread(topic) === 0);
+      yield* settled;
       assert.deepStrictEqual(heard, []);
+      assert.strictEqual(live.unread(topic), 1);
+      // on the same socket: a part of a page that is closed and opened again
+      const again = yield* listening(two);
+      yield* until(() => again.length === 1 && live.unread(topic) === 0);
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("goes on after a reader that died", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const heard: Array<string> = [];
+      yield* (yield* client(live)).subscribe(topic, ({ message }) =>
+        message === "one"
+          ? Effect.die(new Error("a fault of the program"))
+          : Effect.sync(() => void heard.push(message)),
+      );
+      const one = yield* client(live);
+      yield* one.publish(message("one"));
+      yield* one.publish(message("two"));
+      yield* until(() => heard.length === 1);
     }),
   );
 });
@@ -386,6 +412,34 @@ describe("a socket that is lost", () => {
       }
       assert.strictEqual(live.dialed.length, 1);
       assert.isAtMost(live.frames.length, 12);
+    }),
+  );
+});
+
+describe("a relay that closes a socket it had served", () => {
+  /** A client that listens, and what it hears. Its socket has lasted when it is closed. */
+  const closed = (code: number, reason?: string) =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const heard = yield* listening(yield* client(live));
+      yield* TestClock.adjust("10 seconds");
+      live.drop(code, reason);
+      yield* until(() => live.sockets.size === 0);
+      yield* until(() => live.sockets.size === 1);
+      yield* (yield* client(live)).publish(message("one"));
+      yield* until(() => heard.length === 1);
+      return live;
+    });
+
+  for (const code of [1000, 1001, 1006, 1011, 1013, 4010]) {
+    it.effect(`with ${code} is called again at once`, () => closed(code));
+  }
+
+  it.effect("because the token ran out is called again at once, with a new one", () =>
+    Effect.gen(function* () {
+      const live = yield* closed(3000, "JWT validation error: JWT Token is expired");
+      const tokens = live.dialed.map(({ searchParams }) => searchParams.get("auth"));
+      assert.strictEqual(new Set(tokens).size, tokens.length);
     }),
   );
 });
@@ -543,6 +597,50 @@ describe("a machine that was away", () => {
         sleep(60_000);
         page.dispatchEvent(new Event("visibilitychange"));
         yield* until(() => live.dialed.length === 2);
+      }),
+    ),
+  );
+
+  it.effect("does not send a message whose time was over meanwhile", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        yield* listening(relay, other);
+        yield* TestClock.adjust("6 seconds");
+        live.unanswered.add("irn_publish");
+        // one went out, and the other found no relay
+        const out = yield* Effect.forkChild(Effect.flip(relay.publish(message("out"))));
+        yield* until(() => live.asked("irn_publish").length === 1);
+        live.unreachable = true;
+        live.drop();
+        yield* until(() => live.sockets.size === 0);
+        const never = yield* Effect.forkChild(Effect.flip(relay.publish(message("never"))));
+        yield* settled;
+        live.unanswered.clear();
+        live.unreachable = false;
+        sleep(3_600_000);
+        yield* TestClock.adjust("5 seconds");
+        yield* settled;
+        assert.strictEqual(live.asked("irn_publish").length, 1);
+        assert.strictEqual((yield* Fiber.join(out)).reason._tag, "Unconfirmed");
+        assert.strictEqual((yield* Fiber.join(never)).reason._tag, "Unreachable");
+      }),
+    ),
+  );
+
+  it.effect("tries at once when it is awake, after a relay that refused it", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const page = yield* visible("visible");
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        live.refusal = "JWT validation error: JWT Token is not yet valid";
+        yield* Effect.flip(listening(relay));
+        live.refusal = undefined;
+        sleep(3_600_000);
+        page.dispatchEvent(new Event("visibilitychange"));
+        yield* until(() => live.sockets.size === 1);
       }),
     ),
   );

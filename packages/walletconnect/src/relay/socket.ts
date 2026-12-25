@@ -12,8 +12,10 @@
  *
  * the socket is lost                    opened again: at once when it had lasted 5 seconds, else
  *                                       after half a second, then longer, 5 seconds at most
- * closed with 3000                      the relay does not want this client: whoever waits is told
- *                                       why, and the next call tries again
+ * closed with 3000 before it served     the relay does not want this client: whoever waits is told
+ *                                       why. The next call tries again, and so does a machine that
+ *                                       was away. Closed so later, its token ran out: another one is
+ *                                       signed, as for any socket that is lost
  * a topic is refused                    asked for again, for as long as the connection lasts
  * nothing heard for 30 seconds          a question is asked. One with no answer in 10 seconds: the
  *                                       socket is dead, and a new one is opened
@@ -24,8 +26,8 @@
  * A call fails for certain only when it never went out: the socket that takes a message and the
  * relay that says so are two things, and a payment may be between them.
  *
- * The relay is not told that a topic is left: that ends with the socket, and until then what comes
- * for it is answered and dropped.
+ * What comes for a topic that nobody listens to any more is not answered: the relay keeps it, for
+ * who listens to it later.
  */
 import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Clock, Deferred, Duration, Effect, Exit, Latch, Queue, Result, type Scope } from "effect";
@@ -41,6 +43,7 @@ import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
 import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
+import { reading } from "./reading.ts";
 import * as Token from "./token.ts";
 import * as Waking from "./waking.ts";
 
@@ -59,6 +62,8 @@ interface Call {
   at: number | undefined;
   /** The connection it was first written to. Without one, it never went out. */
   first: Link | undefined;
+  /** When what it says is no longer good, in milliseconds since 1970: it is not written after that. */
+  readonly until: number;
 }
 
 /** A message, for everyone who listens to its topic. */
@@ -116,6 +121,7 @@ export const make = (
     let link: Link | undefined;
     /** The one that was opened last, once it is lost too. */
     let latest: Link | undefined;
+    const hasServed = () => latest?.served === true;
     /** When the connection last looked at itself. Late, this program was away. */
     let looked: number | undefined;
     /** Why there is no connection, when the last attempt at one failed. */
@@ -159,10 +165,18 @@ export const make = (
         orElse: () => Effect.suspend(() => Effect.fail(late())),
       });
 
-    /** Writes a call to a socket, unless it was given up by now. */
+    /** Why a message whose time is over was not taken. */
+    const tooLate = ({ first }: Call) =>
+      first === undefined ? late() : unconfirmed("it had until the message was no longer good");
+
+    /**
+     * Writes a call to a socket, unless it was given up by now. A machine that slept has its timers
+     * late: a request to pay is not sent an hour after it was made.
+     */
     const send = (to: Link, call: Call) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) => {
         if (calls.get(call.id) !== call) return Effect.void;
+        if (now >= call.until) return Deferred.fail(call.answer, tooLate(call));
         call.at = now;
         call.first ??= to;
         return to.write(call.text);
@@ -170,12 +184,12 @@ export const make = (
 
     /**
      * Asks the relay, on this connection and on the next ones, for as long as someone waits.
-     * `limit` ends the wait: it fails, and is given the call.
+     * With a `ttl`, in seconds, it is a message, which waits no longer than it is good.
      */
     const ask = (
       method: string,
       params: object,
-      limit: (call: Call) => Effect.Effect<never, RelayError> = () => Effect.never,
+      ttl = Infinity,
     ): Effect.Effect<unknown, RelayError> =>
       Effect.gen(function* () {
         if (closed) return yield* over;
@@ -187,6 +201,7 @@ export const make = (
           answer: Deferred.makeUnsafe(),
           at: undefined,
           first: undefined,
+          until: (yield* Clock.currentTimeMillis) + ttl * 1000,
         };
         return yield* Effect.acquireUseRelease(
           Effect.sync(() => {
@@ -196,7 +211,10 @@ export const make = (
           () =>
             Effect.andThen(
               Effect.suspend(() => (link === undefined ? Effect.void : send(link, call))),
-              Effect.raceFirst(Deferred.await(call.answer), limit(call)),
+              Effect.raceFirst(
+                Deferred.await(call.answer),
+                ttl === Infinity ? Effect.never : lasting(call, ttl),
+              ),
             ),
           () =>
             Effect.sync(() => {
@@ -207,16 +225,16 @@ export const make = (
       });
 
     /** The end of a message nobody has yet, or that the relay does not say it has. */
-    const lasting = (ttl: number) => (call: Call) =>
+    const lasting = (call: Call, ttl: number) =>
       Effect.gen(function* () {
         yield* Effect.sleep(timeout);
         if (call.first === undefined) {
           // given up as it is said: from here on nothing writes it
           calls.delete(call.id);
-          return yield* late();
+          return yield* tooLate(call);
         }
         yield* Effect.sleep(Math.max(0, ttl * 1000 - Duration.toMillis(timeout)));
-        return yield* unconfirmed("it had until the message was no longer good");
+        return yield* tooLate(call);
       });
 
     /**
@@ -253,14 +271,24 @@ export const make = (
         );
       }).pipe(Effect.retry(pauses), Effect.ignore, Effect.forkIn(to.scope));
 
+    /**
+     * Tells the relay that a topic is left, when others go on: what comes for it is kept, and does
+     * not count for what this socket did not read.
+     */
+    const leave = (from: Link, topic: string) =>
+      Effect.suspend(() =>
+        // listened to again meanwhile
+        topics.has(topic) ? Effect.void : ask("irn_unsubscribe", { topic, id: topic }),
+      ).pipe(Effect.ignore, Effect.forkIn(from.scope, { startImmediately: true }));
+
     // --- what the relay says ------------------------------------------------------------------
 
     const deliver = (to: Link, id: unknown, params: unknown) => {
       const { topic, message, tag, publishedAt } = Read.fields(Read.fields(params)["data"]);
       const acknowledge = to.write(JSON.stringify({ id, jsonrpc: "2.0", result: true }));
       const inboxes = topics.get(Read.text(topic))?.inboxes;
-      // Not listened to any more: answered all the same, or it would come at each connection.
-      if (inboxes === undefined) return acknowledge;
+      // Not listened to any more, and not answered either: it is still there for who comes back.
+      if (inboxes === undefined) return Effect.void;
       const delivery: Delivery = {
         message: {
           topic: Read.text(topic),
@@ -471,7 +499,7 @@ export const make = (
     const giveUp = (error: RelayError) =>
       Effect.sync(() => {
         for (const { answer, first } of calls.values()) {
-          if (first === undefined || (first === latest && !first.served)) {
+          if (first === undefined || first === latest) {
             Deferred.doneUnsafe(answer, Exit.fail(error));
           }
         }
@@ -508,10 +536,11 @@ export const make = (
         }
         const { error, unwanted } = ended.failure;
         yield* Effect.logDebug(error.message);
-        if (unwanted === true) {
+        // one that it served is no stranger to the relay: its token ran out, and the next is new
+        if (unwanted === true && !hasServed()) {
           called.closeUnsafe();
           yield* giveUp(error);
-          yield* Effect.raceFirst(called.await, Effect.sleep("5 minutes"));
+          yield* Effect.raceAllFirst([called.await, anew.await, Effect.sleep("5 minutes")]);
           continue;
         }
         trouble = error;
@@ -546,7 +575,7 @@ export const make = (
                 message: `This message is too long for a relay: ${message.length} characters once sealed, and ${LONGEST} at most`,
               }),
             )
-          : Effect.asVoid(ask("irn_publish", { topic, message, ttl, tag, prompt }, lasting(ttl))),
+          : Effect.asVoid(ask("irn_publish", { topic, message, ttl, tag, prompt }, ttl)),
       refresh: (topic) => Effect.asVoid(within(ask("irn_subscribe", { topic }))),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
@@ -576,15 +605,13 @@ export const make = (
                 }
                 topics.delete(topic);
                 settle();
-                return Effect.void;
+                return link === undefined || topics.size === 0 ? Effect.void : leave(link, topic);
               }),
           );
-          yield* Queue.take(inbox.queue).pipe(
-            Effect.flatMap((delivery) =>
-              Effect.andThen(receive(delivery.message), done(inbox, delivery)),
-            ),
-            Effect.forever,
-            Effect.forkScoped,
+          yield* reading(
+            inbox.queue,
+            ({ message }) => receive(message),
+            (delivery) => done(inbox, delivery),
           );
           yield* within(Effect.suspend(() => Deferred.await(followed.heard)));
         }),

@@ -6,7 +6,8 @@
  * a topic is of two clients       a third one is told `true` for all it asks, and hears nothing
  * a client has several sockets    one of them gets the messages of a topic, until it closes
  * a message is kept               for its ttl, until the other client acknowledged it
- *                                 one that was not comes again when that client subscribes anew
+ *                                 one that was not comes again when that client subscribes anew,
+ *                                 on that socket too
  * a client never hears itself     and a message published twice is delivered twice
  * what cannot be read             is answered with the id 0
  * a message of 106,496 characters is the longest it takes, but for a request (1108): 399,000
@@ -146,8 +147,8 @@ export class LiveRelay {
   });
 
   /** Closes every socket, as a network that is lost does. */
-  drop(code = 1006): void {
-    for (const socket of this.sockets) socket.shut(code, "");
+  drop(code = 1006, reason = ""): void {
+    for (const socket of this.sockets) socket.shut(code, reason);
   }
 
   /**
@@ -243,10 +244,15 @@ export class LiveRelay {
           const topic = this.#topic(name);
           if (!this.#enters(topic, socket.client)) continue;
           topic.sockets.add(socket);
+          for (const kept of topic.kept) kept.given.delete(socket);
           queueMicrotask(() => queueMicrotask(() => this.#deliver(name, topic)));
         }
         const ids = names.map(() => "ab".repeat(32));
         return { result: method === "irn_subscribe" ? ids[0] : ids };
+      }
+      case "irn_unsubscribe": {
+        this.#topics.get(params["topic"] as string)?.sockets.delete(socket);
+        return { result: true };
       }
       case "irn_publish": {
         const { message, tag, topic: name, ttl } = params;

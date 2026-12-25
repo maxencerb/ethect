@@ -1,4 +1,5 @@
 import { Clock, Effect, Queue } from "effect";
+import { reading } from "./reading.ts";
 import type { Incoming, Relay } from "./service.ts";
 
 interface Topic {
@@ -43,7 +44,7 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
           }),
           () => Effect.sync(() => of(name).inboxes.delete(inbox)),
         );
-        yield* Queue.take(inbox).pipe(Effect.flatMap(receive), Effect.forever, Effect.forkScoped);
+        yield* reading(inbox, receive);
       }),
     // a message is handed over as soon as it is published
     refresh: () => Effect.void,
