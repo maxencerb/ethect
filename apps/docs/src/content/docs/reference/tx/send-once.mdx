@@ -258,6 +258,9 @@ the wallet forgot its batch, or when another one is connected.
 | a list of calls, where one was made and one reverted | stays |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
+**A signer of your own is asked from the moment it is called.** When it asks one of these first, and pays in
+another way once that one refused, the key stays if it is interrupted there: it may have paid.
+
 A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
 invoice is paid.
 

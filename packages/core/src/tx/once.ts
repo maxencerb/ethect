@@ -254,21 +254,38 @@ const asking = Effect.fnUntraced(function* (
   let isAsked = false;
   /** Whether this was cut before that. What still runs of it, in a fiber of its own, asks nobody. */
   let isCut = false;
+  const naming = (sent: Handle) => Kept.toJson({ _tag: "Asked", id, calls, sent });
   /** A handle is there before what it names leaves: a program that stops finds it again. */
-  const name = (sent: Handle) => later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+  const name = (sent: Handle) => later(key, put(naming(sent)));
+  /** What is there of a signer that names nothing. */
+  let unnamed = mark;
+  /** Whether the signer named what is there. */
+  let isNamed = false;
   const keeps = (sent: Left) =>
-    Effect.andThen(
-      typeof sent === "string" || sent._tag !== "Handle" ? Effect.void : name(sent),
-      Effect.suspend(() => {
-        if (isCut) return Effect.interrupt;
-        isAsked = sent !== "nothing";
-        return Effect.void;
-      }),
+    Effect.suspend(() => {
+      if (typeof sent !== "string" && sent._tag === "Handle") {
+        isNamed = true;
+        return name(sent);
+      }
+      // a signer of a program may pay in another way once that one was refused
+      if (sent !== "unnamed" || !isNamed) return Effect.void;
+      isNamed = false;
+      return later(key, put(unnamed));
+    }).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          if (isCut) return Effect.interrupt;
+          isAsked = sent !== "nothing";
+          return Effect.void;
+        }),
+      ),
     );
   // a signer of a program names nothing: it was given the id of the batch
   if (!signsHere && step.atomic && step.calls.length > 1 && !isOurs(yield* Sender)) {
     const { from, chainId } = step;
-    yield* name({ _tag: "Handle", kind: "eip5792", id, from, chainId });
+    const batch: Handle = { _tag: "Handle", kind: "eip5792", id, from, chainId };
+    unnamed = naming(batch);
+    yield* name(batch);
   }
 
   /** What the wallet answers. It comes once nobody waits for it too: its prompt stays open. */

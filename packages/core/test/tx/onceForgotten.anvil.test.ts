@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 
 import { type Call, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -127,6 +127,39 @@ hurriedAnvil("Tx.sendOnce from a smart account whose bundler forgot the payment"
       assert.isTrue(payments.rows.has(key));
       assert.strictEqual(bundler.seen.sends, 2);
     }).pipe(Effect.provide(Bundling)),
+  );
+
+  it.effect(
+    "one that refused it, in a signer of a program that pays another way: not given again",
+    () =>
+      Effect.gen(function* () {
+        yield* begun;
+        const payments = table();
+        const bundler = forgetful({ refuses: true });
+        yield* bundler.forget;
+        let relayed = 0;
+        // the relayer was asked, and never says what it did
+        const relay = Effect.suspend(() => (relayed++, Effect.never));
+        const Around = Layer.effect(Signer.Sender)(
+          Effect.map(Signer.Sender, (inner) => ({
+            ...inner,
+            submit: (request) => Effect.catch(inner.submit(request), () => relay),
+          })),
+        ).pipe(Layer.provide(Mine()));
+        const paying = Tx.sendOnce(pay, { key }).pipe(
+          quickly,
+          Effect.provide([payments.Table, Around], { local: true }),
+          bundler.provide,
+        );
+        const first = yield* Effect.forkChild(paying);
+        yield* eventually(() => relayed === 1);
+        yield* Fiber.interrupt(first);
+        const sends = bundler.seen.sends;
+        const lost = yield* Effect.flip(paying);
+        assert(lost._tag === "TxLost");
+        assert.strictEqual(lost.reason._tag, "Unanswered");
+        assert.deepStrictEqual([bundler.seen.sends, relayed], [sends, 1]);
+      }).pipe(Effect.provide(Bundling)),
   );
 
   it.effect("one that says nothing of what waits is given it once, and not at each look", () =>
