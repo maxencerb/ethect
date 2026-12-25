@@ -532,4 +532,19 @@ describe("answers recorded from the nodes themselves", () => {
         assert.isAbove(Number(header!.size), 0);
       }),
   );
+
+  it.effect("geth pushes its progress under a status, and false once it is in sync", () =>
+    Effect.gen(function* () {
+      const pushed = Schema.decodeUnknownEffect(Eth.subscribe.syncing.item);
+      const status = { startingBlock: "0x1", currentBlock: "0x2", highestBlock: "0x3" };
+      const progress = { startingBlock: 1n, currentBlock: 2n, highestBlock: 3n };
+      assert.deepStrictEqual(yield* pushed({ syncing: true, status }), {
+        syncing: true,
+        status: progress,
+      });
+      // or the progress alone, as `eth_syncing` answers it
+      assert.deepStrictEqual(yield* pushed(status), progress);
+      assert.isFalse(yield* pushed(false));
+    }),
+  );
 });
