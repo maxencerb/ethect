@@ -83,15 +83,22 @@ export const hold = (error: object, call: Any, ownStack: boolean): void => {
 export const unread = (data: Hex.Hex): string =>
   data === "0x" ? "without data" : `with data no declared error matches: ${brief(data, GIVEN)}`;
 
+/** A contract is made by a call to nobody, or by the factory, which is given the bytecode too. */
+export const isDeployment = ({ to, data }: Any): boolean =>
+  to === undefined || (typeof data === "object" && "bytecode" in data);
+
 /**
- * The first thing to look at when a call of a function reverted with no data: a contract gives none
- * for a function it does not have. Nothing for a deployment, and for a call without data.
+ * The first thing to look at when a call reverted with no data. A contract gives none for a
+ * function it does not have, for ether its constructor does not take, and when its runtime
+ * bytecode is deployed in place of the creation one. Nothing for a call without data.
  */
-export const hint = (error: unknown): string => {
-  const call = callOf(error);
-  return call?.to === undefined || nameOf(call) === "0x"
-    ? ""
-    : ": there may be no such function there";
+export const hint = (call: Any | undefined): string => {
+  if (call === undefined) return "";
+  if (isDeployment(call)) {
+    const ether = (call.value ?? 0n) > 0n ? ", and does the constructor take ether" : "";
+    return `: is it the creation bytecode${ether}?`;
+  }
+  return nameOf(call) === "0x" ? "" : ": there may be no such function there";
 };
 
 /** What a revert says of itself when the call is not known, else the call and how it reverted. */

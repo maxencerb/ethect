@@ -71,6 +71,31 @@ anvil("Deploy: a plain deployment", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("reverts without data for the two common mistakes, and says to look at them", () =>
+    Effect.gen(function* () {
+      const said = <A, E extends Error, R>(run: Effect.Effect<A, E, R>) =>
+        Effect.map(Effect.flip(run), ({ message }) => message);
+      const [from] = yield* Eth.accounts();
+      // the runtime bytecode, in place of the creation one
+      const runtime = Deploy.make(TokenCode.runtime)();
+      const isIt = "a deployment reverted without data: is it the creation bytecode?";
+      assert.strictEqual(yield* said(Tx.simulate(runtime, { from: from! })), isIt);
+      assert.strictEqual(yield* said(Tx.send(runtime)), isIt);
+      // ether, to a constructor that takes none
+      const paid = { data: ProbeCode.creation, value: 1n };
+      const takes =
+        "a deployment reverted without data: is it the creation bytecode, and does the constructor take ether?";
+      assert.strictEqual(yield* said(Tx.simulate(paid, { from: from! })), takes);
+      assert.strictEqual(yield* said(Tx.send(paid)), takes);
+      // through the factory
+      const salted = runtime.pipe(Deploy.deterministic(salt));
+      assert.match(
+        yield* said(Tx.simulate(salted, { from: from! })),
+        /^constructor\(\) at 0x4e59\w+ reverted without data: is it the creation bytecode\?$/,
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("is simulated: it gives the code the contract is left with", () =>
     Effect.gen(function* () {
       const { results } = yield* Tx.simulate(deployProbe());

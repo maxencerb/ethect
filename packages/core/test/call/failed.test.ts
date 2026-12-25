@@ -176,12 +176,12 @@ describe("a read that fails says which read it was", () => {
       assert.deepStrictEqual(messages, [
         `0x95d89b41 at ${TOKEN} reverted without data: there may be no such function there`,
         `a call without data to ${TOKEN} reverted without data`,
-        "a deployment reverted without data",
+        "a deployment reverted without data: is it the creation bytecode?",
       ]);
       const deployed = yield* failed(Call.raw({ data: "0x6080" }));
       assert.strictEqual(
         deployed.stack,
-        "RevertUnknown: a deployment reverted without data\n    at a deployment",
+        "RevertUnknown: a deployment reverted without data: is it the creation bytecode?\n    at a deployment",
       );
     }),
   );

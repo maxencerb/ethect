@@ -303,6 +303,20 @@ What `deployed` and `find` fail with.
 | `receipt` | [`Receipt`](/rpc/types/receipt/), optional | from `deployed`: the receipt that names no contract |
 | `message` | `string` | which of the two, and what to do |
 
+## Reverted without data
+
+Two mistakes make a deployment revert with nothing, and the message names them:
+
+```text wrap
+a deployment reverted without data: is it the creation bytecode, and does the constructor take ether?
+```
+
+- **The runtime bytecode in place of the creation one.** Foundry has them under `bytecode` and
+  `deployedBytecode`, and a deployment takes the first.
+- **Ether for a constructor that takes none.** The message asks it only when ether was sent.
+
+A `require` with no message in the constructor reverts with nothing too.
+
 ## Behavior
 
 - **A bytecode that is none fails where the deployment is used**, with an `AbiError` that says
