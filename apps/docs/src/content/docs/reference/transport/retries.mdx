@@ -152,7 +152,8 @@ There are two places to say it:
 | --- | --- |
 | HTTP, WebSocket, IPC | is one request to one node. On a socket, the wait for a connection counts |
 | several nodes | is each node's own: [`Transport.fallback`](/reference/transport/fallback/) moves on from one that is silent |
-| a wallet, or a [transport of your own](/reference/transport/from-layer/) | none: a person may be reading a prompt |
+| a wallet, [`Transport.eip1193`](/reference/transport/eip1193/), `Eip1193.layer` or a `MockProvider` | is for a read, a filter and a subscription. A signature, a send or a connection has no limit from it, as a person may be reading the prompt: give [`Tx.send`](/reference/tx/send/) a `timeout`, or use `Effect.timeout` |
+| a [transport of your own](/reference/transport/from-layer/) | none: it answers in its own time |
 | a subscription | is for the answer to `eth_subscribe`. What is pushed after it may be hours away |
 
 It is for one request to one node. Tries and nodes add up: for a limit on the whole, use
