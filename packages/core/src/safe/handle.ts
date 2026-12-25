@@ -8,6 +8,7 @@
  * 0x9f…e1.42.21500000-40.0xa1…:eip5792:0x77…   executed at once, by a sender that gave a handle: its
  *                                              account, its kind and its id
  * 0x9f…e1.42.21500000-40.0xb2….0xa1…:0x5c…07   executed at once, with the signature of the owner 0xb2…
+ * 0x9f…e1.42.21500000-40.0xa1…:?               0xa1… was asked to send it, and did not say whether it did
  * └ the hash the owners sign
  *         └ its nonce
  *            └ the block it was made at, and the nonce of the Safe there
@@ -23,18 +24,21 @@ import type * as Safe from "./Safe.ts";
 export const KIND = "safe";
 
 const ID_REGEXP =
-  /^(0x[0-9a-f]{64})\.(\d{1,15})\.(\d{1,30})-(\d{1,15})(?:(?:\.(0x[0-9a-f]{40}))?\.(0x[0-9a-f]{40}):(?:(0x[0-9a-f]{64})|([^:]+):(.+)))?$/s;
+  /^(0x[0-9a-f]{64})\.(\d{1,15})\.(\d{1,30})-(\d{1,15})(?:(?:\.(0x[0-9a-f]{40}))?\.(0x[0-9a-f]{40}):(?:(0x[0-9a-f]{64})|\?|([^:]+):(.+)))?$/s;
 
-const executedBy = (execution: Tx.Pending): string =>
-  `.${execution.from}:${execution._tag === "Handle" ? `${execution.kind}:${execution.id}` : execution.hashes[0]}`;
+const executedBy = (execution: Tx.Pending | Address.Address): string =>
+  typeof execution === "string"
+    ? `.${execution}:?`
+    : `.${execution.from}:${execution._tag === "Handle" ? `${execution.kind}:${execution.id}` : execution.hashes[0]}`;
 
 /**
  * The handle of a transaction, and what its sender answered when it is executed at once, with the
- * owner who signed it when sending it was not the approval.
+ * owner who signed it when sending it was not the approval. A sender that did not say whether it
+ * sent it is there by its account.
  */
 export const handleOf = (
   { safe, chainId, safeTxHash, fields, since }: Safe.Transaction,
-  execution?: Tx.Pending,
+  execution?: Tx.Pending | Address.Address,
   signedBy?: Address.Address,
 ): Tx.Handle => ({
   _tag: "Handle",
@@ -50,6 +54,8 @@ export const handleOf = (
  */
 export interface Sent extends Safe.Submitted {
   readonly nonce: number;
+  /** Who was asked to execute it at once, and did not say whether it sent it. */
+  readonly asked?: Address.Address;
 }
 
 /** What the id of a handle says, when it is one of a Safe. */
@@ -59,6 +65,7 @@ export const read = (pending: Tx.Pending): Option.Option<Sent> => {
   const { chainId, from: safe } = pending;
   const [, safeTxHash, nonce, block, then, signedBy, account, hash, kind = "", id = ""] = read;
   const from = account as Address.Address;
+  const isSaid = hash !== undefined || kind !== "";
   return Option.some({
     safe,
     chainId,
@@ -66,7 +73,8 @@ export const read = (pending: Tx.Pending): Option.Option<Sent> => {
     nonce: Number(nonce),
     since: { block: BigInt(block!), nonce: Number(then) },
     ...(signedBy !== undefined && { signedBy: signedBy as Address.Address }),
-    ...(account !== undefined && {
+    ...(account !== undefined && !isSaid && { asked: from }),
+    ...(isSaid && {
       execution:
         hash === undefined
           ? { _tag: "Handle" as const, kind, id, from, chainId }
@@ -83,6 +91,8 @@ export const read = (pending: Tx.Pending): Option.Option<Sent> => {
  * the approval: another transaction may get in before it, and it runs at the nonce after then.
  */
 export const submitted = (pending: Tx.Pending): Option.Option<Safe.Submitted> =>
-  Option.map(read(pending), ({ nonce, ...sent }) =>
-    sent.execution !== undefined && sent.signedBy === undefined ? sent : { ...sent, nonce },
+  Option.map(read(pending), ({ nonce, asked, ...sent }) =>
+    (asked ?? sent.execution) !== undefined && sent.signedBy === undefined
+      ? sent
+      : { ...sent, nonce },
   );

@@ -188,20 +188,21 @@ const build = Effect.fnUntraced(function* (
   // --- what is sent ----------------------------------------------------------------
 
   /**
-   * The handle of what a sender was given to execute. One that does not say whether it sent it
+   * The handle of what `pays` was given to execute. One that does not say whether it sent it
    * leaves the handle in the failure: the node says later whether the Safe ran this transaction.
    */
   const sent = <E, R>(
     transaction: Safe.Transaction,
+    pays: Address.Address,
     sending: Effect.Effect<Tx.Pending, E | TxLost, R>,
     signedBy?: Address.Address,
   ) =>
     sending.pipe(
-      relaying((left) => handleOf(transaction, left === "unnamed" ? undefined : left, signedBy)),
+      relaying((left) => handleOf(transaction, left === "unnamed" ? pays : left, signedBy)),
       Effect.map((execution) => handleOf(transaction, execution, signedBy)),
       Effect.mapError((error) =>
         error instanceof TxLost
-          ? changed(error, { pending: handleOf(transaction, error.pending, signedBy) })
+          ? changed(error, { pending: handleOf(transaction, error.pending ?? pays, signedBy) })
           : error,
       ),
     );
@@ -260,12 +261,13 @@ const build = Effect.fnUntraced(function* (
     const pays = payer ?? (yield* senderOf(sender, undefined));
     if (given === undefined && payer !== undefined) {
       const approval = yield* Effect.fromResult(pack([{ owner: payer, approved: true }]));
-      return yield* sent(transaction, send(sender, transaction, approval, pays));
+      return yield* sent(transaction, pays, send(sender, transaction, approval, pays));
     }
     const { confirmations } = yield* signedAs(signer, transaction, now, owner);
     const signatures = yield* Effect.fromResult(pack(confirmations));
     return yield* sent(
       transaction,
+      pays,
       send(sender, transaction, signatures, pays),
       confirmations[0]?.owner,
     );
@@ -277,8 +279,20 @@ const build = Effect.fnUntraced(function* (
     of: Sent,
     isUsed: boolean,
   ): Effect.fn.Return<Tx.Handle.Status, SignerError | Transport.Error, Transport.Transport> {
-    const { execution, safeTxHash } = of;
+    const { asked, execution, safeTxHash } = of;
     const pending = { _tag: "Pending" } as const;
+    if (asked !== undefined) {
+      // its prompt may be open, and what it sent may be anywhere
+      if (!(yield* isGone(id, NODE, Effect.succeed(false)))) return pending;
+      const again =
+        of.signedBy === undefined || isUsed
+          ? `It may have run at another nonce, or still may: look at what the Safe did, and at the wallet of ${asked}, before you pay again`
+          : `Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`;
+      return yield* new SignerError({
+        reason: { _tag: "UnknownBatch" },
+        message: `${asked} was asked to execute ${safeTxHash}, and did not say whether it sent it. ${again}`,
+      });
+    }
     if (execution === undefined) {
       const isThere = queue.get({ ...of }).pipe(
         Effect.as(true),

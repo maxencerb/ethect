@@ -1,5 +1,6 @@
-import { expect } from "@effect/vitest";
+import { assert, describe, expect } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Result } from "effect";
+import { KeyValueStore } from "effect/persistence";
 import {
   type Address,
   Blob,
@@ -8,6 +9,7 @@ import {
   type Hex,
   Signature,
   Signer,
+  Transport,
   Tx,
 } from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
@@ -18,7 +20,7 @@ import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
-import { ANVIL, onceReplaced, quickly } from "../tx/kit.ts";
+import { aheadOfTime, ANVIL, onceReplaced, quickly } from "../tx/kit.ts";
 import {
   alice,
   as,
@@ -37,6 +39,20 @@ import {
 const ABC = [alice, bob, carol].map(({ address }) => address);
 
 const said = (pending: Tx.Pending) => Option.getOrThrow(Safe.submitted(pending));
+
+/** A wait that looks at each block for more than two minutes, by a clock that is moved. */
+const afterTwoMinutes = <A, E, R>(wait: Effect.Effect<A, E, R>) => {
+  const clock = aheadOfTime();
+  return Effect.gen(function* () {
+    const waiting = yield* Effect.forkChild(wait.pipe(clock.provide));
+    yield* Effect.forkScoped(
+      Effect.forever(
+        Effect.andThen(Effect.sleep("30 millis"), Effect.andThen(clock.skip(20_000), Anvil.mine())),
+      ),
+    );
+    return yield* Fiber.join(waiting);
+  }).pipe(Effect.scoped);
+};
 
 const pay = (value: bigint) => ({ to: nobody, value });
 
@@ -110,6 +126,91 @@ anvil("Safe.signer", (it) => {
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
+
+  describe("asked of an owner's wallet that does not answer", () => {
+    /** Alice's wallet: its prompt stays open, and she says yes to it later. */
+    const late = () => {
+      const open: Array<Effect.Effect<unknown, unknown, Transport.Transport>> = [];
+      const layer = Layer.effect(
+        Signer.Sender,
+        Effect.map(Signer.Sender, (sender) => ({
+          ...sender,
+          submit: (request) => {
+            open.push(sender.submit(request));
+            return Effect.fail(new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] }));
+          },
+        })),
+      ).pipe(Layer.provideMerge(signerOf(alice)));
+      return { layer, approve: Effect.suspend(() => open.shift()!) };
+    };
+    const lostOf = <A, E extends { readonly _tag: string }, R>(sending: Effect.Effect<A, E, R>) =>
+      Effect.map(Effect.flip(sending), (error) => {
+        assert(error instanceof Tx.Lost, `${error._tag}`);
+        return error;
+      });
+    const paid = Eth.getBalance(nobody, "latest");
+
+    it.effect("is not dropped when another one takes its nonce: it runs at the next", () =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ owners: ABC });
+        const wallet = late();
+        const once = Tx.sendOnce(pay(5n), { key: "invoice-7" }).pipe(
+          Effect.provide(Safe.signer(safe).pipe(Layer.provide(wallet.layer))),
+          Effect.provide(Tx.Once.stored),
+        );
+        const { pending } = yield* lostOf(once);
+        expect(said(pending!)).toMatchObject({ safe });
+        expect(said(pending!)).not.toHaveProperty("nonce");
+
+        // bob pays something else with the same Safe, for good
+        yield* Tx.send({ to: dan.address, value: 1n }).pipe(Effect.provide(safeOf(safe, bob)));
+        yield* Anvil.mine(12);
+        const { cause } = yield* lostOf(afterTwoMinutes(once));
+        expect(cause?.message).toContain(`${alice.address} was asked to execute`);
+        expect(cause?.message).toContain("before you pay again");
+        yield* wallet.approve;
+        yield* Anvil.mine();
+        expect(yield* paid).toBe(5n);
+      }).pipe(quickly, Effect.provide(Layer.merge(SafeQueue.memory, KeyValueStore.layerMemory))),
+    );
+
+    it.effect("is never said to be sent again with no risk: the approval has no nonce", () =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ owners: ABC });
+        const wallet = late();
+        const Mine = Safe.signer(safe).pipe(Layer.provide(wallet.layer));
+        const { pending } = yield* lostOf(Tx.submit(pay(5n)).pipe(Effect.provide(Mine)));
+        const { cause } = yield* lostOf(
+          afterTwoMinutes(Tx.wait(pending!)).pipe(Effect.provide(Mine)),
+        );
+        expect(cause?.message).not.toContain("Tx.fields");
+        expect(yield* Safe.status(pending!)).toMatchObject({ _tag: "Confirmed" });
+      }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+    );
+
+    it.effect("is found when the owner had signed it: the handle says who, and the nonce", () =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ owners: ABC });
+        const wallet = late();
+        const Mine = Safe.signer(safe).pipe(Layer.provide(wallet.layer));
+        const signed = Tx.submit(pay(5n), { fields: { nonce: 0 } }).pipe(Effect.provide(Mine));
+        const { pending } = yield* lostOf(signed);
+        expect(said(pending!)).toMatchObject({ nonce: 0, signedBy: alice.address });
+        const { cause } = yield* lostOf(
+          afterTwoMinutes(Tx.wait(pending!)).pipe(Effect.provide(Mine)),
+        );
+        expect(cause?.message).toContain("Tx.fields({ nonce: 0 })");
+
+        // as the message says: two are out, and one runs
+        yield* lostOf(signed);
+        yield* wallet.approve;
+        const [receipt] = yield* Tx.wait(pending!).pipe(Effect.provide(Mine));
+        expect(receipt!.to).toBe(safe);
+        yield* Effect.flip(wallet.approve);
+        expect(yield* paid).toBe(5n);
+      }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+    );
+  });
 
   it.effect("is one transaction of the Safe with Tx.send too", () =>
     Effect.gen(function* () {
