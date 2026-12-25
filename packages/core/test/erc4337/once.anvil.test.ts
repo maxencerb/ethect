@@ -446,6 +446,48 @@ anvil("A payment is made once", (it) => {
       }),
   );
 
+  it.effect("and not while it waits in Alto, which has its own way to say so", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const clock = aheadOfTime();
+      let said = "";
+      let asked = 0;
+      const alto = between((request) => (method, params) => {
+        // until a block has it
+        if (method === "eth_getUserOperationByHash") return Effect.succeed(null);
+        if (method !== "pimlico_getUserOperationStatus") return request(method, params);
+        asked += 1;
+        return Effect.succeed({ status: said, transactionHash: null });
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* Tx.submit(giving(token, yield* funded, 0n));
+        yield* bundled;
+        yield* Tx.wait(first);
+        const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
+        const look = clock.provide(statusOf(pending));
+        const twoMinutes = Effect.gen(function* () {
+          const looks = [yield* look, yield* look];
+          yield* clock.skip(TWO_MINUTES);
+          return looks;
+        });
+        for (said of ["queued", "not_submitted", "submitted"]) {
+          assert.deepStrictEqual([...(yield* twoMinutes), yield* look], Array(3).fill("pending"));
+        }
+        // it was asked once every two minutes, and they start again
+        assert.strictEqual(asked, 3);
+        assert.deepStrictEqual(yield* twoMinutes, ["pending", "pending"]);
+        for (said of ["not_found", "rejected", "failed", "reverted", "included", "something new"]) {
+          const error = yield* Effect.flip(look);
+          assert(error._tag === "SignerError");
+          assert.strictEqual(error.reason._tag, "UnknownBatch");
+        }
+        yield* bundled;
+        assert.strictEqual(yield* look, "included");
+      }).pipe(Effect.provide(Mine()), alto);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
   it.effect("and never, while the bundler names a transaction that the node does not have", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
@@ -1131,6 +1173,13 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const isUsed = isBack && method === "eth_call";
         return isUsed ? Effect.succeed(`0x${"1".padStart(64, "0")}`) : request(method, params);
       });
+      // Alto keeps it for the one before it, however long that takes
+      const queued = between((request) => (method, params) => {
+        const isAsked = method === "pimlico_getUserOperationStatus";
+        return isAsked
+          ? Effect.succeed({ status: "queued", transactionHash: null })
+          : request(method, params);
+      });
       yield* Effect.gen(function* () {
         const first = yield* Tx.submit(giving(token, yield* funded));
         yield* bundled;
@@ -1159,7 +1208,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
           operations.map(({ nonce }) => BigInt(nonce)),
           [0n, 1n, 1n << 64n],
         );
-      }).pipe(Effect.provide(Mine()), provide, asIf);
+      }).pipe(Effect.provide(Mine()), provide, queued, asIf);
     }).pipe(Effect.provide(Manual)),
   );
 

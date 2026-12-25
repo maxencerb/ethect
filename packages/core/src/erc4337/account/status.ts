@@ -21,7 +21,9 @@
  *                                                   its series any more                 → as unknown
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
  *                                                   it does not                         → unknown
- *   unknown at 3 looks in a row, and for two minutes                                    → UnknownBatch
+ *   unknown at 3 looks in a row, and for two minutes:
+ * bundler   pimlico_getUserOperationStatus(hash)    Alto still has it                   → pending
+ *                                                   it does not, or is another bundler  → UnknownBatch
  * ```
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
@@ -35,6 +37,7 @@ import type * as Hex from "../../primitives/Hex.ts";
 import {
   getUserOperationByHash,
   getUserOperationReceipt,
+  pimlicoStatus,
 } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import { SignerError } from "../../signer/errors.ts";
@@ -115,6 +118,16 @@ const inside = Effect.fnUntraced(function* (
 });
 
 /**
+ * Whether Alto says that it still has an operation. The standard lets a bundler answer nothing for
+ * one that waits, and Alto does, however long it waits. Any other bundler refuses the question.
+ */
+const isWaiting = (hash: Hash.Hash): Effect.Effect<boolean, never, Bundler> =>
+  ask(answered(pimlicoStatus(hash))).pipe(
+    Effect.map(({ status }) => ["queued", "not_submitted", "submitted"].includes(status)),
+    Effect.catch(() => Effect.succeed(false)),
+  );
+
+/**
  * Whether nothing says that an operation will run, and nothing has for two minutes. Its bundler
  * lost it, or never got it. Or it is behind one that a reorganization took out of its block, and
  * that nobody sends again: a bundler may keep it for good. The chain does not say that it is over,
@@ -133,7 +146,10 @@ const isLost = Effect.fnUntraced(function* (hash: Hash.Hash, isBehind: boolean, 
   const now = yield* Clock.currentTimeMillis;
   const sign = seen(unknown.get(hash), now);
   unknown.set(hash, sign);
-  return isSure(sign, now, FORGOTTEN);
+  if (!isSure(sign, now, FORGOTTEN)) return false;
+  if (isBehind || !(yield* isWaiting(hash))) return true;
+  unknown.delete(hash);
+  return false;
 });
 
 /** The operations that nothing said will run at the last look, and since when. */

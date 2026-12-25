@@ -45,6 +45,7 @@ const questions = new Set([
   "eth_chainId",
   "eth_getUserOperationReceipt",
   "eth_getUserOperationByHash",
+  "pimlico_getUserOperationStatus",
   "pimlico_getUserOperationGasPrice",
   "rundler_getUserOperationGasPrice",
   "pimlico_getTokenQuotes",

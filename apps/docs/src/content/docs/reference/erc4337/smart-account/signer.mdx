@@ -217,7 +217,10 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     </Case>
     <Case when="the chain says nothing of it either">
       <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it? It is not asked when a reorg took out the one before it in its series</Request>
-      <Case when="it does not, or that one is gone: at three looks in a row, and for two minutes" fails="`TxLost`">nobody can say whether it will run</Case>
+      <Case when="it does not, or that one is gone: at three looks in a row, and for two minutes">
+        <Request to="other" label="the bundler" method="pimlico_getUserOperationStatus">Alto answers nothing to the one above for an operation that waits. Here it says that it has it, and the two minutes start again. It is not asked when that one is gone</Request>
+        <Case when="it does not say so" fails="`TxLost`">nobody can say whether it will run</Case>
+      </Case>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
   </Phase>
