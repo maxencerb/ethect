@@ -45,6 +45,79 @@ const reasonOf = (data: Hex.Hex) => {
 A transaction that reverted can be any of its calls. `Err.of` gathers what the revert may be,
 for [`Err.decode`](/reference/err/decode/) and for the `errors` of a wait.
 
+### Calls passed to a function
+
+The type of a revert's `reason` comes from the type of the calls. A function that takes any
+calls keeps their errors with a `const` type parameter.
+
+```ts title="action.ts"
+import { Effect } from "effect";
+import {
+  Abi,
+  Contract,
+  Erc20,
+  Erc4626,
+  Tx,
+  type Address,
+  type Call,
+} from "@ethect/core";
+
+// `C` is the list as it was given: each call keeps the errors of its function.
+export const simulate = <
+  const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
+>(
+  calls: C,
+) => Tx.simulate(calls);
+
+// `C` types the reason, and the calls are
+// what the wait reads the revert with.
+export const wait = <
+  const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
+>(
+  pending: Tx.Pending,
+  calls: C,
+) => Tx.wait(pending, { calls });
+
+const Vault = Contract.extend(
+  Erc4626,
+  Abi.parse([
+    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
+  ]),
+);
+
+export const check = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  user: Address.Address,
+  amount: bigint,
+) =>
+  simulate([
+    Erc20(usdc).approve(vault, amount),
+    Vault(vault).deposit(amount, user),
+  ]).pipe(
+    Effect.map(() => "The deposit would go through"),
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
+      Effect.succeed(`The vault takes ${reason.max} more`),
+    ),
+  );
+
+// The same calls typed `ReadonlyArray<Call.Call<unknown, unknown>>`:
+// the reason is `unknown`.
+const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Tx.simulate(calls).pipe(
+    // @ts-expect-error: no error of the calls
+    // is known, so none has a tag to catch
+    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", () =>
+      Effect.succeed("full"),
+    ),
+  );
+```
+
+- **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown>>`
+  types every call alike, and `reason` is `unknown`.
+- **`Tx.wait` still needs the `calls`.** A pending holds hashes or the id of a batch: the wait decodes
+  a revert with the errors of the calls you give it, whatever the type says.
+
 ## Returns
 
 `ReadonlyArray<Err.Declared<E>>`
@@ -97,4 +170,4 @@ The calls, each the data of a function at an address: `deposit(100n, me).at(vaul
 - **Nothing is encoded or sent.** It reads the functions of the calls' data.
 - **`E` comes from the type of the calls.** Calls typed `ReadonlyArray<Call.Call<unknown, unknown, unknown>>`
   give the same classes, and `E` is `unknown`. A function that takes any calls keeps their type
-  with a `const` type parameter: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
+  with a `const` type parameter: see [Calls passed to a function](#calls-passed-to-a-function).

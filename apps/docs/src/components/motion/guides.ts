@@ -235,26 +235,26 @@ export const guides = {
     paths: [
       {
         label: "Read",
-        summary: "Look up a missing NFT and return `undefined` for that specific error.",
+        summary: "Look up a missing NFT, and give nothing for that error alone.",
         demo: {
-          api: "ownerOf(42n) → catchTag",
+          api: "ownerOf(20_000n) → catchTag",
           moves: [
-            ["Node", "ownerOf(42)", "Revert", "0x7e27…2a", true],
-            ["decode", "0x7e27…2a", "Token", "42n"],
-            ["store", "Missing #42", "Owner", "undefined"],
+            ["Node", "ownerOf(20000)", "Revert", "0xdf2d…42", true],
+            ["decode", "0xdf2d…42", "Error", "No token"],
+            ["store", "No token", "Owner", "undefined"],
           ],
         },
         names: ["Read", "Decode", "Recover"],
         steps: [
           [
             "Node",
-            "`eth_call` on `ownerOf(42n)` returns revert data for a missing token.",
-            "ownerOf(42n)",
+            "`eth_call` on `ownerOf(20_000n)` gives revert data: there is no such token.",
+            "ownerOf(20_000n)",
           ],
           [
             "Program",
-            "The first four bytes identify `ERC721NonexistentToken`. Decode `tokenId`.",
-            "ERC721NonexistentToken",
+            "The first four bytes name the error, among those the contract declares.",
+            "4 bytes → an error",
           ],
           [
             "Program",
@@ -265,31 +265,31 @@ export const guides = {
       },
       {
         label: "Local key",
-        summary: "Catch a missing token during gas estimation, before signing.",
+        summary: "Find that a token is not yours before anything is signed.",
         demo: {
           api: "Tx.send → catchReason",
           moves: [
-            ["Node", "estimate #42", "Estimate", "Revert", true],
-            ["decode", "TxReverted", "Reason", "No #42"],
-            ["store", "No #42", "UI", "Not found"],
+            ["Node", "estimate #1", "Estimate", "Revert", true],
+            ["decode", "TxReverted", "Reason", "Not owner"],
+            ["store", "Not owner", "Page", "Not yours"],
           ],
         },
         names: ["Estimate", "Reason", "Handle"],
         steps: [
           [
             "Node",
-            "`eth_estimateGas` finds the revert in `transferFrom(me, to, 42n)`.",
+            "`eth_estimateGas` finds the revert in `transferFrom(me, to, 1n)`.",
             "eth_estimateGas",
           ],
           [
             "Program",
-            "`TxReverted` carries `ERC721NonexistentToken` as its `reason`.",
+            "`TxReverted` has `TransferFromIncorrectOwner` as its `reason`.",
             "TxReverted.reason",
           ],
           [
             "Program",
-            "`catchReason` returns “Token 42 does not exist”. Nothing was sent.",
-            "Token 42 missing",
+            "`catchReason` gives “Token 1 is not yours”. Nothing was sent.",
+            "Token 1 is not yours",
           ],
         ],
       },
@@ -299,10 +299,10 @@ export const guides = {
         demo: {
           api: "Tx.send → TxReverted.reason",
           moves: [
-            ["Wallet", "send #42", "Hash", "0xa1…7e"],
+            ["Wallet", "send #1", "Hash", "0xa1…7e"],
             ["Node", "0xa1…7e", "Block", "#105 ✕", true],
-            ["Node", "replay #104", "Reason", "0x7e27…2a", true],
-            ["decode", "0x7e27…2a", "Reason", "No #42"],
+            ["Node", "replay #104", "Reason", "0xa114…00", true],
+            ["decode", "0xa114…00", "Reason", "Not owner"],
           ],
         },
         names: ["Transfer", "Receipt", "Replay", "Decode"],
@@ -1021,7 +1021,7 @@ export const guides = {
         label: "Override",
         summary: "Try an approval and a deposit together without changing the allowance.",
         demo: {
-          api: "Tx.simulate(calls, { from: user })",
+          api: "Tx.simulate(calls, { from: me })",
           moves: [
             ["pack", ["approve", "deposit"], "Trial", "2 calls"],
             ["Node", "code + trial", "Code", "0x"],
@@ -1034,7 +1034,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Pack `approve` and `deposit` for 100 USDC with `from: user`.",
+            "Pack `approve` and `deposit` for 100 USDC with `from: me`.",
             "Pack both calls",
           ],
           [
@@ -1061,7 +1061,7 @@ export const guides = {
         demo: {
           api: "Tx.simulate → eth_simulateV1",
           moves: [
-            ["Node", "getCode(user)", "Code", "0x60…80"],
+            ["Node", "getCode(me)", "Code", "0x60…80"],
             ["test", ["0x60…80", "0x"], "Trial", "Dropped", true],
             ["Node", "simulate × 2", "Result", "2 OK"],
             ["decode", "2 OK", "Result", "2 limits"],
@@ -1071,7 +1071,7 @@ export const guides = {
         steps: [
           [
             "Node",
-            "`eth_getCode` finds code at `user` alongside the trial `eth_call`.",
+            "`eth_getCode` finds code at `me` alongside the trial `eth_call`.",
             "Sender has code",
           ],
           [
@@ -1092,32 +1092,30 @@ export const guides = {
         ],
       },
       {
-        label: "Gas limits",
-        summary: "Measure both calls in execution order for a later send.",
+        label: "What moves",
+        summary: "Read the balances before the calls and after them, in one request.",
         demo: {
-          api: 'Tx.simulate → method: "simulateV1"',
+          api: "Tx.preview(calls, { from: me })",
           moves: [
-            ["pack", ["approve", "deposit"], "Calls", "2"],
-            ["Node", "simulate × 2", "Gas used", "46k · 80k"],
-            ["decode", "46k · 80k", "Limits", "2"],
+            ["pack", ["approve", "deposit"], "Trial", "2 calls"],
+            ["Node", "read · calls · read", "Trial", "before · after"],
+            ["decode", "250 → 150", "USDC", "−100"],
+            ["decode", "0 → 86.7", "Shares", "+86.7"],
           ],
         },
-        names: ["Select", "Simulate", "Limits"],
+        names: ["Pack", "Simulate", "Given", "Got"],
         steps: [
-          [
-            "Program",
-            '`method: "simulateV1"` skips the code check and the override.',
-            "Force simulateV1",
-          ],
+          ["Program", "`moves` takes the two calls, and asks for the symbols too.", "2 calls"],
           [
             "Node",
-            "One `eth_simulateV1` measures the approval and then the deposit.",
+            "One `eth_simulateV1` runs them, between two reads of the balances.",
             "eth_simulateV1",
           ],
+          ["Program", "Subtract the two balances of USDC: the person gives 100.", "−100 USDC"],
           [
             "Program",
-            "`limits` returns the two gas limits in call order for a later send.",
-            "Two gas limits",
+            "Subtract the two balances of the vault: they get its shares. Nothing was signed.",
+            "+86.7 shares",
           ],
         ],
       },
@@ -1341,15 +1339,15 @@ export const guides = {
     ],
   },
   "guides/send-errors": {
-    question: "How does the button know why the send failed?",
+    question: "How does the button know what to do next?",
     paths: [
       {
-        label: "Not enough ETH",
-        summary: "The wallet passes on the node’s words, and `reason` names what they mean.",
+        label: "Send again",
+        summary: "The wallet refused. Nothing was sent, and the reason has a sentence.",
         demo: {
-          api: "Tx.submit(deposit)",
+          api: "Tx.send(call)",
           moves: [
-            ["Wallet", "deposit 100", "Answer", "-32603", true],
+            ["Wallet", "40 USDC", "Answer", "-32603", true],
             ["test", ["no funds", "known text"], "Match", "true"],
             ["decode", "-32603", "Reason", "Funds"],
           ],
@@ -1368,59 +1366,59 @@ export const guides = {
           ],
           [
             "Program",
-            "Fail with `SignerError`, reason `InsufficientFunds`. `cause` keeps the answer.",
+            "Fail with `SignerError`, reason `InsufficientFunds`: the next click may send.",
             "InsufficientFunds",
           ],
         ],
       },
       {
-        label: "Already asking",
-        summary: "A window is open in the wallet, so a second request is not shown.",
+        label: "Wait",
+        summary: "It was sent, and the node went away. The next click signs nothing.",
         demo: {
-          api: "Connection.connect(wallet)",
+          api: "Tx.send, then Tx.wait(pending)",
           moves: [
-            ["Wallet", "accounts", "Answer", "-32002", true],
-            ["decode", "-32002", "Reason", "Pending"],
+            ["Wallet", "40 USDC", "Pending", "0x5e…"],
+            ["Node", "0x5e… ?", "Answer", "none", true],
+            ["store", "pending", "Button", "Wait"],
+            ["Node", "0x5e… ?", "Answer", "in a block"],
           ],
         },
-        names: ["Ask", "Reason"],
+        names: ["Sign", "Cut", "Button", "Again"],
         steps: [
+          ["Wallet", "The person says yes, and the wallet gives the hash.", "eth_sendTransaction"],
           [
-            "Wallet",
-            "MetaMask already shows a connection. It answers `-32002` to the second one.",
-            "eth_requestAccounts",
+            "Node",
+            "Nobody answers for the receipt: `TxLost`, reason `Unanswered`, with its `pending`.",
+            "TxLost · pending",
           ],
+          ["Program", "`failed` gives a `Wait`, which keeps the `pending`.", "Next: Wait"],
           [
-            "Program",
-            "Fail with `SignerError`, reason `RequestPending`: tell the person to open the wallet.",
-            "RequestPending",
+            "Node",
+            "The click runs `Tx.wait(pending)`. The receipt is there: `Paid`.",
+            "Tx.wait(pending)",
           ],
         ],
       },
       {
-        label: "Before the click",
-        summary: "Measure the cost first, and compare it with what the account holds.",
+        label: "Look",
+        summary: "The wallet never answered. Only the person can tell if it was sent.",
         demo: {
-          api: "Tx.estimate + Call.balance",
+          api: 'Tx.send(call, { timeout: "2 minutes" })',
           moves: [
-            ["Node", "estimate", "Max fee", "0.002"],
-            ["Node", "balance", "Balance", "0.001"],
-            ["test", ["0.001", "0.002"], "Enough", "false", true],
+            ["Wallet", "40 USDC", "Answer", "none", true],
+            ["wait", "2 minutes", "Failure", "TxLost"],
+            ["test", ["pending", "none"], "Button", "Look"],
           ],
         },
-        names: ["Cost", "Balance", "Compare"],
+        names: ["Ask", "Give up", "Button"],
         steps: [
-          [
-            "Node",
-            "`Tx.estimate` gives the most the deposit can cost, also when the account cannot pay.",
-            "Tx.estimate",
-          ],
-          ["Node", "`Call.balance` reads the ether the account holds.", "Call.balance"],
+          ["Wallet", "The window is open, and nobody answers in it.", "eth_sendTransaction"],
           [
             "Program",
-            "The balance is too low: the page says so, and the wallet is never opened.",
-            "0.001 < 0.002",
+            "The time is over. The window is still there, so a yes may come later.",
+            "TxLost · TimedOut",
           ],
+          ["Program", "There is no `pending` to wait for: `failed` gives a `Look`.", "Next: Look"],
         ],
       },
     ],
@@ -1508,69 +1506,79 @@ export const guides = {
     paths: [
       {
         label: "Two clicks",
-        summary: "One click holds the lock, so the other never reaches the wallet.",
+        summary: "Both name the same order, so one asks the wallet and both get its answer.",
         demo: {
-          api: "payOnce(order, call)",
+          api: "Tx.sendOnce(call, { key })",
           moves: [
-            ["store", "asked", "Kept", "asked"],
-            ["Wallet", "pay 100", "Payment", "0xa1…7e"],
-            ["test", ["click 2", "lock free"], "Click 2", "Busy", true],
+            ["store", "asked", "order-1042", "asked"],
+            ["Wallet", "40 USDC", "Payment", "0xa1…7e"],
+            ["store", "0xa1…7e", "order-1042", "0xa1…7e"],
             ["Node", "0xa1…7e", "Payment", "Paid"],
           ],
         },
-        names: ["Keep", "Ask", "Click 2", "Receipt"],
+        names: ["Claim", "Ask", "Keep", "Receipt"],
         steps: [
           [
             "Program",
-            "The first click takes the lock, and keeps that the wallet is about to be asked.",
-            '"asked"',
+            "The first click writes under the key that a wallet is asked. The second one waits for it.",
+            "Claim the key",
           ],
-          ["Wallet", "The person signs. The hash is kept as soon as it comes.", "Tx.submit"],
-          ["Program", "The second click finds the lock taken. It asks nobody.", "Busy"],
-          ["Node", "The payment is in a block: the order is kept as paid.", "Tx.wait"],
+          ["Wallet", "The person signs, once.", "eth_sendTransaction"],
+          [
+            "Program",
+            "What was sent takes the place of the mark, before the wait.",
+            "Keep the hash",
+          ],
+          ["Node", "It is in a block. Both clicks say `Paid`.", "Tx.wait"],
         ],
       },
       {
         label: "A reload",
-        summary: "The next visit waits for the hash the last one kept.",
+        summary: "The page left while the wallet asked. Only the person can tell.",
         demo: {
-          api: "payOnce(order, call)",
+          api: "Tx.sendOnce(call, { key })",
           moves: [
-            ["decode", "storage", "Pending", "0xa1…7e"],
-            ["Node", "0xa1…7e", "Payment", "Paid"],
-            ["store", "paid", "Kept", "paid"],
+            ["decode", "order-1042", "Kept", "asked"],
+            ["test", ["asked", "sent"], "Next", "Look", true],
+            ["store", "nothing", "Kept", "nothing"],
           ],
         },
-        names: ["Restore", "Receipt", "Keep"],
+        names: ["Read", "Stop", "Forget"],
         steps: [
-          ["Program", "The page finds a pending payment for this order.", "Tx.fromJson"],
-          ["Node", "It waits for its receipt. The wallet is not opened.", "Tx.wait"],
-          ["Program", "Later visits show that the order is paid.", '"paid"'],
+          ["Program", "The next visit finds the mark under the key, and no hash.", "Read the key"],
+          [
+            "Program",
+            "It asks nobody, and fails with `TxLost`. The window may still be signed.",
+            "TxLost · Unanswered",
+          ],
+          [
+            "Program",
+            "The person looked, and it is not there: `Tx.forget` frees the key.",
+            "Tx.forget",
+          ],
         ],
       },
       {
-        label: "No answer",
-        summary: "The wallet was asked, and said nothing. Only the person can tell.",
+        label: "A server that stops",
+        summary: "The signed bytes were kept before they left. They are sent again.",
         demo: {
-          api: "payOnce(order, call)",
+          api: "Tx.sendOnce, with a key",
           moves: [
-            ["Wallet", "pay 100", "Answer", "none", true],
-            ["store", "asked", "Kept", "asked"],
-            ["store", "asked", "Next", "Ask the user"],
+            ["sign", "0.01 ETH", "Payment", "nonce 7"],
+            ["store", "nonce 7", "payout-1", "nonce 7"],
+            ["decode", "payout-1", "Payment", "nonce 7"],
+            ["Node", "nonce 7", "Payment", "Paid"],
           ],
         },
-        names: ["Ask", "Give up", "Look"],
+        names: ["Sign", "Keep", "Start", "Send"],
         steps: [
-          ["Wallet", "Its window stays open for two minutes.", "eth_sendTransaction"],
+          ["Program", "The key signs, and nothing leaves yet.", "Sign"],
+          ["Program", "The bytes go in the table. Then the server stops.", "UPDATE payments"],
+          ["Program", "The next start finds them, before any new payment.", "SELECT sent"],
           [
-            "Program",
-            "The page stops waiting. The window may still be signed, so the mark stays.",
-            "Unsure",
-          ],
-          [
-            "Program",
-            "The person looks in their wallet, and says whether the payment is there.",
-            "Ask the user",
+            "Node",
+            "The same bytes are the same transaction, sent once or twice.",
+            "eth_sendRawTransaction",
           ],
         ],
       },
@@ -1586,7 +1594,7 @@ export const guides = {
           api: "Tx.plan → wallet_sendCalls",
           moves: [
             ["Wallet", "capabilities", "Atomic", "true"],
-            ["pack", ["approve", "deposit"], "Rows", "1"],
+            ["pack", ["approve", "deposit"], "Steps", "1"],
             ["Wallet", "sendCalls", "Batch", "ID 0x7"],
             ["Wallet", "status 0x7", "Batch", "0xa1…7e"],
             ["Node", "0xa1…7e", "Batch", "Done"],
@@ -1599,7 +1607,7 @@ export const guides = {
             "`wallet_getCapabilities` reports support for atomic batches.",
             "wallet_getCapabilities",
           ],
-          ["Program", "`Tx.plan` gives one row: `approve + deposit`.", "approve + deposit"],
+          ["Program", "`Tx.plan` gives one step: `approve + deposit`.", "approve + deposit"],
           [
             "Wallet",
             "On click, confirm the chain and return a batch ID from `wallet_sendCalls`.",
@@ -1607,12 +1615,12 @@ export const guides = {
           ],
           [
             "Program",
-            "Save `pending`. `Tx.wait` gets hashes via `wallet_getCallsStatus`.",
+            "Keep the ID under the key. The wait gets hashes via `wallet_getCallsStatus`.",
             "wallet_getCallsStatus",
           ],
           [
             "Node",
-            "Return the successful receipt so the button can mark the row `done`.",
+            "Return the successful receipt, so the page can mark the step `done`.",
             "Batch receipt",
           ],
         ],
@@ -1621,9 +1629,9 @@ export const guides = {
         label: "Two clicks",
         summary: "Wait for the approval to land before enabling the deposit button.",
         demo: {
-          api: "Tx.plan → Tx.submit × 2",
+          api: "Tx.plan → Tx.sendOnce × 2",
           moves: [
-            ["queue", ["approve", "deposit"], "Rows", "2"],
+            ["queue", ["approve", "deposit"], "Steps", "2"],
             ["Wallet", "approve", "Approval", "0xa1…7e"],
             ["Node", "0xa1…7e", "Approval", "Done"],
             ["Wallet", "deposit", "Deposit", "0xd8…4b"],
@@ -1634,8 +1642,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Without atomic batches, `Tx.plan` gives `approve` and `deposit` rows.",
-            "Two rows",
+            "Without atomic batches, `Tx.plan` gives `approve` and `deposit` steps.",
+            "Two steps",
           ],
           [
             "Wallet",
@@ -1654,39 +1662,33 @@ export const guides = {
           ],
           [
             "Program",
-            "Wait for the deposit receipt before marking the second row `done`.",
+            "Wait for the deposit receipt before marking the second step `done`.",
             "Deposit mined",
           ],
         ],
       },
       {
-        label: "Unknown batch",
-        summary: "Recover a saved batch after a reload without asking for another signature.",
+        label: "After a reload",
+        summary: "A step that was made is done at once. The other one is still to sign.",
         demo: {
-          api: "Tx.wait(handle)",
+          api: "Tx.sendOnce(calls, { key })",
           moves: [
-            ["decode", "storage", "Batch", "ID 0x7"],
-            ["Wallet", "status 0x7", "Status", "Unknown", true],
-            ["store", "ID 0x7", "Next", "Ask the user"],
+            ["decode", "key 1", "Approval", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Approval", "Done"],
+            ["decode", "key 2", "Deposit", "nothing"],
+            ["Wallet", "deposit", "Deposit", "0xd8…4b"],
           ],
         },
-        names: ["Restore", "Lookup", "Pending"],
+        names: ["Read", "Receipt", "Read", "Sign"],
         steps: [
           [
             "Program",
-            "After a reload, the page reads this account’s pending batch from storage.",
-            "Restore pending",
+            "The first click finds the approval of the last visit under its key.",
+            "Read the key",
           ],
-          [
-            "Wallet",
-            "The wallet cannot identify the batch. `Tx.wait` fails with `TxLost`.",
-            "TxLost",
-          ],
-          [
-            "Program",
-            "Keep the pending data. Sign again only when the user says it is not in their wallet.",
-            "Ask the user",
-          ],
+          ["Node", "It is in a block: the step is done, and nothing is signed.", "Approval mined"],
+          ["Program", "Nothing is under the key of the deposit.", "Read the key"],
+          ["Wallet", "The second click asks for it, once.", "Submit deposit"],
         ],
       },
     ],

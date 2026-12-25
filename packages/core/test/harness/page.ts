@@ -83,10 +83,13 @@ export const programs = <Exports>(
         );
       yield* Effect.promise(() => write(name, here));
     }
-    const modules = yield* Effect.promise(() =>
-      Promise.all(files.map(({ name }) => import(new URL(name, folder).href))),
-    );
-    return Object.assign({}, ...modules) as Exports;
+    // One after the other. Asked for two files at once, Vitest can run a file that both import twice:
+    // `ethect.tsx` then has two runtimes, and a component listens to a connection nobody uses.
+    const exported = {};
+    for (const { name } of files) {
+      Object.assign(exported, yield* Effect.promise(() => import(new URL(name, folder).href)));
+    }
+    return exported as Exports;
   });
 
 /**

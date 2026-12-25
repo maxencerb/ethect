@@ -72,6 +72,44 @@ const reasonOf = <E>(
 ) => Err.decode(Err.of(calls), data);
 ```
 
+### An error inside an error
+
+A router runs commands, and wraps what one of them reverted with in an error of its own, as
+bytes. `Err.decode` reads those bytes with the errors they may be.
+
+```ts title="swap.ts"
+import { Effect } from "effect";
+import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
+
+const Router = Abi.parse([
+  "function execute(bytes commands, bytes[] inputs) payable",
+  "error ExecutionFailed(uint256 commandIndex, bytes message)",
+]);
+class TooLittleReceived extends Err.make("V3TooLittleReceived") {}
+
+const swap = (
+  router: Address.Address,
+  commands: Hex.Hex,
+  inputs: ReadonlyArray<Hex.Hex>,
+) =>
+  Router(router)
+    .execute(commands, inputs)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
+        const inner = Err.decode([TooLittleReceived], outer.message_);
+        return Effect.succeed(
+          inner._tag === "V3TooLittleReceived"
+            ? "The price moved: try again"
+            : inner.message,
+        );
+      }),
+    );
+```
+
+The field is `message_`, with an underscore: `message` is the error in words, and these are
+bytes. A field named `message` that is a `string` of Solidity is the message itself.
+
 ## Returns
 
 `InstanceType<Errors[number]> | Revert.Revert`

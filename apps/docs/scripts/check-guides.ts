@@ -64,13 +64,7 @@ const LOOKUP = new Set([
 ]);
 
 /** Pages older than these rules. */
-const NOT_YET = new Set([
-  "guides/errors",
-  "guides/send-errors",
-  "guides/send-once",
-  "guides/simulation",
-  "guides/transaction-button",
-]);
+const NOT_YET = new Set<string>([]);
 
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));

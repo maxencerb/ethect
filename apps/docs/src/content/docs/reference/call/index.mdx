@@ -263,7 +263,7 @@ const failure = Schema.decodeUnknownSync(Call.Error)({
 ```
 
 A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data: …`,
-and on the first line of its stack. [Find the read that failed](/guides/errors/#find-the-read-that-failed)
+and on the first line of its stack. [Find the read that failed](#find-the-read-that-failed)
 shows how to get the line of your program under it.
 
 ### Call.contractTags
@@ -323,6 +323,59 @@ Effect's own loggers write it.
 | a [`Tx.Reverted`](/reference/tx/failures/#txreverted) of `Tx.send`, `Tx.submit` or `Tx.simulate` | the call that reverted. None for several calls a wallet ran as one |
 | an `RpcError` or a `TransportError` | none: every read of the request failed with it |
 | an error read back from JSON | none: the call is no field, and is not written |
+
+### Find the read that failed
+
+Reads run together leave in one request, and each still fails on its own. The message says
+which one it was: the function, its arguments and the contract.
+
+```ts title="portfolio.ts"
+import { Effect, Option } from "effect";
+import { Call, Erc20, type Address } from "@ethect/core";
+
+// `Effect.fn` with a name: a failure inside shows
+// where this function was called, and this line
+const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
+  return yield* Erc20(token).symbol();
+});
+
+const report = (token: Address.Address) =>
+  symbolOf(token).pipe(
+    Effect.tapCause((cause) => Effect.logError(cause)),
+    // the call as data, for a service that
+    // groups errors. None when the node failed
+    Effect.tapError((error) =>
+      Option.match(Call.callOf(error), {
+        onNone: () => Effect.void,
+        onSome: (call) => Effect.logError("A read failed", call),
+      }),
+    ),
+  );
+```
+
+The log has:
+
+```text wrap
+RevertUnknown: symbol() at 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 reverted without data: there may be no such function there
+    at symbol() (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
+    at symbolOf (/app/portfolio.ts:10:3)
+    at symbolOf (definition) (/app/portfolio.ts:5:25)
+```
+
+The first line under the message is the read. The next two are yours, from `Effect.fn`: where
+`symbolOf` was called, and where it is written. Name the functions of your app with it, and a
+log shows who called what.
+
+- **Log the cause, not the error.** `Effect.logError(error)` writes the fields of the error alone:
+  no message, and no read.
+- **`Effect.gen` leaves no line.** A function written with it alone is not in the trace.
+- **The words of a contract stay as they are.** `require(…, "paused")` has the message
+  `paused`, to show to a person. The line under it says the read.
+- **A send says its call too:** `The second call, deposit(5, 0xf39f…) at 0x5fbd…, reverted: …`.
+  A wallet that runs several calls as one does not say which reverted: the message names none.
+- **A failure of the node names no read.** Every read of the request failed with it.
+- **The arguments of a failed call are in its message.** A signature a call carries is
+  one of them: whoever reads the log can use it until it expires.
 
 ## Under the hood
 

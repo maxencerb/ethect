@@ -425,7 +425,7 @@ The code can move everything the account holds, so ask of each function who may 
 | `TxUnsupported` | the contract is not on this chain, runs no batch, or the account runs another one. Nothing was sent | `deploy.ts` on this chain, or `move.ts` |
 | `TxReverted` | a call failed, so none happened | show `message`. `reason` is [the error of the contract](/guides/errors/) |
 | `SignerError` | not enough ether. With `Sponsored`, `validateUserOp` or the service refused | show `message`: [each reason](/reference/erc4337/user-operation/refused/) |
-| `TxLost` | it may have been sent | [know what was sent](/guides/send-once/) before you send again |
+| `TxLost` | it may have been sent | [know what was sent](/guides/send-errors/#when-it-fails) before you send again |
 
 ## Under the hood
 
