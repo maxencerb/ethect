@@ -291,7 +291,8 @@ describe("the proofs", () => {
       const deleted = { by: account(1), game: 0, at: NOW - 8n * DAY, deleted: true };
       const alone = L1.make({ type: SUPER, games: [{ status: 1 }, {}], proofs: [deleted] });
       assert.deepStrictEqual(placesOf(yield* alone.status(withdrawal)), [1]);
-      assert.notInclude(alone.asked, "checkWithdrawal");
+      // each game once, as one to prove with
+      assert.strictEqual(alone.asked.filter((name) => name === "isGameRegistered").length, 2);
       const bob = { by: account(2), game: 1, at: NOW - HOUR };
       const both = L1.make({ type: SUPER, games: [{ status: 1 }, {}], proofs: [deleted, bob] });
       assert.strictEqual(waitOf(yield* both.status(withdrawal)).by, account(2));
@@ -314,10 +315,33 @@ describe("the proofs", () => {
         until: NOW - DAY + 7n * DAY + 1n,
         resolved: false,
       });
-      assert.notInclude(named.asked, "proofSubmitters");
+      assert.strictEqual(named.asked.filter((name) => name === "proofSubmitters").length, 1);
       // one that made none has it to prove
       const other = yield* named.status(withdrawal, { submitter: account(3) });
       assert.strictEqual(other._tag, "ReadyToProve");
+    }),
+  );
+});
+
+describe("the requests of a status", () => {
+  const settled: L1.Game = { status: 2, resolvedAt: NOW - 4n * DAY };
+  const proof = (by: number, at: bigint) => ({ by: account(by), game: 0, at });
+  const cases: ReadonlyArray<
+    readonly [requests: number, status: Withdrawal.Status["_tag"], state: Partial<L1.State>]
+  > = [
+    [1, "Finalized", { finalized: () => true }],
+    [2, "ReadyToFinalize", { games: [settled], proofs: [proof(1, NOW - 8n * DAY)] }],
+    [3, "ChallengePeriod", { proofs: [proof(1, NOW - HOUR)] }],
+    // a second account that proved it is one more
+    [4, "ChallengePeriod", { proofs: [proof(1, NOW - HOUR), proof(2, NOW - HOUR)] }],
+    [4, "WaitingToProve", { games: [{ sequence: withdrawal.timestamp - 1n }] }],
+    [5, "ReadyToProve", {}],
+  ];
+  it.effect.each(cases)("%i: %s", ([requests, tag, state]) =>
+    Effect.gen(function* () {
+      const l1 = L1.make({ type: SUPER, games: [{}], proofs: [], ...state });
+      assert.strictEqual((yield* l1.status(withdrawal))._tag, tag);
+      assert.strictEqual(l1.requests(), requests);
     }),
   );
 });

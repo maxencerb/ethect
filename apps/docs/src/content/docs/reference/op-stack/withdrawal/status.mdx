@@ -224,18 +224,29 @@ It fails with what `status` fails with.
 <Trace />
 
 Every read goes through [`Call.Reader`](/reference/call/reader/), so the reads of one row are one
-request. A withdrawal that is over takes 1, or 2 for a token, and a proved one 4. While claims are looked for it takes
-5 to 11: the most is for a withdrawal of months ago on Base.
+request. How many a status takes depends on where the withdrawal is:
+
+| Status | Requests |
+| --- | --- |
+| `Finalized`, `Paused` | 1. For a token that is over, 2 |
+| `ReadyToFinalize` | 2 |
+| `ChallengePeriod` | 3 |
+| `WaitingToProve` | 4 |
+| `ReadyToProve` | 5. Up to 11 for a withdrawal of months ago on Base |
+
+One more when several accounts proved it, and one more when the claim of its proof fell.
 
 <Requests>
-  <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs</Request>
+  <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs and who made the first</Request>
   <Case when="finalised, or paused">the status, after this one request. For a token that is over, one more: whether the messenger of Ethereum keeps its message as failed</Case>
-  <Request to="node" label="node of Ethereum" method="eth_call">the kind of game that is trusted, and who made the proofs, by a hundred</Request>
-  <Case when="there are proofs">
-    <Request to="node" label="node of Ethereum" method="eth_call">each proof</Request>
-    <Request to="node" label="node of Ethereum" method="eth_call">`checkWithdrawal`, whether it is finalised by now, and how its game goes</Request>
+  <Request to="node" label="node of Ethereum" method="eth_call">the first proof, `checkWithdrawal` for it, and the kind of game that is trusted</Request>
+  <Case when="several accounts proved it">
+    <Request to="node" label="node of Ethereum" method="eth_call">the same for the other proofs. Who made them is read beside the first, by a hundred</Request>
   </Case>
-  <Case when="none of them holds">
-    <Request to="node" label="node of Ethereum" method="eth_call" repeat="3 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
+  <Case when="there is a proof the portal does not take yet">
+    <Request to="node" label="node of Ethereum" method="eth_call">how its game goes</Request>
+  </Case>
+  <Case when="there is none, or its game fell">
+    <Request to="node" label="node of Ethereum" method="eth_call" repeat="2 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
   </Case>
 </Requests>

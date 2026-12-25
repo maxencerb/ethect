@@ -133,6 +133,7 @@ class Reverted {
 export const make = (state: State) => {
   /** The functions that were asked, in order, those inside of a multicall one by one. */
   const asked: Array<string> = [];
+  let requests = 0;
   const at = (index: number) => address(3, index);
 
   const ofGame = (to: string): Game | undefined =>
@@ -174,7 +175,7 @@ export const make = (state: State) => {
       case "numProofSubmitters":
         return BigInt(state.proofs.length);
       case "proofSubmitters":
-        return state.proofs[Number(args[1])]!.by;
+        return its(state.proofs[Number(args[1])]).by;
       case "provenWithdrawals": {
         const proof = proofOf(args[1]);
         return proof === undefined ? [address(0), 0n] : [at(proof.game), proof.at];
@@ -266,6 +267,7 @@ export const make = (state: State) => {
     removeListener: () => undefined,
     request: async ({ method, params = [] }: { method: string; params?: ReadonlyArray<any> }) => {
       if (method !== "eth_call") return chain.answer(method, params);
+      requests += 1;
       try {
         return call(params[0].to.toLowerCase(), params[0].data ?? params[0].input);
       } catch (error) {
@@ -279,6 +281,8 @@ export const make = (state: State) => {
   );
   return {
     asked,
+    /** How many requests asked them. */
+    requests: () => requests,
     /** The address of the game at a place of the list. */
     at,
     status: (

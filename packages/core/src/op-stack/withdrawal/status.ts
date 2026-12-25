@@ -6,11 +6,13 @@
  *                                              a token's, the one of the L1 says if it failed
  *                                  paused?     → Paused
  *                                  no AnchorStateRegistry → WithdrawalUnsupported
- * the proofs made for it           of one account when it is named, else of all that made one
+ * the proofs made for it           of one account when it is named, else of all that made one.
+ *                                  Most have one, whose account is read with the portal
  *   deleted since                  not looked at: it is all zeros
- *                                  OptimismPortal.checkWithdrawal, and how the game of each goes
+ *                                  OptimismPortal.checkWithdrawal, read with each
  *   used since the first read      → Finalized
  *   one the portal takes now       → ReadyToFinalize
+ *                                  how the game of each goes
  *   one whose game is sound        → ChallengePeriod, with the proof that ends first
  *   those whose game is not        the latest is said beside what comes: it was refused
  * the games                        candidates.ts
@@ -50,10 +52,20 @@ export const settings = {
 /** How many are read at once, of a list whose length anyone can add to. */
 const PAGE = 100;
 
-/** The accounts that proved a withdrawal, each once: one that proves it again is listed again. */
-const submittersOf = Effect.fnUntraced(function* ({ portal, hash }: Withdrawal, count: bigint) {
+/** The first account that proved a withdrawal. None when there is no proof. */
+const firstSubmitter = Fn.optional(Definitions.proofSubmitters);
+
+/**
+ * The accounts that proved a withdrawal after the `known` ones, each once: one that proves it
+ * again is listed again.
+ */
+const submittersAfter = Effect.fnUntraced(function* (
+  known: ReadonlyArray<Address.Address>,
+  { portal, hash }: Withdrawal,
+  count: bigint,
+) {
   const accounts = new Set<Address.Address>();
-  for (let start = 0; start < count; start += PAGE) {
+  for (let start = known.length; start < count; start += PAGE) {
     const page = yield* Effect.forEach(
       Array.from({ length: Math.min(PAGE, Number(count) - start) }, (_, index) => start + index),
       (index) => Definitions.proofSubmitters(hash, BigInt(index)).at(portal),
@@ -61,44 +73,38 @@ const submittersOf = Effect.fnUntraced(function* ({ portal, hash }: Withdrawal, 
     );
     for (const account of page) accounts.add(account);
   }
-  return [...accounts];
+  return [...accounts].filter((account) => !known.includes(account));
 });
 
 /**
- * The proof of an account: whether the portal takes it now, and else when it should. None when it
- * made none, or when it was deleted: anyone can delete one whose game was lost or blacklisted.
+ * The proof of an account, and whether the portal takes it now. None when it made none, or when it
+ * was deleted: anyone can delete one whose game was lost or blacklisted.
  */
 const proofOf = Effect.fnUntraced(function* (
-  { portal: address, hash }: Withdrawal,
-  portal: Portal,
+  { portal, hash }: Withdrawal,
   submitter: Address.Address,
 ) {
-  const made = yield* Definitions.provenWithdrawals(hash, submitter).at(address);
-  if (made.timestamp === 0n) return undefined;
-  const proof = { submitter, game: made.disputeGameProxy, provenAt: at(made.timestamp) };
-  const [[checked, finalized], course] = yield* Effect.all(
+  // A check that reverts says no, whatever its reason: only a failure of the node is one here. It
+  // reverts too once the withdrawal is finalised, which a block since the first read may have
+  // done: the three are of one block.
+  const [made, checked, finalized] = yield* all(
     [
-      // A revert says no, whatever its reason: only a failure of the node is one here. It reverts
-      // too once the withdrawal is finalised, which a block since the first read may have done:
-      // the two are of one block.
-      all(
-        [
-          Definitions.checkWithdrawal(hash, submitter).at(address),
-          Definitions.finalizedWithdrawals(hash).at(address),
-        ],
-        { mode: "result" },
-      ),
-      Games.course(portal.registry, made.disputeGameProxy),
+      Definitions.provenWithdrawals(hash, submitter).at(portal),
+      Definitions.checkWithdrawal(hash, submitter).at(portal),
+      Definitions.finalizedWithdrawals(hash).at(portal),
     ],
-    { concurrency: "unbounded" },
+    { mode: "result" },
   );
-  return {
-    proof,
-    taken: Result.isSuccess(checked),
-    finalized: Result.getOrElse(finalized, () => false),
-    course,
-    moment: finalizableAt(portal, course, made.timestamp),
-  };
+  const { timestamp: provenAt, disputeGameProxy: game } = yield* Effect.fromResult(made);
+  if (provenAt === 0n) return [];
+  return [
+    {
+      proof: { submitter, game, provenAt: at(provenAt) },
+      provenAt,
+      taken: Result.isSuccess(checked),
+      finalized: Result.getOrElse(finalized, () => false),
+    },
+  ];
 });
 
 /**
@@ -138,6 +144,7 @@ export const status: (
     maturity: settings.maturity().at(address),
     finality: settings.finality().at(address),
     proofs: settings.proofs(hash).at(address),
+    first: firstSubmitter(hash, 0n).at(address),
   });
   const readAt = at(read.now);
   if (read.finalized) return yield* finalized(withdrawal, readAt);
@@ -146,28 +153,38 @@ export const status: (
   if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal: address });
   if (read.paused) return { _tag: "Paused", readAt };
 
-  const [games, submitters] = yield* Effect.all(
+  const submitter = options?.submitter;
+  const known = submitter === undefined ? Option.toArray(read.first) : [submitter];
+  const proofsOf = (accounts: ReadonlyArray<Address.Address>) =>
+    Effect.forEach(accounts, (account) => proofOf(withdrawal, account), { concurrency: PAGE });
+  const [games, ofKnown, after] = yield* Effect.all(
     [
       all({
         gameType: Games.Registry(said.value.registry).respectedGameType(),
         count: Games.Factory(said.value.factory).gameCount(),
       }),
-      options?.submitter === undefined
-        ? submittersOf(withdrawal, said.value.proofs)
-        : Effect.succeed([options.submitter]),
+      proofsOf(known),
+      submitter === undefined
+        ? submittersAfter(known, withdrawal, said.value.proofs)
+        : Effect.succeed([]),
     ],
     { concurrency: "unbounded" },
   );
-  const portal: Portal = { ...said.value, now: read.now };
-  const made = (yield* Effect.forEach(
-    submitters,
-    (account) => proofOf(withdrawal, portal, account),
-    { concurrency: PAGE },
-  )).filter((one) => one !== undefined);
+  const made = [...ofKnown, ...(yield* proofsOf(after))].flat();
   if (made.some((one) => one.finalized)) return yield* finalized(withdrawal, readAt);
   const taken = made.find((one) => one.taken);
   if (taken !== undefined) return { _tag: "ReadyToFinalize", readAt, proof: taken.proof };
-  const [first] = made
+  const portal: Portal = { ...said.value, now: read.now };
+  const [first] = (yield* Effect.forEach(
+    made,
+    ({ proof, provenAt }) =>
+      Effect.map(Games.course(portal.registry, proof.game), (course) => ({
+        proof,
+        course,
+        moment: finalizableAt(portal, course, provenAt),
+      })),
+    { concurrency: PAGE },
+  ))
     .filter(({ course }) => course.sound)
     .sort((a, b) => soonest(a.moment, b.moment));
   if (first !== undefined) {

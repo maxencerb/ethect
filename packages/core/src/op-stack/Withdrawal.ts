@@ -378,14 +378,16 @@ export const describe: (withdrawal: Withdrawal) => Moved = described;
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
- * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token, 4 with one proof, and 5 to 11
- *           when claims are looked for, 11 being for a withdrawal of months ago on Base
+ * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token; 2 when it can be
+ *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to 11 to choose one,
+ *           11 being for a withdrawal of months ago on Base. When several accounts proved it, one
+ *           more, and one more when the claim of its proof fell
  * ```
  */
 export const status: (
   withdrawal: Withdrawal,
   options?: {
-    /** The only account whose proof counts. The list of all that made one is then not read. */
+    /** The only account whose proof counts. The proofs of the others are then not read. */
     readonly submitter?: Address.Address;
   },
 ) => Effect.Effect<
