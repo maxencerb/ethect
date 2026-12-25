@@ -235,26 +235,26 @@ export const guides = {
     paths: [
       {
         label: "Read",
-        summary: "Look up a missing NFT and return `undefined` for that specific error.",
+        summary: "Look up a missing NFT, and give nothing for that error alone.",
         demo: {
-          api: "ownerOf(42n) → catchTag",
+          api: "ownerOf(20_000n) → catchTag",
           moves: [
-            ["Node", "ownerOf(42)", "Revert", "0x7e27…2a", true],
-            ["decode", "0x7e27…2a", "Token", "42n"],
-            ["store", "Missing #42", "Owner", "undefined"],
+            ["Node", "ownerOf(20000)", "Revert", "0xdf2d…42", true],
+            ["decode", "0xdf2d…42", "Error", "No token"],
+            ["store", "No token", "Owner", "undefined"],
           ],
         },
         names: ["Read", "Decode", "Recover"],
         steps: [
           [
             "Node",
-            "`eth_call` on `ownerOf(42n)` returns revert data for a missing token.",
-            "ownerOf(42n)",
+            "`eth_call` on `ownerOf(20_000n)` gives revert data: there is no such token.",
+            "ownerOf(20_000n)",
           ],
           [
             "Program",
-            "The first four bytes identify `ERC721NonexistentToken`. Decode `tokenId`.",
-            "ERC721NonexistentToken",
+            "The first four bytes name the error, among those the contract declares.",
+            "4 bytes → an error",
           ],
           [
             "Program",
@@ -265,31 +265,31 @@ export const guides = {
       },
       {
         label: "Local key",
-        summary: "Catch a missing token during gas estimation, before signing.",
+        summary: "Find that a token is not yours before anything is signed.",
         demo: {
           api: "Tx.send → catchReason",
           moves: [
-            ["Node", "estimate #42", "Estimate", "Revert", true],
-            ["decode", "TxReverted", "Reason", "No #42"],
-            ["store", "No #42", "UI", "Not found"],
+            ["Node", "estimate #1", "Estimate", "Revert", true],
+            ["decode", "TxReverted", "Reason", "Not owner"],
+            ["store", "Not owner", "Page", "Not yours"],
           ],
         },
         names: ["Estimate", "Reason", "Handle"],
         steps: [
           [
             "Node",
-            "`eth_estimateGas` finds the revert in `transferFrom(me, to, 42n)`.",
+            "`eth_estimateGas` finds the revert in `transferFrom(me, to, 1n)`.",
             "eth_estimateGas",
           ],
           [
             "Program",
-            "`TxReverted` carries `ERC721NonexistentToken` as its `reason`.",
+            "`TxReverted` has `TransferFromIncorrectOwner` as its `reason`.",
             "TxReverted.reason",
           ],
           [
             "Program",
-            "`catchReason` returns “Token 42 does not exist”. Nothing was sent.",
-            "Token 42 missing",
+            "`catchReason` gives “Token 1 is not yours”. Nothing was sent.",
+            "Token 1 is not yours",
           ],
         ],
       },
@@ -299,10 +299,10 @@ export const guides = {
         demo: {
           api: "Tx.send → TxReverted.reason",
           moves: [
-            ["Wallet", "send #42", "Hash", "0xa1…7e"],
+            ["Wallet", "send #1", "Hash", "0xa1…7e"],
             ["Node", "0xa1…7e", "Block", "#105 ✕", true],
-            ["Node", "replay #104", "Reason", "0x7e27…2a", true],
-            ["decode", "0x7e27…2a", "Reason", "No #42"],
+            ["Node", "replay #104", "Reason", "0xa114…00", true],
+            ["decode", "0xa114…00", "Reason", "Not owner"],
           ],
         },
         names: ["Transfer", "Receipt", "Replay", "Decode"],

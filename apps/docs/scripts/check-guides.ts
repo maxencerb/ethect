@@ -58,7 +58,6 @@ const LOOKUP = new Set([
 
 /** Pages older than these rules. */
 const NOT_YET = new Set([
-  "guides/errors",
   "walletconnect/guides/picker",
   "walletconnect/guides/relay",
   "walletconnect/guides/sessions",
