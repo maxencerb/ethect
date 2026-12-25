@@ -129,7 +129,8 @@ export const verify = (signed: Siwe.Signed, domain: string) =>
     const { chainId } = yield* Siwe.parse(signed.message);
     return yield* Siwe.verify(signed, { domain }).pipe(Transport.on(chainId));
   }).pipe(
-    // a chain this server does not read: the message is refused, and the server is fine
+    // a chain this server does not read:
+    // the message is refused, and the server is fine
     Effect.catchTag("TransportUnknownChain", ({ message }) =>
       Effect.fail(new Siwe.Malformed({ field: "chainId", message })),
     ),

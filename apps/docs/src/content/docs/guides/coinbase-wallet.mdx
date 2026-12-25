@@ -87,7 +87,7 @@ if (typeof document !== "undefined") {
 ```
 </Files>
 
-`ethect.tsx` is the file of [Render on the server](/guides/ssr/#the-setup), with `Sources` in place
+`ethect.tsx` is the file of [Connect a wallet](/guides/wallet-selection/#3-wire-it), with `Sources` in place
 of `Wallets.browser`. The [picker](/guides/wallet-selection/) then lists Coinbase Wallet after the
 wallets of the browser. Nothing else changes: connecting, signing and sending are the same lines
 as for any wallet.
@@ -109,7 +109,7 @@ before you ship.
 :::
 
 **A server has no wallet.** `ethect.tsx` builds nothing there. A program that reads on one has
-[layers of its own](/guides/ssr/#reading-on-the-server), with no wallet in them.
+[a runtime of its own](/guides/ssr/#2-write-the-program), with no wallet in them.
 
 ## When the popup does not work
 

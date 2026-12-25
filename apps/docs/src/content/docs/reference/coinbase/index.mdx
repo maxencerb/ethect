@@ -140,7 +140,7 @@ const Sources = Wallets.all([Wallets.browser, CoinbaseWallet.wallets]);
 | in the browser of Coinbase's own app | nothing: `Wallets.browser` has that wallet, as the [host of the page](/reference/wallets/#the-wallet-a-page-runs-in) |
 | on a server | nothing: the [`Popup`](/reference/coinbase/popup/) opens no window there |
 
-Give a server [layers without a wallet](/guides/ssr/#reading-on-the-server).
+Give a server [a runtime without a wallet](/guides/ssr/#2-write-the-program).
 
 Coinbase's extension has the id `"com.coinbase.wallet"` and the name
 `"Coinbase Wallet"`. A user who has it sees both.

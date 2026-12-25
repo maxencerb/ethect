@@ -247,13 +247,13 @@ Sign out 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 
 :::caution[Before you deploy]
 Set `SITE_URL` for each deployment, previews included. Limit how often these routes are asked, and how long a body is.
-Several servers keep nonces and sessions in [a store they share](/reference/siwe/nonces/#nonces).
+For several servers, keep nonces and sessions in [a store they share](/reference/siwe/nonces/#nonces), which drops what is over.
 :::
 
 ## Variations
 
-**The user changes account in the wallet.** The session stays the one of who signed. Compare the two, and offer to
-sign in again when they differ:
+**The user changes account in the wallet.** The session keeps who signed. Compare the two, and offer to sign in
+again:
 
 ```ts
 import { Address, type Connection } from "@ethect/core";

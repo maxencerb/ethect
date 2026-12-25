@@ -24,8 +24,8 @@ const USDC = Erc20(
 export const read = (account: Address.Address) =>
   Effect.gen(function* () {
     const [symbol, decimals, balance] = yield* Call.all([
-      USDC.symbol(), // never changes: it is kept
-      USDC.decimals(), // kept too
+      USDC.symbol(), // kept a day
+      USDC.decimals(), // kept for good
       USDC.balanceOf(account),
     ]);
     return `${Amount.format(balance, decimals)} ${symbol}`;
