@@ -1,6 +1,7 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Option } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { TestClock } from "effect/testing";
 import { type Address, type Call, type Hash, Signer, type Transport, Tx } from "../../src/index.ts";
 import type { Receipt } from "../../src/rpc.ts";
 import { Reverted } from "../../src/signer/Estimate.ts";
@@ -382,6 +383,126 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         yield* node.until(both);
         yield* Fiber.join(both);
         assert.strictEqual(asked(), 2);
+      }),
+    );
+  });
+
+  describe("a time limit", () => {
+    const timeout = "1 minute";
+    const isLost = (error: { readonly _tag: string }) => {
+      assert.instanceOf(error, Tx.Lost);
+      assert.deepStrictEqual(error.reason, { _tag: "TimedOut" });
+      return error;
+    };
+    const isUnsent = (error: { readonly _tag: string }) => {
+      assert.instanceOf(error, Signer.Error);
+      assert.deepStrictEqual(error.reason, { _tag: "TimedOut" });
+    };
+    /** The failure of what has a minute, once the minute is over and not before. */
+    const after = <A, E>(fiber: Fiber.Fiber<A, E>) =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("59 seconds");
+        assert.isUndefined(fiber.pollUnsafe(), "it ended before its limit");
+        yield* TestClock.adjust("1 second");
+        assert.isDefined(fiber.pollUnsafe(), "it goes on after its limit");
+        return yield* Effect.flip(Fiber.join(fiber));
+      });
+    const two = [pay, pay];
+    /** A signer that does not say what it can do: the calls are never planned. */
+    const planless = (store = storing()) => {
+      const asked: Array<string> = [];
+      const signer = scripted({
+        account: alice,
+        capabilities: () =>
+          Effect.andThen(
+            Effect.sync(() => asked.push("")),
+            Effect.never,
+          ),
+      });
+      return {
+        store,
+        asked,
+        provide: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(signer.provide, store.provide, MockPool.make().provide),
+      };
+    };
+
+    it.effect("nothing was asked yet: nothing was sent, and the key is free", () =>
+      Effect.gen(function* () {
+        const { store, provide } = planless();
+        const send = provide(Tx.sendOnce(two, { key, timeout }));
+        isUnsent(yield* after(yield* Effect.forkChild(send)));
+        assert.deepStrictEqual(store.wrote, ["asked", undefined]);
+      }),
+    );
+
+    it.effect("the wallet shows its prompt: lost, and the next call does not sign", () =>
+      Effect.gen(function* () {
+        const { store, provide, asked } = page(() => Effect.never);
+        const send = provide(Tx.sendOnce(pay, { key, timeout }));
+        assert.isUndefined(isLost(yield* after(yield* Effect.forkChild(send))).pending);
+        assert.strictEqual(store.kept(), "asked");
+        const next = yield* Effect.flip(send);
+        assert(next._tag === "TxLost");
+        assert.deepStrictEqual(next.reason, { _tag: "Unanswered" });
+        assert.strictEqual(asked(), 1);
+      }),
+    );
+
+    it.effect("it was sent: lost with it, and the next call waits for it", () =>
+      Effect.gen(function* () {
+        const { store, node, provide, asked, send } = page(() => Effect.succeed(pending));
+        const limited = provide(Tx.sendOnce(pay, { key, timeout }));
+        const error = isLost(yield* after(yield* Effect.forkChild(limited)));
+        assert.deepStrictEqual(error.pending, pending);
+        assert.deepStrictEqual(store.kept(), pending);
+        node.include(hash);
+        assert.strictEqual(((yield* send()) as Receipt.Receipt).transactionHash, hash);
+        assert.strictEqual(asked(), 1);
+      }),
+    );
+
+    it.effect("is one limit for the signature and the wait, piped too", () =>
+      Effect.gen(function* () {
+        const { provide } = page(() => Effect.delay(Effect.succeed(pending), "40 seconds"));
+        const send = provide(Tx.sendOnce(pay, { key }).pipe(Tx.timeout(timeout)));
+        const error = isLost(yield* after(yield* Effect.forkChild(send)));
+        assert.deepStrictEqual(error.pending, pending);
+      }),
+    );
+
+    it.effect("a double click: each keeps to its own", () =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const node = MockPool.make();
+        const { provide, asked } = page(
+          (request) => Effect.andThen(Deferred.await(answer), mined(node)(request)),
+          { node },
+        );
+        const first = yield* Effect.forkChild(provide(Tx.sendOnce(pay, { key })));
+        while (asked() === 0) yield* Effect.yieldNow;
+        const second = yield* Effect.forkChild(provide(Tx.sendOnce(pay, { key, timeout })));
+        // the first one may still have it signed
+        assert.isUndefined(isLost(yield* after(second)).pending);
+        yield* Deferred.succeed(answer, undefined);
+        yield* node.until(first);
+        assert.strictEqual(((yield* Fiber.join(first)) as Receipt.Receipt).transactionHash, hash);
+        assert.strictEqual(asked(), 1);
+      }),
+    );
+
+    it.effect("the first gives up before it asks: the second one asks", () =>
+      Effect.gen(function* () {
+        const { store, asked, provide } = planless();
+        const first = yield* Effect.forkChild(provide(Tx.sendOnce(two, { key, timeout })));
+        while (asked.length === 0) yield* Effect.yieldNow;
+        const second = yield* Effect.forkChild(provide(Tx.sendOnce(two, { key })));
+        isUnsent(yield* after(first));
+        yield* TestClock.adjust("1 second");
+        assert.isUndefined(second.pollUnsafe(), "it fails with the limit of the first");
+        assert.lengthOf(asked, 2);
+        assert.deepStrictEqual(store.wrote, ["asked", undefined, "asked"]);
+        yield* Fiber.interrupt(second);
       }),
     );
   });

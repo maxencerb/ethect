@@ -20,6 +20,8 @@ An `Effect.timeout` says `TimeoutError`, and the payment may still be made. This
 | it was sent, and is not in a block, or not as deep as asked | `Tx.Lost` `TimedOut`, with its `pending`, its nonce and its `receipts` |
 | a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |
 
+`Tx.sendOnce` takes it too, as one limit for the signature and the wait. What was sent stays under the key, and the next call waits for it.
+
 Giving up takes nothing back. Wait for `pending` again, or replace it with `Tx.cancel(pending)`, also when the node had not answered yet.
 
 **Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it.
