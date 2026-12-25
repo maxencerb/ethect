@@ -553,6 +553,27 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     );
   });
 
+  it.effect(
+    "the calls of a smart account revert in a transaction that is a success: free again",
+    () =>
+      Effect.gen(function* () {
+        const node = MockPool.make();
+        node.include(hash);
+        const handle = { _tag: "Handle", kind: "erc4337", id: "0x1", from: alice, chainId: 31337 };
+        const { send, store } = page(() => Effect.succeed(handle as Tx.Handle), {
+          node,
+          status: () => Effect.succeed({ _tag: "Reverted", hashes: [hash], call: 0, data: "0x" }),
+        });
+        const error = yield* Effect.flip(send());
+        assert(error._tag === "TxReverted");
+        assert.deepStrictEqual(
+          error.receipts.map(({ status }) => status),
+          ["success"],
+        );
+        assert.strictEqual(store.held.size, 0);
+      }),
+  );
+
   describe("the store hangs", () => {
     it.effect("on the first write: it can be given up, and the wallet is not asked", () =>
       Effect.gen(function* () {

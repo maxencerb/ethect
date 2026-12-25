@@ -1,8 +1,10 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Address, Tx } from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { TestBundler } from "../../src/testing.ts";
+import { funded, Mine, setup } from "../erc4337/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice, carol } from "../signer/local/kit.ts";
@@ -64,5 +66,36 @@ anvil("Tx.sendOnce", (it) => {
       assert.deepStrictEqual([receipt.transactionHash], [...faster.hashes]);
       assert.strictEqual(yield* Eth.getBalance(carol.address), before + 7n);
     }).pipe(Effect.provide(Stored)),
+  );
+});
+
+/** A contract that reverts, or not, as a test says. */
+const fickle = Address.makeUnsafe(`0x${"f1".repeat(20)}`);
+
+anvil("Tx.sendOnce from a smart account", (it) => {
+  it.effect(
+    "its call reverts in a transaction that is a success: the key is free, and it pays",
+    () =>
+      Effect.gen(function* () {
+        yield* setup;
+        yield* Effect.gen(function* () {
+          yield* funded;
+          const pay = Tx.sendOnce({ to: fickle, value: 1n }, { key }).pipe(quickly);
+          const first = yield* Effect.forkChild(Effect.flip(pay));
+          yield* sent;
+          yield* Anvil.setCode(fickle, "0x5f5ffd");
+          yield* TestBundler.bundle;
+          const reverted = yield* Fiber.join(first);
+          assert.strictEqual(reverted._tag, "TxReverted");
+
+          yield* Anvil.setCode(fickle, "0x");
+          const before = yield* Eth.getBalance(fickle);
+          const second = yield* Effect.forkChild(pay);
+          yield* sent;
+          yield* TestBundler.bundle;
+          yield* Fiber.join(second);
+          assert.strictEqual(yield* Eth.getBalance(fickle), before + 1n);
+        }).pipe(Effect.provide(Mine()));
+      }).pipe(Effect.provide(Layer.merge(TestBundler.layer({ manual: true }), Stored))),
   );
 });

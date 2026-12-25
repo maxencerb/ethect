@@ -197,6 +197,7 @@ asks the wallet what became of it.
 | --- | --- |
 | nothing was sent: refused in the wallet, or it would revert | free |
 | all of it reverted, or [was dropped](/reference/tx/failures/#txdropped) | free |
+| the calls of a [smart account](/reference/erc4337/smart-account/) or of a Safe reverted, in a transaction that is a success | free |
 | a receipt | stays: the same call gives the same receipt |
 | a list of calls, where one was made and one reverted | stays |
 | `Tx.Lost`, `Tx.Partial`, or the program stopped | stays |
@@ -247,7 +248,7 @@ export const resume = Effect.fnUntraced(function* (
 });
 ```
 
-A wallet, a Safe and a [smart account](/reference/smart-account/) sign and send in one step. A program
+A wallet, a Safe and a [smart account](/reference/erc4337/smart-account/) sign and send in one step. A program
 that stops there finds the key asked for, and somebody has to look.
 
 ## Returns

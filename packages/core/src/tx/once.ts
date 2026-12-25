@@ -332,9 +332,14 @@ const again = ({ pending, raw }: Sent): Effect.Effect<void, never, Transport.Tra
   );
 };
 
-/** Whether a failure of a wait leaves nothing that was made: the calls may be signed again. */
-const isUndone = (error: Failure<unknown> | TransportUnknownChain): boolean =>
-  isOutcome(error) && error.receipts.every(({ status }) => status === "reverted");
+/**
+ * Whether a failure of a wait leaves nothing that was made: the calls may be signed again. Those of a
+ * smart account, or of a Safe, revert inside a transaction that is a success.
+ */
+const isUndone = (error: Failure<unknown> | TransportUnknownChain, { _tag }: Pending): boolean =>
+  isOutcome(error) &&
+  (error.receipts.every(({ status }) => status === "reverted") ||
+    (_tag === "Handle" && error instanceof TxReverted && error.receipts.length === 1));
 
 /**
  * Sends calls once under a key, through a double click, a reload or a crash. What was sent under the
@@ -408,7 +413,9 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
     }),
     // another one may have freed it, and paid again: that is not touched
     Effect.tapError((error) =>
-      isUndone(error) ? later(key, Effect.as(once.swap(key, text, undefined), true)) : Effect.void,
+      isUndone(error, pending)
+        ? later(key, Effect.as(once.swap(key, text, undefined), true))
+        : Effect.void,
     ),
   );
   return isCalls(input) ? receipts : receipts[0];
