@@ -35,6 +35,7 @@
     "cf": "catalog:docs",
     "effect": "catalog:",
     "micro-eth-signer": "catalog:",
+    "qrcode.react": "catalog:examples",
     "react": "catalog:docs",
     "react-dom": "catalog:examples",
     "typescript": "catalog:",

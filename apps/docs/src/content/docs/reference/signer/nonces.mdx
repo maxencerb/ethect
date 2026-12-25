@@ -51,10 +51,10 @@ becomes of that nonce.
 | The node | The nonce | Then |
 | --- | --- | --- |
 | accepted the transaction | is used: the counter moves on | |
-| refused it | is given back: the next transaction takes it | the send fails with a [`Signer.Error`](/reference/signer/#failures) that says why, or with the node's `RpcError` when its words are not known |
-| said "nonce too low" | was used elsewhere | the node is asked for the transaction by its hash, for 3 seconds: it may be this one, mined. Then the count is read again, and the send is tried once more |
+| refused it | is given back: the next transaction takes it | the node is asked once whether it has the transaction, and whether the nonce is used. Neither: the send fails with a [`Signer.Error`](/reference/signer/#failures) that says why, or with the node's `RpcError` when its words are not known |
+| said "nonce too low" | is used, by this transaction or by another | the node is asked [which one](#nonce-too-low). Only a block with another one makes the signer read the count again and sign once more |
 | said "already known" | is used | the node is asked for the transaction by its hash. While it does not have it, the same bytes are sent again, for 15 seconds |
-| refused it in words that nobody knows | is kept | the same bytes are sent again, for 3 seconds. When it says the same to the end, and does not have the transaction, it refused it |
+| refused it in words that nobody knows | is kept | the same bytes are sent again, for 3 seconds. When it says the same to the end, it refused it. Words that speak of a nonce are read as "nonce too low" |
 | did not answer | is kept | the same signed bytes are sent again: 200 ms later, then twice as long each time up to 5 s, for 2 minutes |
 | answered HTTP 401 or 403 | is given back, and the count is read again | the node did nothing: the send fails at once with the `TransportError` |
 | still did not answer, or refused it after a lost answer | is kept | the send gives its hash, for a wait to say what became of it. The count is read again before the next nonce is handed out |
@@ -70,6 +70,29 @@ becomes of that nonce.
 Each client writes "nonce too low" and "already known" in words of its own. Those of Geth, reth,
 Erigon, Nethermind, Besu and anvil are known.
 
+### "nonce too low"
+
+The first answer a program hears may be about a second copy. Chromium sends a request again by itself,
+a payment too, when the connection closes before the headers of the answer. The first copy may be
+mined by then, and nobody says so.
+
+So the signer asks what is at the nonce, for up to 3 seconds: a node may be late.
+
+| At the nonce, in a block | The send |
+| --- | --- |
+| this transaction | succeeded |
+| another transaction of the account | is signed once more, at the next nonce |
+| nobody says: the node is behind, or no longer has the block | gives its hash. A wait says what became of it: the receipt, or [`TxDropped` or `TxLost`](/reference/tx/failures/) |
+
+- **The count of the account proves nothing alone.** Two machines behind one URL may not count the
+  same blocks.
+- **It costs a few requests, and only then.** With another transaction in one of the last blocks, nine
+  of them find it, four on a node with `eth_getTransactionBySenderAndNonce`. No time is waited for.
+- **An authorization of the account (EIP-7702) uses a nonce too**, and is no transaction. The send
+  gives its hash, and is not signed again.
+- **A wallet, or a node that holds the account, signs for itself.** `eth_sendTransaction` that arrives
+  twice may be two payments: nothing here can see it.
+
 ### A refusal, or no answer
 
 A gateway answers for a node that said nothing in time, and a node may give up on a request it
@@ -77,7 +100,7 @@ still runs. The transaction may then be on its way.
 
 | The answer | Is | It costs |
 | --- | --- | --- |
-| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, "not added to the pool", of [`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/). HTTP 401 and 403 | a refusal | nothing |
+| words a client refuses with, whatever the code: no funds, a fee too low. A revert, under one of the four codes below. `-32600`, `-32601`, `-32602`, `-32700`, `-32004`. `5` and `6`, "not added to the pool", of [`eth_sendRawTransactionSync`](/rpc/eth/send-raw-transaction-sync/). HTTP 401 and 403 | a refusal | two questions, when it speaks of the transaction |
 | `-32000`, `-32003`, `-32010` or `3`, in other words | a refusal, once the same bytes are refused so again | 3 seconds |
 | the same four in the words of a lost connection: "timeout", "502 Bad Gateway", "EOF". Any other code. HTTP 502, or no connection | no answer | up to 2 minutes |
 
@@ -345,9 +368,52 @@ interface Nonces {
 `count` is how many nonces the transaction takes: 1 when it is left out, 2 when the account
 [delegates](#an-account-that-delegates) in it.
 
-Two processes on one key each have a counter. A send that asks for its fees sees what the other
-one sent, and goes on after it. Two sends at the same moment take the same nonce. Write a
-strategy that shares one counter: a row lock in a database does it.
+`send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when
+it did not answer for two minutes. A strategy of your own decides what to do with each. The
+two built-in ones do what [the table above](#what-the-node-answered) says.
+
+Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
+again all the same, and a missing nonce is a warning in the log, never a failure.
+
+### One key, two transports or two processes
+
+Each transport and each process has a counter of its own. A send that asks for its fees sees what the
+other one sent, and goes on after it. Two sends at the same moment, or through two nodes of which one
+has not heard of the other's, take the same nonce. The chain then takes one of the two.
+
+| The two payments | What each says |
+| --- | --- |
+| **are alike**: the same `to`, `data` and `value` | **both are said to be made, and one was** |
+| differ | the second is refused, `ReplacementUnderpriced` |
+| differ, and the second pays a tenth more | the first ends in a [`Tx.Dropped`](/reference/tx/failures/#txdropped) `Replaced` |
+
+Send from one key through one transport. When a process has two, give the signer one counter for both:
+
+```ts title="one-counter.ts"
+import { Effect, Semaphore } from "effect";
+import { Signer } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const one = Semaphore.makeUnsafe(1);
+const next = new Map<string, number>();
+
+export const oneCounter: Signer.Nonces = {
+  use: (account, chainId, send, count = 1) =>
+    Effect.gen(function* () {
+      const key = `${chainId}:${account}`;
+      const counted = yield* Eth.getTransactionCount(account, "pending").pipe(
+        // an answer that is no number
+        Effect.catchTag("CodecError", (error) => Effect.die(error)),
+      );
+      const nonce = Math.max(next.get(key) ?? 0, counted);
+      const sent = yield* send(nonce);
+      next.set(key, nonce + count);
+      return sent;
+    }).pipe(Semaphore.withPermit(one)),
+};
+```
+
+Two processes need the lock and the number in a place they share: a row of a database.
 
 ```ts
 import { Effect } from "effect";
@@ -370,13 +436,6 @@ const shared: Signer.Nonces = {
 
 const Worker = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: shared });
 ```
-
-`send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when
-it did not answer for two minutes. A strategy of your own decides what to do with each. The
-two built-in ones do what [the table above](#what-the-node-answered) says.
-
-Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
-again all the same, and a missing nonce is a warning in the log, never a failure.
 
 ### A transaction you send yourself
 
@@ -441,8 +500,7 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   counters. So has the same key on two nodes of one chain, such as a fork and the chain it
   forks.
 - **Do not send from one key through two transports of a chain at once.** Both can take the same
-  nonce. The node refuses the second payment with `ReplacementUnderpriced`, or, when it pays enough
-  more, puts it in the place of the first: that one is never made, and its wait ends in a `TxDropped`.
+  nonce, and of [two payments alike](#one-key-two-transports-or-two-processes) both are said to be made.
 - **The built-in strategies share their counters.** Two signers of the same account, on the
   same transport, hand out one sequence of nonces.
 - **The count is not read before a send that has nothing else to ask.** It is on the first use,
@@ -496,10 +554,15 @@ Only the `Transport` in context is asked.
   </Phase>
   <Phase when="after a refusal in words that nobody knows">
     <Request to="node" method="eth_sendRawTransaction(the same bytes)">again, four times in 3 seconds</Request>
-    <Request to="node" method="eth_getTransactionByHash(hash)">it has it: the send succeeded. Otherwise, the send fails with the refusal</Request>
+    <Request to="node" method="eth_getTransactionByHash(hash)">it has it: the send succeeded</Request>
+    <Request to="node" method='eth_getTransactionCount(account, "latest")'>the nonce is not used: the send fails with the refusal. Otherwise, as after "nonce too low"</Request>
   </Phase>
-  <Phase when='after "nonce too low"'>
-    <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>
+  <Phase when='after "nonce too low", for up to 3 seconds'>
+    <Request to="node" method="eth_getTransactionByHash(hash)">it has it: the send succeeded</Request>
+    <Request to="node" method='eth_getTransactionCount(account, "latest"), eth_getBlockByNumber("latest")'>is the nonce used, as far as this node knows?</Request>
+    <Request to="node" method="eth_getTransactionBySenderAndNonce(account, nonce)">what used it. A node without the method is asked for the count at earlier blocks, then for the block that has it</Request>
+  </Phase>
+  <Phase when="another transaction used it, says a block">
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again</Request>
     <Request to="program" method="send(nonce)">once more</Request>
   </Phase>

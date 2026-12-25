@@ -8,6 +8,7 @@ import { leaves } from "../../src/internal/limit.ts";
 import { limited } from "../../src/tx/limited.ts";
 import * as MockPool from "../harness/mockPool.ts";
 import { Alice, alice, bob, pay } from "../signer/local/kit.ts";
+import { inBlock } from "../signer/local/pool.ts";
 import { gives, HASH, on as walletOn, over, refuses } from "../signer/wallet/scripted.ts";
 import { scripted } from "./kit.ts";
 
@@ -168,15 +169,24 @@ describe("Tx.timeout, with a key", () => {
   it.effect("it was refused, and is about to be signed again: nothing was sent", () =>
     keyed((node, silent) =>
       Effect.gen(function* () {
+        // another program used the nonce, says a block. Then the node is asked for the count again
         node.state.fates = ["nonce too low"];
+        const elsewhere = Effect.updateService(Transport.Transport, (transport) => ({
+          ...transport,
+          request: (method: string, params: Transport.Params) => {
+            if (method === "eth_sendRawTransaction") node.state.mined = 1;
+            if (method !== "eth_getTransactionBySenderAndNonce") {
+              return transport.request(method, params);
+            }
+            silent.add("eth_getTransactionCount");
+            return Effect.succeed(inBlock(`0x${"e1".repeat(32)}`, 0));
+          },
+        }));
         const sending = yield* Effect.forkChild(
-          Effect.flip(Tx.send(pay(bob.address), { fields, timeout })),
+          Effect.flip(Tx.send(pay(bob.address), { fields, timeout })).pipe(elsewhere),
         );
-        // the node is asked for it by its hash for three seconds, then for the count again
         yield* TestClock.adjust("1 second");
-        assert.strictEqual(node.sends.length, 1);
-        silent.add("eth_getTransactionCount");
-        yield* TestClock.adjust("5 seconds");
+        assert.isTrue(silent.has("eth_getTransactionCount"));
         yield* TestClock.adjust("1 minute");
         unsent(yield* Fiber.join(sending));
         assert.strictEqual(node.sends.length, 1);

@@ -39,7 +39,7 @@ import { SignerError, type SignerRejected } from "../signer/errors.ts";
 import { ownOf } from "../signer/local/authorizations.ts";
 import * as Market from "../signer/local/fees.ts";
 import { onChain } from "../signer/onChain.ts";
-import { Sender } from "../signer/service.ts";
+import { Sender, type Signed } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxLost, TxPartial, TxUnsupported } from "./errors.ts";
 import { limited, type Reached } from "./limited.ts";
@@ -195,7 +195,7 @@ const replacing = (
       .find((why) => why !== undefined);
     if (refused !== undefined) return yield* refused;
     yield* handed(signer, options.onSigned, Effect.succeed(from));
-    const saves = yield* saving(options.onSigned);
+    const save = yield* saving(options.onSigned);
     // the count of another chain, or of an account that is not held, says nothing of these
     if (places.length > 1) yield* checked(signer, pending);
     const market = yield* Market.market;
@@ -225,6 +225,10 @@ const replacing = (
     let sent: Transactions = pending;
     for (const [place, { call, fields, replaces }] of instead) {
       let paid = fields;
+      const kind = contentWith(call, fields) === place.content ? "raise" : "cancel";
+      const saves = save && {
+        onSigned: (signed: Signed) => save(signed, { call: place.index, kind }),
+      };
       const replaced = (by: Hash.Hash) =>
         after(sent, places, place, { call, fields: paid, replaces }, by);
       // for a time limit: what it was asked for stands beside what was there, from before it leaves

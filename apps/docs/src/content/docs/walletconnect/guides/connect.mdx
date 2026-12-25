@@ -105,9 +105,9 @@ export const tip = (session: WalletConnect.Session, to: Address.Address) =>
   );
 ```
 
-:::caution[No time limit around a send]
-With `Effect.timeout` around `Tx.send`, your page gives up and the phone does not. The user says yes there, then pays
-again. A request ends after 15 minutes.
+:::caution[Tell the phone when you give up]
+A request waits 15 minutes. For less, use `Tx.send(call, { timeout: "2 minutes" })`: the time goes with the request.
+With `Effect.timeout`, your page gives up and the phone does not, and the user may pay twice.
 :::
 
 ## 3. Wire it
@@ -126,15 +126,13 @@ export const runtime = ManagedRuntime.make(
 );
 ```
 ```tsx title="Login.tsx"
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Effect } from "effect";
+import { QRCodeSVG } from "qrcode.react";
 import type { Siwe } from "@ethect/core/siwe";
 import { connect } from "./connect";
 import { runtime } from "./page";
 import { signIn } from "./session";
-
-// The one of `qrcode.react`.
-declare const QRCodeSVG: (props: { value: string }) => ReactNode;
 
 export function Login(props: {
   nonce: string; // from your server

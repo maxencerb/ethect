@@ -97,17 +97,12 @@ A send with a key, with no node. The handlers of `MockProvider.node` take it:
 
 ```ts title="send.test.ts"
 import { assert, it } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { Eip1193, Signer, Tx } from "@ethect/core";
 import { MockProvider, TestSigner } from "@ethect/core/testing";
 
 const [, bob] = TestSigner.accounts;
-// the first key of anvil: everybody knows it
-const Key = Signer.privateKey(
-  Redacted.make(
-    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-  ),
-);
+const Key = Signer.privateKey(TestSigner.keys[0]);
 
 it.effect("sends with a key", () => {
   const provider = MockProvider.make(MockProvider.node());
@@ -118,21 +113,52 @@ it.effect("sends with a key", () => {
 });
 ```
 
-The same on anvil, which runs contracts too:
+With Vitest alone, a test is a promise. A `TestWallet` lives in a scope, which `Effect.scoped` opens
+and closes:
+
+```ts title="plain.test.ts"
+import { expect, test } from "vitest";
+import { Effect, Layer } from "effect";
+import { Eip1193, Signer, Tx } from "@ethect/core";
+import { MockProvider, TestSigner, TestWallet } from "@ethect/core/testing";
+
+const [alice, bob] = TestSigner.accounts;
+const node = () => Eip1193.layer(MockProvider.make(MockProvider.node()));
+
+test("sends with a key", async () => {
+  const Key = Signer.privateKey(TestSigner.keys[0]);
+  const send = Tx.send({ to: bob, value: 1n });
+  const receipt = await Effect.runPromise(
+    send.pipe(Effect.provide(Layer.merge(Key, node()))),
+  );
+  expect(receipt.status).toBe("success");
+});
+
+test("connects a wallet", async () => {
+  const send = Effect.gen(function* () {
+    const wallet = yield* TestWallet.make({ accounts: [alice] });
+    return yield* Tx.send({ to: bob, value: 1n }).pipe(
+      Effect.provide(Signer.wallet(wallet.provider)),
+    );
+  });
+  const receipt = await Effect.runPromise(
+    send.pipe(Effect.scoped, Effect.provide(node())),
+  );
+  expect(receipt.from).toBe(alice);
+});
+```
+
+The first one on anvil, which runs contracts too:
 
 ```ts title="send.anvil.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
 
 const [, bob] = TestSigner.accounts;
-const Key = Signer.privateKey(
-  Redacted.make(
-    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-  ),
-);
+const Key = Signer.privateKey(TestSigner.keys[0]);
 
 const Node = AnvilNode.http().pipe(
   Layer.provideMerge(AnvilNode.layer({ reuse: true })),

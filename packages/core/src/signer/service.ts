@@ -88,9 +88,10 @@ export class Sender extends Context.Service<
       };
       /**
        * Run with each transaction once it is signed, and before its bytes leave. When it fails,
-       * they never do, and that is the failure. Given only to a signer that `signsHere`.
+       * they never do, and that is the failure. Given only to a signer that `signsHere`. `call` is
+       * the place among `calls` of the one it makes, or of the first of them.
        */
-      readonly onSigned?: (signed: Signed) => Effect.Effect<void, SignerError>;
+      readonly onSigned?: (signed: Signed, call: number) => Effect.Effect<void, SignerError>;
     }) => Effect.Effect<
       Tx.Pending,
       | SignerRejected
@@ -118,7 +119,7 @@ export class Sender extends Context.Service<
       readonly chainId: number;
       readonly fields: Tx.Fields & { readonly nonce: number; readonly gas: bigint };
       readonly replaces: ReadonlyArray<Hash.Hash>;
-      /** As that of `submit`. */
+      /** As that of `submit`, for the one call. */
       readonly onSigned?: (signed: Signed) => Effect.Effect<void, SignerError>;
     }) => Effect.Effect<
       Hash.Hash | undefined,

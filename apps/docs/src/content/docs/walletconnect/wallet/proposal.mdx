@@ -71,6 +71,9 @@ the app, whose page may sleep behind your wallet.
 | `sessionProperties` | `Record<string, unknown>` | none | Told to the app as it is (CAIP-25). |
 | `scopedProperties` | `Record<string, unknown>` | none | The same, by chain. What the wallet can do (EIP-5792) can be said here: `{ "eip155:1": { atomic: { status: "supported" } } }`. |
 
+Offer accounts that the signer in context holds, and chains that `Transport.chains` has: the wallet signs with the
+first, and sends through your node, never through the app's.
+
 | It fails with | When |
 | --- | --- |
 | `Unsupported` | You have no chain in common, or the app requires a chain or a method you do not offer. The app is told, and the proposal is over. |

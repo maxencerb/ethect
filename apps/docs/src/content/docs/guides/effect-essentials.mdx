@@ -43,7 +43,7 @@ const Script = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 );
 
-const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const friend = Address.makeUnsafe("0x…"); // who is paid
 
 // 5. It runs here, once: 1000000n is 1 USDC.
 const message = await pay(friend, 1_000_000n).pipe(
@@ -53,8 +53,8 @@ const message = await pay(friend, 1_000_000n).pipe(
 console.log(message);
 ```
 
-Run it on a copy of Ethereum first, where the money is not real. [Foundry](https://getfoundry.sh) makes one: leave it
-open in a terminal.
+Write an address in `friend`, and run it on a copy of Ethereum first, where the money is not real.
+[Foundry](https://getfoundry.sh) makes one: leave it open in a terminal.
 
 ```sh
 anvil --fork-url https://ethereum.reth.rs/rpc

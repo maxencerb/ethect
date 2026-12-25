@@ -8,11 +8,14 @@ import { Files } from '~/components/docs';
 Playwright will open your page, connect a wallet and pay, on a local chain. No extension is installed: two wallets of
 the test are in the list of the page. The user of one agrees, the user of the other refuses.
 
-You need the page of [Connect a wallet](/guides/wallet-selection/), and [Foundry](https://getfoundry.sh) for `anvil`.
+`testWallets.ts` works with any page that lists the wallets of the browser (EIP-6963), one on wagmi too. You need
+[Foundry](https://getfoundry.sh) for `anvil`. For the sample page, you need the files of
+[Connect a wallet](/guides/wallet-selection/).
 
 ## 1. Define
 
-The two wallets. They announce themselves to the page, as an extension does:
+The two wallets, which announce themselves to the page as an extension does. This file goes in `src/`, and so do all
+those of the page:
 
 ```ts title="testWallets.ts"
 import { Effect } from "effect";
@@ -55,7 +58,7 @@ import { run } from "./ethect"; // from "Connect a wallet"
 import { pay } from "./pay";
 import { WalletPicker } from "./WalletPicker"; // from there too
 
-const TILL = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TILL = Address.makeUnsafe("0x…"); // your shop
 
 export function Shop() {
   const [status, setStatus] = useState("");
@@ -112,7 +115,7 @@ export const App = Layer.merge(
 ```
 </Files>
 
-Then the tests, beside `package.json`. Each one has a browser with no cookie:
+Then the tests and their configuration, beside `package.json`. Each one has a browser with no cookie:
 
 <Files>
 ```ts title="pay.spec.ts" nocheck
@@ -204,14 +207,19 @@ const asks = TestWallet.make({
 A wallet with `permitted: false` forgets the page at a reload, unless you
 [keep its memory](/reference/testing/test-wallet/#optionsmemory-optional).
 
-**A wallet that people have.** `like` makes it answer as [Ambire, MetaMask, Rabby or Rainbow](/reference/testing/profiles/) does:
+**A wallet that people have.** `like` makes it answer as [Ambire, MetaMask, Rabby or Rainbow](/reference/testing/profiles/) does.
+Add it to `testWallets.ts`, beside the two others:
 
 ```ts
+import { Effect } from "effect";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const rabby = TestWallet.make({
-  accounts: TestSigner.accounts,
-  like: TestWallet.profiles.rabby,
+const rabby = Effect.gen(function* () {
+  const wallet = yield* TestWallet.make({
+    accounts: TestSigner.accounts,
+    like: TestWallet.profiles.rabby,
+  });
+  yield* TestWallet.announce(wallet, { id: "test.rabby", name: "Like Rabby" });
 });
 ```
 

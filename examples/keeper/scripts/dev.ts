@@ -1,10 +1,11 @@
 import { rm } from "node:fs/promises";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Effect, Random, Redacted, Schedule } from "effect";
+import { Effect, Random, Schedule } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Amount, Erc20, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
+import { TestSigner } from "@ethect/core/testing";
 import { Local } from "@ethect/examples-devnet";
 import { createMarket, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
@@ -12,9 +13,6 @@ import * as Keeper from "../src/Keeper.ts";
 import { State } from "../src/State.ts";
 
 const folder = "data/dev";
-
-/** The last account of anvil. Everyone knows its key: it is worth nothing elsewhere. */
-const key = Redacted.make("0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6");
 
 const show = (units: bigint, decimals: number) => Amount.format(units, decimals, { digits: 2 });
 
@@ -72,7 +70,7 @@ const Dev = Effect.gen(function* () {
     Effect.provide([
       Alerts.layer(undefined),
       State.layer(`${folder}/state.json`, Amount.ether),
-      Signer.privateKey(key),
+      Signer.privateKey(TestSigner.keys[9]),
     ]),
   );
 }).pipe(

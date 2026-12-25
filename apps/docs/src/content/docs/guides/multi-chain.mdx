@@ -6,7 +6,8 @@ description: Read a balance on two chains with one program, then send on the cha
 import { Trace } from '~/components/docs';
 
 One program on Ethereum and on Base: a balance on each, then a payment on the one that was chosen. You need
-`@ethect/core` and `effect`. To send, you also need a key that holds USDC.
+`@ethect/core` and `effect`. To send, you also need a key that holds USDC, or
+[Foundry](https://getfoundry.sh) to try it for free.
 
 ## 1. Define
 
@@ -126,9 +127,24 @@ node balances.ts
 { ethereum: 55400364n, base: 91977095n }
 ```
 
+To try the payment with no money, make a copy of each chain, each in a terminal of its own:
+
 ```sh
-ETHEREUM_RPC_URL=https://… BASE_RPC_URL=https://… PRIVATE_KEY=0x… \
-  NETWORK=base RECIPIENT=0x… node send.ts
+anvil --fork-url https://ethereum.reth.rs/rpc
+anvil --fork-url https://mainnet.base.org --port 8546
+```
+
+In a third one, give 5 USDC on Base to the first account of anvil, whose key everybody has. It answers `null`. Then pay
+an address of yours:
+
+```sh
+cast rpc --rpc-url http://127.0.0.1:8546 anvil_dealERC20 \
+  0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
+  0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 5000000
+
+export ETHEREUM_RPC_URL=http://127.0.0.1:8545 BASE_RPC_URL=http://127.0.0.1:8546
+export PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+NETWORK=base RECIPIENT=0x… node send.ts
 ```
 
 ```text

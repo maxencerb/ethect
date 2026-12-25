@@ -4,7 +4,7 @@
  */
 import { Effect, type Scope } from "effect";
 import { Window } from "happy-dom";
-import type { ReactNode } from "react";
+import { type ComponentType, createElement, type ReactNode, StrictMode } from "react";
 import type { TestWallet } from "../../src/testing.ts";
 import { ANNOUNCE, REQUEST } from "../wallets/page.ts";
 import { eventually } from "./ethect.ts";
@@ -27,12 +27,18 @@ export interface Browser {
     node: ReactNode,
     how?: "render" | "hydrate",
   ) => Effect.Effect<Array<unknown>, never, Scope.Scope>;
+  /** Renders components of the page beside each other, as an app does. */
+  readonly open: (
+    ...components: ReadonlyArray<ComponentType>
+  ) => Effect.Effect<void, never, Scope.Scope>;
 }
 
 export const browser = (options: {
   readonly url?: string;
   readonly cookie?: string;
   readonly html?: string;
+  /** What it kept on an earlier visit. */
+  readonly localStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   readonly wallets?: ReadonlyArray<TestWallet.TestWallet>;
 }): Effect.Effect<Browser, never, Scope.Scope> =>
   Effect.gen(function* () {
@@ -43,7 +49,8 @@ export const browser = (options: {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
-        const { location, localStorage, Event, CustomEvent } = window;
+        const { location, Event, CustomEvent } = window;
+        const { localStorage = window.localStorage } = options;
         const globals = { window, document, location, localStorage, Event, CustomEvent };
         for (const [name, value] of Object.entries(globals)) {
           // Node has a `localStorage` of its own, that nothing can be assigned to
@@ -79,9 +86,15 @@ export const browser = (options: {
     }
     const root = document.getElementById("root")!;
     const text = () => root.textContent ?? "";
-    return {
+    const page: Browser = {
       document,
       text,
+      open: (...components) =>
+        Effect.asVoid(
+          page.render(
+            createElement(StrictMode, null, ...components.map((one) => createElement(one))),
+          ),
+        ),
       leave: Effect.sync(() => void visit++),
       shows: (expected) =>
         eventually(() => text().includes(expected)).pipe(
@@ -122,4 +135,5 @@ export const browser = (options: {
           return reported;
         }),
     };
+    return page;
   });

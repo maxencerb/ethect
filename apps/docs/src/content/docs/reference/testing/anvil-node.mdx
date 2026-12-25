@@ -218,8 +218,12 @@ few requests put it back.
 | set balances, code, storage, nonces, the base fee, the block gas limit, the coinbase or the chain id | the same node, with none of it |
 | stopped mining, or moved the clock | the same node: it mines, at the time of now |
 | impersonated an account, mined on a timer, paused mining, set the randomness of a block or the time between blocks, loaded a state, called `Anvil.reset` or `Anvil.setLoggingEnabled` | another node: this one is stopped |
+| was interrupted while a send, or any request that is no read, had no answer | another node: the old one may still take that send |
 | stopped or broke the node | another node |
 
+- **Reach it with `AnvilNode.http` or `AnvilNode.webSocket`**. They note the requests that got no answer. A
+  transport of your own to `httpUrl` or `wsUrl` does not, and a send that a test gave up can then reach
+  the next one.
 - **The time of block 0 is not put back**: it is when the node started. Compare times with a block
   your test mined.
 - **Some arguments give each test a node of its own**, as without `reuse`: a fork, `--block-time`,

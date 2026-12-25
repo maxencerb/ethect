@@ -45,41 +45,85 @@ ends well. It takes a signer with a key.
 
 ```ts title="payments.ts"
 import { Data, Effect } from "effect";
-import { type Call, type Signer, Tx } from "@ethect/core";
+import { type Call, type Hash, type Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 class NotSaved extends Data.TaggedError("NotSaved")<{}> {}
+class NotPaid extends Data.TaggedError("NotPaid")<{}> {}
 
-/** Your database: one row for each payment. */
+/** Your database: a row for each payment. */
 declare const rows: {
-  readonly put: (
+  readonly signed: (
     id: string,
     signed: Signer.Signed,
   ) => Effect.Effect<void, NotSaved>;
+  /** The column is UNIQUE: `false` when another payment has this hash. */
+  readonly paid: (
+    id: string,
+    transaction: Hash.Hash,
+  ) => Effect.Effect<boolean, NotSaved>;
+  readonly remove: (id: string) => Effect.Effect<void, NotSaved>;
+  /** What was signed, and is neither paid nor removed. */
+  readonly open: Effect.Effect<
+    ReadonlyArray<{ readonly id: string; readonly signed: Signer.Signed }>,
+    NotSaved
+  >;
 };
 
-// NotSaved: nothing was sent
-const pay = <E>(id: string, call: Call.Call<unknown, E>) =>
-  Tx.send(call, { onSigned: (signed) => rows.put(id, signed) });
-
-/** After a crash, for a row that is there. To `pay` again could pay twice. */
-const resume = (signed: Signer.Signed) =>
+/** Waits for the payment itself to end. Until then, its row stays. */
+const ended = (id: string, pending: Tx.Pending) =>
   Effect.gen(function* () {
-    // the same bytes are mined once. A node that has them refuses them
-    yield* Effect.ignore(Eth.sendRawTransaction(signed.raw));
-    return yield* Tx.wait(Tx.fromSigned(signed));
-  });
+    const [receipt] = yield* Tx.wait(pending);
+    const isIts = yield* rows.paid(id, receipt!.transactionHash);
+    return isIts ? receipt! : yield* new NotPaid();
+  }).pipe(
+    Effect.tapError((error) =>
+      Tx.isOutcome(error) || error._tag === "NotPaid"
+        ? rows.remove(id)
+        : Effect.void,
+    ),
+  );
+
+/** For an `id` that has no row. */
+export const pay = (id: string, call: Call.Call<unknown>) =>
+  Tx.submit(call, { onSigned: (signed) => rows.signed(id, signed) }).pipe(
+    // but for a `Tx.Lost`, nothing was sent
+    Effect.tapError((error) =>
+      error._tag === "TxLost" ? Effect.void : rows.remove(id),
+    ),
+    Effect.flatMap((pending) => ended(id, pending)),
+  );
+
+/** When the program starts, before it pays anything else. */
+export const resume = Effect.gen(function* () {
+  const open = yield* rows.open;
+  // the same bytes are mined once. A node that has them refuses them
+  yield* Effect.forEach(open, ({ signed }) =>
+    Effect.ignore(Eth.sendRawTransaction(signed.raw)),
+  );
+  return yield* Effect.forEach(
+    open,
+    ({ id, signed }) => Effect.result(ended(id, Tx.fromSigned(signed))),
+    { concurrency: "unbounded" },
+  );
+});
 ```
 
-- **`Tx.send`, `Tx.submit`, `Tx.speedUp` and `Tx.cancel` take it.** After a raise, save over the row
-  of the payment: the new bytes have the same nonce, and one of the two is mined.
-- **When the send ends, the row has done its work.** Remove it, also after a failure that says that
-  nothing was sent. Keep it after a [`Tx.Lost`](/reference/tx/failures/#txlost).
+A payment with no row was not made: `pay` can make it.
+
+- **A row goes when the payment itself ended**, and for nothing else. An interruption, a node that does
+  not answer and a [`Tx.Lost`](/reference/tx/failures/#txlost) leave it: `resume` asks again.
+- **One transaction is one payment.** Of two payments alike, one may never have left, and the wait on
+  it finds the other. The UNIQUE column tells them apart.
+- **`Tx.speedUp` and `Tx.cancel` touch no row.** Give them `Tx.fromSigned(signed)`. The wait finds what
+  took the nonce, and when one of them fails, the payment is still on its way.
+- **It runs while the nonce is held**, so keep it short. A send from the same key in it waits for itself
+  for ever.
 - **It may run twice for one call**, when the first nonce turns out to be used, or when Besu asks for
   more. The last one is the one that counts.
-- **The next send of the account waits for it.** It runs while the nonce is held, so keep it short.
-- **A wallet sends by itself.** There the send fails with
-  [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Signing`, and the wallet is not asked.
+
+A wallet sends by itself. There the send fails with
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Signing`, and the wallet is not asked.
 
 ## Tx.toJson
 

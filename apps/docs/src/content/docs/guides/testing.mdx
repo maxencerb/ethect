@@ -83,6 +83,7 @@ it.effect("a tip arrives", () => {
     assert.strictEqual(yield* Call.balance(bob), 10_001n * Amount.ether);
   }).pipe(
     Effect.provide([
+      // `unattended`: it says that it asks nobody, as a key does
       TestSigner.layer({ unattended: true }),
       Eip1193.layer(node),
     ]),
@@ -144,6 +145,7 @@ import { tip } from "./app";
 const [alice, bob] = TestSigner.accounts;
 
 const Node = AnvilNode.http().pipe(
+  // `reuse`: anvil stays up for the next test, which finds an empty chain
   Layer.provideMerge(AnvilNode.layer({ reuse: true })),
   Layer.provide(NodeServices.layer),
 );
@@ -189,7 +191,7 @@ npx vitest run
 | You test | Take | What it cannot see |
 | --- | --- | --- |
 | what the page makes of an answer | `MockProvider.read` | the contract: it says what you wrote, for any block and any sender |
-| a send, its receipt, its failures | `MockProvider.node` | a call that would revert: it runs no contract, and the send succeeds |
+| a send, its receipt, its failures | `MockProvider.node` | a call that would revert: it runs no contract. To see a send fail, `MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) })` |
 | what a user does with a wallet | `TestWallet` | the windows of a real wallet. A batch and a signature need `anvil` under it |
 | a script, with no key | `TestSigner` | the signing: the node signs. With a key, take `Signer.privateKey` |
 | your contracts | `AnvilNode` | other people: a block is mined at once, and nobody else sends |
@@ -199,8 +201,26 @@ npx vitest run
 
 ## Variations
 
-**A contract of your own.** `anvil` starts empty, so a test deploys what it needs. `forge build` writes the
-bytecode in `out/`. Here, a token that anybody can mint:
+**A contract of your own.** `anvil` starts empty, so a test deploys what it needs. Here, a token that anybody can
+mint, in `src/Token.sol`:
+
+```solidity title="Token.sol"
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+contract Token {
+    mapping(address => uint256) public balanceOf;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+
+    function mint(address to, uint256 value) external {
+        balanceOf[to] += value;
+        emit Transfer(address(0), to, value);
+    }
+}
+```
+
+`forge build` writes its bytecode in `out/`. The next file is one folder below, in `test/` for one:
 
 ```ts title="token.ts"
 import { Effect } from "effect";
@@ -263,6 +283,9 @@ The ten accounts have a past on public chains: some delegate to a contract. A te
 
 **Every wallet.** Give `like: TestWallet.profiles.rabby` to `TestWallet.make`, and it answers as Rabby does. One test
 can [run for each of them](/reference/testing/profiles/#a-test-for-each).
+
+**An app on wagmi or viem.** `TestWallet.make` also gives a `provider`. It is a plain EIP-1193 provider, so code
+written with another library takes it too.
 
 ## What a test keeps
 

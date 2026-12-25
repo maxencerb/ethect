@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { execFileSync } from "node:child_process";
@@ -185,6 +185,37 @@ layer(Started, { excludeTestServices: true, concurrent: true })(
         const leased = yield* lease;
         assert.strictEqual(leased.httpUrl === used.httpUrl, isKept);
         assert.deepStrictEqual(yield* seen.pipe(over(leased.httpUrl)), yield* Fresh);
+      }),
+    );
+
+    it.effect("is another one after a test that left a send without an answer", () =>
+      Effect.gen(function* () {
+        const kinds = [AnvilNode.http(), AnvilNode.webSocket()];
+        for (const [index, transport] of kinds.entries()) {
+          const lease = Leased.make({ startTimeout: 35_000 + index });
+          const leaves = <A, E>(asked: Effect.Effect<A, E, Transport.Transport>) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const node = yield* lease;
+                yield* Effect.gen(function* () {
+                  // connected, then given up in the same turn as it is sent
+                  yield* Eth.blockNumber();
+                  const asking = yield* Effect.forkChild(asked, { startImmediately: true });
+                  yield* Fiber.interrupt(asking);
+                }).pipe(
+                  Effect.provide(
+                    transport.pipe(Layer.provide(Layer.succeed(AnvilNode.AnvilNode)(node))),
+                  ),
+                );
+                return node.httpUrl;
+              }),
+            );
+          const first = yield* leaves(Eth.getBalance(alice, "latest"));
+          // a read changes nothing
+          const second = yield* leaves(Eth.sendTransaction({ from: alice, to: bob, value: 1n }));
+          assert.strictEqual(second, first);
+          assert.notStrictEqual(yield* leaves(Effect.void), first);
+        }
       }),
     );
 

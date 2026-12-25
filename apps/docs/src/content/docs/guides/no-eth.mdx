@@ -21,7 +21,7 @@ import { Address, Erc20 } from "@ethect/core";
 const usdc = Erc20(
   Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
 );
-const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const SHOP = Address.makeUnsafe("0x…"); // your shop
 
 /** 40 USDC to the shop. */
 export const payment = usdc.transfer(SHOP, 40_000_000n);

@@ -318,7 +318,13 @@ describe("Passkey", () => {
       const above = yield* create("example.com");
       yield* create("app.example.com");
       yield* passkeys.sign(above, `0x${"11".repeat(32)}`);
-      for (const rpId of ["example.org", "ample.com", "other.example.com", "a.app.example.com"]) {
+      for (const rpId of [
+        "example.org",
+        "ample.com",
+        "other.example.com",
+        "a.app.example.com",
+        "com",
+      ]) {
         const refused = yield* Effect.all([
           Effect.flip(create(rpId)),
           Effect.flip(passkeys.pick({ rpId })),
@@ -328,6 +334,17 @@ describe("Passkey", () => {
           assert.strictEqual(_tag, "SignerError");
           assert.include(message, `The page at app.example.com has no passkeys of ${rpId}`);
         }
+      }
+      // an app that stores the id and the key, and forgets the domain
+      const { rpId: _, ...stored } = above;
+      for (const asked of [stored, { ...stored, rpId: "app.example.com" }]) {
+        const refused = yield* Effect.flip(passkeys.sign(asked, `0x${"11".repeat(32)}`));
+        assert.strictEqual(refused._tag, "SignerRejected");
+        assert.include(
+          refused.message,
+          "No passkey was used: the person canceled, or took too long",
+        );
+        assert.include(refused.message, "This one is of example.com");
       }
     }).pipe(Effect.provide(TestPasskey.layer({ origin: "https://app.example.com" }))),
   );

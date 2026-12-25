@@ -1,5 +1,5 @@
 /** The handlers of a node that takes a send: accounts, nonces, fees, a pool and blocks, no EVM. */
-import { Clock, Effect, Result } from "effect";
+import { Cause, Effect, Result } from "effect";
 import * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
@@ -27,7 +27,11 @@ export interface Outcome {
     readonly topics: ReadonlyArray<Hex.Hex>;
     readonly data: Hex.Hex;
   }>;
-  /** Default: what the transaction costs before a contract runs, 21,000 for a transfer of ether. */
+  /**
+   * Default: what the transaction costs before a contract runs, 21,000 for a transfer of ether. It
+   * is at most the gas of the transaction, and an estimate counts no contract: to say more, send
+   * with `gas`.
+   */
   readonly gasUsed?: bigint;
 }
 
@@ -40,6 +44,9 @@ export interface NodeOptions {
   /**
    * What a transaction did. It is mined when this effect ends: one that waits keeps it pending.
    * Default: it succeeds, with no event.
+   *
+   * It is the place to check what was sent. When it dies, by an assertion that does not hold, the
+   * send is refused with the message of the defect, and so is every later request to the node.
    */
   readonly outcome?: (transaction: Mined.Transaction) => Effect.Effect<Outcome>;
 }
@@ -53,6 +60,8 @@ const GWEI = 10n ** 9n;
 const BASE_FEE = GWEI;
 const TIP = GWEI;
 const GAS_LIMIT = 30_000_000n;
+/** The most bytes the code that creates a contract may have (EIP-3860). */
+const MAX_INIT_CODE = 49_152;
 
 /** A transaction the node took. */
 interface Entry {
@@ -98,6 +107,23 @@ const intrinsicOf = ({
   const cost = 21_000n + 4n * tokens + creation + access;
   const floor = 21_000n + 10n * tokens;
   return cost > floor ? cost : floor;
+};
+
+/** The most a transaction may take from its sender. */
+const costOf = ({ value, gas, cap }: Entry) => value + gas * cap;
+
+const tooLong = (to: Address.Address | null | undefined, data: Hex.Hex = "0x") =>
+  !to && data.length > 2 + 2 * MAX_INIT_CODE;
+
+/** A request that says two things, which a node takes for neither. */
+const contradicts = (request: TransactionRequest.TransactionRequest) => {
+  const { gasPrice, maxFeePerGas, maxPriorityFeePerGas, input, data } = request;
+  if (gasPrice !== undefined && (maxFeePerGas ?? maxPriorityFeePerGas) !== undefined) {
+    return "both gasPrice and (maxFeePerGas or maxPriorityFeePerGas) specified";
+  }
+  return input !== undefined && data !== undefined && input.toLowerCase() !== data.toLowerCase()
+    ? 'both "data" and "input" are set and not equal. Please use "input" to pass transaction call data'
+    : undefined;
 };
 
 /** The three bits of each address and topic, where a reader of the bloom looks for them. */
@@ -160,12 +186,14 @@ const waiting = (
  * **It runs no contract.** A call succeeds and emits nothing unless `outcome` says otherwise, and an
  * estimate is what the transaction costs before a contract runs: a call that would revert on a
  * real node is taken here. It refuses what a node refuses without running anything: a nonce that
- * was used, a fee below the base fee, too little gas, too little ether, another chain.
+ * was used, a fee below the base fee, too little gas, too little ether for all that waits, another
+ * chain.
  *
  * It mines each transaction in a block of its own as it comes, at a base fee of 1 gwei that never
- * moves. Its accounts are `TestSigner.accounts`, unlocked. It knows only the code of accounts:
- * `eth_getCode` of any other address is refused, and so are blobs, delegations, the state of an
- * older block, logs and signatures.
+ * moves. Its blocks have the time of the machine, under a `TestClock` too. Its accounts are
+ * `TestSigner.accounts`, unlocked. It knows only the code of accounts: `eth_getCode` of any other
+ * address is refused, and so are blobs, delegations, the state of an older block, logs and
+ * signatures.
  *
  * Each call makes a new chain. Give its handlers to one provider.
  */
@@ -193,13 +221,12 @@ export const node = ({
 
   /** Adds a block that holds one transaction, or none for the first. */
   const append = (
-    now: number,
     entry?: Entry,
     { status = "success", logs = [], gasUsed = entry?.intrinsic ?? 0n }: Outcome = {},
   ) => {
     const parent = blocks.at(-1)?.block;
     const number = BigInt(blocks.length);
-    const seconds = BigInt(Math.floor(now / 1000));
+    const seconds = BigInt(Math.floor(Date.now() / 1000));
     const timestamp =
       parent !== undefined && parent.timestamp >= seconds ? parent.timestamp + 1n : seconds;
     const hash = Hash.keccak256Utf8(
@@ -275,31 +302,72 @@ export const node = ({
       full: { ...header, transactions: [transaction] },
     });
   };
-  append(Date.now());
+  append();
 
-  /** Mines what is next for an account, as long as it is known what it did. */
-  const settle = (from: Address.Address, now: number) => {
+  /** What the next transactions of an account may take from it. The one at `nonce` is left out. */
+  const waitingCost = (from: Address.Address, nonce: number) => {
+    let cost = 0n;
+    for (let next = nonceOf(from); ; next++) {
+      const entry = pool.get(key(from, next));
+      if (entry === undefined) return cost;
+      if (next !== nonce) cost += costOf(entry);
+    }
+  };
+
+  /**
+   * Mines what is next for an account, as long as it is known what it did. One that can no longer
+   * be paid, since it was taken behind a gap, is forgotten.
+   */
+  const settle = (from: Address.Address) => {
     for (;;) {
       const at = key(from, nonceOf(from));
       const entry = pool.get(at);
       if (entry?.outcome === undefined) return;
       pool.delete(at);
-      append(now, entry, entry.outcome);
+      if (balanceOf(from) < costOf(entry)) return;
+      append(entry, entry.outcome);
     }
   };
 
+  /** Why the node answers nothing any more: `outcome` died. */
+  let broken: Failure | undefined;
+
+  /** What a transaction did, as the test says it. */
+  const outcomeOf = ({ transaction, gas }: Entry) =>
+    Effect.suspend(() => outcome(transaction)).pipe(
+      Effect.tap(({ gasUsed = 0n }) =>
+        gasUsed > gas
+          ? Effect.die(
+              new globalThis.Error(
+                `it says ${gasUsed} gas used, and the transaction has ${gas}: send it with more \`gas\``,
+              ),
+            )
+          : Effect.void,
+      ),
+      Effect.tapCause((cause) =>
+        Effect.sync(() => {
+          const defect = Cause.squash(cause);
+          const why = defect instanceof globalThis.Error ? defect.message : String(defect);
+          // the code of a request that is not taken: with that of an internal error, a signer
+          // would look for the transaction for two minutes
+          broken = { code: -32602, message: `\`outcome\` of MockProvider.node died: ${why}` };
+        }),
+      ),
+    );
+
   /** Takes a transaction in the pool, or says why not, in the words of a node. */
   const take = (entry: Entry) => {
-    const { from, nonce, gas, cap, tip, value } = entry;
+    const { from, to, nonce, gas, cap, tip } = entry;
     const at = key(from, nonce);
     const there = pool.get(at);
     if (there?.hash === entry.hash) return refused("already known");
     if (nonce < nonceOf(from)) return refused("nonce too low", -32003);
     if (gas > GAS_LIMIT) return refused("exceeds block gas limit");
+    if (tooLong(to, entry.transaction.input)) return refused("max initcode size exceeded", -32003);
     if (gas < entry.intrinsic) return refused("intrinsic gas too low");
     if (tip > cap) return refused("max priority fee per gas higher than max fee per gas");
     if (cap < BASE_FEE) return refused("max fee per gas less than block base fee", -32003);
-    if (balanceOf(from) < value + gas * cap) {
+    if (balanceOf(from) < costOf(entry) + waitingCost(from, nonce)) {
       return refused("insufficient funds for gas * price + value", -32003);
     }
     // Geth asks for a tenth more of both
@@ -308,16 +376,16 @@ export const node = ({
     }
     pool.set(at, entry);
     plain.add(from);
-    return outcome(entry.transaction).pipe(
-      Effect.flatMap((did) =>
-        Effect.map(Clock.currentTimeMillis, (now) => {
-          entry.outcome = did;
-          settle(from, now);
-        }),
-      ),
+    return outcomeOf(entry).pipe(
+      Effect.map((did) => {
+        entry.outcome = did;
+        settle(from);
+      }),
       // a transaction that is waiting is answered with its hash, as one that is mined
       Effect.forkDetach({ startImmediately: true }),
-      Effect.as(entry.hash),
+      Effect.flatMap(() =>
+        broken === undefined ? Effect.succeed(entry.hash) : Effect.fail(broken),
+      ),
     );
   };
 
@@ -408,6 +476,8 @@ export const node = ({
     if (request.chainId !== undefined && request.chainId !== chainId) {
       return refused(`invalid chain id for signer: have ${request.chainId} want ${chainId}`);
     }
+    const contradiction = contradicts(request);
+    if (contradiction !== undefined) return refused(contradiction, -32602);
     const fields = filled(request, from);
     return Transaction.digest(fields).pipe(
       Effect.catch((error) => refused(error.message, -32602)),
@@ -445,11 +515,22 @@ export const node = ({
   const estimate = (request: TransactionRequest.TransactionRequest) => {
     if (request.authorizationList) return unserved("eip7702");
     if (request.blobVersionedHashes ?? request.blobs) return unserved("eip4844");
-    const { from = Address.zero, gas = 0n } = request;
+    const contradiction = contradicts(request);
+    if (contradiction !== undefined) return refused(contradiction, -32602);
+    const { from = Address.zero } = request;
     const { value, ...call } = filled(request, from);
-    const price = request.maxFeePerGas ?? request.gasPrice ?? 0n;
+    if (tooLong(call.to, call.data)) return refused("max initcode size exceeded", -32003);
     const cost = intrinsicOf(call);
-    return balanceOf(from) < value + (gas > cost ? gas : cost) * price
+    const { gas = cost } = request;
+    if (gas < cost) {
+      return refused(`Out of gas: gas required exceeds allowance: ${gas}`, -32003);
+    }
+    const price = request.maxFeePerGas ?? request.gasPrice ?? 0n;
+    // a call that names no price is run for nothing
+    if (price > 0n && price < BASE_FEE) {
+      return refused("max fee per gas less than block base fee", -32003);
+    }
+    return balanceOf(from) < value + gas * price
       ? refused("insufficient funds for gas * price + value")
       : Effect.succeed(cost);
   };
@@ -463,7 +544,7 @@ export const node = ({
           (blockAt(id)?.[as] ?? null) as { block: Block.Block; full: Block.Full }[K] | null,
         );
 
-  return [
+  const handlers = [
     handler(Eth.chainId, () => Effect.succeed(chainId)),
     handler(Eth.accounts, () => Effect.succeed(accounts)),
     handler(Eth.blockNumber, () => Effect.sync(() => head().number!)),
@@ -510,4 +591,9 @@ export const node = ({
       Effect.sync(() => balanceOf(account)),
     ),
   ];
+  return handlers.map(({ respond, ...rest }) => ({
+    ...rest,
+    respond: (params) =>
+      Effect.suspend(() => (broken === undefined ? respond(params) : Effect.fail(broken))),
+  }));
 };

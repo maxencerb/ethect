@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Fiber, Layer, Redacted, Ref } from "effect";
+import { Effect, Fiber, Layer, Ref } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
+import { TestSigner } from "@ethect/core/testing";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
 import { createMarket, priceOf, usd, type World } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
@@ -18,10 +19,6 @@ export const ALICE = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc7
 export const BOB = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
 export const CAROL = Address.makeUnsafe("0x90F79bf6EB2c4f870365E785982E1f101E93b906");
 export const KEEPER = Address.makeUnsafe("0xa0Ee7A142d267C1f36714E4a8F75612F20a79720");
-/** Known to everyone: it is printed by anvil. */
-const KEEPER_KEY = Redacted.make(
-  "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6",
-);
 
 /** A fresh node, or a fork of mainnet. */
 export const local = (fork?: string) =>
@@ -68,7 +65,7 @@ export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }:
     Effect.provide([
       alerts ?? Layer.succeed(Alerts)({ send: () => Effect.void }),
       State.layer(world.file, gasPerDay ?? Amount.ether),
-      Signer.privateKey(KEEPER_KEY),
+      Signer.privateKey(TestSigner.keys[9]),
     ]),
   );
 
