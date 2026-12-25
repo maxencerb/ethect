@@ -787,7 +787,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
           assert.deepStrictEqual(error.pending, pending as Tx.Pending | undefined);
           assert.deepStrictEqual(error.receipts, []);
           assert.instanceOf(error.cause, Signer.Error);
-          assert.include(error.message, message);
+          assert.include(error.cause?.message, message);
         }
         // and one whose answer is no hash and no id
         const { error } = yield* outcome({ [method]: gives({ not: "an answer" }) }, request);
@@ -869,7 +869,12 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const unknown = yield* outcome({ eth_sendTransaction: refuses(-32000, said) }, submission);
       assert.strictEqual(
         unknown.error.message,
-        `The wallet did not say whether it sent this: The wallet could not send the transaction: ${said}. Look at its activity before you try again`,
+        "The wallet did not say whether it sent this: look at its activity before you try again",
+      );
+      assert(unknown.error._tag === "TxLost");
+      assert.strictEqual(
+        unknown.error.cause?.message,
+        `The wallet could not say whether it sent this: ${said}`,
       );
       const unsupported = yield* outcome({ wallet_sendCalls: refuses(5760, said) }, several);
       assert.strictEqual(
