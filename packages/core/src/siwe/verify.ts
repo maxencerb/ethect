@@ -97,7 +97,8 @@ const isSigned = Effect.fnUntraced(function* (
  * service   Nonces, Transport
  * RPC       none for the signature of a key. Else eth_chainId, once per transport and only
  *           when it was given for no chain, then one eth_call. Before it, eth_getCode when the
- *           signature says how to deploy the account: one that is there is asked as it is
+ *           signature says how to deploy the account: one that is there is asked as it is. After
+ *           it, one more when the node says that the call failed: did the account crash?
  * ```
  */
 export const verify: (

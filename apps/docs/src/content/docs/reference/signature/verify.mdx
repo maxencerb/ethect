@@ -125,8 +125,11 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   digest, the account has no code and the bytes are no signature of a key.
 - **What cannot be asked is `false`, with no request.** A signature that is not hex, a digest
   that is not 32 bytes, the zero address, which no key and no contract has.
-- **A failure is no answer.** A node that cannot be reached, a call it refuses, or one that
-  runs out of gas fails with a `Transport.Error`. It is never turned into `false`.
+- **An account that crashes says no.** An opcode that does not exist, a jump to nowhere, a loop with
+  no end: the answer is `false`. Nodes have no common error for it. When one answers the call to an
+  account with an error, a second `eth_call` says whether the account or the node is at fault.
+- **A failure is no answer.** A node that cannot be reached, or that refuses the call, fails with a
+  `Transport.Error`. It is never turned into `false`.
 - **The latest block is asked**, or the one of `Call.block`.
 - **64 bytes are `r ‖ s`.** The signature is the account's when either parity recovers it.
   See [64 bytes](/reference/signature/#64-bytes).
@@ -149,11 +152,16 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="it has less than 32 bytes, such as `0x`">
     <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)`, asked of the account itself (ERC-1271)</Request>
+    <Case when="the node answers with an error that is no revert">
+      <Request to="node" method="eth_call({ data }, block)">with no `to`: a few bytes of code that make the same call, and say whether it ended well</Request>
+      <Case when="it did not" gives="`false`">the account crashes</Case>
+      <Case when="it did, or no answer" fails="the error of the first call" />
+    </Case>
   </Case>
   <Case when="it ends in `6492…6492`">
     <Request to="node" method="eth_getCode(address, block)">is the account there?</Request>
     <Case when="it is">
-      <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)` with the signature inside, asked of the account itself</Request>
+      <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)` with the signature inside, asked of the account itself. An error is looked at as above</Request>
     </Case>
     <Case when="it is not">the next case</Case>
   </Case>

@@ -151,6 +151,7 @@ anvil("Siwe.verify on a node", (it) => {
           "no code": "0x",
           "code that answers nothing": "0x00",
           "code that reverts": "0x60006000fd",
+          "code that crashes": "0xfe",
           // `true`, which is not the answer of ERC-1271
           "code that answers another word": "0x600160005260206000f3",
           // its answer starts with the four bytes of a yes: they are those of the question

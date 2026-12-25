@@ -4,6 +4,7 @@
  */
 import { Effect } from "effect";
 import { execute } from "../../call/direct.ts";
+import type { Request } from "../../call/Reader.ts";
 import { Options } from "../../call/read.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -34,8 +35,50 @@ export const question = (digest: Hash.Hash, signature: Hex.Hex): Hex.Hex =>
   `${SELECTOR}${digest.slice(2)}${word("40")}${tail(signature)}`;
 
 /**
+ * What a contract that is never made answers a node: the byte `01` when a call to `address` with
+ * `data` ends well, and `00` when it reverts or crashes. The code of its constructor, by hand:
+ *
+ * ```text
+ * RETURNDATASIZE RETURNDATASIZE             nothing is read of the answer: these are two zeros
+ * PUSH1 43 CODESIZE SUB                     how long `data` is: it comes after these 43 bytes
+ * DUP1 PUSH1 43 RETURNDATASIZE CODECOPY     into the memory
+ * RETURNDATASIZE PUSH20 address GAS STATICCALL
+ * PUSH1 0 MSTORE8 PUSH1 1 PUSH1 0 RETURN    whether it ended well
+ * ```
+ */
+export const attempt = (address: Address.Address, data: Hex.Hex): Hex.Hex =>
+  `0x3d3d602b380380602b3d393d73${address.slice(2)}5afa60005360016000f3${data.slice(2)}`;
+
+/**
+ * What a contract answers `data`, and nothing, `0x`, when it reverts or crashes: an opcode that
+ * does not exist, a jump to nowhere, no gas left.
+ *
+ * Nodes have no common error for a crash: Geth gives it the code of a request it cannot read. So a
+ * node that answers with an error is asked again, whether the call ends well. When it does not, the
+ * contract is at fault. When it does, or the node fails at that too, the error is the node's.
+ */
+export const answer = Effect.fnUntraced(function* (
+  to: Address.Address,
+  data: Hex.Hex,
+  block: Request["block"],
+): Effect.fn.Return<Hex.Hex, Transport.Error, Transport.Transport> {
+  const asked = { block, batch: false } as const;
+  return yield* execute({ ...asked, to, data }).pipe(
+    Effect.catchTag("RpcError", (error) =>
+      execute({ ...asked, to: undefined, data: attempt(to, data) }).pipe(
+        Effect.catch(() => Effect.fail(error)),
+        Effect.flatMap((ended) =>
+          ended === "0x00" ? Effect.succeed("0x" as const) : Effect.fail(error),
+        ),
+      ),
+    ),
+    Effect.catchTag("RevertUnknown", () => Effect.succeed("0x" as const)),
+  );
+});
+
+/**
  * Whether the account says the signature is its own, at the block piped with `Call.block` or the
- * latest. A call that reverts is a no.
+ * latest. A call that reverts or crashes is a no.
  */
 export const ask: (
   address: Address.Address,
@@ -43,14 +86,8 @@ export const ask: (
   signature: Hex.Hex,
 ) => Effect.Effect<boolean, Transport.Error, Transport.Transport> = Effect.fnUntraced(
   function* (address, digest, signature) {
-    const said = yield* execute({
-      to: address,
-      data: question(digest, signature),
-      block: (yield* Options).block ?? "latest",
-      batch: false,
-    });
+    const { block = "latest" } = yield* Options;
     // The first word, as a contract reads the answer. An address with no code answers nothing.
-    return said.slice(0, 66) === YES;
+    return (yield* answer(address, question(digest, signature), block)).slice(0, 66) === YES;
   },
-  Effect.catchTag("RevertUnknown", () => Effect.succeed(false)),
 );

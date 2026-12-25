@@ -206,7 +206,8 @@ The last two say nothing about the user: answer 500 or 503, and let them try aga
     <Request to="node" method="eth_chainId">once per transport, and only when it was given for no chain</Request>
     <Request to="node" method="eth_getCode">only when the signature says how to deploy the account</Request>
     <Request to="node" method="eth_call">the account itself when it is there, else the validator of ERC-6492: is this signature its own?</Request>
-    <Case when="no" fails="`SiweRefused`" />
+    <Request to="node" method="eth_call">only when the account itself was asked, and the node answered with an error that is no revert: did the account crash, or is it the node?</Request>
+    <Case when="no, or the account crashes" fails="`SiweRefused`" />
   </Case>
   <Request to="other" label="Siwe.Nonces" method="take(nonce)" gives="the message">whether it was there, and it is no longer</Request>
 </Requests>
