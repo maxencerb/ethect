@@ -556,6 +556,12 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     );
     assert.include(page, "personal_sign");
     for (const other of ["nonce too low", "blockTimestamp"]) assert.notInclude(page, other);
+    // nor, when it connects by signing in, what a signer can do beyond that
+    const connecting = await using("Siwe.connect");
+    for (const its of [prompt, "personal_sign"]) assert.include(connecting, its);
+    for (const other of ["eth_signTypedData_v4", "eth_sendTransaction"]) {
+      assert.notInclude(connecting, other);
+    }
     const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
     assert.include(server, validator);
     assert.include(server, nonces);
