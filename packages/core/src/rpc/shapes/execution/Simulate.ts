@@ -1,5 +1,5 @@
 /** `eth_simulateV1`: running calls in a sequence of made-up blocks. */
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import * as Block from "../chain/Block.ts";
 import * as BlockOverride from "./BlockOverride.ts";
 import * as Hex from "../../../primitives/Hex.ts";
@@ -42,6 +42,12 @@ export const fullPayloadSchema = Schema.Struct({
 });
 export type FullPayload = typeof fullPayloadSchema.Type;
 
+// Monad gives a message and no code. -32000 is the code geth gives an error that has none.
+const callError = RpcError.Wire.mapFields((fields) => ({
+  ...fields,
+  code: fields.code.pipe(Schema.withDecodingDefaultKey(Effect.succeed(-32000))),
+}));
+
 /**
  * The outcome of one simulated call. A failed call has an `error` and no logs:
  * the node's error object, which `RpcError.fromWire` classifies as it does the
@@ -54,7 +60,7 @@ export const callSchema = Schema.Struct({
   gasUsed: Quantity.schema,
   maxUsedGas: nullish(Quantity.schema),
   logs: optional(Schema.Array(Log.schema)),
-  error: optional(RpcError.Wire),
+  error: optional(callError),
 });
 export type Call = typeof callSchema.Type;
 

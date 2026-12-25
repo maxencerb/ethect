@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
-import { nullish, optional, record } from "../../../internal/schema.ts";
+import { count, nullish, optional, record } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
 const config = {
@@ -21,7 +21,7 @@ export type DiffConfig = typeof diffConfigSchema.Type;
 /** The state of one account. A field is absent when it is empty, or unchanged in a diff. */
 export const accountSchema = Schema.Struct({
   balance: nullish(Quantity.schema),
-  nonce: nullish(Schema.Number),
+  nonce: nullish(count),
   code: nullish(Hex.schema),
   codeHash: nullish(Hash.schema),
   storage: nullish(record(Hash.schema, Hash.schema)),

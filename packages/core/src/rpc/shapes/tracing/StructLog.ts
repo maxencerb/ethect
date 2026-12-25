@@ -5,7 +5,7 @@
 import { Schema } from "effect";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
-import { nullish, optional, record } from "../../../internal/schema.ts";
+import { nullish, optional, prefixed, record } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
 /**
@@ -23,6 +23,10 @@ export const configSchema = Schema.Struct({
 });
 export type Config = typeof configSchema.Type;
 
+// geth 1.16.0 and before write the memory and the storage with no `0x`: so do the clients made of it.
+const Bytes = prefixed(Hex.schema);
+const Word = prefixed(Hash.schema);
+
 /**
  * One executed opcode, with the state it ran on: the gas left, the stack from
  * bottom to top and the memory in 32-byte words. `storage` is set on `SLOAD`
@@ -37,9 +41,9 @@ export const schema = Schema.Struct({
   error: nullish(Schema.String),
   refund: nullish(Schema.Number),
   stack: nullish(Schema.Array(Quantity.schema)),
-  memory: nullish(Schema.Array(Hex.schema)),
-  returnData: nullish(Hex.schema),
-  storage: nullish(record(Hash.schema, Hash.schema)),
+  memory: nullish(Schema.Array(Bytes)),
+  returnData: nullish(Bytes),
+  storage: nullish(record(Word, Word)),
 });
 export type StructLog = typeof schema.Type;
 
@@ -47,7 +51,7 @@ export type StructLog = typeof schema.Type;
 export const traceSchema = Schema.Struct({
   gas: Schema.Number,
   failed: Schema.Boolean,
-  returnValue: Hex.schema,
+  returnValue: Bytes,
   structLogs: Schema.Array(schema),
 });
 export type Trace = typeof traceSchema.Type;

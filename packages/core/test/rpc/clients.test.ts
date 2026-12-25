@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { type Address, RpcError, Transaction as Bytes } from "../../src/index.ts";
-import { type Authorization, Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { type Authorization, Debug, Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { word } from "../harness/contract.ts";
 import * as Fixtures from "../harness/fixtures.ts";
+import { methods } from "../harness/namespaces.ts";
 
 const exchanges = Fixtures.exchanges("eth_");
 
@@ -166,6 +168,25 @@ describe("answers of other clients", () => {
     }),
   );
 
+  it.effect("the struct logs of an older geth have hex with no 0x", () =>
+    Effect.gen(function* () {
+      // eth/tracers/logger/logger.go of 1.16.0, formatLogs: the memory and the storage are
+      // written with `%x`. Until 1.14 the return value was too
+      const slot = word(2).slice(2);
+      const log = { pc: 0, op: "SSTORE", gas: 9, gasCost: 3, depth: 1 };
+      const trace = yield* read(Debug.traceTransaction.variants[0], {
+        gas: 21_000,
+        failed: false,
+        returnValue: "",
+        structLogs: [{ ...log, memory: [slot, word(2)], storage: { [slot]: slot } }],
+      });
+      assert.strictEqual(trace.returnValue, "0x");
+      assert.deepStrictEqual(trace.structLogs, [
+        { ...log, memory: [word(2), word(2)], storage: { [word(2)]: word(2) } },
+      ]);
+    }),
+  );
+
   it.effect("addresses are read in whatever case they come, in every answer", () =>
     Effect.gen(function* () {
       // EIP-1191: an address checksummed for Rootstock fails EIP-55
@@ -213,7 +234,6 @@ describe("answers of other clients", () => {
 // once did not decode, and those that settle what a client sends.
 describe("answers recorded from the nodes themselves", () => {
   const exchanges = Fixtures.fromClients();
-  const definitions = Fixtures.definitions(Eth);
   const recordedFrom = (name: string) =>
     exchanges.find((exchange) => exchange.name === name)!.response.result;
 
@@ -229,7 +249,7 @@ describe("answers recorded from the nodes themselves", () => {
         const error = RpcError.fromWire(response.error as never);
         return assert.deepStrictEqual(error.reason, refusals[request.method]);
       }
-      const variant = Fixtures.variantFor(definitions.get(request.method)!, request.params ?? []);
+      const variant = Fixtures.variantFor(methods.get(request.method)!, request.params ?? []);
       assert.isDefined(variant, "params not accepted");
       const result = variant!.result as Schema.Codec<unknown>;
       // read, and written back as a mock node would
@@ -379,6 +399,28 @@ describe("answers recorded from the nodes themselves", () => {
       const parsed = yield* Bytes.parse(raw);
       assert.deepStrictEqual(parsed, { transaction: unsigned, signature });
       assert.strictEqual(yield* Bytes.serialize(parsed.transaction, parsed.signature), raw);
+    }),
+  );
+
+  it.effect("Monad: the error of a simulated call that reverted has no code, and is a revert", () =>
+    Effect.gen(function* () {
+      const [block] = yield* read(
+        Eth.simulateV1.variants[1],
+        recordedFrom("monad/eth_simulateV1-revert.io"),
+      );
+      const { status, error } = block!.calls[1]!;
+      assert.strictEqual(status, "failure");
+      assert.strictEqual(RpcError.fromWire(error!).reason._tag, "ExecutionReverted");
+    }),
+  );
+
+  it.effect("a proof that is null is an empty one", () =>
+    Effect.gen(function* () {
+      const account = yield* read(Eth.getProof, recordedFrom("bsc/eth_getProof-no-proof.io"));
+      assert.deepStrictEqual(account.accountProof, []);
+      const slot = yield* read(Eth.getProof, recordedFrom("kaia/eth_getProof.io"));
+      assert.deepStrictEqual(slot.storageProof[0]!.proof, []);
+      assert.isAbove(slot.accountProof.length, 0);
     }),
   );
 
