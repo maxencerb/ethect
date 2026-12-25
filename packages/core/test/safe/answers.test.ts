@@ -1,11 +1,14 @@
 /** What the page around says of the Safe, as an app reads it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Stream } from "effect";
+import { Effect, Fiber, Layer, Option, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { encodeAbiParameters } from "viem";
+import * as Message from "../../src/crypto/Message.ts";
 import { Address, Hash, type Tx } from "../../src/index.ts";
 import { make } from "../../src/safe/app/messages.ts";
 import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
 import { Contract } from "../../src/safe/contract.ts";
+import { hash as messageHash } from "../../src/safe/message.ts";
 import * as SafeApp from "../../src/safe/SafeApp.ts";
 import { alice, bob } from "../signer/wallet/scripted.ts";
 import {
@@ -491,6 +494,24 @@ describe("a signature that was asked for before", () => {
       yield* turn;
       yield* TestClock.adjust("5 seconds");
       assert.deepStrictEqual(yield* Fiber.join(asking), Option.none());
+    }),
+  );
+
+  it.effect("is found by the version of the Safe, asked of the Safe when the page gives none", () =>
+    Effect.gen(function* () {
+      const { version: _version, ...unsaid } = info;
+      const page = saying({
+        getSafeInfo: () => unsaid,
+        rpcCall: () => encodeAbiParameters([{ type: "string" }], ["1.1.1"]),
+        getOffChainSignature: () => "0x51",
+      });
+      assert.deepStrictEqual(
+        yield* inside(page)(SafeApp.signedMessage("Hello")),
+        Option.some("0x51"),
+      );
+      const digest = Result.getOrThrow(Message.digest("Hello"));
+      const known = messageHash({ address: safe, chainId: 1, version: "1.1.1" }, digest);
+      assert.strictEqual(page.sent.at(-1)!.params, known);
     }),
   );
 

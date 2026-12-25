@@ -60,7 +60,7 @@ import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
 import { isOver } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
-import { asking, type Identity, identity, signed } from "./answers.ts";
+import { asking, type Identity, identity, signed, versioned } from "./answers.ts";
 import { node } from "./node.ts";
 import { SafeApp } from "./service.ts";
 import { patiently, persistently } from "./status.ts";
@@ -345,9 +345,11 @@ export const make: (
       question: Effect.Effect<typeof signature.Type, SafeAppError, SafeApp>,
       digest: Hash.Hash,
     ): Effect.fn.Return<Hex.Hex, Refusal, SafeApp> {
+      // before the owner is asked: what they sign could not be checked without it
+      const own = yield* Effect.mapError(versioned(safe), refusalOf);
       const answer = yield* prompt(question);
       if ("safeTxHash" in answer) return yield* executed(answer.safeTxHash, digest);
-      if (answer.messageHash !== messageHash(safe, digest)) {
+      if (answer.messageHash !== messageHash(own, digest)) {
         return yield* refuse(
           codes.InternalError,
           "Safe{Wallet} had the owners sign another message than the one it was given",

@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { encodeAbiParameters } from "viem";
 import * as Message from "../../src/crypto/Message.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { Address, Hash, Hex, type Signer } from "../../src/index.ts";
@@ -730,6 +731,36 @@ describe("the provider of a Safe", () => {
         const error = yield* Effect.flip(request(...personalSign));
         assert.strictEqual(error.code, -32603);
         assert.include(error.message, "another message");
+      }),
+    );
+
+    it.effect("as the version of the Safe has it, asked of the Safe when the page gives none", () =>
+      Effect.gen(function* () {
+        const digest = Result.getOrThrow(Message.digest(text));
+        const old = messageHash({ ...safe, version: "1.1.1" }, digest);
+        const signing = Effect.fnUntraced(function* (VERSION: unknown) {
+          const page = around(SITE, {
+            getSafeInfo: () => ({ safeAddress: account, chainId: 1 }),
+            rpcCall: node({ ...chain, eth_call: VERSION }),
+            signMessage: () => ({ messageHash: old, signature: SIGNATURE }),
+          });
+          const app = yield* make(page);
+          yield* turn;
+          const { version: _version, ...unsaid } = safe;
+          const provider = yield* Effect.provideService(Provider.make(unsaid), SafeApp, app);
+          const [method, ...params] = personalSign;
+          const signature = Effect.tryPromise({
+            try: () => provider.request({ method, params }),
+            catch: (error) => error as { readonly code: number },
+          });
+          return { page, signature };
+        });
+        const { signature } = yield* signing(encodeAbiParameters([{ type: "string" }], ["1.1.1"]));
+        assert.strictEqual(yield* signature, SIGNATURE);
+        // when nobody says it, the owner is not asked for what could not be checked
+        const { page, signature: none } = yield* signing("0x");
+        assert.strictEqual((yield* Effect.flip(none)).code, -32603);
+        assert.notInclude(page.asked(), "signMessage");
       }),
     );
 

@@ -164,7 +164,10 @@ const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }
         }),
     ),
     Effect.flatMap((hash) =>
-      Effect.flatMap(Answers.identity, (safe) => Answers.signed(hashOf(safe, hash))),
+      Answers.identity.pipe(
+        Effect.flatMap(Answers.versioned),
+        Effect.flatMap((safe) => Answers.signed(hashOf(safe, hash))),
+      ),
     ),
   );
 
