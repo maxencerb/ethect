@@ -402,7 +402,7 @@ export const creation = (): TxUnsupported =>
 /**
  * Error: there is no contract at the address of a call, so that call was not sent: it would have
  * succeeded, done nothing, and kept its ether. The same for the contract that the called account
- * delegates to, and for the one that `Tx.delegate` names. It is no Schema: `Err.schema(Tx.NoContract)` is
+ * delegates to, and for the one that `Tx.delegate` or `Signer.signAuthorization` names. It is no Schema: `Err.schema(Tx.NoContract)` is
  * its Schema. `new` checks nothing, and never throws.
  */
 export class TxNoContract extends Data.TaggedError("TxNoContract")<{

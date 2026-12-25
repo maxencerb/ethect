@@ -335,7 +335,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TxDropped` | a send | It will never be mined: another transaction took its nonce |
 | `TxLost` | a send | Nobody knows how it ended. It may still be mined: wait for its `pending` again, or look in the wallet before you sign again |
 | `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
-| `TxNoContract` | a send, a plan | There is no contract at the address called, on the chain of the transport. That call was not sent |
+| `TxNoContract` | a send, a plan, `Signer.signAuthorization` | There is no contract at the address, on the chain of the transport. Nothing was sent or signed for it |
 | `TxPartial` | a send | A list stopped half way. `sent` has what went out, and `cause` says why it stopped |
 | `SignerRejected` | a send, a signature, a connection | The user refused in the wallet |
 | `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low. `reason` says which |

@@ -12,7 +12,8 @@ import * as Hex from "../../primitives/Hex.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
-import { TxUnsupported } from "../../tx/errors.ts";
+import { delegable } from "../../tx/contract.ts";
+import { type TxNoContract, TxUnsupported } from "../../tx/errors.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import type { SignerRejected, SignerError } from "../errors.ts";
@@ -141,12 +142,16 @@ export const signTransaction: (
  * another nonce.
  *
  * Whoever holds it can send it, until the account uses that nonce. The contract can then move all
- * the account holds, and stays until the account signs for another. Nothing looks whether there is
- * a contract at `delegate`.
+ * the account holds, and stays until the account signs for another.
+ *
+ * Nothing is signed for an address with no contract: the account would lose the contract it runs.
+ * It is looked for as for `Tx.delegate`: no answer is no refusal.
  *
  * ```text
  * service   Authorizer, Transport
  * RPC       eth_getTransactionCount of the account, "pending", unless `nonce` is given
+ *           eth_getCode of `delegate`, "pending", beside it. Not for the zero address, with
+ *           `deployedLater`, or with `everyChain`
  * ```
  */
 export const signAuthorization: (
@@ -160,15 +165,32 @@ export const signAuthorization: (
      * authorization can use it on every chain where the account is at that nonce.
      */
     readonly everyChain?: boolean;
+    /** Signs for a contract that is not there yet: whoever sends it deploys the contract first. */
+    readonly deployedLater?: boolean;
   },
 ) => Effect.Effect<
   Authorization.Authorization,
-  SignerRejected | SignerError | Transport.Error,
+  SignerRejected | SignerError | TxNoContract | Transport.Error,
   Authorizer | Transport.Transport
 > = Effect.fnUntraced(function* (delegate, options = {}) {
   const authorizer = yield* Authorizer;
   const from = yield* sender(authorizer, options.from);
-  const chainId = options.everyChain === true ? 0 : yield* chainOfTransport;
-  const nonce = options.nonce ?? (yield* ask(getTransactionCount(from, "pending")));
+  const { everyChain = false, deployedLater = false } = options;
+  const chainId = everyChain ? 0 : yield* chainOfTransport;
+  const [nonce] = yield* Effect.all(
+    [
+      options.nonce === undefined
+        ? ask(getTransactionCount(from, "pending"))
+        : Effect.succeed(options.nonce),
+      everyChain || deployedLater
+        ? Effect.void
+        : delegable(
+            delegate,
+            chainId,
+            "Nothing was signed. For one that is deployed later, say `deployedLater: true`.",
+          ),
+    ],
+    { concurrency: "unbounded" },
+  );
   return yield* authorizer.signAuthorization(from, { chainId, address: delegate, nonce });
 });

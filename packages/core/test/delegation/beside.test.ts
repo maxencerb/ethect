@@ -315,10 +315,12 @@ describe("where the account stands, as its signer knows it", () => {
         Effect.gen(function* () {
           yield* takes(basic.address);
           yield* Signer.Nonces.reset(alice.address);
-          return yield* says(batch);
+          const again = yield* says(batch);
+          yield* Signer.Nonces.reset(alice.address);
+          return [again, yield* says(takes(Address.zero, 0))];
         }),
       );
-      assert.strictEqual(said, "Success");
+      assert.deepStrictEqual(said, ["Success", "Success"]);
     }).pipe(Effect.provide(Pipelined)),
   );
 });
