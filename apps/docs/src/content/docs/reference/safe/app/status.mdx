@@ -88,7 +88,8 @@ itself, so it has to be asked.
 - **`Replaced` is proven.** Safe's service calls a transaction cancelled as soon as its nonce is used,
   also when it was executed a moment ago and the service has not seen it. So the node of
   Safe\{Wallet} is asked what took the nonce. `Replaced` comes once that is another transaction, 10
-  blocks deep. Until then the status stays `Confirming` or `Confirmed`.
+  blocks deep, whose record at Safe's service has this nonce. Until then the status stays `Confirming`
+  or `Confirmed`.
 - **`Confirmed` may last.** An owner has to execute the transaction, and those before it first.
 - **An execution that reverts leaves it `Confirmed`.** Nothing is used up, and an owner can try
   again. See [`Safe.Status`](/reference/safe/#safestatus).
@@ -116,6 +117,8 @@ itself, so it has to be asked.
       <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_blockNumber">the latest block</Request>
       <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_call">the nonce of the Safe, 10 blocks before</Request>
       <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getLogs" repeat="1,000 blocks, then 8 times as many">what the Safe executed, back to the one that took the nonce</Request>
+      <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash">when it is another one: its nonce, and the transaction that ran it</Request>
+      <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it still the Safe that sent the payment, on the same chain?</Request>
     </Case>
     <Case when="refused, or no answer in 10 s">
       <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5, 1, 2 and 4 s">again</Request>

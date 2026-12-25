@@ -208,6 +208,8 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   const start = yield* onNode(Account.place(address, owners, threshold));
 
   const proposals = new Map<string, Proposal>();
+  /** What the owners executed in the place of another one. */
+  const rejections = new Map<string, Proposal>();
   const signings = new Map<string, Signed>();
 
   // --- where a transaction stands -------------------------------------------------
@@ -324,8 +326,10 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
    */
   const reject = Effect.fnUntraced(function* (id: Hash.Hash) {
     const proposal = yield* inTurn(id);
-    const { calls, safeTxHash } = yield* onNode(rejection(proposal.transaction));
-    yield* onNode(Account.execute(address, first, safeTxHash, calls, false));
+    const transaction = yield* onNode(rejection(proposal.transaction));
+    const { calls, safeTxHash } = transaction;
+    const hash = yield* onNode(Account.execute(address, first, safeTxHash, calls, false));
+    rejections.set(safeTxHash, { transaction, confirmedBy: [first], hash });
     proposals.set(id, { ...proposal, replaced: true });
   });
 
@@ -389,7 +393,8 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   };
   /** A transaction as Safe's service tells of it. */
   const details = Effect.fnUntraced(function* (id: Hash.Hash) {
-    const status = yield* Effect.flatMap(proposalOf(id), statusOf);
+    const rejected = rejections.get(id);
+    const status = yield* rejected ? statusOf(rejected) : Effect.flatMap(proposalOf(id), statusOf);
     const named = (account: Address.Address) => ({ value: Address.checksum(account) });
     return {
       safeAddress: Address.checksum(address),

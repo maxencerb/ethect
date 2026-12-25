@@ -145,7 +145,7 @@ export const changes = (
   Stream.fromEffect(Status.known(pending)).pipe(
     Stream.flatMap((safeTxHash) =>
       Stream.fromEffectSchedule(
-        Status.persistently(pending.from, safeTxHash),
+        Status.persistently(Status.safeOf(pending), safeTxHash),
         Schedule.spaced(options?.interval ?? "5 seconds"),
       ),
     ),

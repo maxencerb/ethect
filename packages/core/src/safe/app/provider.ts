@@ -271,7 +271,7 @@ export const make: (
       const pause = Math.min(Math.max((next - since) / 30, 2_000), 15_000);
       turns.set(id, { since, turn: next + pause });
       yield* Effect.sleep(next - asked);
-      return yield* patiently(safe.address, id);
+      return yield* patiently(safe, id);
     });
 
     const statusCodes = {
@@ -319,7 +319,7 @@ export const make: (
      * Safe itself says of which message. Its node may be behind Safe's service: it has a minute.
      */
     const executed = Effect.fnUntraced(function* (safeTxHash: Hash.Hash, digest: Hash.Hash) {
-      const last = yield* persistently(safe.address, safeTxHash).pipe(
+      const last = yield* persistently(safe, safeTxHash).pipe(
         Effect.repeat({ schedule: again, until: isOver }),
         Effect.mapError(refusalOf),
       );

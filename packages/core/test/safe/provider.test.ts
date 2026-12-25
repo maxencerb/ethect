@@ -102,7 +102,17 @@ const named = { safeAddress: account, chainId: 1, version: "1.4.1" };
 
 /** The provider, over a page that answers as the script says. A request gives what it rejects with. */
 const opened = Effect.fnUntraced(function* (script: Script = {}) {
-  const page = around(SITE, { getSafeInfo: () => named, rpcCall: deployed, ...script });
+  const { getTxBySafeTxHash } = script;
+  const page = around(SITE, {
+    getSafeInfo: () => named,
+    rpcCall: deployed,
+    ...script,
+    // the one that took the nonce of the transaction has a record too
+    ...(getTxBySafeTxHash && {
+      getTxBySafeTxHash: (params) =>
+        params.safeTxHash === ID ? getTxBySafeTxHash(params) : details("SUCCESS", HASH),
+    }),
+  });
   const app = yield* make(page);
   yield* turn;
   const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
@@ -111,9 +121,14 @@ const opened = Effect.fnUntraced(function* (script: Script = {}) {
       try: () => provider.request({ method, params }),
       catch: (error) => error as Error & { readonly code: number; readonly data?: unknown },
     });
-  /** What the page around was asked, by method, with the params. */
+  /** What the page around was asked, by method, with the params. Of the records, that of ID. */
   const asked = (method: string) =>
-    page.sent.filter((question) => question.method === method).map(({ params }) => params);
+    page.sent
+      .filter((question) => question.method === method)
+      .map(({ params }) => params)
+      .filter(
+        (params) => method !== "getTxBySafeTxHash" || Object.is((params as any).safeTxHash, ID),
+      );
   return { asked, page, provider, request };
 });
 
