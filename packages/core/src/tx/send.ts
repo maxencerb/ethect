@@ -235,8 +235,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *   it before the prompt.
  * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
  *   `fields` sets both. It sends one transaction at a time, unless `Signer.Nonces` says more.
- * - A key signs and sends once more after "nonce too low", and sends again, with the same bytes,
- *   what the node forgot.
+ * - A key signs and sends once more after "nonce too low", once a block has another transaction at
+ *   that nonce. It sends again, with the same bytes, what the node forgot.
  * - The node is asked whether the first call has a contract: once, or three times when it has none.
  *
  * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or

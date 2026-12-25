@@ -224,13 +224,11 @@ describe("onSigned", () => {
   it.effect("a nonce that was used elsewhere: it has the one that is sent at the next", () => {
     const node = pool();
     const { saved, onSigned } = saving(node);
-    node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "nonce too low" : undefined);
+    // the signer read its count just before
+    node.state.count = 0;
+    node.use(0);
     return Effect.gen(function* () {
-      const sending = yield* Effect.forkChild(Tx.submit(payment, { fields: set, onSigned }));
-      yield* TestClock.adjust("2 seconds");
-      node.state.count = 1;
-      yield* TestClock.adjust("5 seconds");
-      yield* Fiber.join(sending);
+      yield* Tx.submit(payment, { fields: set, onSigned });
       assert.deepStrictEqual(
         saved.map(({ nonce }) => nonce),
         [0, 1],

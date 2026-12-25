@@ -210,7 +210,7 @@ export const sender = (
               return yield* Effect.interrupt;
             }
             left(kept(signed, raw, false, 0), limit !== undefined);
-            const { hash, doubt } = yield* deliver({ hash: signed, raw });
+            const { hash, doubt } = yield* deliver({ hash: signed, raw, from: address, nonce });
             const now = yield* Now.now;
             return { ...kept(hash, raw, doubt === undefined, now), hash, content, doubt };
           }),

@@ -36,6 +36,7 @@ interface Options {
  */
 const node = ({ mines = true, measures = "1 second", answers }: Options = {}) => {
   let [code, nonce] = [Delegation.toCode(simple7702.address), 0];
+  const refused = new Set<Hex.Hex>();
   const included: Array<{ readonly batch: boolean; readonly on: Hex.Hex }> = [];
   const include = (raw: Hex.Hex) => {
     const { transaction } = ok(Transaction.parseResult(raw));
@@ -71,9 +72,9 @@ const node = ({ mines = true, measures = "1 second", answers }: Options = {}) =>
             ),
             measures,
           );
-        // it has what was given up
+        // it has what was given up, and not what it refused
         case "eth_getTransactionByHash":
-          return Effect.succeed({ hash: first });
+          return Effect.sync(() => (refused.has(first!) ? null : { hash: first }));
         case "eth_getBlockByNumber":
           return Effect.succeed(null);
         case "eth_sendRawTransaction":
@@ -81,7 +82,7 @@ const node = ({ mines = true, measures = "1 second", answers }: Options = {}) =>
             () =>
               answers?.(ok(Transaction.parseResult(first!)).transaction) ??
               Effect.sync(() => include(first!)),
-          );
+          ).pipe(Effect.tapError(() => Effect.sync(() => refused.add(keccak256(first!)))));
         default:
           return Effect.fail(RpcError.fromWire({ code: -32601, message: `no method ${method}` }));
       }

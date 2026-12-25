@@ -766,7 +766,8 @@ describe("a request that is held, and refused", () => {
       const node = refusing(RpcError.fromWire({ code, message }), "insufficient funds");
       return Effect.gen(function* () {
         assert.include((yield* Effect.flip(go(held(send())))).message, "insufficient funds");
-        assert.strictEqual(node.count(HASH), 0);
+        // no answer is in doubt: it is looked for once, as after any refusal
+        assert.strictEqual(node.count(HASH), 1);
         assert.deepStrictEqual((yield* go(send())).nonces, [0]);
       }).pipe(node.provide, Effect.provide(Alice));
     });

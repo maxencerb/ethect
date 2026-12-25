@@ -430,8 +430,9 @@ export const send = (
 
 ### What a key does by itself
 
-- **"nonce too low" is signed and sent once more**, at the next nonce, when another program used
-  the key. The node is first asked whether it has the transaction.
+- **"nonce too low" is signed and sent once more**, at the next nonce, when a block has the
+  transaction of another program at that nonce. Without that proof,
+  [this one may be mined](/reference/signer/nonces/#nonce-too-low): the wait says so.
 - **Earlier transactions the node forgot are sent again**, with the same bytes, beside a send and in
   a wait. See [`Tx.Broadcast`](/reference/tx/broadcast/).
 
