@@ -1,9 +1,10 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { Signer, Transport, Tx } from "../../src/index.ts";
-import { type Left, Limit } from "../../src/internal/limit.ts";
+import { type Left, Limit, type Listener, muted } from "../../src/internal/limit.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { TestSigner } from "../../src/testing.ts";
+import { submitting, together } from "../../src/tx/submit.ts";
 import { Batching, chain as delegates } from "../delegation/kit.ts";
 import * as Smart from "../erc4337/kit.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -19,7 +20,7 @@ type Request = Transport.Transport["Service"]["request"];
 const sends = ["eth_sendRawTransaction", "eth_sendTransaction", "eth_sendUserOperation"];
 
 /** Submits, and gives the pending with what was said, and what left, in order. */
-const listened = (calls: Parameters<typeof Tx.submit>[0] & ReadonlyArray<unknown>) =>
+const listened = (calls: ReadonlyArray<Tx.Sendable>, atomic?: false) =>
   Effect.gen(function* () {
     const said: Array<Left | "it leaves"> = [];
     const recording =
@@ -28,11 +29,14 @@ const listened = (calls: Parameters<typeof Tx.submit>[0] & ReadonlyArray<unknown
         if (sends.includes(method)) said.push("it leaves");
         return request(method, params);
       };
-    const listener = {
-      leaves: (left: Left) => said.push(left) > 0,
+    const listener: Listener = {
+      isOver: () => false,
+      leaves: (left) => said.push(left) > 0,
       mined: () => {},
+      within: () => muted(listener),
     };
-    const pending = yield* Tx.submit(calls).pipe(
+    const step = yield* together(calls, {});
+    const pending = yield* submitting({ ...step, ...(atomic === false && { atomic }) }, {}).pipe(
       Effect.provideService(Limit, listener),
       Smart.betweenNode(recording),
     );
@@ -52,14 +56,7 @@ const one = [pay(bob.address, 1n)] as const;
 anvil("What a signer says before it sends", (it) => {
   it.effect("a key: the transactions so far, and the one that leaves", () =>
     Effect.gen(function* () {
-      const steps: Tx.Step<any, any> = {
-        _tag: "Calls",
-        calls,
-        atomic: false,
-        from: yield* Signer.address,
-        chainId: 31337,
-      };
-      const { said, pending } = yield* listened(steps as never);
+      const { said, pending } = yield* listened(calls, false);
       const left = said.flatMap((each, index) => (each === "it leaves" ? [said[index - 1]] : []));
       assert.deepStrictEqual(
         left.map((each) => (each as Tx.Transactions).hashes.length),

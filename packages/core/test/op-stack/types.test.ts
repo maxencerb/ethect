@@ -60,6 +60,7 @@ describe("deposits", () => {
         | Tx.Reverted<never>
         | Deposit.Missing
         | Deposit.Undelivered
+        | Tx.Lost
         | Tx.Unsupported
         | Transport.UnknownChain
         | Transport.Error,
@@ -79,7 +80,7 @@ describe("the end of a deposit", () => {
     >();
     const open = (error: Failure) => (Tx.isOutcome(error) ? undefined : error);
     expectTypeOf(open).returns.toEqualTypeOf<
-      Tx.Unsupported | Transport.UnknownChain | Transport.Error | undefined
+      Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Transport.Error | undefined
     >();
   });
 });

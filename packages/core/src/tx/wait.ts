@@ -476,6 +476,16 @@ const sourceOf = (pending: Hash.Hash | Pending, { calls: given, errors }: Option
     : { errors: [...Err.of(calls), ...(errors ?? [])] };
 };
 
+/**
+ * Waits for what was submitted, with options that are merged already, for as long as it takes. It
+ * is on a chain, and is waited for there: one read back from storage meets any transport.
+ */
+export const waitedFor = (pending: Pending, options: Options) =>
+  checkedDepth(options.confirmations).pipe(
+    Effect.andThen(onChain(pending.chainId, "What was submitted", "wait for it")),
+    Effect.andThen(settled(pending, sourceOf(pending, options), options)),
+  );
+
 /** Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. */
 export const wait: {
   <
@@ -544,21 +554,14 @@ export const wait: {
   // A signer is needed for a handle alone, which the signatures say.
   Effect.flatMap(Set, ({ confirmations, timeout }): Effect.Effect<any, any, any> => {
     const options: Options = merge({ confirmations, timeout }, given);
-    const source = sourceOf(pending, options);
     if (typeof pending !== "string") {
-      // it is on a chain, and is waited for there: one read back from storage meets any transport
-      const waiting = Effect.andThen(
-        onChain(pending.chainId, "What was submitted", "wait for it"),
-        settled(pending, source, options),
-      );
-      const waited = limited(waiting, options.timeout, ({ receipts }) =>
+      return limited(waitedFor(pending, options), options.timeout, ({ receipts }) =>
         Effect.fail(timedOut({ left: pending, receipts })),
       );
-      return Effect.andThen(checkedDepth(options.confirmations), waited);
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     const waiting = follow([{ hash: pending }], options.confirmations).pipe(
-      Effect.flatMap((ended) => judged(ended, source, () => ({}))),
+      Effect.flatMap((ended) => judged(ended, sourceOf(pending, options), () => ({}))),
       Effect.map(([receipt]) => receipt),
     );
     const waited = limited(waiting, options.timeout, ({ receipts }) =>

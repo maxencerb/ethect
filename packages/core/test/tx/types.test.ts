@@ -509,7 +509,7 @@ describe("Tx.isOutcome", () => {
   class TooMuch extends Err.make("TooMuch") {}
   const waiting: Effect.Effect<
     void,
-    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Transport.Error,
+    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.Error,
     Transport.Transport
   > = Effect.never;
 
@@ -523,7 +523,9 @@ describe("Tx.isOutcome", () => {
         return Effect.void;
       }),
     );
-    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<Tx.Lost | Transport.Error>();
+    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<
+      Tx.Lost | Tx.Unsupported | Transport.Error
+    >();
   });
 
   it("narrows in an if, a value of any type included", () => {

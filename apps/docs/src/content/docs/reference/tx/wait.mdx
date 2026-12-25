@@ -254,7 +254,7 @@ How deep the transactions must be.
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
 
 A number that is no whole number of at least 1 fails with a
-[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Confirmations`, before anything is asked.
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anything is asked.
 
 ### options.timeout (optional)
 
@@ -450,6 +450,7 @@ block the others do not ask again. With more than eight transactions waited for,
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | the `timeout` is no duration. Nothing was asked |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |

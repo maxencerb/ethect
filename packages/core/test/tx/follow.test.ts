@@ -1142,7 +1142,7 @@ describe("Tx.wait: when it looks", { concurrent: true }, () => {
         ]).pipe(node.provide, signer.provide, Effect.provide(once));
         for (const error of refused) {
           assert(error._tag === "TxUnsupported");
-          assert.deepStrictEqual(error.reason, { _tag: "Confirmations" });
+          assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
           assert.include(error.message, String(confirmations));
         }
         assert.deepStrictEqual([node.asked, writes], [[], []]);

@@ -31,7 +31,7 @@ import type * as Transport from "../transport/service.ts";
 import { looked } from "./contract.ts";
 import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { lone } from "../internal/beside.ts";
-import { Limit } from "../internal/limit.ts";
+import { isOurs, leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import { Synced } from "../internal/synced.ts";
 import { limited, timedOut } from "./limited.ts";
@@ -177,7 +177,6 @@ interface At {
 const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
   const signer = yield* Sender;
   yield* checked(signer, options.onSigned, sender(signer, options.from));
-  const limit = yield* Limit;
   const { receipts } = at;
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);
@@ -202,8 +201,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
       ),
       Effect.mapError(placed(step, { first, of }, receipts)),
     );
-    // of what is signed next, nothing left yet
-    limit?.leaves("nothing");
+    // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
+    if (!(signed instanceof TxUnsupported) || isOurs(signer)) yield* leaves("nothing");
     if (signed instanceof TxUnsupported) {
       yield* Effect.logDebug(
         `${step.calls.length} calls go one by one, and not as one: ${signed.message}`,
@@ -279,7 +278,7 @@ export const send: <
     const of = isCalls(input) ? input.length : 1;
     // the last one was mined as the time was over
     if (step !== undefined && first >= of) return Effect.succeed(receipts);
-    const failure = timedOut(reached, step);
+    const failure = timedOut(reached, step, first > 0);
     return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
   });
   const receipts = yield* raised(sending);

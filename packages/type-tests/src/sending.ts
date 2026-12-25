@@ -327,7 +327,7 @@ expectType<
     typeof faster,
     Effect.Effect<
       Tx.Transactions,
-      Signer.Rejected | Tx.Unsupported | Tx.Partial | Signer.Error | Node,
+      Signer.Rejected | Tx.Unsupported | Tx.Lost | Tx.Partial | Signer.Error | Node,
       Env
     >
   >

@@ -13,7 +13,7 @@ import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { TxUnsupported } from "../errors.ts";
+import { invalidOption, type TxUnsupported } from "../errors.ts";
 import type { WaitOptions } from "../Tx.ts";
 import { once } from "./shared.ts";
 
@@ -29,10 +29,11 @@ export const checkedDepth = (
   typeof confirmations === "string" || (Number.isInteger(confirmations) && confirmations >= 1)
     ? Effect.void
     : Effect.fail(
-        new TxUnsupported({
-          reason: { _tag: "Confirmations" },
-          message: `confirmations is ${confirmations}, and is a number of blocks: 1 or more, "safe" or "finalized"`,
-        }),
+        invalidOption(
+          "confirmations",
+          'a number of blocks, 1 or more, "safe" or "finalized"',
+          confirmations,
+        ),
       );
 
 /**

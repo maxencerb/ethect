@@ -51,7 +51,7 @@ import { Sender, type Signed } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { isOutcome, TxLost, TxOnceError, TxReverted, TxUnsupported } from "./errors.ts";
-import { limited, timedOut } from "./limited.ts";
+import { durationOf, limited, timedOut } from "./limited.ts";
 import * as Kept from "./once/kept.ts";
 import { Once } from "./once/service.ts";
 import { Options } from "./options.ts";
@@ -85,7 +85,7 @@ interface Sent {
 /** What is left of a time limit that begins here, each time it is asked. */
 const leftOf = Effect.fnUntraced(function* (timeout: Duration.Input | undefined) {
   if (timeout === undefined) return Effect.succeed(undefined);
-  const end = (yield* Now.now) + Duration.toMillis(timeout);
+  const end = (yield* Now.now) + Duration.toMillis(yield* durationOf(timeout));
   return Effect.map(Now.now, (now) => Duration.millis(Math.max(0, end - now)));
 });
 

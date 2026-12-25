@@ -33,7 +33,7 @@ import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
 import { listed } from "../internal/fields.ts";
-import { leaves, relaying } from "../internal/limit.ts";
+import { asking, own, relaying } from "../internal/limit.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
@@ -101,9 +101,6 @@ const isExecution = (call: Call.Encoded): call is Execution => call.to !== undef
 const together = (pending: Tx.Pending): Tx.Pending =>
   pending._tag === "Transactions" ? { ...pending, atomic: true } : pending;
 
-/** What the sender says of a call it sends as it is given. */
-const itsOwn = relaying((left) => left);
-
 /** What an account that has code of its own, and not that of the delegate, says. */
 const taken = (from: Address.Address, code: Hex.Hex, { address }: Delegate) =>
   refused(
@@ -164,7 +161,7 @@ const through = (
     return yield* Turns.batched(
       yield* Counter.of(request.from, request.chainId),
       { delegate: delegate.address, takes },
-      sender.submit(takes ? { ...request, delegate: asked } : request),
+      asking(sender, "submit", takes ? { ...request, delegate: asked } : request),
     );
   });
 
@@ -220,7 +217,7 @@ const through = (
   const itself = Effect.fnUntraced(function* (request: Request, call: Execution) {
     const asked = yield* delegation(request);
     if (asked !== undefined) yield* able(request.chainId, yield* asOne([call]));
-    return yield* itsOwn(carried(request, asked));
+    return yield* carried(request, asked);
   });
 
   const batch = Effect.fnUntraced(function* (request: Request, change: Turns.Change | undefined) {
@@ -268,7 +265,7 @@ const through = (
       Effect.zipWith(sender.capabilities(account, chainId), holds(account), (can, holds) =>
         holds ? { ...can, atomic: "supported" as const } : can,
       ),
-    submit: (request) => {
+    submit: own((request) => {
       const { atomic, calls, chainId, from } = request;
       const [first] = calls;
       const isItself = first?.to === from && first.data !== "0x";
@@ -281,22 +278,17 @@ const through = (
         );
       // one call that names what the account runs is sent as it is
       if (calls.length > 1 ? !atomic : !isItself || change !== undefined) {
-        const sending = sender.submit(request);
+        const sending = asking(sender, "submit", request);
         return change === undefined ? sending : inTurn(sending);
       }
       return Effect.flatMap(holds(from), (holds) =>
         !holds
-          ? sender.submit(request)
-          : Effect.andThen(
-              leaves("nothing"),
-              inTurn(
-                calls.length > 1
-                  ? batch(request, change)
-                  : itself(request, { ...first!, to: from }),
-              ),
+          ? asking(sender, "submit", request)
+          : inTurn(
+              calls.length > 1 ? batch(request, change) : itself(request, { ...first!, to: from }),
             ),
       );
-    },
+    }),
   };
 };
 

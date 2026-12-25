@@ -304,6 +304,6 @@ it("onSigned: a send fails and needs as it does", () => {
   const plain = Effect.succeed({} as Tx.Pending).pipe(Effect.flatMap(Tx.cancel));
   expectTypeOf<Effect.Services<typeof plain>>().toEqualTypeOf<Needs>();
   expectTypeOf<Effect.Error<typeof plain>>().toEqualTypeOf<
-    Signer.Rejected | Tx.Unsupported | Tx.Partial | Signer.Error | Transport.Error
+    Signer.Rejected | Tx.Unsupported | Tx.Lost | Tx.Partial | Signer.Error | Transport.Error
   >();
 });

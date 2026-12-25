@@ -126,15 +126,13 @@ export interface Fields {
     | undefined;
 }
 
-/**
- * Who the cost is for, and what is already decided of the transactions. `From` says whether the
- * sender is given: the signer is asked for it otherwise.
- */
-export interface EstimateOptions<
-  From extends Address.Address | undefined = Address.Address | undefined,
-> {
-  /** The sender of every call. Default the one of `Tx.from`, else the first account of the signer. */
-  readonly from?: From;
+/** Who the cost is for, and what is already decided of the transactions. */
+export interface EstimateOptions {
+  /**
+   * The sender of every call. Default the one of `Tx.from`, else the first account of the signer.
+   * With it here, no signer is needed.
+   */
+  readonly from?: Address.Address | undefined;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
@@ -239,7 +237,7 @@ export interface WaitOptions<
   readonly timeout?: Duration.Input;
 }
 
-/** What {@link speedUp} and {@link cancel} pay. */
+/** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
 export interface ReplaceOptions {
   /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
   readonly limit?: bigint;
@@ -248,6 +246,11 @@ export interface ReplaceOptions {
    * what the node suggests when that is more.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
+  /**
+   * How long it may take. No limit by default. Then it fails with a {@link Lost} `TimedOut`: its
+   * `pending` has what was sent before, and what may have left in its place. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
@@ -599,18 +602,29 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
 export const GasMargin: Context.Reference<number> = gasMargin;
 
 /**
- * How calls are simulated. `From` says whether the sender is given: the signer is asked for it
- * otherwise. `Method` says whether the node measures the gas.
+ * `Options` as they were given, `O`: the parameter of a function whose result depends on what is in
+ * them. What is no option is refused, at any depth. A `from` that may be left out is not one that
+ * is there: the signer is needed then.
  */
-export interface SimulateOptions<
-  From extends Address.Address | undefined = Address.Address | undefined,
-  Method extends "override" | "simulateV1" | undefined = "override" | "simulateV1" | undefined,
-> {
+export type Given<Options, O> = Options &
+  // of each option that may be given, where one of several is
+  (O extends Options
+    ? {
+        readonly [K in keyof O]: K extends keyof Options
+          ? K extends "from" | "method" | "metadata"
+            ? O[K]
+            : unknown
+          : never;
+      }
+    : O);
+
+/** How calls are simulated. */
+export interface SimulateOptions {
   /**
    * The sender of every call. Default the one of `Tx.from`, else the first account of the signer,
    * as for `Tx.send`. With it here, no signer is needed.
    */
-  readonly from?: From;
+  readonly from?: Address.Address | undefined;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
   /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
@@ -629,7 +643,7 @@ export interface SimulateOptions<
    * Default: `"override"` for a sender without code, `"simulateV1"` for a sender with code or
    * a node that refuses the override, and a plain `eth_call` for one call.
    */
-  readonly method?: Method;
+  readonly method?: "override" | "simulateV1";
 }
 
 /**
@@ -648,10 +662,7 @@ export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undef
 }
 
 /** How calls are previewed. */
-export interface PreviewOptions<
-  Metadata extends boolean = boolean,
-  From extends Address.Address | undefined = Address.Address | undefined,
-> extends Omit<SimulateOptions<From>, "method"> {
+export interface PreviewOptions extends Omit<SimulateOptions, "method"> {
   /** Whose balances and approvals are read. Default: the sender. */
   readonly account?: Address.Address;
   /**
@@ -660,7 +671,7 @@ export interface PreviewOptions<
    */
   readonly tokens?: ReadonlyArray<Address.Address>;
   /** Also reads the `symbol` and the `decimals` of the tokens, in the same request. */
-  readonly metadata?: Metadata;
+  readonly metadata?: boolean;
 }
 
 /**

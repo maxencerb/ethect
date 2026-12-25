@@ -203,7 +203,7 @@ describe("Tx.simulate: what a node answers", () => {
       assert.instanceOf(missing, Tx.Reverted);
       assert.strictEqual(
         missing.message,
-        `set(7) at ${probe} reverted without data: there may be no such function there`,
+        `set(7) at ${probe} reverted without data: there may be no such function there, or it refuses without saying why`,
       );
       // ether sent with no data calls no function
       const ether = yield* Effect.flip(

@@ -335,7 +335,7 @@ anvil("Tx.simulate", (it) => {
         { to: probe, data: Probe.pay(), value: 3n },
         { to: teller, data: Teller.codeSize() },
       ] as const;
-      const options: Tx.SimulateOptions<Address.Address> = {
+      const options: Tx.SimulateOptions & { readonly from: Address.Address } = {
         from: sender,
         // what else is put on the sender stays next to the executor: the ether it pays with
         stateOverride: { [sender]: { balance: 3n, stateDiff: { "0x1": "0x2" } } },

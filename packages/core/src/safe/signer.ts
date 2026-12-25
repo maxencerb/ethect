@@ -31,7 +31,7 @@ import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
-import { leaves, relaying } from "../internal/limit.ts";
+import { leaves, own, relaying } from "../internal/limit.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -397,17 +397,16 @@ const build = Effect.fnUntraced(function* (
           all: {},
         } as const),
       replace: irreplaceable("its owners reject it on the page of the Safe"),
-      submit: (request) =>
+      submit: own((request) =>
         submit(request).pipe(
           Semaphore.withPermit(turn),
-          // also while it waits for its turn
-          (submitting) => Effect.andThen(leaves("nothing"), submitting),
           Effect.catchTag("AbiError", ({ message }) =>
             Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),
           ofSafe,
           Effect.provide(around),
         ),
+      ),
       status: (handle) => Effect.provide(ofSigner(status(handle)), around),
       signTransaction: () =>
         Effect.fail(

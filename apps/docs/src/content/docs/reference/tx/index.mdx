@@ -87,6 +87,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
+| [`Tx.Given`](/reference/tx/estimate/#optionsfrom-optional) | type | Options as they were given to `Tx.simulate`, `Tx.estimate` or `Tx.preview`: whether `from` is there says whether a signer is needed. |
 | [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |
 | [`Tx.PreviewOptions`](/reference/tx/preview/#parameters) | type | `account`, `tokens` and `metadata`, with the options of `Tx.simulate`, but for `method`. |
 | [`Tx.Preview`](/reference/tx/preview/#returns) | type | What previewed calls did: `changes`, `approvals` and `unread`, with `results` and `gas`. |
