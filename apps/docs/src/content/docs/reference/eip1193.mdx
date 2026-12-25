@@ -306,7 +306,9 @@ Which wallets hear of it:
 | one made with [`Eip1193.make`](/reference/eip1193/make/) | Its effects read it: `yield* Eip1193.Deadline`. |
 | a browser wallet | Nothing: EIP-1193 has no place for it. The prompt stays open. |
 
-It ends no wait by itself: add `Effect.timeout` to stop your program at the same time.
+It ends no wait by itself: add `Effect.timeout` to stop your program at the same time. The `timeout` of
+[`Tx.send`](/reference/tx/send/#a-time-limit) and of
+[`Siwe.signIn`](/reference/siwe/sign-in/#a-time-limit) does both.
 
 ## Error
 

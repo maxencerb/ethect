@@ -15,6 +15,7 @@ export class WalletConnect extends Context.Service<
     readonly connect: (
       options?: ConnectOptions,
     ) => Effect.Effect<Pairing, WalletConnectError | RelayError>;
+    /** The first time, it waits for what became of a code of an earlier page: 5 seconds at most. */
     readonly sessions: Effect.Effect<ReadonlyArray<Session>, WalletConnectError>;
     /** The list now, and again each time a session is made, changed or ended. */
     readonly changes: Stream.Stream<ReadonlyArray<Session>>;

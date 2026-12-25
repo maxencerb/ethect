@@ -8,9 +8,10 @@ import type { Fields } from "./Siwe.ts";
 export class SiweMalformed extends Data.TaggedError("SiweMalformed")<{
   /**
    * The field that is not as EIP-4361 writes it. `"message"`: the lines around the fields, or
-   * the text as a whole. `"signature"`: what came with it is no signature.
+   * the text as a whole. `"signature"`: what came with it is no signature. `"timeout"`: the one of
+   * `Siwe.signIn` is no duration.
    */
-  readonly field: keyof Fields | "version" | "message" | "signature";
+  readonly field: keyof Fields | "version" | "message" | "signature" | "timeout";
   readonly message: string;
 }> {}
 

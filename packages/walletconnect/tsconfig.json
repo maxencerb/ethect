@@ -6,6 +6,7 @@
     "paths": {
       "@ethect/core": ["../core/src/index.ts"],
       "@ethect/core/chains": ["../core/src/chains.ts"],
+      "@ethect/core/siwe": ["../core/src/siwe.ts"],
       "@ethect/core/testing": ["../core/src/testing.ts"],
       "@ethect/core/Abi": ["../core/src/abi/Abi.ts"],
       "@ethect/core/Address": ["../core/src/primitives/Address.ts"],
