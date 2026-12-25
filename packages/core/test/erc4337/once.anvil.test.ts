@@ -22,7 +22,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { fromLayer } from "../../src/transport/connector.ts";
 import { Token } from "../contract/definitions.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import {
   aheadOfTime,

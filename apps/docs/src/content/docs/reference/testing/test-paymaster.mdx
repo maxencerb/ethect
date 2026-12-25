@@ -81,7 +81,9 @@ a service refuses: nobody signs, and nothing is sent.
 
 - **The first operation adds one transaction**, and one block: it leaves 10 ETH in the entry point, from
   the last account of the node. It does so again when less than 1 ETH is left, or after `Evm.revert`.
-- **The contract pays for anybody.** It checks nothing, so it is for a test node only.
+- **The contract pays for anybody.** It checks nothing, so it is for a test node only. That of a
+  service refuses an operation that was changed after it was sponsored, or that comes too late: this
+  one pays.
 - **It takes no token.** To test a paymaster that is paid in USDC, use the contract of your service on a
   fork.
 

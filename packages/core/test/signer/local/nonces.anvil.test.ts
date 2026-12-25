@@ -18,7 +18,7 @@ import * as Chain from "../../harness/chain.ts";
 import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
 import * as Leased from "../../harness/leased.ts";
-import { hurry } from "./hurry.ts";
+import { hurry } from "../../harness/hurry.ts";
 import {
   Alice,
   alice,

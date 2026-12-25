@@ -543,7 +543,8 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 ## Test it
 
 `SafeQueue.memory` plays the service, and the real contracts of Safe play the Safe. A
-[fork](/reference/testing/anvil-node/) of a chain has them, so a test makes a Safe of its own there.
+[fork](/reference/testing/anvil-node/) of a chain has them, and so has a fresh anvil after
+[`AnvilNode.placeSafe`](/reference/testing/place-safe/): so a test makes a Safe of its own there.
 
 ```ts
 import { Effect } from "effect";

@@ -27,11 +27,11 @@ import { TestSafe } from "@ethect/core/testing";
 The app keeps its layers, with `page.layer` in place of
 [`SafeApp.layer()`](/reference/safe/app/layer/). Here two owners have to sign.
 
-```ts title="payment.test.ts" collapse={1-22} {26-28,33,40-41}
+```ts title="payment.test.ts" collapse={1-18} {22-24,29,36-37}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Block, Connection, Signer, Transport, Tx } from "@ethect/core";
+import { Block, Connection, Signer, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { SafeApp } from "@ethect/core/safe";
@@ -39,11 +39,7 @@ import { AnvilNode, TestSafe } from "@ethect/core/testing";
 
 // A fresh anvil per test, asked for new blocks every 10 ms.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 const quickly = Effect.provideService(Block.Interval, "10 millis");
 

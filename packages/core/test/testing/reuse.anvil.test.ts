@@ -2,6 +2,8 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
+import { execFileSync } from "node:child_process";
 import { Address, type Hex, Transport } from "../../src/index.ts";
 import { Anvil, Eth, Evm, Txpool } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -9,8 +11,7 @@ import * as Leased from "../harness/leased.ts";
 import { alone } from "../harness/transports.ts";
 
 /** Runs `effect` over HTTP against the node at `url`. */
-const over = (url: string) =>
-  Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer)));
+const over = (url: string) => Effect.provide(alone(Transport.http(url)));
 
 const [alice, bob, carol] = [
   "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
@@ -135,6 +136,11 @@ const thrownAway = {
     Anvil.reset(),
     Anvil.impersonateAccount(stranger),
   ),
+  // the first two requests are those that clean a node
+  "sets the base fee, resets the node, then does more": Effect.andThen(
+    Effect.andThen(Anvil.setNextBlockBaseFeePerGas(5n), Anvil.reset()),
+    Anvil.impersonateAccount(stranger),
+  ),
   "loads a state": Effect.flatMap(Anvil.dumpState(), Anvil.loadState),
   "silences the node": Effect.andThen(
     Anvil.setLoggingEnabled(false),
@@ -142,46 +148,130 @@ const thrownAway = {
   ),
 } as const;
 
+/** The process of the node at `url`, sent a signal. */
+const signal = (url: string, name: "KILL" | "STOP") =>
+  Effect.sync(() => {
+    const listens = `-iTCP:${new URL(url).port}`;
+    const pid = execFileSync("lsof", ["-t", "-sTCP:LISTEN", listens], { encoding: "utf8" }).trim();
+    process.kill(Number(pid), `SIG${name}`);
+  });
+
 /** What a node that has just started shows. */
 class Fresh extends Context.Service<Fresh, Effect.Success<typeof seen>>()("test/Fresh") {}
 const Started = Layer.effect(Fresh)(
   Effect.scoped(Effect.flatMap(AnvilNode.make(start), ({ httpUrl }) => over(httpUrl)(seen))),
 ).pipe(Layer.provide(NodeServices.layer), Layer.orDie);
 
-layer(Started, { excludeTestServices: true, concurrent: true })("a leased anvil", (it) => {
-  const does = [
-    ...Object.entries(takenBack).map(([name, effect]) => ({ name, effect, isKept: true })),
-    ...Object.entries(thrownAway).map(([name, effect]) => ({ name, effect, isKept: false })),
-  ].map((what, index) => ({ ...what, index })) as ReadonlyArray<{
-    readonly index: number;
-    readonly name: string;
-    readonly effect: Effect.Effect<unknown, { readonly message: string }, Transport.Transport>;
-    readonly isKept: boolean;
-  }>;
+layer(Started, { excludeTestServices: true, concurrent: true })(
+  "an anvil that is used again",
+  (it) => {
+    const does = [
+      ...Object.entries(takenBack).map(([name, effect]) => ({ name, effect, isKept: true })),
+      ...Object.entries(thrownAway).map(([name, effect]) => ({ name, effect, isKept: false })),
+    ].map((what, index) => ({ ...what, index })) as ReadonlyArray<{
+      readonly index: number;
+      readonly name: string;
+      readonly effect: Effect.Effect<unknown, { readonly message: string }, Transport.Transport>;
+      readonly isKept: boolean;
+    }>;
 
-  it.effect.each(does)("is a new one after a test that $name", ({ index, effect, isKept }) =>
-    Effect.gen(function* () {
-      // options that only this test has: nobody else leases its node in between
-      const lease = Leased.make({ ...start, startTimeout: 30_000 + index });
-      const used = yield* Effect.scoped(
-        Effect.tap(lease, ({ httpUrl }) => effect.pipe(over(httpUrl))),
-      );
-      const leased = yield* lease;
-      assert.strictEqual(leased.httpUrl === used.httpUrl, isKept);
-      assert.deepStrictEqual(yield* seen.pipe(over(leased.httpUrl)), yield* Fresh);
-    }),
-  );
+    it.effect.each(does)("is a new one after a test that $name", ({ index, effect, isKept }) =>
+      Effect.gen(function* () {
+        // options that only this test has: nobody else leases its node in between
+        const lease = Leased.make({ ...start, startTimeout: 30_000 + index });
+        const used = yield* Effect.scoped(
+          Effect.tap(lease, ({ httpUrl }) => effect.pipe(over(httpUrl))),
+        );
+        const leased = yield* lease;
+        assert.strictEqual(leased.httpUrl === used.httpUrl, isKept);
+        assert.deepStrictEqual(yield* seen.pipe(over(leased.httpUrl)), yield* Fresh);
+      }),
+    );
 
-  it.effect("mines at the time of the clock, however old the node is", () =>
-    Effect.gen(function* () {
-      const lease = Leased.make({ startTimeout: "31 seconds" });
-      const used = yield* Effect.scoped(lease);
-      // reset, the clock of a node starts again when the node did: this one is two seconds old
-      yield* Effect.sleep("2100 millis");
-      const { httpUrl } = yield* lease;
-      assert.strictEqual(httpUrl, used.httpUrl);
-      // how far its clock is from the one of the machine, in whole seconds
-      assert.oneOf(yield* Anvil.increaseTime(0).pipe(over(httpUrl)), [-1, 0]);
-    }),
-  );
-});
+    it.effect("mines at the time of the clock, however old the node is", () =>
+      Effect.gen(function* () {
+        const lease = Leased.make({ startTimeout: "31 seconds" });
+        const used = yield* Effect.scoped(lease);
+        // reset, the clock of a node starts again when the node did: this one is two seconds old
+        yield* Effect.sleep("2100 millis");
+        const { httpUrl } = yield* lease;
+        assert.strictEqual(httpUrl, used.httpUrl);
+        // how far its clock is from the one of the machine, in whole seconds
+        assert.oneOf(yield* Anvil.increaseTime(0).pipe(over(httpUrl)), [-1, 0]);
+      }),
+    );
+
+    it.effect("is another one after a test that killed it, or that it no longer answers", () =>
+      Effect.gen(function* () {
+        for (const [index, name] of (["KILL", "STOP"] as const).entries()) {
+          const lease = Leased.make({ startTimeout: 32_000 + index });
+          const used = yield* Effect.scoped(
+            Effect.tap(lease, ({ httpUrl }) => signal(httpUrl, name)),
+          );
+          const { httpUrl } = yield* lease;
+          assert.notStrictEqual(httpUrl, used.httpUrl);
+          assert.strictEqual(yield* Eth.blockNumber().pipe(over(httpUrl)), 0n);
+        }
+      }),
+    );
+
+    it.effect(
+      "is put back on a clock that stands still, and with a fetch that answers nothing",
+      () =>
+        Effect.gen(function* () {
+          const lease = Leased.make({ startTimeout: "33 seconds" });
+          const used = yield* Effect.scoped(lease);
+          const again = yield* lease.pipe(
+            Effect.provide(TestClock.layer()),
+            Effect.provideService(FetchHttpClient.Fetch, () => new Promise(() => {})),
+          );
+          assert.strictEqual(again.httpUrl, used.httpUrl);
+        }),
+    );
+
+    it.effect("keeps the arguments it was started with", () =>
+      Effect.gen(function* () {
+        const args = ["--accounts", "12", "--balance", "5", "--gas-limit", "50000000"];
+        const lease = Leased.make({ args });
+        const look = Effect.gen(function* () {
+          yield* Eth.sendTransactionSync({ from: alice, to: stranger, value: 1n });
+          const [accounts, balance, block] = yield* Effect.all([
+            Eth.accounts(),
+            Eth.getBalance(bob, "latest"),
+            Eth.getBlockByNumber("latest", false),
+          ]);
+          return [accounts.length, balance, block!.gasLimit, block!.number, block!.baseFeePerGas];
+        });
+        const used = yield* Effect.scoped(
+          Effect.flatMap(lease, ({ httpUrl }) =>
+            Effect.map(over(httpUrl)(look), (seen) => ({ httpUrl, seen })),
+          ),
+        );
+        const { httpUrl } = yield* lease;
+        assert.strictEqual(httpUrl, used.httpUrl);
+        assert.deepStrictEqual(used.seen.slice(0, 4), [12, 5n * 10n ** 18n, 50_000_000n, 1n]);
+        assert.deepStrictEqual(yield* over(httpUrl)(look), used.seen);
+      }),
+    );
+
+    it.effect("is one of its own with an argument that a reset does not keep", () =>
+      Effect.gen(function* () {
+        const lease = Leased.make({ args: ["--block-time", "60"] });
+        const used = yield* Effect.scoped(lease);
+        assert.notStrictEqual((yield* lease).httpUrl, used.httpUrl);
+      }),
+    );
+
+    it.effect("goes to one test at a time", () =>
+      Effect.gen(function* () {
+        const lease = Leased.make({ startTimeout: "34 seconds" });
+        const ports = Effect.map(Effect.all([lease, lease]), (nodes) =>
+          nodes.map(({ httpUrl }) => httpUrl).sort(),
+        );
+        const first = yield* Effect.scoped(ports);
+        assert.notStrictEqual(first[0], first[1]);
+        assert.deepStrictEqual(yield* ports, first);
+      }),
+    );
+  },
+);

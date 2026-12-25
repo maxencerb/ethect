@@ -66,4 +66,11 @@ Of several, the person picks the last one that was made for the domain.
 - **Type:** `string`
 - **Default:** `"https://example.com"`
 
-The page the passkeys sign on. A contract that checks the origin reads this one.
+The page the passkeys sign on. A contract that checks the origin reads this one. A passkey of another
+domain, with `rpId`, fails with a `Signer.Error`, as in a browser.
+
+## Unlike a browser
+
+- **The passkeys are gone with the layer.** A browser and its account keep them.
+- **A page needs no HTTPS.** A browser has no passkeys on a page without it.
+- **Any domain above that of the page is taken**, `com` too, which a browser refuses.
