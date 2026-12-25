@@ -68,13 +68,17 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
 | one plain transfer to an account that exists, estimated at 21,000 | 21,000: it runs nothing. On Arbitrum it is estimated above that, and gets the margin |
 | several calls: what `eth_simulateV1` says each used | half as much again: a fourth for the refund a call may have had, then the fifth |
 | several calls on a chain that runs the Glamsterdam fork, when one needs more than that | the limit it passes with when simulated again, and the margin: [why](/reference/tx/simulate/#under-the-hood) |
-| the limit would be above 16,777,216 (2^24), or above the limit of the block | that bound |
+| the limit would be above 16,777,216 (2^24), or above the limit of the block | that bound. On a chain that runs the Glamsterdam fork, the limit of the block alone |
 | the gas measured is above 2^24 already | the margin, up to the limit of the block alone |
 | `gas` is set | that `gas` |
 
 2^24 is the most gas a transaction may have on Ethereum
-([EIP-7825](https://eips.ethereum.org/EIPS/eip-7825)). Arbitrum, Polygon and Monad have no such
-rule. A call measured above 2^24 is on one of them. For a call between 14 million and 2^24 nothing
+([EIP-7825](https://eips.ethereum.org/EIPS/eip-7825)). Since the Glamsterdam fork it is the most a
+transaction may run with. The state it adds comes on top
+([EIP-8037](https://eips.ethereum.org/EIPS/eip-8037)), so its limit may be higher. The header of a
+block says whether its chain runs the fork.
+
+Arbitrum, Polygon and Monad have no such rule. A call measured above 2^24 is on one of them. For a call between 14 million and 2^24 nothing
 says which chain it is on: it gets 2^24 at most, which is less than a fifth more. Set its `gas` on
 such a chain.
 
