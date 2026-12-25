@@ -8,8 +8,8 @@ import { AccountCallers, Files, Trace } from '~/components/docs';
 Your account keeps its address, its key and its tokens, and runs a contract that you wrote (EIP-7702). `Tx.send` then
 sends several calls as one transaction, and a paymaster can pay for them.
 
-You need a private key, the URL of a node and a [Foundry](https://getfoundry.sh) project. For several calls and nothing
-else, [a public contract](/guides/batch-from-a-key/) is enough.
+You need [Foundry](https://getfoundry.sh). For several calls and nothing else, [a public
+contract](/guides/batch-from-a-key/) is enough.
 
 ## 1. Define
 
@@ -51,19 +51,20 @@ contract MyAccount is
     }
 }
 ```
-```ts title="my-account.ts"
-import { Address, Delegation, Deploy, Hash } from "@ethect/core";
+```ts title="contract.ts"
+import { Deploy, Hash } from "@ethect/core";
 import artifact from "../out/MyAccount.sol/MyAccount.json" with { type: "json" };
 
-/** Its deployment, at one address on every chain. */
+/** The same address on every chain. New code, or a new text, has another. */
 export const deployment = Deploy.parse([], artifact.bytecode.object)().pipe(
   Deploy.deterministic(Hash.keccak256Utf8("my account v1")),
 );
+```
+```ts title="my-account.ts"
+import { Address, Delegation } from "@ethect/core";
 
-/** What the account runs, at the address that `deploy.ts` prints. */
-export const Mine = Delegation.erc7821(
-  Address.makeUnsafe("0x15b59E9720d1E387b0997aBbF64D186DF74F88A9"),
-);
+/** What the account runs: the address that `deploy.ts` prints for you. */
+export const Mine = Delegation.erc7821(Address.makeUnsafe("0x…"));
 ```
 </Files>
 
@@ -98,20 +99,26 @@ export const deposit = (amount: bigint) =>
 With `App`, the account pays for its gas. With `Sponsored`, a paymaster does, and the key holds no ether.
 
 <Files>
+```ts title="key.ts"
+import { Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+export const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+export const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
+);
+```
 ```ts title="app.ts"
 import { Layer } from "effect";
-import { Delegation, Signer, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+import { Delegation } from "@ethect/core";
+import { Key, Node } from "./key.ts";
 import { Mine } from "./my-account.ts";
 
-export const App = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(Delegation.batching(Mine)),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+export const App = Layer.merge(Key.pipe(Delegation.batching(Mine)), Node);
 ```
 ```ts title="sponsored.ts"
 import { Layer } from "effect";
-import { Signer, Transport } from "@ethect/core";
+import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import {
   Bundler,
@@ -119,49 +126,30 @@ import {
   Paymaster,
   SmartAccount,
 } from "@ethect/core/erc4337";
+import { Key, Node } from "./key.ts";
 import { Mine } from "./my-account.ts";
 
-// a service that sends and pays, for entry point 0.9
+// It sends and pays. It has to serve entry point 0.9: the version of the
+// contract that runs what is signed, and the one of OpenZeppelin's `Account`.
 const service = mainnet.pipe(Transport.httpFromEnv("SERVICE_URL"));
 
-/**
- * In place of `App`. The entry point is the one of OpenZeppelin's `Account`.
- */
 export const Sponsored = SmartAccount.sponsored(
   SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
 ).pipe(
-  Layer.provide([
-    Signer.privateKeyFromEnv("PRIVATE_KEY"),
-    Paymaster.layer(service),
-    Bundler.layer(service),
-  ]),
-  Layer.provideMerge(
-    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-  ),
+  Layer.provide([Key, Paymaster.layer(service), Bundler.layer(service)]),
+  Layer.provideMerge(Node),
 );
-```
-```ts title="deploy.ts"
-import { Effect } from "effect";
-import { Deploy, Tx } from "@ethect/core";
-import { App } from "./app.ts";
-import { deployment } from "./my-account.ts";
-
-// Once on each chain. Run again, it sends nothing.
-const deploy = Deploy.find(deployment).pipe(
-  Effect.catchTag("NotDeployed", () =>
-    Tx.send(deployment).pipe(Effect.andThen(Deploy.address(deployment))),
-  ),
-);
-
-console.log(await deploy.pipe(Effect.provide(App), Effect.runPromise));
 ```
 ```ts title="main.ts"
 import { Effect } from "effect";
 import { App } from "./app.ts";
 import { deposit } from "./deposit.ts";
 
-const hash = await deposit(100_000_000n) // 100 USDC
-  .pipe(Effect.provide(App), Effect.runPromise);
+const hash = await deposit(100_000_000n).pipe(
+  // or `Sponsored`, once SERVICE_URL is set
+  Effect.provide(App),
+  Effect.runPromise,
+);
 console.log(`Deposited: ${hash}`);
 ```
 </Files>
@@ -179,25 +167,70 @@ The first send makes the account run the contract, in the same transaction. This
 
 ## Run it
 
-The contract goes in `src`, and the programs in `scripts`. Set `libs = ["lib", "node_modules"]` in `foundry.toml`, then:
+```sh
+forge init my-account && cd my-account
+npm init -y && npm pkg set type=module
+npm install @ethect/core@alpha effect @openzeppelin/contracts@5.6.1
+```
+
+The contract goes in `src/`, and the programs in `script/`. In `foundry.toml`, set `libs = ["lib", "node_modules"]`. Two more
+programs give a new key its money, and deploy:
+
+<Files>
+```ts title="fund.ts"
+import { Effect } from "effect";
+import { Address, Signer } from "@ethect/core";
+import { Anvil } from "@ethect/core/rpc";
+import { Key, Node } from "./key.ts";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const fund = Effect.gen(function* () {
+  const me = yield* Signer.address;
+  yield* Anvil.setBalance(me, 10n ** 18n); // 1 ether
+  yield* Anvil.dealERC20(me, USDC, 200_000_000n); // 200 USDC
+});
+
+await fund.pipe(Effect.provide([Key, Node]), Effect.runPromise);
+```
+```ts title="deploy.ts"
+import { Effect } from "effect";
+import { Deploy, Tx } from "@ethect/core";
+import { deployment } from "./contract.ts";
+import { Key, Node } from "./key.ts";
+
+// Once on each chain. Run again, it sends nothing.
+const deploy = Deploy.find(deployment).pipe(
+  Effect.catchTag("NotDeployed", () =>
+    Tx.send(deployment).pipe(Effect.andThen(Deploy.address(deployment))),
+  ),
+);
+
+console.log(await deploy.pipe(Effect.provide([Key, Node]), Effect.runPromise));
+```
+</Files>
+
+Try it on a copy of Ethereum first:
 
 ```sh
-npm install @ethect/core@alpha effect @openzeppelin/contracts@5.6.1
+anvil --fork-url https://ethereum-rpc.publicnode.com # in another terminal
+
 forge build
-export RPC_URL=https://… PRIVATE_KEY=0x…
-node scripts/deploy.ts # write what it prints in my-account.ts
-node scripts/main.ts
+export RPC_URL=http://127.0.0.1:8545 PRIVATE_KEY=0x$(openssl rand -hex 32)
+node script/fund.ts
+node script/deploy.ts # write what it prints in my-account.ts
+node script/main.ts
 ```
 
 ```text
-0x0553297b458277476d52f2f782f4c4c340043e1e
-Deposited: 0xa027be1a01c6e3e63e37783e44acaf3bb4808e41e65501df34b979c90458a997
+0xc18d8e27d22ef6e3801b7af0151411ef3a88ddf8
+Deposited: 0x7135b19bb8b1a239aa63b7ace5994ec5f597518abb341be0ae2721e6a6c6694b
 ```
 
 ## Variations
 
-**A second key, with a limit.** A bot spends 100 USDC a day from your account, and a thief of its key no more than that.
-`allow` runs with `App`, and `pay` with the key of the bot alone.
+**A second key, with a limit.** A bot spends 12 USDC a day from your account, and a thief of its key no more than that. It
+is another contract, so `contract.ts` changes, and `move.ts` has the account run the new one:
 
 <Files>
 ```solidity title="BotAccount.sol"
@@ -239,6 +272,24 @@ contract BotAccount is MyAccount layout at
     }
 }
 ```
+```ts title="contract.ts"
+import { Deploy, Hash } from "@ethect/core";
+import artifact from "../out/BotAccount.sol/BotAccount.json" with { type: "json" };
+
+export const deployment = Deploy.parse([], artifact.bytecode.object)().pipe(
+  Deploy.deterministic(Hash.keccak256Utf8("bot account v1")),
+);
+```
+```ts title="move.ts"
+import { Effect } from "effect";
+import { Delegation } from "@ethect/core";
+import { App } from "./app.ts";
+import { Mine } from "./my-account.ts";
+
+const move = Delegation.set(Mine.address);
+
+await move.pipe(Effect.provide(App), Effect.runPromise);
+```
 ```ts title="bot.ts"
 import { Effect } from "effect";
 import { Abi, type Address, Amount, Erc20, Ev, Signer, Tx } from "@ethect/core";
@@ -279,31 +330,59 @@ export const pay = (
     ),
   );
 ```
+```ts title="try-bot.ts"
+import { Effect, Layer } from "effect";
+import { Address, Signer } from "@ethect/core";
+import { App } from "./app.ts";
+import { allow, pay } from "./bot.ts";
+import { Node } from "./key.ts";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const SHOP = Address.makeUnsafe("0x…"); // who the bot pays
+const Bot = Layer.merge(Signer.privateKeyFromEnv("BOT_KEY"), Node);
+
+const owner = await Signer.address.pipe(Effect.provide(App), Effect.runPromise);
+const bot = await Signer.address.pipe(Effect.provide(Bot), Effect.runPromise);
+
+await allow(bot, USDC, 12_000_000n) // 12 USDC a day
+  .pipe(Effect.provide(App), Effect.runPromise);
+
+const paying = pay(owner, USDC, SHOP).pipe(Effect.provide(Bot));
+for (const _ of [1, 2, 3]) console.log(await Effect.runPromise(paying));
+```
 </Files>
 
-**A new version.** A contract that changed has another address, and nothing replaces the old one until you say so. What the
-old one stored is still there.
-
-```ts title="move.ts"
-import { Effect } from "effect";
-import { Delegation } from "@ethect/core";
-import { App } from "./app.ts";
-import { Mine } from "./my-account.ts";
-
-const move = Delegation.set(Mine.address);
-
-await move.pipe(Effect.provide(App), Effect.runPromise);
+```sh
+forge build
+node script/deploy.ts # write what it prints in my-account.ts
+node script/move.ts
+BOT_KEY=0x$(openssl rand -hex 32) node script/try-bot.ts
 ```
+
+```text
+0x8f33831928c666c7e575c40a4252ddd7a8971b8d
+Paid
+Paid
+Not sent: 2000000 left for today
+```
+
+A new version of your contract goes the same way. What the old one stored is still there.
 
 **A test.** Somebody else asks your account for a batch, and gets nothing:
 
+<Files>
+```sh title="Terminal"
+npm install --save-dev vitest @effect/vitest @effect/platform-node
+npx vitest run script
+```
 ```ts title="account.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
 import { Delegation, Signer, Tx } from "@ethect/core";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
-import { deployment, Mine } from "./my-account.ts";
+import { deployment } from "./contract.ts";
+import { Mine } from "./my-account.ts";
 
 const [owner, stranger] = TestSigner.accounts;
 // the first key of anvil, which everybody knows
@@ -332,6 +411,7 @@ layer(World, { excludeTestServices: true })("my account", (it) => {
   );
 });
 ```
+</Files>
 
 ## Before it holds money
 
