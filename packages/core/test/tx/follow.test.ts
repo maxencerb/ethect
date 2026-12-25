@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type Address,
@@ -79,8 +79,12 @@ const scriptedNode = (blockTime = 12) => {
     refusal: undefined as Transport.Error | undefined,
     /** What `eth_getBlockReceipts` answers. */
     blockReceipts: (_block: unknown): unknown => null,
-    /** The blocks of "safe" and "finalized". */
+    /** The blocks of "safe" and "finalized", or what the node refuses the tag with. */
     tags: new Map<string, unknown>(),
+    /** The height of the final block. By default the node has none. */
+    final: undefined as undefined | (() => number),
+    /** What the count of an account at the final block is answered with, in place of the count. */
+    countAtFinal: undefined as undefined | Effect.Effect<unknown, Transport.Error>,
     /** Held before each receipt is answered, or what that is refused with. */
     gate: Effect.void as Effect.Effect<void, Transport.Error>,
     /** What happens on the chain right after a receipt is answered. */
@@ -88,6 +92,8 @@ const scriptedNode = (blockTime = 12) => {
   };
   /** The blocks the count of the account was asked at, in order. */
   const countedAt: Array<number> = [];
+  /** How many times it was asked at the head. */
+  const atHead = { count: 0 };
   const answer = (
     method: string,
     params: ReadonlyArray<unknown>,
@@ -107,7 +113,16 @@ const scriptedNode = (blockTime = 12) => {
       case "eth_getTransactionByHash":
         return Effect.succeed(state.transactions.get(String(first)) ?? null);
       case "eth_getTransactionCount": {
-        if (second === "latest" || second === "pending") return Effect.succeed(hex(state.count));
+        if (second === "latest" || second === "pending") {
+          atHead.count += 1;
+          return Effect.succeed(hex(state.count));
+        }
+        if (second === "finalized") {
+          if (state.countAtFinal !== undefined) return state.countAtFinal;
+          return state.final === undefined
+            ? Effect.fail(RpcError.fromWire({ code: -39001, message: "finalized block not found" }))
+            : Effect.succeed(hex(state.final() >= state.passedAt ? state.count : 5));
+        }
         const at = Number(second);
         countedAt.push(at);
         if (state.refusal !== undefined) return Effect.fail(state.refusal);
@@ -118,7 +133,13 @@ const scriptedNode = (blockTime = 12) => {
       case "eth_getBlockReceipts":
         return Effect.succeed(state.blockReceipts(first));
       case "eth_getBlockByNumber": {
-        if (state.tags.has(String(first))) return Effect.succeed(state.tags.get(String(first)));
+        if (state.tags.has(String(first))) {
+          const tagged = state.tags.get(String(first));
+          return tagged instanceof RpcError.RpcError ? Effect.fail(tagged) : Effect.succeed(tagged);
+        }
+        if (first === "finalized" && state.final !== undefined) {
+          return Effect.succeed(chain.wireAt(state.final()));
+        }
         const block = chain.answer(method, params) as object | null;
         const transactions = state.blocks.get(Number(first)) ?? [];
         return Effect.succeed(
@@ -139,7 +160,7 @@ const scriptedNode = (blockTime = 12) => {
     ),
     Layer.succeed(Block.Interval)("1 second"),
   );
-  return { chain, state, asked, countedAt, count, provide: Effect.provide(layer) };
+  return { chain, state, asked, countedAt, atHead, count, provide: Effect.provide(layer) };
 };
 
 type Node = ReturnType<typeof scriptedNode>;
@@ -274,7 +295,7 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
       node.state.transactions.set(A, transaction(A, 5));
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         yield* settle;
         assert.deepStrictEqual(node.asked, [
           "eth_getTransactionReceipt",
@@ -369,7 +390,7 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
       node.state.transactions.set(C, transaction(C, 5));
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(three()));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         yield* settle;
         assert.deepStrictEqual(node.asked.slice(4), [
           "eth_getBlockByNumber",
@@ -401,7 +422,7 @@ describe("Tx.wait: a nonce that is taken, and no receipt", { concurrent: true },
       node.state.transactions.set(A, transaction(A, 5));
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         // It is mined: the count moved, and the node does not have the receipt yet.
         node.state.count = 6;
         yield* nextHead(node, () => node.count("eth_getTransactionCount") === 2);
@@ -426,7 +447,7 @@ describe("Tx.wait: a nonce that is taken, and no receipt", { concurrent: true },
       node.state.transactions.set(A, transaction(A, 5));
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         node.state.count = 6;
         node.chain.mine();
         const mined = node.chain.wireAt();
@@ -452,7 +473,7 @@ describe("Tx.wait: a nonce that is taken, and no receipt", { concurrent: true },
       node.state.count = 6;
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         yield* tenSecondsLater(node, () => waiting.pollUnsafe() !== undefined);
         const error = yield* Effect.flip(Fiber.join(waiting));
         assert.instanceOf(error, Tx.Lost);
@@ -687,7 +708,7 @@ describe("Tx.wait: a transaction of a type with no name", { concurrent: true }, 
       node.state.transactions.set(A, first);
       return yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         node.state.count = 6;
         node.chain.mine();
         const block = node.chain.wireAt();
@@ -832,7 +853,7 @@ describe("Tx.wait: a hash the node has never heard of", { concurrent: true }, ()
       const waiting = yield* Effect.forkChild(
         typeof pending === "string" ? Tx.wait(pending) : Tx.wait(pending),
       );
-      yield* until(() => node.count("eth_getTransactionCount") === 1);
+      yield* until(() => node.atHead.count === 1);
       yield* settle;
       return waiting;
     });
@@ -999,7 +1020,7 @@ describe("Tx.wait: when it looks", { concurrent: true }, () => {
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
         // asked for first, then looked at once, at the head the chain is at
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
         // From here the node takes its time to answer: the look at the next head is held.
         node.state.gate = Deferred.await(gate);
@@ -1185,7 +1206,7 @@ describe("Tx.wait: the heads stop", { concurrent: true }, () => {
             chainId: 1,
           }),
         );
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         // the node goes on, and the one that gives the heads does not
         node.state.count = 6;
         node.state.passedAt = 100;
@@ -1218,7 +1239,7 @@ describe("Tx.wait: the receipts of a block", { concurrent: true }, () => {
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(pending));
         // asked for first, by their hashes, then looked at once at the head the chain is at
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         assert.strictEqual(node.count("eth_getTransactionReceipt"), 9);
         node.chain.mine();
         for (const hash of nine) node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
@@ -1267,7 +1288,7 @@ describe("Tx.wait: the receipts of a block", { concurrent: true }, () => {
       const node = scriptedNode();
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(pending));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         assert.strictEqual(node.count("eth_getTransactionReceipt"), 9);
         // The first eight are in the next block, the ninth in the one after.
         node.chain.mine();
@@ -1321,7 +1342,7 @@ describe("Tx.wait: a nonce taken before the wait began", { concurrent: true }, (
   };
 
   /** How many times the count was asked at the head: that of a numbered block is a search. */
-  const counted = (node: Node) => node.count("eth_getTransactionCount") - node.countedAt.length;
+  const counted = (node: Node) => node.atHead.count;
 
   /** The wait, through the two heads at which the nonce is seen taken, when it needs them. */
   const ended = (node: Node, pending = kept) =>
@@ -1484,9 +1505,10 @@ describe("Tx.wait: a nonce taken before the wait began", { concurrent: true }, (
     }),
   );
 
-  /** The clock of the machine, `late` seconds after the last block was made. */
-  const onTime = (node: Node, late = 0) =>
-    TestClock.setTime((Number(node.chain.wireAt().timestamp) + late) * 1000);
+  /** The clock of the machine, at the time of the last block. */
+  const onTime = (node: Node) => TestClock.setTime(Number(node.chain.wireAt().timestamp) * 1000);
+
+  const unreadable = (message: string) => RpcError.fromWire({ code: -32000, message });
 
   /** A wait that is cut after eight seconds and begun again. The chain has a block each 12 seconds. */
   const cut = (node: Node) =>
@@ -1505,70 +1527,103 @@ describe("Tx.wait: a nonce taken before the wait began", { concurrent: true }, (
         yield* TestClock.adjust("1 second");
         yield* settle;
       }
-      const ended = Option.getOrThrow(yield* Fiber.join(waiting));
-      return { seconds, error: ended._tag === "Success" ? undefined : ended.failure };
+      assert.isDefined(waiting.pollUnsafe(), "no wait came to an end");
+      return { seconds, ended: Option.getOrThrow(yield* Fiber.join(waiting)) };
     }).pipe(node.provide);
 
-  it.effect("long ago, and the wait is cut short each time: the first one says it", () =>
+  it.effect.each([
+    ["another call", "0x2"],
+    ["the same call, sped up", "0x1"],
+  ] as const)("in a final block by %s: the first look says it, in one request", ([, value]) =>
     Effect.gen(function* () {
-      const node = takenAt(290, 301, { value: "0x2" });
-      yield* onTime(node, 12);
-      const { error, seconds } = yield* cut(node);
-      assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.replacedBy, B);
+      const node = takenAt(290, 301, { value });
+      node.state.named = () => ({ ...transaction(B, 5, node.chain.wireAt(290)), value });
+      node.state.final = () => 290;
+      const { ended, seconds } = yield* cut(node);
+      assert.strictEqual(seconds, 0);
+      if (value === "0x1") {
+        assert.strictEqual(Result.getOrThrow(ended)[0]?.transactionHash, B);
+      } else {
+        const error = Result.getOrThrow(Result.flip(ended));
+        assert.instanceOf(error, Tx.Dropped);
+        assert.strictEqual(error.replacedBy, B);
+      }
+      // at the head, then at the final block
+      assert.strictEqual(node.count("eth_getTransactionCount"), 2);
+    }),
+  );
+
+  it.effect("a moment ago, and the wait is cut short each time: they end once it is final", () =>
+    Effect.gen(function* () {
+      const node = takenAt(299, 300, { value: "0x2" });
+      yield* onTime(node);
+      node.state.final = () => Number(node.chain.wireAt().number) - 20;
+      const { ended, seconds } = yield* cut(node);
+      assert.instanceOf(Result.getOrThrow(Result.flip(ended)), Tx.Dropped);
+      // twenty blocks of twelve seconds, and what is left of the wait that hears of the last one
+      assert.isAtLeast(seconds, 240);
+      assert.isAtMost(seconds, 250);
+    }),
+  );
+
+  // Each is a hundred blocks deep, at a head of this second: only the final block is a proof.
+  it.effect.each([
+    ["the final block is the one before it", { final: () => 199 }],
+    ["the node has no final block", {}],
+    ["the node refuses the tag", { countAtFinal: Effect.fail(unreadable("invalid block tag")) }],
+    ["the node answers nothing for the tag", { countAtFinal: Effect.succeed(null) }],
+    [
+      "the node no longer has the state of the final block",
+      { countAtFinal: Effect.fail(unreadable("missing trie node")) },
+    ],
+  ] as ReadonlyArray<readonly [string, Partial<Pick<Node["state"], "final" | "countAtFinal">>]>)(
+    "and %s: ten seconds are waited for",
+    ([, says]) =>
+      Effect.gen(function* () {
+        const node = takenAt(200, 300, { value: "0x2" });
+        yield* onTime(node);
+        Object.assign(node.state, says);
+        yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(Tx.wait(kept), { startImmediately: true });
+          yield* settle;
+          yield* TestClock.adjust("8 seconds");
+          yield* settle;
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* untilOver(node, waiting);
+          assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Tx.Dropped);
+        }).pipe(node.provide);
+      }),
+  );
+
+  it.effect("on a chain whose last block is final: the first look says it", () =>
+    Effect.gen(function* () {
+      const node = takenAt(299, 300, { value: "0x2" });
+      node.state.final = () => 299;
+      const { ended, seconds } = yield* cut(node);
+      assert.instanceOf(Result.getOrThrow(Result.flip(ended)), Tx.Dropped);
       assert.strictEqual(seconds, 0);
     }),
   );
 
-  it.effect("a moment ago, and the wait is cut short each time: they end after two minutes", () =>
-    Effect.gen(function* () {
-      const node = takenAt(299, 300, { value: "0x2" });
-      yield* onTime(node);
-      const { error, seconds } = yield* cut(node);
-      assert.instanceOf(error, Tx.Dropped);
-      assert.isAtLeast(seconds, 120);
-      assert.isAtMost(seconds, 140);
-    }),
-  );
-
-  it.effect.each([
-    ["its block is the ninth below the last", { at: 290 }],
-    ["ten blocks are less than two minutes", { at: 289, blockTime: 11 }],
-    ["all of the chain is less than two minutes", { at: 200, blockTime: 0 }],
-    ["the node no longer has the state of that block", { at: 200, refuses: true }],
-    ["the last block is a minute old: the node may have stopped", { at: 200, late: 60 }],
-    ["the clock of the machine is a minute behind", { at: 200, late: -60 }],
-  ] as ReadonlyArray<
-    readonly [string, { at: number; blockTime?: number; refuses?: boolean; late?: number }]
-  >)("and %s: ten seconds are waited for", ([, { at, blockTime, refuses, late }]) =>
-    Effect.gen(function* () {
-      const node = takenAt(at, 300, { value: "0x2" }, blockTime);
-      yield* onTime(node, late);
-      if (refuses) {
-        node.state.refusal = RpcError.fromWire({ code: -32000, message: "missing trie node" });
-      }
-      yield* Effect.gen(function* () {
-        const waiting = yield* Effect.forkChild(Tx.wait(kept), { startImmediately: true });
-        yield* settle;
-        yield* TestClock.adjust("8 seconds");
-        yield* settle;
-        assert.isUndefined(waiting.pollUnsafe());
-        node.state.refusal = undefined;
-        yield* untilOver(node, waiting);
-        assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Tx.Dropped);
-      }).pipe(node.provide);
-    }),
-  );
-
-  it.effect.each([0.1, 0.39, 2])(
-    "on a chain of a block each %s s: two minutes of them say it",
-    (blockTime) =>
+  it.effect(
+    "and by the transaction itself, whose receipt is late: its receipt, once it comes",
+    () =>
       Effect.gen(function* () {
-        const node = takenAt(150, 1500, { value: "0x2" }, blockTime);
-        yield* onTime(node);
-        const { error, seconds } = yield* cut(node);
-        assert.instanceOf(error, Tx.Dropped);
-        assert.strictEqual(seconds, 0);
+        const node = takenAt(299, 300);
+        const block = node.chain.wireAt(299);
+        node.state.final = () => Number(node.chain.wireAt().number);
+        node.state.blocks.set(299, [transaction(A, 5, block)]);
+        node.state.transactions.set(A, transaction(A, 5, block));
+        yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(Tx.wait(kept), { startImmediately: true });
+          yield* settle;
+          yield* TestClock.adjust("8 seconds");
+          yield* settle;
+          assert.isUndefined(waiting.pollUnsafe());
+          node.state.receipts.set(A, receipt(A, block));
+          yield* untilOver(node, waiting);
+          assert.strictEqual((yield* Fiber.join(waiting))[0]?.transactionHash, A);
+        }).pipe(node.provide);
       }),
   );
 
@@ -1672,7 +1727,7 @@ describe("Tx.wait: over, when a chain proves it", { concurrent: true }, () => {
       const at = Number(replace(node).number);
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5]), { confirmations: 5 }));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         // two deep, then three, then four
         for (const _ of [2, 3, 4]) {
           node.chain.mine();
@@ -1697,7 +1752,7 @@ describe("Tx.wait: over, when a chain proves it", { concurrent: true }, () => {
       replace(node);
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5]), { confirmations: 5 }));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         yield* tenSecondsLater(node, () => node.count("eth_getTransactionReceipt") >= 2);
         yield* settle;
         node.chain.reorg(2);
@@ -1719,7 +1774,7 @@ describe("Tx.wait: over, when a chain proves it", { concurrent: true }, () => {
       replace(node, C);
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(said([A, B], [5, 6])));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         for (const _ of [1, 2, 3, 4]) {
           node.chain.mine();
           yield* TestClock.adjust("10 seconds");
@@ -1822,7 +1877,7 @@ describe("Tx.wait: over, when a chain proves it", { concurrent: true }, () => {
       node.state.transactions.set(A, transaction(A, 5));
       yield* Effect.gen(function* () {
         const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
+        yield* until(() => node.atHead.count === 1);
         node.state.transactions.delete(A);
         yield* nextHead(node, () => node.count("eth_getTransactionCount") === 2);
         yield* TestClock.adjust("118 seconds");
@@ -2399,7 +2454,7 @@ describe(
         yield* Effect.gen(function* () {
           yield* signer.leave;
           yield* Effect.forkChild(Tx.wait(said([A], [5])));
-          yield* until(() => node.count("eth_getTransactionCount") === 1);
+          yield* until(() => node.atHead.count === 1);
           yield* settle;
           assert.strictEqual(signer.state.looks, 0);
           // its nonce is free, and nothing waits at it
@@ -2593,11 +2648,11 @@ describe(
      * A wait whose signer says what `says` holds at each look, or that it cannot when that is
      * nothing, on a node where B is in a block.
      */
-    const waitingFor = (options?: Tx.WaitOptions, on: () => Node = inTheLastBlock, late = 0) =>
+    const waitingFor = (options?: Tx.WaitOptions, on: () => Node = inTheLastBlock) =>
       Effect.gen(function* () {
         const node = on();
-        // the clock of the machine, so many seconds after the last block was made
-        yield* TestClock.setTime((Number(node.chain.wireAt().timestamp) + late) * 1000);
+        // the clock of the machine is at the time of the last block
+        yield* TestClock.setTime(Number(node.chain.wireAt().timestamp) * 1000);
         const says: { status: Tx.Handle.Status | undefined } = { status: by(B) };
         let looks = 0;
         const signer = scripted({
@@ -2661,51 +2716,52 @@ describe(
       }),
     );
 
-    it.effect("it was there long before the wait: dropped, and the signer is asked once", () =>
-      Effect.gen(function* () {
-        const long = scriptedNode();
-        const mined = long.chain.wireAt();
-        const { node, isOver, ended, looks } = yield* waitingFor({ confirmations: 3 }, () => {
-          long.state.receipts.set(B, receipt(B, mined));
-          long.chain.mine(10);
-          return long;
-        });
-        assert.isTrue(isOver());
-        assert.deepStrictEqual(yield* ended, dropped(B));
-        assert.strictEqual(looks(), 1);
-        assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
-      }),
+    /** B is in the block 2, with so many on top of it. */
+    const below = (count: number, final: number | undefined) => {
+      const node = scriptedNode();
+      node.state.receipts.set(B, receipt(B, node.chain.wireAt(2)));
+      node.chain.mine(count);
+      if (final !== undefined) node.state.final = () => final;
+      return node;
+    };
+
+    it.effect.each([1, 3, "safe", "finalized"] as const)(
+      "its block is final before the wait: dropped, and the signer is asked once (%s)",
+      (confirmations) =>
+        Effect.gen(function* () {
+          const { node, isOver, ended, looks } = yield* waitingFor({ confirmations }, () =>
+            below(2, 2),
+          );
+          assert.isTrue(isOver());
+          assert.deepStrictEqual(yield* ended, dropped(B));
+          assert.strictEqual(looks(), 1);
+          assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
+        }),
     );
 
     it.effect.each([
-      ["nine blocks deep", { on: 9, blockTime: 20 }],
-      ["ten blocks deep, in less than two minutes", { on: 10, blockTime: 11 }],
-      ["not as deep as asked", { on: 10, confirmations: 12 }],
-      ["in a block that a reorg took", { on: 10, reorged: true }],
-      ["the last block is a minute old: the node may have stopped", { on: 10, late: 60 }],
+      ["the final block is the one before it", { final: 1 }],
+      ["the node has no final block", {}],
+      ["the node refuses the tag", { refused: true }],
+      ["it is not as deep as asked", { final: 2, confirmations: 102 }],
+      ["a reorg took its block", { final: 2, reorged: true }],
     ] as ReadonlyArray<
       readonly [
         string,
-        {
-          on: number;
-          blockTime?: number;
-          confirmations?: number;
-          reorged?: boolean;
-          late?: number;
-        },
+        { final?: number; confirmations?: number; reorged?: boolean; refused?: boolean },
       ]
-    >)("it was there before, %s: the signer is asked again", ([, given]) =>
+    >)("a hundred blocks deep, and %s: the signer is asked again", ([, given]) =>
       Effect.gen(function* () {
-        const { on, blockTime, confirmations = 1, reorged, late } = given;
-        const long = scriptedNode(blockTime);
-        const mined = long.chain.wireAt();
-        const before = () => {
-          long.state.receipts.set(B, receipt(B, mined));
-          if (reorged) long.chain.reorg(1);
-          long.chain.mine(on);
-          return long;
-        };
-        const { isOver, after } = yield* waitingFor({ confirmations }, before, late);
+        const { final, confirmations = 1, reorged = false, refused = false } = given;
+        const { isOver, after } = yield* waitingFor({ confirmations }, () => {
+          const node = below(100, final);
+          if (reorged) node.chain.reorg(101);
+          if (refused) {
+            const refusal = RpcError.fromWire({ code: -32000, message: "invalid block tag" });
+            node.state.tags.set("finalized", refusal);
+          }
+          return node;
+        });
         yield* after(14);
         assert.isFalse(isOver());
       }),

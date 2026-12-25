@@ -46,7 +46,7 @@ import {
   type Transport,
   Tx,
 } from "@ethect/core";
-import { Savings, SavingsError } from "./Savings";
+import { Savings, SavingsError } from "./Savings.ts";
 
 type Needs = Transport.Transport | Call.Reader | Signer.Signer | Signer.Sender;
 
@@ -89,8 +89,8 @@ The services of ethect are given here, and nowhere else:
 import { Effect, Layer } from "effect";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Savings } from "./Savings";
-import { SavingsLive } from "./SavingsLive";
+import { Savings } from "./Savings.ts";
+import { SavingsLive } from "./SavingsLive.ts";
 
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
@@ -127,7 +127,7 @@ It prints what the account holds, such as `0n`.
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Address } from "@ethect/core";
-import { Savings } from "./Savings";
+import { Savings } from "./Savings.ts";
 
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 

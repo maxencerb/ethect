@@ -152,7 +152,7 @@ export const guides = {
           ],
           [
             "Program",
-            "`Amount.parse` fails with `TooManyDecimals`. Nothing is rounded or sent.",
+            "`Amount.parse` fails with an `AmountError` whose reason is `TooManyDecimals`. Nothing is rounded or sent.",
             "Amount rejected",
           ],
         ],
