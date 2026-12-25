@@ -174,7 +174,7 @@ anvil("Deploy.deterministic", (it) => {
     Effect.gen(function* () {
       // PUSH3 size, PUSH0, RETURN: a contract of that many zeros
       const zeros = (size: number) =>
-        Deploy.make()(`0x62${size.toString(16).padStart(6, "0")}5ff3`, { inputs: [] })();
+        Deploy.make(`0x62${size.toString(16).padStart(6, "0")}5ff3`)();
       const counting = Counting.make();
       const [plain, through] = yield* Effect.gen(function* () {
         return [

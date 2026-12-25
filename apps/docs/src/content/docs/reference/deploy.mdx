@@ -31,7 +31,7 @@ batches.
 | --- | --- | --- |
 | [`Deploy.parse(signatures, bytecode)`](#parse) | function | A contract to deploy, from signatures. |
 | [`Deploy.fromJson(abi, bytecode)`](#fromjson) | function | The same, from the JSON ABI a compiler gives. |
-| [`Deploy.make()(bytecode, constructor)`](#make) | function | The same, by hand, from the types of its arguments. |
+| [`Deploy.make(bytecode, constructor?)`](#make) | function | The same, by hand, from the types of its arguments. |
 | [`Deploy.deployed(receipt)`](#deployed) | function | The address of the contract a transaction deployed. |
 | [`Deploy.deterministic(salt)`](#deterministic) | function | The same deployment, at an address known before. |
 | [`Deploy.address(deployment)`](#address) | function | That address. No request. |
@@ -115,8 +115,10 @@ const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
 });
 ```
 
-- **The type argument** (optional) names the arguments, for the editor.
-- **`inputs`**: the [types](/reference/abi/types/) of the arguments.
+- **The first call** (optional) names the arguments, for the editor. Without names:
+  `Deploy.make(bytecode, { … })`.
+- **`inputs`** (optional): the [types](/reference/abi/types/) of the arguments. Left out, there are
+  none.
 - **`errors`** (optional): the [errors](/reference/err/) it reverts with.
 - **`payable`** (`boolean`, optional): whether it takes ether. Default `false`.
 - **Returns:** [`Deploy.Deploy`](#deploy).

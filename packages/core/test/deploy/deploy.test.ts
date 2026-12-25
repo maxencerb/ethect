@@ -65,7 +65,7 @@ describe("Deploy: a contract to deploy", () => {
       const bare = [
         Deploy.fromJson([], "0x6001"),
         Deploy.parse(["error Never()"], "0x6001"),
-        Deploy.make()("0x6001", { inputs: [] }),
+        Deploy.make("0x6001"),
       ];
       for (const deploy of bare) {
         assert.strictEqual(yield* Deploy.initCode(deploy()), "0x6001");
@@ -197,8 +197,8 @@ describe("Deploy: a contract to deploy", () => {
   });
 
   it("has a key that tells two contracts apart, though their constructors are written the same", () => {
-    const one = Deploy.make()("0x6001", { inputs: [Abi.uint256] });
-    const two = Deploy.make()("0x6002", { inputs: [Abi.uint256] });
+    const one = Deploy.make("0x6001", { inputs: [Abi.uint256] });
+    const two = Deploy.make("0x6002", { inputs: [Abi.uint256] });
     assert.strictEqual(Call.key(one(1n)), Call.key(one(1n)));
     assert.notStrictEqual(Call.key(one(1n)), Call.key(one(2n)));
     assert.notStrictEqual(Call.key(one(1n)), Call.key(two(1n)));

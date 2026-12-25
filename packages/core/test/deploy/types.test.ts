@@ -48,6 +48,7 @@ describe("Deploy: the types", () => {
       [name: string, owner: Address.Address, cap: bigint, most: Address.Address]
     >();
     expectTypeOf(written).parameters.toEqualTypeOf<[owner: Address.Address, cap: bigint]>();
+    expectTypeOf(Deploy.make("0x6001")).toEqualTypeOf<Deploy.Deploy<readonly [], never>>();
     expectTypeOf(Deploy.make<[cap: _]>()("0x6001", { inputs: [Abi.uint256] }))
       .parameters //
       .toEqualTypeOf<[cap: bigint]>();

@@ -143,18 +143,16 @@ export const parse = <const Signatures extends ReadonlyArray<string>>(
   ) as never;
 };
 
-/**
- * A contract to deploy, by hand, as `Fn.nonpayable` defines a function: the types of the
- * constructor's arguments, and their names as a type argument, `Deploy.make<[owner: _]>()`.
- */
-export const make: <Names extends ReadonlyArray<unknown> = Unnamed>() => <
-  const Inputs extends ReadonlyArray<Abi.Type<any, any>>,
+/** The bytecode, then what the constructor declares. `Names` are those of its inputs. */
+type Make<Names extends ReadonlyArray<unknown>> = <
+  const Inputs extends ReadonlyArray<Abi.Type<any, any>> = readonly [],
   const Errors extends ReadonlyArray<Err.Any> = readonly [],
   const Payable extends boolean = false,
 >(
   bytecode: string,
-  constructor: {
-    readonly inputs: Inputs & Matching<Values<Inputs>, Names>;
+  constructor?: {
+    /** The types of what it takes, in order. Left out, it takes nothing. */
+    readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
     /** The custom errors the constructor can revert with. */
     readonly errors?: Errors;
     /** Whether the constructor takes ether. Default `false`. */
@@ -165,20 +163,30 @@ export const make: <Names extends ReadonlyArray<unknown> = Unnamed>() => <
   InstanceType<Errors[number]>,
   Payable extends true ? "payable" : "nonpayable",
   ErrorOf<Inputs>
-> = (() =>
-  (
-    bytecode: string,
-    constructor: {
-      readonly inputs: ReadonlyArray<Abi.Type<any, any>>;
-      readonly errors?: ReadonlyArray<Err.Any>;
-      readonly payable?: boolean;
-    },
-  ) =>
-    deployOf(bytecode, {
-      inputs: constructor.inputs,
-      errors: constructor.errors ?? [],
-      mutability: constructor.payable === true ? "payable" : "nonpayable",
-    })) as never;
+>;
+
+/** {@link make}: at once, or after a call that names the inputs. */
+interface Maker extends Make<Unnamed> {
+  <Names extends ReadonlyArray<unknown> = Unnamed>(): Make<Names>;
+}
+
+/** What {@link make} is given, whatever the types. */
+interface Written {
+  readonly inputs?: ReadonlyArray<Abi.Type<any, any>>;
+  readonly errors?: ReadonlyArray<Err.Any>;
+  readonly payable?: boolean;
+}
+
+const made = (bytecode: string, { inputs = [], errors = [], payable }: Written = {}) =>
+  deployOf(bytecode, { inputs, errors, mutability: payable === true ? "payable" : "nonpayable" });
+
+/**
+ * A contract to deploy, by hand, as `Fn.nonpayable` defines a function: the types of the
+ * constructor's arguments, `Deploy.make(bytecode, { inputs: [Abi.address] })`. A call of its own
+ * first names them, `Deploy.make<[owner: _]>()(bytecode, { … })`.
+ */
+export const make: Maker = ((...written: [] | [string, Written?]) =>
+  written.length === 0 ? made : made(...written)) as never;
 
 /**
  * The init code of a deployment: the bytecode, then the arguments. It is what the transaction

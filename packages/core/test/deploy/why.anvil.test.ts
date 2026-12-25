@@ -127,7 +127,7 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
   it.effect("a revert of the constructor at another address is not taken for its own", () =>
     Effect.gen(function* () {
       // it reverts with nothing where its address ends with 7, and with 32 bytes anywhere else
-      const fussy = Deploy.make()("0x30600f16600714600f5760206000fd5b60006000fd", { inputs: [] });
+      const fussy = Deploy.make("0x30600f16600714600f5760206000fd5b60006000fd");
       const reasonAt = (ends: boolean) =>
         Effect.gen(function* () {
           for (let index = 0; ; index++) {
@@ -200,7 +200,7 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
 
   it.effect("the ether a program gives the factory is there, unless it is less than was sent", () =>
     Effect.gen(function* () {
-      const large = Deploy.make()("0x620100015ff3", { inputs: [], payable: true });
+      const large = Deploy.make("0x620100015ff3", { payable: true });
       const balanceOf = (value: bigint) =>
         Effect.gen(function* () {
           const counting = Counting.make();
