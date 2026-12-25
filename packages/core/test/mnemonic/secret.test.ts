@@ -2,6 +2,7 @@ import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
 import { HDKey } from "@scure/bip32";
 import { Effect, Redacted } from "effect";
+import * as WebCrypto from "effect/crypto/WebCrypto";
 import { Hex, Signer } from "../../src/index.ts";
 import { Mnemonic } from "../../src/mnemonic.ts";
 import { english } from "../../src/mnemonic/wordlists/english.ts";
@@ -115,6 +116,22 @@ describe("a seed phrase stays secret", () => {
       const { steps, leaking } = yield* residueOfInterrupts(building, [seed]);
       assert.isAbove(steps, 40);
       assert.deepStrictEqual(leaking, []);
+    }),
+  );
+
+  it.effect("nor the random bytes of a phrase, which are the phrase", () =>
+    Effect.gen(function* () {
+      const made = Buffer.from("fedcba9876543210fedcba9876543210", "hex");
+      const crypto = {
+        ...globalThis.crypto,
+        getRandomValues: (into: Uint8Array) => (into.set(made), into),
+      } as Crypto;
+      const { value: phrase, left } = yield* residue(
+        Effect.provideService(Mnemonic.generate(english), WebCrypto.WebCrypto, crypto),
+      );
+      assert.strictEqual(left(made), 0);
+      const checked = yield* residue(Mnemonic.make(phrase, english));
+      assert.strictEqual(checked.left(made), 0);
     }),
   );
 });

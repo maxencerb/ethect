@@ -62,13 +62,13 @@ export const residueOfInterrupts = <A, E, R>(
   last = Infinity,
 ) =>
   Effect.gen(function* () {
-    const { makeDispatcher } = new Scheduler.MixedScheduler();
+    const real = new Scheduler.MixedScheduler();
     const leaking: Array<number> = [];
     for (let step = 1; step <= last; step++) {
       let steps = 0;
       const interrupting: Scheduler.Scheduler = {
         executionMode: "async",
-        makeDispatcher,
+        makeDispatcher: () => real.makeDispatcher(),
         shouldYield: (fiber) => {
           if (++steps === step) fiber.interruptUnsafe();
           return false;
