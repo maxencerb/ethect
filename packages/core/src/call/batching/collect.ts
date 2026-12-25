@@ -8,6 +8,8 @@
  * a read before then    joins it: those of fibers started together, and of programs run together
  * one with another      opens a batch of its own: it does not wait as long as the others, or is
  * `Timeout`, `Retries`  not asked again as they are
+ * a read after then     the window is over, and its timer went with a request that was cut, as on
+ *                       Cloudflare Workers: this read sends the batch, and opens another one
  * a read that gives up  leaves it; a batch that every read left is over: it sends nothing, and what
  *                       it asked is given up, or it would hold a program that ended for the node
  * the batch             is asked in the context of its first read, in the span of its readers
@@ -20,6 +22,7 @@
 import { Context, Duration, Effect, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
+import { nowIn } from "../../internal/now.ts";
 import { type Kept, Keeping } from "../../transport/keeping.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { alike, patienceOf } from "../patience.ts";
@@ -45,6 +48,8 @@ interface Batch {
   readonly context: Context.Context<Transport>;
   readonly patience: ReturnType<typeof patienceOf>;
   readonly waiting: Set<Waiting>;
+  /** When its window is over, in milliseconds. */
+  readonly end: number;
   /** Interrupts its window, then what answers it once it has left. */
   stop?: () => void;
 }
@@ -57,6 +62,8 @@ export const collector = (answer: Answer, window: Duration.Duration = Duration.z
   let open: ReadonlyArray<Batch> = [];
 
   const send = (batch: Batch) => {
+    // it has left
+    if (!open.includes(batch)) return;
     open = open.filter((other) => other !== batch);
     const waiting = Array.from(batch.waiting);
     if (waiting.length === 0) return;
@@ -81,8 +88,13 @@ export const collector = (answer: Answer, window: Duration.Duration = Duration.z
   const batchOf = (context: Context.Context<Transport>): Batch => {
     const patience = patienceOf(context);
     const joined = open.find((batch) => alike(batch.patience, patience));
-    if (joined !== undefined) return joined;
-    const batch: Batch = { context, patience, waiting: new Set() };
+    const now = Duration.isZero(window) ? 0 : nowIn(context);
+    if (joined !== undefined) {
+      if (now <= joined.end) return joined;
+      send(joined);
+    }
+    const end = now + Duration.toMillis(window);
+    const batch: Batch = { context, patience, waiting: new Set(), end };
     open = [...open, batch];
     const leave = () => send(batch);
     if (Duration.isZero(window)) queueMicrotask(leave);

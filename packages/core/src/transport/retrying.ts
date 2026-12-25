@@ -30,13 +30,14 @@
  * says otherwise. A transaction that was not mined in the time `eth_sendRawTransactionSync` was
  * given is in the pool: nobody else is asked.
  */
-import { Clock, Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option } from "effect";
 import { isTaken, isUntaken } from "./failures.ts";
 import { hereOf } from "./here.ts";
 import type { Strategy } from "./merged.ts";
 import { isForAny, isOfNoChain } from "./methods.ts";
 import { isAway, isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import * as Now from "../internal/now.ts";
 import { unserved } from "../internal/unserved.ts";
 import { isRefusal, isUnknown } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
@@ -69,7 +70,7 @@ export const retrying = (
     ),
   );
   return (members) => {
-    /** Until when each member that failed cools down, in milliseconds. */
+    /** Until when each member that failed cools down, on a clock that nobody sets. */
     const until = new Map<number, number>();
 
     /** `kept` is what a member before failed with, when it says more than what comes after it. */
@@ -98,7 +99,7 @@ export const retrying = (
         if (!isNext) {
           return Effect.fail((isSend ? last : undefined) ?? error);
         }
-        return Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        return Effect.flatMap(Now.now, (now) => {
           // a node that refuses in its own words, or lacks the method, answers all the same
           if (cooldown > 0 && !(isLost && isUnknown(error)) && !unserved(error)) {
             until.set(member.index, now + cooldown);
@@ -141,7 +142,7 @@ export const retrying = (
         if (until.size === 0) {
           return Effect.flatMap(ordered(members), (order) => asked(order, 0, request));
         }
-        return Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        return Effect.flatMap(Now.now, (now) => {
           const ready = members.filter((member) => (until.get(member.index) ?? 0) <= now);
           return Effect.flatMap(ordered(ready.length === 0 ? members : ready), (order) =>
             asked(order, 0, request),

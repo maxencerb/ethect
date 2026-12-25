@@ -59,6 +59,7 @@ layer(Layer.provideMerge(Http, Node), {
             chains: [anvil],
           }),
         ),
+        // the popup, and the client that answers for the nodes of the wallet
         Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
         Layer.provide(FetchHttpClient.layer),
       );

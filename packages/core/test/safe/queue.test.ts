@@ -2,10 +2,10 @@ import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Layer, Redacted, Tracer } from "effect";
+import { DateTime, Effect, Fiber, Layer, Redacted, Schedule, Tracer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { TestClock } from "effect/testing";
-import { FetchHttpClient, type HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -435,6 +435,42 @@ describe("The queue of a service", () => {
         const failed = yield* Effect.flip(Safe.propose(transaction).pipe(patiently, over(service)));
         expect(failed).toMatchObject({ _tag: "SafeQueueError" });
         expect(failed).not.toHaveProperty("mayHaveIt");
+      }
+    }),
+  );
+
+  it.effect("may have what an HttpClient posted twice by itself, whatever the last answer", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const last: Record<string, () => Response> = {
+        "too many requests": () =>
+          new Response("{}", { status: 429, headers: { "x-ratelimit-reset": "3600" } }),
+        "a refusal": () => new Response("{}", { status: 422 }),
+        "a key that is refused": () => new Response("{}", { status: 401 }),
+      };
+      /** The client asks once more by itself, and says it nowhere. */
+      const twice = (service: ReturnType<typeof Service.make>) => ({
+        ...service,
+        layer: Layer.effect(HttpClient.HttpClient)(
+          Effect.map(
+            HttpClient.HttpClient,
+            HttpClient.retryTransient({ schedule: Schedule.recurs(1) }),
+          ),
+        ).pipe(Layer.provide(service.layer)),
+      });
+      for (const [name, answer] of Object.entries(last)) {
+        const service = Service.make(owners, {
+          before: (_, index) => (index === 0 ? "nothing" : answer()),
+        });
+        const failed = yield* Effect.flip(
+          queue.use((it) => it.put(transaction)).pipe(patiently, over(twice(service))),
+        );
+        expect(failed.mayHaveIt, name).toBe(true);
+        const once = Service.make(owners, { before: answer });
+        const sure = yield* Effect.flip(
+          queue.use((it) => it.put(transaction)).pipe(patiently, over(once)),
+        );
+        expect(sure, name).not.toHaveProperty("mayHaveIt");
       }
     }),
   );

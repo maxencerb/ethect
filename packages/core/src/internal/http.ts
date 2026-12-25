@@ -8,6 +8,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 import { attributesOf } from "../transport/url.ts";
 import { type Ask, askingInSpan, requestOf, type Told } from "./client.ts";
+import * as Now from "./now.ts";
 
 /** How long a server has to answer, its body included, in seconds. */
 const TIMEOUT = 10;
@@ -38,13 +39,48 @@ interface Budget {
 /** Asks a server, in a span that says what is given of it. */
 type Asking = (attributes: Record<string, string | number>) => Ask;
 
+type InPlace = <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E>;
+
+/**
+ * The places of a layer. Nothing holds one for longer than a server has to answer, unless it was cut:
+ * a server that runs each request apart, as Cloudflare Workers do, stops what a request asked once it
+ * is over, its timers included. Its place is then given to who waits.
+ */
+const places = (): InPlace => {
+  const semaphore = Semaphore.makeUnsafe(MAX_AT_ONCE);
+  const held = new Set<{ readonly since: number }>();
+  /** How many were cut, and never gave their place back. */
+  let cut = 0;
+  const resized = (by: number) => Effect.suspend(() => semaphore.resize(MAX_AT_ONCE + (cut += by)));
+  const freed = Effect.flatMap(Now.now, (now) =>
+    Effect.suspend(() => {
+      const late = [...held].filter(({ since }) => now - since > TIMEOUT * 1_000);
+      for (const each of late) held.delete(each);
+      return late.length === 0 ? Effect.void : resized(late.length);
+    }),
+  );
+  const looking = Effect.forever(Effect.andThen(freed, Effect.sleep("1 second")));
+  return (work) => {
+    const placed = Effect.flatMap(Now.now, (since) => {
+      const mine = { since };
+      held.add(mine);
+      // one that was only late takes back the place that was given for it
+      return Effect.ensuring(
+        work,
+        Effect.suspend(() => (held.delete(mine) ? Effect.void : resized(-1))),
+      );
+    });
+    return Effect.raceFirst(semaphore.withPermit(placed), looking);
+  };
+};
+
 /** What the lookups of a layer ask servers with. */
 export interface Servers {
   readonly ask: Asking;
   /** The same, for a server that may send to another one. */
   readonly following: Asking;
-  /** A request holds a place while it is on its way. */
-  readonly places: Semaphore.Semaphore;
+  /** Does this once it has a place, which it holds while it is on its way. */
+  readonly inPlace: InPlace;
   /** The only hosts asked, when the program names some. */
   readonly hosts: ReadonlyArray<string> | undefined;
 }
@@ -68,7 +104,7 @@ export const servers = (
 ): Effect.Effect<Servers, never, HttpClient.HttpClient> =>
   Effect.map(
     Effect.all({
-      places: Semaphore.make(MAX_AT_ONCE),
+      inPlace: Effect.sync(places),
       ask: askingInSpan(bare("manual")),
       // a client that is not `fetch` is made to follow
       following: askingInSpan(bare("follow"), HttpClient.followRedirects()),
@@ -231,7 +267,7 @@ export const send: (
       orElse: () => Effect.fail(`it did not answer within ${TIMEOUT} seconds`),
     }),
   );
-  const placed = http.places.withPermit(
+  const placed = http.inPlace(
     Effect.flatMap(started(http.budget), (left) => (left > 0 ? asked : Effect.fail(OVER))),
   );
   return yield* Effect.raceFirst(placed, over(http.budget));

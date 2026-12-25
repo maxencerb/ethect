@@ -29,6 +29,7 @@ import type { BlockId } from "../../../src/rpc.ts";
 import { ARBSYS, callsOf, hex, HISTORY, MULTICALL3 } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
+import { cut } from "../../harness/cut.ts";
 import { echo, height, reads, TOKEN, upTo } from "../reads.ts";
 
 /** The reads issued separately, as a program does that does not know of the others. */
@@ -158,6 +159,25 @@ describe("the window", () => {
         assert.deepStrictEqual(yield* Fiber.join(reading), upTo(3));
         assert.lengthOf(node.requests, 1);
       }),
+  );
+
+  it.effect("ends with the next read when the one that opened it was cut", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* Effect.gen(function* () {
+        // its timer never goes off: on Workers it stops with the request it is of
+        yield* cut(echo(1n).at(TOKEN));
+        const joined = yield* Effect.forkChild(echo(2n).at(TOKEN), { startImmediately: true });
+        yield* TestClock.adjust("1 second");
+        assert.lengthOf(node.requests, 0);
+        const next = yield* Effect.forkChild(echo(3n).at(TOKEN), { startImmediately: true });
+        assert.strictEqual(yield* Fiber.join(joined), 2n);
+        assert.isUndefined(next.pollUnsafe());
+        yield* TestClock.adjust("20 millis");
+        assert.strictEqual(yield* Fiber.join(next), 3n);
+        assert.lengthOf(node.requests, 2);
+      }).pipe(Effect.provide(Call.batching({ window: "20 millis" })), node.provide);
+    }),
   );
 
   it.effect("is not waited for by a read that cannot join a group", () =>

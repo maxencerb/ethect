@@ -4,7 +4,7 @@
 import { Clock, Context, Effect, Exit, Fiber, References, Tracer } from "effect";
 import { RequestInit } from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import type { HttpClientError } from "effect/http/HttpClientError";
+import type { HttpClientError, StatusCodeError } from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 
@@ -112,13 +112,19 @@ export interface Answer {
   readonly text: string;
 }
 
+/** How many times a request left. A client may send one again by itself, and says it nowhere. */
+export interface Sent {
+  times: number;
+}
+
 /**
  * Sends a request and reads its answer, by `read` when it says how. The request is aborted when
- * nobody waits for it any more, its body included.
+ * nobody waits for it any more, its body included. `sent` is told each time it leaves.
  */
 export type Ask = <E = never>(
   request: Request,
   read?: (response: HttpClientResponse) => Effect.Effect<string, HttpClientError | E>,
+  sent?: Sent,
 ) => Effect.Effect<Answer, HttpClientError | E>;
 
 /** What `fetch` is told beside a request, from what the program has it told. */
@@ -126,6 +132,32 @@ export type Told = (given: globalThis.RequestInit) => globalThis.RequestInit;
 
 /** For the server that was chosen, and for no other: whatever the program says of redirects. */
 export const neverElsewhere: Told = (given) => ({ ...given, redirect: "manual" });
+
+/**
+ * A client may take an error status for a failure of its own, as `HttpClient.filterStatusOk` does.
+ * The server answered all the same, and what it said is read here: a node reverts with a 500, and a
+ * queue says 404 of what it does not have.
+ */
+const answering = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+  HttpClient.transformResponse(
+    client,
+    Effect.catchIf(
+      // a client may fail with what its type does not say
+      ({ reason }: HttpClientError) => reason?._tag === "StatusCodeError",
+      ({ reason }) => Effect.succeed((reason as StatusCodeError).response),
+    ),
+  );
+
+/** The client, which tells `sent` of each try: one that asks again prepares the request again. */
+const counting = (client: HttpClient.HttpClient, sent: Sent | undefined) =>
+  sent === undefined
+    ? client
+    : HttpClient.mapRequestInputEffect(client, (request) =>
+        Effect.sync(() => {
+          sent.times++;
+          return request;
+        }),
+      );
 
 const isTraced = () => true;
 
@@ -146,7 +178,7 @@ export const asking = (
 ): Effect.Effect<Ask, never, HttpClient.HttpClient> =>
   Effect.contextWith((built: Context.Context<HttpClient.HttpClient>) => {
     const client = HttpClient.mapRequestEffect(
-      wrap(Context.get(built, HttpClient.HttpClient)),
+      wrap(answering(Context.get(built, HttpClient.HttpClient))),
       (request) =>
         // Here, and not around the call: what is around it hides what the program gave to the layer
         // of its client. What is set lasts for this request: `provideService` below takes it back.
@@ -159,18 +191,20 @@ export const asking = (
           return Effect.succeed(request);
         }),
     );
-    const ask: Ask = (request, read = ({ text }) => text) =>
-      client.execute(request).pipe(
-        Effect.flatMap((response) => {
-          const { headers, status } = response;
-          const elsewhere = leadsTo(status, headers["location"], request.url);
-          const answer = (text: string): Answer => ({ status, headers, elsewhere, text });
-          return elsewhere === undefined
-            ? Effect.map(read(response), answer)
-            : Effect.as(letGo(response), answer(""));
-        }),
-        Effect.provideService(HttpClient.TracerDisabledWhen, isTraced),
-      );
+    const ask: Ask = (request, read = ({ text }) => text, sent) =>
+      counting(client, sent)
+        .execute(request)
+        .pipe(
+          Effect.flatMap((response) => {
+            const { headers, status } = response;
+            const elsewhere = leadsTo(status, headers["location"], request.url);
+            const answer = (text: string): Answer => ({ status, headers, elsewhere, text });
+            return elsewhere === undefined
+              ? Effect.map(read(response), answer)
+              : Effect.as(letGo(response), answer(""));
+          }),
+          Effect.provideService(HttpClient.TracerDisabledWhen, isTraced),
+        );
     return Effect.succeed(ask);
   });
 
@@ -189,9 +223,9 @@ export const askingInSpan = (
     asking(...how),
     (ask) =>
       (attributes): Ask =>
-      (request, read) =>
+      (request, read, sent) =>
         inSpan(request, attributes, (answered) =>
-          ask(request, read).pipe(
+          ask(request, read, sent).pipe(
             Effect.tap(({ status }) =>
               Effect.sync(() => answered(status, () => `HTTP status ${status}`)),
             ),

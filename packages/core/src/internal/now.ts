@@ -1,4 +1,4 @@
-import { Clock, Effect, Schedule } from "effect";
+import { Clock, Context, Effect, Schedule } from "effect";
 
 /**
  * Milliseconds, to say how long ago something was. They are of no date, and only go up: a machine
@@ -7,6 +7,10 @@ import { Clock, Effect, Schedule } from "effect";
 export const now: Effect.Effect<number> = Effect.map(Clock.monotonicTimeNanos, (nanos) =>
   Number(nanos / 1_000_000n),
 );
+
+/** The same, read at once, on the clock of a context. */
+export const nowIn = (context: Context.Context<never>): number =>
+  Number(Context.get(context, Clock.Clock).monotonicTimeNanosUnsafe() / 1_000_000n);
 
 /**
  * A schedule whose limits, `upTo` and `during`, count in {@link now}. Effect counts them on the

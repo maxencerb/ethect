@@ -721,6 +721,32 @@ describe("a machine that was away", () => {
     ),
   );
 
+  it.effect(
+    "whose clock is set back an hour opens a new socket: how old the last word is, nobody knows",
+    () =>
+      drowsy((sleep) =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const page = yield* client(live);
+          const heard = yield* listening(page);
+          const phone = yield* client(live);
+          yield* TestClock.adjust("6 seconds");
+          // a time server sets the clock, and then the socket dies with nothing to say so
+          sleep(-3_600_000);
+          yield* TestClock.adjust("5 seconds");
+          yield* settled;
+          live.lose(yield* page.id);
+          live.away.clear();
+          yield* phone.publish(message("one", { ttl: 900 }));
+          for (let round = 0; round < 12; round++) {
+            yield* TestClock.adjust("5 seconds");
+            yield* settled;
+          }
+          assert.deepStrictEqual(heard, ["one"]);
+        }),
+      ),
+  );
+
   it.effect("asks first when it is a page that is not in front, whose timers are always late", () =>
     drowsy((sleep) =>
       Effect.gen(function* () {

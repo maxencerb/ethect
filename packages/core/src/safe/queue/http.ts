@@ -25,7 +25,8 @@
  *
  * A post that is asked again may have arrived the first time: the service then says that it has it,
  * and that is what was asked. Once one answer was lost, whatever comes after it, a failure says
- * that the service may have the transaction (`mayHaveIt`). The API key goes to the service of
+ * that the service may have the transaction (`mayHaveIt`). An `HttpClient` that posts again by
+ * itself gives its last answer alone: those before it count as lost. The API key goes to the service of
  * Safe{Wallet} alone. It is in no failure, and neither is a header or a secret URL. No trace header
  * is added: it would tell the service about the program, and a browser refuses a request that has
  * one.
@@ -45,7 +46,13 @@ import {
 import type * as HttpClient from "effect/http/HttpClient";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { type Codec, decodeResult } from "../../internal/codec.ts";
-import { type Ask, askingInSpan, neverElsewhere, requestOf } from "../../internal/client.ts";
+import {
+  type Ask,
+  askingInSpan,
+  neverElsewhere,
+  requestOf,
+  type Sent,
+} from "../../internal/client.ts";
 import { SafeQueueError } from "../../internal/safeError.ts";
 import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
@@ -278,20 +285,26 @@ const asking = (
   ) => new SafeQueueError({ reason, message: hidden(message), ...more });
 
   /**
-   * One request. `onLost` is told that no answer came, or one that says nothing of what was done.
+   * One request. `onLost` is told that no answer came, or one that says nothing of what was done:
+   * also when the client of the program sent it twice by itself, and gives the last answer alone.
    */
   const once = (request: Requested, onLost: () => void) =>
-    Effect.suspend(() =>
-      Effect.map(ask(requested(request)), ({ elsewhere, headers, status, text }): Answer => {
-        const reset = Number(headers["x-ratelimit-reset"] ?? Number.NaN);
-        return {
-          status,
-          body: Option.getOrElse(parsed(text), () => text),
-          elsewhere,
-          reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
-        };
-      }),
-    ).pipe(
+    Effect.suspend(() => {
+      const sent: Sent = { times: 0 };
+      return Effect.map(
+        ask(requested(request), undefined, sent),
+        ({ elsewhere, headers, status, text }): Answer => {
+          if (sent.times > 1) onLost();
+          const reset = Number(headers["x-ratelimit-reset"] ?? Number.NaN);
+          return {
+            status,
+            body: Option.getOrElse(parsed(text), () => text),
+            elsewhere,
+            reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
+          };
+        },
+      );
+    }).pipe(
       Effect.timeout(TIMEOUT),
       Effect.mapError(() =>
         failed(

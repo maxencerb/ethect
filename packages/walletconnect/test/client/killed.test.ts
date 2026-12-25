@@ -129,6 +129,74 @@ describe("a page killed with its code on screen", () => {
     }),
   );
 
+  for (const [when, isAnswered] of [
+    ["has it before the page is back", true],
+    ["is slow to say what it approved", false],
+  ] as const) {
+    it.effect(`has the session when it had read that the wallet approved, which ${when}`, () =>
+      Effect.gen(function* () {
+        const near = yield* memory;
+        const kept = yield* store;
+        // as at a relay that is told what was read: it does not give it again
+        const read = new Set<string>();
+        let isGone = false;
+        const forgetful: Relay.Relay["Service"] = {
+          ...near,
+          subscribe: (topic, receive) =>
+            near.subscribe(topic, (message) =>
+              Effect.suspend(() =>
+                isGone || read.has(message.message)
+                  ? Effect.void
+                  : Effect.andThen(
+                      receive(message),
+                      Effect.sync(() => {
+                        read.add(message.message);
+                        // the page is killed here, before it hears what the wallet approved
+                        isGone = message.tag === 1101;
+                      }),
+                    ),
+              ),
+            ),
+        };
+        const page = yield* Scope.make();
+        const service = yield* Scope.provide(start(forgetful, kept), page);
+        const { approval, uri } = yield* service.connect();
+        yield* Effect.forkChild(Effect.exit(approval), { startImmediately: true });
+        const { published, relay } = tap(near);
+        const held = yield* Deferred.make<void>();
+        const proposal = yield* scan(
+          {
+            ...relay,
+            publish: (message) =>
+              message.tag === 1102 && !isAnswered
+                ? Effect.andThen(Deferred.await(held), relay.publish(message))
+                : relay.publish(message),
+          },
+          uri,
+        );
+        const approves = yield* Effect.forkChild(proposal.approve(yes), {
+          startImmediately: true,
+        });
+        yield* settled;
+        assert.isTrue(isGone);
+        yield* Scope.close(page, Exit.void);
+        isGone = false;
+        const next = yield* start(forgetful, kept);
+        const codes: Array<string> = [];
+        const running = yield* Effect.forkChild(timed(login(next, codes)), {
+          startImmediately: true,
+        });
+        yield* settled;
+        yield* Deferred.succeed(held, undefined);
+        const wallet = yield* Fiber.join(approves);
+        assert.strictEqual(given((yield* Fiber.join(running)).exit).topic, wallet.topic);
+        assert.deepStrictEqual(codes, []);
+        assert.isTrue(yield* Effect.orDie(wallet.settled));
+        assert.isNotEmpty(published);
+      }),
+    );
+  }
+
   it.effect("shows a code after two trips when no wallet approved, and asks once", () =>
     Effect.gen(function* () {
       const { close, open, trips } = yield* killed();

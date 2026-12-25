@@ -479,8 +479,14 @@ export const make = (
     const ending = ({ code, reason = "", why }: Platform.End): Ending =>
       code === UNWANTED ? unwanted(reason) : { error: unreachable(why) };
 
+    /**
+     * Whether the clock was set back: how long ago something was is not known any more, and a socket
+     * that says nothing would pass for a good one until the clock is where it was.
+     */
+    const isBack = (now: number) => looked !== undefined && now < looked;
     /** Whether this program was away: what it does every 5 seconds is late. */
-    const wasAway = (now: number) => looked !== undefined && now - looked > 2 * TICK;
+    const wasAway = (now: number) =>
+      isBack(now) || (looked !== undefined && now - looked > 2 * TICK);
 
     const renewed = (why: string): Ending => ({ error: unreachable(why), renewed: true });
 
@@ -492,6 +498,7 @@ export const make = (
           yield* Effect.sleep(TICK);
           const now = yield* Clock.currentTimeMillis;
           const away = wasAway(now);
+          if (isBack(now)) return yield* Effect.fail(renewed("the clock was set back"));
           looked = now;
           // The timers of a page that is behind are late too, with nothing wrong: there it asks.
           if (away && Waking.isInFront()) {
