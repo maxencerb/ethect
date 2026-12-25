@@ -84,7 +84,7 @@ The examples below leave the node and the layers out.
 
 `page.leaveNext` keeps the window open, so that a test can look at the page meanwhile.
 
-```ts {10,13}
+```ts
 import { Effect, Fiber } from "effect";
 import { Tx } from "@ethect/core";
 import type { Address } from "@ethect/core";
@@ -108,7 +108,7 @@ const paying = Effect.fn(function* (
 give it in place of [`SafeQueue.hosted()`](/reference/safe/queue/). This is the test of a page that
 shows [what waits for the owners](/guides/inside-a-safe/).
 
-```ts {15-18,23-25}
+```ts
 import { Effect, Layer } from "effect";
 import { Connection, Signer, Tx } from "@ethect/core";
 import type { Address } from "@ethect/core";
@@ -143,7 +143,7 @@ const handedOver = Effect.fn(function* (
 With no option, the first account of the node is the only owner. A transaction is executed as soon
 as it is submitted, and `Tx.send` gives its receipt.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 import { TestSafe } from "@ethect/core/testing";
@@ -163,7 +163,7 @@ Each of these is what a page has to show one day.
 | `page.refuseNext`, before a submit | `SignerRejected` |
 | `page.leaveNext`, before a submit | the window stays open, until `page.sign` or `page.close` |
 | `page.batchNext`, before a submit | nothing: the user chose "Add to batch", and the window closes without a word |
-| `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxLost` |
+| `page.reject(id)`, then `Anvil.mine(10)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxLost` |
 | `page.fail(id)` | `Failed`, and `Tx.wait` fails with `TxLost` |
 | `page.execute(id)`, when a call reverts | still `Confirmed`: a Safe can try again |
 | `TestSafe.make({ readOnly: true })` | [`SafeApp.info`](/reference/safe/app/info/) says so, and every submit is refused |

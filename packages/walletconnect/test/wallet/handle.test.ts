@@ -65,6 +65,8 @@ describe("what an app asks", () => {
         {
           signMessage: (account, message) =>
             Effect.sync(() => (signed.push([account, message]), "0x51" as const)),
+          signTypedData: (account, { primaryType }) =>
+            Effect.sync(() => (signed.push([account, primaryType]), "0x5162" as const)),
           signTransaction: (account, call, fields) =>
             Effect.sync(() => {
               signed.push([account, call, fields]);
@@ -81,6 +83,7 @@ describe("what an app asks", () => {
       const call = { to: alice, data: "0x", value: 0n };
       assert.deepStrictEqual(signed, [
         [bob, "0x00"],
+        [bob, "A"],
         [bob, call, { gas: 1n }],
       ]);
       assert.deepStrictEqual(submitted, []);

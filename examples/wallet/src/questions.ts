@@ -1,4 +1,4 @@
-import { Effect, SubscriptionRef } from "effect";
+import { Deferred, Effect, Stream, SubscriptionRef } from "effect";
 import { Signer } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import { recorded, resume } from "./activity.ts";
@@ -17,11 +17,11 @@ export interface Question {
   readonly answer: (yes: boolean) => void;
 }
 
-const open = Effect.runSync(SubscriptionRef.make<ReadonlyArray<Question>>([]));
+const open = Effect.runSync(SubscriptionRef.make<Question | undefined>(undefined));
 const notice = Effect.runSync(SubscriptionRef.make(""));
 
-/** The questions that are open: at most one of an app that connects, and one of a connected app. */
-export const questions = SubscriptionRef.changes(open);
+/** The question that is open, if there is one: `Wallet.run` asks one at a time. */
+export const question = SubscriptionRef.changes(open);
 /** What just happened. */
 export const notices = SubscriptionRef.changes(notice);
 export const say = (text: string) => SubscriptionRef.set(notice, text);
@@ -29,16 +29,16 @@ export const say = (text: string) => SubscriptionRef.set(notice, text);
 const NOBODY = "Nobody waits for that answer any more: nothing was done in this tab";
 
 /** Asks the person. The question closes when the app is gone, or when another tab answered. */
-const confirm = (asked: Omit<Question, "id" | "answer">) => {
-  const id = crypto.randomUUID();
-  return Effect.callback<boolean>((resume) => {
-    const answer = (yes: boolean) => resume(Effect.succeed(yes));
-    Effect.runSync(SubscriptionRef.update(open, (all) => [...all, { ...asked, id, answer }]));
+const confirm = (asked: Omit<Question, "id" | "answer">) =>
+  Effect.gen(function* () {
+    const answered = yield* Deferred.make<boolean>();
+    const answer = (yes: boolean) => void Deferred.doneUnsafe(answered, Effect.succeed(yes));
+    yield* SubscriptionRef.set(open, { ...asked, id: crypto.randomUUID(), answer });
+    return yield* Deferred.await(answered);
   }).pipe(
     Effect.onInterrupt(() => say(NOBODY)),
-    Effect.ensuring(SubscriptionRef.update(open, (all) => all.filter((one) => one.id !== id))),
+    Effect.ensuring(SubscriptionRef.set(open, undefined)),
   );
-};
 
 /** What this wallet does. It signs no transaction that an app would send later, at a time of its own. */
 const methods = Wallet.methods.filter((method) => method !== "eth_signTransaction");
@@ -46,28 +46,28 @@ const methods = Wallet.methods.filter((method) => method !== "eth_signTransactio
 const onProposal = (proposal: Wallet.Proposal) =>
   Effect.gen(function* () {
     const { app } = proposal;
-    const yes = yield* confirm({ app, words: connecting(proposal) });
+    const offer = { chains, accounts: yield* Signer.accounts, methods };
+    const session = yield* Effect.orElseSucceed(proposal.preview(offer), () => undefined);
+    const yes = yield* confirm({ app, words: connecting(proposal, session) });
     if (!yes) {
       yield* proposal.reject;
       return yield* say("You refused, and the app knows it");
     }
-    yield* proposal.approve({ chains, accounts: yield* Signer.accounts, methods });
+    yield* proposal.approve(offer);
     yield* say(`Connected to ${who(app).name}`);
   }).pipe(Effect.catch(({ message }) => say(message)));
 
 /** What a request asks, in words. The request that comes with them is the one to sign. */
 const read = Effect.fnUntraced(function* (request: Wallet.Request) {
-  const { ask, chainId, session } = request;
+  const { ask, session } = request;
   switch (ask._tag) {
     case "Message":
       return { request, words: message(ask, session.app) };
     case "TypedData":
       return { request, words: typedData(ask.data) };
     case "Transaction":
-    case "Calls": {
-      const read = yield* calls(ask, chainId);
-      return { request: { ...request, ask: read.ask }, words: read.words };
-    }
+    case "Calls":
+      return yield* calls(request, ask);
     default: {
       const warnings = [`It asks for ${Wallet.visible(request.method)}`];
       return { request, words: { title: "This wallet cannot do this", warnings, facts: [] } };
@@ -110,6 +110,11 @@ export const live = Effect.all(
   [
     Wallet.run({ onProposal, onRequest }),
     resume,
+    // An app that left, also while the wallet was closed.
+    Wallet.ended.pipe(
+      Stream.filter(({ _tag }) => _tag === "App"),
+      Stream.runForEach(({ session }) => say(`${who(session.app).name} disconnected`)),
+    ),
     // Seven more days for each app: a session ends a week after the wallet was last open.
     Wallet.sessions.pipe(
       Effect.flatMap(Effect.forEach((session) => Effect.ignore(session.extend))),

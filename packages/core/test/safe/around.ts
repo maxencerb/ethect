@@ -1,4 +1,6 @@
 import { Effect } from "effect";
+import { Hash } from "../../src/index.ts";
+import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
 import type { Frame, Received } from "../../src/safe/app/frame.ts";
 
 /** Where Safe{Wallet} is, for a page that is told of no other. */
@@ -79,3 +81,55 @@ export const around = (parent?: string, script: Script = {}): Around => {
 export const turn = Effect.promise(
   () => new Promise<void>((resolve) => setImmediate(resolve)),
 ).pipe(Effect.repeat({ times: 5 }));
+
+/** An execution of the Safe, in a block. */
+export interface Executed {
+  readonly block: number;
+  /** The hash its owners signed. */
+  readonly of: Hash.Hash;
+  readonly fails?: boolean;
+  /** Its hash is in the data, as a Safe 1.3.0 writes it. */
+  readonly isOld?: boolean;
+}
+
+/**
+ * The node of the page around, as it knows the executions of a Safe that was new at block 0: its
+ * nonce at a block, and its logs. `widest` is how many blocks it reads the logs of at once.
+ */
+export const history = (
+  safe: string,
+  latest: number,
+  executions: ReadonlyArray<Executed>,
+  widest = Infinity,
+) => {
+  const hex = (value: number) => `0x${value.toString(16)}`;
+  const word = (value: number) => value.toString(16).padStart(64, "0");
+  return ({ call, params }: { readonly call: string; readonly params: ReadonlyArray<any> }) => {
+    if (call === "eth_blockNumber") return hex(latest);
+    if (call === "eth_call") {
+      return `0x${word(executions.filter(({ block }) => block <= Number(params[1])).length)}`;
+    }
+    const [from, to] = [Number(params[0].fromBlock), Number(params[0].toBlock)];
+    if (call !== "eth_getLogs" || to - from >= widest) throw new Refusal("Request failed");
+    return executions.flatMap(({ block, fails, isOld, of }, index) =>
+      block < from || block > to
+        ? []
+        : [
+            {
+              address: safe,
+              topics: [fails ? FAILURE : SUCCESS, ...(isOld ? [] : [of])],
+              data: `0x${isOld ? of.slice(2) : ""}${word(0)}`,
+              blockNumber: hex(block),
+              blockHash: Hash.keccak256Utf8(`block ${block}`),
+              transactionHash: ranIn(of),
+              transactionIndex: hex(index),
+              logIndex: hex(index),
+              removed: false,
+            },
+          ],
+    );
+  };
+};
+
+/** The transaction that executed one of the Safe, in {@link history}. */
+export const ranIn = (of: Hash.Hash): Hash.Hash => Hash.keccak256Utf8(`the transaction of ${of}`);

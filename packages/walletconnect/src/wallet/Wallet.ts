@@ -28,6 +28,7 @@ export { WalletConnectError as Error } from "../protocol/errors.ts";
 export { Refusal } from "../protocol/messages.ts";
 export type { Metadata } from "../protocol/metadata.ts";
 export { visible } from "../protocol/visible.ts";
+export { estimate } from "./estimate.ts";
 export { answer, handle } from "./handle.ts";
 export { methods } from "./methods.ts";
 export { run } from "./run.ts";
@@ -51,10 +52,25 @@ export interface Offer {
 export interface Proposal {
   /** The app, as it says it is. Nobody has checked it. */
   readonly app: Metadata;
-  /** The chains it asks for. It may ask for some this wallet does not have. */
-  readonly chainIds: ReadonlyArray<number>;
-  readonly methods: ReadonlyArray<string>;
+  /** What it does not go without: `approve` fails when the wallet lacks some of it. */
+  readonly required: {
+    readonly chainIds: ReadonlyArray<number>;
+    readonly methods: ReadonlyArray<string>;
+  };
+  /**
+   * What it would like beside that. A wallet that lacks some of it approves the rest. An app that
+   * asks for nothing at all, here and in `required`, is given what the wallet has.
+   */
+  readonly optional: {
+    readonly chainIds: ReadonlyArray<number>;
+    readonly methods: ReadonlyArray<string>;
+  };
   readonly expiresAt: DateTime.Utc;
+  /**
+   * What the session would have if `approve` were given this offer now: what to show before the
+   * person says yes. It fails as `approve` would, and nobody is told.
+   */
+  readonly preview: (offer: Offer) => Effect.Effect<Approved, WalletConnectError>;
   /**
    * Agrees on a session. When the two share nothing, or the wallet lacks what the app requires, it
    * fails with `Unsupported`, and the app is told. After a `RelayError` it can be called again.
@@ -90,6 +106,18 @@ export interface Session {
   }) => Effect.Effect<void, WalletConnectError | RelayError>;
   /** Forgets the session, and tells the app: within 5 seconds, or when this wallet next starts. */
   readonly disconnect: Effect.Effect<void>;
+}
+
+/**
+ * A session that is over, and what ended it:
+ *
+ * - `App`: the app disconnected, or refused the session once it was approved
+ * - `Wallet`: `session.disconnect`, here or in another tab of this wallet
+ * - `Expired`: its seven days are over
+ */
+export interface Ended {
+  readonly _tag: "App" | "Wallet" | "Expired";
+  readonly session: Session;
 }
 
 /**
@@ -220,6 +248,14 @@ export const sessions: Effect.Effect<
 /** The same list, and again each time a session is made, changed or ended. */
 export const changes: Stream.Stream<ReadonlyArray<Session>, never, Wallet> = Stream.unwrap(
   Wallet.useSync((wallet) => wallet.changes),
+);
+
+/**
+ * The sessions that ended, and who ended each: those since the wallet was opened, then each new
+ * one. An app that left while the wallet was closed is one of them.
+ */
+export const ended: Stream.Stream<Ended, never, Wallet> = Stream.unwrap(
+  Wallet.useSync((wallet) => wallet.ended),
 );
 
 /** A wallet on the relay in context, with its sessions in the `KeyValueStore` in context. */

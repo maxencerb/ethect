@@ -392,6 +392,9 @@ anvil("An app in a Safe", (it) => {
         Effect.gen(function* () {
           const replaced = yield* Tx.submit({ to: bob });
           yield* page.reject(yield* waiting(page));
+          // a reorg could still run it in the place of the other
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Confirming");
+          yield* Anvil.mine(10);
           assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Replaced");
           // Safe{Wallet} says 400 of it, as a wallet does of a batch that is still on its way
           assert.strictEqual((yield* Effect.flip(Tx.wait(replaced)))._tag, "TxLost");

@@ -13,7 +13,7 @@ import type { Safe } from "../../src/safe.ts";
 import * as RpcError from "../../src/errors/RpcError.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
 import { bob } from "../signer/wallet/scripted.ts";
-import { around, Refusal, type Script, SITE, turn } from "./around.ts";
+import { around, type Executed, history, Refusal, type Script, SITE, turn } from "./around.ts";
 
 const safe: Safe.Info = {
   address: Address.makeUnsafe("0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe"),
@@ -83,11 +83,26 @@ const node =
   };
 const YES = `0x1626ba7e${"00".repeat(28)}`;
 const chain = { eth_getCode: "0x6001", eth_getTransactionReceipt: receipt, eth_call: YES };
-const deployed = node(chain);
+/** A Safe that is past the nonce of the transaction, which its owners did not run. */
+const others: ReadonlyArray<Executed> = Array.from({ length: 5 }, (_, nonce) => ({
+  block: nonce,
+  of: Hash.keccak256Utf8(`another transaction, ${nonce}`),
+}));
+/** Has the node know these executions of the Safe beside what it answers. */
+const knowing =
+  (executions: ReadonlyArray<Executed>, answers: Readonly<Record<string, unknown>> = chain) =>
+  (asked: { readonly call: string; readonly params: ReadonlyArray<any> }) =>
+    ["eth_blockNumber", "eth_getLogs"].includes(asked.call) ||
+    asked.params[0]?.data === "0xaffed0e0"
+      ? history(safe.address, 100, executions)(asked)
+      : node(answers)(asked);
+const deployed = knowing(others);
+
+const named = { safeAddress: account, chainId: 1, version: "1.4.1" };
 
 /** The provider, over a page that answers as the script says. A request gives what it rejects with. */
 const opened = Effect.fnUntraced(function* (script: Script = {}) {
-  const page = around(SITE, { getSafeInfo: () => ({}), rpcCall: deployed, ...script });
+  const page = around(SITE, { getSafeInfo: () => named, rpcCall: deployed, ...script });
   const app = yield* make(page);
   yield* turn;
   const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
@@ -280,7 +295,7 @@ describe("the provider of a Safe", () => {
 
     it.effect("for a minute from when it was asked for, however slow the page around is", () =>
       Effect.gen(function* () {
-        const page = around(SITE, { getSafeInfo: () => ({}) });
+        const page = around(SITE, { getSafeInfo: () => named });
         const app = yield* make(page);
         yield* turn;
         const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
@@ -333,6 +348,61 @@ describe("the provider of a Safe", () => {
       }),
     );
   });
+
+  it.effect("goes on when the clock of the machine is set back", () =>
+    Effect.gen(function* () {
+      const { page, request } = yield* opened({
+        getTxBySafeTxHash: () => details("AWAITING_CONFIRMATIONS"),
+      });
+      yield* TestClock.setTime(10 * 3_600_000);
+      yield* request("wallet_getCallsStatus", ID);
+      const first = yield* Effect.forkChild(Effect.flip(request("eth_sendTransaction", { to })));
+      yield* turn;
+      yield* TestClock.setTime(0);
+      const status = yield* Effect.forkChild(request("wallet_getCallsStatus", ID));
+      yield* turn;
+      yield* TestClock.adjust("1 minute");
+      yield* turn;
+      assert.isDefined(status.pollUnsafe());
+      yield* Effect.forkChild(request("eth_sendTransaction", { to }));
+      yield* turn;
+      assert.strictEqual(page.asked().filter((it) => it === "sendTransactions").length, 2);
+      yield* Fiber.join(first);
+    }),
+  );
+
+  // Safe{Wallet} keeps the page open when its user goes to a Safe it has shown a moment ago
+  it.effect("asks nothing of the owners of another Safe than the one the page was opened in", () =>
+    Effect.gen(function* () {
+      let shown: object = named;
+      const { asked, page, request } = yield* opened({
+        getSafeInfo: () => shown,
+        sendTransactions: () => ({ safeTxHash: ID }),
+      });
+      for (const other of [
+        { ...named, safeAddress: to },
+        { ...named, chainId: 10 },
+      ]) {
+        shown = other;
+        for (const [method, ...params] of [
+          ["wallet_sendCalls", batch()],
+          ["eth_sendTransaction", { to }],
+          ["personal_sign", Hex.fromUtf8("Hello"), account],
+          ["eth_signTypedData_v4", account, JSON.stringify(order)],
+        ] as const) {
+          const error = yield* Effect.flip(request(method, ...params));
+          assert.strictEqual(error.code, 4100);
+          assert.include(error.message, "Load the page again");
+          assert.deepStrictEqual(error.data, { sent: false });
+        }
+      }
+      assert.deepStrictEqual(page.asked(), []);
+      // the user is back
+      shown = named;
+      assert.strictEqual(yield* request("eth_sendTransaction", { to }), ID);
+      assert.strictEqual(asked("sendTransactions").length, 1);
+    }),
+  );
 
   it.effect("refuses to have a Safe that is not deployed sign", () =>
     Effect.gen(function* () {
@@ -398,6 +468,25 @@ describe("the provider of a Safe", () => {
       }),
     );
 
+    // Safe's service calls a transaction cancelled until it has seen it run
+    it.effect("by the node, when Safe{Wallet} says that it was cancelled", () =>
+      Effect.gen(function* () {
+        const ran = [...others.slice(0, 3), { block: 90, of: ID }];
+        for (const [executions, status] of [
+          [others, 400],
+          [others.slice(0, 3), 100],
+          [ran, 200],
+          [ran.map((one) => ({ ...one, fails: true })), 500],
+        ] as const) {
+          const { request } = yield* opened({
+            getTxBySafeTxHash: () => details("CANCELLED"),
+            rpcCall: knowing(executions),
+          });
+          assert.deepInclude((yield* request("wallet_getCallsStatus", ID)) as object, { status });
+        }
+      }),
+    );
+
     it.effect("as reverted when the node says so, whatever Safe's service saw", () =>
       Effect.gen(function* () {
         const { request } = yield* opened({
@@ -454,6 +543,29 @@ describe("the provider of a Safe", () => {
         yield* TestClock.adjust("2 seconds");
         assert.strictEqual(yield* status, 400);
         assert.strictEqual(asked("getTxBySafeTxHash").length, 3);
+      }),
+    );
+
+    it.effect("less and less often while the owners take their time", () =>
+      Effect.gen(function* () {
+        const { asked, request } = yield* opened({
+          getTxBySafeTxHash: () => details("AWAITING_CONFIRMATIONS"),
+        });
+        // as a wait does, on a chain with a block every 2 seconds
+        yield* request("wallet_getCallsStatus", ID).pipe(
+          Effect.andThen(Effect.sleep("2 seconds")),
+          Effect.forever,
+          Effect.forkChild,
+        );
+        yield* minutes(1);
+        const first = asked("getTxBySafeTxHash").length;
+        assert.isAtLeast(first, 28);
+        yield* minutes(14);
+        // every 15 seconds in the end: 450 would be every 2
+        const quarter = asked("getTxBySafeTxHash").length;
+        assert.isBelow(quarter, 130);
+        yield* minutes(1);
+        assert.strictEqual(asked("getTxBySafeTxHash").length, quarter + 4);
       }),
     );
 
@@ -595,7 +707,7 @@ describe("the provider of a Safe", () => {
         });
         const signing = yield* Effect.forkChild(request(...personalSign));
         yield* turn;
-        yield* TestClock.adjust("1 day");
+        yield* TestClock.adjust("1 hour");
         // an outage of Safe's service
         state = undefined;
         yield* minutes(15);
