@@ -113,6 +113,33 @@ describe("Connection.connect", () => {
     }).pipe(app()),
   );
 
+  it.effect(
+    "gives up a wallet that was approved and does not say its chain, after 10 seconds",
+    () =>
+      Effect.gen(function* () {
+        const state = { answers: false };
+        const provider = scripted({
+          eth_requestAccounts: gives([alice]),
+          eth_chainId: () => (state.answers ? Effect.succeed("0x1") : Effect.never),
+        });
+        const mute = listed("mute.wallet", provider);
+        const connecting = yield* Effect.forkChild(Effect.flip(Connection.connect(mute)));
+        yield* turn;
+        yield* TestClock.adjust("9999 millis");
+        assert.strictEqual((yield* Connection.get)._tag, "Connecting");
+        yield* TestClock.adjust("1 millis");
+        const error = yield* Fiber.join(connecting);
+        assert.strictEqual(tagged(error), "SignerError Unknown");
+        assert.strictEqual(error.message, "The wallet did not say in time which chain it is on");
+        assert.deepStrictEqual(yield* Connection.get, disconnected);
+        state.answers = true;
+        assert.deepStrictEqual(
+          yield* Connection.connect(mute),
+          connectedTo("mute.wallet", [alice]),
+        );
+      }).pipe(app()),
+  );
+
   it.effect("is SignerRejected when the user refuses, and the state is as before", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet({

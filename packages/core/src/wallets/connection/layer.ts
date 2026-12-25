@@ -6,7 +6,7 @@
  *                         its own `disconnect`, `forget` or `cancel` that still runs, from an
  *                         earlier click, is waited for
  *                         the wallet's provider, eth_requestAccounts or the `accounts` request
- *                         it is given, eth_chainId. An account change meanwhile is heard
+ *                         it is given, eth_chainId, for 10 seconds. An account change meanwhile is heard
  *                           accounts → connected. Its events are listened to. The wallet before is
  *                             let go, and its own `disconnect` runs, and not its `forget`: nobody
  *                             waits for it
@@ -82,6 +82,12 @@ import {
   soonChainId,
   switchTo,
 } from "./wallet.ts";
+
+/**
+ * How long a wallet that a user just approved has to say its chain. It shows nothing for it, and
+ * the answer may come from a phone.
+ */
+const ANSWERS = "10 seconds";
 
 // `chainChanged` carries what the request of the chain answers.
 const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
@@ -488,7 +494,7 @@ export const sharing = (
             Effect.suspend(() =>
               ask(wallet, (answered) =>
                 Effect.flatMap(wallet.provider, (provider) =>
-                  answer(wallet, provider, Effect.tap(accounts, answered)),
+                  answer(wallet, provider, Effect.tap(accounts, answered), ANSWERS),
                 ),
               ),
             ),

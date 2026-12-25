@@ -225,7 +225,7 @@ for now: a wallet that loads an SDK does it at this point.
 | `SignerError` | `Disconnected` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `RequestPending` | the wallet is already asking its user something: tell them to open it |
 | `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet does not have the method |
-| `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and one that cannot be read, whose `CodecError` is the `cause` |
+| `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and one that cannot be read, whose `CodecError` is the `cause`. Or the user approved, and the wallet did not say its chain in 10 seconds: let them connect again |
 | `SignerError` | as the wallet says | its `provider` failed: an SDK that did not load |
 
 `reconnect`, `cancel` and `disconnect` cannot fail.
@@ -246,7 +246,8 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Case when="no account" gives="the state it had" fails='`SignerError` `Unauthorized`' />
     <Case when="interrupted, or another wallet is picked, before that answer" gives="the state it had">the wallet's own `cancel` runs</Case>
     <Request to="program">listens to `accountsChanged`: what it says replaces that answer</Request>
-    <Request to="wallet" method="eth_chainId" />
+    <Request to="wallet" method="eth_chainId">10 seconds at most</Request>
+    <Case when="no answer in time" gives="the state it had" fails='`SignerError` `Unknown`' />
     <Request to="program" gives="`Connected`">the state</Request>
     <Request to="program">listens to `chainChanged` and `disconnect` on that provider too</Request>
     <Request to="program">the wallet before, if any, is no longer listened to, and its own `disconnect` runs. Its `forget` does not</Request>
