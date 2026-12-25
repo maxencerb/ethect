@@ -45,19 +45,17 @@ export const groupOf = (
   const piece = pieceOf(address, memory);
 
   /** The outcome of each call, in order: in as many requests as the limits say, at one block. */
-  const carried = Effect.fnUntraced(function* (
-    calls: ReadonlyArray<Request>,
-    block: BlockId.BlockId,
-  ) {
+  const carried = (calls: ReadonlyArray<Request>, block: BlockId.BlockId): Outcomes => {
     const pieces = cut(calls, limits);
+    const each = (at: BlockId.BlockId) =>
+      Effect.map(
+        Effect.forEach(pieces, (requests) => piece(requests, at), { concurrency: "unbounded" }),
+        (outcomes) => outcomes.flat(),
+      );
     // several requests at a tag whose block changes would read several blocks: its number is fixed
     // first
-    const fixed = pieces.length > 1 ? yield* pinned(block) : block;
-    const outcomes = yield* Effect.forEach(pieces, (requests) => piece(requests, fixed), {
-      concurrency: "unbounded",
-    });
-    return outcomes.flat();
-  });
+    return pieces.length > 1 ? pinned(calls, block, each) : each(block);
+  };
 
   const node: Node = {
     memory,

@@ -35,6 +35,12 @@ import { echo, height, reads, TOKEN, upTo } from "../reads.ts";
 const separately = <A, E>(calls: ReadonlyArray<Call.Read<A, E>>) =>
   Effect.forEach(calls, (call) => call, { concurrency: "unbounded" });
 
+/** A node that answers everything but the number of its last block. */
+const numberless = (error: Transport.Error) =>
+  FakeNode.make({
+    before: (method) => (method === "eth_blockNumber" ? Effect.fail(error) : Effect.void),
+  });
+
 /** An address as a request has it: in EIP-55. */
 const wire = Address.checksum;
 
@@ -533,6 +539,49 @@ describe("a group too large, or that fails", () => {
           ["0x9", 2],
         ],
       );
+    }),
+  );
+
+  it.effect.each([
+    ["was not reached", { _tag: "Unreachable" }],
+    ["did not answer in time", { _tag: "Timeout" }],
+    ["is in trouble", { _tag: "HttpStatus", status: 503, body: "" }],
+    ["is over its rate", { _tag: "HttpStatus", status: 429, body: "" }],
+  ] as const)("asks no piece of a node that %s for the number", ([, reason]) =>
+    Effect.gen(function* () {
+      const lost = new TransportError.TransportError({ reason, message: "no answer" });
+      const node = numberless(lost);
+      const failure = yield* separately(reads(6)).pipe(
+        Effect.flip,
+        Effect.provide(Call.batching({ maxCalls: 2 })),
+        node.provide,
+      );
+      assert.strictEqual(failure, lost);
+      // each piece would have its whole time, and its tries, over again
+      assert.deepStrictEqual(
+        node.requests.map(({ method }) => method),
+        ["eth_blockNumber"],
+      );
+    }),
+  );
+
+  it.effect.each([
+    ["does not have the method", { _tag: "MethodNotFound" }, undefined],
+    ["may not be asked it with this key", { _tag: "Unknown" }, 403],
+  ] as const)("reads every piece at the tag on a node where the number %s", ([, reason, status]) =>
+    Effect.gen(function* () {
+      const refused = new RpcError.RpcError({
+        code: -32601,
+        message: "not allowed",
+        reason,
+        ...(status !== undefined && { http: { status } }),
+      });
+      const node = numberless(refused);
+      const answers = yield* separately(reads(4)).pipe(
+        Effect.provide(Call.batching({ maxCalls: 2 })),
+        node.provide,
+      );
+      assert.deepStrictEqual(answers, upTo(4));
     }),
   );
 

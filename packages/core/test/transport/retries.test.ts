@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Clock, Duration, Effect, Fiber, Layer, Random, Result, Schedule } from "effect";
 import { TestClock } from "effect/testing";
-import { RpcError, Transport, TransportError } from "../../src/index.ts";
+import { mainnet } from "../../src/chains.ts";
+import { Address, Call, Erc20, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import { chain } from "../harness/chains.ts";
@@ -150,28 +151,6 @@ describe("Transport.Retries, and a server that says how long to wait", () => {
       );
       assert.deepStrictEqual(yield* run(Eth.blockNumber(), a.connector), Result.succeed(7n));
       assert.deepStrictEqual(pauses(a.times()), [3000]);
-    }),
-  );
-
-  it.effect("the longest a read lasts is 4 answers just in time, and 3 waits of 10 seconds", () =>
-    Effect.gen(function* () {
-      const seconds = (program: Effect.Effect<unknown, unknown, Transport.Transport>) => {
-        const server = MockHttp.make((body) =>
-          body.method === "eth_chainId"
-            ? Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1")))
-            : Effect.succeed(
-                new Response("busy", { status: 503, headers: { "retry-after": "10" } }),
-              ).pipe(Effect.delay("29 seconds")),
-        );
-        const on = Transport.http("https://node.test");
-        return run(Effect.flip(program).pipe(Effect.andThen(Clock.currentTimeMillis)), (chain) => {
-          const { transport, ...given } = on(chain);
-          return { ...given, transport: Layer.provide(transport, server.layer) } as ReturnType<
-            typeof on
-          >;
-        }).pipe(Effect.map(Result.map((ended) => ended / 1_000)));
-      };
-      assert.deepStrictEqual(yield* seconds(Eth.blockNumber()), Result.succeed(4 * 29 + 3 * 10));
     }),
   );
 
@@ -414,6 +393,75 @@ describe("Transport.Retries, around several nodes", () => {
       const both = Transport.fallback([a.connector, b.connector]);
       assert.deepStrictEqual(yield* run(Eth.blockNumber(), both), Result.succeed(7n));
       assert.strictEqual(a.asked.length + b.asked.length, 3);
+    }),
+  );
+});
+
+describe("the longest that a read or a send can last, with the defaults", () => {
+  /** What a node does with a request: `undefined` is an answer. */
+  type Does = (method: string) => Effect.Effect<Response, unknown> | undefined;
+  const isDown: Does = () => Effect.fail(new TypeError("fetch failed"));
+  const isSilent: Does = () => Effect.never;
+  const saysItsChain: Does = (method) => (method === "eth_chainId" ? undefined : Effect.never);
+  const isInTrouble: Does = () =>
+    Effect.succeed(new Response("busy", { status: 503, headers: { "retry-after": "10" } })).pipe(
+      Effect.delay("29 seconds"),
+    );
+
+  const over = (does: Does): Transport.Connector => {
+    const { layer } = MockHttp.make(
+      (body) => does(body.method) ?? Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1"))),
+    );
+    return (chain) => {
+      const on = Transport.http("https://node.test")(chain);
+      return { ...on, transport: Layer.provide(on.transport, layer) };
+    };
+  };
+
+  /** How long a program lasts, in whole seconds. */
+  const lasts = (
+    program: Effect.Effect<unknown, unknown, Transport.Transport | Call.Reader>,
+    does: Does[],
+  ) =>
+    Effect.gen(function* () {
+      const [node, ...others] = does.map(over);
+      const start = yield* Clock.currentTimeMillis;
+      const on = others.length === 0 ? node! : Transport.fallback([node!, ...others]);
+      const running = yield* Effect.exit(program).pipe(
+        Effect.andThen(Clock.currentTimeMillis),
+        Effect.provide(Transport.layer(mainnet.pipe(on))),
+        Random.withSeed("retries"),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1 hour");
+      return Math.round(((yield* Fiber.join(running)) - start) / 1_000);
+    });
+
+  const usdc = Erc20(Address.makeUnsafe("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
+  const balance = usdc.balanceOf(Address.zero);
+  const three = Effect.all([balance, usdc.totalSupply(), usdc.decimals()], {
+    concurrency: "unbounded",
+  });
+  const send = Effect.asVoid(asks("eth_sendRawTransaction"));
+
+  // one read, three together, a send
+  it.effect.each([
+    ["a node that refuses the connection", [isDown], 2, 2, 2],
+    ["a silent node", [isSilent], 30, 30, 30],
+    ["one that says its chain, and nothing more", [saysItsChain], 30, 30, 30],
+    ["two silent nodes", [isSilent, isSilent], 60, 60, 60],
+    ["a server in trouble, that asks to wait", [isInTrouble], 146, 146, 30],
+    ["two of them", [isInTrouble, isInTrouble], 262, 262, 58],
+  ] as const)("%s", ([, does, one, several, sent]) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        [
+          yield* lasts(balance, [...does]),
+          yield* lasts(three, [...does]),
+          yield* lasts(send, [...does]),
+        ],
+        [one, several, sent],
+      );
     }),
   );
 });
