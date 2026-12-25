@@ -4,8 +4,8 @@
  * test here reads the balances.
  */
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Fiber } from "effect";
-import { Address, Delegation, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
+import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Address, Delegation, type Hex, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
@@ -279,5 +279,28 @@ anvil("a batch that is refused", (it) => {
         assert.include(String(failed.reason), "unsupported transaction type");
         assert.deepStrictEqual(yield* held(1), [0n, 0n]);
       }).pipe(Effect.provide(Alice.pipe(Delegation.batching(Basic))), quickly),
+  );
+
+  it.effect("by a node that took it: its calls do not go again", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const nonce = yield* Eth.getTransactionCount(alice.address, "latest");
+      const exit = yield* Effect.exit(Tx.send(calls(1))).pipe(
+        answering(
+          (ask) => (method, params) =>
+            method === "eth_sendRawTransaction"
+              ? Effect.andThen(
+                  ask(method, params),
+                  Effect.fail(
+                    RpcError.fromWire({ code: -32603, message: "transaction type not supported" }),
+                  ),
+                )
+              : ask(method as never, params as never),
+        ),
+      );
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.deepStrictEqual(yield* held(1), [1n, 1n]);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice.address, "latest"), nonce + 2);
+    }).pipe(Effect.provide(Batching), quickly),
   );
 });
