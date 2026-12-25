@@ -9,9 +9,8 @@ import { OperationPath } from '~/components/docs';
 `Signer.signMessage` then work as they do with a key or a wallet. The
 [guide](/guides/smart-accounts/) builds an app with it.
 
-```ts title="treasury.ts" {13-15}
+```ts title="treasury.ts" {12-14}
 import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -29,7 +28,7 @@ export const Treasury = Layer.unwrap(
       Layer.provideMerge(Transport.layer(base)),
     );
   }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 ```ts {6}

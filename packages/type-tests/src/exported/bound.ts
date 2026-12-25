@@ -33,13 +33,13 @@ declare const amount: bigint;
 export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
   tokenId: Abi.uint256,
 }) {}
-export class Paused extends Err.make("Paused", {}) {}
+export class Paused extends Err.make("Paused") {}
 
 // By hand, with the errors it reverts with.
 export const Nft = Contract.make({
   ownerOf: Fn.view<[tokenId: _]>()("ownerOf", {
     inputs: [Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
     errors: [NonexistentToken],
   }),
   mint: Fn.payable<[to: _]>()("mint", { inputs: [Abi.address], errors: [Paused] }),
@@ -76,8 +76,7 @@ export const own = Effect.gen(function* () {
 });
 
 // --- a function that is in no contract -----------------------------------------------------
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 const skim = Fn.nonpayable<[to: _]>()("skim", { inputs: [Abi.address] });

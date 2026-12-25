@@ -23,11 +23,10 @@ import { TestCoinbase } from "@ethect/core/testing";
 
 A payment the user approves, then one whose popup the browser blocks.
 
-```ts title="coinbase.test.ts" {27-40,48}
+```ts title="coinbase.test.ts" {26-39,47}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { Connection, Signer, Transport, Tx, Wallets } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -41,7 +40,7 @@ const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 layer(Layer.provideMerge(Http, Node), {
   buildPerTest: true,

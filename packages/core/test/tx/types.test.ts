@@ -439,7 +439,7 @@ describe("types of what is pending", () => {
 });
 
 describe("Tx.isOutcome", () => {
-  class TooMuch extends Err.make("TooMuch", {}) {}
+  class TooMuch extends Err.make("TooMuch") {}
   const waiting: Effect.Effect<
     void,
     Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Transport.Error,

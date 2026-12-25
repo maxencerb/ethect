@@ -8,9 +8,8 @@ the contract. Otherwise each item is read when the program runs.
 
 ## Usage
 
-```ts {6-28,30,36}
+```ts {5-27,29,35}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -48,7 +47,6 @@ const program = Erc721(NFT).ownerOf(1n);
 
 const owner = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

@@ -73,7 +73,7 @@ local(
     const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
     const bridge = "0x4200000000000000000000000000000000000010" as Address.Address;
     const Minted = Contract.make({
-      mint: Fn.nonpayable()("mint", { inputs: [Abi.address, Abi.uint256] }),
+      mint: Fn.nonpayable("mint", { inputs: [Abi.address, Abi.uint256] }),
     });
     yield* impersonating(base, bridge, Minted(CBETH).mint(alice.address, 1_000n));
 

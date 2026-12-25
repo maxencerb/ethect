@@ -84,13 +84,12 @@ expectType<Same<Effect.Success<typeof symbols>, readonly [string, string]>>();
 
 // === shapes: underlying.ts =====================================================================
 // Several functions, one information: the asset under a wrapper.
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address }); // ERC-4626
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address }); // Compound
-const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
-  inputs: [],
-  output: Abi.address,
+const asset = Fn.view("asset", { outputs: Abi.address }); // ERC-4626
+const underlying = Fn.view("underlying", { outputs: Abi.address }); // Compound
+const UNDERLYING_ASSET_ADDRESS = Fn.view("UNDERLYING_ASSET_ADDRESS", {
+  outputs: Abi.address,
 }); // Aave
-const token = Fn.view()("token", { inputs: [], output: Abi.address }); // Yearn v2
+const token = Fn.view("token", { outputs: Abi.address }); // Yearn v2
 
 export const underlyingOf = Fn.firstOf([asset, underlying, UNDERLYING_ASSET_ADDRESS, token], {
   cache: { timeToLive: "Infinity" },
@@ -120,7 +119,7 @@ export const unwrapInTheOpen = (wrapper: Address.Address) =>
 
 // === shapes: price.ts ==========================================================================
 export const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", { inputs: [], output: Abi.int256 }),
+  latestAnswer: Fn.view("latestAnswer", { outputs: Abi.int256 }),
 });
 // Different contracts, different reads: Effect's own, in turn.
 const fromFeed = Feed(FEED)
@@ -133,7 +132,7 @@ export const ethUsd = Effect.firstSuccessOf([fromFeed, price]);
 // `gas` on a definer, and on the program's reader.
 export const quote = Fn.view<[amountIn: _]>()("quote", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   gas: 500_000n,
 });
 export const Reader = Call.batching({ maxGas: 30_000_000n });
@@ -146,12 +145,12 @@ export const quoteThenWrap = Call.all([quoteOf(params).at(QUOTER), unwrap(QUOTER
 
 Fn.nonpayable<[amountIn: _]>()("swap", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   // @ts-expect-error a function that writes says its gas when it is sent
   gas: 500_000n,
 });
 // @ts-expect-error a payable function has side effects: it takes value
-Fn.rules(Fn.payable()("deposit", { inputs: [] }), { sideEffects: false });
+Fn.rules(Fn.payable("deposit"), { sideEffects: false });
 // @ts-expect-error `sideEffects` says only `false`
 Fn.rules(Unruled.quoteExactInputSingle, { sideEffects: true });
 // @ts-expect-error a nonpayable function without `sideEffects: false` takes no read rule
@@ -182,8 +181,8 @@ export const withoutSideEffects = <
 export const quoterOf = <A>(output: Abi.Type<A>) =>
   Contract.rules(
     Contract.make({
-      quote: Fn.nonpayable<[amountIn: _]>()("quote", { inputs: [Abi.uint256], output }),
-      swap: Fn.nonpayable<[amountIn: _]>()("swap", { inputs: [Abi.uint256], output }),
+      quote: Fn.nonpayable<[amountIn: _]>()("quote", { inputs: [Abi.uint256], outputs: output }),
+      swap: Fn.nonpayable<[amountIn: _]>()("swap", { inputs: [Abi.uint256], outputs: output }),
     }),
     { quote: { sideEffects: false, gas: 500_000n } },
   );
