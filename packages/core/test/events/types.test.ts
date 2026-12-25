@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Context, type Effect, Stream } from "effect";
+import { type Context, type Effect, Schedule, Stream } from "effect";
 import {
   Abi,
   type AbiError,
@@ -24,6 +24,7 @@ class Named extends Ev.make("Named", {
 }) {}
 
 type Failure = Transport.Error | AbiError.AbiError;
+type Followed = Failure | Ev.Replaced;
 
 // The assertions are checked by `vp check`: the effects and streams built here are never run.
 describe("types of the events of a chain", () => {
@@ -68,10 +69,17 @@ describe("types of the events of a chain", () => {
 
   it("events as they happen are a stream that needs the transport and nothing else", () => {
     expectTypeOf(Ev.watch(Transfer, { address: alice, confirmations: 5 })).toEqualTypeOf<
-      Stream.Stream<Transfer, Failure, Transport.Transport>
+      Stream.Stream<Transfer, Followed, Transport.Transport>
     >();
     expectTypeOf(Ev.watch([Transfer, Approval], { interval: "2 seconds" })).toEqualTypeOf<
-      Stream.Stream<Transfer | Approval, Failure, Transport.Transport>
+      Stream.Stream<Transfer | Approval, Followed, Transport.Transport>
+    >();
+    expectTypeOf(
+      Ev.watch(Transfer, { retry: Schedule.spaced("5 seconds"), confirmations: "safe" }),
+    ).toEqualTypeOf<Stream.Stream<Transfer, Followed, Transport.Transport>>();
+    // it is given the failure of the node, and it cannot fail or need a service
+    expectTypeOf<NonNullable<Ev.WatchOptions<typeof Transfer>["retry"]>>().toEqualTypeOf<
+      Schedule.Schedule<unknown, Transport.Error>
     >();
     const refused = () =>
       // @ts-expect-error a watch has no last block: `Ev.pages` has one
@@ -82,12 +90,13 @@ describe("types of the events of a chain", () => {
   it("a page is a range of blocks, the hash of its last one, and its events", () => {
     const pages = Ev.pages(Transfer, { fromBlock: 0n, toBlock: 100n, confirmations: 12 });
     expectTypeOf(pages).toEqualTypeOf<
-      Stream.Stream<Ev.Page<typeof Transfer>, Failure, Transport.Transport>
+      Stream.Stream<Ev.Page<typeof Transfer>, Followed, Transport.Transport>
     >();
     expectTypeOf<Ev.Page<typeof Transfer>>().toEqualTypeOf<{
       readonly fromBlock: bigint;
       readonly toBlock: bigint;
       readonly hash: Hash.Hash;
+      readonly replaces: boolean;
       readonly head: bigint;
       readonly events: ReadonlyArray<Transfer>;
     }>();
@@ -112,14 +121,14 @@ describe("types of the events of a chain", () => {
         readonly address?: Address.Address | ReadonlyArray<Address.Address>;
         readonly topics: ReadonlyArray<Hex.Hex | ReadonlyArray<Hex.Hex> | null>;
         readonly fromBlock: bigint;
-      }) => Stream.Stream<Log.Log, Transport.Error, Transport.Transport>
+      }) => Stream.Stream<Log.Log, Transport.Error | Ev.Replaced, Transport.Transport>
     >();
     const forced = Ev.watch(Transfer).pipe(Stream.provideService(Ev.Source, Ev.polling));
-    expectTypeOf(forced).toEqualTypeOf<Stream.Stream<Transfer, Failure, Transport.Transport>>();
+    expectTypeOf(forced).toEqualTypeOf<Stream.Stream<Transfer, Followed, Transport.Transport>>();
     // the pace of what asks a node is the one of the blocks
     const paced = Ev.pages(Transfer).pipe(Stream.provideService(Block.Interval, "1 second"));
     expectTypeOf(paced).toEqualTypeOf<
-      Stream.Stream<Ev.Page<typeof Transfer>, Failure, Transport.Transport>
+      Stream.Stream<Ev.Page<typeof Transfer>, Followed, Transport.Transport>
     >();
   });
 });

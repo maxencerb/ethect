@@ -1,0 +1,216 @@
+---
+title: Show a QR code for a phone's wallet
+description: The user scans a QR code with the wallet on their phone. Then they sign in and send from your page, and the phone asks them each time.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import { Files, SealedRelay, Trace } from '~/components/docs';
+
+Your page shows a code, the user scans it with the wallet on their phone, and your page signs and sends with that
+wallet. You need three things:
+
+- **The package**, below.
+- **A project id**, free on [dashboard.reown.com](https://dashboard.reown.com). Allow the address of your site there.
+- **A QR code library**, such as [`qrcode.react`](https://www.npmjs.com/package/qrcode.react). ethect gives the text
+  of the code, and draws nothing.
+
+<Tabs syncKey="pm">
+  <TabItem label="npm">
+    ```sh
+    npm install @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="bun">
+    ```sh
+    bun add @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @ethect/walletconnect@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+</Tabs>
+
+## 1. Define
+
+Say who asks, and for which chains. The wallet shows the name, the icon and the address of your site:
+
+```ts title="walletconnect.ts"
+import { Layer } from "effect";
+import { Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+export const Phone = WalletConnect.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example",
+    description: "An example",
+    url: "https://example.com", // the address of your site
+    icons: ["https://example.com/icon.png"],
+  },
+  chains: [mainnet, base],
+}).pipe(
+  Layer.provide(Wallets.storage), // the session is there on the next visit
+);
+```
+
+## 2. Write the program
+
+`connect` gives the text of the code at once. `approval` waits for the user, and gives a session:
+
+```ts title="connect.ts"
+import { Effect } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+/** The wallet of the last visit, or the one that scans the code. */
+export const connect = (showCode: (text: string | undefined) => void) =>
+  Effect.gen(function* () {
+    const [last] = yield* WalletConnect.sessions;
+    if (last !== undefined) return last;
+    const { uri, approval } = yield* WalletConnect.connect();
+    showCode(uri);
+    const hideCode = Effect.sync(() => showCode(undefined));
+    return yield* approval.pipe(Effect.ensuring(hideCode));
+  });
+```
+
+A session has a `signer`. Provide it to anything that signs or sends, and the phone asks the user:
+
+```ts title="session.ts"
+import { Effect } from "effect";
+import { Amount, Tx, type Address } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+import type { WalletConnect } from "@ethect/walletconnect";
+
+/** What your server checks. The nonce comes from it. */
+export const signIn = (session: WalletConnect.Session, nonce: string) =>
+  Siwe.signIn({
+    domain: location.host,
+    uri: location.origin,
+    chainId: 1,
+    nonce,
+  }).pipe(Effect.provide(session.signer));
+
+/** Sends 0.01 ether, and waits until it is in a block. */
+export const tip = (session: WalletConnect.Session, to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether / 100n }).pipe(
+    Effect.provide(session.signer),
+  );
+```
+
+:::caution[No time limit around a send]
+With `Effect.timeout` around `Tx.send`, your page gives up and the phone does not. The user says yes there, then pays
+again. A request ends after 15 minutes.
+:::
+
+## 3. Wire it
+
+A session works while its layer is open, so a page has one runtime:
+
+<Files>
+```ts title="page.ts"
+import { Layer, ManagedRuntime } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Phone } from "./walletconnect";
+
+export const runtime = ManagedRuntime.make(
+  Layer.merge(Phone, Transport.layer(mainnet)),
+);
+```
+```tsx title="Login.tsx"
+import { useState, type ReactNode } from "react";
+import { Effect } from "effect";
+import type { Siwe } from "@ethect/core/siwe";
+import { connect } from "./connect";
+import { runtime } from "./page";
+import { signIn } from "./session";
+
+// The one of `qrcode.react`.
+declare const QRCodeSVG: (props: { value: string }) => ReactNode;
+
+export function Login(props: {
+  nonce: string; // from your server
+  onSigned: (signed: Siwe.Signed) => void; // for your server
+}) {
+  const [code, setCode] = useState<string>();
+  if (code !== undefined) return <QRCodeSVG value={code} />;
+
+  const logIn = Effect.gen(function* () {
+    const session = yield* connect(setCode);
+    props.onSigned(yield* signIn(session, props.nonce));
+  });
+  return (
+    <button onClick={() => void runtime.runPromiseExit(logIn)}>
+      Log in with your phone
+    </button>
+  );
+}
+```
+</Files>
+
+Your server gives the nonce and checks what was signed: [Sign in](/guides/sign-in/) has both.
+
+## Run it
+
+Open the page, click, and scan the code with a wallet. The phone asks to connect, then to sign.
+
+## Variations
+
+**The page is open on the phone.** Show a link to the app of a wallet in place of the code:
+
+```tsx
+import { WalletConnect } from "@ethect/walletconnect";
+
+export const OpenWallet = ({ code }: { code: string }) => (
+  <a href={WalletConnect.link("https://wallet.example", code)}>Open wallet</a>
+);
+```
+
+**Next to the wallets of the browser.** WalletConnect is one entry of the list: [Wallet picker](/walletconnect/guides/picker/).
+
+**Another phone.** A session is kept for seven days, and a phone that is off answers nothing. Offer a button that ends
+it, and the next login shows a code:
+
+```ts
+import { Effect } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const useAnotherPhone = Effect.gen(function* () {
+  for (const session of yield* WalletConnect.sessions)
+    yield* session.disconnect;
+});
+```
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `SignerRejected` | the user said no on the phone | let them click again |
+| `WalletConnectError`, reason `NoAnswer` | nobody scanned the code in five minutes | show a new code |
+| `WalletConnectError`, reason `Unsupported` | the wallet has none of your chains | show `message` |
+| `RelayError`, reason `Unreachable` | the user is offline. Nothing was sent | show "try again" |
+| `RelayError`, reason `ProjectId` | the project id is wrong, or your site is not allowed on it | fix it on the dashboard |
+| `TxLost` | the phone did not say whether it sent | tell the user to look in their wallet first |
+
+## Under the hood
+
+<SealedRelay />
+
+The code holds a key that only the phone reads. The relay carries sealed messages, and cannot open them.
+
+<Trace />
+
+## Next
+
+- [Sessions](/walletconnect/guides/sessions/): the next visit, several tabs, other chains
+- [Sign in](/guides/sign-in/): the server's side
+- [Never pay twice](/guides/send-once/): what to show when no answer came
+- [Answer an app](/walletconnect/guides/wallet/): make the wallet

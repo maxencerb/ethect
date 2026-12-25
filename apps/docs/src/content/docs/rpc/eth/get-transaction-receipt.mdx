@@ -8,7 +8,7 @@ the node does not know it.
 
 ## Usage
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -29,7 +29,7 @@ transport out.
 
 A mined transaction can have reverted. The receipt says which with `status`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -50,7 +50,7 @@ const outcome = Effect.gen(function* () {
 per block, follows a replacement, and fails when the transaction reverted. With this method alone, ask
 again until the result is not `null`.
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -76,7 +76,7 @@ serves them.
 
 The fee paid is the gas used times the price paid per gas, in wei.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -96,7 +96,7 @@ const fee = Effect.gen(function* () {
 
 When the transaction created a contract, the receipt holds its address.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -122,7 +122,7 @@ A [`Receipt`](/rpc/types/receipt/), or `null` when the transaction is not mined.
 
 The hash of the transaction: 32 bytes of hex.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

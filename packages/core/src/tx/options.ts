@@ -49,6 +49,16 @@ export const confirmations = (depth: number | "safe" | "finalized") =>
 export const sync = (within: Duration.Input = "5 seconds") => said({ sync: within });
 
 /**
+ * Option: how long each send, submit and wait inside may take. The key `timeout` of `Tx.send`,
+ * `Tx.submit` and `Tx.wait`. Around a program with three sends, it is three limits.
+ *
+ * Giving up takes nothing back. The failure says what may have left: a `Signer.Error` `TimedOut` when
+ * nothing did, else a `Tx.Lost` `TimedOut`, or a `Tx.Partial`. `Tx.cancel` takes the place of what a
+ * key sent. An `Effect.timeout` around a send says none of that.
+ */
+export const timeout = (limit: Duration.Input) => said({ timeout: limit });
+
+/**
  * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and
  * `Tx.plan`.
  */
@@ -96,8 +106,9 @@ export const Delegating: Context.Reference<
 
 /**
  * Has the account that sends take the code of the contract at `address` in the same transaction,
- * before its calls run (EIP-7702). It is piped after one send or one submit: of several
- * transactions, the first carries it. The delegation stays when the calls revert. Piped after
+ * before its calls run (EIP-7702). It replaces the contract the account runs, whatever it is, and
+ * stays until `Delegation.revoke`, also when the calls revert. It is piped after one send or one
+ * submit: of several transactions, the first carries it. Piped after
  * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
  * calls run on an account that has the code.
  *

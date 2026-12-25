@@ -87,7 +87,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("deposits, at night", () => {
     await move(app, l2.name);
     await app.approve();
     await expect(step(app)).toContainText("Arrived");
-    await app.faster(10);
+    await app.faster(5);
     // Its transaction is undone, and its nonce is used by another one.
     const { alice } = app.world.accounts;
     await app.run(

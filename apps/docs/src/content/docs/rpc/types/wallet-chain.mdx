@@ -5,7 +5,7 @@ description: A chain as an app describes it to a wallet, for wallet_addEthereumC
 
 A chain as an app describes it to a wallet, for `wallet_addEthereumChain` (EIP-3085).
 
-```ts {3-9}
+```ts
 import { Wallet, type WalletChain } from "@ethect/core/rpc";
 
 const base: WalletChain.WalletChain = {
@@ -48,7 +48,7 @@ const add = Wallet.addEthereumChain(base);
 
 Encode one with the schema to see what is sent.
 
-```ts {4-7}
+```ts
 import { Schema } from "effect";
 import { WalletChain } from "@ethect/core/rpc";
 

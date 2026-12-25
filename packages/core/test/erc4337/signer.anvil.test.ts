@@ -107,6 +107,23 @@ anvil("A smart account: what a program is given", (it) => {
     }).pipe(Effect.provide(Owned())),
   );
 
+  it.effect("the same revert, for a program that prepares its operation itself", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const me = yield* funded;
+      const account = yield* Effect.provide(SmartAccount.coinbase(), Signer.privateKey(key(0)));
+      const calls = [Token(token).approve(bob, 1n), Token(token).transfer(bob, 1n)];
+      const sent = yield* Effect.flip(Tx.send(calls));
+      const prepared = yield* Effect.flip(UserOperation.prepare(account, calls));
+      assert(prepared._tag === "TxReverted");
+      assert.deepStrictEqual(
+        prepared.reason,
+        new InsufficientBalance({ sender: me, balance: 0n, needed: 1n }),
+      );
+      assert.deepStrictEqual([prepared.message, prepared.receipts], [sent.message, []]);
+    }).pipe(Effect.provide(Mine()), Effect.provide(TestBundler.layer())),
+  );
+
   it.effect("a handle of another signer is one it does not know: the wait is over at once", () =>
     Effect.gen(function* () {
       yield* setup;
@@ -183,7 +200,7 @@ anvil("A smart account: what a program is given", (it) => {
         assert(pending._tag === "Handle");
         const { status } = yield* Signer.Sender;
         const said = yield* status(pending);
-        assert(said._tag === "reverted");
+        assert(said._tag === "Reverted");
         // without `data`, nothing would tell it from calls that succeeded
         assert.deepStrictEqual([said.hashes, said.data], [[hash], "0x"]);
         const error = yield* Effect.flip(Tx.wait(pending));
@@ -351,7 +368,7 @@ anvil("A smart account: a bundler that does not answer", (it) => {
         yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
         const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n]);
-        assert.strictEqual((yield* status(pending))._tag, "dropped");
+        assert.strictEqual((yield* status(pending))._tag, "Dropped");
         // the operation that has the lane now is on its way: the next one is signed once, beside it
         yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 1n]);

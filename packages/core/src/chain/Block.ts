@@ -22,6 +22,9 @@ import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { inContext } from "../transport/streamContext.ts";
 import { advance, type Chain } from "./follow.ts";
 import { byHash, fromBlock, latest } from "./heads.ts";
+import { again, Retry } from "./retry.ts";
+
+export { Retry } from "./retry.ts";
 
 /** What a watcher needs of a block: where it is, what it follows, and what its gas costs. */
 export interface Head {
@@ -77,6 +80,28 @@ const polled = <E, R>(
     ),
   );
 
+/** The blocks one watcher has seen, and how it is brought up to the heads that come. */
+const walking = () => {
+  let chain: Chain = [];
+  return {
+    seen: () => chain,
+    /** One step at a time towards each head the node shows, until it is reached. */
+    upTo: <E, R>(tips: Stream.Stream<Head | undefined, E, R>) =>
+      tips.pipe(
+        Stream.filter(Predicate.isNotUndefined),
+        Stream.flatMap((tip) =>
+          Stream.paginate(undefined, () =>
+            Effect.map(advance(chain, tip), ([next, fresh]) => {
+              chain = next;
+              const reached = fresh.length === 0 || next.at(-1)?.hash === tip.hash;
+              return [fresh, reached ? Option.none() : Option.some(undefined)] as const;
+            }),
+          ),
+        ),
+      ),
+  };
+};
+
 /**
  * Every block of a transport, from the latest one on: none is skipped while the head is within
  * what is remembered, and after a reorg the new blocks are emitted from where the chain left
@@ -88,7 +113,7 @@ const heads = Stream.unwrap(
     const every = yield* Interval;
     /** How often a block comes, where the transport was given for a chain that says it. */
     const blockTime = chainOf(yield* Transport)?.blockTime;
-    let chain: Chain = [];
+    const { seen, upTo } = walking();
     /** The parent of the first block polled, when it was read. */
     let parent: Head | undefined;
     /**
@@ -96,7 +121,7 @@ const heads = Stream.unwrap(
      * known.
      */
     const known = () =>
-      parent !== undefined && chain[0]?.parentHash === parent.hash ? [parent, ...chain] : chain;
+      parent !== undefined && seen()[0]?.parentHash === parent.hash ? [parent, ...seen()] : seen();
     const pause = Effect.suspend(() =>
       Effect.sleep(every === "auto" ? halfBlockTime(known(), blockTime) : every),
     );
@@ -118,21 +143,6 @@ const heads = Stream.unwrap(
             Effect.ignore,
             Effect.andThen(pause),
           );
-
-    /** One step at a time towards each head the node shows, until it is reached. */
-    const upTo = <E, R>(tips: Stream.Stream<Head | undefined, E, R>) =>
-      tips.pipe(
-        Stream.filter(Predicate.isNotUndefined),
-        Stream.flatMap((tip) =>
-          Stream.paginate(undefined, () =>
-            Effect.map(advance(chain, tip), ([next, fresh]) => {
-              chain = next;
-              const reached = fresh.length === 0 || next.at(-1)?.hash === tip.hash;
-              return [fresh, reached ? Option.none() : Option.some(undefined)] as const;
-            }),
-          ),
-        ),
-      );
 
     const asked = upTo(polled(pause, first));
 
@@ -245,6 +255,8 @@ const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
  *   can come twice. A block whose `parentHash` is not the hash of the one before it says so.
  * - A block whose parent was never emitted means the stream started over: the reorg was deeper
  *   than 256 blocks, or the head more than 256 blocks ahead.
+ * - A node that fails ends the stream, for all who watch. With {@link Retry} it asks again, and
+ *   goes on after the last block it gave: none is skipped, up to 256 of them.
  */
 export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
   Effect.gen(function* () {
@@ -256,9 +268,12 @@ export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
       // requests are spans with no parent, and not the children of a watcher that left.
       inContext<never, never>(Context.omit(Tracer.ParentSpan)),
     );
-    return Stream.callback<Head, Error>((watcher) =>
+    const shared = Stream.callback<Head, Error>((watcher) =>
       Effect.acquireRelease(join(hub, watcher, given), (run) => leave(hub, run, watcher)),
     );
+    // One that goes on after a failure joins the next run, which starts at the latest block: it
+    // walks there from the last block it gave.
+    return (yield* Retry) === undefined ? shared : again(walking().upTo(shared));
   }),
 );
 
@@ -275,6 +290,8 @@ const away = { first: Duration.seconds(1), most: Duration.seconds(30) };
  *   long each time, up to 30 s, until it gives one. Its latest block runs then, also when it is
  *   the one of the last run.
  *
+ * {@link Retry} says nothing of it: the pauses are its own, so that each failure is given.
+ *
  * It is `watch`, a sliding buffer of one block, and `Effect.result` around the run.
  */
 export const refresh = <A, E, R>(
@@ -288,6 +305,7 @@ export const refresh = <A, E, R>(
       return Effect.sleep(now);
     });
     return watch.pipe(
+      Stream.provideService(Retry, undefined),
       Stream.buffer({ capacity: 1, strategy: "sliding" }),
       Stream.mapEffect((head) => {
         pause = away.first;

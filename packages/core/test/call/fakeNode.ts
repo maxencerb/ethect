@@ -58,7 +58,10 @@ export interface Options {
   /** What the contracts answer. By default, the last word of the calldata. */
   readonly contract?: (call: Asked) => Answer;
   /** Runs before every request is answered: where a test holds a request, or fails it. */
-  readonly before?: (method: string) => Effect.Effect<void, Transport.Error>;
+  readonly before?: (
+    method: string,
+    params: ReadonlyArray<unknown>,
+  ) => Effect.Effect<void, Transport.Error>;
 }
 
 /** An address whose every function returns the number of the block it is called at. */
@@ -84,7 +87,7 @@ const reverted: Answer = { revert: "0x" };
 
 /** A call as `eth_call` takes it, with what this node reads of it. */
 interface Called {
-  readonly to: Address.Address;
+  readonly to?: Address.Address;
   readonly data: Hex.Hex;
   readonly maxFeePerGas?: string;
 }
@@ -187,8 +190,8 @@ export const make = (options: Options = {}) => {
   const call = (params: ReadonlyArray<unknown>) => {
     const [called, at, given] = params as readonly [Called, unknown, Override | undefined];
     const { data, maxFeePerGas } = called;
-    // a node reads an address in any case, and the wire has them in EIP-55
-    const to = called.to.toLowerCase() as Address.Address;
+    // a node reads an address in any case, and the wire has them in EIP-55. A deployment has none
+    const to = (called.to ?? "").toLowerCase() as Address.Address;
     const override =
       given === undefined
         ? undefined
@@ -238,7 +241,7 @@ export const make = (options: Options = {}) => {
       Effect.gen(function* () {
         const given = params as ReadonlyArray<unknown>;
         requests.push({ method, params: given });
-        yield* options.before?.(method) ?? Effect.void;
+        yield* options.before?.(method, given) ?? Effect.void;
         const answer = method === "eth_call" ? call(given) : served(method, given);
         if (options.moving) chain.mine();
         return yield* answer instanceof RpcError.RpcError

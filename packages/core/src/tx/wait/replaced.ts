@@ -2,6 +2,13 @@
  * What took the nonce of a transaction, once the count of its sender is past it.
  *
  * ```text
+ * was it taken long ago?                  the 10th block below the head, or the 100th where ten are
+ *                                         made in less than ten seconds: eth_getBlockByNumber, then
+ *                                         eth_getTransactionCount(sender, block)
+ *
+ * eth_getTransactionBySenderAndNonce      the transaction itself, from a node that has the method: the
+ *                                         search below is for one that has not, or finds none
+ *
  * eth_getTransactionCount(sender, block)  7 blocks behind the head, then 31, 127, 511, …: until a
  *                                         block at which the nonce was free. Then half way between
  *                                         the two, until they are neighbours
@@ -18,11 +25,41 @@ import { noBlock } from "../../internal/noBlock.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import { getTransactionBySenderAndNonce } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Transaction from "../../rpc/shapes/chain/Transaction.ts";
 import { isNodeFailure } from "../../transport/nodeFailure.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Sent, sentBy } from "./known.ts";
 import { once } from "./shared.ts";
+import { SETTLED, TAKEN } from "./signs.ts";
+
+/** Several waits of an account ask for its count at a block once. */
+const countAt = (from: Sent["from"], block: bigint, head: Block.Head) =>
+  once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block)));
+
+/**
+ * Whether a nonce was taken already so long ago that no wait is needed to know it: ten blocks below
+ * the head, and as many seconds as a wait would count. A node that gave the count of a block and
+ * not its receipts yet has them by then. It is asked for once, and one that cannot say proves
+ * nothing.
+ */
+export const takenLongAgo: (
+  sent: Sent,
+  head: Block.Head,
+) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
+  function* ({ from, nonce }, head) {
+    for (const back of [SETTLED, SETTLED * 10n]) {
+      const at = head.number - back;
+      if (at < 0n) return false;
+      const block = yield* once(head, `block:${at}`, ask(getBlockByNumber(at, false)));
+      if (block === null) return false;
+      const seconds = Number(head.timestamp - block.timestamp);
+      if (seconds * 1000 >= TAKEN.lasting) return (yield* countAt(from, at, head)) > nonce;
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => false),
+);
 
 /**
  * How far behind the head the first look is. A full node keeps the state of 128 blocks: the third
@@ -41,15 +78,11 @@ const takenAt = Effect.fnUntraced(function* (
   since: bigint | undefined,
   head: Block.Head,
 ): Effect.fn.Return<bigint, Error, Transport> {
-  // Before the first block, every nonce is free. Several waits of an account ask for one block
-  // once.
+  // Before the first block, every nonce is free.
   const isFree = (block: bigint) =>
     block < 0n
       ? Effect.succeed(true)
-      : Effect.map(
-          once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block))),
-          (count) => count <= nonce,
-        );
+      : Effect.map(countAt(from, block, head), (count) => count <= nonce);
   const seen = since === undefined || since > head.number ? NEAR : head.number - since + 1n;
   let back = smaller(seen, NEAR);
   let taken = head.number;
@@ -92,17 +125,21 @@ const isPassing = (error: RpcError) =>
     /\b(header|block) not found\b/i.test(error.message));
 
 /**
- * The transaction that took the nonce of another, the count of their sender being past it.
- *
- * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
- * very nonce. One that it cannot may have used another nonce of the same number: it is the
- * answer only when it is alone. There may be none: an account that runs code can use a nonce
- * without sending a transaction.
- *
- * A node that says it cannot look, since it no longer has the state of a block, is an answer.
- * One that did not get to it is not, and is a failure: the same question may be answered later.
+ * What a node that has the method says took a nonce, whatever block it is in: it needs the state of
+ * none. Only a transaction that is in a block, of that sender and at that very nonce, is an answer.
  */
-export const takerOf = (
+const namedBy = ({ from, nonce }: Sent): Effect.Effect<Taker | undefined, never, Transport> =>
+  ask(getTransactionBySenderAndNonce(from, nonce)).pipe(
+    Effect.map((transaction) => {
+      if (transaction == null || transaction.blockNumber == null) return undefined;
+      const sent = sentBy(transaction);
+      return sent?.from === from && sent.nonce === nonce ? { transaction } : undefined;
+    }),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+/** What took a nonce, found in the block that took it. */
+const searched = (
   hash: Hash.Hash,
   sent: Sent,
   since: bigint | undefined,
@@ -125,4 +162,25 @@ export const takerOf = (
     Effect.catchTag("RpcError", (refused) =>
       isPassing(refused) ? Effect.fail(refused) : Effect.succeed<Taker>({ refused }),
     ),
+  );
+
+/**
+ * The transaction that took the nonce of another, the count of their sender being past it.
+ *
+ * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
+ * very nonce. One that it cannot may have used another nonce of the same number: it is the
+ * answer only when it is alone. There may be none: an account that runs code can use a nonce
+ * without sending a transaction.
+ *
+ * A node that says it cannot look, since it no longer has the state of a block, is an answer.
+ * One that did not get to it is not, and is a failure: the same question may be answered later.
+ */
+export const takerOf = (
+  hash: Hash.Hash,
+  sent: Sent,
+  since: bigint | undefined,
+  head: Block.Head,
+): Effect.Effect<Taker, Error, Transport> =>
+  Effect.flatMap(namedBy(sent), (named) =>
+    named === undefined ? searched(hash, sent, since, head) : Effect.succeed(named),
   );

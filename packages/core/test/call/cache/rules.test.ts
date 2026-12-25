@@ -25,7 +25,7 @@ const ran = (node: ReturnType<typeof FakeNode.make>) => sent(node).reduce((a, b)
 const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     ...(cache !== undefined && { cache }),
   });
 
@@ -290,6 +290,22 @@ describe("at a block hash", () => {
       );
       yield* twice(read).pipe(node.provide);
       assert.strictEqual(ran(node), 2);
+    }),
+  );
+
+  it.effect("with requireCanonical, the node is asked again: a reorg changes what it says", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const at = { blockHash: node.chain.at(3).hash, requireCanonical: true } as const;
+      yield* twice(echo()(1n).at(TOKEN).pipe(Call.block(at))).pipe(node.provide);
+      assert.strictEqual(ran(node), 2);
+      // under a rule, it holds for the rule's time, as at a number
+      const minute = echo({ timeToLive: "1 minute" })(2n).at(TOKEN).pipe(Call.block(at));
+      yield* twice(minute).pipe(node.provide);
+      assert.strictEqual(ran(node), 3);
+      yield* TestClock.adjust("1 minute");
+      yield* minute.pipe(node.provide);
+      assert.strictEqual(ran(node), 4);
     }),
   );
 

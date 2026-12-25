@@ -6,7 +6,7 @@ import { Wallet } from "@ethect/walletconnect/wallet";
 import { useActivity } from "./activity.ts";
 import { chains, type Run, useStream } from "./ethect.ts";
 import { QuestionView } from "./QuestionView.tsx";
-import { notices, questions, say } from "./questions.ts";
+import { notices, question, say } from "./questions.ts";
 import { who } from "./words.ts";
 
 const account = Stream.fromEffect(Signer.address).pipe(
@@ -15,9 +15,8 @@ const account = Stream.fromEffect(Signer.address).pipe(
 
 export function Home({ run }: { readonly run: Run }) {
   const address = useStream<Address.Address | undefined>(run, account, undefined);
-  const open = useStream(run, questions, []);
+  const open = useStream(run, question, undefined);
   const notice = useStream(run, notices, "");
-  const [question] = open;
   return (
     <main>
       <header>
@@ -33,7 +32,7 @@ export function Home({ run }: { readonly run: Run }) {
         </section>
       )}
       <p role="status">{notice}</p>
-      {question && <QuestionView key={question.id} question={question} more={open.length - 1} />}
+      {open && <QuestionView key={open.id} question={open} />}
       <Pair run={run} />
       <Sessions run={run} />
       <Activity />

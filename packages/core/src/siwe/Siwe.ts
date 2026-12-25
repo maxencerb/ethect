@@ -14,7 +14,6 @@
  */
 import type { DateTime } from "effect";
 import type * as Address from "../primitives/Address.ts";
-import type * as Hex from "../primitives/Hex.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import type { SiweMalformed } from "./errors.ts";
 
@@ -26,7 +25,7 @@ export {
 } from "./errors.ts";
 export { make, parse, parseResult } from "./message.ts";
 export { nonce, Nonces, noncesInMemory } from "./nonces.ts";
-export { signedSchema } from "./signed.ts";
+export { Signed } from "./signed.ts";
 export { signIn } from "./signIn.ts";
 export { verify } from "./verify.ts";
 
@@ -73,19 +72,12 @@ export interface Message extends Fields {
   readonly notBefore?: DateTime.Utc;
 }
 
-/** A sign-in message and its signature: what a browser sends to the server. Plain data. */
-export interface Signed {
-  /** The text that was signed. */
-  readonly message: string;
-  readonly signature: Hex.Hex;
-}
-
 /** Everything `Siwe.signIn` and `Siwe.connect` can fail with. */
 export type Failure = SiweMalformed | SignerRejected | SignerError;
 
 /**
- * What a server expects of a sign-in. A rule that is left out is not checked. One that is there
- * is, whatever it holds: `undefined`, from a setting that is missing or a session that is over,
+ * What a server expects of a sign-in. A rule that is left out is not checked, but for the scheme.
+ * One that is there is, whatever it holds: `undefined`, from a setting that is missing or a session that is over,
  * refuses every message.
  */
 export interface Expected {
@@ -96,7 +88,10 @@ export interface Expected {
   readonly domain: string;
   /** What the user signs in to. */
   readonly uri?: string;
-  /** The scheme of your site. A message without one is for `https`. */
+  /**
+   * The scheme of your site. Default: `https`, which a message without one is for. A page on
+   * `http` that says so in its message needs it here too.
+   */
   readonly scheme?: string;
   /** The account, when it is known: an account of yours that confirms an action. */
   readonly address?: Address.Address;

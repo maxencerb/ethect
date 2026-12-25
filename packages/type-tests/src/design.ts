@@ -132,18 +132,18 @@ export class Deposit extends Ev.make("Deposit", {
 }) {}
 
 export const Vault = Contract.make({
-  totalAssets: Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { outputs: Abi.uint256 }),
   maxWithdraw: Fn.view<[owner: _]>()("maxWithdraw", {
     inputs: [Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   previewDeposit: Fn.view<[assets: _]>()("previewDeposit", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     errors: [ExceededMaxDeposit],
   }),
   Deposit, // an event
@@ -151,7 +151,7 @@ export const Vault = Contract.make({
 });
 
 export const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
   withdraw: Fn.nonpayable<[amount: _]>()("withdraw", { inputs: [Abi.uint256] }),
 });
 
@@ -176,7 +176,7 @@ export class Position extends Abi.Class<Position>("Position")({
 
 export const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
 
 export const supply = Fn.nonpayable<[market: _, assets: _, shares: _, onBehalf: _, data: _]>()(
@@ -188,8 +188,7 @@ export const supply = Fn.nonpayable<[market: _, assets: _, shares: _, onBehalf: 
 );
 
 // Several returned values, by name.
-export const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+export const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 
@@ -198,7 +197,7 @@ export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
 }) {}
 export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 
@@ -524,7 +523,9 @@ export const bot = Effect.gen(function* () {
 export const viaRelay = bot.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
 
 // Throughput: up to sixteen transactions of an account on their way at once.
-export const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) });
+export const Fast = Signer.privateKey(key, {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 
 // Every new block: pushed over a WebSocket, polled over HTTP. A bot's trigger, a UI's refresh.
 export const perBlock = Block.watch.pipe(
@@ -629,7 +630,7 @@ export const depositOnBase = deposit(100n).pipe(Transport.on(8453));
 // Or the chain the wallet is on. One the app has no node for fails with `TransportUnknownChain`.
 export const onWalletChain = Effect.gen(function* () {
   const state = yield* Connection.get;
-  if (state.status !== "connected") return Option.none<bigint>();
+  if (state._tag !== "Connected") return Option.none<bigint>();
   const balance = yield* Erc20(USDC).balanceOf(user).pipe(Transport.on(state.chainId));
   return Option.some(balance);
 });
@@ -652,7 +653,7 @@ export const Server = (cookie: string | undefined) =>
 export const picker = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =>
   Wallets.changes.pipe(Stream.runForEach((wallets) => Effect.sync(() => show(wallets))));
 
-// A click on a wallet: it prompts, and the state becomes `connected`.
+// A click on a wallet: it prompts, and the state becomes `Connected`.
 export const onPick = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.catchTag("SignerRejected", () => Connection.get), // the user closed the prompt
@@ -673,7 +674,7 @@ export const persist = Connection.changes.pipe(
 // Rendering, on the server or in the browser: the account comes from the state.
 export const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  if (state.status === "disconnected" || state.status === "connecting") return "Connect";
+  if (state._tag === "Disconnected" || state._tag === "Connecting") return "Connect";
   const [account] = state.accounts;
   if (account === undefined) return "Connect";
   const balance = yield* Erc20(USDC).balanceOf(account);
@@ -718,7 +719,7 @@ Tx.send(Erc20.approve(VAULT, 1n));
 // @ts-expect-error a key that reads as a number would jump the order
 Abi.struct({ loanToken: Abi.address, 1: Abi.uint256 });
 // @ts-expect-error the names are one per input
-Fn.view<[owner: _, extra: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
+Fn.view<[owner: _, extra: _]>()("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 });
 // @ts-expect-error a private key is never a plain string
 Signer.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 // @ts-expect-error an amount is not an address

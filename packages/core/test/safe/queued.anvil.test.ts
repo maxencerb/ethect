@@ -14,7 +14,7 @@ const pay = (value: bigint) => ({ to: nobody, value });
 
 /** The queue of a service that plays Safe's. */
 const over = (service: ReturnType<typeof Service.make>) =>
-  SafeQueue.layer().pipe(Layer.provide(service.layer));
+  SafeQueue.hosted().pipe(Layer.provide(service.layer));
 
 anvil("A Safe and the queue of its service", (it) => {
   it.effect.each(Safes.versions)(
@@ -166,7 +166,7 @@ anvil("A Safe and the queue of its service", (it) => {
         expect(yield* Safe.status(pending)).toMatchObject({ _tag: "Missing", nonce: 0 });
         // the queue may show it a moment later: it is asked twice before the wait ends
         const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
-        expect(yield* status).toEqual({ _tag: "pending" });
+        expect(yield* status).toEqual({ _tag: "Pending" });
         yield* clock.skip(15_000);
         const ended = yield* Effect.flip(Tx.wait(pending));
         expect(ended).toMatchObject({
@@ -203,7 +203,7 @@ anvil("A Safe and the queue of its service", (it) => {
         ] as const) {
           yield* clock.skip(later);
           for (let block = 0; block < 3; block++) {
-            expect(yield* status).toEqual({ _tag: "pending" });
+            expect(yield* status).toEqual({ _tag: "Pending" });
           }
           expect(asked()).toHaveLength(times);
         }

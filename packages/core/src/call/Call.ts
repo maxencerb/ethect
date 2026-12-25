@@ -23,10 +23,12 @@ import { Read as Bound } from "../contract/internal/bound.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./read.ts";
 import { Reader as reader } from "./Reader.ts";
+import type { StateReads } from "./stateReads.ts";
 
 export type { How } from "./complete.ts";
 
 export { all } from "./all.ts";
+export type { Answers, Calls, Failures, Outcomes } from "./all.ts";
 export { callOf, contractTags } from "./failed.ts";
 export type { Failed } from "./failed.ts";
 export { cacheOf, caching, keyOf, rule } from "./cache/caching.ts";
@@ -56,12 +58,14 @@ export interface View<out A = unknown, out E = never, out F = never> {
 /**
  * A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function
  * returns, or fails with the error it reverts with. It is still the data it was made of, so
- * `Call.all` takes it. Its options are piped: `Call.block(n)`.
+ * `Call.all` takes it. Its options are piped: `Call.block(n)`. A function with a rule, `cache` on its
+ * definition, as `decimals` of `Erc20`, answers from memory while the rule holds: `Call.fresh` asks.
  *
  * ```text
  * service   Call.Reader (a transport's layer gives it), Transport
- * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
- *           With from, gas or an override, or on Call.direct: an eth_call of its own
+ * RPC       none for an answer kept. Else eth_call to Multicall3 aggregate3, with the other
+ *           reads of the same window. With from, gas or an override, or on Call.direct: an
+ *           eth_call of its own
  * ```
  */
 export interface Read<out A = unknown, out E = never, out F = never>
@@ -84,6 +88,16 @@ export interface Write<
   readonly value?: M extends "payable" ? bigint | undefined : undefined;
 }
 
+/** The data of a deployment: a constructor with its arguments, and the bytecode they go after. */
+export interface CreationData<
+  out A = Hex.Hex,
+  out E = never,
+  out M extends Fn.Mutability = Fn.Mutability,
+  out F = never,
+> extends Fn.Data<A, E, M, F> {
+  readonly bytecode: string;
+}
+
 /**
  * A deployment, as data: a constructor with its arguments, and no address. `Deploy` gives one, and
  * `Tx.send` sends it. What it returns, which `Tx.simulate` gives, is the code the contract is left
@@ -97,7 +111,7 @@ export interface Creation<
   extends Pipeable.Pipeable {
   readonly to?: undefined;
   /** The constructor and its arguments, and the bytecode they are put after. */
-  readonly data: Fn.Data<Hex.Hex, E, M, F> & { readonly bytecode: string };
+  readonly data: CreationData<Hex.Hex, E, M, F>;
   /** Wei sent with the deployment: only a payable constructor takes some (`Tx.value`). */
   readonly value?: M extends "payable" ? bigint | undefined : undefined;
 }
@@ -154,12 +168,12 @@ export type Call<A = unknown, E = never, F = never> =
     }
   | {
       readonly to?: undefined;
-      readonly data: Fn.Data<A, E, "payable", F> & { readonly bytecode: string };
+      readonly data: CreationData<A, E, "payable", F>;
       readonly value?: bigint | undefined;
     }
   | {
       readonly to?: undefined;
-      readonly data: Fn.Data<A, E, Fn.Mutability, F> & { readonly bytecode: string };
+      readonly data: CreationData<A, E, Fn.Mutability, F>;
       readonly value?: undefined;
     }
   | {
@@ -222,8 +236,8 @@ export interface ReadOptions {
 /** How reads are merged into multicalls. */
 export interface Batching {
   /**
-   * How long a group waits for more calls. Default 0: it takes the reads issued before the
-   * program waits for anything, and leaves a microtask later. No clock is read.
+   * How long reads wait for others, from the first one. Default 0: those issued before the
+   * program waits for anything leave together, a microtask later. No clock is read.
    */
   readonly window?: Duration.Input;
   /** The most calls one `eth_call` carries. Default 1,000. */
@@ -281,11 +295,19 @@ export interface Request {
    */
   readonly weight?: bigint;
   /** Set for `Call.blockNumber` and its kind: lets a reader use the plain `eth_` method. */
-  readonly state?:
-    | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }
-    | { readonly _tag: "balance"; readonly account: Address.Address }
-    | { readonly _tag: "blockHash"; readonly block: bigint };
+  readonly state?: State;
 }
+
+/**
+ * What a read of the state of the chain reads, and `reads`, what reads it:
+ * `state.reads.plain(state, block)` is the plain `eth_` method. The call brings it, so that a
+ * program that reads no state ships none of it.
+ */
+export type State = { readonly reads: StateReads } & (
+  | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }
+  | { readonly _tag: "balance"; readonly account: Address.Address }
+  | { readonly _tag: "blockHash"; readonly block: bigint }
+);
 
 /**
  * What reads calls: how a request reaches the node, and the read of a call. A layer gives it:

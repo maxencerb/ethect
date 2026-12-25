@@ -8,7 +8,7 @@ events and errors are the definitions you would write by hand.
 
 ## Usage
 
-```ts {5-9,16-17}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -43,7 +43,7 @@ arguments, define the function with [`Fn.view`](/reference/fn/view/).
 A struct declared in the list is used by its name in the other signatures. It can be declared
 before or after them, and hold other structs.
 
-```ts {4,5,6,12,14}
+```ts
 import { Abi, type Address, Tx } from "@ethect/core";
 
 const Exchange = Abi.parse([
@@ -63,7 +63,7 @@ const fill = (exchange: Address.Address, maker: Address.Address) =>
 Parameters in parentheses are a type written in place. With a name on each, the value is an
 object. With one name missing, it is a tuple.
 
-```ts {4,5,9,10}
+```ts
 import { Abi, type Address } from "@ethect/core";
 
 const Positions = Abi.parse([
@@ -83,7 +83,7 @@ An event and an error are the classes [`Ev.make`](/reference/ev/make/) and
 [`Err.make`](/reference/err/make/) give, under their names, beside the functions. Every error
 of the list is a typed failure of every function.
 
-```ts {11-12,15-17,19-21}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, type Address, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
@@ -117,7 +117,7 @@ Each definition is under its name. A name that several functions share, a name t
 function, an event or an error share, and a definition named `then` follow
 [the keys of a contract](/reference/contract/#the-keys-of-a-contract).
 
-```ts {12-14,19}
+```ts
 import { Abi, type Address } from "@ethect/core";
 
 const Token = Abi.parse([
@@ -145,7 +145,7 @@ const moved = [Token["event Moved(uint256)"], Token["error Moved()"]];
 
 It does not compile. The message is the type the signature should have been.
 
-```ts {7,9,11}
+```ts
 import { Abi } from "@ethect/core";
 
 const Broken = Abi.parse([

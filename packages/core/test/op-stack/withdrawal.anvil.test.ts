@@ -41,22 +41,23 @@ import {
 
 /** What the guardian of a chain, and whoever settles a game, can call. */
 const Registry = Contract.make({
-  blacklistDisputeGame: Fn.nonpayable()("blacklistDisputeGame", { inputs: [Abi.address] }),
+  blacklistDisputeGame: Fn.nonpayable("blacklistDisputeGame", { inputs: [Abi.address] }),
+  setRespectedGameType: Fn.nonpayable("setRespectedGameType", { inputs: [Abi.uint32] }),
 });
 const Config = Contract.make({
-  guardian: Fn.view()("guardian", { inputs: [], output: Abi.address }),
-  superchainConfig: Fn.view()("superchainConfig", { inputs: [], output: Abi.address }),
-  pause: Fn.nonpayable()("pause", { inputs: [Abi.address] }),
+  guardian: Fn.view("guardian", { outputs: Abi.address }),
+  superchainConfig: Fn.view("superchainConfig", { outputs: Abi.address }),
+  pause: Fn.nonpayable("pause", { inputs: [Abi.address] }),
 });
 const Portal = Contract.make({
-  deleteProvenWithdrawal: Fn.nonpayable()("deleteProvenWithdrawal", {
+  deleteProvenWithdrawal: Fn.nonpayable("deleteProvenWithdrawal", {
     inputs: [Abi.bytes32, Abi.address],
   }),
 });
 const Game = Contract.make({
-  parentAddress: Fn.view()("parentAddress", { inputs: [], output: Abi.address }),
-  resolveClaim: Fn.nonpayable()("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
-  resolve: Fn.nonpayable()("resolve", { inputs: [] }),
+  parentAddress: Fn.view("parentAddress", { outputs: Abi.address }),
+  resolveClaim: Fn.nonpayable("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
+  resolve: Fn.nonpayable("resolve"),
 });
 
 const HOUR = 3_600n;
@@ -273,6 +274,27 @@ recorded(
     yield* proven(withdrawal, left);
     const again = waitOf(yield* statusOf(withdrawal));
     assert.strictEqual(again.proof.game, left[0].address);
+  }),
+);
+
+recorded(
+  "the day the chain moves to another type of game, one of the type before still proves a withdrawal",
+  Effect.gen(function* () {
+    const withdrawal = yield* started(base, ON_BASE);
+    const before = gamesOf(yield* statusOf(withdrawal));
+    const { guardian, registry } = yield* guardianOf(base);
+    // no game is of the new type yet, in a list of 29,271
+    yield* impersonating(mainnet, guardian, Registry(registry).setRespectedGameType(4242));
+    const games = gamesOf(yield* statusOf(withdrawal));
+    assert.deepStrictEqual(
+      games.map(({ address, type }) => ({ address, type })),
+      before.map(({ address }) => ({ address, type: 621 })),
+    );
+    // the portal takes it: it was of the type that was trusted when it was made
+    yield* proven(withdrawal, games);
+    assert.strictEqual(waitOf(yield* statusOf(withdrawal)).proof.game, games[0].address);
+    // and no claim says how long the ones of the new type take
+    assert.deepStrictEqual(yield* Withdrawal.delays(base).pipe(Transport.on(mainnet)), {});
   }),
 );
 

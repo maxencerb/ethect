@@ -101,9 +101,7 @@ describe("What a passkey answers", () => {
       const signing = (change: Passkey.Passkey["Service"]["sign"]) =>
         Effect.flatMap(SmartAccount.coinbasePasskey(credential), (account) =>
           account.signMessage(message, chainId),
-        ).pipe(
-          Effect.provide(Layer.succeed(Passkey.Passkey)({ create: real.create, sign: change })),
-        );
+        ).pipe(Effect.provide(Layer.succeed(Passkey.Passkey)({ ...real, sign: change })));
       const changed = (change: (assertion: Passkey.Assertion) => Partial<Passkey.Assertion>) =>
         signing((one, challenge) =>
           Effect.map(real.sign(one, challenge), (assertion) => ({

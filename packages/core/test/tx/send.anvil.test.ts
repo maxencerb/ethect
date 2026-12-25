@@ -501,6 +501,18 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
     }).pipe(Effect.provide(Alice), quickly),
   );
+
+  it.effect("a function the contract lacks: the message says there may be none there", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const mint = Fn.nonpayable("mint", { inputs: [Abi.uint256] });
+      const error = yield* Tx.send({ to: token, data: mint(5n) }).pipe(Effect.flip);
+      assert.strictEqual(
+        error.message,
+        `mint(5) at ${token} reverted without data: there may be no such function there`,
+      );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 });
 
 anvil("Tx.send: a key, and calls that are not estimated", (it) => {
@@ -516,7 +528,7 @@ anvil("Tx.send: a key, and calls that are not estimated", (it) => {
       const to = `0x${"9b".repeat(20)}` as Address.Address;
       yield* Anvil.setCode(to, "0x00");
       const calls = [
-        { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [Elsewhere] })() },
+        { to, data: Fn.nonpayable("poke", { errors: [Elsewhere] })() },
         { to: vault, data: Vault.deposit(CAP + 1n, alice) },
       ] as const;
       const error = yield* Tx.send(calls, { fields: { gas: 300_000n } }).pipe(Effect.flip);

@@ -65,11 +65,14 @@ const until = (is: (state: Connection.State) => boolean) =>
     Effect.timeoutOption("5 seconds"),
   );
 
+/** The state in the words of the recorded results. */
+const worded = (state: Connection.State) => state._tag.toLowerCase();
+
 const accountOf = (state: Connection.State) =>
-  state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined;
+  state._tag === "Connected" || state._tag === "Reconnecting" ? state.accounts[0] : undefined;
 
 const idOf = (state: Connection.State) =>
-  state.status === "connected" || state.status === "reconnecting" ? state.chainId : undefined;
+  state._tag === "Connected" || state._tag === "Reconnecting" ? state.chainId : undefined;
 
 /** The app is connected to the wallet, on its first account, and on the home chain. */
 const arrived = Effect.gen(function* () {
@@ -82,9 +85,9 @@ const arrived = Effect.gen(function* () {
 
 /** The app is back: its page was loaded again, and it found its wallet without a prompt. */
 const returned = Effect.flatMap(Connection.reconnect, (state) =>
-  state.status === "connected"
+  state._tag === "Connected"
     ? Effect.succeed(accountOf(state)!)
-    : Effect.fail(new Error(`The wallet did not come back: ${state.status}`)),
+    : Effect.fail(new Error(`The wallet did not come back: ${state._tag}`)),
 );
 
 /** An approval, and a deposit of these units: two calls that make sense together. */
@@ -141,7 +144,7 @@ const connect = Scenario.make(
   Effect.gen(function* () {
     const wallet = yield* listed;
     const refused = yield* refusing(outcome(Connection.connect(wallet), "connected"));
-    const after = (yield* Connection.get).status;
+    const after = worded(yield* Connection.get);
     const connected = yield* approving(Connection.connect(wallet));
     return { refused, after, account: yield* which(connected.accounts[0]) };
   }),
@@ -151,12 +154,12 @@ const reconnect = Scenario.reloading(
   "The page is loaded again",
   Effect.as(arrived, {}),
   Effect.gen(function* () {
-    const before = (yield* Connection.get).status;
+    const before = worded(yield* Connection.get);
     const state = yield* Connection.reconnect;
     const { home } = yield* Setting;
     return {
       before,
-      after: state.status,
+      after: worded(state),
       account: yield* which(accountOf(state)),
       sameChain: idOf(state) === home.id,
     };
@@ -208,7 +211,7 @@ const permissions = Scenario.make(
       Effect.match({ onSuccess: (has) => (has ? "eth_accounts" : "none"), onFailure: named }),
     );
     const revoked = yield* outcome(over(Wallet.revokePermissions({ eth_accounts: {} })), "revoked");
-    const left = yield* until((state) => state.status === "disconnected");
+    const left = yield* until((state) => state._tag === "Disconnected");
     return { held, revoked, told: Option.isSome(left) };
   }),
 );
@@ -246,7 +249,7 @@ const typedElsewhere = Scenario.make(
     return {
       signed: yield* Signature.verifyTypedData({ address, data, signature }),
       // the wallet was asked to go there first, and stays
-      there: state.status === "connected" && state.chainId === other.id,
+      there: state._tag === "Connected" && state.chainId === other.id,
     };
   }),
 );
@@ -413,7 +416,7 @@ const locked = Scenario.make(
   Effect.gen(function* () {
     const address = yield* arrived;
     yield* User.use((user) => user.locks);
-    const told = yield* until((state) => state.status === "disconnected");
+    const told = yield* until((state) => state._tag === "Disconnected");
     const calls = yield* deposit(address, 40n);
     const planned = yield* Effect.match(Tx.plan(calls, { from: address }), {
       onSuccess: (steps) => `${steps.length} signatures`,
@@ -443,7 +446,7 @@ const lockedReturn = Scenario.reloading(
   }),
   Effect.gen(function* () {
     const state = yield* Connection.reconnect;
-    return { comesBack: state.status };
+    return { comesBack: worded(state) };
   }),
 );
 

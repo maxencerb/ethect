@@ -7,7 +7,7 @@ The wire types: what a node or wallet sends and receives. Each is a module that 
 Effect `Schema` and the TypeScript type it decodes to. They belong to the
 [JSON-RPC layer](/rpc/) and are imported from `@ethect/core/rpc`.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import type { Receipt } from "@ethect/core/rpc";
 import { Eth } from "@ethect/core/rpc";
@@ -134,7 +134,7 @@ The same rules hold for every type. [Values on the wire](/rpc/guides/values/) ex
 A schema decodes data that did not come through a method, and encodes native values back to
 the wire.
 
-```ts {5,8}
+```ts
 import { Effect, Schema } from "effect";
 import { Block } from "@ethect/core/rpc";
 

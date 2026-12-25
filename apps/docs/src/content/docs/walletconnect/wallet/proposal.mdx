@@ -10,39 +10,51 @@ has scanned its code.
 
 ## Usage
 
-```ts {12-15,17-20}
+```ts
 import { Effect } from "effect";
-import type { Address } from "@ethect/core";
-import { base, mainnet, optimism } from "@ethect/core/chains";
+import { Signer } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import type { Wallet } from "@ethect/walletconnect/wallet";
 
-declare const confirm: (question: string) => Effect.Effect<boolean>;
+// Your screen: who asks, and what they get.
+declare const confirm: (
+  app: Wallet.Metadata,
+  session: Wallet.Approved,
+) => Effect.Effect<boolean>;
 
-const decide = Effect.fnUntraced(function* (
-  proposal: Wallet.Proposal,
-  account: Address.Address,
-) {
-  const { name, url } = proposal.app;
-  const yes = yield* confirm(
-    `${name} (${url}) wants chains ${proposal.chainIds.join(", ")}`,
-  );
-  if (yes !== true) return yield* proposal.reject;
-  yield* proposal.approve({
-    chains: [mainnet, base, optimism],
-    accounts: [account],
-  });
+const onProposal = Effect.fnUntraced(function* (proposal: Wallet.Proposal) {
+  const offer = {
+    chains: [mainnet, base],
+    accounts: yield* Signer.accounts,
+  };
+  const session = yield* proposal
+    .preview(offer)
+    .pipe(Effect.tapError(() => proposal.reject));
+  const yes = yield* confirm(proposal.app, session);
+  yield* yes === true ? proposal.approve(offer) : proposal.reject;
 });
 ```
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `app` | [`Wallet.Metadata`](/walletconnect/#metadata) | The app, as it says it is. Nobody has checked it. What it hides in its name or its description is [written out](/walletconnect/wallet/#visible). |
-| `chainIds` | `ReadonlyArray<number>` | The chains it asks for. Some may be chains you do not have. |
-| `methods` | `ReadonlyArray<string>` | The methods it asks for. |
+| `required` | `{ chainIds, methods }` | What it does not go without. Most apps of today require nothing. |
+| `optional` | `{ chainIds, methods }` | What it would like beside that. Some may be chains you do not have. |
 | `expiresAt` | `DateTime.Utc` | When its code is too old. |
+| `preview` | function | [What the session would have](#preview). |
 | `approve` | function | [A yes](#approve). |
 | `reject` | `Effect<void>` | [A no](#reject). |
 | `over` | `Effect<void>` | Done once nobody waits: it was answered, the app is gone, or the time is over. |
+
+## preview
+
+- **Type:** `(offer: Wallet.Offer) => Effect<Wallet.Approved, Wallet.Error>`
+
+What the session would have if you approved with this offer now: `{ accounts, methods, events, expiresAt }`. Show it
+before the user says yes. Nothing is sent.
+
+It fails as [`approve`](#approve) would, with `Unsupported` or `Ended`. The app is not told, so refuse it, or offer
+something else.
 
 ## approve
 
@@ -65,7 +77,8 @@ the app, whose page may sleep behind your wallet.
 | `Ended` | The proposal was answered already, or its time is over. |
 | a `Relay.Error` | The app was not told. Nothing is kept, and `approve` can be called again. |
 
-Once called, `approve` finishes even if the screen that called it closes.
+Once called, `approve` finishes even if the screen that called it closes. If the whole wallet closes before the app was
+told, the next start tells it: the user is not asked again.
 
 ## reject
 

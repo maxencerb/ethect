@@ -39,7 +39,7 @@ export interface Holdings {
 export const holdings = Connection.changes.pipe(
   Stream.map((state) =>
     // At a visit, the account of the last one is there before its wallet answers.
-    state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined,
+    state._tag === "Connected" || state._tag === "Reconnecting" ? state.accounts[0] : undefined,
   ),
   Stream.changes, // a wallet that changes chain keeps its account
   Stream.switchMap((account): ReturnType<typeof follow> => {

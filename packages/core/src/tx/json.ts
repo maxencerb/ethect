@@ -23,7 +23,7 @@ import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
-import type { Pending, pendingSchema } from "./Tx.ts";
+import type { Pending } from "./Tx.ts";
 
 /** What one transaction went out with. What its signer did not say is absent. */
 const Fields = Schema.Struct({
@@ -77,11 +77,12 @@ const Stored = Schema.Union([
     hashes: absent(Schema.Array(Hash.schema)),
     from: Address.wireSchema,
     chainId: Count,
+    signed: absent(Schema.String),
   }),
 ]);
 
-// The data it encodes to is the one `pendingSchema.Encoded` says.
-const checked: Schema.Codec<typeof Stored.Type, pendingSchema.Encoded> = Stored;
+// The data it encodes to is the one `Pending.Encoded` says.
+const checked: Schema.Codec<typeof Stored.Type, Pending.Encoded> = Stored;
 
 /**
  * A pending, decoded from JSON data. Its keys are written in the order of the fields of its
@@ -90,7 +91,7 @@ const checked: Schema.Codec<typeof Stored.Type, pendingSchema.Encoded> = Stored;
  * Encoding takes a key set to `undefined`, which a program without `exactOptionalPropertyTypes`
  * may write in a pending. Decoding never gives one: what it gives is a {@link Pending}.
  */
-export const schema = checked as pendingSchema;
+export const schema = checked as Pending.Codec;
 
 const text = textOf(schema);
 
@@ -100,6 +101,14 @@ const text = textOf(schema);
  * is written as it is, and {@link fromJson} reads none from it.
  */
 export const toJson = (pending: Pending): string => text.toJson(pending);
+
+/**
+ * Says what to show of a pending, and to look it up by: the hash of its transaction, or the id its
+ * signer gave, of a batch in a wallet or of the operation of a smart account. Of several
+ * transactions, the last: the calls before it, as an approval, are made for it.
+ */
+export const id = (pending: Pending): string =>
+  pending._tag === "Handle" ? pending.id : (pending.hashes.at(-1) ?? "");
 
 /**
  * Reads the pending a text holds. It never fails: nothing stored, and what is no pending, are none.

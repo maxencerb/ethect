@@ -7,7 +7,7 @@ Returns the code of a contract as hex, or `0x` for an account without code.
 
 ## Usage
 
-```ts {12}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -36,7 +36,7 @@ transport out.
 
 An account without code answers `0x`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -55,7 +55,7 @@ const isContract = Effect.gen(function* () {
 
 `Hex.size` counts the bytes of a hex string.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -74,7 +74,7 @@ const size = Effect.gen(function* () {
 
 At a block before the deployment the same address has no code.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -102,7 +102,7 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -120,7 +120,7 @@ const code = Eth.getCode(ADDRESS, "latest");
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

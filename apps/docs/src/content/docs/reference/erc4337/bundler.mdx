@@ -8,7 +8,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A bundler is a server that takes the operations of smart accounts and puts them in blocks. You
 give one as you give a node, with its own URL.
 
-```ts {5}
+```ts
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler } from "@ethect/core/erc4337";
@@ -45,12 +45,10 @@ A bundler serves the few methods of ERC-7769. Your reads go to your node, and so
 and the receipt of an operation. Many services have both at one URL: give that URL twice.
 :::
 
-:::caution[Two services have two pools]
-An operation waits at the one service that took it, and the other one does not know it. When the
-first of a `fallback` was down as you sent, and answers again, [`Tx.wait`](/reference/tx/wait/) can
-end as `TxLost` after two minutes though the second one still has the operation. The balance does not
-show it: before you pay again, ask the second one for it with
-[`getUserOperationByHash`](/rpc/bundlerrpc/#getuseroperationbyhash).
+:::note[Two services have two pools]
+An operation waits at the one service that took it, and the other one does not know it. So
+[`Tx.wait`](/reference/tx/wait/) asks each service of the list before it says that an operation is
+lost: one that has it is enough, and one that does not answer proves nothing.
 :::
 
 ## Fees
@@ -67,7 +65,7 @@ it takes, so by default the first of these that answers is used:
 Name one to save the first questions, or write your own `Bundler.Fees`: an effect that gives
 `maxFeePerGas` and `maxPriorityFeePerGas`.
 
-```ts {9-15}
+```ts
 import { Effect, type Redacted } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -100,7 +98,7 @@ account can pay up to its whole balance for one operation. To put a bound on it,
 `Bundler.ask(effect)` sends the requests of an effect to the bundler. It is for the methods of
 [`BundlerRpc`](/rpc/bundlerrpc/), and for those your service adds.
 
-```ts {4}
+```ts
 import { Bundler } from "@ethect/core/erc4337";
 import { BundlerRpc } from "@ethect/core/rpc";
 

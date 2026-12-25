@@ -11,7 +11,7 @@ import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import type * as Signature from "../../src/crypto/Signature.ts";
 import * as Transaction from "../../src/crypto/Transaction.ts";
 import { type Address, type Hash, Hex, type Signer } from "../../src/index.ts";
-import { Account, accounts, ok } from "./keys.ts";
+import { Account, accounts, ok, Whole } from "./keys.ts";
 import * as mined from "./mined.fixtures.ts";
 
 const MAX_UINT256 = 2n ** 256n - 1n;
@@ -32,8 +32,7 @@ const Fields = Schema.Struct({
   // a deployment has no `to`
   to: Schema.UndefinedOr(Hex.sized(20)),
   value: Uint256,
-  // any length, an odd number of digits included
-  data: Hex.schema,
+  data: Whole,
   gasPrice: Uint256,
   fees: Schema.Tuple([Uint256, Uint256]),
   accessList: Schema.Array(
@@ -332,7 +331,8 @@ describe("Transaction", () => {
     ["a negative gas price", { gasPrice: -1n }, "gasPrice"],
     ["a to of 19 bytes", { ...fees, to: `0x${"11".repeat(19)}` as Address.Address }, "to is not"],
     ["a to that is not hex", { ...fees, to: "vitalik.eth" as Address.Address }, "to is not"],
-    ["data that is not hex", { ...fees, data: "0xzz" }, "data is not hex"],
+    ["data that is not hex", { ...fees, data: "0xzz" }, "data is not 0x-prefixed hex"],
+    ["data of a byte and a half", { ...fees, data: "0x123" }, "two digits for each byte: 0x123"],
     [
       "an access list with an address of 21 bytes",
       {
@@ -510,8 +510,7 @@ const read = ({ data, to, ...transaction }: Transaction.Unsigned & { readonly ty
   return {
     ...(lower(rest) as object),
     to: lower(to),
-    // half a byte is read as the byte it was written as
-    data: Hex.fromBytes(ok(Hex.toBytesResult(data))),
+    data: lower(data),
     ...(authorizationList !== undefined && {
       authorizationList: authorizationList.map(({ r, s, ...each }) => ({
         ...(lower(each) as object),

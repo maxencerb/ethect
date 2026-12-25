@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3 } from "./deployments.ts";
 
-/** Hoodi, a testnet of Ethereum. */
+/**
+ * Hoodi, a testnet of Ethereum.
+ *
+ * Given no transport, it is read at a public node: `rpc.hoodi.ethpandaops.io`.
+ */
 export const hoodi: Chain.Chain = Chain.make({
   id: 560_048,
   name: "Hoodi",

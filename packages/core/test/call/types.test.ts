@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import type { Effect, Layer, Result } from "effect";
+import { Effect, type Layer, type Result } from "effect";
 import {
   Abi,
   type AbiError,
@@ -21,23 +21,23 @@ import { NonexistentToken } from "../contract/definitions.ts";
 const TOKEN = Address.zero;
 const user = Address.zero;
 
-const symbol = Fn.view()("symbol", { inputs: [], output: Abi.string });
+const symbol = Fn.view("symbol", { outputs: Abi.string });
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 const transfer = Fn.nonpayable<[to: _, value: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
 });
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 
-class Paused extends Err.make("Paused", {}) {}
+class Paused extends Err.make("Paused") {}
 
 /** What any read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
@@ -230,6 +230,142 @@ describe("the types of Call.all", () => {
     >();
   });
 
+  it("gives any nesting of lists and records its shape, in both modes", () => {
+    const rows = [TOKEN].map((token) => ({
+      symbol: Erc20(token).symbol(),
+      units: Erc20(token).balanceOf(user),
+    }));
+    expectTypeOf(Call.all(rows)).toEqualTypeOf<
+      Effect.Effect<
+        ReadonlyArray<{ readonly symbol: string; readonly units: bigint }>,
+        ReadError,
+        Needs
+      >
+    >();
+    const nested = {
+      rows,
+      pair: { of: [Call.blockNumber, { owner: { to: TOKEN, data: ownerOf(1n) } }] },
+    } as const;
+    expectTypeOf(Call.all(nested)).toEqualTypeOf<
+      Effect.Effect<
+        {
+          readonly rows: ReadonlyArray<{ readonly symbol: string; readonly units: bigint }>;
+          readonly pair: { readonly of: readonly [bigint, { readonly owner: Address.Address }] };
+        },
+        NonexistentToken | ReadError,
+        Needs
+      >
+    >();
+    type Outcome<A, E = never> = Result.Result<A, E | Revert.Revert | AbiError.AbiError>;
+    expectTypeOf(Call.all(nested, { mode: "result" })).toEqualTypeOf<
+      Effect.Effect<
+        {
+          readonly rows: ReadonlyArray<{
+            readonly symbol: Outcome<string>;
+            readonly units: Outcome<bigint>;
+          }>;
+          readonly pair: {
+            readonly of: readonly [
+              Outcome<bigint>,
+              { readonly owner: Outcome<Address.Address, NonexistentToken> },
+            ];
+          };
+        },
+        Transport.Error,
+        Needs
+      >
+    >();
+  });
+
+  it("is given bare to a combinator, with a list and with a record", () => {
+    const reads = Effect.succeed({ rows: [{ height: Call.blockNumber }] });
+    expectTypeOf(reads.pipe(Effect.flatMap(Call.all))).toEqualTypeOf<
+      Effect.Effect<{ readonly rows: ReadonlyArray<{ readonly height: bigint }> }, ReadError, Needs>
+    >();
+    const list = Effect.succeed([Call.blockNumber]);
+    expectTypeOf(list.pipe(Effect.flatMap(Call.all))).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<bigint>, ReadError, Needs>
+    >();
+  });
+
+  it("fails with what any read does where a record is empty, at any depth", () => {
+    expectTypeOf(Call.all({})).toEqualTypeOf<Effect.Effect<{}, ReadError, Needs>>();
+    expectTypeOf(Call.all({ rows: [], extra: {} })).toEqualTypeOf<
+      Effect.Effect<{ readonly rows: readonly []; readonly extra: {} }, ReadError, Needs>
+    >();
+    expectTypeOf(Call.all({ extra: {} }, { mode: "result" })).toEqualTypeOf<
+      Effect.Effect<{ readonly extra: {} }, Transport.Error, Needs>
+    >();
+  });
+
+  it("gives `undefined` in the place of a call that may not be asked, in both modes", () => {
+    const token = Erc20(TOKEN);
+    const asked = (owner: Address.Address | undefined) => ({
+      supply: token.totalSupply(),
+      mine: owner && token.balanceOf(owner),
+      rows: [owner && { units: token.balanceOf(owner) }],
+    });
+    expectTypeOf(Call.all(asked(user))).toEqualTypeOf<
+      Effect.Effect<
+        {
+          readonly supply: bigint;
+          readonly mine: bigint | undefined;
+          readonly rows: ReadonlyArray<{ readonly units: bigint } | undefined>;
+        },
+        ReadError,
+        Needs
+      >
+    >();
+    const maybe = undefined as { to: Address.Address; data: Hex.Hex } | undefined;
+    const settled = Call.all([maybe, undefined], { mode: "result" });
+    expectTypeOf<Effect.Success<typeof settled>>().toEqualTypeOf<
+      readonly [Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError> | undefined, undefined]
+    >();
+    // the errors are those of the calls, whether they are asked or not
+    const owner = undefined as Call.Read<Address.Address, NonexistentToken> | undefined;
+    expectTypeOf(Call.all([owner])).toEqualTypeOf<
+      Effect.Effect<readonly [Address.Address | undefined], NonexistentToken | ReadError, Needs>
+    >();
+    // @ts-expect-error `undefined` alone says it: not `false`
+    void (() => Call.all({ mine: false }));
+    // @ts-expect-error nor `null`
+    void (() => Call.all([null]));
+    // @ts-expect-error and not in the place of the whole
+    void (() => Call.all(undefined));
+  });
+
+  it("is written over any calls in a function of the program's own", () => {
+    const titled = <const C extends Call.Calls>(title: string, calls: C) =>
+      Call.all({ calls, height: Call.blockNumber }).pipe((read) => ({ title, read }));
+    const { read } = titled("one", { owner: { to: TOKEN, data: ownerOf(1n) } });
+    expectTypeOf<Effect.Success<typeof read>>().toEqualTypeOf<{
+      readonly calls: { readonly owner: Address.Address };
+      readonly height: bigint;
+    }>();
+    expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<NonexistentToken | ReadError>();
+    // over a list, it gets a list
+    const summed = <const C extends ReadonlyArray<Call.View<bigint>>>(calls: C) =>
+      Effect.map(Call.all(calls), (found) => found.reduce((sum: bigint, one) => sum + one, 0n));
+    expectTypeOf(summed([Call.blockNumber])).toEqualTypeOf<
+      Effect.Effect<bigint, ReadError, Needs>
+    >();
+    const stamped = <const C extends ReadonlyArray<Call.View<any, any, any>>>(calls: C) =>
+      Effect.map(Call.all([Call.blockNumber, ...calls]), ([block, ...found]) => ({ block, found }));
+    expectTypeOf<Effect.Success<ReturnType<typeof stamped>>["block"]>().toEqualTypeOf<bigint>();
+    const counted = <const C extends ReadonlyArray<Call.Calls>>(calls: C) =>
+      Effect.map(Call.all(calls, { mode: "result" }), (found) => found.length);
+    expectTypeOf(counted([])).toEqualTypeOf<Effect.Effect<number, Transport.Error, Needs>>();
+    // calls made at run time, of a shape no type says
+    const unknown = (calls: Call.Calls) => Call.all(calls);
+    expectTypeOf<Effect.Success<ReturnType<typeof unknown>>>().toEqualTypeOf<
+      ReadonlyArray<unknown> | { readonly [key: string]: unknown }
+    >();
+    const listed = (calls: ReadonlyArray<Call.Calls>) => Call.all(calls, { mode: "result" });
+    expectTypeOf<Effect.Success<ReturnType<typeof listed>>>().toEqualTypeOf<
+      ReadonlyArray<unknown>
+    >();
+  });
+
   it("takes the options of a read, and reads only what can be read", () => {
     const options: Call.ReadOptions = { block: "finalized", from: user, gas: 1n, batch: false };
     expectTypeOf(Call.all([{ to: TOKEN, data: symbol() }], options)).toEqualTypeOf<
@@ -239,6 +375,10 @@ describe("the types of Call.all", () => {
     void (() => Call.all([{ to: TOKEN, data: transfer(user, 1n) }]));
     // @ts-expect-error nor in a record
     void (() => Call.all({ sent: { to: TOKEN, data: transfer(user, 1n) } }));
+    // @ts-expect-error at any depth
+    void (() => Call.all([{ rows: [{ to: TOKEN, data: transfer(user, 1n) }] }]));
+    // @ts-expect-error in mode result too
+    void (() => Call.all({ sent: Erc20(TOKEN).transfer(user, 1n) }, { mode: "result" }));
     // @ts-expect-error the data of a function is read at an address
     void (() => Call.all([{ data: symbol() }]));
     // @ts-expect-error the only mode there is to name is "result"
@@ -299,7 +439,7 @@ describe("the types of the state of the chain", () => {
       });
     };
     type Read = Effect.Success<ReturnType<typeof some>>;
-    expectTypeOf<Read["list"]>().toEqualTypeOf<bigint | ReadonlyArray<unknown>>();
+    expectTypeOf<Read["list"]>().toEqualTypeOf<bigint | ReadonlyArray<never>>();
     expectTypeOf<Read["bytes"]>().toEqualTypeOf<bigint | Hex.Hex>();
     const calls = (known: boolean) =>
       Call.all({ list: known ? Call.balance(user) : [user].map((of) => Call.balance(of)) });

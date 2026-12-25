@@ -239,9 +239,6 @@ export interface Member {
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
 }
 
-/** Whether a failure is worth asking again, of another member or of the same node. */
-export type When = (error: Error) => boolean;
-
 /** How `Transport.fallback` and `Transport.weighted` move on from a member that fails. */
 export interface Retrying {
   /**
@@ -250,7 +247,7 @@ export interface Retrying {
    * another node gives the same one. Of what sends a transaction, all but a known refusal
    * moves on too.
    */
-  readonly when?: When;
+  readonly while?: (error: Error) => boolean;
   /**
    * How long a member that failed is asked after the others. 30 seconds by default, and `0`
    * for never.

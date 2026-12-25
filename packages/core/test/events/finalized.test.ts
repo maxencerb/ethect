@@ -1,10 +1,10 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { noting, over, poll } from "./unit.ts";
+import { it, noting, over, poll } from "./unit.ts";
 
 /** A page as its blocks and its events. */
 const shown = ({ fromBlock, toBlock, events }: Ev.Page<typeof Transfer>) =>

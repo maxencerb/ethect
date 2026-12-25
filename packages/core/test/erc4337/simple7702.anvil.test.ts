@@ -6,7 +6,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { anvil as viemAnvil } from "viem/chains";
 import { recover } from "../../src/crypto/authorization.ts";
 import { EntryPoint, Paymaster, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { Delegation, type Hex, Signature, Signer, Signing, Tx } from "../../src/index.ts";
+import { Delegation, type Hex, Signature, Signer, SignOnly, Tx } from "../../src/index.ts";
 import { Anvil } from "../../src/rpc.ts";
 import type { Authorization } from "../../src/rpc/shapes/chain/Authorization.ts";
 import { AnvilNode, TestBundler } from "../../src/testing.ts";
@@ -30,7 +30,7 @@ const Mine = (options?: SmartAccount.Simple7702Options) =>
 const Bundled = Mine().pipe(Layer.provide(TestBundler.layer()));
 
 /** A signer that signs messages and typed data, and no authorization. */
-const Signs = Signing.make({
+const Signs = SignOnly.make({
   address: alice.address,
   signMessage: (raw) => Effect.promise(() => alice.viem.signMessage({ message: { raw } })),
   signTypedData: (data) =>
@@ -121,6 +121,9 @@ anvil("The account of a key that runs a contract, beside viem", (it) => {
             await theirs.signMessage({ message: "hello" }),
           ]),
         );
+        // one call alone is refused in the words of several
+        const lone = yield* Effect.flip(ours.encodeCalls([{ data: "0x00", value: 0n } as never]));
+        assert.match(lone.message, /^calls\[0\] deploys a contract/);
       }),
     );
   }

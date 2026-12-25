@@ -18,7 +18,7 @@ import {
   RpcError,
   Signature,
   Signer,
-  Signing,
+  SignOnly,
   TransportError,
   Wallets,
 } from "../../src/index.ts";
@@ -201,7 +201,7 @@ describe("Eip1193.make", () => {
 });
 
 describe("a wallet made with Eip1193.make", () => {
-  const key = Signing.privateKey(
+  const key = SignOnly.privateKey(
     Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"),
   );
 
@@ -247,7 +247,7 @@ describe("a wallet made with Eip1193.make", () => {
       assert.include(refused.message, "This wallet cannot do that");
     }).pipe(
       Effect.provide(
-        Signing.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(Mine)),
+        SignOnly.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(Mine)),
       ),
     ),
   );

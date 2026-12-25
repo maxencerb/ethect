@@ -5,12 +5,13 @@ description: New blocks, as one stream per transport that everyone who watches s
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-New blocks, as one stream per transport that everyone who watches shares. A block is pushed
-when the transport can push, and polled otherwise: the line you write is the same. This module
-is the one of `@ethect/core`: the shape of a block on the wire is
-[`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
+New blocks, as one stream per transport that everyone who watches shares. A block is pushed when the
+transport can push. Otherwise the node is asked for its latest block every half block time, between
+250 ms and 4 s: [`Block.Interval`](#interval) changes it.
 
-```ts {8-9}
+The shape of a block on the wire is [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
+
+```ts
 import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -31,6 +32,7 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | [`Block.refresh(run)`](#refresh) | function | Runs an effect at each new block, one at a time, and gives what each run ended with. |
 | [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
 | [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
+| [`Block.Retry`](#retry) | reference | When to go on after a node that failed. |
 
 ## watch
 
@@ -41,7 +43,7 @@ The latest block at once, then every new one, in order. It needs a
 
 Read again at every block, and tell only when the value moved.
 
-```ts {7-12}
+```ts
 import { Stream } from "effect";
 import { Address, Block } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -62,7 +64,7 @@ does next. `Stream.changes` drops a value equal to the one before it.
 
 ### Wait for the next block
 
-```ts {5}
+```ts
 import { Effect, Stream } from "effect";
 import { Block } from "@ethect/core";
 
@@ -96,41 +98,30 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 
 ### Behavior
 
-- **It starts with the latest block.** Each watcher gets it at once, whenever it starts. A
-  page that shows a value per block does not wait for the next block to show the first one.
-- **One per transport.** However many watch, there is one subscription or one poller. It
-  starts with the first watcher and stops with the last. A watcher that joins gets the latest
-  block from the stream, and the node is not asked for it.
-- **No block is skipped, up to 256.** When the head moved by more than one block, the blocks
-  in between are read and given in order. A head more than 256 blocks ahead of the last block
-  given is given alone, and nothing in between is asked for: a process that slept a night does
-  not read every block of that night.
-- **A reorg is shown.** The new blocks are given from the common ancestor, so a number can
-  come twice. See [What a reorg looks like](#what-a-reorg-looks-like).
-- **The latest block is read once the node has the subscription.** On each connection the
-  node is subscribed to first, and read when it has answered: no block is mined between the
-  two without being read or pushed, so none comes late, with the block after it.
-- **After a reconnection, what was missed is read.** That same read, on the connection that
-  replaces one, gives the blocks mined while there was none.
-- **A request that a dropped connection fails does not fail the stream.** What was under way
-  on that connection is left, and done again on the next one.
-- **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and
-  answer it with an error. The stream then asks at every interval, as over HTTP.
-- **A poller knows the pace of the chain from its first pause.** Under the `"auto"`
-  [interval](#interval), a transport [given for a chain](/reference/transport/layer/#what-the-chain-sets)
-  starts at half the `blockTime` the chain says. A transport with no chain, or a chain that
-  says none, reads the parent of the first block once, after giving that block. Either way,
-  on a chain of 2 s blocks, the next block is asked for after one second, not four.
-- **The last 256 blocks are remembered, and that is as far as the stream goes.** A reorg is
-  walked back that far, and a head is walked up to when it is that far ahead. Past that,
-  either way, the stream starts over: it gives a block whose parent it never gave. See
-  [What a reorg looks like](#what-a-reorg-looks-like).
-- **Its requests are spans with no parent.** The stream outlives the watcher that started it,
-  so its `eth_getBlockByNumber` are traced on their own, under no span of your program.
-- **A failure ends the stream for all who watch.** The next watcher starts it again, from the
-  latest block.
-- **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow.
-  To act on the newest block only, use [`Block.refresh`](#refresh).
+- **It starts with the latest block.** Each watcher gets it at once, whenever it starts. One that
+  joins gets it from the stream, and the node is not asked for it.
+- **One per transport.** However many watch, there is one subscription or one poller. It starts with
+  the first watcher and stops with the last.
+- **No block is skipped, up to 256.** When the head moved by more than one block, the blocks in
+  between are read and given in order. Further ahead, the head is given alone: a process that slept a
+  night does not read every block of that night.
+- **A reorg is shown.** The new blocks are given from the common ancestor, so a number can come
+  twice. See [What a reorg looks like](#what-a-reorg-looks-like).
+- **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow. To act
+  on the newest block only, use [`Block.refresh`](#refresh).
+
+When the node or the connection is not what one hopes for:
+
+- **On each connection, the latest block is read once the node has the subscription.** So no block
+  mined in between is missed, and those mined without a connection are read.
+- **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and answer it
+  with an error.
+- **Behind one URL with several nodes, none is skipped either.** The node that is asked may not have
+  the block before a head yet: it is asked for it again, after 250 ms, 500 ms and 1 s, then with the
+  next head. When nobody gives it and the head is more than 16 blocks ahead, the stream starts over.
+- **A failure ends the stream for all who watch.** The next watcher starts it again, from the latest
+  block. A watcher with [`Block.Retry`](#retry) goes on by itself, after the last block it was given.
+- **Its requests are spans with no parent.** The stream outlives the watcher that started it.
 
 ### Errors
 
@@ -145,7 +136,7 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 
 A socket transport that is reconnecting does not fail the stream, nor does a request it was
 making when the connection went. The stream waits, then reads what it missed. See
-[Connection lifecycle](/concepts/connection-lifecycle/).
+[Connection lifecycle](/reference/transport/reconnecting/).
 
 ### Under the hood
 
@@ -169,7 +160,7 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
     <Request to="program">nothing is asked: the head is given alone, and the stream starts over</Request>
   </Phase>
   <Phase when="the head does not follow the last block given: a reorg">
-    <Request to="node" method="eth_getBlockByHash(parentHash, false)">its parents, back to a block that was given, and no further back than 256 blocks</Request>
+    <Request to="node" method="eth_getBlockByHash(parentHash, false)">its parents, back to a block that was given, and no further back than 256 blocks. A node that does not have one is asked for it by its number, then again up to 3 times</Request>
   </Phase>
   <Phase when="the head is below every block remembered">
     <Request to="node" method="eth_getBlockByNumber(oldest, false)">the oldest block remembered. Still there: the head is an older block, and nothing new</Request>
@@ -185,7 +176,7 @@ Runs an effect at the latest block, then at each new one, and gives what each ru
 It is for what must stay fresh, such as a price on a page, and for what must act on the newest
 block, such as a bot.
 
-```ts {11,15-18}
+```ts
 import { Effect, Result, Stream } from "effect";
 import { type Address, Block, Erc4626 } from "@ethect/core";
 
@@ -245,7 +236,7 @@ interrupted. A run that hangs holds the next one: give it an `Effect.timeout`.
 
 At its core it is these lines. `Block.refresh` also watches again after the node failed.
 
-```ts {9-11}
+```ts
 import { Effect, Result, Stream } from "effect";
 import { Block, type Transport } from "@ethect/core";
 
@@ -319,6 +310,54 @@ const watch = Block.watch.pipe(
 The poller is shared: its interval is the one of the watcher that started it. Set it once,
 around the whole program.
 
+## Retry
+
+- **Type:** `Context.Reference<Schedule<unknown, Transport.Error> | undefined>`
+- **Default:** `undefined`: a failure ends the stream
+
+When to ask again after a node that failed. The stream then goes on after the last block it gave:
+none is skipped, up to 256 of them, and none is given twice.
+
+```ts
+import { Effect, Schedule, Stream } from "effect";
+import { Block } from "@ethect/core";
+
+// Goes on for as long as the program lives.
+const watch = Block.watch.pipe(
+  Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
+  Effect.provideService(Block.Retry, Schedule.spaced("5 seconds")),
+);
+```
+
+It holds for the events too: the `retry` of [`Ev.watch`](/reference/ev/watch/#optionsretry-optional)
+and of [`Ev.pages`](/reference/ev/pages/#optionsretry-optional) sets it for one stream.
+
+| The failure | The stream |
+| --- | --- |
+| the node was not reached, did not answer in time, is over its rate, or answered with any other error | asks again when the schedule says |
+| the node does not have the method | fails at once |
+| HTTP 401 or 403: the server asks for a key | fails at once |
+| the node is on another chain, or the layer of the transport was released | fails at once |
+| the schedule ended | fails with the last failure |
+
+- **The schedule is given the failure, and starts over with each thing the stream gives.**
+- **Nothing says that the node is away.** To know, log it from the schedule:
+
+```ts
+import { Effect, Schedule } from "effect";
+import type { Transport } from "@ethect/core";
+
+const patiently = Schedule.spaced("5 seconds").pipe(
+  Schedule.setInputType<Transport.Error>(),
+  Schedule.tap(({ input }) => Effect.logWarning(input.message)),
+);
+```
+
+- **It is of one watcher.** The others that watch the same blocks fail, unless they have it too.
+- **It comes after [`Transport.Retries`](/reference/transport/retries/)**, which sends one request
+  again for about two seconds.
+- **[`Block.refresh`](#refresh) does not read it.** It never fails, and has pauses of its own.
+
 ## What a reorg looks like
 
 A reorg replaces the last blocks of the chain by others. The stream does not hide it: it
@@ -347,7 +386,7 @@ than 256 blocks, or with a head more than 256 blocks ahead of the last block giv
 process slept. The first block a watcher gets is of that kind too: nothing was given before
 it.
 
-```ts {8-19}
+```ts
 import { Stream } from "effect";
 import { Block } from "@ethect/core";
 

@@ -6,7 +6,7 @@ description: Token amounts as people write them and as contracts hold them. Amou
 Token amounts, as people write them and as contracts hold them. `Amount.parse` reads `"1.5"` as
 `1500000n` for a token of 6 decimals, and `Amount.format` writes it back.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -22,6 +22,7 @@ const program = Effect.gen(function* () {
 | --- | --- | --- |
 | [`parse`](#parse) | function | The units of an amount written in decimals, as an `Effect`. |
 | [`parseResult`](#parseresult) | function | The same, as a `Result`. |
+| [`parseUnsafe`](#parseunsafe) | function | The same for a constant written in the source. It throws on what is no amount. |
 | [`format`](#format) | function | Units as decimal text. |
 | [`schema`](#schema) | function | The Schema of an amount as text, for a token of these decimals. |
 | [`ether`](#ether) | constant | One ether in wei. |
@@ -33,7 +34,7 @@ const program = Effect.gen(function* () {
 
 Reads an amount written in decimals, as units of the token.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -52,6 +53,7 @@ const units = Amount.parse("0.25", 18).pipe(
 | `1.` and `.5` | `1000000n` and `500000n` |
 | nothing, or spaces | fails: `Empty` |
 | `abc`, `1,5`, `1e6`, `0x10` | fails: `NotANumber` |
+| the number `1.5` of a JSON body, whose type is `any` | fails: `NotANumber`. A number may have lost digits: send amounts as text |
 | `-1` | fails: `Negative` |
 | `1.1234567` | fails: `TooManyDecimals` |
 
@@ -68,7 +70,7 @@ text. A token list with a missing field gives `undefined`, or `NaN` once it is r
 The same as a `Result`, for code that is not inside an `Effect`, such as a form checked at each
 key.
 
-```ts {5}
+```ts
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -83,11 +85,29 @@ const canSend = (typed: string, balance: bigint) => {
 - **Parameters:** `text` and `decimals`, as above.
 - **Returns:** `Result<bigint, Amount.Error>`.
 
+## parseUnsafe
+
+The units of an amount written in the source. **It throws** when the text is no amount, as the file
+loads.
+
+```ts
+import { Amount } from "@ethect/core";
+
+const DAILY_LIMIT = Amount.parseUnsafe("2500.50", 6); // 2500500000n
+```
+
+- **Parameters:** `text` and `decimals`, as above.
+- **Returns:** `bigint`.
+- **Throws:** the [`Amount.Error`](#error) that `parse` fails with.
+
+What a person typed goes through [`parse`](#parse). Ether in your source can also be
+[a sum](#ether): `Amount.ether / 100n`.
+
 ## format
 
 Writes units as decimal text.
 
-```ts {3-5}
+```ts
 import { Amount } from "@ethect/core";
 
 const exact = Amount.format(1_999_999n, 6); // "1.999999"
@@ -102,8 +122,8 @@ const small = Amount.format(1_234n, 6, { digits: 2 }); // "0.0012"
 - **Returns:** `` `${number}` ``, text that `Intl.NumberFormat` takes: digits, a point when
   there is a fraction, a minus sign below zero. There is no exponent, no separator and no zero
   at the end of a fraction.
-- **With decimals no token has**, such as `NaN` or `-1`, it gives `"NaN"`. It has no error to
-  give, and nobody takes that for an amount.
+- **With decimals no token has**, such as `NaN` or `-1`, or units that are no `bigint`, it gives
+  `"NaN"`. It has no error to give, and nobody takes that for an amount.
 
 | Amount | `{ digits: 4 }` |
 | --- | --- |
@@ -115,14 +135,53 @@ const small = Amount.format(1_234n, 6, { digits: 2 }); // "0.0012"
 Only zero is shown as `"0"`. `digits: 0` is the exception: it keeps the whole part alone, so
 `0.5` is `"0"`.
 
-For thousands separators, give the text to `Intl.NumberFormat`, as in
-[Thousands, and other languages](/guides/amounts/#thousands-and-other-languages).
+### 1,234.50
+
+`Intl.NumberFormat` writes thousands, and zeros at the end. It takes the exact text, and
+`roundingMode: "trunc"` has it cut the rest, as `digits` does.
+
+```ts
+import { Amount } from "@ethect/core";
+
+const money = new Intl.NumberFormat("en", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  roundingMode: "trunc",
+});
+
+const shown = money.format(Amount.format(1_234_509_999n, 6)); // "1,234.50"
+```
+
+[Other languages](/guides/amounts/#thousands-and-other-languages) are the first argument.
+
+### The value of several tokens
+
+Units of tokens with other decimals do not add up. `BigDecimal.make(units, decimals)`, from
+`effect`, is the amount itself, exact, and those do.
+
+```ts
+import { BigDecimal } from "effect";
+
+interface Holding {
+  readonly units: bigint;
+  readonly decimals: number;
+  /** In dollars, for one token. */
+  readonly price: BigDecimal.BigDecimal;
+}
+
+const total = (holdings: ReadonlyArray<Holding>) =>
+  BigDecimal.sumAll(
+    holdings.map(({ units, decimals, price }) =>
+      BigDecimal.multiply(BigDecimal.make(units, decimals), price),
+    ),
+  );
+```
 
 ## schema
 
 `parse` and `format` as one Schema, for a `Config`, a form or an HTTP API.
 
-```ts {5}
+```ts
 import { Config } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -143,7 +202,7 @@ const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
 
 One ether in wei, `1000000000000000000n`, as Solidity's `1 ether`.
 
-```ts {4}
+```ts
 import { Amount, Tx, type Address } from "@ethect/core";
 
 const tip = (to: Address.Address) =>
@@ -156,7 +215,7 @@ It is an amount. Where a number of decimals is asked for, write `18`.
 
 One gwei in wei, `1000000000n`, as Solidity's `1 gwei`. Fees are most often written in it.
 
-```ts {4-5}
+```ts
 import { Amount, Tx } from "@ethect/core";
 
 const fees = Tx.fields({

@@ -5,6 +5,7 @@
 import {
   type Cache,
   Cause,
+  Clock,
   Context,
   Duration,
   Effect,
@@ -30,6 +31,7 @@ import { Reader } from "../Reader.ts";
 import {
   Caching as Configured,
   type Configuration,
+  ends,
   type FunctionCaching,
   type Keep,
   registry,
@@ -109,29 +111,48 @@ const survived = <A>(step: Effect.Effect<A, unknown>) =>
  * The store in a lookup: asked first unless the read is fresh, and what the node answers
  * written to it for the rule's time, when it is above 0. A store that fails or dies is a miss,
  * and a write that fails or dies is ignored. Bytes that do not decode are a miss.
+ *
+ * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule
+ * of this read, and kept in memory for what is left: how long the store held it, and the rule it
+ * was written under, do not matter. A value with no time is a miss.
  */
 const keeping =
   (store: Store): Keep =>
-  (where, stored, node, decode, rule) => {
+  ({ memory, key, fresh }, node, decode, rule, fiber) => {
     // a rule that keeps nothing asks no store
     if (
       rule === undefined ||
       (typeof rule !== "function" && Duration.isZero(Duration.fromInputUnsafe(rule)))
     )
       return undefined;
-    const asked = Effect.flatMap(node, (bytes) =>
-      Effect.flatMap(Effect.fromResult(decode(bytes)), (value) => {
-        const time = Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
-        return Duration.isZero(time)
-          ? Effect.succeed(value)
-          : Effect.as(survived(Effect.suspend(() => store.set(where, bytes, time))), value);
-      }),
-    );
-    if (!stored) return asked;
-    return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (bytes) => {
+    const where = `${memory.chainId}:${key}`;
+    const now = () => fiber.getRef(Clock.Clock).currentTimeMillisUnsafe();
+    const lasting = (value: unknown) => Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
+    const asked = Effect.suspend(() => {
+      const at = now();
+      return Effect.flatMap(node, (bytes) =>
+        Effect.flatMap(Effect.fromResult(decode(bytes)), (value) => {
+          const time = lasting(value);
+          return Duration.isZero(time)
+            ? Effect.succeed(value)
+            : Effect.as(
+                survived(Effect.suspend(() => store.set(where, `${at}:${bytes}`, time))),
+                value,
+              );
+        }),
+      );
+    });
+    if (fresh) return asked;
+    return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (held) => {
+      const [, at, bytes] = /^([\d.]+):(0x.*)$/.exec(held ?? "") ?? [];
       if (bytes === undefined) return asked;
       const found = decode(bytes as Hex.Hex);
-      return Result.isSuccess(found) ? Effect.succeed(found.success) : asked;
+      if (Result.isFailure(found)) return asked;
+      const until = Number(at) + Duration.toMillis(lasting(found.success));
+      // too old for the rule of this read
+      if (until <= now()) return asked;
+      if (until < Infinity) ends.set(fiber, until);
+      return Effect.succeed(found.success);
     });
   };
 

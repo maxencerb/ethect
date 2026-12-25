@@ -9,14 +9,14 @@ and encodes with the first. It is for what contracts answer in more than one sha
 
 ## Usage
 
-```ts {4,7,13}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
 // a string, else 32 bytes: "USDC", or 0x4d4b5200…
 const text = Abi.oneOf(Abi.string, Abi.bytes32);
 
 // function symbol() view returns (string), in either shape
-export const symbol = Fn.view()("symbol", { inputs: [], output: text });
+export const symbol = Fn.view("symbol", { outputs: text });
 
 const MKR =
   "0x4d4b520000000000000000000000000000000000000000000000000000000000";
@@ -39,7 +39,7 @@ both shapes with it, and give the 32 bytes as text.
 
 A type of your own reads the word as text. It is static, so it goes last.
 
-```ts {5-19,22}
+```ts
 import { Result } from "effect";
 import { Abi, Hex } from "@ethect/core";
 
@@ -94,7 +94,7 @@ a tuple or an array of fixed length that holds one of them. A static type reads 
 it holds: `bytes32` and `uint256` fit every word, an address and a small integer fit the offset a
 dynamic answer starts with. Before another type, it hides it.
 
-```ts {5-6,10}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -128,7 +128,7 @@ and for most static ones, more for a static tuple. The types of one `Abi.oneOf` 
 - **Beside other values, a later type's word can be read as the first type's offset**, when it is
   a small number that points at a value of the first type:
 
-  ```ts {6-9}
+  ```ts
   import { Effect } from "effect";
   import { Abi, type Hex } from "@ethect/core";
 

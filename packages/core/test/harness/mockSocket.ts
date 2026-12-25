@@ -22,7 +22,7 @@ export interface MockSocket {
   /** Sends raw text to the client. */
   readonly pushText: (text: string) => void;
   /** Closes the connection, as a node going away does. */
-  readonly drop: () => void;
+  readonly drop: (why?: Socket.SocketError) => void;
   /** Whether new connections are accepted; a refused one fails to open. */
   reachable: boolean;
   /** Whether connections are closed as soon as they open, as for a bad API key. */
@@ -51,9 +51,9 @@ export const make = (respond: (message: any, node: MockSocket) => unknown = () =
       if (incoming !== undefined) Queue.offerUnsafe(incoming, text);
     },
     push: (message) => node.pushText(`${JSON.stringify(message)}\n`),
-    drop: () => {
+    drop: (why = closed) => {
       if (incoming === undefined) return;
-      Queue.failCauseUnsafe(incoming, Cause.fail(closed));
+      Queue.failCauseUnsafe(incoming, Cause.fail(why));
       incoming = undefined;
       connected.closeUnsafe();
     },

@@ -9,7 +9,7 @@ import {
   type Hash,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   Tx,
 } from "../../../src/index.ts";
@@ -71,7 +71,7 @@ describe("types of the local signers", () => {
     expectTypeOf(authorization).toEqualTypeOf<
       Effect.Effect<
         Authorization.Authorization,
-        Signer.Rejected | Signer.Error | Transport.Error,
+        Signer.Rejected | Signer.Error | Tx.NoContract | Transport.Error,
         Signer.Authorizer | Transport.Transport
       >
     >();
@@ -112,8 +112,8 @@ describe("types of the local signers", () => {
       Layer.Layer<Signer.Signer | Signer.Sender, "down", Transport.Transport>
     >();
     // each of them sends: a signer that only signs is not one of them
-    // @ts-expect-error `Signing.privateKey` provides no `Signer.Sender`
-    void Signer.all(Signer.privateKey(key), Signing.privateKey(key));
+    // @ts-expect-error `SignOnly.privateKey` provides no `Signer.Sender`
+    void Signer.all(Signer.privateKey(key), SignOnly.privateKey(key));
   });
 
   it("a strategy for nonces is one function, which adds a node's failures to those of the send", () => {
@@ -123,10 +123,14 @@ describe("types of the local signers", () => {
     expectTypeOf(used).toEqualTypeOf<
       Effect.Effect<"sent", "refused" | Transport.Error, Transport.Transport>
     >();
-    expectTypeOf(Signer.Nonces.pipelined({ inFlight: 16 })).toEqualTypeOf<Signer.Nonces>();
+    expectTypeOf(
+      Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+    ).toEqualTypeOf<Signer.Nonces>();
     expectTypeOf(Signer.Nonces.pipelined).toBeCallableWith({ inFlight: 16, gap: "leave" });
     // @ts-expect-error how many at once has to be said
-    void Signer.Nonces.pipelined({});
+    void Signer.Nonces.pipelined({ gap: "fill" });
+    // @ts-expect-error and what becomes of a hole: to fill it is paid for
+    void Signer.Nonces.pipelined({ inFlight: 16 });
     // @ts-expect-error a hole is filled or left
     void Signer.Nonces.pipelined({ inFlight: 16, gap: "skip" });
     // a strategy that does not look at how many nonces a transaction takes is still one
@@ -149,7 +153,13 @@ describe("types of the local signers", () => {
     expectTypeOf(Signer.signTransaction(call, { fields: { nonce: 1 } })).toEqualTypeOf<
       Effect.Effect<
         Signer.Signed,
-        Signer.Rejected | Tx.Unsupported | AbiError.AbiError | Signer.Error | Transport.Error,
+        | Signer.Rejected
+        | Tx.Unsupported
+        | Tx.NoContract
+        | Tx.Reverted<never>
+        | AbiError.AbiError
+        | Signer.Error
+        | Transport.Error,
         Signer.Sender | Transport.Transport
       >
     >();

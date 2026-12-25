@@ -5,7 +5,7 @@ import * as Message from "../../src/crypto/Message.ts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
 import { Hex } from "../../src/index.ts";
-import { accounts, ok } from "./keys.ts";
+import { accounts, ok, Whole } from "./keys.ts";
 
 describe("Message", () => {
   it("hashes a text behind the prefix of EIP-191", () => {
@@ -19,7 +19,7 @@ describe("Message", () => {
     assert.strictEqual(ok(Message.digest(text)), hashMessage(text));
   });
 
-  it.prop("hashes raw bytes as viem does", [Hex.schema], ([raw]) => {
+  it.prop("hashes raw bytes as viem does", [Whole], ([raw]) => {
     assert.strictEqual(ok(Message.digest({ raw })), hashMessage({ raw }));
   });
 
@@ -56,9 +56,10 @@ describe("Message", () => {
   );
 
   it("refuses raw bytes that are not hex", () => {
-    for (const raw of ["0xzz", "hello", ""]) {
+    // half a byte would be signed as another message than the one given
+    for (const raw of ["0xzz", "hello", "", "0x123"]) {
       const failure = ok(Result.flip(Message.digest({ raw: raw as Hex.Hex })));
-      assert.strictEqual(failure._tag, "InvalidHexError");
+      assert.strictEqual(failure._tag, "HexError");
     }
   });
 });

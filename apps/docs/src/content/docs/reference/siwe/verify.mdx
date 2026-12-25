@@ -10,7 +10,7 @@ is used up.
 
 ## Usage
 
-```ts {11}
+```ts
 import { Effect, Layer, Schema } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -20,7 +20,7 @@ const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet));
 
 const accountOf = (body: unknown) =>
   Effect.gen(function* () {
-    const signed = yield* Schema.decodeUnknownEffect(Siwe.signedSchema)(body);
+    const signed = yield* Schema.decodeUnknownEffect(Siwe.Signed)(body);
     const message = yield* Siwe.verify(signed, { domain: "app.example.com" });
     return message.address;
   });
@@ -33,7 +33,7 @@ Build `Server` once, for the life of the server: the nonces are kept in it. The
 
 Every refusal is a `SiweRefused` with the rule as its `reason`.
 
-```ts {6-13}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -78,7 +78,7 @@ can hold anything else.
 
 A [ReCap](/reference/siwe/recap/) adds its own sentences to the statement. Expect them as well:
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
@@ -96,8 +96,8 @@ const verify = (signed: Siwe.Signed, recap: Recap.Recap) =>
 
 `Effect<Siwe.Message, Siwe.Malformed | Siwe.Refused | Siwe.NoncesError | Transport.Error, Siwe.Nonces | Transport.Transport>`
 
-The [message](/reference/siwe/parse/#message). `address` is who signed in, and `chainId` the
-chain of the session.
+The [message](/reference/siwe/parse/#message). `address` is who signed in, in lowercase as every
+address the library gives. `chainId` is the chain of the session.
 
 ## Parameters
 
@@ -109,15 +109,15 @@ The text and its signature, as the browser sent them.
 
 ### Expected
 
-`Siwe.Expected` is what your server expects. `domain` is required. A rule that is left out is
-not checked. A rule that is there and holds `undefined` refuses every message, so an account
+`Siwe.Expected` is what your server expects. `domain` is required, and the scheme is
+`https` unless you say another. Any other rule that is left out is not checked. A rule that is there and holds `undefined` refuses every message, so an account
 missing from a session never means "any account".
 
 | Field | Type | The message has to be |
 | --- | --- | --- |
 | `domain` | `string` | for this host, with its port when it has one |
 | `uri` | `string`, optional | for this URI |
-| `scheme` | `string`, optional | for this scheme. A message without one is for `https` |
+| `scheme` | `string`, optional | for this scheme. Default: `https`, which a message without one is for |
 | `address` | [`Address`](/reference/primitives/address/), optional | of this account |
 | `chainId` | `number`, optional | for this chain |
 | `statement` | `string`, optional | with this statement, the whole of it |
@@ -125,6 +125,12 @@ missing from a session never means "any account".
 :::caution[The domain comes from your settings]
 Never read it from the request: a sender can put any domain there. It is what stops a signature
 made for another site.
+:::
+
+:::caution[It does not know which browser sent the message]
+Another site can have a visitor's browser send a sign-in of its own, and the visitor is then in
+somebody else's account. Refuse a request whose `Origin` is not your site, as the
+[guide](/guides/sign-in/) does.
 :::
 
 ## Behavior
@@ -141,6 +147,9 @@ made for another site.
 - **A contract account is asked on its own chain.** Deployed (ERC-1271) or not yet (ERC-6492).
   When the transport is on another chain than the message, it is refused with `Chain`. See
   [accounts that are contracts](/guides/sign-in/#accounts-that-are-contracts).
+- **A contract that is deployed is asked as it is.** A signature of ERC-6492 holds a call that deploys
+  the account, and its sender chose that call. It runs only when nothing is at the address yet: run
+  first on an account that is there, it could change who owns it for the length of the check.
 - **`issuedAt` is not checked.** It is the clock of the user's device. How long a sign-in may
   take is the [lifetime of the nonce](/reference/siwe/nonces/#optionslifetime-optional).
 - **The time is the `Clock` of Effect.** A test moves it with `TestClock`.
@@ -168,7 +177,7 @@ it.
 | `Chain` | it is for another chain than `chainId`. Or no key signed it, and your node is on another chain than the message, so a contract cannot be asked |
 | `NotYetValid` | the time is before its `notBefore` |
 | `Expired` | the time is at its `expirationTime`, or past it |
-| `Signature` | the account did not sign this text |
+| `Signature` | the key of the account did not sign this text, and no contract at the address says it did |
 | `Nonce` | the nonce was used already, is too old, or was never given |
 
 ## Errors
@@ -195,7 +204,8 @@ The last two say nothing about the user: answer 500 or 503, and let them try aga
   <Case when="it is the account">no request</Case>
   <Case when="it is not">
     <Request to="node" method="eth_chainId">once per transport, and only when it was given for no chain</Request>
-    <Request to="node" method="eth_call">the validator of ERC-6492: does this contract say yes?</Request>
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account</Request>
+    <Request to="node" method="eth_call">the account itself when it is there, else the validator of ERC-6492: is this signature its own?</Request>
     <Case when="no" fails="`SiweRefused`" />
   </Case>
   <Request to="other" label="Siwe.Nonces" method="take(nonce)" gives="the message">whether it was there, and it is no longer</Request>

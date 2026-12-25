@@ -10,7 +10,7 @@ transactions, and nobody can take one back. So a page has one rule: **ask for a 
 the last one ended.**
 
 <Files>
-```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx" {25-29,38-40}
+```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect } from "effect";
 import type { Call } from "@ethect/core";
@@ -70,7 +70,7 @@ export function PayButton({ order, call }: Props) {
   );
 }
 ```
-```ts title="once.ts" {12-25,37-38,69-80}
+```ts title="once.ts"
 import { Data, Effect, Option, Schedule } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 
@@ -203,7 +203,7 @@ same job, and a worker can stop between the send and the line that records it.
 **Keep the signed bytes before you send them.** The same bytes sent twice are one transaction: it has
 one nonce, and a nonce is used once.
 
-```ts title="payout.ts" {19-20}
+```ts title="payout.ts"
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

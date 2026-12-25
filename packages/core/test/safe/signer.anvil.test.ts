@@ -330,7 +330,7 @@ anvil("Safe.signer", (it) => {
         expect(yield* Safe.status(first)).toMatchObject({ _tag: "Failed", hash });
         // the transaction reverted: the node says why, and the signer adds nothing
         const status = Signer.Sender.use((sender) => sender.status(first as Tx.Handle));
-        expect(yield* status).toEqual({ _tag: "reverted", hashes: [hash] });
+        expect(yield* status).toEqual({ _tag: "Reverted", hashes: [hash] });
         expect((yield* Safe.info(safe)).nonce).toBe(0);
 
         // nobody can execute it: the approval of the owner was that transaction

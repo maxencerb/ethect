@@ -10,7 +10,7 @@ takes a signature as `(bytes32 r, bytes32 vs)`.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Abi, Contract, Hex, Signature, Tx, type Address } from "@ethect/core";
 
@@ -44,7 +44,7 @@ not check: a signature that a signer gave, or that `fromHex` read, is always in 
 
 Reads the 64 bytes of a compact signature.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Signature, type Hex } from "@ethect/core";
 

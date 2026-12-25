@@ -180,15 +180,15 @@ describe("Secp256k1", () => {
   it("refuses a digest that is not 32 bytes, and a public key that is not uncompressed", () => {
     const { key } = accounts[0]!;
     for (const short of ["0x", "0x1234", `0x${"00".repeat(31)}`, `0x${"00".repeat(33)}`] as const) {
-      assert.strictEqual(ok(Result.flip(Secp256k1.sign(short, key)))._tag, "InvalidHexError");
+      assert.strictEqual(ok(Result.flip(Secp256k1.sign(short, key)))._tag, "HexError");
       const recovered = Secp256k1.recover(short, { r: 1n, s: 1n, yParity: 0 });
-      assert.strictEqual(ok(Result.flip(recovered))._tag, "InvalidHexError");
+      assert.strictEqual(ok(Result.flip(recovered))._tag, "HexError");
     }
     const compressed = `0x02${"11".repeat(32)}` as const;
     const hybrid = `0x06${"11".repeat(64)}` as const;
     for (const publicKey of [compressed, hybrid, "0x04"] as const) {
       const failure = ok(Result.flip(Secp256k1.address(publicKey)));
-      assert.strictEqual(failure._tag, "InvalidHexError");
+      assert.strictEqual(failure._tag, "HexError");
       assert.include(failure.message, "uncompressed public key");
     }
   });

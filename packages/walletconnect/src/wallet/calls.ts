@@ -144,13 +144,13 @@ const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolea
   const { status } = yield* Sender;
   const now = yield* status(pending);
   switch (now._tag) {
-    case "included": {
+    case "Included": {
       const read = yield* of(now.hashes);
       return now.hashes.length === 0 ? { ...read, status: 200 } : read;
     }
-    case "reverted":
+    case "Reverted":
       return { ...(yield* of(now.hashes)), status: 500 };
-    case "dropped": {
+    case "Dropped": {
       const { replacedBy } = now;
       const isOver = replacedBy === undefined || (yield* isSettled(replacedBy));
       return { status: isOver ? 400 : 100, receipts: [] };

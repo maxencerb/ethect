@@ -24,6 +24,8 @@
  *     on top of its own
  *     the same, in the last block        the wait goes on. That block is the last one for a
  *                                        minute → those calls are over
+ *   the first time it says so            has its block been there for long? eth_getBlockByNumber
+ *     ten blocks, and 15 seconds         → those calls are over. It is not asked again
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
@@ -40,7 +42,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
 import * as Receipts from "./receipts.ts";
-import { isSure, seen, UNREAD } from "./signs.ts";
+import { isSure, REPLACED, seen, SETTLED, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
 
@@ -129,4 +131,36 @@ export const placeOf: (
       ? { _tag: "settled" }
       : { _tag: "last", block: blockHash };
   },
+);
+
+/**
+ * Whether what took the place of other calls did so long before anybody asked: as deep as asked, ten
+ * blocks deep, and there for as long as a signer has to say it. No reorganization is likely to undo
+ * that, so its signer says it once. A node that cannot say proves nothing.
+ */
+export const isLongPast: (
+  hash: Hash.Hash,
+  confirmations: Confirmations,
+) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
+  function* (hash, confirmations) {
+    const receipt = yield* Receipts.of(hash);
+    if (receipt === undefined) return false;
+    const { blockHash, blockNumber } = receipt;
+    const [head, block, reach] = yield* Effect.all(
+      [
+        ask(getBlockByNumber("latest", false)),
+        ask(getBlockByNumber(blockNumber, false)),
+        reachOf(confirmations),
+      ],
+      { concurrency: "unbounded" },
+    );
+    if (head?.number == null || block?.hash !== blockHash) return false;
+    const seconds = Number(head.timestamp - block.timestamp);
+    return (
+      head.number - blockNumber >= SETTLED &&
+      seconds * 1000 >= REPLACED.lasting &&
+      isDeep(confirmations, receipt, reach)
+    );
+  },
+  Effect.orElseSucceed(() => false),
 );

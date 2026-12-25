@@ -3,7 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Redacted, Scope } from "effect";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
-import { Signer, Signing, Transport } from "../../../src/index.ts";
+import { Signer, SignOnly, Transport } from "../../../src/index.ts";
 import { Anvil } from "../../../src/rpc.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { accounts } from "../../crypto/keys.ts";
@@ -178,7 +178,7 @@ describe("the key of a local signer stays secret", () => {
       const signer = yield* Signer.Signer.pipe(Effect.provide(Holder));
       const sender = yield* Signer.Sender.pipe(Effect.provide(Holder));
       const values = [signer, sender, Holder, secret, Signer.all(Holder), { key: secret }];
-      for (const value of [...values, Signing.privateKey(secret)]) {
+      for (const value of [...values, SignOnly.privateKey(secret)]) {
         assertNoKey(shown(value));
       }
       assert.strictEqual(JSON.stringify(secret), '"<redacted:deployer>"');

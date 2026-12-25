@@ -8,7 +8,7 @@ decides the type of the result.
 
 ## Usage
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -40,7 +40,7 @@ and take the hash of a transaction that called a contract.
 
 `callTracer` returns the transaction as a tree of calls.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -66,7 +66,7 @@ The result is a [`CallFrame.CallFrame`](/rpc/types/call-frame/).
 
 `prestateTracer` returns the accounts the transaction touched, as they were before it.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -85,7 +85,7 @@ account states.
 
 In diff mode the same tracer returns the accounts the transaction changed, before and after.
 
-```ts {12-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -112,7 +112,7 @@ The result is a [`Prestate.Diff`](/rpc/types/prestate/).
 
 The struct logger takes its settings at the top level of the options, with no `tracer` key.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -159,7 +159,7 @@ matched.
 
 The hash of a mined transaction.
 
-```ts {4}
+```ts
 import { Debug } from "@ethect/core/rpc";
 
 const trace = Debug.traceTransaction(
@@ -182,7 +182,7 @@ Which tracer to run and how. Left out, the struct logger runs with its defaults.
 | `reexec` | `number` (optional) | how many blocks the node may run again to rebuild a state it no longer has |
 | `enableMemory`, `disableStack`, `disableStorage`, `enableReturnData`, `debug`, `limit` | | the settings of the struct logger, accepted only without `tracer`: see [`StructLog.Config`](/rpc/types/struct-log/) |
 
-```ts {6-10}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 

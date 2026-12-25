@@ -21,7 +21,7 @@ replace the latest blocks with other ones, use [`Anvil.reorg`](/rpc/anvil/reorg/
 
 Saves the state of the chain and returns the id to [`revert`](#revert) to.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -43,7 +43,7 @@ const saved = Effect.gen(function* () {
 
 Brings the chain back to a snapshot: its blocks, its state and its clock.
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -77,7 +77,7 @@ const undone = Effect.gen(function* () {
 
 Returns the state of the chain as one blob, to give to [`loadState`](#loadstate).
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -98,7 +98,7 @@ const dumps = Effect.gen(function* () {
 
 Merges a state from [`dumpState`](#dumpstate) into the chain.
 
-```ts {12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -130,7 +130,7 @@ const restored = Effect.gen(function* () {
 
 Removes the latest blocks, one by default.
 
-```ts {6,7}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 

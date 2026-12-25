@@ -10,7 +10,7 @@ only reads is an effect: `yield*` runs it. A call of any other function is data:
 [`Tx.send`](/reference/tx/send/) sends it. [`Call.all`](/reference/call/all/) reads several
 together, in one `eth_call` on the reader that batches, and an option of a read is piped by its word: [`Call.block`](/reference/call/options/).
 
-```ts {8,10,12,14}
+```ts
 import { Effect } from "effect";
 import { Address, Call, Erc20 } from "@ethect/core";
 
@@ -32,7 +32,7 @@ const program = Effect.gen(function* () {
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Call.Read<A, E>`](/reference/call/read/) | type | A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function returns. |
-| [`Call.all(calls, options?)`](/reference/call/all/) | function | Reads several calls together: a tuple or a record of them. On the reader that batches, in one `eth_call`, at one block. |
+| [`Call.all(calls, options?)`](/reference/call/all/) | function | Reads several calls together: lists and records of them, nested as you like. On the reader that batches, in one `eth_call`, at one block. |
 | [`Call.raw(call)`](/reference/call/raw/) | function | Raw bytes at an address, as a read: `Call.RawRead`, which gives the bytes returned. |
 | [`Call.block`, `Call.from`, `Call.gas`, `Call.stateOverride`, `Call.blockOverride`, `Call.unbatched`](/reference/call/options/) | function | The options of a read, piped around what they hold for: one read, or a whole program. |
 | [`Call.fresh`, `Call.uncached`](/reference/call/options/#fresh) | function | Ask the node even when an answer is kept, and keep the new one. Or ask it and keep nothing. |
@@ -56,8 +56,11 @@ const program = Effect.gen(function* () {
 | [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call, for a cache of your own. It cannot fail. |
 | [`Call.Write<A, E>`](#what-a-call-is) | type | A call that writes, `Erc20(USDC).transfer(to, n)`: data with a `pipe`, sent with `Tx`. |
 | [`Call.Creation<E>`](/reference/deploy/#creation) | type | A deployment, `deployVault(token, cap)`: a constructor's data, and no address. Sent with `Tx`. |
+| [`Call.CreationData<A, E>`](/reference/deploy/#creation) | type | The `data` of a deployment: a constructor with its arguments, and the `bytecode` they go after. |
 | [`Call.View<A, E>`](#what-a-call-is) | type | The shape of a read, `{ to, data }`: what `Call.all` takes. |
 | [`Call.Of<D>`](#what-a-call-is) | type | The call the data of a function makes at an address: a `Call.Read` or a `Call.Write`. |
+| [`Call.Calls`](/reference/call/all/#calls) | type | What `Call.all` takes: a list or a record of calls that read, nested as you like. |
+| [`Call.Answers<C>`, `Call.Outcomes<C>`, `Call.Failures<C>`](/reference/call/all/#returns) | type | What `Call.all` gives for `C`, gives in `mode: "result"`, and fails with. |
 | [`Call.Raw`](/reference/call/raw/#parameters) | type | Raw bytes at an address, `{ to, data }`. Without `to`, the code of a deployment. |
 | [`Call.RawRead`](/reference/call/raw/#returns) | type | Raw bytes at an address, as a read: an effect of the bytes returned. |
 | [`Call.Call<A, E>`](#what-a-call-is) | type | A call to send or simulate: a function's data at an address, raw bytes, or ether alone. |
@@ -68,8 +71,9 @@ const program = Effect.gen(function* () {
 | [`Call.callOf(error)`](#callcallof) | function | The call that failed, as data: `Call.Failed`, or none. |
 | [`Call.Failed`](#callcallof) | type | Where a call went, its function and its arguments. |
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
+| [`Call.State`](/reference/call/reader/#request) | type | What a read of the state of the chain reads, and what reads it: the `state` of a request. |
 | [`Call.How`](/reference/call/reader/#reader) | type | How a reader's requests reach the node: what `Call.reader` is given. |
-| [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `multicall`. |
+| [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `maxGas`, `multicall`. |
 | [`Call.CcipRead`](/reference/call/ccip-read/#parameters) | type | The options of `Call.ccipRead`: `hosts`. |
 | [`Call.Caching<E, R>`](/reference/call/caching/#types) | type | The options of `Call.caching`: `capacity`, `shared`, `store`, `functions`. |
 | [`Call.Rule`](/reference/call/caching/#types) | type | The program's rule for one function, as `Call.rule` gives it. |
@@ -102,7 +106,7 @@ contract it is reached through. Any call can be [encoded](/reference/call/encode
 The types say where each call goes. A write is no effect, so running one does not compile, and
 only the call of a payable function takes [`Tx.value`](/reference/tx/options/#value).
 
-```ts {18,20,22}
+```ts
 import { Effect } from "effect";
 import { Address, type Call, Contract, Erc20, Fn, Tx } from "@ethect/core";
 
@@ -112,7 +116,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // Not a standard: WETH takes ether with `deposit()`.
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 
 const balance: Call.Read<bigint> = Erc20(USDC).balanceOf(USER);
@@ -158,7 +162,7 @@ A definition says how long its answer holds, and every reader follows it. `Erc20
 has no rule: it is read past the cache, and each read of a `balanceOf` asks the node. A rule that keeps nothing, `cache: { timeToLive: 0 }`,
 still makes a read that starts while the same one is on its way wait for its answer.
 
-```ts {6,15-16,23-25}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, Tx, type Address } from "@ethect/core";
 
@@ -189,7 +193,7 @@ const twice = (
 ```
 
 [Cache reads](/guides/caching/) starts with the common case, and
-[Cache rules in depth](/guides/cache-rules/) says what each rule keeps.
+[`Fn.rules`](/reference/fn/rules/#cache) says what each rule keeps.
 [`Call.caching`](/reference/call/caching/) is how the program says otherwise.
 
 ## What to write
@@ -214,7 +218,7 @@ const twice = (
 [`Call.blockNumber`](/reference/call/state/) and its kind are reads too: run alone, or beside
 other calls in `Call.all`.
 
-```ts {7,9-12}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -243,7 +247,7 @@ const position = (token: Address.Address, user: Address.Address) =>
 All but the first are `Call.Error`. It is also a value: the Schema of that type, for the failure
 of a query that reads.
 
-```ts {5-8}
+```ts
 import { Schema } from "effect";
 import { Call } from "@ethect/core";
 
@@ -256,7 +260,7 @@ const failure = Schema.decodeUnknownSync(Call.Error)({
 // "Panic 0x11: an arithmetic operation overflowed or underflowed"
 ```
 
-A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data`,
+A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data: …`,
 and on the first line of its stack. [Find the read that failed](/guides/errors/#find-the-read-that-failed)
 shows how to get the line of your program under it.
 
@@ -265,7 +269,7 @@ shows how to get the line of your program under it.
 The tags of the failures a contract gives, where the node answered: `AbiError`, `RevertReason`,
 `RevertPanic` and `RevertUnknown`. Caught together, only the node is left to fail.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -284,7 +288,7 @@ An argument that does not fit its type is an `AbiError` too: check what a person
 `Call.callOf(error: unknown)` gives the call that failed, as an `Option<Call.Failed>`: for a log,
 or for a service that groups errors.
 
-```ts {8-9}
+```ts
 import { Effect, Option } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 

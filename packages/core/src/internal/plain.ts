@@ -10,6 +10,7 @@
  * a check    its annotations hold the test: `tested`
  *            and the test of an answer that is trusted, where it has one: `trusting`
  * a getter   its function holds the reading, as its `plain`: `reads`
+ *            and that of an optional key, which values say nothing: `dropping`
  * ```
  */
 import type { Schema, SchemaAST } from "effect";
@@ -63,6 +64,24 @@ export const reads = <Getter extends (...args: ReadonlyArray<any>) => unknown>(
   getter: Getter,
   plain: (value: any) => unknown,
 ): Getter => Object.assign(getter, { plain });
+
+/**
+ * `transform`, the function of a getter of a key that may be absent, which now says what it does:
+ * a value `empty` holds for is an absent key, and any other is passed on as it is. An absent key
+ * is given `instead`, where there is one, and stays absent otherwise.
+ */
+export const dropping = <Transform extends (option: any) => unknown>(
+  transform: Transform,
+  empty: (value: unknown) => boolean,
+  instead?: () => unknown,
+): Transform => Object.assign(transform, { drops: { empty, instead } });
+
+/** Which values a getter's function says it drops, or `undefined` for one that says nothing. */
+export const dropsOf = (
+  getter: unknown,
+):
+  | { readonly empty: (value: unknown) => boolean; readonly instead: (() => unknown) | undefined }
+  | undefined => (getter as { readonly drops?: ReturnType<typeof dropsOf> }).drops;
 
 /** The reading a getter's function says it does, or `undefined` for one that says nothing. */
 export const readingOf = (getter: unknown): ((value: unknown) => unknown) | undefined =>

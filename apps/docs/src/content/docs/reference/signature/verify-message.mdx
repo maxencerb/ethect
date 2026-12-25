@@ -11,7 +11,7 @@ The account can be a key or a contract, deployed or not yet.
 
 ## Usage
 
-```ts {9-12}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, Transport, type Hex } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -43,7 +43,7 @@ the transport out.
 A text is checked as its UTF-8 bytes. For a message that was signed as bytes, pass them as
 `raw`.
 
-```ts {5}
+```ts
 import { Hash, Signature, type Address, type Hex } from "@ethect/core";
 
 const signedTheOrder = (address: Address.Address, signature: Hex.Hex) => {
@@ -60,7 +60,7 @@ Nothing changes: the same call says whether a multisig or a smart wallet signed.
 account of your own as a constant with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe).
 
-```ts {9-13}
+```ts
 import { Address, Signature, type Hex } from "@ethect/core";
 
 // a multisig: it has no key, and says itself what it signed
@@ -81,7 +81,7 @@ const approvedByTreasury = (signature: Hex.Hex) =>
 A program with no node asks who signed, and compares. This is right for an account that is a
 key, and says no to every contract account.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, type Hex } from "@ethect/core";
 
@@ -131,7 +131,8 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   your own in the message, and use it once.
 
 [`Signature.verify`](/reference/signature/verify/#behavior) has the rest: the block that is
-asked, what a contract account is asked, and the zero address.
+asked, what a contract account is asked, a deployed account whose signature is good only after a
+call of its own, and the zero address.
 
 ## Errors
 
@@ -146,7 +147,8 @@ asked, what a contract account is asked, and the zero address.
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="otherwise">
-    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, are asked of the account itself</Request>
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account (ERC-6492)</Request>
+    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, and a signature that says how to deploy an account that is there, are asked of the account itself</Request>
   </Case>
 </Requests>
 

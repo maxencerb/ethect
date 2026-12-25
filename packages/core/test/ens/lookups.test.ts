@@ -3,7 +3,7 @@ import { Effect, Option, Result } from "effect";
 import { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
 import { namehash, packetToBytes, toCoinType } from "viem/ens";
 import { bytesToHex } from "viem";
-import { type Address, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
+import { Address, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import * as Names from "./names.ts";
 
@@ -197,8 +197,14 @@ describe("no answer is none", () => {
 
   it.effect("a primary name that is not normalised only looks like a name", () =>
     Effect.gen(function* () {
-      // a capital, a letter of another script, a character that does not show
-      for (const primary of ["Vitalik.eth", "vit\u0430lik.eth", "vitalik\u200b.eth", "a..eth"]) {
+      // a capital, a letter of another script, a character that does not show, an address
+      for (const primary of [
+        "Vitalik.eth",
+        "vit\u0430lik.eth",
+        "vitalik\u200b.eth",
+        "a..eth",
+        VITALIK,
+      ]) {
         const { result } = yield* lookup(Ens.name(VITALIK), () => Names.reversed(primary));
         assert.deepStrictEqual(result, none, primary);
       }
@@ -373,10 +379,41 @@ describe("what cannot be asked, and what misbehaves", () => {
     }),
   );
 
-  it.effect("64 hex digits before a dot are a name, and so is one digit more or less", () =>
+  it.effect("what looks like an address is refused as one, and nothing is read", () =>
+    Effect.gen(function* () {
+      const wide = String.fromCodePoint(0xff10, 0xff58);
+      const mistyped = [
+        "0x1234",
+        // a letter of the wrong case, a copy cut short by the page it is on, a space at the end
+        "0xD8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+        "0xd8dA…6045",
+        `${VITALIK} `,
+        VITALIK.slice(2),
+        // `0x` in full width letters is normalised to that of an address
+        `${wide}1234`,
+        // a private key with a digit too many: the message does not quote it
+        `${"ac09".repeat(16)}a`,
+      ].map((typed) => [typed, Result.getOrThrow(Result.flip(Address.makeResult(typed))).message]);
+      const said = [...mistyped, [VITALIK, `${VITALIK} is an address, not a name`]] as const;
+      for (const [typed, message] of said as ReadonlyArray<readonly [string, string]>) {
+        for (const effect of [Ens.address(typed), Ens.text(typed, "url"), Ens.records(typed)]) {
+          const { result, requests } = yield* lookup<unknown, unknown>(effect, () =>
+            Names.resolved(address(VITALIK)),
+          );
+          assert.deepStrictEqual(requests, []);
+          assert.deepStrictEqual(
+            result,
+            Result.fail(new Ens.Error({ reason: { _tag: "InvalidName" }, message })),
+          );
+        }
+      }
+    }),
+  );
+
+  it.effect("digits before a dot are a name, whatever they look like, and so is a short word", () =>
     Effect.gen(function* () {
       const digits = "ac09".repeat(16);
-      for (const typed of [`${digits}.eth`, `0x${digits}.eth`, digits.slice(1), `${digits}a`]) {
+      for (const typed of [`${digits}.eth`, `0x${digits}.eth`, `${VITALIK}.eth`, "0x.eth", "dad"]) {
         const { result, requests } = yield* lookup(Ens.address(typed), () =>
           Names.resolved(address(VITALIK)),
         );

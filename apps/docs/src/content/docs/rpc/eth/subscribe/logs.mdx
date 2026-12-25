@@ -8,7 +8,7 @@ chain.
 
 ## Usage
 
-```ts {8-14}
+```ts
 import { Effect, Stream } from "effect";
 import { Address, Hash, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -46,7 +46,7 @@ the decoding done.
 
 `Stream.runForEach` runs an effect per log, for as long as the stream lives.
 
-```ts {11-13}
+```ts
 import { Effect, Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -68,7 +68,7 @@ const watch = Effect.gen(function* () {
 
 Without a filter, the node pushes every log of every new block.
 
-```ts {4}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -80,7 +80,7 @@ const firstLog = Eth.subscribe.logs().pipe(Stream.take(1), Stream.runCollect);
 When a block is dropped, the node pushes its logs again with `removed` set. Undo what you did
 with them.
 
-```ts {13-15}
+```ts
 import { Effect, Stream } from "effect";
 import { Address, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -121,7 +121,7 @@ Which logs to push. Both fields are optional.
 | `address` | `Address` or `ReadonlyArray<Address>` | the contract or contracts that emit the log |
 | `topics` | `Filter.Topics` | the topics to match, by position: a hash, an array of alternatives, or `null` for any value |
 
-```ts {13-18}
+```ts
 import { Effect, Stream } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

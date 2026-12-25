@@ -11,7 +11,7 @@
  *                       issued together, till the code that issued them gives the thread back
  * ```
  */
-import { Context, Duration, Effect, Equal, Option, Request, RequestResolver } from "effect";
+import { Context, Duration, Effect, Option } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
@@ -23,15 +23,11 @@ import { direct } from "../direct.ts";
 import type { Reader, Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
 import type { GroupFor, Keyed } from "./byChain.ts";
-import { patienceOf } from "../patience.ts";
 import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
-import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
 import type { Outcome } from "./outcome.ts";
-import { pieceOf } from "./piece.ts";
-import { ofReaders } from "./spans.ts";
 
 /** What `Call.batching` is given, with every default filled in. */
 const settingsOf = (options: Batching) => ({
@@ -70,33 +66,6 @@ const placeOf = (
     : { address: named.address, since: named.blockCreated };
 };
 
-/** A read waiting for its group: answered with the bytes its call returned. */
-interface Waiting extends Request.Request<Hex.Hex, Revert.Unknown | Error, Transport> {
-  readonly read: Read;
-}
-const Waiting = Request.of<Waiting>();
-
-/**
- * Reads that wait `window` for others, then leave by group: a resolver whose delay is a sleep.
- * The group is asked of the node of whoever read first, which all of them read. Its requests
- * are children of the readers' span when they share one, else of none, linked to each.
- */
-const windowed = (group: Group, window: Duration.Duration) => {
-  const resolver = RequestResolver.makeGrouped<Waiting, unknown>({
-    key: ({ request, context }) => [request.read.block, ...patienceOf(context)],
-    resolver: (entries) =>
-      group(entries.map(({ request }) => request.read)).pipe(
-        Effect.map((outcomes) =>
-          entries.forEach((entry, index) => entry.completeUnsafe(outcomes[index]!)),
-        ),
-        ofReaders(entries.map(({ context }) => context)),
-        Effect.provideService(Transport, Context.get(entries[0].context, Transport)),
-      ),
-  });
-  const delayed = RequestResolver.setDelay(resolver, window);
-  return (read: Read) => Effect.request(Waiting({ read }), delayed);
-};
-
 /** What one node is asked through: how a group is answered, and how a read waits for others. */
 interface Node {
   readonly group: Group;
@@ -112,26 +81,28 @@ const nodeOf = (
   keyed: Keyed | undefined,
 ): Node => {
   const { address, since } = placeOf(multicall, chainOf(transport));
-  const groupFor: GroupFor = (memory, id) =>
-    groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory, id));
+  const groupFor: GroupFor = (memory, id) => groupOf(address, limits, memory, id);
   // a wallet given for no chain: what is learnt is kept by chain id where the reader says so,
   // else for no longer than a group
   const group = !moving(transport)
     ? groupFor(Memory.make(since))
     : (keyed ?? ((fresh) => (requests) => fresh(Memory.make(undefined))(requests)))(groupFor);
-  // Without a window, a read waits for those issued with it, till the code that issued them
-  // gives the thread back (`collect.ts`): no clock is read, so a read leaves under a test clock
-  // too.
-  return {
-    group,
-    wait: Duration.isZero(window)
-      ? collector((reads) => answered(group, reads))
-      : windowed(group, window),
-  };
+  return { group, wait: collector((reads) => answered(group, reads), { window }) };
 };
 
 /** Whether a read may share an `eth_call` with others. A deployment has no address to aggregate. */
 const joins = (read: Read) => read.batch && read.to !== undefined;
+
+/**
+ * What tells a block from another as a request names it: a tag, a number, a hash with what is
+ * asked of it, or an object with a number, which not every node takes where it takes the number.
+ */
+const nameOf = (block: Read["block"]): string | bigint =>
+  typeof block !== "object"
+    ? block
+    : "blockHash" in block
+      ? `${block.blockHash}${block.requireCanonical === true}`
+      : `{${block.blockNumber}}`;
 
 /**
  * The reads that leave together, as their places among `reads`: those that
@@ -139,24 +110,24 @@ const joins = (read: Read) => read.batch && read.to !== undefined;
  */
 const together = (reads: ReadonlyArray<Read>): ReadonlyArray<ReadonlyArray<number>> => {
   const sets: Array<Array<number>> = [];
-  const groups: Array<Array<number>> = [];
+  const groups = new Map<string | bigint, Array<number>>();
   for (const [index, read] of reads.entries()) {
-    const group = joins(read)
-      ? groups.find(([first]) => Equal.equals(reads[first!]!.block, read.block))
-      : undefined;
+    const name = joins(read) ? nameOf(read.block) : undefined;
+    const group = name === undefined ? undefined : groups.get(name);
     if (group !== undefined) {
       group.push(index);
       continue;
     }
     const alone = [index];
     sets.push(alone);
-    if (joins(read)) groups.push(alone);
+    if (name !== undefined) groups.set(name, alone);
   }
   return sets;
 };
 
 /** The outcome of each read, in order: those that join a group leave together, by block. */
 const answered = (group: Group, reads: ReadonlyArray<Read>) => {
+  if (reads.length === 1) return group(reads);
   const sets = together(reads);
   // the reads of one block that all join are one group
   if (sets.length === 1) return group(reads);

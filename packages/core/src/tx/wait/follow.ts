@@ -27,8 +27,10 @@
  *                                                                     signer/local/counter.ts
  * ```
  */
-import { Clock, Effect, Stream } from "effect";
+import { Effect, Stream } from "effect";
+import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
+import * as Now from "../../internal/now.ts";
 import { handed } from "../../internal/synced.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -56,6 +58,10 @@ export interface Ended {
 }
 
 const receiptOf = ({ receipt, instead }: Followed) => (instead === undefined ? receipt : undefined);
+
+/** Says to a time limit what is in a block, whether or not it is as deep as asked. */
+const seen = (txs: ReadonlyArray<Followed>) =>
+  mined(() => txs.flatMap((tx) => receiptOf(tx) ?? []));
 
 /** What a wait ends with. `nonces` are those of the transactions a signer of this program sent. */
 const ended = (txs: ReadonlyArray<Followed>, nonces: ReadonlyArray<number | undefined>): Ended => {
@@ -128,11 +134,12 @@ const atHead = Effect.fnUntraced(function* (
   { txs, breaks }: Watched,
   { head, breaks: now }: Tick,
 ) {
-  const waited = (yield* Clock.currentTimeMillis) - began;
+  const waited = (yield* Now.now) - began;
   const look = { head, moved: now !== breaks, waited };
   const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
     concurrency: "unbounded",
   });
+  yield* seen(next);
   if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
   const over = yield* proven(next, waited);
   return [{ txs: over, breaks: now }, over === next ? [next] : []] as const;
@@ -147,7 +154,7 @@ const watched = (
   confirmations: Confirmations,
 ): Effect.Effect<ReadonlyArray<Followed>, Error, Transport> => {
   const deep = deepEnough(confirmations);
-  const over = Effect.flatMap(Clock.currentTimeMillis, (began) =>
+  const over = Effect.flatMap(Now.now, (began) =>
     ticks(QUIET).pipe(
       Stream.mapAccumEffect(
         (): Watched => ({ txs: transactions, breaks: 0 }),
@@ -177,12 +184,15 @@ const followed = Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReadonlyArray<Followed>, Error, Transport> {
   const asked = yield* Effect.forEach(
     transactions,
-    Effect.fnUntraced(function* (tx) {
-      const receipt = (yield* handed(tx.hash)) ?? (yield* Receipts.of(tx.hash));
-      return { ...tx, receipt, fresh: true };
-    }),
-    { concurrency: "unbounded" },
+    (tx) =>
+      handed(tx.hash).pipe(
+        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : Receipts.of(tx.hash))),
+        Effect.map((receipt): Followed => ({ ...tx, receipt, fresh: true })),
+      ),
+    // one alone needs no fiber of its own
+    { concurrency: transactions.length === 1 ? 1 : "unbounded" },
   );
+  yield* seen(asked);
   const receipts = asked.flatMap((tx) => tx.receipt ?? []);
   // One is in no block yet: the heads say when. What was read stands at the first of them.
   if (receipts.length < asked.length) return yield* watched(asked, confirmations);

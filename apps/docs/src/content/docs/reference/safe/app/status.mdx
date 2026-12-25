@@ -10,7 +10,7 @@ there is one. [`SafeApp.changes`](#changes) follows it.
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import type { Tx } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
@@ -56,7 +56,7 @@ shows both.
 The status now, then each time it changes. The stream ends with the last state: `Executed`,
 `Failed` or `Replaced`.
 
-```ts {6}
+```ts
 import { Effect, Stream } from "effect";
 import type { Tx } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
@@ -85,6 +85,10 @@ itself, so it has to be asked.
 - **A deleted transaction has no last state.** An owner can delete one before it is executed.
   Safe\{Wallet} then answers as when its service is down, and `changes` goes on asking.
   [`Safe.waiting`](/reference/safe/waiting/) says what the owners still have.
+- **`Replaced` is proven.** Safe's service calls a transaction cancelled as soon as its nonce is used,
+  also when it was executed a moment ago and the service has not seen it. So the node of
+  Safe\{Wallet} is asked what took the nonce. `Replaced` comes once that is another transaction, 10
+  blocks deep. Until then the status stays `Confirming` or `Confirmed`.
 - **`Confirmed` may last.** An owner has to execute the transaction, and those before it first.
 - **An execution that reverts leaves it `Confirmed`.** Nothing is used up, and an owner can try
   again. See [`Safe.Status`](/reference/safe/#safestatus).
@@ -108,6 +112,11 @@ itself, so it has to be asked.
   <Phase when="`SafeApp.status(pending)`">
     <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it the account that sent it?</Request>
     <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash">by the `id` of the handle</Request>
+    <Case when="cancelled">
+      <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_blockNumber">the latest block</Request>
+      <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_call">the nonce of the Safe, 10 blocks before</Request>
+      <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getLogs" repeat="1,000 blocks, then 8 times as many">what the Safe executed, back to the one that took the nonce</Request>
+    </Case>
     <Case when="refused, or no answer in 10 s">
       <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5, 1, 2 and 4 s">again</Request>
     </Case>

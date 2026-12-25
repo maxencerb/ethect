@@ -12,7 +12,7 @@ without a signature.
 
 For a device that signs a hash and does not read transactions, such as an HSM.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { type Hash, type Signature, Transaction } from "@ethect/core";
 
@@ -45,7 +45,7 @@ The whole transaction: its nonce, its gas and its fees are part of what is signe
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {5}
+```ts
 import { Result } from "effect";
 import { type Hash, Transaction } from "@ethect/core";
 

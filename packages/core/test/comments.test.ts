@@ -112,11 +112,8 @@ describe("the first line of a comment, in the list an editor shows", () => {
     for (const { name, opening } of layers) assert.match(opening, /^Layer: /, name);
   });
 
-  it("says which verb to start with", () => {
+  it("says what the verb to start with does, and how it is written", () => {
     const [send] = named(["Tx.send"]);
-    assert.match(
-      send!.opening,
-      /^Sends calls and waits until they are in a block: the verb to start/,
-    );
+    assert.match(send!.opening, /^Sends calls and waits until they are in a block: `Tx\.send\(/);
   });
 });

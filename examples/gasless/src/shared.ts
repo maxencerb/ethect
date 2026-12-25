@@ -10,7 +10,7 @@ export type Owner = typeof Owner.Type;
 
 /** What a device tells of itself once it has a passkey. `joins`: an account that is there. */
 export const NewDevice = Schema.Struct({
-  passkey: Passkey.credentialSchema,
+  passkey: Passkey.Credential,
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
   joins: Schema.Boolean,
 });

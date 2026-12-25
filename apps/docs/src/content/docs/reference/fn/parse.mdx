@@ -7,7 +7,7 @@ Builds one function from its human-readable signature.
 
 ## Usage
 
-```ts {5-6,13-15}
+```ts
 import { Effect } from "effect";
 import { Address, Fn, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -36,7 +36,7 @@ error: the errors of a contract come with the contract.
 
 A signature that uses a struct by its name takes the struct beside it, as its own signature.
 
-```ts {3-8,17,19}
+```ts
 import { Fn, type Address } from "@ethect/core";
 
 const fill = Fn.parse("function fill(Order order) payable returns (bool)", {
@@ -63,7 +63,7 @@ const call = (
 
 It does not compile, and neither does a signature that is not one of a function.
 
-```ts {5,8-12}
+```ts
 import { Fn } from "@ethect/core";
 
 // @ts-expect-error adress is not a type: it is no

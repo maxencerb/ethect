@@ -10,7 +10,7 @@ an owner never signs a hash that somebody else computed.
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Safe } from "@ethect/core/safe";
 
@@ -59,7 +59,7 @@ carries each time it is given one, so you rarely need it.
 What the owners sign, as [EIP-712](https://eips.ethereum.org/EIPS/eip-712) typed data. It is for a
 signer that is not of this library. Add what it answers to the `confirmations`.
 
-```ts {7,12}
+```ts
 import { Effect } from "effect";
 import type { Address, Hex, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -84,6 +84,8 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
   `Mismatch`, and the owner is asked for nothing.
 - **What was checked is what is signed.** It works on a copy: changing the transaction meanwhile changes
   nothing.
+- **A transaction that can never run is not signed.** Once the Safe has used its nonce, the owner is
+  asked for nothing.
 - **A refund is refused**, unless you say that you expect it. A program that signs by itself reads no
   description.
 - **A signature that is there under the name of this owner is checked.** One that is not theirs gives its
@@ -99,6 +101,7 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 | Error | Reason | When |
 | --- | --- | --- |
 | `SafeError` | `Mismatch` | the hash, or the calls, are not those of the fields |
+| `SafeError` | `Nonce` | the Safe has used the nonce: the transaction was executed, or another took its place |
 | `SafeError` | `Refund` | the Safe would also pay whoever executes it. The message says how much |
 | `SafeError` | `NoMultiSend` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
 | `SafeError` | `NotAnOwner` | no account of the signer owns the Safe. The message lists both |
@@ -117,7 +120,7 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
     <Case when="it has several calls">
       <Request to="node" method="eth_getCode">of the contract that runs them. Asked once per transport</Request>
     </Case>
-    <Request to="node" method="eth_call">the owners of the Safe, now</Request>
+    <Request to="node" method="eth_call">the owners and the nonce of the Safe, now</Request>
     <Request to="node" method="eth_getCode">of the owner: a key, or a contract?</Request>
     <Request to="signer" label="the owner" method="Signer.signTypedData">`SafeTx`, with its ten fields: what a wallet shows</Request>
     <Case when="the owner is a key">

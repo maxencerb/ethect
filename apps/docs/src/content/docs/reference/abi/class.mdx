@@ -7,7 +7,7 @@ A struct as a class. Its values are instances, so they can have methods.
 
 ## Usage
 
-```ts {4-11,15,17}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -30,7 +30,7 @@ const program = Effect.gen(function* () {
 
 The class is the type. Use it where a type goes.
 
-```ts {8,9}
+```ts
 import { Abi } from "@ethect/core";
 
 class Position extends Abi.Class<Position>("Position")({

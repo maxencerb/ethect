@@ -162,7 +162,6 @@ export const unnamed: ReadonlyArray<string> = [
   "init code size limit exceeded", // Monad
   "encoded length limit exceeded", // Monad
   "transaction pool is full", // Monad
-  "unsupported transaction type", // Monad, Hedera
   "exceeds max gas per sec limit", // Hedera
   "oversized data", // Hedera
   "requested resource not found. address", // Hedera: no such account
@@ -175,6 +174,21 @@ export const unnamed: ReadonlyArray<string> = [
   "gas required exceeds allowance", // Geth: the account cannot pay the gas a call takes
   "unknown account", // Geth, which has no key of the account
   "cannot estimate gas", // ethers, in a wallet made with it
+];
+
+/**
+ * What a client writes, in lowercase, when it takes no transaction with authorizations: its chain
+ * does not have EIP-7702, or not yet. It is read for a request that carries some, and no other.
+ */
+export const withoutDelegation: ReadonlyArray<string> = [
+  "transaction type not supported", // Geth, reth
+  "authorization list not supported", // reth
+  "eip7702 is not supported", // anvil, reth
+  "eip-7702 fields received but is not supported", // anvil
+  "transaction type delegate_code is invalid", // Besu
+  "transaction type is not activated", // Erigon
+  "invalidtxtype", // Nethermind
+  "unsupported transaction type", // Monad, Hedera
 ];
 
 /**
@@ -235,18 +249,28 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   ["nonceTooHigh", words(texts.nonceTooHigh)],
 ];
 
-const refusing = words(unnamed);
+const refusing = words([...unnamed, ...withoutDelegation]);
+const undelegating = words(withoutDelegation);
 const prompting = words(pending);
 const empty = words(accountless);
 const rejecting = words(rejected);
 const mismatching = words(elsewhere);
 
 /**
+ * The error that the `data` of a wallet's error holds: the data itself, or what MetaMask's error
+ * package puts there, `originalError` once and `cause` since its version 6.
+ */
+const innerOf = (data: unknown): unknown => {
+  if (Predicate.hasProperty(data, "originalError")) return data.originalError;
+  return Predicate.hasProperty(data, "cause") ? data.cause : data;
+};
+
+/**
  * What an error says: its message, and the one of the error it was made of. A wallet writes
  * "Internal JSON-RPC error." of its own, and puts what its node said in the `data`.
  */
 const sentences = ({ message, data }: RpcError): ReadonlyArray<string> => {
-  const inner = Predicate.hasProperty(data, "originalError") ? data.originalError : data;
+  const inner = innerOf(data);
   return Predicate.hasProperty(inner, "message") && Predicate.isString(inner.message)
     ? [message, inner.message]
     : [message];
@@ -258,11 +282,26 @@ const says = (error: RpcError, words: RegExp): boolean =>
 /** The selectors of `Error(string)` and `Panic(uint256)`: no node writes them of its own. */
 const REVERT_DATA = /^0x(?:08c379a0|4e487b71)/i;
 
-/** The data of a revert an error holds: as its `data`, or in the error a wallet wraps. */
-const revertIn = (data: unknown): Hex.Hex | undefined => {
-  if (Predicate.isString(data)) return REVERT_DATA.test(data) ? (data as Hex.Hex) : undefined;
-  return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
+/**
+ * All that the `data` of an error holds, itself first: the errors a wallet and its node wrap, each
+ * in the one before. Once each: an error may hold itself.
+ */
+const within = (data: unknown): ReadonlyArray<unknown> => {
+  const found = new Set([data]);
+  for (const layer of found) {
+    if (!Predicate.isReadonlyObject(layer)) continue;
+    for (const key of ["data", "originalError", "cause"]) {
+      if (Predicate.hasProperty(layer, key)) found.add(layer[key]);
+    }
+  }
+  return [...found];
 };
+
+/** The data of a revert an error holds. */
+const revertIn = (data: unknown): Hex.Hex | undefined =>
+  within(data).find(
+    (layer): layer is Hex.Hex => Predicate.isString(layer) && REVERT_DATA.test(layer),
+  );
 
 /**
  * Whether an error says that a contract reverted, in the word or in the data, whatever its code.
@@ -337,6 +376,15 @@ const TOO_LONG = /\btime-? ?out too long\b/i;
  */
 export const isUnnamed = (error: RpcError): boolean => !reverted(error) && says(error, refusing);
 
+/**
+ * Whether a node says that it takes no authorization: its chain does not have EIP-7702. The words
+ * of a revert are those of a contract, and say nothing of the chain.
+ */
+export const isWithoutDelegation = (error: { readonly _tag: string }): boolean =>
+  Predicate.isTagged(error, "RpcError") &&
+  !reverted(error as RpcError) &&
+  says(error as RpcError, undelegating);
+
 /** The codes a bundler refuses an operation with (ERC-7769), the revert of its calls included. */
 const isOfBundler = (code: number): boolean =>
   (code <= -32500 && code >= -32508) || code === -32521;
@@ -406,11 +454,38 @@ export const isUnasked = (error: Error, method: string): boolean => {
 };
 
 /**
+ * What is written of a transaction that reverted in a block: by a node that mined it before it
+ * answered, by web3.js, and by ethers and viem, which waited for the receipt. In their case: the
+ * timelock of Compound says "Transaction execution reverted" of a call.
+ */
+const MINED = new RegExp(
+  [
+    "\\bwas mined\\b|\\breverted by the EVM\\b",
+    "\\btransaction execution reverted\\b|\\breceipt=\\{", // ethers
+    '\\b0x[0-9a-fA-F]{64}"? reverted\\b', // viem
+  ].join("|"),
+);
+
+const HASH = /^0x[0-9a-f]{64}$/i;
+
+/**
+ * Whether the `data` of an error names a transaction, as Hardhat (`txHash`) and Ganache (`hash`) do
+ * of one they mined. Of an estimate, Ganache gives an empty `hash`.
+ */
+const namesOne = (data: unknown): boolean =>
+  within(data).some((layer) =>
+    ["txHash", "transactionHash", "hash"].some((key) => {
+      const hash = Predicate.hasProperty(layer, key) ? layer[key] : undefined;
+      return Predicate.isString(hash) && HASH.test(hash);
+    }),
+  );
+
+/**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction
- * that a wallet waited for: it was sent, and is in a block.
+ * that a wallet, or its node, waited for: it was sent, and is in a block.
  */
 export const revertOf = (error: RpcError): { readonly data: Hex.Hex | undefined } | undefined => {
-  if (!reverted(error) || says(error, /\bwas mined\b/i)) return undefined;
+  if (!reverted(error) || says(error, MINED) || namesOne(error.data)) return undefined;
   const { reason, data } = error;
   return { data: (reason._tag === "ExecutionReverted" && reason.data) || revertIn(data) };
 };

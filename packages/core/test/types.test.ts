@@ -74,6 +74,13 @@ describe("types", () => {
     expectTypeOf(Eth.getBlockByNumber("latest", false)).toEqualTypeOf<
       Effect.Effect<Block.Block | null, Failure, Transport.Transport>
     >();
+    // hashes when it is not told, and either for a flag that may not be there
+    expectTypeOf(Eth.getBlockByNumber("latest")).toEqualTypeOf<
+      Effect.Effect<Block.Block | null, Failure, Transport.Transport>
+    >();
+    expectTypeOf(Eth.getBlockByNumber("latest", true as boolean | undefined)).toEqualTypeOf<
+      Effect.Effect<Block.Any | null, Failure, Transport.Transport>
+    >();
     expectTypeOf(Eth.getBlockByNumber(1n, true)).toEqualTypeOf<
       Effect.Effect<Block.Full | null, Failure, Transport.Transport>
     >();
@@ -242,8 +249,7 @@ describe("types", () => {
       // as a request has them: a list, or named
       readonly params: ReadonlyArray<unknown> | { readonly [name: string]: unknown };
     }>();
-    expectTypeOf(Transport.isNodeFailure).toEqualTypeOf<Transport.When>();
-    expectTypeOf<Transport.When>().toEqualTypeOf<(error: Transport.Error) => boolean>();
+    expectTypeOf(Transport.isNodeFailure).toEqualTypeOf<(error: Transport.Error) => boolean>();
 
     // never called: each is written only to say that it does not compile
     const refused = () => {

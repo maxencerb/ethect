@@ -7,7 +7,7 @@ Encodes a call as a transaction carries it: the address, the calldata and the va
 
 ## Usage
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Address, Call, Erc4626 } from "@ethect/core";
 
@@ -33,7 +33,7 @@ encodes the data of a function.
 
 The result is what a [transaction request](/rpc/types/transaction-request/) takes.
 
-```ts {7,8}
+```ts
 import { Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -75,8 +75,7 @@ alone, a deployment, or a state read such as `Call.blockNumber`.
   or sending one goes through this.
 - **The calldata of a call of a function is what [`Fn.encode`](/reference/fn/encode/) gives**
   for its data: `Fn.encode(Erc4626.deposit(100n, USER))`.
-- **Raw bytes are given back as they are.** They are not read. No `data` is `"0x"`, and no
-  `value` is `0n`.
+- **Raw bytes are given back as they are.** No `data` is `"0x"`, and no `value` is `0n`.
 
 ## Errors
 
@@ -85,3 +84,4 @@ alone, a deployment, or a state read such as `Call.blockNumber`.
 | [`AbiError`](/reference/errors/abi-error/) | an argument is not a value its type takes |
 | `AbiError` | the number of arguments is not the number of inputs |
 | `AbiError` | an input of the function is not a Solidity type |
+| `AbiError` | raw bytes, or those of [`Call.suffix`](/reference/call/suffix/), have half a byte: `0x123` |

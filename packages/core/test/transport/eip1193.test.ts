@@ -295,11 +295,12 @@ describe("Transport.eip1193", () => {
         Transport.chainId,
       ]).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.eip1193(provider)))));
       assert.deepStrictEqual([height, pushes, chainId], [7n, true, 8453]);
-      // asked its chain once, when the layer was built
-      assert.deepStrictEqual(
-        provider.requests.map(({ method }) => method),
-        ["eth_chainId", "eth_blockNumber"],
-      );
+      // asked its chain when it is first used, and beside every request
+      assert.deepStrictEqual(provider.requests.map(({ method }) => method).toSorted(), [
+        "eth_blockNumber",
+        "eth_chainId",
+        "eth_chainId",
+      ]);
     }),
   );
 
@@ -313,7 +314,10 @@ describe("Transport.eip1193", () => {
         Effect.flip,
       );
       assert.strictEqual(error._tag, "TransportError");
-      assert.strictEqual(error.message, "The transport eip1193 given for chain 8453 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport eip1193 given for Chain 8453 (chain 8453) is on chain 1",
+      );
     }),
   );
 });

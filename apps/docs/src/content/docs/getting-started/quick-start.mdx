@@ -117,7 +117,7 @@ There are two ways to make an address:
 | The address is | Use | If it is wrong |
 | --- | --- | --- |
 | written in your source, as here | [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe) | it throws when the file loads |
-| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | the effect fails with `InvalidAddressError` |
+| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | the effect fails with `AddressError` |
 
 ## 5. Send a transaction
 
@@ -140,7 +140,7 @@ import { anvil } from "@ethect/core/chains";
 // Wrapped ether is an ERC-20 token with one more function: `deposit() payable`.
 const Weth = Contract.extend(Erc20, {
   // the first `()` is for the names of the parameters: `deposit` has none
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 const weth = Weth(
   Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"),
@@ -219,9 +219,9 @@ Stop anvil and run `node careful.ts`: it prints `no node at this URL`.
 ## Next steps
 
 - [Effect essentials](/guides/effect-essentials/): the five ideas behind this page.
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/):
+- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/):
   contracts of your own, and what a user pays.
-- [Read many things at once](/guides/reading/) and [Send transactions](/guides/transactions/):
+- [Read many things at once](/guides/contracts/) and [Send transactions](/guides/transactions/):
   what each does, and what it sends.
 - [Choose a transport](/guides/transports/): a real node in place of the local one.
 - [Select a wallet](/guides/wallet-selection/): the same send in a page, signed by its user.

@@ -31,7 +31,7 @@ const call = Eth.getBalance;
 A call takes the params in order and returns an `Effect`. Nothing is sent until the effect
 runs.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import type { Transport } from "@ethect/core";
 import type { Method } from "@ethect/core/rpc";
@@ -94,7 +94,7 @@ Anvil.sendUnsignedTransaction.method; // "eth_sendUnsignedTransaction"
 The schema of the request's `params`: a tuple for positional params, a struct for a method
 defined with [`makeByName`](/rpc/method/make-by-name/).
 
-```ts {6}
+```ts
 import { Effect, Schema } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -112,7 +112,7 @@ const wire = Effect.gen(function* () {
 
 The schema of the response's `result`.
 
-```ts {5}
+```ts
 import { Effect, Schema } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -146,7 +146,7 @@ write. A hover on [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/) shows 
 a hover on the schema of a [wire type](/rpc/types/) shows the others on each field of that
 kind.
 
-```ts {5-6,9-12}
+```ts
 import type { Quantity } from "@ethect/core";
 import { Eth, Log, type Method } from "@ethect/core/rpc";
 

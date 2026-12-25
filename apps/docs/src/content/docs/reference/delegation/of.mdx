@@ -9,7 +9,7 @@ Gives the contract an account delegates to, if it does.
 
 ## Usage
 
-```ts {6}
+```ts
 import { Effect, Option } from "effect";
 import { type Address, Delegation } from "@ethect/core";
 
@@ -25,7 +25,7 @@ const program = (account: Address.Address) =>
 
 ### At a block
 
-```ts {5}
+```ts
 import { type Address, Call, Delegation } from "@ethect/core";
 
 // what it ran at that block
@@ -49,7 +49,7 @@ The contract, in lowercase. `None` for an account without code, and for a contra
 
 `Delegation.fromCode(code)` reads the same from code you have already. No node is asked.
 
-```ts {4-6}
+```ts
 import { Option } from "effect";
 import { Delegation } from "@ethect/core";
 
@@ -69,7 +69,7 @@ const none = Option.isNone(Delegation.fromCode("0x"));
 the address. Use it to try a contract without delegating, in a
 [state override](/reference/call/options/#stateoverride).
 
-```ts {5-7}
+```ts
 import { type Address, Call, Delegation, type Hex } from "@ethect/core";
 
 const tried = (account: Address.Address, data: Hex.Hex) =>

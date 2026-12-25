@@ -24,7 +24,7 @@ import { TestBundler } from "@ethect/core/testing";
 
 On a fork of a real chain, the entry points and the factories of the accounts are there:
 
-```ts title="smart.test.ts" {21-22,28-29}
+```ts title="smart.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -70,7 +70,7 @@ A bundler puts the operations of several accounts in one transaction. With `manu
 keeps what it is given until you run `TestBundler.bundle`. It is for a test of what your program
 shows while an operation is pending, or of two operations in one bundle.
 
-```ts {6,11}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { TestBundler } from "@ethect/core/testing";
@@ -93,7 +93,7 @@ init code that its authors publish in
 [`@account-abstraction/contracts`](https://www.npmjs.com/package/@account-abstraction/contracts):
 ethect does not contain it, because its license is GPL-3.0.
 
-```ts {6}
+```ts
 import type { Hex } from "@ethect/core";
 import { TestBundler } from "@ethect/core/testing";
 

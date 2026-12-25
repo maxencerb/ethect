@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { type Address, Call } from "../../../src/index.ts";
-import { Eth } from "../../../src/rpc.ts";
+import { Anvil, Eth } from "../../../src/rpc.ts";
 import { Failed, Nft, NonexistentToken, Probe, Token } from "../../contract/definitions.ts";
 import * as CompiledNft from "../../fixtures/contracts/Nft.ts";
 import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
@@ -76,6 +76,25 @@ anvil("batched reads on a node", (it) => {
     }),
   );
 
+  it.effect("a function that burns its gas is not said to be missing", () =>
+    Effect.gen(function* () {
+      yield* deployed();
+      const address = yield* funded;
+      const burning = holders[8]!;
+      yield* Anvil.setCode(burning, "0xfe");
+      const read = Token(burning).totalSupply();
+      const together = yield* Effect.flip(Call.all([Token(address).totalSupply(), read]));
+      assert.strictEqual(
+        together.message,
+        `totalSupply() at ${burning} reverted without data, in a multicall of 2: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`,
+      );
+      // what the message says to do gives the reason
+      const alone = yield* Effect.flip(read.pipe(Call.unbatched));
+      assert.strictEqual(alone._tag, "RpcError");
+      assert.match(alone.message, /OpcodeNotFound|InvalidFEOpcode|OutOfGas/);
+    }),
+  );
+
   it.effect("fails only the read that reverts, with its typed error", () =>
     Effect.gen(function* () {
       yield* deployed();
@@ -146,22 +165,24 @@ anvil("the three tiers", (it) => {
       assert.deepStrictEqual(first.slice(0, 6), [1n, 2n, 3n, 4n, 5n, 0n]);
       assert.deepStrictEqual(second, first);
       const sent = callsOf(counting);
-      // tier 1, tier 2, and the smallest aggregate there is: it is the override that is refused
+      // tier 1, tier 2, the smallest aggregate there is, and a call without the override, which is
+      // answered: it is the override that is refused
       assert.deepStrictEqual(
-        sent.slice(0, 3).map(({ placed, calls }) => [placed, calls?.length]),
+        sent.slice(0, 4).map(({ placed, calls }) => [placed, calls?.length]),
         [
           [false, 50],
           [true, 50],
           [true, 1],
+          [false, undefined],
         ],
       );
       // then each read alone: twice fifty, and no aggregate the second time
-      assert.lengthOf(sent, 103);
-      assert.isTrue(sent.slice(3).every(({ calls }) => calls === undefined));
+      assert.lengthOf(sent, 104);
+      assert.isTrue(sent.slice(4).every(({ calls }) => calls === undefined));
       // each fifty at one block, whose number was asked first
       assert.strictEqual(counting.count("eth_blockNumber"), 2);
       assert.deepStrictEqual(
-        [...new Set(sent.slice(3).map(({ block }) => block))],
+        [...new Set(sent.slice(4).map(({ block }) => block))],
         [hex(yield* Eth.blockNumber())],
       );
     }),

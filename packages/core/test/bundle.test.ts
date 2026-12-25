@@ -108,6 +108,33 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.isBelow(code.length, 300);
   });
 
+  it("a definition nobody uses takes with it what its arguments spread and read", async () => {
+    const modules = {
+      probe: `import { Schema } from "effect";
+        const texts = { low: ["nonce too low"], known: ["already known"] };
+        const words = (texts) => new RegExp(texts.join("|"));
+        const base = { hash: Schema.String };
+        export const Pending = Schema.Struct({ ...base, place: Schema.Null });
+        const minedFields = { ...base, place: Schema.Number };
+        export const Mined = Schema.Struct(minedFields);
+        export const low = words(texts.low);
+        export const named = new Map([["low", words(texts.low)]]);
+        export const zero = "0x00";`,
+    };
+    const unused = await bundled(`import { zero } from "probe"; console.log(zero);`, { modules });
+    for (const gone of ["Schema", "texts", "RegExp", "hash", "place"]) {
+      assert.notInclude(unused, gone);
+    }
+    const used = await bundled(
+      `import { low, named } from "probe"; globalThis.probed = [low, named.get("low")].join();`,
+      { modules },
+    );
+    assert.notInclude(used, "Schema");
+    const context: { probed?: string } = {};
+    runInNewContext(used, context);
+    assert.strictEqual(context.probed, "/nonce too low/,/nonce too low/");
+  });
+
   it("a program over HTTP or a WebSocket ships Effect's HTTP client when it names it, and only then", async () => {
     const over = (transport: string) =>
       bundled(`import { Transport } from ${entry("index")}; import { mainnet } from ${entry("chains")};
@@ -205,7 +232,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // a contract made by hand, and one parsed: none of the four
     const none = await bundled(
       `import { Abi, Contract, Fn } from ${entry("index")};
-       const balanceOf = Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
+       const balanceOf = Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 });
        console.log(Contract.extend(Contract.make({ balanceOf }), Abi.parse(["error Paused()"])));`,
     );
     assert.deepStrictEqual(holds(none), []);
@@ -255,7 +282,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   it("a program ships the reader of signatures when it parses signatures, and only then", async () => {
     // a message of the reader of signatures
     const reader = "A struct has one member or more";
-    const made = `Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) })`;
+    const made = `Contract.make({ pause: Fn.nonpayable("pause") })`;
     const without = [
       // the functions and the events of a token and of a vault
       `import { Erc20, Erc4626 } from ${entry("index")};
@@ -324,8 +351,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const service = "multisig-transactions";
     const signing = `import { Safe, SafeQueue } from ${entry("safe")};
       console.log(Safe.signer`;
-    assert.include(await bundled(`${signing}, SafeQueue.layer);`), service);
-    assert.notInclude(await bundled(`${signing}, SafeQueue.memory);`), service);
+    assert.include(await bundled(`${signing}, SafeQueue.hosted);`), service);
+    const inMemory = await bundled(`${signing}, SafeQueue.memory);`);
+    for (const other of [service, "The store of the queue"]) assert.notInclude(inMemory, other);
     // an app in a Safe leaves all of that to the page around
     const inside = await bundled(
       `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
@@ -473,9 +501,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // a program that derives a key and signs with it ships nothing that sends
     const signing = await bundled(
       `import { Mnemonic } from ${entry("mnemonic")};
-       import { Signing } from ${entry("index")};
+       import { SignOnly } from ${entry("index")};
        ${lists}
-       console.log(Mnemonic.make, Mnemonic.toSeed, Mnemonic.privateKey, Signing.privateKey, french);`,
+       console.log(Mnemonic.make, Mnemonic.toSeed, Mnemonic.privateKey, SignOnly.privateKey, french);`,
     );
     assert.deepStrictEqual(holds(signing), ["derivation", "french"]);
     assert.notInclude(signing, "eth_sendRawTransaction");
@@ -492,8 +520,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // what each is made of: the cipher a file names, and the module the slow step comes from
     const marks = ["aes-128-ctr", "@noble/hashes/scrypt.js"];
     const signing = await bundled(
-      `import { Signer, Signing } from ${entry("index")};
-       console.log(Signer.privateKey, Signing.privateKey);`,
+      `import { Signer, SignOnly } from ${entry("index")};
+       console.log(Signer.privateKey, SignOnly.privateKey);`,
     );
     for (const mark of marks) assert.notInclude(signing, mark);
     const opening = await bundled(
@@ -534,6 +562,22 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     for (const other of [validator, nonces, prompt, recap, "eth_call"]) {
       assert.notInclude(browser, other);
     }
+    // nor, with the wallet that signs, what a node says of a transaction
+    const page = await bundled(
+      `import { Effect } from "effect";
+       import { SignOnly } from ${entry("index")};
+       import { Siwe } from ${entry("siwe")};
+       globalThis.signIn = (wallet, fields) =>
+         Siwe.signIn(fields).pipe(Effect.provide(SignOnly.wallet(wallet)));`,
+    );
+    assert.include(page, "personal_sign");
+    for (const other of ["nonce too low", "blockTimestamp"]) assert.notInclude(page, other);
+    // nor, when it connects by signing in, what a signer can do beyond that
+    const connecting = await using("Siwe.connect");
+    for (const its of [prompt, "personal_sign"]) assert.include(connecting, its);
+    for (const other of ["eth_signTypedData_v4", "eth_sendTransaction"]) {
+      assert.notInclude(connecting, other);
+    }
     const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
     assert.include(server, validator);
     assert.include(server, nonces);
@@ -543,6 +587,15 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // giving a nonce is no more than that
     const giving = await using("Siwe.nonce, Siwe.noncesInMemory");
     assert.notInclude(giving, "wants you to sign in");
+  });
+
+  it("a page that signs in ships nothing that sends, and a key ships no page", async () => {
+    const using = (name: string) =>
+      bundled(`import { SignOnly } from ${entry("index")}; console.log(${name});`);
+    const page = await using("SignOnly.page");
+    assert.include(page, "wallet_switchEthereumChain");
+    assert.notInclude(page, "eth_sendTransaction");
+    assert.notInclude(await using("SignOnly.privateKey"), "eth_accounts");
   });
 
   it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {
@@ -689,7 +742,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
         `import { Effect } from "effect";
          import { ${imports} } from ${entry("index")};
          import { mainnet } from ${entry("chains")};
-         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+         const asset = Fn.view("asset", { outputs: Abi.address });
          Effect.runFork(
            Call.all([asset().at("0x0000000000000000000000000000000000000002"), ${made}]).pipe(
              Effect.provide(Transport.layer(mainnet)),
@@ -700,7 +753,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notMatch(neither, oneOf);
     const named = await program(
       "Abi, Call, Fn, Transport",
-      `Fn.view()("symbol", { inputs: [], output: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
+      `Fn.view("symbol", { outputs: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
     );
     assert.match(named, oneOf);
     const erc20 = await program(
@@ -720,8 +773,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          import { Abi, Call, Erc20, Fn, Transport } from ${entry("index")};
          import { mainnet } from ${entry("chains")};
          const token = Erc20("0x0000000000000000000000000000000000000001");
-         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-         const token2 = Fn.view()("token", { inputs: [], output: Abi.address });
+         const asset = Fn.view("asset", { outputs: Abi.address });
+         const token2 = Fn.view("token", { outputs: Abi.address });
          Effect.runFork(
            Call.all([token.decimals(), ${made}]).pipe(Effect.provide(Transport.layer(mainnet))),
          );`,
@@ -858,6 +911,27 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notInclude(direct, `"aggregate3"`);
     // on the transport's layer, the reader that batches comes with it
     assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
+  });
+
+  it("a program ships what reads the state of the chain when it reads some, and only then", async () => {
+    const program = (reads: string, layer: string) =>
+      bundled(
+        `import { Effect, Layer } from "effect";
+         import { Call, Erc20, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         Effect.runFork(Call.all([${reads}]).pipe(Effect.provide(${layer})));`,
+      );
+    // the contract that holds the hashes of the last blocks
+    const history = "0x0000f90827f1c53a10cb7a02335b175320002935";
+    const batching = "Transport.layer(mainnet)";
+    assert.notInclude(await program("token.decimals()", batching), history);
+    assert.include(await program("token.decimals(), Call.blockNumber", batching), history);
+    // alone, it brings no multicall
+    const direct = "Layer.merge(Transport.bare(mainnet), Call.direct)";
+    const alone = await program("Call.blockNumber", direct);
+    assert.include(alone, "eth_blockNumber");
+    assert.notInclude(alone, `"aggregate3"`);
   });
 
   it("a program on the transport alone ships no reader", async () => {

@@ -1,0 +1,143 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber, Layer } from "effect";
+import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
+import { Transport } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import * as MockSocket from "../harness/mockSocket.ts";
+import { alone } from "../harness/transports.ts";
+
+// Why a socket that does not open, or does not last, is not there: as much as the platform tells.
+
+/** What a call fails with over a `WebSocket` whose events are those `fail` gives it. */
+const failing = (fail: (socket: EventTarget) => void) => {
+  class Failing extends EventTarget {
+    readyState = 0;
+    constructor() {
+      super();
+      queueMicrotask(() => {
+        if (this.readyState === 0) fail(this);
+      });
+    }
+    close() {
+      this.readyState = 3;
+    }
+  }
+  const given = Layer.succeed(Transport.WebSocketConstructor)(
+    () => new Failing() as unknown as WebSocket,
+  );
+  return Eth.chainId().pipe(
+    Effect.flip,
+    Effect.provide(alone(Transport.webSocket("wss://node.test/k3y")).pipe(Layer.provide(given))),
+  );
+};
+
+const event = (type: string, fields: object) => Object.assign(new Event(type), fields);
+
+const message = (error: { readonly message: string }) => error.message;
+
+describe("a WebSocket that does not open", () => {
+  it.effect.each([
+    // as Effect's constructor over `ws` tells it
+    ["the HTTP status", { message: "", error: { status: 401 } }, "HTTP status 401"],
+    // as `ws` alone does
+    [
+      "what the error says",
+      { message: "Unexpected server response: 429" },
+      "Unexpected server response: 429",
+    ],
+    [
+      "the reason of the system",
+      {
+        message: "",
+        error: new Error("", { cause: new Error("connect ECONNREFUSED 127.0.0.1:1") }),
+      },
+      "connect ECONNREFUSED 127.0.0.1:1",
+    ],
+  ] as const)("says %s", ([, fields, why]) =>
+    Effect.gen(function* () {
+      const error = yield* failing((socket) => socket.dispatchEvent(event("error", fields)));
+      assert.strictEqual(message(error), `node.test cannot be reached: ${why}`);
+      assert.deepInclude(error._tag === "TransportError" && error.reason, {
+        _tag: "Unreachable",
+        unsent: true,
+      });
+    }),
+  );
+
+  it.effect("says that the platform gave no reason, as in a browser", () =>
+    Effect.gen(function* () {
+      const error = yield* failing((socket) => socket.dispatchEvent(new Event("error")));
+      assert.strictEqual(
+        message(error),
+        "node.test cannot be reached, and the platform does not say why: the node is down, the URL is wrong, or the server refuses it (HTTP 401, 429)",
+      );
+    }),
+  );
+
+  it.effect("says that it took too long", () =>
+    Effect.gen(function* () {
+      const asking = yield* Effect.forkChild(failing(() => {}));
+      yield* TestClock.adjust("10 seconds");
+      assert.strictEqual(
+        message(yield* Fiber.join(asking)),
+        "node.test cannot be reached: it did not open in time",
+      );
+    }),
+  );
+});
+
+describe("a WebSocket that closes", () => {
+  it.effect("says the code and the words of the server, to the call it had and to the next", () =>
+    Effect.gen(function* () {
+      const node = MockSocket.make((_, node) => {
+        node.drop(
+          new Socket.SocketError({
+            reason: new Socket.SocketCloseError({ code: 1008, closeReason: "rate limited" }),
+          }),
+        );
+      });
+      const [first, next] = yield* Effect.all([
+        Effect.flip(Eth.chainId()),
+        Effect.flip(Eth.chainId()),
+      ]).pipe(Effect.provide(alone(Transport.ipc()).pipe(Layer.provide(node.layer))));
+      assert.strictEqual(
+        message(first),
+        "The socket closed before the node answered: closed with 1008: rate limited",
+      );
+      assert.strictEqual(
+        message(next),
+        "The node cannot be reached: the last connection closed soon after it opened, closed with 1008: rate limited",
+      );
+    }),
+  );
+});
+
+describe("a WebSocket URL with a user and a password", () => {
+  it.live("sends them, and does not write them", () =>
+    Effect.gen(function* () {
+      const heard: Array<string | undefined> = [];
+      const server = yield* Effect.acquireRelease(
+        Effect.callback<ReturnType<typeof createServer>>((resume) => {
+          const server = createServer();
+          server.on("upgrade", ({ headers }, socket) => {
+            heard.push(headers.authorization);
+            socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+          });
+          server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
+        }),
+        (server) => Effect.sync(() => server.close()),
+      );
+      const { port } = server.address() as AddressInfo;
+      const error = yield* Eth.chainId().pipe(
+        Effect.flip,
+        Effect.provide(alone(Transport.webSocket(`ws://me:p%40ssword@127.0.0.1:${port}/rpc`))),
+      );
+      assert.strictEqual(heard[0], `Basic ${btoa("me:p@ssword")}`);
+      assert.include(message(error), `127.0.0.1:${port} cannot be reached`);
+      assert.notInclude(message(error), "ssword");
+    }),
+  );
+});

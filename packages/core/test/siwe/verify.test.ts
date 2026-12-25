@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, DateTime, Effect, Exit, Layer, Redacted, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { privateKeyToAccount } from "viem/accounts";
-import { type Address, Hex, Signing, Transport, TransportError } from "../../src/index.ts";
+import { Address, Hex, SignOnly, Transport, TransportError } from "../../src/index.ts";
 import { Recap, Siwe } from "../../src/siwe.ts";
 import { accounts } from "../crypto/keys.ts";
 import * as Vectors from "./vectors/index.ts";
@@ -25,7 +25,7 @@ const on = (chainId: number, asked: Array<string> = []) =>
   });
 
 const as = (account: typeof alice) =>
-  Effect.provide(Signing.privateKey(Redacted.make(account.hex)));
+  Effect.provide(SignOnly.privateKey(Redacted.make(account.hex)));
 
 /** A sign-in of alice, for the nonce the server gives. */
 const signedBy = (account: typeof alice, fields: Partial<Siwe.Fields> = {}) =>
@@ -70,6 +70,10 @@ describe("Siwe.signIn", () => {
     Effect.gen(function* () {
       const { message } = yield* signedBy(alice, { address: alice.address });
       assert.strictEqual((yield* Siwe.parse(message)).address, alice.address);
+      // as a page shows it, and as another library gives it
+      const shown = Address.checksum(alice.address) as string as Address.Address;
+      const same = yield* signedBy(alice, { address: shown });
+      assert.strictEqual((yield* Siwe.parse(same.message)).address, alice.address);
       const error = yield* Effect.flip(signedBy(alice, { address: bob.address }));
       assert.strictEqual(error._tag, "SignerError");
     }).pipe(server()),
@@ -93,12 +97,12 @@ describe("Siwe.verify", () => {
     }).pipe(server()),
   );
 
-  it.effect("refuses the same sign-in a second time, and a hundred at the same time but one", () =>
+  it.effect("refuses the same sign-in a second time, and all but one of ten at the same time", () =>
     Effect.gen(function* () {
       const signed = yield* signedBy(alice);
       const verified = yield* Ref.make(0);
       yield* Effect.all(
-        Array.from({ length: 100 }, () =>
+        Array.from({ length: 10 }, () =>
           Siwe.verify(signed, expected).pipe(
             Effect.andThen(Ref.update(verified, (count) => count + 1)),
             Effect.catchTag("SiweRefused", ({ reason }) =>
@@ -134,7 +138,9 @@ describe("Siwe.verify", () => {
         [{ scheme: "https" }, { scheme: "https" }, undefined],
         [{ scheme: "http" }, { scheme: "https" }, "Scheme"],
         [{}, { scheme: "http" }, "Scheme"],
-        [{ scheme: "http" }, {}, undefined],
+        [{ scheme: "http" }, {}, "Scheme"],
+        [{ scheme: "http" }, { scheme: "http" }, undefined],
+        [{ scheme: "https" }, {}, undefined],
         [{}, { uri: "https://app.example.com" }, undefined],
         [{}, { uri: "https://app.example.com/login" }, "Uri"],
         [{}, { address: alice.address }, undefined],

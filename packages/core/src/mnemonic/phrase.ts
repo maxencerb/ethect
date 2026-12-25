@@ -70,9 +70,12 @@ const wordsOf = (entropy: Uint8Array, list: ReadonlyArray<string>): ReadonlyArra
   );
 };
 
-/** The phrase of random bytes, 4 for each 3 words. */
-export const fromEntropy = (entropy: Uint8Array, wordlist: Wordlist): string =>
-  wordsOf(entropy, wordsIn(wordlist)).join(wordlist.separator);
+/** The phrase of random bytes, 4 for each 3 words. They are the phrase too, and are wiped. */
+export const fromEntropy = (entropy: Uint8Array, wordlist: Wordlist): string => {
+  const words = wordsOf(entropy, wordsIn(wordlist));
+  entropy.fill(0);
+  return words.join(wordlist.separator);
+};
 
 /**
  * A phrase as its list writes it, or why it is none. Capitals and spaces are put right first.
@@ -102,7 +105,9 @@ export const checked = (
     (bits >> BigInt(checksumBits)).toString(16).padStart(checksumBits * 8, "0"),
   );
   // The last word is the only one that holds the checksum.
-  return wordsOf(entropy, list).at(-1) === given.at(-1)
+  const last = wordsOf(entropy, list).at(-1);
+  entropy.fill(0);
+  return last === given.at(-1)
     ? Result.succeed(given.join(separator))
     : fail(
         { _tag: "Checksum" },

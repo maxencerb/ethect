@@ -7,7 +7,8 @@
  *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, delegate })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, delegate, onSigned })
+ * with a `timeout`                 all of it within that: limited.ts
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
  *                                    Nothing was sent
@@ -15,10 +16,10 @@
  */
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
-import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
+import { leaves } from "../internal/limit.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
@@ -33,10 +34,26 @@ import {
   TxUnsupported,
 } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
+import { sender } from "../signer/local/sender.ts";
+import { limited, timedOut } from "./limited.ts";
+import { checked, raised, saving } from "./onSigned.ts";
 import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
-import type { Pending, PlanOptions, Step, SubmitCallsOptions, SubmitOptions } from "./Tx.ts";
+import type {
+  Fails,
+  OnSigned,
+  Pending,
+  PlanOptions,
+  Reverts,
+  Sendable,
+  Step,
+  SubmitCallsOptions,
+  SubmitOptions,
+} from "./Tx.ts";
 import { measured } from "./why.ts";
+
+/** The options of a submit, whatever its `onSigned` fails with and needs. */
+type Asked = SubmitCallsOptions & OnSigned<unknown, any>;
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
@@ -48,7 +65,7 @@ const notAsOne = (batch: PlanOptions["batch"]) =>
   });
 
 /** The one step the calls make together. A signer that would take several signatures cannot. */
-const together = Effect.fnUntraced(function* (input: Input, options: SubmitCallsOptions) {
+export const together = Effect.fnUntraced(function* (input: Input, options: SubmitCallsOptions) {
   const [step, ...more] = yield* plan(input, options);
   if (more.length > 0) {
     const deploys = [step!, ...more].some(({ calls }) => calls.some(creates));
@@ -85,57 +102,13 @@ const offered = Effect.fnUntraced(function* (
 });
 
 /**
- * Submits one step: what a signer is asked to sign at once. A wallet signs it as one, a batch or a
- * call. A key signs a transaction for each call of it, and one for all with `Delegation.batching`.
- * Calls are planned first, as {@link SubmitCallsOptions} `batch` says, and have to be one step. It
- * hands them to the network, and does not wait.
- *
- * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`, the
- * wallet did not say.
+ * Submits a step, with options that are merged already, for as long as it takes. The failure of
+ * `onSigned` is still the one a signer gives: `raised` makes it that of the program.
  */
-export const submit: <
-  const I extends
-    | Step<any, any>
-    | Call.Call<any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any>>,
->(
-  step: I,
-  options?: I extends Step<any, any> ? SubmitOptions : SubmitCallsOptions,
-) => Effect.Effect<
-  Pending,
-  | SignerRejected
-  | TxUnsupported
-  | TxNoContract
-  | TxPartial
-  | TxLost
-  // the errors a step holds, or those the calls declare
-  | TxReverted<
-      I extends Step<infer E, any>
-        ? E
-        : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-            ? E
-            : never
-          : never
-    >
-  // what a type of your own in the calls fails with
-  | (I extends Step<any, infer F>
-      ? F
-      : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never)
-  | AbiError
-  | SignerError
-  | Transport.Error,
-  Sender | Transport.Transport
-> = Effect.fnUntraced(function* (
-  input: Input | Step<unknown, unknown>,
-  given?: SubmitCallsOptions,
+export const submitting = Effect.fnUntraced(function* (
+  step: Step<unknown, unknown>,
+  options: Asked,
 ) {
-  const options: SubmitCallsOptions = merge(yield* Options, given);
-  const step = isStep(input) ? input : yield* together(input, options);
   const { calls, atomic, from, chainId } = step;
   const { id, fields } = options;
   // calls that do not go as one are a transaction each
@@ -149,7 +122,9 @@ export const submit: <
   );
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const delegating = yield* Delegating;
-  return yield* signer
+  // a signer of a program may say nothing of what it does: from here on, it may have sent it
+  yield* leaves("unnamed");
+  const pending = yield* signer
     .submit({
       calls: encoded,
       atomic,
@@ -159,6 +134,67 @@ export const submit: <
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
       ...(fields !== undefined && { fields }),
       ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
+      ...(yield* saving(options.onSigned)),
     })
     .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
+  yield* leaves(pending);
+  return pending;
+});
+
+/**
+ * Signs one step, a call or several, and hands it to the network. It does not wait.
+ *
+ * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
+ *   it before the prompt.
+ * - A key signs a transaction for each call, and one for all with `Delegation.batching`: the first
+ *   can be mined, and the second fail. A wallet signs a batch, all or nothing.
+ * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
+ *   `fields` sets both.
+ * - The node is asked whether the first call has a contract: once, or three times when it has none.
+ *
+ * Calls are planned first, as {@link SubmitCallsOptions} `batch` says, and have to be one step.
+ *
+ * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`, the
+ * wallet did not say.
+ */
+export const submit: <
+  const I extends Step<any, any> | Sendable | ReadonlyArray<Sendable>,
+  // what `onSigned` fails with, and what it needs
+  Unsaved = never,
+  Needs = never,
+>(
+  step: I,
+  options?: (I extends Step<any, any> ? SubmitOptions : SubmitCallsOptions) &
+    OnSigned<Unsaved, Needs>,
+) => Effect.Effect<
+  Pending,
+  | SignerRejected
+  | TxUnsupported
+  | TxNoContract
+  | TxPartial
+  | TxLost
+  // the errors a step holds, or those the calls declare
+  | TxReverted<I extends Step<infer E, any> ? E : Reverts<I>>
+  // what a type of your own in the calls fails with
+  | (I extends Step<any, infer F> ? F : Fails<I>)
+  | Unsaved
+  | AbiError
+  | SignerError
+  | Transport.Error,
+  Sender | Transport.Transport | Needs
+> = Effect.fnUntraced(function* (input: Input | Step<unknown, unknown>, given?: Asked) {
+  const options: Asked = merge(yield* Options, given);
+  let step = isStep(input) ? input : undefined;
+  const sending = limited(
+    Effect.gen(function* () {
+      const signer = yield* Sender;
+      const account = step ? Effect.succeed(step.from) : sender(signer, options.from);
+      yield* checked(signer, options.onSigned, account);
+      step ??= yield* together(input as Input, options);
+      return yield* submitting(step, options);
+    }),
+    options.timeout,
+    (reached) => Effect.fail(timedOut(reached, step)),
+  );
+  return yield* raised(sending);
 }) as never;

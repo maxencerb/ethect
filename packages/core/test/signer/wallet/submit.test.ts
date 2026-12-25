@@ -732,6 +732,13 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
+  interface Words {
+    readonly code?: number;
+    readonly message: string;
+  }
+  const wordsIn = (data: Words | { readonly cause: Words } | undefined) =>
+    data && ("cause" in data ? data.cause : data).message;
+
   for (const [code, message, data, failure] of [
     [-32000, "User rejected the request.", undefined, "SignerRejected"],
     [-32603, "User denied transaction signature.", undefined, "SignerRejected"],
@@ -747,13 +754,26 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       { code: -32000, message: "transaction underpriced" },
       "SignerError FeeTooLow",
     ],
+    // a wallet with MetaMask's error package, `@metamask/rpc-errors` 6: its own words are lost
+    [
+      -32603,
+      "Internal JSON-RPC error.",
+      { cause: { message: "User denied transaction signature." } },
+      "SignerRejected",
+    ],
+    [
+      -32603,
+      "Internal JSON-RPC error.",
+      { cause: { message: "insufficient funds for gas * price + value" } },
+      "SignerError InsufficientFunds",
+    ],
     [-32000, "gas required exceeds allowance (0)", undefined, "SignerError Unknown"],
     [-32603, "cannot estimate gas; transaction may fail", undefined, "SignerError Unknown"],
     [-32000, "unknown account", undefined, "SignerError Unknown"],
     // it was sent, and it is in a block
     [-32603, `Transaction ${HASH} was mined and reverted`, undefined, "TxLost Unanswered"],
   ] as const) {
-    it.effect(`"${data?.message ?? message}" (${code}) is ${failure}`, () =>
+    it.effect(`"${wordsIn(data) ?? message}" (${code}) is ${failure}`, () =>
       Effect.gen(function* () {
         const refusing = () => Effect.fail({ code, message, ...(data && { data }) });
         for (const [method, request] of [
@@ -787,7 +807,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
           assert.deepStrictEqual(error.pending, pending as Tx.Pending | undefined);
           assert.deepStrictEqual(error.receipts, []);
           assert.instanceOf(error.cause, Signer.Error);
-          assert.include(error.message, message);
+          assert.include(error.cause?.message, message);
         }
         // and one whose answer is no hash and no id
         const { error } = yield* outcome({ [method]: gives({ not: "an answer" }) }, request);
@@ -823,7 +843,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       assert(lost.pending?._tag === "Handle");
       assert.deepStrictEqual([lost.pending.id], asked);
       // the wallet took it: it says so, and one period ends its words
-      assert.deepStrictEqual(yield* signer.status(lost.pending), { _tag: "pending" });
+      assert.deepStrictEqual(yield* signer.status(lost.pending), { _tag: "Pending" });
       assert.include(lost.message, `Nobody said how the batch ${asked[0]} ended`);
       assert.include(lost.message, "The popup was closed. It may be in a block");
     }).pipe(node()),
@@ -848,6 +868,75 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
+  it.effect("a revert of what it sent and saw mined: nobody is told that nothing was sent", () =>
+    Effect.gen(function* () {
+      const data = `0x08c379a0${"00".repeat(64)}` as Hex.Hex;
+      const words = "Internal JSON-RPC error.";
+      const evm = "VM Exception while processing transaction: reverted with reason 'cap'";
+      // Hardhat mines it, then answers with its hash beside the data of the revert
+      const hardhat = { message: "reverted with reason 'cap'", txHash: HASH, data };
+      // ethers and viem, in a wallet made with them: once they have a receipt whose status is 0
+      const ethers = "transaction execution reverted";
+      const viem = `Transaction with hash "${HASH}" reverted.`;
+      const itself: Record<string, unknown> = { message: "execution reverted" };
+      itself["data"] = itself;
+      const said = (message: string, data?: unknown) =>
+        Effect.map(
+          outcome(
+            { eth_sendTransaction: () => Effect.fail({ code: -32603, message, data }) },
+            submission,
+          ),
+          ({ error }) => error,
+        );
+      for (const [message, inner] of [
+        [`Error: ${evm}`, hardhat],
+        [words, { cause: hardhat }],
+        // others name it so
+        [evm, { transactionHash: HASH }],
+        // Ganache, with `vmErrorsOnRPCResponse`
+        [evm, { hash: HASH, programCounter: 1, result: data, reason: "cap", message: "revert" }],
+        [ethers],
+        [words, { cause: { message: ethers } }],
+        [
+          `${ethers} (action="sendTransaction", data=null, reason=null, transaction={ "data": "0x", "to": "${bob}" }, receipt={ "status": 0 }, code=CALL_EXCEPTION, version=6.13.0)`,
+        ],
+        [viem],
+        [words, { cause: { message: viem } }],
+        // web3.js, once it has the receipt
+        ['Transaction has been reverted by the EVM:\n{"status":false}'],
+      ] as const) {
+        assert.strictEqual(tagged(yield* said(message, inner)), "TxLost Unanswered", message);
+      }
+      // found before anything was sent
+      const custom = "0xe450d38c" as Hex.Hex;
+      for (const [message, inner, held] of [
+        // what ethers says when it estimates
+        [
+          `execution reverted: "cap" (action="estimateGas", data="${data}", reason="cap", transaction={ "data": "0x", "to": "${bob}" }, code=CALL_EXCEPTION, version=6.13.0)`,
+          undefined,
+          undefined,
+        ],
+        // the words of a contract: the timelock of Compound
+        [
+          "execution reverted: Timelock::executeTransaction: Transaction execution reverted.",
+          data,
+          data,
+        ],
+        // Ganache has no hash to give of an estimate
+        [evm, { hash: "0x", result: data }, undefined],
+        // the error of the node, where a wallet puts it
+        [words, { originalError: { code: 3, message: "execution reverted", data } }, data],
+        [words, { cause: { code: 3, message: "execution reverted", data: custom } }, custom],
+        [words, { cause: { message: "execution reverted", data } }, data],
+        ["execution reverted", itself, undefined],
+      ] as const) {
+        const error = yield* said(message, inner);
+        assert(error._tag === "EstimateReverted", message);
+        assert.strictEqual(error.data, held, message);
+      }
+    }),
+  );
+
   it.effect("5720, a duplicate id, is not a failure: the handle of that id", () =>
     Effect.gen(function* () {
       const signer = yield* over(willing({ wallet_sendCalls: refuses(5720) }));
@@ -869,7 +958,12 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       const unknown = yield* outcome({ eth_sendTransaction: refuses(-32000, said) }, submission);
       assert.strictEqual(
         unknown.error.message,
-        `The wallet did not say whether it sent this: The wallet could not send the transaction: ${said}. Look at its activity before you try again`,
+        "The wallet did not say whether it sent this: look at its activity before you try again",
+      );
+      assert(unknown.error._tag === "TxLost");
+      assert.strictEqual(
+        unknown.error.cause?.message,
+        `The wallet could not say whether it sent this: ${said}`,
       );
       const unsupported = yield* outcome({ wallet_sendCalls: refuses(5760, said) }, several);
       assert.strictEqual(

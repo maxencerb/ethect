@@ -7,6 +7,10 @@
  * It calls `isValidSignature` on the account (ERC-1271), after deploying it
  * for the length of the call when the signature says how (ERC-6492).
  *
+ * How to deploy it is a call that whoever sent the signature chose, and the validator makes it on
+ * an account that is there too, when the account says no. That call could make the account
+ * the sender's for the length of the check. So an account that is there is asked as it is.
+ *
  * The validator reads the last 32 bytes of the signature first, and reverts when there are
  * not that many. A signature that short is asked of the account itself: a Safe has an empty one
  * for what its owners signed on chain. It says no way to deploy an account, and no key made it.
@@ -15,13 +19,16 @@ import { Effect } from "effect";
 import { execute } from "../../call/direct.ts";
 import { Options } from "../../call/read.ts";
 import { TransportError } from "../../errors/TransportError.ts";
+import { ask as askNode } from "../../internal/ask.ts";
 import { creation } from "../../internal/bytecode/ValidateSigOffchain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/Transport.ts";
 import * as Account from "./account.ts";
 import { tail, word } from "./account.ts";
+import { saysHowToDeploy, withoutDeployment } from "./erc6492.ts";
 
 /**
  * The validator's code with the arguments of its constructor after it, as the
@@ -56,6 +63,10 @@ export const ask: (
   function* (address, digest, signature) {
     if (Hex.size(signature) < SUFFIX) return yield* Account.ask(address, digest, signature);
     const block = (yield* Options).block ?? "latest";
+    if (saysHowToDeploy(signature) && (yield* askNode(getCode(address, block))) !== "0x") {
+      const own = withoutDeployment(signature);
+      return own !== undefined && (yield* Account.ask(address, digest, own));
+    }
     const data = deployment(address, digest, signature);
     // One eth_call of its own, asked of the node: a signature needs no reader.
     const answer = yield* execute({ to: undefined, data, block, batch: false });

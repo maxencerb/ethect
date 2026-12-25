@@ -5,9 +5,8 @@
  */
 import { Schema } from "effect";
 import * as Address from "../../../primitives/Address.ts";
-import * as Quantity from "../../../primitives/Quantity.ts";
 import * as Transaction from "../chain/Transaction.ts";
-import { record } from "../../../internal/schema.ts";
+import { count, record } from "../../../internal/schema.ts";
 
 const parts = <S extends Schema.Top>(part: S) => Schema.Struct({ pending: part, queued: part });
 const bySender = <S extends Schema.Top>(value: S) => record(Address.wireSchema, value);
@@ -15,7 +14,7 @@ const bySender = <S extends Schema.Top>(value: S) => record(Address.wireSchema, 
 const byNonce = <S extends Schema.Top>(value: S) => Schema.Record(Schema.String, value);
 
 /** How many transactions each part of the pool holds. */
-export const statusSchema = parts(Quantity.numberSchema);
+export const statusSchema = parts(count);
 export type Status = typeof statusSchema.Type;
 
 /** The transactions of one sender, by nonce. */

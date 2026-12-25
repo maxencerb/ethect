@@ -8,7 +8,7 @@ message. Returns the signature, 65 bytes of hex.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address, Hex, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -42,7 +42,7 @@ The examples below leave the transport out.
 
 Any hex is a message: a hash, an encoded struct, raw bytes.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -57,7 +57,7 @@ const signature = Eth.sign(ADDRESS, "0xdeadbeef");
 
 The signature is `r`, then `s`, 32 bytes each, then one byte of `v`.
 
-```ts {11-13}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -89,7 +89,7 @@ The signature as [`Hex`](/reference/primitives/hex/): 65 bytes.
 
 The account whose key signs. The node or wallet must hold that key.
 
-```ts {8}
+```ts
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -106,7 +106,7 @@ const signature = Eth.sign(ADDRESS, Hex.fromUtf8("hello"));
 
 The bytes to sign. A text is not accepted as is: encode it with `Hex.fromUtf8`.
 
-```ts {8}
+```ts
 import { Address, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

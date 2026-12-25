@@ -62,7 +62,7 @@ describe.concurrent("the wallet and the shop", () => {
     world.node("up");
     const wallet = await world.tab();
     await unlock(wallet);
-    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
+    await expect(status(shop)).toHaveText(/did not say whether it sent this/);
     await expect(question(wallet)).toHaveCount(0);
     await expect(activity(wallet)).toHaveCount(1);
     await expect(activity(wallet)).toContainText("Done");
@@ -195,7 +195,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("the wallet and the shop, at nig
     await paste(wallet, link.replace(/expiryTimestamp=\d+/, "expiryTimestamp=1700000000"));
     await expect(status(wallet)).toHaveText(/too old/);
     await connect(wallet, link);
-    await world.faster(10); // it waits a while for the app to answer
+    await world.faster(5); // it waits a while for the app to answer
     await paste(wallet, link);
     await expect(status(wallet)).toHaveText(/used already/);
     await expect(apps(wallet)).toHaveCount(1);
@@ -216,7 +216,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("the wallet and the shop, at nig
     const { wallet } = world;
     const shop = await world.shop();
     const link = await linkOf(shop);
-    await world.faster(10);
+    await world.faster(5);
     world.relay("down");
     await paste(wallet, link);
     await expect(status(wallet)).toHaveText(/relay.* cannot be reached/);

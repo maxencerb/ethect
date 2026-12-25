@@ -13,7 +13,10 @@ does too. It is a [contract](/reference/contract/): a function with its definiti
 `Erc4626(VAULT).totalAssets()` is a read, and `Erc4626(VAULT).deposit(assets, me)` a call to
 send.
 
-```ts {21-24,27-29,32-34}
+The `asset` of a vault, and the `name`, the `symbol` and the `decimals` of its shares, are asked
+once per chain, then [kept](#what-is-kept) for as long as the program runs.
+
+```ts
 import { Effect, Layer } from "effect";
 import {
   Address,
@@ -138,7 +141,7 @@ for no chain ([What a wallet keeps](/reference/eip1193/#what-it-keeps)). `decima
 `Erc4626(VAULT).decimals()` and `Erc20(VAULT).decimals()` are one answer. The other functions
 have no rule: they are read past the cache, at each read.
 
-```ts {9-16}
+```ts
 import { Call, Erc20, Erc4626, type Address } from "@ethect/core";
 import { Effect } from "effect";
 
@@ -171,7 +174,7 @@ Each function takes the arguments of the EIP, by the names it gives them,
 [read](/reference/call/read/), an effect that `yield*` runs, and a call of a `nonpayable`
 function is a call to give to [`Tx.send`](/reference/tx/send/).
 
-```ts {10,11,13}
+```ts
 import { Effect } from "effect";
 import { Address, Erc4626 } from "@ethect/core";
 
@@ -193,7 +196,7 @@ const position = (owner: Address.Address) =>
 The events are the classes [`Ev.make`](/reference/ev/make/) gives. Those of ERC-20 are the
 ones `Erc20` holds: a transfer of shares decodes as an `Erc20.Transfer`.
 
-```ts {6,8}
+```ts
 import { Erc20, Erc4626, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
@@ -209,7 +212,7 @@ Erc4626.Transfer === Erc20.Transfer; // true
 [`Contract.extend(Erc4626, more)`](/reference/contract/extend/) gives ERC-4626 and what a
 vault adds to it, in one contract: a contract too, called with an address as `Erc4626` is.
 
-```ts {5-11,24,32-33}
+```ts
 import { Effect } from "effect";
 import { Abi, Contract, Erc4626, Tx, type Address } from "@ethect/core";
 

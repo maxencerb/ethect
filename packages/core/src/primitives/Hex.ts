@@ -5,7 +5,7 @@
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
 import * as Plain from "../internal/plain.ts";
-import { typed } from "../internal/quoted.ts";
+import { quoted, textOf, typed } from "../internal/quoted.ts";
 
 /**
  * A `0x`-prefixed hexadecimal string, of bytes or of a number. What this library
@@ -14,8 +14,22 @@ import { typed } from "../internal/quoted.ts";
  */
 export type Hex = `0x${string}`;
 
-/** A string that is not valid hex, or not hex of the expected length. */
-export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
+/** A string that is not valid hex, not hex of the expected length, or not that of a text. */
+class HexError extends Data.TaggedError("HexError")<{
+  /**
+   * What is wrong with it:
+   *
+   * - `Characters`: it does not start with `0x`, or a character after that is no hex digit
+   * - `Length`: it is hex, of another number of bytes than what it is for: a hash has 32
+   * - `NotText`: of {@link toUtf8} alone. The bytes are no UTF-8
+   * - `OutOfRange`: of {@link fromBigInt}, for a number that does not fit: `value` is its digits. And
+   *   of `Address.fromPublicKey`, for a key that is no point of secp256k1
+   */
+  readonly reason:
+    | { readonly _tag: "Characters" }
+    | { readonly _tag: "Length" }
+    | { readonly _tag: "NotText" }
+    | { readonly _tag: "OutOfRange" };
   /**
    * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
    * such as a private key, so do not log it.
@@ -24,6 +38,8 @@ export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
   /** What is wrong with it. A text of more than 42 characters is not quoted: its length is said. */
   readonly message: string;
 }> {}
+
+export { HexError as Error };
 
 // What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
 // build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
@@ -56,6 +72,23 @@ const isHexText = (value: string): boolean => {
 
 /** Whether `u` is a `0x`-prefixed hexadecimal string. */
 export const isHex = (u: unknown): u is Hex => typeof u === "string" && isHexText(u);
+
+/** Pure variant of {@link make}, for callers that compose `Result`s. */
+export const makeResult = (value: string): Result.Result<Hex, HexError> =>
+  isHex(value) ? Result.succeed(value.toLowerCase() as Hex) : invalidHex(value);
+
+/**
+ * Validates hex that comes from outside, such as calldata a person pasted, and gives it in
+ * lowercase. An odd number of digits passes, as in {@link schema}: a number is hex too.
+ */
+export const make = (value: string): Effect.Effect<Hex, HexError> =>
+  Effect.fromResult(makeResult(value));
+
+/**
+ * The hex of a constant written in the source, such as a bytecode: validated as {@link make}
+ * validates it, and in lowercase. What is no hex **throws** the `Hex.Error`, when the module loads.
+ */
+export const makeUnsafe = (value: string): Hex => Result.getOrThrow(makeResult(value));
 
 // Whether `value` starts with `0x`: all that is read of the hex of an answer that is trusted.
 const prefixed = (value: string): boolean =>
@@ -184,19 +217,24 @@ const wholeBytes = (digits: string) => (digits.length % 2 === 0 ? digits : `0${d
 
 const invalidHex = (hex: string) =>
   Result.fail(
-    new InvalidHexError({
+    new HexError({
+      reason: { _tag: "Characters" },
       value: hex,
       message: `Expected a 0x-prefixed hex string, got ${typed(hex)}`,
     }),
   );
 
 /** Pure parser behind {@link toBytes}, for callers that compose `Result`s. */
-export const toBytesResult = (hex: string): Result.Result<Uint8Array, InvalidHexError> => {
-  if (!hex.startsWith("0x")) return invalidHex(hex);
+export const toBytesResult = (hex: string): Result.Result<Uint8Array, HexError> => {
+  // a number out of a JSON body is no text, whatever its type says
+  if (typeof hex !== "string" || !hex.startsWith("0x")) return invalidHex(hex);
   const digits = hex.length - 2;
   // Past 64 bytes, Effect's decoder hands the digits to the native `Uint8Array.fromHex` where
   // there is one. Up to that, they are read here, in place: no copy of them, no closure.
   if (digits > 128) {
+    // That of Node 26 reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a
+    // digit: a text that takes more bytes than characters in UTF-8 has one, and is refused.
+    if (new TextEncoder().encode(hex).length !== hex.length) return invalidHex(hex);
     const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
     return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
   }
@@ -222,11 +260,74 @@ export const toBytesResult = (hex: string): Result.Result<Uint8Array, InvalidHex
  * Decodes a hex string into bytes. An odd number of digits is read with a zero
  * in front, as {@link size} counts it: `0x123` is the two bytes `01 23`.
  */
-export const toBytes = (hex: string): Effect.Effect<Uint8Array, InvalidHexError> =>
+export const toBytes = (hex: string): Effect.Effect<Uint8Array, HexError> =>
   Effect.fromResult(toBytesResult(hex));
 
 /** Number of bytes {@link toBytes} reads from a hex string. */
 export const size = (hex: Hex): number => Math.ceil((hex.length - 2) / 2);
+
+/** The most bytes a number of a contract takes: those of a `uint256`. */
+const WORD = 32;
+
+/** {@link fromBigInt} as a `Result`, for callers that compose `Result`s. */
+export const fromBigIntResult = (
+  value: bigint,
+  options?:
+    | { readonly size?: number; readonly signed?: false }
+    | { readonly size: number; readonly signed: true },
+): Result.Result<Hex, HexError> => {
+  const { size, signed = false } = options ?? {};
+  const refused = (message: string) =>
+    Result.fail(new HexError({ reason: { _tag: "OutOfRange" }, value: textOf(value), message }));
+  if (typeof value !== "bigint") return refused(`Expected a bigint, got ${typed(value)}`);
+  if (size === undefined) {
+    return value < 0n || signed
+      ? refused(`Expected a size in bytes and signed: true, to write ${quoted(value)} with a sign`)
+      : Result.succeed(`0x${value.toString(16)}` as const);
+  }
+  if (!(Number.isInteger(size) && size >= 1 && size <= WORD)) {
+    return refused(`Expected a size from 1 to ${WORD} bytes, got ${quoted(size)}`);
+  }
+  const bits = size * 8;
+  // what is left of it once cut to the size is the same number, or it does not fit
+  if ((signed ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value)) !== value) {
+    return refused(`${quoted(value)} does not fit in ${signed ? "int" : "uint"}${bits}`);
+  }
+  const digits = BigInt.asUintN(bits, value).toString(16);
+  return Result.succeed(`0x${digits.padStart(size * 2, "0")}` as const);
+};
+
+/**
+ * A number as hex. With a `size`, it fills that many bytes, 1 to 32, as a `uint` of Solidity does,
+ * or as an `int` with `signed: true`. With none, it has the digits it needs: `436n` is `0x1b4`.
+ *
+ * It fails when the number does not fit, and cuts nothing.
+ */
+export const fromBigInt = (
+  value: bigint,
+  options?:
+    | { readonly size?: number; readonly signed?: false }
+    | { readonly size: number; readonly signed: true },
+): Effect.Effect<Hex, HexError> => Effect.fromResult(fromBigIntResult(value, options));
+
+/** {@link toBigInt} as a `Result`, for callers that compose `Result`s. */
+export const toBigIntResult = (
+  hex: Hex,
+  options?: { readonly signed?: boolean },
+): Result.Result<bigint, HexError> => {
+  if (!isHex(hex)) return invalidHex(hex);
+  const value = hex.length === 2 ? 0n : BigInt(hex);
+  return Result.succeed(options?.signed === true ? BigInt.asIntN(size(hex) * 8, value) : value);
+};
+
+/**
+ * The number hex writes: `0x1b4` is `436n`, and no digit at all is `0n`. With `signed: true` the
+ * first bit of its bytes is the sign, as in an `int` of Solidity that has as many: `0xff` is `-1n`.
+ */
+export const toBigInt = (
+  hex: Hex,
+  options?: { readonly signed?: boolean },
+): Effect.Effect<bigint, HexError> => Effect.fromResult(toBigIntResult(hex, options));
 
 /** Joins hex strings into one, each in the case it came in. */
 export const concat = (...values: ReadonlyArray<Hex>): Hex => {
@@ -281,15 +382,19 @@ export const trimEnd = (hex: Hex): Hex => {
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** {@link toUtf8} as a `Result`, for callers that compose `Result`s. */
-export const toUtf8Result = (hex: Hex): Result.Result<string, InvalidHexError> =>
+export const toUtf8Result = (hex: Hex): Result.Result<string, HexError> =>
   Result.flatMap(toBytesResult(hex), (bytes) =>
     Result.try({
       try: () => utf8.decode(bytes),
       catch: () =>
-        new InvalidHexError({ value: hex, message: `Expected UTF-8 bytes, got ${typed(hex)}` }),
+        new HexError({
+          reason: { _tag: "NotText" },
+          value: hex,
+          message: `Expected UTF-8 bytes, got ${typed(hex)}`,
+        }),
     }),
   );
 
 /** The text whose UTF-8 bytes these are. Bytes that are no UTF-8 fail. */
-export const toUtf8 = (hex: Hex): Effect.Effect<string, InvalidHexError> =>
+export const toUtf8 = (hex: Hex): Effect.Effect<string, HexError> =>
   Effect.fromResult(toUtf8Result(hex));

@@ -96,9 +96,10 @@ export const onChain = (chainId: number) =>
 
 /**
  * Lets a wait look at the chain: over HTTP its head is asked for every 10 ms. Only for what
- * must not have happened after it. What must have happened is waited for with `eventually`.
+ * must not have happened after it. What must have happened is waited for with `eventually`. It is
+ * a few looks: longer makes the tests slower, and shorter lets a wait that ends too early pass.
  */
-export const aLook = Effect.sleep("150 millis");
+export const aLook = Effect.sleep("50 millis");
 
 /** Waits for something to hold, however busy the machine is. */
 export const eventually = (condition: () => boolean) =>
@@ -170,8 +171,11 @@ export const aheadOfTime = () => {
           currentTimeNanos: Effect.sync(
             () => real.currentTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
           ),
-          monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
-          monotonicTimeNanos: real.monotonicTimeNanos,
+          monotonicTimeNanosUnsafe: () =>
+            real.monotonicTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          monotonicTimeNanos: Effect.sync(
+            () => real.monotonicTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          ),
           sleep: (duration) => real.sleep(duration),
         }),
       ),

@@ -30,13 +30,12 @@ const sent = (node: Node) => callsOf(node).map(({ calls }) => calls?.length ?? 1
 const ran = (node: Node) => sent(node).reduce((a, b) => a + b, 0);
 
 // The asset under a wrapper, four ways.
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address }); // ERC-4626
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address }); // Compound
-const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
-  inputs: [],
-  output: Abi.address,
+const asset = Fn.view("asset", { outputs: Abi.address }); // ERC-4626
+const underlying = Fn.view("underlying", { outputs: Abi.address }); // Compound
+const UNDERLYING_ASSET_ADDRESS = Fn.view("UNDERLYING_ASSET_ADDRESS", {
+  outputs: Abi.address,
 }); // Aave
-const token = Fn.view()("token", { inputs: [], output: Abi.address }); // Yearn v2
+const token = Fn.view("token", { outputs: Abi.address }); // Yearn v2
 const four = [asset, underlying, UNDERLYING_ASSET_ADDRESS, token] as const;
 
 const C_USDC = "0x39aa39c021dfbae8fac545936693ac917d5e7563" as Address.Address;
@@ -135,7 +134,7 @@ describe("Fn.firstOf", () => {
         contract: ({ data }) =>
           data === toFunctionSelector("count()") ? FakeNode.word(5n) : { revert: "0x" },
       });
-      const count = Fn.view()("count", { inputs: [], output: Abi.uint256 });
+      const count = Fn.view("count", { outputs: Abi.uint256 });
       const either = Fn.firstOf([asset, count]);
       const answer = yield* either().at(C_USDC).pipe(node.provide);
       assert.strictEqual(answer, 5n);
@@ -212,10 +211,10 @@ describe("Fn.firstOf", () => {
   it.effect("when none answers, names the function whose failure it is", () =>
     Effect.gen(function* () {
       const NOBODY = "0x00000000000000000000000000000000000000aa" as Address.Address;
-      const Paused = Err.make("Paused", {});
+      const Paused = Err.make("Paused");
       const owned = Fn.view<[owner: Address.Address]>();
-      const held = owned("held", { inputs: [Abi.address], output: Abi.uint256 });
-      const kept = owned("kept", { inputs: [Abi.address], output: Abi.uint256, errors: [Paused] });
+      const held = owned("held", { inputs: [Abi.address], outputs: Abi.uint256 });
+      const kept = owned("kept", { inputs: [Abi.address], outputs: Abi.uint256, errors: [Paused] });
       const either = Fn.firstOf([held, kept]);
       const asks = [
         either,
@@ -256,8 +255,8 @@ describe("Fn.firstOf", () => {
         }),
       );
       const owned = Fn.view<[owner: Address.Address]>();
-      const held = owned("held", { inputs: [Abi.address], output: Abi.uint256 });
-      const listed = owned("listed", { inputs: [Listed], output: Abi.uint256 });
+      const held = owned("held", { inputs: [Abi.address], outputs: Abi.uint256 });
+      const listed = owned("listed", { inputs: [Listed], outputs: Abi.uint256 });
       const { node } = wrappers();
       const error = yield* Effect.flip(Fn.firstOf([held, listed])(USDC).at(C_USDC)).pipe(
         node.provide,
@@ -269,8 +268,8 @@ describe("Fn.firstOf", () => {
   it.effect("when none answers, never reads the last one's bytes with another's type", () =>
     Effect.gen(function* () {
       // b reverts with no data; a answers a word that is no address
-      const b = Fn.view()("b", { inputs: [], output: Abi.bytes32 });
-      const a = Fn.view()("a", { inputs: [], output: Abi.address });
+      const b = Fn.view("b", { outputs: Abi.bytes32 });
+      const a = Fn.view("a", { outputs: Abi.address });
       const ff = `0x${"ff".repeat(32)}` as Hex.Hex;
       const node = FakeNode.make({
         contract: ({ data }) => (data === toFunctionSelector("a()") ? ff : { revert: "0x" }),
@@ -371,7 +370,7 @@ describe("Fn.firstOf", () => {
       assert.instanceOf(failed, Revert.Unknown);
       assert.deepStrictEqual(asked, [key]);
       // had its bytes been written there, the store would have served them
-      entries.set(key, word);
+      entries.set(key, `0:${word}`);
       const served = yield* kept()
         .at(C_USDC)
         .pipe(Effect.provide(Call.caching({ store: Effect.succeed(store) })), node.provide);
@@ -456,8 +455,11 @@ describe("Fn.firstOf", () => {
               ? FakeNode.word(BigInt(`0x${data.slice(10)}`) * 2n)
               : { revert: "0x" },
       });
-      const small = Fn.view<[value: number]>()("small", { inputs: [Abi.uint8], output: Abi.uint8 });
-      const wide = Fn.view<[value: number]>()("wide", { inputs: [Abi.uint8], output: Abi.uint8 });
+      const small = Fn.view<[value: number]>()("small", {
+        inputs: [Abi.uint8],
+        outputs: Abi.uint8,
+      });
+      const wide = Fn.view<[value: number]>()("wide", { inputs: [Abi.uint8], outputs: Abi.uint8 });
       assert.strictEqual(yield* Fn.firstOf([small, wide])(21).at(C_USDC).pipe(node.provide), 42);
     }),
   );
@@ -478,8 +480,7 @@ describe("Fn.firstOf asks each function as itself", () => {
   it.effect("with its own gas: two of 2,000,000 leave apart under a maxGas of 3,000,000", () =>
     Effect.gen(function* () {
       const { node } = wrappers();
-      const heavy = (name: string) =>
-        Fn.view()(name, { inputs: [], output: Abi.address, gas: 2_000_000n });
+      const heavy = (name: string) => Fn.view(name, { outputs: Abi.address, gas: 2_000_000n });
       const either = Fn.firstOf([heavy("asset"), heavy("underlying")]);
       const read = either()
         .at(C_USDC)
@@ -521,8 +522,8 @@ describe("Fn.firstOf asks each function as itself", () => {
 
   it.effect("Fn.decode reads the bytes a node answered, with the first function they fit", () =>
     Effect.gen(function* () {
-      const n2 = Fn.view()("pair", { inputs: [], output: Abi.tuple([Abi.uint256, Abi.uint256]) });
-      const n1 = Fn.view()("one", { inputs: [], output: Abi.uint256 });
+      const n2 = Fn.view("pair", { outputs: Abi.tuple([Abi.uint256, Abi.uint256]) });
+      const n1 = Fn.view("one", { outputs: Abi.uint256 });
       const either = Fn.firstOf([n2, n1]);
       const pair = `${FakeNode.word(2n ** 248n)}${FakeNode.word(5n).slice(2)}` as Hex.Hex;
       assert.deepStrictEqual(yield* Fn.decode(either, pair), [2n ** 248n, 5n]);

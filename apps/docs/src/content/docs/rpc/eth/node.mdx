@@ -23,7 +23,7 @@ and [`Eth.syncing`](/rpc/eth/syncing/).
 
 Returns the address that receives the rewards of the blocks the node produces.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -43,7 +43,7 @@ const feeRecipient = Eth.coinbase().pipe(
 
 Returns the version of the `eth` wire protocol the node speaks with its peers.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -63,7 +63,7 @@ const version = Eth.protocolVersion().pipe(
 Returns the fork configuration of the node, as defined by EIP-7910: the fork in effect, the
 next one scheduled and the last one it knows.
 
-```ts {5,9}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -87,7 +87,7 @@ const forks = Effect.gen(function* () {
 Returns the node's head and, for each kind of data, whether the node serves it and from which
 block.
 
-```ts {4,6,8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

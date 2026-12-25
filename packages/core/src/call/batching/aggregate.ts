@@ -35,6 +35,23 @@ export const unreached = (error: Failure): error is Transport.Error =>
   (silent.has(error.reason._tag) || refusesAll(error));
 
 /**
+ * What the node says of the smallest call there is, a getter of the aggregator, when it refuses it
+ * at `block`: it does not have the state of that block, has counted enough requests for the day, or
+ * may not call that contract. Asked after a larger call failed: what is learnt of the node from a
+ * failure is learnt where it runs a small one.
+ */
+export const refusalAt = (
+  address: Address.Address,
+  block: BlockId.BlockId,
+): Effect.Effect<Transport.Error | undefined, never, Transport.Transport> =>
+  Effect.match(ethCall(Multicall3.probeOf(address, block)), {
+    onSuccess: () => undefined,
+    // a revert is an answer, and so are bytes that are not read
+    onFailure: (error) =>
+      error._tag === "CodecError" || error.reason._tag === "ExecutionReverted" ? undefined : error,
+  });
+
+/**
  * The most a call offers for its gas. A node runs a call that offers nothing
  * with a base fee of zero: one that offers at least the base fee sees the true
  * one. No base fee is above this, and zkSync refuses a fee above it.
@@ -79,6 +96,7 @@ const aggregated = Effect.fnUntraced(function* (
   const answer = yield* ethCall(
     { to: address, data, block, ...((placed || paying) && { stateOverride: override }) },
     paying ? FEE : {},
+    true,
   );
   // a call to an address with no code succeeds, and returns nothing
   if (answer === "0x") return undefined;

@@ -50,3 +50,9 @@ export const everyPushTransport = (
   name: string,
   suite: Suite<Transport.Transport | Transport.Subscriptions | Call.Reader>,
 ) => suites(name, Transports.push, suite);
+
+/** Runs a suite over WebSocket alone: for what a node pushes, whichever transport carries it. */
+export const overWebSocket = (
+  name: string,
+  suite: Suite<Transport.Transport | Transport.Subscriptions | Call.Reader>,
+) => suites(name, { webSocket: Transports.push.webSocket }, suite);

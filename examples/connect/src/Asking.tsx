@@ -22,7 +22,7 @@ const isPhone = matchMedia("(pointer: coarse)").matches;
 /** What the user has to do for the wallet that is asked: scan, click, or look at it. */
 export function Asking({ wallet, connecting }: Props) {
   const code = Option.getOrUndefined(useStream(WalletConnect.code, Option.none()));
-  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+  const blocked = Option.getOrUndefined(useStream(CoinbaseWallet.blocked, Option.none()));
   if (code && isPhone) {
     return apps.map(({ name, url }) => (
       <a key={name} href={WalletConnect.link(url, code.uri)}>

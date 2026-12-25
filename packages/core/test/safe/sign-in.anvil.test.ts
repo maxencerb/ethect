@@ -122,7 +122,7 @@ anvil("A sign-in with a Safe", (it) => {
           const signing = yield* Effect.forkChild(Siwe.connect(safe!, yield* fields));
           yield* asked.await;
           yield* Fiber.interrupt(signing);
-          assert.strictEqual((yield* Connection.get).status, "connected");
+          assert.strictEqual((yield* Connection.get)._tag, "Connected");
 
           // a page cannot close a window of Safe{Wallet}: a payment over it would hear "rejected"
           const pay = Tx.submit({ to: bob });

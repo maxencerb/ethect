@@ -22,7 +22,7 @@ export const ledger: Wallets.Wallet = {
   name: "Ledger",
   provider: Effect.succeed(provider),
 };
-export const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
+export const Sources = Wallets.all([Wallets.browser, Wallets.of([ledger])]);
 expectType<Same<typeof Sources, Layer.Layer<Wallets.Wallets>>>();
 expectType<Same<typeof Wallets.browser, Layer.Layer<Wallets.Wallets>>>();
 expectType<
@@ -101,7 +101,7 @@ export const remembered = Connection.remembered({
 });
 expectType<Same<typeof remembered, ReturnType<typeof Connection.layer>>>();
 // @ts-expect-error what storage held is the cookie
-Connection.remembered({ initial: { status: "disconnected" } });
+Connection.remembered({ initial: { _tag: "Disconnected" } });
 
 // --- the connection --------------------------------------------------------------
 
@@ -120,17 +120,17 @@ expectType<
 
 // What a page shows: the four states, told apart by `status`.
 export const shown = (state: Connection.State): Address.Address | string => {
-  switch (state.status) {
-    case "disconnected":
+  switch (state._tag) {
+    case "Disconnected":
       expectType<Same<typeof state.left, string | undefined>>();
       return "Connect";
-    case "connecting":
+    case "Connecting":
       return `Confirm in ${state.wallet}`;
-    case "reconnecting":
+    case "Reconnecting":
       // what storage held may have no account
       expectType<Same<typeof state.accounts, ReadonlyArray<Address.Address>>>();
       return state.accounts[0] ?? "Connect";
-    case "connected":
+    case "Connected":
       // a connection has one: the first needs no check
       expectType<
         Same<typeof state.accounts, readonly [Address.Address, ...Array<Address.Address>]>
@@ -178,9 +178,9 @@ expectType<
   Same<ReturnType<typeof Connection.fromCookie>, Connection.Disconnected | Connection.Reconnecting>
 >();
 // @ts-expect-error the page has to read the cookie: it is never HttpOnly
-Connection.toCookie({ status: "disconnected" }, { httpOnly: true });
+Connection.toCookie({ _tag: "Disconnected" }, { httpOnly: true });
 // @ts-expect-error the three values are in lowercase
-Connection.toCookie({ status: "disconnected" }, { sameSite: "Strict" });
+Connection.toCookie({ _tag: "Disconnected" }, { sameSite: "Strict" });
 
 expectType<Same<ReturnType<typeof Connection.toJson>, string>>();
 expectType<

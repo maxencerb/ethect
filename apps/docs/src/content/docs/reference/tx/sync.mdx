@@ -11,7 +11,7 @@ script or a bot with a key of its own, on a chain with fast blocks.
 
 ## Usage
 
-```ts title="pay.ts" {21}
+```ts title="pay.ts"
 import { Effect, Layer } from "effect";
 import { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -43,7 +43,7 @@ send goes the usual way, and only the debug log says so.
 
 For one send, pipe it after the verb, or give the key:
 
-```ts {5,8}
+```ts
 import { type Address, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
@@ -138,7 +138,7 @@ one send of a program.
   batch.
 - **An `Effect.timeout` around the send does not take the payment back,** as without `Tx.sync`. It may
   be paid, and your program has no hash of it. Do not send it again: on most nodes both are paid.
-  Put the limit [on the wait](#stop-waiting).
+  [`Tx.timeout`](/reference/tx/options/#timeout) gives you its `pending`.
 - **On some chains the receipt may come before its block is sealed.** The OP Stack can answer from a
   preconfirmation. Where it matters, ask for
   [`Tx.confirmations(2)`](/reference/tx/options/#confirmations).
@@ -151,7 +151,7 @@ one send of a program.
 Submit first, then limit the wait. Your program has the `pending` whatever happens, and can wait for it
 again:
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -159,7 +159,7 @@ const pay = <A, E>(call: Call.Call<A, E>) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(call);
     // the limit is on the wait: the send is not cut
-    return yield* Tx.wait(pending).pipe(Effect.timeout("10 seconds"));
+    return yield* Tx.wait(pending, { timeout: "10 seconds" });
   });
 ```
 

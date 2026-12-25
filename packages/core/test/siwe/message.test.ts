@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { createSiweMessage, parseSiweMessage } from "viem/siwe";
 import { Address } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
+import { cases } from "../harness/night.ts";
 import * as Vectors from "./vectors/index.ts";
 
 const alice = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" as Address.Address;
@@ -162,6 +163,54 @@ describe("Siwe.make", () => {
         assert.strictEqual(error._tag, "SiweMalformed");
         assert.strictEqual(error.field, field, JSON.stringify(fields));
       }
+    }),
+  );
+
+  it.effect("fails on a field that never came, or came as another kind of value", () =>
+    Effect.gen(function* () {
+      // What a page reads of an answer that is an error: `const { nonce } = await answer.json()`.
+      const answer = JSON.parse('{ "refused": "Too many requests", "at": "2026-01-31T12:00:00Z" }');
+      const never = yield* Effect.flip(Siwe.make({ ...least, nonce: answer.nonce }));
+      assert.strictEqual(
+        never.message,
+        "The nonce of a sign-in message is 8 letters and digits or more: got undefined",
+      );
+      const wrong: ReadonlyArray<readonly [Siwe.Malformed["field"], ReadonlyArray<unknown>]> = [
+        ["domain", [undefined, null, 1]],
+        ["address", [undefined, null, 1, ""]],
+        ["uri", [undefined, null, new URL("https://example.com")]],
+        ["chainId", [undefined, null, {}]],
+        ["nonce", [undefined, null, 12_345_678, {}]],
+        ["statement", [1, {}]],
+        ["scheme", [1]],
+        ["requestId", [42]],
+        ["resources", ["https://example.com", [undefined], [1]]],
+        ["issuedAt", [answer.at, new Date()]],
+        ["expirationTime", [answer.at, new Date()]],
+        ["notBefore", [answer.at]],
+      ];
+      for (const [field, values] of wrong) {
+        for (const value of values) {
+          const error = yield* Effect.flip(Siwe.make({ ...least, [field]: value }));
+          assert.instanceOf(error, Siwe.Malformed);
+          assert.strictEqual(error.field, field, `${field} ${typeof value}`);
+        }
+      }
+    }),
+  );
+
+  it.effect("refuses an address whose checksum is wrong, and takes it in any other case", () =>
+    Effect.gen(function* () {
+      const checksummed = Address.checksum(alice);
+      const typo = checksummed.replace("C02a", "c02A") as Address.Address;
+      const error = yield* Effect.flip(Siwe.make({ ...least, address: typo }));
+      assert.strictEqual(error.field, "address");
+      const { text } = yield* Siwe.make(least);
+      const same = yield* Siwe.make({
+        ...least,
+        address: checksummed as string as Address.Address,
+      });
+      assert.strictEqual(same.text, text);
     }),
   );
 
@@ -368,6 +417,6 @@ describe("Siwe, beside viem and the reference", () => {
         },
       );
     },
-    { arbitrary: { runs: 1_000 } },
+    { arbitrary: { runs: cases({ day: 100, night: 10_000 }) } },
   );
 });

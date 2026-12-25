@@ -8,9 +8,12 @@ import { Case, NonceLock, Phase, Request, Requests, Trace } from '~/components/d
 How a local signer hands out nonces, and how many transactions of an account may be on their
 way at once.
 
+**One transaction of an account is sent at a time, also with `concurrency: 20`.** The next one waits
+until the node took the one before it. [`Signer.Nonces.pipelined`](#pipelined) sends several at once.
+
 ## Usage
 
-```ts {7,12-14}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -23,7 +26,7 @@ const Script = Layer.unwrap(Effect.map(key, (key) => Signer.privateKey(key)));
 const Bot = Layer.unwrap(
   Effect.map(key, (key) =>
     Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
     }),
   ),
 );
@@ -64,19 +67,8 @@ becomes of that nonce.
 - **"already known" is checked too.** Nethermind says it, until the next block, of a
   transaction it has just refused.
 
-### In words, not in codes
-
-A node says "nonce too low" and "already known" in the message of its error, and each client
-has its own words. They are read in one place, as whole words in any case.
-
-| Client | "nonce too low" | "already known" |
-| --- | --- | --- |
-| Geth | `nonce too low: next nonce 334, tx nonce 0` | `already known` |
-| reth | `nonce too low: next nonce 11821, tx nonce 0` | `already known` |
-| Erigon | `INTERNAL_ERROR: nonce too low` | `INTERNAL_ERROR: existing txn with same hash`, `ALREADY_EXISTS: already known` |
-| Nethermind | `nonce too low`, once `OldNonce` | `already known`, once `AlreadyKnown` |
-| Besu | `Nonce too low` | `Known transaction` |
-| anvil | `nonce too low` | `transaction already imported` |
+Each client writes "nonce too low" and "already known" in words of its own. Those of Geth, reth,
+Erigon, Nethermind, Besu and anvil are known.
 
 ### A refusal, or no answer
 
@@ -98,7 +90,8 @@ still runs. The transaction may then be on its way.
 ### A send that is cut
 
 An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left, before the node
-answered. Your program has no hash of it, and the node may have it. The next send asks for it by its hash
+answered. [`Tx.timeout`](/reference/tx/options/#timeout) gives your program its `pending`. With the
+others it has no hash of it, and the node may have it. The next send asks for it by its hash
 (`eth_getTransactionByHash`), beside the count of the account:
 
 | The node | The nonce |
@@ -116,7 +109,7 @@ cut in the middle, or one sent with [`pipelined`](#pipelined), cut while a nonce
 
 **Either way, do not send the payment again yourself.** On most nodes both are paid: the first one
 is there, and the second one takes the next nonce. To stop waiting without losing the transaction,
-put the limit [on the wait](/reference/tx/sync/#stop-waiting).
+use [`Tx.timeout`](/reference/tx/options/#timeout).
 
 With a [`Tx.Broadcast`](/reference/tx/broadcast/) that is private, the node never shows what was cut. Its
 nonce goes to the next send after three seconds, and only one of the two is mined.
@@ -193,7 +186,7 @@ transaction is signed and handed to the node, and not while it is mined.
 - The cost is one transaction per round trip to the node: about twenty a second at 50 ms. A
   KMS signs inside the lock, so it is slower.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 
@@ -209,7 +202,11 @@ const payAll = (recipients: ReadonlyArray<Address.Address>) =>
 `Signer.Nonces.pipelined(options)` gives a strategy that lets up to `inFlight` sends of an
 account run at once. The lock covers only taking the number.
 
-```ts {3-4}
+**A refused transaction can leave a hole: a nonce that nothing has, with accepted transactions above
+it.** None of those is mined until something takes it. `gap` says what happens when no send is left to
+take it, and it has no default: `"fill"` costs gas.
+
+```ts
 import { Signer } from "@ethect/core";
 
 const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
@@ -217,18 +214,21 @@ const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
 });
 ```
 
-- **A refused nonce leaves a hole.** Transactions above it may be accepted already: a node
-  mines none of them until the hole is taken. The next send takes the lowest hole first.
-- **A hole nothing came to take is filled.** When no send is left and accepted transactions
-  wait behind a hole, an empty transaction is sent to the account itself at that nonce, and a
-  warning is logged. It costs the gas of a transfer.
+| `gap` | A hole that no send is left to take | It costs |
+| --- | --- | --- |
+| `"fill"` | an empty transaction of the account to itself takes it, and a warning is logged | the gas of a transfer |
+| `"leave"` | stays. What is above it waits until you send again, or [at that nonce](#a-missing-nonce) | nothing |
+
+- **The next send takes the lowest hole first**, with either.
+- **With `"fill"`, the last send gives its pending once the hole is filled.** The node has its transaction by then.
+  With a node that does not answer, that is up to two minutes later.
 
 ### Parameters
 
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `options.inFlight` | `number` | How many sends of an account may be on their way at once. At least 1. |
-| `options.gap` (optional) | `"fill" \| "leave"` | What to do with a hole nothing came to take. `"fill"`, the default, sends an empty transaction to self at that nonce. `"leave"` does nothing: the transactions above it wait until you send at that nonce. |
+| `options.gap` | `"fill" \| "leave"` | What to do with a hole that no send is left to take. |
 
 ### Returns
 
@@ -258,7 +258,7 @@ was cancelled: the cancel takes `n`, and the authorization is for `n + 1`.
 sent for an account, on the chain of the transport in context. The next nonce is the node's count,
 even below what was handed out.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { type Address, type Hex, Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -322,7 +322,7 @@ Two processes on one key each have a counter. A send that asks for its fees sees
 one sent, and goes on after it. Two sends at the same moment take the same nonce. Write a
 strategy that shares one counter: a row lock in a database does it.
 
-```ts {14-16,19}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -356,7 +356,7 @@ again all the same, and a missing nonce is a warning in the log, never a failure
 Your program can call `use` of a built-in strategy too, to sign at the next nonce and send the bytes
 on its own.
 
-```ts {21-29}
+```ts
 import { Effect } from "effect";
 import {
   type Address,
@@ -413,6 +413,9 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
 - **One counter per transport, chain and account.** The same key on two chains has two
   counters. So has the same key on two nodes of one chain, such as a fork and the chain it
   forks.
+- **Do not send from one key through two transports of a chain at once.** Both can take the same
+  nonce. The node refuses the second payment with `ReplacementUnderpriced`, or, when it pays enough
+  more, puts it in the place of the first: that one is never made, and its wait ends in a `TxDropped`.
 - **The built-in strategies share their counters.** Two signers of the same account, on the
   same transport, hand out one sequence of nonces.
 - **The count is not read before a send that has nothing else to ask.** It is on the first use,
@@ -473,7 +476,7 @@ Only the `Transport` in context is asked.
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again</Request>
     <Request to="program" method="send(nonce)">once more</Request>
   </Phase>
-  <Phase when="pipelined, a hole nothing came to take">
+  <Phase when='with `gap: "fill"`, a hole that no send is left to take'>
     <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas, eth_estimateGas'>the fees, and the gas of a transfer to self</Request>
     <Request to="node" method="eth_sendRawTransaction(an empty transaction to self)">through `Tx.Broadcast`</Request>
   </Phase>

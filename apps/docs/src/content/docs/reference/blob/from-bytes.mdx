@@ -9,7 +9,7 @@ Writes bytes as blobs, as many as they take. [`Blob.toBytes`](#tobytes) reads th
 
 ## Usage
 
-```ts {3-5}
+```ts
 import { Blob } from "@ethect/core";
 
 const blobs = Blob.fromBytes(
@@ -38,7 +38,7 @@ Any bytes. No bytes at all are one blob, which says that it is empty.
 
 `Blob.toBytes(blobs)` gives the bytes back.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 
@@ -65,7 +65,7 @@ The same as a `Result`, for code that is not inside an `Effect`.
 `Blob.gasPerBlob` is `131_072n`: the gas of one blob, whatever it holds.
 [`Eth.blobBaseFee`](/rpc/eth/fees/#blobbasefee) gives the price of a unit.
 
-```ts {4}
+```ts
 import { Blob } from "@ethect/core";
 
 const wei = (blobs: ReadonlyArray<unknown>, price: bigint) =>

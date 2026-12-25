@@ -7,7 +7,7 @@ Returns the number of the most recent block the node has.
 
 ## Usage
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -28,7 +28,7 @@ transport out.
 Subtract the block a transaction was mined in from the head to know how many blocks confirm
 it.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -49,11 +49,11 @@ A transaction mined in block `1n` has `3n` confirmations when the head is `3n`.
 
 To read the latest block you do not need its number first: name it with the `"latest"` tag.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const latest = Eth.getBlockByNumber("latest", false).pipe(
+const latest = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 ```

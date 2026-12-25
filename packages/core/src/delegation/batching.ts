@@ -13,32 +13,45 @@
  *     that of the delegate                       a transaction to itself
  *     none                                       the same, and it delegates in it, once
  *     anything else                              TxUnsupported Atomic. It is not replaced
- *   a delegation of the account is on its way    it delegates again: the code may change before
- *                                                the batch is mined
- *   the delegate, once per chain                 eth_call of supportsExecutionMode for ERC-7821,
- *                                                eth_getCode for any other
+ *   a delegation of the account is on its way,   it delegates again: the code may change before
+ *   or this signer revoked the last one          the batch is mined, or the node may be behind
+ *   the last change of this signer was to        TxUnsupported Atomic, as for one it runs already,
+ *   another contract                             mined or not
+ *   the delegate, once per chain                 beside the code of the account: eth_call of
+ *                                                supportsExecutionMode for ERC-7821, eth_getCode
+ *                                                for any other. No code: twice more, half a second
+ *                                                apart, since a node may be behind
  * ```
  *
  * What it refuses with `Atomic`, `Tx.send` sends as one transaction per call under `"auto"`.
+ *
+ * Nothing this signer sends changes the code of the account between the moment a batch reads it and
+ * the moment the batch is mined: see `turns.ts`.
  */
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, Result } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
 import { listed } from "../internal/fields.ts";
+import { leaves, relaying } from "../internal/limit.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { Reverted } from "../signer/Estimate.ts";
+import { ownOf } from "../signer/local/authorizations.ts";
 import * as Counter from "../signer/local/counter.ts";
 import { failed, hashed } from "../signer/local/signs.ts";
+import * as Refusals from "../signer/refusals.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
+import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
+import type * as Tx from "../tx/Tx.ts";
 import { encoded, opened, SUPPORTS, YES } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
 import { delegating } from "./request.ts";
+import * as Turns from "./turns.ts";
 
 type Request = Parameters<Sender["Service"]["submit"]>[0];
 
@@ -47,12 +60,16 @@ const refused = (message: string) => new TxUnsupported({ reason: { _tag: "Atomic
 /**
  * Why calls cannot be one transaction of the account to itself, before the chain is asked anything.
  */
-const problemOf = ({ calls, delegate }: Request, to: Delegate): string | undefined => {
+const problemOf = (
+  { calls }: Request,
+  to: Delegate,
+  change: Turns.Change | undefined,
+): string | undefined => {
   if (calls.some((call) => call.to === Address.zero)) {
     return "A call to the zero address cannot be one of several calls run as one: many accounts read it as a call to themselves";
   }
-  return delegate !== undefined && delegate.address !== to.address
-    ? `The calls would run through ${to.address}, and the account is asked to delegate to ${delegate.address}`
+  return change !== undefined && change.delegate !== to.address
+    ? `The calls would run through ${to.address}, and the account is asked to delegate to ${change.delegate}`
     : undefined;
 };
 
@@ -80,8 +97,15 @@ const encodable = (calls: ReadonlyArray<Call.Encoded>, chainId: number) =>
 /** Whether an account can run a call: a deployment has no `to`. */
 const isExecution = (call: Call.Encoded): call is Execution => call.to !== undefined;
 
+/** A pending whose calls one transaction carries. */
+const together = (pending: Tx.Pending): Tx.Pending =>
+  pending._tag === "Transactions" ? { ...pending, atomic: true } : pending;
+
+/** What the sender says of a call it sends as it is given. */
+const itsOwn = relaying((left) => left);
+
 /** What an account that has code of its own, and not that of the delegate, says. */
-const taken = (from: Address.Address, code: `0x${string}`, { address }: Delegate) =>
+const taken = (from: Address.Address, code: Hex.Hex, { address }: Delegate) =>
   refused(
     Option.match(fromCode(code), {
       onNone: () => `${from} is a contract: it runs no batch through ${address}`,
@@ -89,6 +113,24 @@ const taken = (from: Address.Address, code: `0x${string}`, { address }: Delegate
         `${from} delegates to ${other} already, and not to ${address}: it is left as it is, since it may hold state and owners of its own. Tx.delegate or Delegation.set replaces it`,
     }),
   );
+
+/**
+ * The contract a request has the account take, by `Tx.delegate` or by an authorization in its
+ * fields: the last one counts.
+ */
+const changeIn = ({ from, chainId, delegate, fields }: Request): Turns.Change | undefined => {
+  const all = [fields].flat();
+  for (const index of [...all.keys()].reverse()) {
+    const { [index]: each = {} } = all;
+    const { nonce } = each;
+    // `Tx.delegate` signs after those of the first transaction
+    if (index === 0 && delegate !== undefined) break;
+    // what is wrong with a list is said by the signer
+    const own = Result.getOrElse(ownOf(from, chainId, each), () => []).at(-1);
+    if (own !== undefined) return { delegate: own.address, index, nonce };
+  }
+  return delegate && { delegate: delegate.address, index: 0, nonce: all[0]?.nonce };
+};
 
 /** The sender, with its batches run by the account through `delegate`. */
 const through = (
@@ -99,26 +141,37 @@ const through = (
   const holds = (account: Address.Address) =>
     Effect.map(authorizer.accounts, (accounts) => accounts.includes(account));
 
-  /** Whether the account runs the code of the delegate already. One that runs other code fails. */
-  const runs = Effect.fnUntraced(function* (from: Address.Address) {
-    const code = yield* ask(getCode(from, "latest"));
-    if (code.toLowerCase() === toCode(delegate.address)) return true;
-    return code === "0x" ? false : yield* taken(from, code, delegate);
-  });
-
   /** What the account takes the code of in the transaction: nothing when it runs it already. */
   const delegation = Effect.fnUntraced(function* ({ from, chainId, delegate: asked }: Request) {
     // `Tx.delegate` to the same contract: it is taken again, whatever the account runs
     if (asked !== undefined) return asked;
-    // and so it is while the account may lose it: a call to an account without code succeeds
-    const changes = yield* Effect.flatMap(Counter.of(from, chainId), Counter.delegates);
-    return !changes && (yield* runs(from))
-      ? undefined
-      : delegating(authorizer, delegate.address)(from, chainId);
+    const counter = yield* Counter.of(from, chainId);
+    // it is taken again while the account may lose it: a call to an account without code succeeds
+    const changes = yield* Counter.delegates(counter);
+    const last = Turns.last(counter);
+    // of its own changes this signer knows more than a node, which may be behind. Once mined, one
+    // to the delegate is asked about all the same: another device may have the key
+    const isKnown = last !== undefined && (changes || last !== delegate.address);
+    const code = isKnown ? toCode(last) : yield* ask(getCode(from, "latest"));
+    const runs = code.toLowerCase() === toCode(delegate.address);
+    if (!runs && code !== "0x") return yield* taken(from, code, delegate);
+    return runs && !changes ? undefined : delegating(authorizer, delegate.address)(from, chainId);
+  });
+
+  /** Sends one call of the account to itself, in which it takes the code of the delegate if asked. */
+  const carried = Effect.fnUntraced(function* (request: Request, asked: Request["delegate"]) {
+    const takes = asked !== undefined;
+    return yield* Turns.batched(
+      yield* Counter.of(request.from, request.chainId),
+      { delegate: delegate.address, takes },
+      sender.submit(takes ? { ...request, delegate: asked } : request),
+    );
   });
 
   /** The chains where the delegate was found: it is asked for once on each. */
   const found = new Set<number>();
+  /** Those where it was not: it is not waited for again. */
+  const missed = new Set<number>();
 
   /**
    * Whether the delegate runs what it is sent. Many contracts take a function they do not have
@@ -127,24 +180,31 @@ const through = (
   const able = Effect.fnUntraced(function* (chainId: number, data: Hex.Hex) {
     if (found.has(chainId)) return;
     const { address: to } = delegate;
-    if (data.startsWith(SUPPORTS.function)) {
-      const answer = yield* ask(call({ to, data: SUPPORTS.data }, "latest")).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed("0x")),
-      );
-      if (answer !== YES) {
-        return yield* refused(
-          `${to} on chain ${chainId} does not say that it runs a batch sent to execute(bytes32,bytes) (ERC-7821): supportsExecutionMode(bytes32) is not there, or says no. An account that delegates to it could run nothing and succeed`,
+    const isAsked = data.startsWith(SUPPORTS.function);
+    /** `undefined`: nothing answers there, or not yet. */
+    const answer: Effect.Effect<boolean | undefined, Transport.Error, Transport.Transport> = isAsked
+      ? ask(call({ to, data: SUPPORTS.data }, "latest")).pipe(
+          Effect.map((said) => (said === "0x" ? undefined : said === YES)),
+          Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),
+        )
+      : Effect.map(ask(getCode(to, "latest")), (code) =>
+          code === "0x" ? undefined : Option.isNone(fromCode(code)),
         );
-      }
-    } else {
-      const code = yield* ask(getCode(to, "latest"));
-      if (code === "0x" || Option.isSome(fromCode(code))) {
-        return yield* refused(
-          `There is no contract at ${to} on chain ${chainId}: an account that delegates to it would run nothing`,
-        );
-      }
+    let runs = yield* answer;
+    // a node behind the others does not have the contract yet
+    for (let left = missed.has(chainId) ? 0 : 2; runs === undefined && left > 0; left--) {
+      runs = yield* Effect.delay(answer, "500 millis");
     }
-    found.add(chainId);
+    if (runs) {
+      found.add(chainId);
+      return;
+    }
+    missed.add(chainId);
+    return yield* refused(
+      isAsked
+        ? `${to} on chain ${chainId} does not say that it runs a batch sent to execute(bytes32,bytes) (ERC-7821): supportsExecutionMode(bytes32) is not there, or says no. An account that delegates to it could run nothing and succeed`
+        : `There is no contract at ${to} on chain ${chainId}: an account that delegates to it would run nothing`,
+    );
   });
 
   /** The call of the account to itself that runs these calls. */
@@ -159,12 +219,11 @@ const through = (
    */
   const itself = Effect.fnUntraced(function* (request: Request, call: Execution) {
     const asked = yield* delegation(request);
-    if (asked === undefined) return yield* sender.submit(request);
-    yield* able(request.chainId, yield* asOne([call]));
-    return yield* sender.submit({ ...request, delegate: asked });
+    if (asked !== undefined) yield* able(request.chainId, yield* asOne([call]));
+    return yield* itsOwn(carried(request, asked));
   });
 
-  const batch = Effect.fnUntraced(function* (request: Request) {
+  const batch = Effect.fnUntraced(function* (request: Request, change: Turns.Change | undefined) {
     const listing = listed(request.fields);
     if (listing !== undefined) return yield* listing;
     const { calls, chainId } = request;
@@ -173,26 +232,33 @@ const through = (
         "A deployment cannot be one of several calls run as one: an account calls, and creates no contract",
       );
     }
-    const problem = problemOf(request, delegate);
+    const problem = problemOf(request, delegate, change);
     if (problem !== undefined) return yield* refused(problem);
     yield* encodable(calls, chainId);
     const data = yield* asOne(calls);
-    const asked = yield* delegation(request);
-    yield* able(chainId, data);
+    // asked together, and what the account runs is said first
+    const [own, contract] = yield* Effect.all(
+      [Effect.exit(delegation(request)), Effect.exit(able(chainId, data))],
+      { concurrency: "unbounded" },
+    );
+    const asked = yield* own;
+    yield* contract;
     const itself: Call.Encoded = { to: request.from, data, value: 0n };
-    const pending = yield* sender
-      .submit({ ...request, calls: [itself], ...(asked !== undefined && { delegate: asked }) })
-      .pipe(
-        Effect.catchTag("EstimateReverted", ({ data: returned = "0x", cause }) =>
-          Effect.fail(new Reverted({ ...opened(data, returned), ...(cause && { cause }) })),
-        ),
-        // the node leaves the authorization out: the calls may still go one by one
-        Effect.catchIf(
-          (error) => error instanceof TxUnsupported && error.reason._tag === "Gas",
-          ({ message }) => Effect.fail(refused(message)),
-        ),
-      );
-    return pending._tag === "Transactions" ? { ...pending, atomic: true as const } : pending;
+    const pending = yield* carried({ ...request, calls: [itself] }, asked).pipe(
+      relaying((left) => (left === "unnamed" ? left : together(left))),
+      Effect.catchTag("EstimateReverted", ({ data: returned = "0x", cause }) =>
+        Effect.fail(new Reverted({ ...opened(data, returned), ...(cause && { cause }) })),
+      ),
+      // the node leaves the authorization out, or takes none: the calls may still go one by one
+      Effect.catchIf(
+        (error) =>
+          error instanceof TxUnsupported
+            ? error.reason._tag === "Gas"
+            : Refusals.isWithoutDelegation(error),
+        ({ message }) => Effect.fail(refused(message)),
+      ),
+    );
+    return together(pending);
   });
 
   return {
@@ -203,17 +269,33 @@ const through = (
         holds ? { ...can, atomic: "supported" as const } : can,
       ),
     submit: (request) => {
-      const { atomic, calls, from } = request;
+      const { atomic, calls, chainId, from } = request;
       const [first] = calls;
       const isItself = first?.to === from && first.data !== "0x";
-      // `Tx.delegate` around one call says what the account runs
-      if (calls.length > 1 ? !atomic : !isItself || request.delegate !== undefined) {
-        return sender.submit(request);
+      const change = changeIn(request);
+      const inTurn = (sending: ReturnType<Sender["Service"]["submit"]>) =>
+        Effect.flatMap(Counter.of(from, chainId), (counter) =>
+          change === undefined
+            ? Turns.running(counter, sending)
+            : Turns.changing(counter, change, sending),
+        );
+      // one call that names what the account runs is sent as it is
+      if (calls.length > 1 ? !atomic : !isItself || change !== undefined) {
+        const sending = sender.submit(request);
+        return change === undefined ? sending : inTurn(sending);
       }
-      return Effect.flatMap(holds(from), (holds) => {
-        if (!holds) return sender.submit(request);
-        return calls.length > 1 ? batch(request) : itself(request, { ...first!, to: from });
-      });
+      return Effect.flatMap(holds(from), (holds) =>
+        !holds
+          ? sender.submit(request)
+          : Effect.andThen(
+              leaves("nothing"),
+              inTurn(
+                calls.length > 1
+                  ? batch(request, change)
+                  : itself(request, { ...first!, to: from }),
+              ),
+            ),
+      );
     },
   };
 };

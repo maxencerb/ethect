@@ -39,6 +39,7 @@ const connected = Effect.gen(function* () {
   } = {};
   const own: Relay.Relay["Service"] = {
     id: Effect.suspend(() => broken.id ?? relay.id),
+    state: relay.state,
     publish: (message) => (broken.publish ?? relay.publish)(message),
     subscribe: (topic, receive) => (broken.subscribe ?? relay.subscribe)(topic, receive),
     refresh: relay.refresh,
@@ -172,6 +173,24 @@ describe("a payment that went out", () => {
       assert.deepStrictEqual(failure(error).data, { _tag: error._tag, reason: error.reason });
     }
   });
+
+  it.effect("carries the `timeout` of `Tx.send` to the phone, and is lost once it is over", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* connected;
+      const sending = yield* Tx.send({ to: bob, value: 1n }, { timeout: "1 minute" }).pipe(
+        Effect.provide(session.signer),
+        Transport.on(1),
+        Effect.provide(scripted({}).layer),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      assert.strictEqual((yield* wallet.next).expiryTimestamp, 60);
+      yield* TestClock.adjust("1 minute");
+      const error = yield* Fiber.join(sending);
+      assert(error._tag === "TxLost");
+      assert.strictEqual(error.reason._tag, "TimedOut");
+    }),
+  );
 
   it.effect("is lost when the wallet does not answer, whatever the relay said of it", () =>
     Effect.gen(function* () {

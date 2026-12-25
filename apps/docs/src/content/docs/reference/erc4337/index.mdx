@@ -9,9 +9,9 @@ import { OperationPath } from '~/components/docs';
 `Signer.signMessage` then work as they do with a key or a wallet. The
 [guide](/guides/smart-accounts/) builds an app with it.
 
-```ts title="treasury.ts" {12-14}
+```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
-import { Signer, Transport } from "@ethect/core";
+import { SignOnly, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 
@@ -21,7 +21,7 @@ export const Treasury = Layer.unwrap(
     const service = base.pipe(Transport.http(url));
     return SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
       Layer.provide([
-        Signer.privateKey(yield* Config.Redacted("OWNER_KEY")), // who signs
+        SignOnly.privateKey(yield* Config.Redacted("OWNER_KEY")), // who signs
         Paymaster.layer(service), // who pays
         Bundler.layer(service), // who sends
       ]),
@@ -31,7 +31,7 @@ export const Treasury = Layer.unwrap(
 );
 ```
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Treasury } from "./treasury";
@@ -84,8 +84,11 @@ of the `gasless` example does the three steps.
 ## What your bundle holds
 
 The entry point is separate from `@ethect/core`: an app with no smart account ships nothing of
-it. A program ships the one account it names. Next to a program that sends with a key, a smart
-account owned by that key adds 14 kB, minified and gzipped with rolldown.
+it. A program ships the one account it names.
+
+A program that sends from a sponsored account weighs 3 kB more than one that sends with a key,
+minified and gzipped with rolldown. That is with an owner that only signs, from
+[`SignOnly`](/reference/sign-only/): with `Signer.privateKey` it is 14 kB more.
 
 With esbuild, import each module by its own path to get the same: see
 [Bundle size](/getting-started/bundle-size/).

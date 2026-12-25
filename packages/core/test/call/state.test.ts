@@ -26,7 +26,7 @@ describe("the state of the chain, as calls", () => {
   it.effect("is a call of a getter of Multicall3, which says the state it reads", () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<
-        readonly [Call.Read<unknown>, string, ReadonlyArray<unknown>, Call.Request["state"]]
+        readonly [Call.Read<unknown>, string, ReadonlyArray<unknown>, object]
       > = [
         [Call.blockNumber, "getBlockNumber", [], { _tag: "blockNumber" }],
         [Call.timestamp, "getCurrentBlockTimestamp", [], { _tag: "timestamp" }],
@@ -45,7 +45,10 @@ describe("the state of the chain, as calls", () => {
           value: 0n,
         });
         yield* call.pipe(reader.provide);
-        assert.deepStrictEqual(reader.requests.at(-1)?.state, state, functionName);
+        const { reads, ...said } = reader.requests.at(-1)!.state!;
+        assert.deepStrictEqual(said, state, functionName);
+        // and brings what reads it
+        assert.isFunction(reads.plain);
       }
       assert.lengthOf(reader.requests, 7);
     }),

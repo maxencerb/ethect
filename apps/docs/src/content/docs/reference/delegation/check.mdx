@@ -10,22 +10,18 @@ the transaction that carries it.
 
 ## Usage
 
-```ts {15}
-import { Data, Effect } from "effect";
+```ts
+import { Effect } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import type { Authorization } from "@ethect/core/rpc";
-
-class NotOurContract extends Data.TaggedError("NotOurContract")<{}> {}
 
 /** Pays for the delegation of an account that signed it. */
 const sponsor = (authorization: Authorization.Authorization) =>
   Effect.gen(function* () {
-    // whoever signs chooses the contract: pay for the one you know
-    if (authorization.address !== Delegation.simple7702.address) {
-      return yield* new NotOurContract();
-    }
-    // the account that signed
-    const account = yield* Delegation.check(authorization);
+    // the account that signed. It chose the contract: pay for the one you know
+    const account = yield* Delegation.check(authorization, {
+      delegate: Delegation.simple7702.address,
+    });
     yield* Tx.send(
       { to: Address.zero },
       { fields: { authorizationList: [authorization] } },
@@ -39,9 +35,12 @@ const sponsor = (authorization: Authorization.Authorization) =>
 A chain passes over an authorization it does not take. The transaction is mined, says
 `"success"`, and the account runs no code. `check` finds it first.
 
+A server that anyone can call pays once for each authorization:
+[Pay for another account](/guides/batch-from-a-key/#pay-for-another-account) shows how.
+
 ### Say why
 
-```ts {7-12}
+```ts
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 import type { Authorization } from "@ethect/core/rpc";
@@ -71,6 +70,15 @@ The account that signed.
 
 What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives.
 
+### options.delegate
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+The contract the authorization has to be for. One for another contract fails with the reason
+`Delegate`, and no node is asked. `Address.zero` takes only one by which the account stops.
+
+It is required once you give options. Without options, any contract passes.
+
 ## Skipped
 
 - **Type:** `Delegation.Skipped`. Its `_tag` is `"DelegationSkipped"`
@@ -78,6 +86,7 @@ What [`Signer.signAuthorization`](/reference/signer/sign-authorization/) gives.
 | `reason` | The chain would pass over it because |
 | --- | --- |
 | `Signature` | the signature is not valid |
+| `Delegate` | it would not: it is for another contract than [`options.delegate`](#optionsdelegate) |
 | `Chain` | it is for another chain |
 | `Code` | the account is a contract |
 | `Nonce` | the account is not at that nonce: it has sent something since, or not enough yet |
@@ -90,6 +99,8 @@ server.
 
 - **It is right for now.** A transaction of the account changes its nonce, and the
   authorization is then good for nothing.
+- **It does not look at the contract.** Whether there is one at the address, and what it does, is
+  for you to know: name the one you expect with `options.delegate`.
 - **An account that delegates already passes.** The chain replaces the contract.
 - **For the account that sends the transaction, use [`Tx.delegate`](/reference/tx/options/#delegate).**
   It signs for one nonce further, and `check` would call its nonce wrong.
@@ -99,7 +110,7 @@ server.
 
 | Error | When |
 | --- | --- |
-| [`Delegation.Skipped`](#skipped) | the chain would pass over it |
+| [`Delegation.Skipped`](#skipped) | the chain would pass over it, or it is for another contract |
 | `RpcError`, `TransportError` | the node refused, or did not answer |
 
 ## digest
@@ -107,7 +118,7 @@ server.
 `Delegation.digest(authorization)` is the hash an account signs to authorize:
 `keccak256(0x05 ‖ rlp([chainId, address, nonce]))`. It is for a signer of your own.
 
-```ts {4}
+```ts
 import { Delegation } from "@ethect/core";
 
 const { address } = Delegation.simple7702;
@@ -123,7 +134,7 @@ const digest = Delegation.digest({ chainId: 1, address, nonce: 7 });
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-5}
+```ts
 import { Result } from "effect";
 import { Delegation, type Signer } from "@ethect/core";
 
@@ -136,7 +147,7 @@ const digestOf = (unsigned: Signer.UnsignedAuthorization) =>
 <Trace />
 
 <Requests>
-  <Request to="program">the account is recovered from the signature</Request>
+  <Request to="program">the account is recovered from the signature, and the contract is compared with `options.delegate`</Request>
   <Request to="node" method="eth_chainId">for a transport provided without a chain, once. The transport of a chain is not asked</Request>
   <Request to="node" method='eth_getCode(account, "latest")'>sent together with the next one</Request>
   <Request to="node" method='eth_getTransactionCount(account, "latest")'>its nonce</Request>

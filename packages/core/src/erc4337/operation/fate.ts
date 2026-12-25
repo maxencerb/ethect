@@ -12,22 +12,26 @@
  * eth_getLogs(UserOperationEvent, sender)   used by this operation             → ran, and where
  *                                           used by another one                → over, and where
  *                                           used, and nobody says by whom      → open
- *                                           refused, or not answered           → open
+ *                                           refused, or not answered           → open, and why
  * ```
+ *
+ * Of an operation whose hash alone is known, nothing but the last request is asked.
  *
  * "over" is what lets a program sign its calls again, so it takes a proof that a reorganization does
  * not undo. It names the transaction that is one, for a wait to follow as deep as it is asked, or
  * it is 10 blocks deep. A node whose logs come after its state, one that refuses so many blocks at
  * once, and an account that used its nonce by hand (`incrementNonce` logs nothing) prove nothing.
  */
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { getLogs } from "../../rpc/namespaces/eth/filters.ts";
+import { isTransient } from "../../transport/failures.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { isUnasked } from "../../signer/refusals.ts";
 import { SETTLED } from "../../tx/wait/signs.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
 import { DEPLOYED, nonceIn, RAN } from "./logs.ts";
@@ -37,22 +41,38 @@ import { isDeployed, nonceOf } from "./reads.ts";
 export interface Given {
   readonly entryPoint: EntryPoint;
   readonly sender: Address.Address;
-  readonly nonce: bigint;
+  /** Left out when its hash is all that is known of it: what is looked for is whether it ran. */
+  readonly nonce?: bigint | undefined;
   readonly hash: Hash.Hash;
-  /** Where to look for it: the last block before it was given, or the last one looked at. */
-  readonly since: bigint;
+  /**
+   * Where to look for it: the last block before it was given, or the last one looked at. Left out,
+   * the last one there is.
+   */
+  readonly since?: bigint | undefined;
   /** Whether it carries the factory of its account. */
   readonly deploys: boolean;
   /**
    * How many blocks below `since` its nonce may have been used in: the event is looked for from
    * each in turn, until one has it. {@link REORGANIZED} alone when it was given after `since`.
    */
-  readonly reaches?: ReadonlyArray<bigint>;
+  readonly reaches?: ReadonlyArray<bigint> | undefined;
+}
+
+/** Why the node did not say which operation used the nonce. */
+export interface Unread {
+  /** What it was asked. */
+  readonly method: string;
+  readonly why: Error;
+  /** It does not take the question, and would not the next time. Else it may answer in a moment. */
+  readonly isRefused: boolean;
 }
 
 export type Fate =
-  /** `seen`: its nonce is used, and no block up to that one says by whom. */
-  | { readonly _tag: "open"; readonly seen?: bigint }
+  /**
+   * `seen`: no block up to that one says that it ran, or what used its nonce. `unread`: the node did
+   * not say it, so it may be in a block.
+   */
+  | { readonly _tag: "open"; readonly seen?: bigint; readonly unread?: Unread }
   /**
    * Its account is there without it, and not for long: it is refused, and runs all the same if a
    * reorganization takes that away.
@@ -77,9 +97,26 @@ const REORGANIZED = 64n;
 
 /**
  * The same for an operation that was prepared nobody knows when: a person may have been asked for a
- * long time. A node that refuses one of them is asked no more.
+ * long time, or a page is opened again. A node that refuses one of them is asked no more.
  */
 export const FURTHER: ReadonlyArray<bigint> = [REORGANIZED, 1_000n, 10_000n];
+
+/** What says nothing of the question: the node is over a limit, or broken. */
+const passing: ReadonlySet<string> = new Set(["RateLimited", "LimitExceeded", "InternalError"]);
+
+/** Whether a node refuses to look for the logs, and would the next time: it takes fewer blocks. */
+const isRefused = (why: Error): boolean =>
+  isUnasked(why, getLogs.method) ||
+  (why._tag === "RpcError" && !isTransient(why) && !passing.has(why.reason._tag));
+
+const unread = (method: string, why: Error): Extract<Fate, { _tag: "open" }> => ({
+  _tag: "open",
+  unread: { method, why, isRefused: isRefused(why) },
+});
+
+/** What a node that did not say failed at, in words. */
+export const unreadBecause = ({ method, why }: Unread): string =>
+  `the node did not say whether it ran: ${method} failed with "${why.message}"`;
 
 /** The topic of an address: a word. */
 const topicOf = (address: Address.Address): Hash.Hash =>
@@ -106,7 +143,10 @@ const toldBy = (
       const usesNonce = event === RAN;
       const told = logs.flatMap(({ blockNumber: at, data, removed, topics, transactionHash: by }) =>
         // a node may still have the logs of a block that a reorganization took away
-        removed !== true && at !== null && by !== null && (!usesNonce || nonceIn(data) === nonce)
+        removed !== true &&
+        at !== null &&
+        by !== null &&
+        (topics[1] === hash || !usesNonce || nonceIn(data) === nonce)
           ? [{ by, at, isOwn: topics[1] === hash }]
           : [],
       );
@@ -120,8 +160,9 @@ const toldBy = (
 /** What became of one that deploys its account, when that one is there at the block `at`. */
 const deployedBy: (given: Given, at: bigint) => Effect.Effect<Fate, Error, Transport> =
   Effect.fnUntraced(function* (given, at) {
-    const told = yield* Effect.catch(toldBy(DEPLOYED, given, given.since - REORGANIZED), () =>
-      Effect.succeed(undefined),
+    const told = yield* Effect.catch(
+      toldBy(DEPLOYED, given, (given.since ?? at) - REORGANIZED),
+      () => Effect.succeed(undefined),
     );
     if (told !== undefined) return told;
     // anybody can call its factory, and the entry point logs nothing of that
@@ -129,9 +170,36 @@ const deployedBy: (given: Given, at: bigint) => Effect.Effect<Fate, Error, Trans
     return isSettled ? { _tag: "over" } : { _tag: "barred" };
   });
 
+/**
+ * What ran it, or used its nonce, as the logs say. `at`: the block its nonce was read at, when one
+ * was said. A node that does not answer proves nothing: the bundler may still say it.
+ */
+const usedBy = Effect.fnUntraced(function* (
+  given: Given,
+  at?: bigint,
+): Effect.fn.Return<Fate, never, Transport> {
+  // read before the logs: they have every block up to that one
+  const head = at === undefined ? yield* Effect.result(ask(blockNumber())) : Result.succeed(at);
+  if (Result.isFailure(head)) return unread(blockNumber.method, head.failure);
+  const { since = head.success, reaches = [REORGANIZED] } = given;
+  for (const [index, reach] of reaches.entries()) {
+    const told = yield* Effect.result(toldBy(RAN, given, since - reach));
+    if (Result.isFailure(told)) {
+      const fate = unread(getLogs.method, told.failure);
+      // it looked through as many blocks as it takes: the next look starts from there
+      return index > 0 && isRefused(told.failure) ? { ...fate, seen: head.success } : fate;
+    }
+    if (told.success !== undefined) return told.success;
+    // nothing is below the first block
+    if (since <= reach) break;
+  }
+  return { _tag: "open", seen: head.success };
+});
+
 export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> =
   Effect.fnUntraced(function* (given) {
-    const { entryPoint, sender, nonce, since, deploys, reaches = [REORGANIZED] } = given;
+    const { entryPoint, sender, nonce, deploys } = given;
+    if (nonce === undefined) return yield* usedBy(given);
     // Entry point 0.9 runs an operation that deploys an account that is there. For the others,
     // the code and the nonce are those of one block: read apart, from two machines of a node, the
     // code could be there because this very operation ran, and its nonce not used yet.
@@ -143,19 +211,6 @@ export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Tra
       ],
       { concurrency: "unbounded" },
     );
-    if (next <= nonce) return isThere && at !== undefined ? yield* deployedBy(given, at) : open;
-    return yield* Effect.gen(function* () {
-      // read before the logs: they have every block up to that one
-      const seen = at ?? (yield* ask(blockNumber()));
-      for (const reach of reaches) {
-        const fate = yield* toldBy(RAN, given, since - reach);
-        if (fate !== undefined) return fate;
-        // nothing is below the first block
-        if (since <= reach) break;
-      }
-      return { _tag: "open", seen } satisfies Fate;
-    }).pipe(
-      // a node that refuses so many blocks, or does not answer: the bundler may still say it
-      Effect.catch(() => Effect.succeed(open)),
-    );
+    if (next > nonce) return yield* usedBy(given, at);
+    return isThere && at !== undefined ? yield* deployedBy(given, at) : open;
   });

@@ -111,8 +111,8 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
           yield* world.setPrice(2_800);
           yield* debtOf(world, ALICE).pipe(isGone);
           yield* AnvilNode.reorg(1);
-          yield* Anvil.mine();
-          yield* debtOf(world, ALICE).pipe(isGone);
+          // It looks again at each block, once it knows that the first one is no more.
+          yield* Anvil.mine().pipe(Effect.andThen(debtOf(world, ALICE)), isGone);
         }).pipe(Effect.provide(keeping(world, { patience: "2 seconds" })));
       }),
     );

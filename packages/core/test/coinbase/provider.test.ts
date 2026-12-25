@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Schedule, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
@@ -450,7 +450,9 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
 
       const shown: Array<string | undefined> = [];
       yield* Effect.forkChild(
-        Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => shown.push(blocked?.method))),
+        Stream.runForEach(app.blocked, (blocked) =>
+          Effect.sync(() => shown.push(Option.getOrUndefined(blocked)?.method)),
+        ),
       );
       yield* until(() => shown.length === 1);
       yield* coinbase.block(true);
@@ -460,7 +462,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       yield* until(() => shown.length === 3);
       assert.deepStrictEqual(shown, [undefined, "eth_requestAccounts", undefined]);
       const state = yield* Effect.provideContext(Connection.get, services);
-      assert.strictEqual(state.status, "disconnected");
+      assert.strictEqual(state._tag, "Disconnected");
     }),
   );
 
@@ -497,12 +499,14 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
   );
 });
 
-describe("CoinbaseWallet.blocked", () => {
+describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
   /** What a page shows for a blocked popup, and every value it was given. */
   const showing = Effect.fnUntraced(function* (app: Effect.Success<ReturnType<typeof page>>) {
     const seen: Array<CoinbaseWallet.Blocked | undefined> = [];
     const fiber = yield* Effect.forkChild(
-      Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => void seen.push(blocked))),
+      Stream.runForEach(app.blocked, (blocked) =>
+        Effect.sync(() => void seen.push(Option.getOrUndefined(blocked))),
+      ),
     );
     yield* until(() => seen.length > 0);
     return { seen, fiber };
@@ -545,6 +549,24 @@ describe("CoinbaseWallet.blocked", () => {
       const opened = yield* coinbase.opened;
       yield* seen[1]!.open;
       assert.strictEqual(yield* coinbase.opened, opened);
+    }),
+  );
+
+  it.live("a payment that waits for it keeps the chain it was asked on", () =>
+    Effect.gen(function* () {
+      const { app, coinbase } = yield* connected();
+      const { seen } = yield* showing(app);
+      yield* coinbase.block(true);
+      const payment = { from: wire.alice, to: wire.bob, value: "0x1", chainId: "0x2105" };
+      const paying = yield* Effect.forkChild(app.ask("eth_sendTransaction", [payment]));
+      yield* until(() => seen.length === 2);
+      yield* app.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      yield* coinbase.block(false);
+      yield* seen[1]!.open;
+      yield* Fiber.join(paying);
+      // the wallet is on the chain that the message names
+      const on = Effect.promise(() => coinbase.wallet.provider.request({ method: "eth_chainId" }));
+      assert.strictEqual(yield* on, "0x2105");
     }),
   );
 

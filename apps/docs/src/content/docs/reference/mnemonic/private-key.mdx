@@ -11,12 +11,12 @@ here: the seed it comes from, and the usual paths.
 ## Usage
 
 To send, use [`Mnemonic.signer`](/reference/mnemonic/signer/). To only sign, as for a login or an
-order, derive the key and give it to [`Signing.privateKey`](/reference/signing/private-key/):
+order, derive the key and give it to [`SignOnly.privateKey`](/reference/sign-only/private-key/):
 the code that sends is then not shipped.
 
-```ts title="login.ts" {13-15}
+```ts title="login.ts"
 import { Config, Effect, Layer } from "effect";
-import { Signer, Signing } from "@ethect/core";
+import { Signer, SignOnly } from "@ethect/core";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 
@@ -29,7 +29,7 @@ const Third = Layer.unwrap(
     );
     const seed = yield* Mnemonic.toSeed(phrase);
     const key = yield* Mnemonic.privateKey(seed, Mnemonic.path(2));
-    return Signing.privateKey(key);
+    return SignOnly.privateKey(key);
   }),
 );
 
@@ -48,7 +48,7 @@ const signature = Signer.signMessage("Sign in to Example").pipe(
 
 `Mnemonic.privateKey(seed, path)` gives `Effect<Redacted<string>, Mnemonic.Error>`: the key as
 [`Signer.privateKey`](/reference/signer/private-key/) and
-[`Signing.privateKey`](/reference/signing/private-key/) take it.
+[`SignOnly.privateKey`](/reference/sign-only/private-key/) take it.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ const signature = Signer.signMessage("Sign in to Example").pipe(
 
 It takes a seed, and not the phrase. From a phrase to the key of an account is two lines:
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 
@@ -79,7 +79,7 @@ A program that takes a key or a phrase finds its key first, and then makes one
 all the keys of the phrase are derived from. It takes about 5 ms, by design: guessing a
 passphrase has to be slow. A program that derives many keys makes the seed once.
 
-```ts {9,12}
+```ts
 import { Effect } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 
@@ -104,10 +104,26 @@ const keys = Effect.gen(function* () {
 ## path
 
 `Mnemonic.path(index)` gives the string `m/44'/60'/0'/0/<index>`: where Foundry and viem derive
-the account at `index`, and MetaMask its accounts in order. Paths of other wallets are
-[in the guide](/guides/seed-phrases/#which-account-is-at-which-path).
+the account at `index`, and MetaMask its accounts in order.
 
 It checks nothing: a negative index gives a string that is no path, and `privateKey` says so.
+
+### Which account is at which path
+
+Wallets do not all use the same paths, and most do not show them. When the address is not the
+one you expect, the path is the first thing to look at.
+
+| Accounts of | Path of the account `n`, from 0 | To pass for account 3 |
+| --- | --- | --- |
+| MetaMask, Foundry, Trezor, and viem's `addressIndex` | `m/44'/60'/0'/0/n` | `Mnemonic.path(3)` |
+| Ledger Live, and viem's `accountIndex` | `m/44'/60'/n'/0/0` | `"m/44'/60'/3'/0/0"` |
+| Ledger, the older way | `m/44'/60'/0'/n` | `"m/44'/60'/0'/3"` |
+
+The first two rows give the same first account.
+
+A **passphrase**, the "25th word", changes every account. Pass it as
+[`passphrase`](/reference/mnemonic/signer/#with-a-passphrase), also a secret. A wrong one does
+not fail: it opens other accounts, which are empty.
 
 ## Errors
 

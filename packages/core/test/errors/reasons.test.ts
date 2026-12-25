@@ -11,6 +11,7 @@ import {
   Blob,
   Delegation,
   Err,
+  Hex,
   Keystore,
   Signer,
   Transaction,
@@ -94,6 +95,7 @@ failure<Signer.Error>(
     ReplacementUnderpriced: bare,
     RequestPending: bare,
     Unsupported: bare,
+    TimedOut: bare,
   },
   Err.schema(Signer.Error),
 );
@@ -109,6 +111,7 @@ failure<Tx.Lost>(
     UnknownTransaction: [[{}], [{ nonce: 0 }], [{ nonce: 7 }]],
     NonceTaken: [[{}], [{ replacedBy: other }], [{ replacedBy: other, sameCalls: false }]],
     UnknownBatch: bare,
+    TimedOut: bare,
   },
   Err.schema(Tx.Lost),
 );
@@ -128,7 +131,7 @@ failure<Tx.Unsupported>(
 );
 failure<Delegation.Skipped>(
   (reason) => new Delegation.Skipped({ reason, message }),
-  { Chain: bare, Nonce: bare, Code: bare, Signature: bare },
+  { Chain: bare, Nonce: bare, Code: bare, Delegate: bare, Signature: bare },
   Err.schema(Delegation.Skipped),
 );
 failure<Safe.Error>(
@@ -228,10 +231,18 @@ failure<Amount.Error>((reason) => new Amount.Error({ reason, value: "", message 
   TooManyDecimals: bare,
   InvalidDecimals: bare,
 });
-failure<Address.InvalidAddressError>(
-  (reason) => new Address.InvalidAddressError({ reason, value: "0x", message }),
-  { Length: bare, Characters: bare, Checksum: bare, Nonce: bare },
-);
+failure<Address.Error>((reason) => new Address.Error({ reason, value: "0x", message }), {
+  Length: bare,
+  Characters: bare,
+  Checksum: bare,
+  Nonce: bare,
+});
+failure<Hex.Error>((reason) => new Hex.Error({ reason, value: "0x", message }), {
+  Characters: bare,
+  Length: bare,
+  NotText: bare,
+  OutOfRange: bare,
+});
 failure<Siwe.Refused>((reason) => new Siwe.Refused({ reason, message }), {
   Domain: bare,
   Scheme: bare,

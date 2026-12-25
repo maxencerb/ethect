@@ -12,7 +12,10 @@ functions bound to the address of a token: `Erc20(USDC).balanceOf(owner)` is a r
 `Erc20(USDC).transfer(to, value)` a call to send. `Erc20.transfer` is the function itself, and
 `Erc20.Transfer` an event.
 
-```ts {12-15,18-19}
+The `name`, the `symbol` and the `decimals` of a token are asked once per chain, then
+[kept](#what-is-kept) for as long as the program runs. `Call.uncached` asks again.
+
+```ts
 import { Effect, Layer } from "effect";
 import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -48,7 +51,7 @@ Import it from the root, `import { Erc20 } from "@ethect/core"`. Each definition
 exported alone from `@ethect/core/Erc20`, for a program that ships one function: its data is
 put at an address with `.at`.
 
-```ts {1,5}
+```ts
 import { totalSupply } from "@ethect/core/Erc20";
 import { Address } from "@ethect/core";
 
@@ -61,9 +64,9 @@ const supply = totalSupply().at(USDC);
 | Export | Kind | Gives |
 | --- | --- | --- |
 | [`Erc20(token)`](#at-an-address) | contract | the functions, bound to the token |
-| [`Erc20.name()`](#functions) | `view` | `string`: the name of the token, [in either shape](#name-and-symbol-in-two-shapes). [Kept for good](#what-is-kept) |
-| `Erc20.symbol()` | `view` | `string`, in either shape. Kept for good |
-| `Erc20.decimals()` | `view` | `number`. Kept for good |
+| [`Erc20.name()`](#functions) | `view` | `string`: the name of the token, [in either shape](#name-and-symbol-in-two-shapes). [Kept while the program runs](#what-is-kept) |
+| `Erc20.symbol()` | `view` | `string`, in either shape. Kept while the program runs |
+| `Erc20.decimals()` | `view` | `number`. Kept while the program runs |
 | `Erc20.totalSupply()` | `view` | `bigint` |
 | `Erc20.balanceOf(owner)` | `view` | `bigint` |
 | `Erc20.allowance(owner, spender)` | `view` | `bigint` |
@@ -107,7 +110,7 @@ Most tokens answer `name()` and `symbol()` with a `string`. DSToken, the token o
 answers 32 bytes: MKR's symbol is `0x4d4b52` followed by zeros. `Erc20.name` and `Erc20.symbol`
 read both, and give a `string`: a program reads any token one way.
 
-```ts {8-9}
+```ts
 import { Address, Call, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -141,7 +144,7 @@ A token that has no `symbol()` reverts with no data, and `Erc20(token).symbol()`
 `Revert.Unknown`. [`Fn.optional`](/reference/fn/optional/) reads that absence, and an address
 with no code, as `None`.
 
-```ts {6,9-11}
+```ts
 import { Effect, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
@@ -161,7 +164,7 @@ USDT and a few others return nothing from `transfer`, `approve` and `transferFro
 EIP says `bool`. They revert when they refuse, so `Tx.simulate` gives `true` for an empty
 answer, as OpenZeppelin's `SafeERC20` does.
 
-```ts {10-13,16}
+```ts
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDT = Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7");
@@ -202,7 +205,7 @@ const approval = (me: Address.Address, amount: bigint) =>
 a call of a `view` is a [read](/reference/call/read/), an effect that `yield*` runs, and a call
 of a `nonpayable` function is a call to give to [`Tx.send`](/reference/tx/send/).
 
-```ts {11,13,16}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Tx } from "@ethect/core";
 
@@ -234,7 +237,7 @@ Each function takes the arguments of the EIP, by the names it gives them,
 `.at(token)` puts the data at an address: `Erc20.balanceOf(owner).at(USDC)` is the read that
 `Erc20(USDC).balanceOf(owner)` is.
 
-```ts {7}
+```ts
 import { Erc20, Fn } from "@ethect/core";
 import type { Address } from "@ethect/core";
 
@@ -255,7 +258,7 @@ on any reader. Through a wallet given for no chain, each read asks: see
 [What a wallet keeps](/reference/eip1193/#what-it-keeps). Every other function has no rule: it is read past
 the cache, and each read of a `balanceOf` asks the node.
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -296,7 +299,7 @@ keeps the first answer it read. To say otherwise:
 | ask at each read, for this function in the whole program | `Call.rule(Erc20.symbol, false)` in `Call.caching` |
 | ask at each read, for every function | `Call.caching(false)` |
 
-```ts {6-8}
+```ts
 import { Layer } from "effect";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -320,7 +323,7 @@ The events are the classes [`Ev.make`](/reference/ev/make/) gives, for
 [`Ev.decode`](/reference/ev/decode/), [`Ev.logs`](/reference/ev/logs/) and
 [`Ev.watch`](/reference/ev/watch/).
 
-```ts {5,7}
+```ts
 import { Erc20, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
@@ -335,7 +338,7 @@ Erc20.Approval.topic;
 [`Contract.extend(Erc20, more)`](/reference/contract/extend/) gives ERC-20 and what a token
 adds to it, in one contract: the standard is a contract as any other.
 
-```ts {5-12,17-18,26-27}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Contract, Erc20, Tx } from "@ethect/core";
 
@@ -371,7 +374,7 @@ const pay = (to: Address.Address, amount: bigint) =>
 
 Any contract extends it: the one of a JSON ABI, or one made by hand.
 
-```ts {17,19}
+```ts
 import { Abi, Contract, Erc20, Err } from "@ethect/core";
 
 const abi = [
@@ -401,7 +404,7 @@ A function of the same name takes the place of the standard's. That is how a tok
 does not follow the EIP is described, such as one whose `decimals` is a `uint256`. One whose
 `transfer` returns nothing needs none of it: [`Erc20` reads it](#a-token-that-returns-nothing).
 
-```ts {5}
+```ts
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
 const Token = Contract.extend(

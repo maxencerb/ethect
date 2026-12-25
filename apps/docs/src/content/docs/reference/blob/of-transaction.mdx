@@ -9,7 +9,7 @@ Reads the blobs of a mined transaction back, in their order, from a beacon node 
 
 ## Usage
 
-```ts {6-7,11}
+```ts
 import { Effect } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
@@ -31,7 +31,7 @@ Ethereum node does not keep blobs, and a beacon node keeps them for 18 days.
 The source is trusted for what is in the blobs. `Blob.checked(source)` compares each one with its
 name on chain, and fails with `InvalidBlob` when it is another blob.
 
-```ts {6-8}
+```ts
 import { Layer } from "effect";
 import { Blob } from "@ethect/core";
 
@@ -52,7 +52,7 @@ computes no proof, which is the slow part.
 
 Ask an archive when the beacon node does not have them any more.
 
-```ts {10-12}
+```ts
 import { Effect, type Layer } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
@@ -87,7 +87,7 @@ The hash of a transaction in a block.
 
 `Blob.beacon(url)` is a beacon node, as the source of blobs.
 
-```ts {8}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Blob } from "@ethect/core";
 
@@ -113,7 +113,7 @@ Each request has 30 seconds to be answered. After that, the read fails with `Unr
 The service that has the blobs of mined transactions. Provide your own for an archive, or for a
 test. Here it is over [anvil](/rpc/anvil/blobs/), which keeps the blobs it was sent:
 
-```ts {8-17}
+```ts
 import { Effect, Layer } from "effect";
 import { Blob, Transport } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";

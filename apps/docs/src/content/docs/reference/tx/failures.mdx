@@ -17,7 +17,7 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
 
-```ts {7-14}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -84,7 +84,7 @@ For a deposit to an L2 it is `true` too for the two other ends of
 
 A program that waits again asks it first. `settled` waits until it is known how it ended:
 
-```ts title="settled.ts" {10-17}
+```ts title="settled.ts"
 import { Effect, Schedule } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 
@@ -126,7 +126,7 @@ A call reverted: in its block, or before anything was sent.
 | `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, of a revert that a wallet gives in words alone, or why a transaction could not be run again |
 | `message` | `string` | which call, by its place when there are several, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { type Call, type Revert, Tx } from "@ethect/core";
 
@@ -182,6 +182,12 @@ node said. A `cause` ends the `message`:
 The second call, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
 ```
 
+A function the contract does not have reverts without data, and the node says nothing more of it:
+
+```text wrap
+deposit(5, 0xf39f…2266) at 0x5fbd…0aa3 reverted without data: there may be no such function there
+```
+
 `Tx.send`, `Tx.submit` and `Tx.simulate` name the function and the contract, and
 [`Call.callOf(error)`](/reference/call/#callcallof) gives them as data. A wallet that runs several
 calls as one does not say which reverted: the message is then `A call reverted: …`. A signer of
@@ -201,7 +207,7 @@ withdraw(5, 0xf39f…2266, 0xf39f…2266) at 0x5fbd…0aa3 reverted: it ran out 
 Send it again: the estimate is made anew. If you set `gas`, raise it first: the same limit runs out
 again. When it happens often, raise [`Tx.GasMargin`](/reference/tx/gas-margin/).
 
-```ts {13-17}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
 
@@ -263,11 +269,11 @@ wire with its reason only when the class of the reason is listed. `errors` are t
 the classes, [`Err.schema`](/reference/err/schema/) of each: a program that sends ships none of
 the machinery of custom errors.
 
-```ts {11-13,16,24}
+```ts
 import { Schema } from "effect";
 import { Abi, Err, Tx } from "@ethect/core";
 
-class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class EnforcedPause extends Err.make("EnforcedPause") {}
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   receiver: Abi.address,
   assets: Abi.uint256,
@@ -324,7 +330,7 @@ on the state before its block, once on the state after. When both revert alike, 
 reason. When they do not, the `reason` is `Tx.Unexplained`, which says what is `likely`. Rarely, a
 transaction reverts alike before and after its block, and otherwise in it.
 
-```ts {17-21}
+```ts
 import { Effect } from "effect";
 import { Abi, type Address, Contract, Erc4626, Signer, Tx } from "@ethect/core";
 
@@ -434,11 +440,13 @@ another hash, sped up in the wallet.
 
 - **`Unanswered`, with a `pending`:** wait for it again. The node, or the signer, had stopped
   answering.
+- **`TimedOut`:** the [`timeout`](/reference/tx/send/#a-time-limit) was over. With a `pending`, wait
+  for it again, or cancel it. Without one, the prompt of the wallet may still be open.
 - **`UnknownTransaction`, with a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { settled } from "./settled";
@@ -471,7 +479,8 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `Unanswered` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` | |
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
-| `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes | |
+| `TimedOut` | the `timeout` of a send, a submit or a wait was over, and something may have left. There is no `pending` when a wallet was asked for one transaction and had not answered | |
+| `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap
 The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be mined, or have been sped up: look in the wallet before you sign again
@@ -484,9 +493,11 @@ It is written as a `Tx.Dropped` is, with its `cause` as its own class.
 
 Only two transactions at the same nonce can never both be paid. With a
 [local key](/reference/signer/private-key/), send a lost payment again at the nonce it had.
-Anywhere else, both may be mined.
+A smart account has its own way:
+[`UserOperation.send(pending)`](/reference/erc4337/user-operation/prepare/#send). Anywhere else, both may
+be mined.
 
-```ts {7-12}
+```ts
 import { Effect } from "effect";
 import { type Call, type Hash, Tx } from "@ethect/core";
 
@@ -589,7 +600,7 @@ number. The same handler then has no call left to send.
 A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its
 `receipts` have the others.
 
-Its `sent` is written as [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) writes a
+Its `sent` is written as [`Tx.Pending`](/reference/tx/storing/#txpending) writes a
 pending, which is the data [`Tx.toJson`](/reference/tx/storing/#txtojson) writes. A `Tx.Handle`
 is not read as `sent`: only transactions go out one by one. Its `cause` is written as its own class.
 With line breaks added:
@@ -616,7 +627,7 @@ With line breaks added:
 A list can stop half way, or lose its answer. Both say what went out, so what is left can be sent
 later.
 
-```ts {9-24}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { settled } from "./settled";
@@ -655,3 +666,5 @@ a time. A batch gives one receipt for all its calls.
 | Type | Is |
 | --- | --- |
 | `Tx.Failure<E>` | what [`Tx.send`](/reference/tx/send/) fails with: [every failure](#every-failure) but `TransportUnknownChain`. `E` is the errors the calls declare |
+| `Tx.Reverts<C>` | the errors that calls declare, and revert with: of one call, or of a list. A send of `C` fails with `Tx.Failure<Tx.Reverts<C>, Tx.Fails<C>>` |
+| `Tx.Fails<C>` | what a type of your own in them fails with ([`Abi.mapOrFail`](/reference/abi/#abimaporfail)): `never` for the types of `Abi` |

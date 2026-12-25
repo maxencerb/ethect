@@ -8,7 +8,7 @@ signature, 65 bytes of hex.
 
 ## Usage
 
-```ts {29}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -58,7 +58,7 @@ The examples below leave the transport out.
 
 `JSON.stringify` throws on a `bigint`. Write a `uint256` as a decimal string.
 
-```ts {18}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -96,7 +96,7 @@ The signature as [`Hex`](/reference/primitives/hex/): 65 bytes, `r` then `s` the
 
 The account whose key signs. The node or wallet must hold that key.
 
-```ts {10}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -122,7 +122,7 @@ The typed data, as JSON text. The object has four keys, defined by EIP-712:
 | `domain` | what the signature is bound to: a name, a version, a chain id, a contract |
 | `message` | the data to sign |
 
-```ts {8-9}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

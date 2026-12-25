@@ -12,7 +12,9 @@ import { first, sidecarOf } from "../fixtures/blobs.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { alice, ANVIL, bob, keyOf } from "../signer/local/kit.ts";
 
-const Fast = Signer.privateKey(keyOf(alice), { nonces: Signer.Nonces.pipelined({ inFlight: 8 }) });
+const Fast = Signer.privateKey(keyOf(alice), {
+  nonces: Signer.Nonces.pipelined({ inFlight: 8, gap: "fill" }),
+});
 
 /** What the node answers. The sends set their gas and their fees: only a filler asks for them. */
 const answers: Readonly<Record<string, unknown>> = {

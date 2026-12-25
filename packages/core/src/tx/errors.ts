@@ -1,6 +1,5 @@
 import { Data, Predicate, type Schema } from "effect";
-import { callOf, inWords, unread } from "../contract/internal/asked.ts";
-import { inLine } from "../contract/internal/text.ts";
+import { callOf, hint, inWords, messageIn, unread, words } from "../contract/internal/asked.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
@@ -16,6 +15,11 @@ import type { Error } from "../transport/service.ts";
 import { txRevertedOf } from "./schemas.ts";
 import type { Pending, RevertedSchema, Transactions } from "./Tx.ts";
 
+const hasWords = (reason: unknown): reason is { readonly message: string } =>
+  Predicate.hasProperty(reason, "message") &&
+  Predicate.isString(reason.message) &&
+  reason.message !== "";
+
 /**
  * Why a call reverted, in a sentence: the message of the reason when it has one, its tag otherwise.
  */
@@ -23,8 +27,7 @@ const named = (reason: unknown): string => {
   if (Predicate.isTagged(reason, "RevertUnknown")) {
     return ` ${unread((reason as unknown as Revert.Unknown).data)}`;
   }
-  const message = Predicate.hasProperty(reason, "message") ? reason.message : undefined;
-  if (Predicate.isString(message) && message !== "") return `: ${inLine(message)}`;
+  if (hasWords(reason)) return `: ${messageIn(reason)}`;
   return `: ${Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason"}`;
 };
 
@@ -166,9 +169,13 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
       return `${which} reverted: it ran out of gas. Send it with more: its \`gas\`, or \`Tx.GasMargin\``;
     }
     const who = this.cause?._tag === "TransportError" ? "no answer" : "the node said";
-    const said = this.cause === undefined ? "" : ` (${who}: ${inLine(this.cause.message)})`;
-    const from = Beside.isNobody(this) ? " (simulated from the zero address: give `from`)" : "";
-    return `${which} reverted${named(this.reason)}${said}${from}`;
+    const { cause, reason } = this;
+    const isEmpty =
+      Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
+    // what the node says of it comes first: it ran out of gas, or met an opcode it does not have
+    const said =
+      cause !== undefined ? ` (${who}: ${words(cause.message)})` : isEmpty ? hint(this) : "";
+    return `${which} reverted${named(this.reason)}${said}`;
   }
 
   /**
@@ -224,10 +231,14 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
   }
 }
 
+/** Whether it is an operation of a smart account, whose owner may have no wallet to look in. */
+const isOperation = (pending: Pending | undefined): boolean =>
+  pending?._tag === "Handle" && pending.kind === "erc4337";
+
 /** What a wait was given, in a sentence. */
 const sentAs = (pending: Pending): string =>
   pending._tag === "Handle"
-    ? `the batch ${pending.id}`
+    ? `the ${isOperation(pending) ? "operation" : "batch"} ${pending.id}`
     : pending.hashes.length === 1
       ? `the transaction ${pending.hashes[0]}`
       : `the ${pending.hashes.length} transactions`;
@@ -251,7 +262,9 @@ const lostBecause = (lost: TxLost): string => {
         : "";
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it${account}`;
   }
-  if (reason._tag !== "NonceTaken") return `The signer cannot say where the batch stands${said}`;
+  if (reason._tag !== "NonceTaken") {
+    return `The signer cannot say where the ${isOperation(lost.pending) ? "operation" : "batch"} stands${said}`;
+  }
   const { replacedBy, sameCalls } = reason;
   if (sameCalls === false) {
     return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
@@ -262,6 +275,37 @@ const lostBecause = (lost: TxLost): string => {
   return cause === undefined
     ? `The nonce of the transaction ${transaction} is taken, and what took it was not found`
     : `The nonce of the transaction ${transaction} is taken, and the node could not look for what took it. It may no longer have the state of older blocks${said}`;
+};
+
+/** What is known of what was sent when the time was over, and what to do. */
+const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
+  if (pending === undefined && transaction === undefined) {
+    return "The time limit was over, and the wallet had not answered. Its prompt may still be open, and be approved later: close it there, and look at its activity, before you send again";
+  }
+  const what = pending === undefined ? `the transaction ${transaction}` : sentAs(pending);
+  const again = pending === undefined ? "for it" : "for `pending`";
+  if (receipts.some(({ status }) => status === "reverted")) {
+    return `The time limit was over before the wait for ${what} was. One reverted in its block: wait ${again} again, and it says why`;
+  }
+  if (pending?._tag === "Handle" && isOperation(pending)) {
+    const send =
+      pending.signed === undefined
+        ? ""
+        : ", or send the same one again with UserOperation.send(pending): it runs once";
+    return `The time limit was over before ${what} was. It may still run: wait ${again} again${send}`;
+  }
+  if (pending?._tag === "Handle") {
+    return `The time limit was over before ${what} was. Its prompt may still be open, or it may be mined: wait ${again} again, or look in the wallet, before you send again`;
+  }
+  const hashes = pending?.hashes ?? [transaction];
+  const isOne = hashes.length === 1;
+  // the receipts may be those of the calls sent before these, too
+  if (hashes.every((hash) => receipts.some(({ transactionHash }) => transactionHash === hash))) {
+    return `The time limit was over, and ${what} ${isOne ? "is" : "are"} in a block, not as deep as asked. Nothing is to be sent again: wait ${again} again`;
+  }
+  const instead =
+    pending?.nonces === undefined ? "" : ", or take its place with `Tx.cancel(pending)`";
+  return `The time limit was over, and ${what} ${isOne ? "is in no block yet. It" : "are not all in a block yet. They"} may still be mined: wait ${again} again${instead}`;
 };
 
 /**
@@ -277,6 +321,9 @@ const lostBecause = (lost: TxLost): string => {
  *   does the same.
  * - `UnknownBatch`: the signer does not know the batch, gave up on it, or cannot be asked for
  *   one. Or it says that the calls reverted, and the transactions it names are successes.
+ * - `TimedOut`: the `timeout` was over. Giving up took nothing back. With a `pending`, wait for it
+ *   again, and what `receipts` holds is in a block already. Without one, the prompt of the wallet is
+ *   still open, and may be approved later.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -304,7 +351,8 @@ export class TxLost extends Data.TaggedError("TxLost")<{
          */
         readonly sameCalls?: false;
       }
-    | { readonly _tag: "UnknownBatch" };
+    | { readonly _tag: "UnknownBatch" }
+    | { readonly _tag: "TimedOut" };
   /**
    * What was waited for: `Tx.wait` takes it again. For a batch the wallet did not answer about, the
    * id it was given. Absent when a hash alone was waited for, and when a wallet did not say whether
@@ -320,11 +368,12 @@ export class TxLost extends Data.TaggedError("TxLost")<{
 }> {
   override get message(): string {
     const { reason } = this;
+    if (reason._tag === "TimedOut") return outOfTime(this);
     if (reason._tag === "Unanswered") {
-      const said = quoted(this.cause);
+      // for whoever is at the wallet, who has one thing to do. `cause` says why
       return this.pending === undefined
-        ? `The wallet did not say whether it sent this${said}. Look at its activity before you try again`
-        : `Nobody said how ${sentAs(this.pending)} ended${said}. It may be in a block: wait for \`pending\` again before you send again`;
+        ? "The wallet did not say whether it sent this: look at its activity before you try again"
+        : `Nobody said how ${sentAs(this.pending)} ended${quoted(this.cause)}. It may be in a block: wait for \`pending\` again before you send again`;
     }
     const why = lostBecause(this);
     if (reason._tag === "UnknownTransaction" && reason.nonce !== undefined) {
@@ -332,6 +381,11 @@ export class TxLost extends Data.TaggedError("TxLost")<{
     }
     if (reason._tag === "NonceTaken" && reason.sameCalls === false) {
       return `${why}. Look in the wallet before you sign again`;
+    }
+    if (isOperation(this.pending)) {
+      return this.pending?._tag === "Handle" && this.pending.signed !== undefined
+        ? `${why}. It may still run. To never pay twice, send the same one again, with UserOperation.send(pending): it runs once`
+        : `${why}. It may still run: look at what the account did before you send again`;
     }
     const maybe =
       reason._tag === "UnknownBatch"
@@ -402,8 +456,8 @@ export const creation = (): TxUnsupported =>
 /**
  * Error: there is no contract at the address of a call, so that call was not sent: it would have
  * succeeded, done nothing, and kept its ether. The same for the contract that the called account
- * delegates to, and for the one that `Tx.delegate` names. It is no Schema: `Err.schema(Tx.NoContract)` is
- * its Schema. `new` checks nothing, and never throws.
+ * delegates to, and for the one that `Tx.delegate` or `Signer.signAuthorization` names. It is no
+ * Schema: `Err.schema(Tx.NoContract)` is its Schema. `new` checks nothing, and never throws.
  */
 export class TxNoContract extends Data.TaggedError("TxNoContract")<{
   /** The address that has no contract: the one called, or the one an account delegates to. */
@@ -421,7 +475,7 @@ export class TxNoContract extends Data.TaggedError("TxNoContract")<{
  * Every call went out long before: `failedAt` is their number, and no call is left to send.
  *
  * It is no Schema: `Err.schema(Tx.Partial)` is its Schema, which writes what went out as
- * `Tx.pendingSchema` writes a pending. `new` checks nothing, and never throws.
+ * `Tx.Pending` writes a pending. `new` checks nothing, and never throws.
  */
 export class TxPartial extends Data.TaggedError("TxPartial")<{
   /** All that went out: it can be waited for. */

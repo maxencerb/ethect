@@ -172,7 +172,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const Phone = WalletConnect.wallets;
 const Passkey = CoinbaseWallet.wallets;
-const Every = Wallets.all(SafeApp.wallets, Wallets.browser, Passkey, Phone);
+const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 ```
 
 ### Test against anvil
@@ -217,9 +217,10 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 
 ## Examples
 
-Thirteen [apps](examples) to run on a local chain, and to copy to start your own:
+Fourteen [apps](examples) to run on a local chain, and to copy to start your own:
 
 - [`weth`](examples/weth): wrap ether, in a page with no framework
+- [`pay`](examples/pay): pay somebody in USDC, in a page made with `effect/ui`
 - [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
 - [`swap`](examples/swap): swap tokens on Uniswap, in React
 - [`connect`](examples/connect): connect every kind of wallet, in React

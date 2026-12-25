@@ -10,7 +10,7 @@ sent.
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -30,7 +30,7 @@ It needs a signer and no node. The examples below leave the signer out.
 A text is signed as its UTF-8 bytes. To sign bytes that are no text, such as a hash, pass them
 as `raw`.
 
-```ts {5}
+```ts
 import { Hash, Signer } from "@ethect/core";
 
 // the hash of an order, signed as its 32 bytes
@@ -42,7 +42,7 @@ const signOrder = (order: string) =>
 
 ### Another account
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { type Address, Signer } from "@ethect/core";
 
@@ -88,7 +88,7 @@ The account that signs.
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
-| `Signer.Error` | `Unknown` | `raw` is not hex |
+| `Signer.Error` | `Unknown` | `raw` is not hex, or has half a byte: `0x123` |
 
 ## Under the hood
 

@@ -7,7 +7,7 @@ A 20-byte account address. An `Address` is a branded string that is always lower
 addresses compare with `===`. Every address ethect writes is in its EIP-55 form, and an address
 is read in any case.
 
-```ts {3-4}
+```ts
 import { Address } from "@ethect/core";
 
 const A = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -32,6 +32,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`isAddress`](#isaddress) | function | Whether a value is a valid address string. |
 | [`checksum`](#checksum) | function | The EIP-55 form of an address, for display. |
 | [`equals`](#equals) | function | Whether two addresses are the same account. |
+| [`fromPublicKey`](#frompublickey) | function | The address of a public key, such as the one a KMS gives. |
 | [`fromCreate`](#fromcreate) | function | The address of the contract an account creates, from its nonce. |
 | [`fromCreate2`](#fromcreate2) | function | The address of a contract created with `CREATE2`, from its salt and its code. |
 | [`zero`](#zero) | constant | The zero address. |
@@ -40,7 +41,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
 | [`Address`](#address) | type | A validated, lowercase address. |
 | [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
-| [`InvalidAddressError`](#invalidaddresserror) | error | What `make`, `fromCreate` and `fromCreate2` fail with: what is wrong with the text. |
+| [`Error`](#error) | error | What `make`, `fromCreate` and `fromCreate2` fail with: what is wrong with the text. Its `_tag` is `"AddressError"`. |
 
 ## Lowercase in memory, EIP-55 when written
 
@@ -86,7 +87,7 @@ starts with `0x`. Its digits are read when the program asks, with
 Validates a string and returns it as an `Address`, in lowercase. It is for an address your
 program is given: what a user typed, what a request carries, what a file holds.
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -102,18 +103,18 @@ const balanceOf = (request: Request) =>
 ```
 
 - **Parameters:** `value` (`string`).
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`.
+- **Returns:** `Effect<Address.Address, Address.Error>`.
 
 A string that is not an address is a failure in the error channel, not an exception. Handle it
 with `Effect.catchTag`.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 
 const parse = (input: string) =>
   Address.make(input).pipe(
-    Effect.catchTag("InvalidAddressError", (error) =>
+    Effect.catchTag("AddressError", (error) =>
       Effect.succeed(`not an address: ${error.value}`),
     ),
   );
@@ -125,7 +126,7 @@ const result = parse("0x1234"); // succeeds with "not an address: 0x1234"
 
 The same validation as a `Result`, for code that is not inside an `Effect`.
 
-```ts {6}
+```ts
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
@@ -137,7 +138,7 @@ const recipient = (typed: string) => {
 ```
 
 - **Parameters:** `value` (`string`).
-- **Returns:** `Result<Address.Address, Address.InvalidAddressError>`. `make` is this function
+- **Returns:** `Result<Address.Address, Address.Error>`. `make` is this function
   lifted into an `Effect`.
 
 ## makeUnsafe
@@ -146,7 +147,7 @@ The address of a constant written in the source, with no effect to run. It valid
 [`make`](#make) does and returns the address in lowercase. **It throws** when the text is no
 address: a typo stops the program when the file loads, before anything is sent to it.
 
-```ts {6}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -158,14 +159,15 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const code = Eth.getCode(USDC, "latest");
 ```
 
-It is for that one case, and for no other. It is the only function of ethect that throws.
+It is for that one case, and for no other. `Hash.makeUnsafe`, `Hex.makeUnsafe` and
+`Amount.parseUnsafe` are the same for theirs.
 
 | The address is | Use | What is no address is |
 | --- | --- | --- |
-| written in your source: a token, a contract of yours | `Address.makeUnsafe` | an `InvalidAddressError` thrown when the file loads: a bug to fix |
+| written in your source: a token, a contract of yours | `Address.makeUnsafe` | an `AddressError` thrown when the file loads: a bug to fix |
 | typed by a user, sent by a server, read from a file | [`Address.make`](#make) | a failure in the error channel: an answer to give |
 
-```ts {6,10-14}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 
@@ -176,15 +178,13 @@ const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 // Theirs: a wrong character is something to tell them.
 const recipient = (typed: string) =>
   Address.make(typed).pipe(
-    Effect.catchTag("InvalidAddressError", (error) =>
-      Effect.succeed(error.message),
-    ),
+    Effect.catchTag("AddressError", (error) => Effect.succeed(error.message)),
   );
 ```
 
 - **Parameters:** `value` (`string`).
 - **Returns:** `Address.Address`.
-- **Throws:** [`Address.InvalidAddressError`](#invalidaddresserror), the error `make` fails
+- **Throws:** [`Address.Error`](#error), the error `make` fails
   with, with the same `reason`, `value` and `message`.
 
 Copy an address as an explorer shows it, in mixed case: the case is its checksum, so a
@@ -197,7 +197,7 @@ The name ends in `Unsafe` as Effect's own functions that throw do: `DateTime.mak
 
 Tells whether a value is a valid address string.
 
-```ts {3-6}
+```ts
 import { Address } from "@ethect/core";
 
 const valid = Address.isAddress("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -215,7 +215,7 @@ const typo = Address.isAddress("0xF39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 Returns the EIP-55 form of an address: the mixed-case form to show to a user.
 
-```ts {6}
+```ts
 import { Address } from "@ethect/core";
 
 const ACCOUNT = Address.makeUnsafe(
@@ -235,7 +235,7 @@ const display = Address.checksum(ACCOUNT);
 
 Tells whether two addresses are the same account.
 
-```ts {5}
+```ts
 import { Address } from "@ethect/core";
 
 const A = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -246,12 +246,41 @@ const same = Address.equals(A, B); // true
 - **Parameters:** `self` (`Address.Address`), then `that` (`Address.Address`).
 - **Returns:** `boolean`. It is `self === that`, as a function.
 
+## fromPublicKey
+
+The address of a public key. A KMS or an HSM keeps the private key and gives the public one: read
+the address from it, and nobody has to copy one.
+
+```ts
+import { Effect } from "effect";
+import { Address, Hex } from "@ethect/core";
+
+declare const kms: {
+  getPublicKey(keyId: string): Promise<{ readonly PublicKey: Uint8Array }>;
+};
+
+const addressOf = (keyId: string) =>
+  Effect.gen(function* () {
+    const { PublicKey } = yield* Effect.tryPromise(() =>
+      kms.getPublicKey(keyId),
+    );
+    // AWS and Google answer in DER, which ends with the 65 bytes of the key
+    return yield* Address.fromPublicKey(
+      Hex.slice(Hex.fromBytes(PublicKey), -65),
+    );
+  });
+```
+
+- **Parameters:** `publicKey` (`Hex.Hex`), uncompressed: 65 bytes, `04` and the two coordinates.
+- **Returns:** `Effect<Address.Address, Hex.Error>`. A compressed key, of 33 bytes, fails.
+- **A key of another curve fails.** Nobody could sign for the address of a P-256 key.
+
 ## fromCreate
 
 The address of the contract an account creates, before it exists: it depends on the account and
 on the nonce of the transaction, and on nothing else.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -265,7 +294,7 @@ const nextContract = (from: Address.Address) =>
 
 - **Parameters:** `from` (`Address.Address`), the account, and `nonce` (`number`), that of the
   transaction. A contract that creates contracts has a nonce too, which starts at 1.
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`. It fails when the nonce is
+- **Returns:** `Effect<Address.Address, Address.Error>`. It fails when the nonce is
   not a whole number from 0: the `value` of the error is then the nonce, as text.
 - **After the fact**, the receipt of a creation has it: `receipt.contractAddress`.
 
@@ -274,7 +303,7 @@ const nextContract = (from: Address.Address) =>
 The address of a contract created with `CREATE2` (EIP-1014). It depends on who creates it, a
 salt and its code, so it is the same on every chain where those are.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Address, Hash, Hex } from "@ethect/core";
 
@@ -292,15 +321,15 @@ const poolOf = (factory: Address.Address, id: Hex.Hex, initCode: Hex.Hex) =>
   [`Hex.padStart`](/reference/primitives/hex/#padstart-and-padend).
 - **`initCodeHash`** (`Hash.Hash`): the Keccak-256 of the bytecode followed by the encoded
   arguments of the constructor.
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError | Hex.InvalidHexError>`. A
+- **Returns:** `Effect<Address.Address, Address.Error | Hex.Error>`. A
   salt or a hash that is not 32 bytes fails with
-  [`InvalidHexError`](/reference/primitives/hex/#invalidhexerror).
+  [`HexError`](/reference/primitives/hex/#error).
 
 ## zero
 
 The zero address, `0x0000000000000000000000000000000000000000`, as an `Address`.
 
-```ts {3}
+```ts
 import { Address } from "@ethect/core";
 
 const isUnset = (owner: Address.Address) => owner === Address.zero;
@@ -311,7 +340,7 @@ const isUnset = (owner: Address.Address) => owner === Address.zero;
 The schema of an address a person wrote: a form field, a config file, an argument. It decodes
 any valid address to a lowercase `Address`, and encodes an `Address` to its EIP-55 form.
 
-```ts {4-7}
+```ts
 import { Schema } from "effect";
 import { Address } from "@ethect/core";
 
@@ -325,7 +354,7 @@ const decode = Schema.decodeUnknownEffect(Approval);
 
 - **Type:** `Address.Address`. **Encoded:** a `string`.
 - A mixed-case string with a wrong EIP-55 checksum is refused, as by `make`.
-- A value it refuses fails with a `SchemaError`, not with an `InvalidAddressError`.
+- A value it refuses fails with a `SchemaError`, not with an `AddressError`.
 
 ## wireSchema
 
@@ -333,7 +362,7 @@ The schema of an address on the wire, to and from a node or a wallet. It decodes
 hex in any case to a lowercase `Address`, and the case is not read as a checksum. It encodes an
 `Address` to its EIP-55 form.
 
-```ts {8}
+```ts
 import { Schema } from "effect";
 import { Address } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
@@ -368,7 +397,7 @@ const hasCode = Method.make<[address: unknown, block: unknown]>()(
 The schema of an address in its EIP-55 form. It decodes any valid address to a
 `ChecksumAddress`, and encodes one as it is.
 
-```ts {4,7-8}
+```ts
 import { Schema } from "effect";
 import { Address } from "@ethect/core";
 
@@ -386,7 +415,7 @@ const row = Schema.decodeUnknownEffect(Row)({
 
 The type of a validated address: `Hex.Hex & Brand<"Address">`.
 
-```ts {3-4}
+```ts
 import type { Address } from "@ethect/core";
 
 const isOwner = (owner: Address.Address, caller: Address.Address) =>
@@ -403,7 +432,7 @@ const isOwner = (owner: Address.Address, caller: Address.Address) =>
 
 The type of an address in its EIP-55 form: `Hex.Hex & Brand<"ChecksumAddress">`.
 
-```ts {3-4}
+```ts
 import { Address } from "@ethect/core";
 
 const label = (address: Address.Address): Address.ChecksumAddress =>
@@ -413,14 +442,14 @@ const label = (address: Address.Address): Address.ChecksumAddress =>
 It is for display. It is not an `Address`: keep the `Address` for calls and comparisons, and
 take the checksum when you show it.
 
-## InvalidAddressError
+## Error
 
-The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with. `reason` says what is
+`Address.Error` is the error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with. `reason` says what is
 wrong, and `message` says it in words that can go beside the field where the address was typed.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
+| `_tag` | `"AddressError"` | the tag `Effect.catchTag` matches |
 | `reason` | `Length` | there are more or fewer than 40 characters after `0x` |
 | | `Characters` | it does not start with `0x`, or a character after that is not one of `0` to `9` and `a` to `f` |
 | | `Checksum` | its capital letters are not those of its checksum: a character is mistyped |
@@ -428,7 +457,7 @@ wrong, and `message` says it in words that can go beside the field where the add
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it, for the person who typed it |
 
-```ts {9-13,19}
+```ts
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
@@ -436,7 +465,7 @@ import { Address } from "@ethect/core";
  * The two that are a slip of the hand have words
  * of your own. The others have those of ethect.
  */
-const wrong = ({ reason, message }: Address.InvalidAddressError) => {
+const wrong = ({ reason, message }: Address.Error) => {
   switch (reason._tag) {
     case "Checksum":
       return "One character of this address is wrong. Paste it again";

@@ -8,7 +8,7 @@ state and block overrides if you give them.
 
 ## Usage
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -44,7 +44,7 @@ The examples below leave the transport out.
 The third argument is the options. They select the [tracer](/rpc/debug/tracers/), as for
 [`Debug.traceTransaction`](/rpc/debug/trace-transaction/).
 
-```ts {6-8}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { TransactionRequest } from "@ethect/core/rpc";
 
@@ -61,7 +61,7 @@ const calls = (request: TransactionRequest.TransactionRequest) =>
 `stateOverrides` changes accounts for the duration of the call. Here it puts code at an address
 that has none.
 
-```ts {9-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -83,7 +83,7 @@ const opcodes = Effect.gen(function* () {
 
 `blockOverrides` changes fields of the block the call runs in.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -108,7 +108,7 @@ The code returns the block number, and the call sees block `100`.
 By default the call runs on the state the block left. `txIndex` runs it on the state a
 transaction of that block ran on instead: `0` is the state before the first one.
 
-```ts {11}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { TransactionRequest } from "@ethect/core/rpc";
 
@@ -140,7 +140,7 @@ That is the type without options, a [`StructLog.Trace`](/rpc/types/struct-log/).
 The call to trace, as for [`Eth.call`](/rpc/eth/call/). Without `from`, the zero address
 is the caller.
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -166,7 +166,7 @@ The block whose state the call runs on: a number, a tag or an object that names 
 hash. Left out, the param is not sent: see
 [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 
-```ts {5}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { TransactionRequest } from "@ethect/core/rpc";
 
@@ -187,7 +187,7 @@ plus three fields that only a call has.
 | `blockOverrides` | [`BlockOverride`](/rpc/types/block-override/) (optional) | fields of the block the call runs in |
 | `txIndex` | `number` (optional) | run the call before that transaction of the block, and not after the last |
 
-```ts {7-14}
+```ts
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
 

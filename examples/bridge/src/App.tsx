@@ -10,7 +10,7 @@ const remembered = Connection.fromCookie(document.cookie);
 
 export function App() {
   const connection = useStream<Connection.State>(Connection.changes, remembered);
-  const account = connection.status === "connected" ? connection.accounts[0] : undefined;
+  const account = connection._tag === "Connected" ? connection.accounts[0] : undefined;
   return (
     <main>
       <header>

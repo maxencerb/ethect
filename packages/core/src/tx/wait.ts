@@ -35,9 +35,11 @@
  * each failure holds the receipts of all that is in a block
  * ```
  */
-import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
+import { Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
+import { merge } from "../internal/merge.ts";
+import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -48,11 +50,12 @@ import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
 import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
-import { placeOf } from "./wait/proof.ts";
+import { isLongPast, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
@@ -104,7 +107,7 @@ const QUIET = "4 seconds";
 type Answer = Result.Result<Handle.Status, SignerError>;
 
 /** A status that names transactions, or that says there will be none. */
-type Settled = Exclude<Handle.Status, { readonly _tag: "pending" }>;
+type Settled = Exclude<Handle.Status, { readonly _tag: "Pending" }>;
 
 /** The transactions a signer named, once one of them is gone. */
 interface Gone {
@@ -185,7 +188,7 @@ const heard = Effect.fnUntraced(function* (
   SignerError | TxLost | Transport.Error,
   Transport.Transport
 > {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   const notSaid = (why: SignerError | Transport.Error) => {
     const unsaid = seen(before.unsaid, now);
     return isSure(unsaid, now, UNSAID)
@@ -194,12 +197,15 @@ const heard = Effect.fnUntraced(function* (
   };
   if (Result.isFailure(answer)) return yield* notSaid(answer.failure);
   const status = answer.success;
-  if (status._tag === "pending") return [{}, []];
-  if (status._tag === "dropped") {
+  if (status._tag === "Pending") return [{}, []];
+  if (status._tag === "Dropped") {
     const { replacedBy: by } = status;
     const said = before.replaced?.by === by ? before.replaced : undefined;
     const replaced: Replaced = { by, sign: seen(said?.sign, now) };
-    if (!isSure(replaced.sign, now, REPLACED)) return [{ replaced }, []];
+    if (!isSure(replaced.sign, now, REPLACED)) {
+      const isOver = by !== undefined && !said && (yield* isLongPast(by, confirmations));
+      return isOver ? [{}, [status]] : [{ replaced }, []];
+    }
     if (by === undefined) return [{}, [status]];
     const found = yield* Effect.result(placeOf(by, confirmations));
     if (Result.isFailure(found)) return yield* notSaid(found.failure);
@@ -270,7 +276,7 @@ const bySigner = Effect.fnUntraced(function* (
   );
   let status = first ?? (yield* atHeads(before));
   let mined: ReadonlyArray<Receipt.Receipt> = [];
-  while (status._tag !== "dropped") {
+  while (status._tag !== "Dropped") {
     const { hashes } = status;
     yield* onNamed(hashes);
     const ended = yield* follow(
@@ -306,13 +312,13 @@ const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {
 
 /** The receipts of a handle whose transactions are all in a block, or its revert. */
 const settledAs = Effect.fnUntraced(function* (
-  status: Exclude<Settled, { readonly _tag: "dropped" }>,
+  status: Exclude<Settled, { readonly _tag: "Dropped" }>,
   ended: Ended,
   source: Source,
 ) {
   // Its transactions are not one per call: which call reverted is the signer's to say, or that of
   // the account that ran them.
-  const { call, data, undone } = status._tag === "reverted" ? status : {};
+  const { call, data, undone } = status._tag === "Reverted" ? status : {};
   // The logs of others in the same transaction are not those of these calls.
   const { logs } = status;
   const found =
@@ -326,7 +332,7 @@ const settledAs = Effect.fnUntraced(function* (
     data === undefined
       ? yield* succeeded(found, source, () => ({ call }), true)
       : found.flatMap((receipt) => receipt ?? []);
-  if (status._tag === "included") return receipts;
+  if (status._tag === "Included") return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);
   return yield* reverted({ call, data, undone }, source, receipts);
@@ -379,7 +385,7 @@ const ofNamed = Effect.fnUntraced(function* (
       const ended = yield* follow(transactions, confirmations);
       if (isOthers(ended, handle.from)) return yield* signer;
       const gone = goneOf(hashes, ended);
-      if (gone === undefined) return yield* settledAs({ _tag: "included", hashes }, ended, source);
+      if (gone === undefined) return yield* settledAs({ _tag: "Included", hashes }, ended, source);
       if (gone.lost.reason._tag === "NonceTaken") {
         const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
         return yield* Option.isSome(another) ? signer : gone.lost;
@@ -471,22 +477,25 @@ export const wait: {
   >;
 } = (pending: Hash.Hash | Pending, given: Options = {}): Effect.Effect<any, any, any> =>
   // A signer is needed for a handle alone, which the signatures say.
-  Effect.flatMap(Set, ({ confirmations }): Effect.Effect<any, any, any> => {
-    const options: Options =
-      confirmations === undefined || given.confirmations !== undefined
-        ? given
-        : { ...given, confirmations };
+  Effect.flatMap(Set, ({ confirmations, timeout }): Effect.Effect<any, any, any> => {
+    const options: Options = merge({ confirmations, timeout }, given);
     const errors = options.errors ?? [];
     if (typeof pending !== "string") {
       // it is on a chain, and is waited for there: one read back from storage meets any transport
-      return Effect.andThen(
+      const waiting = Effect.andThen(
         onChain(pending.chainId, "What was submitted", "wait for it"),
         settled(pending, { errors }, options),
       );
+      return limited(waiting, options.timeout, ({ receipts }) =>
+        Effect.fail(timedOut({ left: pending, receipts })),
+      );
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
-    return follow([{ hash: pending }], options.confirmations).pipe(
+    const waiting = follow([{ hash: pending }], options.confirmations).pipe(
       Effect.flatMap((ended) => judged(ended, { errors }, () => ({}))),
       Effect.map(([receipt]) => receipt),
+    );
+    return limited(waiting, options.timeout, ({ receipts }) =>
+      Effect.fail(new TxLost({ reason: { _tag: "TimedOut" }, transaction: pending, receipts })),
     );
   });

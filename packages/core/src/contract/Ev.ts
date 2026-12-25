@@ -2,22 +2,24 @@
  * Events: each one a class, decoded from logs, asked for over a range of
  * blocks or watched as they happen.
  */
-import { type Context, Data, type Duration, type Effect, type Stream } from "effect";
+import { type Context, Data, type Duration, type Effect, type Schedule, type Stream } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { ErrorOf, IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
+import type { ErrorOf, IndexedOf, Solidity } from "../internal/abi.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
+import type { EvReplaced } from "../events/errors.ts";
 import { type Asked, Source as source } from "../events/Source.ts";
 import { encode as emittedOf, type Emitted as Encoded } from "./internal/emitted.ts";
 import * as Internal from "./internal/event.ts";
 import { named } from "./internal/fields.ts";
 
+export { EvReplaced as Replaced } from "../events/errors.ts";
 export { logs } from "../events/logs.ts";
 export { pages } from "../events/pages.ts";
 export { filter, polling, subscription } from "../events/sources.ts";
@@ -66,6 +68,13 @@ export type Of<E> =
 type ValueOf<T> = T extends Abi.Type<infer V, any> ? V : never;
 
 /**
+ * What an event of these fields holds. `as K` has it read from the definition and from nothing
+ * else: as an entry of `Contract.make({ … })`, an event with no fields holds nothing, and not
+ * whatever any event holds.
+ */
+type FieldsOf<F> = { readonly [K in keyof F as K]: ValueOf<F[K]> } & {};
+
+/**
  * What a filter of these events fails with beside an `AbiError` and a transport's error: the
  * errors of the types of your own of the indexed fields it matches (`Abi.mapOrFail`), which
  * encode the values it is given. `never` for most events.
@@ -104,8 +113,13 @@ export interface Cursor {
 
 /** The events of a range of blocks, with where the range ends. */
 export interface Page<E extends Events> extends Cursor {
-  /** The first block of the page. One that does not follow the page before means a reorg. */
   readonly fromBlock: bigint;
+  /**
+   * Whether a reorg replaced blocks of the pages before, those in `after` included: what was saved
+   * from `fromBlock` on is wrong, and this page and the next ones hold what is right. `false` when
+   * the page follows them.
+   */
+  readonly replaces: boolean;
   /**
    * The latest block of the chain when the page was read, or the `"safe"` or `"finalized"` one with
    * such `confirmations`.
@@ -123,6 +137,12 @@ export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock
   readonly confirmations?: number | "safe" | "finalized";
   /** How often to ask a transport that cannot push. Default: the block time. */
   readonly interval?: Duration.Input;
+  /**
+   * When to ask again after a node that failed. The stream then goes on after the last thing it
+   * gave: it misses nothing, and gives nothing twice. Default: never, the failure ends the stream.
+   * It sets `Block.Retry`, which says which failures are never asked about again.
+   */
+  readonly retry?: Schedule.Schedule<unknown, Transport.Error>;
 }
 
 /** Which pages to read, and from where. */
@@ -139,7 +159,9 @@ export interface PagesOptions<E extends Events> extends WatchOptions<E> {
 
 /** How logs arrive. The default picks from what the transport can do. */
 export interface Source {
-  readonly logs: (filter: Asked) => Stream.Stream<Wire.Log, Transport.Error, Transport.Transport>;
+  readonly logs: (
+    filter: Asked,
+  ) => Stream.Stream<Wire.Log, Transport.Error | EvReplaced, Transport.Transport>;
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
@@ -153,28 +175,32 @@ export const Source: Context.Reference<Source> = source;
 /**
  * An event: a class whose instances are its decoded logs.
  *
+ * An event with no fields is its name: `class Ping extends Ev.make("Ping") {}`.
+ *
  * An instance is the fields and the `log` it comes from. `new` checks
  * nothing, so an instance built from a decoded log cannot throw. The class
  * says what a node knows the event by: its `signature` and its `topic`. Its
  * `indexed` holds the types of the fields stored in topics, which a filter
  * encodes its values with.
  */
-export const make = <const Name extends string, const F extends Abi.Fields>(
+export const make = <const Name extends string, const F extends Abi.Fields = {}>(
   name: Name,
-  fields: F & Solidity<F>,
-): (new (value: TypeOf<F> & Emitted) => TypeOf<F> & Emitted & { readonly _tag: Name }) & {
+  fields?: F & Solidity<F>,
+): (new (value: FieldsOf<F> & Emitted) => FieldsOf<F> & Emitted & { readonly _tag: Name }) & {
   /** `Transfer(address,address,uint256)` */
   readonly signature: string;
   /** The hash of the signature: the first topic of its logs. */
   readonly topic: Hash.Hash;
   readonly indexed: IndexedOf<F>;
 } => {
-  const definition = Internal.define(name, fields);
+  const definition = Internal.define(name, fields ?? {});
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
     static readonly signature = definition.signature;
-    static readonly topic = definition.topic;
     static readonly indexed = named(definition.indexed.names, definition.indexed.types);
+    static get topic() {
+      return definition.topic;
+    }
   } as never;
 };
 

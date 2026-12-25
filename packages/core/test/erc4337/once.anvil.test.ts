@@ -3,7 +3,7 @@
  * nodes that lose their answers, that are behind, and that say what is wrong.
  */
 import { assert } from "@effect/vitest";
-import { Clock, Context, Deferred, Effect, Fiber, Layer, Logger } from "effect";
+import { Clock, Context, Deferred, Effect, Fiber, Layer, Logger, Result } from "effect";
 import { anvil as anvilChain } from "../../src/chains.ts";
 import { uint192 } from "../../src/abi/types/integers.ts";
 import * as Fn from "../../src/contract/Fn.ts";
@@ -39,6 +39,7 @@ import {
   betweenNode,
   bob,
   bundled,
+  dated,
   deployed,
   funded,
   giving,
@@ -47,6 +48,7 @@ import {
   Mine,
   Owned,
   recorded,
+  sentTo,
   setup,
   silence,
 } from "./kit.ts";
@@ -354,7 +356,7 @@ anvil("A payment is made once", (it) => {
           yield* Tx.wait(deployed);
           const pending = yield* hurried(Tx.submit(Token(token).transfer(bob, 4n)));
           assert.strictEqual(sent, 3);
-          assert.strictEqual(yield* statusOf(pending), "pending");
+          assert.strictEqual(yield* statusOf(pending), "Pending");
           yield* TestBundler.bundle;
           yield* Tx.wait(pending);
         }).pipe(Effect.provide(Mine()), refusing);
@@ -403,7 +405,7 @@ anvil("A payment is made once", (it) => {
         const { pay } = yield* ready(token);
         const pending = yield* hurried(Tx.submit(pay));
         // nobody has it, and nobody can say so: it stays pending, and is not signed again
-        assert.strictEqual(yield* statusOf(pending), "pending");
+        assert.strictEqual(yield* statusOf(pending), "Pending");
         assert.strictEqual(sent, 3);
       }).pipe(Effect.provide(Mine()), confused, Effect.provide(TestBundler.layer()));
     }),
@@ -480,7 +482,7 @@ anvil("A payment is made once", (it) => {
         yield* Effect.gen(function* () {
           const { look, twice } = yield* waiting(token);
           const looks = [...(yield* twice)];
-          // no answer proves nothing, however often there is none
+          // no answer proves nothing, however often there is none: the look fails with it
           isBusy = true;
           looks.push(yield* look, yield* look, yield* look);
           // it is there: the two minutes start again
@@ -488,9 +490,39 @@ anvil("A payment is made once", (it) => {
           looks.push(yield* look);
           [isThere, isBusy] = [false, false];
           looks.push(...(yield* twice), yield* look, yield* look, yield* look);
-          assert.deepStrictEqual(looks, [...Array(10).fill("pending"), "UnknownBatch"]);
+          assert.deepStrictEqual(looks, [
+            "Pending",
+            "Pending",
+            "Unknown",
+            "Unknown",
+            "Unknown",
+            "Pending",
+            "Pending",
+            "Pending",
+            "Pending",
+            "Pending",
+            "UnknownBatch",
+          ]);
         }).pipe(Effect.provide(Mine()), forgetting);
       }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and not because the date of the machine is set two minutes later", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const forgetting = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationByHash" ? Effect.succeed(null) : request(method, params),
+      );
+      yield* Effect.gen(function* () {
+        const { pending } = yield* waiting(token);
+        const looks: Array<string> = [];
+        for (const minutes of [0, 2, 4, 6, 8]) {
+          looks.push(yield* dated(minutes * 60_000)(statusOf(pending)));
+        }
+        assert.deepStrictEqual(new Set(looks), new Set(["Pending"]));
+      }).pipe(Effect.provide(Mine()), forgetting);
+    }).pipe(Effect.provide(Manual)),
   );
 
   /**
@@ -518,7 +550,7 @@ anvil("A payment is made once", (it) => {
       yield* Effect.gen(function* () {
         const { clock, look, twice } = yield* waiting(token);
         for (said of ["queued", "not_submitted", "submitted", "included"]) {
-          assert.deepStrictEqual([...(yield* twice), yield* look], Array(3).fill("pending"));
+          assert.deepStrictEqual([...(yield* twice), yield* look], Array(3).fill("Pending"));
         }
         // each time the two minutes start again, and in the first of them it is not asked
         assert.strictEqual(asked, 4);
@@ -528,10 +560,10 @@ anvil("A payment is made once", (it) => {
           looks.push(yield* look);
         }
         const isLost = Array(2).fill("UnknownBatch");
-        assert.deepStrictEqual(looks, [...Array(4).fill("pending"), ...isLost]);
+        assert.deepStrictEqual(looks, [...Array(4).fill("Pending"), ...isLost]);
         assert.strictEqual(asked, 8);
         yield* bundled;
-        assert.strictEqual(yield* look, "included");
+        assert.strictEqual(yield* look, "Included");
       }).pipe(Effect.provide(Mine()), alto);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(Manual)),
@@ -562,7 +594,7 @@ anvil("A payment is made once", (it) => {
           yield* twice;
           assert.deepStrictEqual([yield* look, yield* look], ["Unknown", "Unknown"]);
           isAway = false;
-          assert.strictEqual(yield* look, "pending");
+          assert.strictEqual(yield* look, "Pending");
         }).pipe(Effect.provide(Mine()), alto);
       }).pipe(Effect.provide(Manual)),
     );
@@ -596,7 +628,7 @@ anvil("A payment is made once", (it) => {
             yield* clock.skip(TWO_MINUTES / 4);
             looks.push(yield* look);
           }
-          assert.deepStrictEqual(looks, [...Array(4).fill("pending"), "UnknownBatch"]);
+          assert.deepStrictEqual(looks, [...Array(4).fill("Pending"), "UnknownBatch"]);
         }).pipe(
           Effect.provide(Mine()),
           inAlto(() => refusal),
@@ -613,7 +645,7 @@ anvil("A payment is made once", (it) => {
         const looks = [yield* look, yield* look, yield* look];
         yield* clock.skip(5 * TWO_MINUTES);
         looks.push(yield* look, yield* look, yield* look);
-        assert.deepStrictEqual(looks, [...Array(5).fill("pending"), "UnknownBatch"]);
+        assert.deepStrictEqual(looks, [...Array(5).fill("Pending"), "UnknownBatch"]);
       }).pipe(
         Effect.provide(Mine()),
         inAlto(() => standing("not_found")),
@@ -623,7 +655,8 @@ anvil("A payment is made once", (it) => {
 
   /**
    * The page of a payment that ran is opened again: it has the handle, and nothing else. Its Alto
-   * has a status of the operation, and may have a receipt.
+   * has a status of the operation, and may have a receipt. The node does not show it: it is further
+   * below than what is looked through.
    */
   const reopened = <A, E, R>(
     seen: (page: {
@@ -657,12 +690,96 @@ anvil("A payment is made once", (it) => {
           : request(method, params);
       });
       const clock = aheadOfTime();
+      const unseen = betweenNode(
+        (request) => (method, params) =>
+          method === "eth_getLogs" ? Effect.succeed([]) : request(method, params),
+      );
       yield* seen({ clock, ran, says, look: whatIsSaid(clock, pending) }).pipe(
         Effect.provide(Mine()),
         alto,
+        unseen,
       );
     }).pipe(Effect.provide(Manual));
   const nowhere = `0x${"ab".repeat(32)}` as Hash.Hash;
+
+  /** A payment that ran, a bundler that forgot it, and what the node answers to `eth_getLogs`. */
+  const forgotten = Effect.fnUntraced(function* (says: {
+    logs?: Effect.Effect<never, Transport.Error> | undefined;
+  }) {
+    const { token } = yield* setup;
+    let isForgotten = false;
+    const forgetting = between(
+      (request) => (method, params) =>
+        isForgotten && method.startsWith("eth_getUserOperation")
+          ? Effect.succeed(null)
+          : request(method, params),
+    );
+    const refusing = betweenNode(
+      (request) => (method, params) =>
+        (method === "eth_getLogs" ? says.logs : undefined) ?? request(method, params),
+    );
+    const clock = aheadOfTime();
+    /** What ten minutes of looks at it say, each once. */
+    const looks = (pending: Tx.Pending) =>
+      Effect.gen(function* () {
+        const said = new Set<string>();
+        for (const _ of Array(20)) {
+          const one = yield* Effect.result(clock.provide(lookAt(pending)));
+          said.add(
+            Result.isSuccess(one)
+              ? one.success._tag
+              : `${one.failure._tag === "SignerError" ? one.failure.reason._tag : one.failure._tag}: ${one.failure.message}`,
+          );
+          yield* clock.skip(TWO_MINUTES / 4);
+        }
+        return [...said];
+      });
+    return yield* Effect.gen(function* () {
+      const { pending } = yield* waiting(token);
+      yield* bundled;
+      isForgotten = true;
+      return {
+        inSession: yield* looks(pending),
+        opened: yield* looks(pending).pipe(Effect.provide(Mine())),
+      };
+    }).pipe(Effect.provide(Mine()), forgetting, refusing);
+  });
+
+  it.effect("and not when its page is opened again, and the bundler has forgotten it", () =>
+    Effect.gen(function* () {
+      const { inSession, opened } = yield* forgotten({});
+      assert.deepStrictEqual([inSession, opened], [["Included"], ["Included"]]);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  for (const [what, logs] of [
+    ["has too many requests: HTTP 429", httpStatus(429)],
+    ["has too many requests, and says so", answered(-32005, "Too many requests")],
+    ["is restarted: HTTP 503", httpStatus(503)],
+    ["does not answer", silence],
+  ] as const) {
+    it.effect(`and not because the node ${what}: each look fails, and says at what`, () =>
+      Effect.gen(function* () {
+        const { inSession, opened } = yield* forgotten({ logs });
+        for (const [said, ...others] of [inSession, opened]) {
+          assert.match(said!, /^Unknown: .* 0x[0-9a-f]{64}, and .*: eth_getLogs failed with "/);
+          assert.deepStrictEqual(others, []);
+        }
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("and is lost when the node never says it, with what it refuses", () =>
+    Effect.gen(function* () {
+      const refused = answered(-32600, "eth_getLogs is limited to a range of 10 blocks");
+      const { inSession, opened } = yield* forgotten({ logs: refused });
+      for (const [first, second, ...others] of [inSession, opened]) {
+        assert.strictEqual(first, "Pending");
+        assert.match(second!, /^UnknownBatch: .*: eth_getLogs failed with "eth_getLogs is limited/);
+        assert.deepStrictEqual(others, []);
+      }
+    }).pipe(Effect.provide(Manual)),
+  );
 
   it.effect("and not when Alto names the transaction it is in, though it has no receipt", () =>
     reopened(
@@ -679,7 +796,7 @@ anvil("A payment is made once", (it) => {
         looks.push(yield* look);
         yield* clock.skip(TWO_MINUTES);
         looks.push(yield* look);
-        assert.deepStrictEqual(looks, ["pending", "pending", "pending", "included"]);
+        assert.deepStrictEqual(looks, ["Pending", "Pending", "Pending", "Included"]);
       }),
     ),
   );
@@ -694,7 +811,7 @@ anvil("A payment is made once", (it) => {
         looks.push(yield* look, yield* look);
         says.transactionHash = ran;
         looks.push(yield* look);
-        assert.deepStrictEqual(looks, ["pending", "pending", "pending", "included"]);
+        assert.deepStrictEqual(looks, ["Pending", "Pending", "Pending", "Included"]);
       }),
     ),
   );
@@ -709,8 +826,8 @@ anvil("A payment is made once", (it) => {
         looks.push(yield* look);
         says.hasReceipt = false;
         looks.push(yield* look);
-        const before = ["pending", "pending", "pending"];
-        assert.deepStrictEqual(looks, [...before, "included", "pending"]);
+        const before = ["Pending", "Pending", "Pending"];
+        assert.deepStrictEqual(looks, [...before, "Included", "Pending"]);
       }),
     ),
   );
@@ -723,11 +840,108 @@ anvil("A payment is made once", (it) => {
       yield* Effect.gen(function* () {
         const { clock, look } = yield* waiting(token);
         for (let seconds = 0; seconds < 600; seconds += 10) {
-          assert.strictEqual(yield* look, "pending");
+          assert.strictEqual(yield* look, "Pending");
           yield* clock.skip(10_000);
         }
         assert.isAtLeast(asked, 8);
       }).pipe(Effect.provide(Mine()), either);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  /**
+   * The bundler of the test is the second of a list. The first one was down as the program sent: it
+   * knows no operation. What the second one is asked by hash is counted.
+   */
+  const second = (asked: { times: number }) => {
+    const first = Transport.fromLayer(
+      Layer.succeed(Transport.Transport)({
+        request: (method) => {
+          if (method === "eth_chainId") return Effect.succeed("0x7a69");
+          return method.startsWith("eth_getUserOperation")
+            ? Effect.succeed(null)
+            : answered(-32601, "Method not found");
+        },
+      }),
+    );
+    return <A, E, R>(program: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* () {
+        const { transport, fees } = yield* Bundler.Bundler;
+        const counted = Transport.Transport.of({
+          request: (method, params) => {
+            if (method === "eth_getUserOperationByHash") asked.times += 1;
+            return transport.request(method, params);
+          },
+        });
+        const list = Transport.fallback([
+          first,
+          Transport.fromLayer(Layer.succeed(Transport.Transport)(counted)),
+        ]);
+        const built = yield* Layer.build(Bundler.layer(anvilChain.pipe(list), { fees }));
+        return yield* Effect.provide(program, built);
+      }).pipe(Effect.scoped);
+  };
+
+  for (const [what, says] of [
+    ["the second of two bundlers has it", undefined],
+    ["the second of two has it, and is an Alto", () => standing("not_submitted")],
+  ] as const) {
+    it.effect(`and not when ${what}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const asked = { times: 0 };
+        const inPool = says === undefined ? <A>(program: A) => program : inAlto(says);
+        yield* Effect.gen(function* () {
+          const { clock, look } = yield* waiting(token);
+          const looks = [yield* look];
+          yield* clock.skip(TWO_MINUTES / 4);
+          looks.push(yield* look);
+          // in the first minute nobody else is asked
+          assert.strictEqual(asked.times, 0);
+          for (const _ of Array(12)) {
+            yield* clock.skip(TWO_MINUTES / 4);
+            looks.push(yield* look);
+          }
+          assert.deepStrictEqual(looks, Array(14).fill("Pending"));
+          assert.isAtLeast(asked.times, 4);
+          yield* bundled;
+          assert.strictEqual(yield* look, "Included");
+        }).pipe(Effect.provide(Mine()), second(asked), inPool);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("but it is lost when neither of two bundlers has it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const { look, twice } = yield* waiting(token);
+        const looks = [...(yield* twice), yield* look, yield* look, yield* look];
+        assert.deepStrictEqual(looks, [...Array(4).fill("Pending"), "UnknownBatch"]);
+      }).pipe(
+        Effect.provide(Mine()),
+        second({ times: 0 }),
+        inAlto(() => standing("not_found")),
+      );
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and when the second of two gives no answer, a look fails with why", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      // one that nobody asks again after: each pause would be a real one
+      const broken = answered(-32603, "Internal error");
+      const silent = between((request) => (method, params) => {
+        const isAsked = method === "eth_getUserOperationByHash";
+        return isAsked || method === "pimlico_getUserOperationStatus"
+          ? broken
+          : request(method, params);
+      });
+      yield* Effect.gen(function* () {
+        const { look, twice } = yield* waiting(token);
+        const looks = [...(yield* twice), yield* look, yield* look, yield* look];
+        assert.deepStrictEqual(looks, ["Pending", "Pending", "Unknown", "Unknown", "Unknown"]);
+      }).pipe(Effect.provide(Mine()), second({ times: 0 }), silent);
     }).pipe(Effect.provide(Manual)),
   );
 
@@ -748,7 +962,7 @@ anvil("A payment is made once", (it) => {
         yield* eventually(() => asked === 1);
         const second = yield* look;
         yield* Deferred.succeed(slow, undefined);
-        assert.deepStrictEqual([yield* Fiber.join(first), second], ["pending", "pending"]);
+        assert.deepStrictEqual([yield* Fiber.join(first), second], ["Pending", "Pending"]);
       }).pipe(Effect.provide(Mine()), alto);
     }).pipe(Effect.provide(Manual)),
   );
@@ -823,9 +1037,9 @@ anvil("A payment is made once", (it) => {
         const looks = [yield* look, yield* look];
         yield* clock.skip(2 * TWO_MINUTES);
         looks.push(yield* look, yield* look);
-        assert.deepStrictEqual(looks, Array(4).fill("pending"));
+        assert.deepStrictEqual(looks, Array(4).fill("Pending"));
         before = undefined;
-        assert.strictEqual(yield* look, "included");
+        assert.strictEqual(yield* look, "Included");
       }).pipe(Effect.provide(Mine()), late, forgetting);
     }).pipe(Effect.provide(TestBundler.layer())),
   );
@@ -892,13 +1106,13 @@ anvil("A payment is made once", (it) => {
               ? Effect.andThen(request(method, params), answered(-32603, "Internal error"))
               : request(method, params),
         );
-        const send = UserOperation.send(account.entryPoint, signed);
+        const send = sentTo(account.entryPoint, signed);
         assert.strictEqual(yield* breaking(send), hash);
         yield* arrived(token);
         // it ran: it is refused to who sends it again, and that is no failure
         assert.strictEqual(yield* send, hash);
         const other = yield* UserOperation.sign(account, { ...signed, callGasLimit: 99_999n });
-        const refused = yield* Effect.flip(UserOperation.send(account.entryPoint, other));
+        const refused = yield* Effect.flip(sentTo(account.entryPoint, other));
         assert.strictEqual(
           refused._tag === "UserOperationRefused" ? refused.reason._tag : refused._tag,
           "Nonce",
@@ -907,6 +1121,111 @@ anvil("A payment is made once", (it) => {
         Effect.provide(Mine()),
         Effect.provide(Signer.privateKey(key(0))),
         Effect.provide(TestBundler.layer()),
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }),
+  );
+});
+
+anvil("A send that is cut while the bundler has its operation", (it) => {
+  /** A bundler that takes operations, and does not answer while it is mute. */
+  const muted = () => {
+    const says = { isMute: true, taken: 0 };
+    const provide = between((request) => (method, params) => {
+      if (method !== "eth_sendUserOperation") return request(method, params);
+      return Effect.tap(request(method, params), () => {
+        says.taken += 1;
+        return says.isMute ? Effect.never : Effect.void;
+      });
+    });
+    return { says, provide };
+  };
+
+  /** Begins a send, and cuts it once the bundler has its operation. */
+  const cut = Effect.fnUntraced(function* (
+    calls: Parameters<typeof Tx.submit>[0],
+    taken: () => boolean,
+  ) {
+    const send = yield* Effect.forkChild(Tx.submit(calls as never));
+    yield* eventually(taken);
+    yield* Fiber.interrupt(send);
+  });
+
+  it.effect("does not hold the next one, which goes beside it: both run", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const { said, layer } = warnings();
+      const mute = muted();
+      yield* Effect.gen(function* () {
+        yield* deployed();
+        yield* funded;
+        const mint = Token(token).mint(bob, 4n);
+        yield* cut(mint, () => mute.says.taken === 1).pipe(Effect.provide(layer));
+        mute.says.isMute = false;
+        const next = yield* Tx.submit(Token(token).mint(bob, 1n));
+        yield* bundled;
+        yield* Tx.wait(next);
+      }).pipe(Effect.provide(Mine()), mute.provide, provide);
+      assert.strictEqual(operations.length, 2);
+      assert.notStrictEqual(operations[1]!.nonce, operations[0]!.nonce);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      assert.lengthOf(said, 1);
+      assert.match(said[0]!, /the operation 0x[0-9a-f]{64} is on its way \(the send was cut\)/);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and is waited for by the next one when it deploys the account", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const mute = muted();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* cut(giving(token, me), () => mute.says.taken === 1);
+        mute.says.isMute = false;
+        const next = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
+        // it hands the first one over again, in case nobody has it
+        yield* eventually(() => operations.length === 2);
+        yield* bundled;
+        const pending = yield* Fiber.join(next);
+        yield* bundled;
+        yield* Tx.wait(pending);
+      }).pipe(Effect.provide(Mine()), mute.provide, provide, quickly);
+      const [first, again, next] = operations;
+      assert.deepStrictEqual(again, first);
+      assert.strictEqual(next!.initCode, "0x");
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and leaves its nonce to the next one when the bundler was not given it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      let isBusy = true;
+      let asked = 0;
+      yield* Effect.gen(function* () {
+        yield* deployed();
+        yield* funded;
+        const mint = Token(token).mint(bob, 4n);
+        yield* cut(mint, () => asked > 1);
+        isBusy = false;
+        // the calls are free to be sent again: nothing of the first send runs
+        yield* Tx.send(mint);
+      }).pipe(
+        Effect.provide(Mine()),
+        between((request) => (method, params) => {
+          if (method !== "eth_sendUserOperation" || !isBusy) return request(method, params);
+          asked += 1;
+          return httpStatus(429);
+        }),
+        provide,
+        Effect.provide(TestBundler.layer()),
+      );
+      assert.deepStrictEqual(
+        operations.map(({ nonce }) => nonce),
+        ["0x0"],
       );
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }),
@@ -925,7 +1244,7 @@ anvil("UserOperation.send, for an operation whose nonce another one used", (it) 
       const late = yield* UserOperation.sign(account, { ...unsigned, callGasLimit: 99_999n });
       yield* Tx.send(pay);
       yield* node.request("anvil_mine", [`0x${blocks.toString(16)}`]);
-      return UserOperation.send(account.entryPoint, late);
+      return sentTo(account.entryPoint, late);
     }).pipe(Effect.provide(Mine()), Effect.provide(Signer.privateKey(key(0))));
   });
 
@@ -972,7 +1291,8 @@ anvil("UserOperation.send, for an operation whose nonce another one used", (it) 
       const { said, layer } = warnings();
       const hash = yield* provide(send).pipe(Effect.provide(layer));
       assert.match(hash, /^0x[0-9a-f]{64}$/);
-      assert.strictEqual(said.length, 1);
+      assert.lengthOf(said, 1);
+      assert.match(said[0]!, /AA25.*eth_getLogs failed with "eth_getLogs is limited/);
       assert.deepStrictEqual(from, [64n, 1_000n]);
     }).pipe(Effect.provide(TestBundler.layer())),
   );
@@ -1004,9 +1324,9 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         yield* arrived(token);
         behind = true;
         const looks = [1, 2, 3, 4].map(() => statusOf(pending));
-        assert.deepStrictEqual(yield* Effect.all(looks), Array(4).fill("pending"));
+        assert.deepStrictEqual(yield* Effect.all(looks), Array(4).fill("Pending"));
         behind = false;
-        assert.strictEqual(yield* statusOf(pending), "included");
+        assert.strictEqual(yield* statusOf(pending), "Included");
       }).pipe(
         Effect.provide(Mine()),
         late(() => behind),
@@ -1038,9 +1358,9 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         // it is in a block, and the bundler does not say so yet
         late = true;
         const looks = [1, 2, 3, 4].map(() => statusOf(pending));
-        assert.deepStrictEqual(yield* Effect.all(looks), Array(4).fill("pending"));
+        assert.deepStrictEqual(yield* Effect.all(looks), Array(4).fill("Pending"));
         late = false;
-        assert.strictEqual(yield* statusOf(pending), "included");
+        assert.strictEqual(yield* statusOf(pending), "Included");
       }).pipe(Effect.provide(Mine()), limited, slow);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(TestBundler.layer())),
@@ -1075,7 +1395,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         for (let look = 0; look < 3; look++) {
           yield* node.request("anvil_mine", ["0xc8"]);
           heads.push(yield* head);
-          assert.strictEqual(yield* statusOf(pending), "pending");
+          assert.strictEqual(yield* statusOf(pending), "Pending");
         }
         assert.deepStrictEqual(from, [given - 64n, heads[0]! - 64n, heads[1]! - 64n]);
       }).pipe(Effect.provide(Mine()), looking);
@@ -1117,7 +1437,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
           const pending = yield* Tx.submit(pay);
           yield* arrived(token);
           late = true;
-          assert.strictEqual(yield* statusOf(pending), removed ? "pending" : "included");
+          assert.strictEqual(yield* statusOf(pending), removed ? "Pending" : "Included");
         }).pipe(Effect.provide(Mine()), stale, slow);
         assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
       }).pipe(Effect.provide(TestBundler.layer())),
@@ -1186,7 +1506,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         yield* node.request("anvil_rollback", [3]);
         yield* TestBundler.bundle;
         yield* mine(5);
-        assert.strictEqual(yield* statusOf(pending), "included");
+        assert.strictEqual(yield* statusOf(pending), "Included");
       }).pipe(Effect.provide(Mine()), forgetting);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(Manual)),
@@ -1231,7 +1551,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const { token } = yield* setup;
         yield* Effect.gen(function* () {
           const { pending, replacedBy } = yield* overtaken(token);
-          const dropped = { _tag: "dropped", replacedBy } as const;
+          const dropped = { _tag: "Dropped", replacedBy } as const;
           const looks = [1, 2, 3].map(() => lookAt(pending));
           assert.deepStrictEqual(yield* Effect.all(looks), [dropped, dropped, dropped]);
           for (const _ of [1, 2]) {
@@ -1251,7 +1571,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const clock = aheadOfTime();
         yield* Effect.gen(function* () {
           const { pending } = yield* overtaken(token);
-          assert.strictEqual(yield* statusOf(pending), "dropped");
+          assert.strictEqual(yield* statusOf(pending), "Dropped");
           const waiting = yield* Tx.wait(pending, { confirmations: 3 }).pipe(
             quickly,
             clock.provide,
@@ -1284,7 +1604,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         yield* Tx.wait(first);
         const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
         yield* incrementNonce(me);
-        assert.strictEqual(yield* statusOf(pending), "pending");
+        assert.strictEqual(yield* statusOf(pending), "Pending");
       }).pipe(Effect.provide(Mine()));
     }).pipe(Effect.provide(Manual)),
   );
@@ -1303,11 +1623,11 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const look = clock.provide(lookAt(pending));
         yield* deployed();
         for (let block = 0; block < 10; block++) {
-          assert.deepStrictEqual(yield* look, { _tag: "pending" });
+          assert.deepStrictEqual(yield* look, { _tag: "Pending" });
           yield* clock.skip(TWO_MINUTES);
           yield* Chain.mine();
         }
-        for (const _ of [1, 2]) assert.deepStrictEqual(yield* look, { _tag: "dropped" });
+        for (const _ of [1, 2]) assert.deepStrictEqual(yield* look, { _tag: "Dropped" });
         const error = yield* onceReplaced(Effect.flip(Tx.wait(pending)));
         assert.instanceOf(error, Tx.Dropped);
         assert.isUndefined(error.replacedBy);
@@ -1328,9 +1648,9 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       yield* Effect.gen(function* () {
         const { pending } = yield* overtakenBy(token, Elsewhere);
         yield* Chain.mine(9);
-        assert.strictEqual(yield* statusOf(pending), "pending");
+        assert.strictEqual(yield* statusOf(pending), "Pending");
         yield* Chain.mine();
-        assert.deepStrictEqual(yield* lookAt(pending), { _tag: "dropped" });
+        assert.deepStrictEqual(yield* lookAt(pending), { _tag: "Dropped" });
       }).pipe(Effect.provide(Mine()), limited);
     }).pipe(Effect.provide(Manual)),
   );
@@ -1348,7 +1668,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
           node.request("anvil_rollback", [3]),
         );
         yield* Chain.mine(5);
-        assert.deepStrictEqual(yield* lookAt(pending), { _tag: "dropped", replacedBy });
+        assert.deepStrictEqual(yield* lookAt(pending), { _tag: "Dropped", replacedBy });
       }).pipe(Effect.provide(Mine()));
     }).pipe(Effect.provide(Manual)),
   );
@@ -1364,7 +1684,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       });
       yield* Effect.gen(function* () {
         const { pending } = yield* overtakenBy(token, Elsewhere);
-        assert.strictEqual(yield* statusOf(pending), "pending");
+        assert.strictEqual(yield* statusOf(pending), "Pending");
       }).pipe(Effect.provide(Mine()), stale);
     }).pipe(Effect.provide(Manual)),
   );
@@ -1387,7 +1707,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         yield* clock.skip(2 * TWO_MINUTES);
         yield* node.request("anvil_rollback", [1]);
         looks.push(yield* look);
-        assert.deepStrictEqual(looks, Array(4).fill("pending"));
+        assert.deepStrictEqual(looks, Array(4).fill("Pending"));
       }).pipe(Effect.provide(Mine()), forgetting);
     }).pipe(Effect.provide(Manual)),
   );
@@ -1402,7 +1722,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
       });
       yield* Effect.gen(function* () {
         const { pending } = yield* overtakenBy(token, Elsewhere);
-        assert.strictEqual(yield* statusOf(pending), "dropped");
+        assert.strictEqual(yield* statusOf(pending), "Dropped");
         asked.length = 0;
         yield* Tx.submit(Token(token).mint(bob, 1n));
         // once each: a reorg may take that account away, and nobody used the nonce of the first one
@@ -1430,7 +1750,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
           yield* deployed();
           if (looksAgain) {
             yield* Chain.mine(10);
-            assert.strictEqual(yield* statusOf(first), "dropped");
+            assert.strictEqual(yield* statusOf(first), "Dropped");
           }
           for (const _ of [1, 2]) {
             const next = yield* mint;
@@ -1505,7 +1825,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
           const looks = [yield* look, yield* look];
           yield* clock.skip(2 * TWO_MINUTES);
           looks.push(yield* look, yield* look);
-          assert.deepStrictEqual(looks, Array(4).fill("pending"));
+          assert.deepStrictEqual(looks, Array(4).fill("Pending"));
           last = undefined;
           if (!isFarBehind) {
             // a bundler that has both keeps the second for the first. This one has to be given it again
@@ -1514,7 +1834,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
             yield* again(2);
           }
           yield* bundled;
-          assert.strictEqual(yield* look, "included");
+          assert.strictEqual(yield* look, "Included");
         }).pipe(Effect.provide(Mine()), provide, stopped);
         assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
       }).pipe(Effect.provide(Manual)),
@@ -1529,10 +1849,10 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const pending = yield* Tx.submit(giving(token, yield* funded));
         yield* deployed();
         yield* Chain.mine(8);
-        assert.strictEqual(yield* statusOf(pending), "pending");
+        assert.strictEqual(yield* statusOf(pending), "Pending");
         yield* node.request("anvil_rollback", [9]);
         yield* bundled;
-        assert.strictEqual(yield* statusOf(pending), "included");
+        assert.strictEqual(yield* statusOf(pending), "Included");
       }).pipe(Effect.provide(Mine()));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(Manual)),
@@ -1571,11 +1891,11 @@ anvil("An operation is dropped when the chain proves it", (it) => {
           behind = true;
           const said = yield* Effect.result(statusOf(pending));
           const status = said._tag === "Success" && said.success;
-          if (isHonest) assert.notStrictEqual(status, "dropped");
+          if (isHonest) assert.notStrictEqual(status, "Dropped");
           // the logs say that it is this one
-          else assert.strictEqual(status, "included");
+          else assert.strictEqual(status, "Included");
           behind = false;
-          assert.strictEqual(yield* statusOf(pending), "included");
+          assert.strictEqual(yield* statusOf(pending), "Included");
         }).pipe(Effect.provide(Mine()), skewed, forgetting);
       }).pipe(Effect.provide(TestBundler.layer())),
     );
@@ -1610,7 +1930,7 @@ anvil("The node says what became of an operation", (it) => {
             named === "another"
               ? receipt
               : { ...(receipt as object), transactionHash: Hash.keccak256Utf8("nowhere") };
-          assert.strictEqual(yield* statusOf(pending), "included");
+          assert.strictEqual(yield* statusOf(pending), "Included");
           assert.strictEqual((yield* Tx.wait(pending))[0]!.logs.length, 2);
         }).pipe(Effect.provide(Mine()), lying);
       }
@@ -1633,7 +1953,7 @@ anvil("The node says what became of an operation", (it) => {
         gone = false;
         yield* bundled;
         gone = true;
-        assert.strictEqual(yield* statusOf(pending), "included");
+        assert.strictEqual(yield* statusOf(pending), "Included");
       }).pipe(Effect.provide(Mine()), leaving);
     }).pipe(Effect.provide(Manual)),
   );

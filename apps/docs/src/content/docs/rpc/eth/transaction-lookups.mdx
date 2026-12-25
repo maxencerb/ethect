@@ -25,7 +25,7 @@ fails with a `Method.Error` and needs a `Transport`. Every lookup of one transac
 
 Returns the transaction at a position in a block, by the number or tag of the block.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -44,7 +44,7 @@ const first = Eth.getTransactionByBlockNumberAndIndex("latest", 0).pipe(
 
 Returns the transaction at a position in a block, by the hash of the block.
 
-```ts {4-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -64,7 +64,7 @@ const first = Eth.getTransactionByBlockHashAndIndex(
 
 Returns the transaction an account sent with a given nonce.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -92,7 +92,7 @@ const firstSent = Effect.gen(function* () {
 Returns a transaction in its signed, encoded form: the bytes that
 [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) takes.
 
-```ts {4-6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -112,7 +112,7 @@ const raw = Eth.getRawTransactionByHash(
 Returns the signed, encoded form of the transaction at a position in a block, by the number or
 tag of the block.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -130,7 +130,7 @@ const raw = Eth.getRawTransactionByBlockNumberAndIndex("latest", 0);
 Returns the signed, encoded form of the transaction at a position in a block, by the hash of
 the block.
 
-```ts {4-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -150,7 +150,7 @@ const raw = Eth.getRawTransactionByBlockHashAndIndex(
 
 Returns the transactions waiting in the node's pending pool.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

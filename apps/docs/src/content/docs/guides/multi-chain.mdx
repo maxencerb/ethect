@@ -147,7 +147,7 @@ node of that chain, and sends for that chain.
 the node is checked against that chain, and nothing checks the contract against it. A
 program that must be on one chain checks it itself, with an error of its own:
 
-```ts title="only-on.ts" {13-18}
+```ts title="only-on.ts"
 import { Data, Effect } from "effect";
 import { Call } from "@ethect/core";
 
@@ -184,7 +184,7 @@ the two differ.
 | on the chain of the send | signs | signs |
 | on another chain | is asked to switch, then signs | fails with `SignerError` `ChainMismatch`. It is not asked to switch |
 
-```ts {6,11-15}
+```ts
 import { Effect } from "effect";
 import { type Call, type Eip1193, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -216,7 +216,7 @@ A wallet can be on a chain your app does not support. `Transport.on` with a chai
 not in the list of `Transport.chains` fails with `TransportUnknownChain`, before anything is
 sent.
 
-```ts {10-17}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -229,7 +229,8 @@ export const heightOf = (chainId: number) =>
   Eth.blockNumber().pipe(
     Transport.on(chainId),
     Effect.map((height) => `block ${height}`),
-    // No transport was given for chain 10: Transport.chains has 1, 8453
+    // No transport was given for chain 10: Transport.chains
+    // has Ethereum (chain 1), Base (chain 8453)
     Effect.catchTag("TransportUnknownChain", (error) =>
       Effect.succeed(error.message),
     ),

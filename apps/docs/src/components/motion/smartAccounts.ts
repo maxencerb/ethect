@@ -341,8 +341,24 @@ export const smartAccounts = {
         names: ["Create", "Store", "Address"],
         steps: [
           ["Signer", "The person agrees, and the device makes a key.", "credentials.create"],
-          ["Program", "Keep the id and the public key. Neither is secret.", "credentialSchema"],
+          ["Program", "Keep the id and the public key. Neither is secret.", "Credential"],
           ["Program", "Find the address of the account from the public key.", "coinbasePasskey"],
+        ],
+      },
+      {
+        label: "Come back",
+        summary: "The browser says which passkey it is. Your server has the rest.",
+        demo: {
+          api: "Passkey.pick → id",
+          moves: [
+            ["Device", "Which passkey?", "Passkey", "tWqL…"],
+            ["Server", "find tWqL…", "Credential", "0x8b3d…41aa"],
+          ],
+        },
+        names: ["Pick", "Find"],
+        steps: [
+          ["Signer", "The person picks one of their passkeys.", "credentials.get"],
+          ["Program", "Ask your server for its public key, by its id.", "Credential"],
         ],
       },
       {
@@ -406,6 +422,49 @@ export const smartAccounts = {
           ["Node", "Give the next nonce of the account.", "getNonce"],
           ["Service", "Run the calls: one reverts.", "Estimate the gas"],
           ["Program", "Fail with the data the contract gave.", "Estimate.Reverted"],
+        ],
+      },
+    ],
+  },
+  "reference/testing/test-paymaster": {
+    question: "Who pays for the gas in a test?",
+    paths: [
+      {
+        label: "It pays",
+        summary: "A contract on the anvil of the test pays for the operation.",
+        demo: {
+          api: "TestPaymaster.layer()",
+          moves: [
+            ["Anvil", "anvil_setCode", "Paymaster", "0x7e57…ba5e"],
+            ["Anvil", "depositTo", "Paymaster", "10 ETH"],
+            ["Paymaster", "approve", "Operation", "Paid for"],
+          ],
+        },
+        names: ["Contract", "Deposit", "Pay"],
+        steps: [
+          ["Node", "Put the contract on the chain, for the first operation.", "anvil_setCode"],
+          ["Node", "Leave ether for it in the entry point.", "eth_sendTransactionSync"],
+          ["Service", "`approve` says yes: the operation names the contract.", "Pay"],
+        ],
+      },
+      {
+        label: "It refuses",
+        summary: "The test says no, as a service would. Nobody signs.",
+        demo: {
+          api: "TestPaymaster.layer({ approve: () => false })",
+          moves: [
+            ["Paymaster", "approve", "Operation", "Refused"],
+            ["decode", "refusal", "Error", "Paymaster"],
+          ],
+        },
+        names: ["Refuse", "Fail"],
+        steps: [
+          ["Service", "`approve` says no.", "Refuse"],
+          [
+            "Program",
+            "The send fails: nobody signed, and nothing was sent.",
+            "UserOperation.Refused",
+          ],
         ],
       },
     ],

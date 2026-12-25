@@ -137,7 +137,7 @@ const equipped = Effect.fnUntraced(
 );
 
 const refusal = Effect.fnUntraced(function* (
-  { chainId }: Origin,
+  { chainId }: Pick<Origin, "chainId">,
   to: Address.Address,
   say: (on: string) => string,
 ) {
@@ -174,18 +174,26 @@ const look = Effect.fnUntraced(function* (call: Function, origin: Origin, isAlon
   });
 });
 
-/** Fails when the account would delegate to an address with no contract, and lose the one it runs. */
-const lookAtDelegate = Effect.fnUntraced(function* (origin: Origin) {
-  const { address } = (yield* Delegating)?.(origin.from, origin.chainId) ?? {};
-  if (address === undefined || address === Address.zero) return;
-  if ((yield* nothingAt(address, origin.chainId, true)) === undefined) return;
-  return yield* refusal(
-    origin,
-    address,
-    (on) =>
-      `There is no contract at ${address} ${on}: an account that delegates to it runs nothing, and loses the contract it runs now. Nothing was sent. Deploy the contract on this chain first, or check the address and the chain of the transport.`,
-  );
-});
+/**
+ * Fails when an account would delegate to an address with no contract, and lose the one it runs.
+ * `undone` says what was not done.
+ */
+export const delegable: (
+  delegate: Address.Address,
+  chainId: number,
+  undone: string,
+) => Effect.Effect<void, TxNoContract, Transport.Transport> = Effect.fnUntraced(
+  function* (delegate, chainId, undone) {
+    if (delegate === Address.zero) return;
+    if ((yield* nothingAt(delegate, chainId, true)) === undefined) return;
+    return yield* refusal(
+      { chainId },
+      delegate,
+      (on) =>
+        `There is no contract at ${delegate} ${on}: an account that delegates to it runs nothing, and loses the contract it runs now. ${undone} Deploy the contract on this chain first, or check the address and the chain of the transport.`,
+    );
+  },
+);
 
 /**
  * Fails when the first call of a step is a function of a contract that is not there. The others
@@ -200,7 +208,11 @@ export const deployed: (
     const own = [fields].flat()[0];
     // Also when the step was planned: the plan may not have been piped `Tx.delegate`. Without a
     // call nothing delegates, and a deployment or blobs are refused for that alone.
-    if (calls[0]?.to !== undefined && own?.sidecar === undefined) yield* lookAtDelegate(step);
+    if (calls[0]?.to !== undefined && own?.sidecar === undefined) {
+      const { from, chainId } = step;
+      const delegate = (yield* Delegating)?.(from, chainId);
+      if (delegate !== undefined) yield* delegable(delegate.address, chainId, "Nothing was sent.");
+    }
     if (planned.has(step) || own?.authorizationList !== undefined) return;
     const isAlone = calls.length === 1;
     const [first, ...others] = calls;

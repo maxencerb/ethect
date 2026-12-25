@@ -25,7 +25,7 @@ export interface Size {
 /** Bytes of the output that come from one input module. */
 export interface ModuleShare {
   readonly id: string;
-  /** esbuild: bytes in the minified output. rolldown: bytes rendered before minification. */
+  /** Bytes of the output, as it is written: minified, unless `minify` is false. */
   readonly bytes: number;
 }
 
@@ -74,6 +74,56 @@ export type Importers = ReadonlyMap<string, ReadonlyArray<string>>;
 /** Whether `source` is `name` or one of its paths. */
 const isOf = (source: string, name: string) => source === name || source.startsWith(`${name}/`);
 
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * What each module weighs in the output, from its source map: each character belongs to the module
+ * of the mapping before it. What the bundler says of a module (`renderedLength`) counts code that
+ * the minifier drops.
+ */
+const weigh = (
+  code: string,
+  map: { readonly mappings: string; readonly sources: ReadonlyArray<string | null> },
+): ReadonlyArray<ModuleShare> => {
+  const bytes = new Map<string, number>();
+  const lines = code.split("\n");
+  let source = 0;
+  map.mappings.split(";").forEach((line, at) => {
+    const text = lines[at] ?? "";
+    let column = 0;
+    let owner = "glue";
+    const until = (end: number) => {
+      if (end > column)
+        bytes.set(owner, (bytes.get(owner) ?? 0) + Buffer.byteLength(text.slice(column, end)));
+      column = end;
+    };
+    let next = 0;
+    for (const segment of line === "" ? [] : line.split(",")) {
+      const fields: Array<number> = [];
+      let value = 0;
+      let shift = 0;
+      for (const character of segment) {
+        const digit = DIGITS.indexOf(character);
+        value += (digit & 31) << shift;
+        shift += 5;
+        if (digit < 32) {
+          fields.push(value & 1 ? -(value >> 1) : value >> 1);
+          value = shift = 0;
+        }
+      }
+      next += fields[0]!;
+      until(next);
+      if (fields.length > 1) {
+        source += fields[1]!;
+        owner = map.sources[source] ?? "glue";
+      }
+    }
+    until(text.length);
+  });
+  // written from the folder that vite would put the file in
+  return [...bytes].map(([id, size]) => ({ id: resolve("dist/assets", id), bytes: size }));
+};
+
 const rolldown = async (entry: string, options: BundleOptions): Promise<Bundled> => {
   const importers = new Map<string, ReadonlyArray<string>>();
   // resolved by hand, through the package's `exports`: the resolver of the build keeps the
@@ -109,6 +159,7 @@ const rolldown = async (entry: string, options: BundleOptions): Promise<Bundled>
     build: {
       write: false,
       minify: options.minify ?? true,
+      sourcemap: "hidden",
       modulePreload: false,
       reportCompressedSize: false,
       rollupOptions: { input: entry, external: [...(options.external ?? [])] },
@@ -119,8 +170,9 @@ const rolldown = async (entry: string, options: BundleOptions): Promise<Bundled>
     .flatMap((built) => ("output" in built ? built.output : []))
     .flatMap((chunk) => (chunk.type === "chunk" ? [chunk] : []));
   const code = chunks.map((chunk) => chunk.code).join("");
+  // a chunk that only names what is in another has no map
   const modules = chunks.flatMap((chunk) =>
-    Object.entries(chunk.modules).map(([id, info]) => ({ id, bytes: info.renderedLength })),
+    weigh(chunk.code, chunk.map ?? { mappings: "", sources: [] }),
   );
   return { code, modules, importers, ...sizeOf(code) };
 };
@@ -179,6 +231,7 @@ export const bundle = (
 /** Which package a module of the output belongs to. */
 export const packageOf = (id: string): string => {
   const path = id.replaceAll("\\", "/").replace(/^\0/, "");
+  if (/\/packages\/walletconnect\/(dist|src)\//.test(path)) return "@ethect/walletconnect";
   if (/\/packages\/core\/(dist|src)\//.test(path) || path.includes("@ethect/core"))
     return "@ethect/core";
   const match = /node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/.exec(path);

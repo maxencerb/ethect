@@ -11,7 +11,7 @@ library asks one of them or both, and its type says which.
 
 <TwoServices />
 
-```ts {7,9}
+```ts
 import { Erc20, Tx, type Address } from "@ethect/core";
 
 declare const USDC: Address.Address, me: Address.Address, to: Address.Address;
@@ -139,7 +139,7 @@ go past the memory: a function with no rule, a function that is off, a read with
 `Call.uncached`, reads with `gas`, a state override or a block override, raw bytes and the reads
 of the state. `Call.all` takes what is kept, and its other calls leave with the other reads of
 the wave.
-See [Cache reads](/guides/caching/), and every rule in [Cache rules in depth](/guides/cache-rules/).
+See [Cache reads](/guides/caching/), and every rule in [`Call.caching`](/reference/call/caching/).
 
 What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a
 value: a wire name and two schemas.
@@ -194,9 +194,9 @@ ethect keeps what Effect does well underneath: `Socket` for connections, `Schema
 
 ## Next steps
 
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/) show the services in use.
+- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/) show the services in use.
 - [Send transactions](/guides/transactions/): every request of a send, in order.
 - [The JSON-RPC layer](/rpc/): the definitions, by namespace.
-- [Connection lifecycle](/concepts/connection-lifecycle/): what a socket transport does over
+- [Connection lifecycle](/reference/transport/reconnecting/): what a socket transport does over
   time.
 - [`Transport`](/reference/transport/) and [`Signer`](/reference/signer/): the two services.

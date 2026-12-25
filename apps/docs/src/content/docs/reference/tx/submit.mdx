@@ -7,13 +7,18 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Signs one step and hands it to the network. It gives what to wait for, and does not wait.
 
-A step is what the signer is asked to do at once. A wallet signs it once. A key signs one
-transaction for each call in it, or one for all with
-[`Delegation.batching`](/reference/delegation/batching/).
+- **With a key, a call that reverts is not sent.** With a wallet, nothing checks:
+  [ask first](/reference/tx/send/#with-a-wallet-check-first).
+- **A key signs one transaction per call.** The first can be mined and the second fail. With
+  [`Delegation.batching`](/reference/delegation/batching/) it signs one for all.
+- **A key pays up to twice the base fee, and the tip.** Its gas limit is the estimate and
+  [a fifth more](/reference/tx/gas-margin/). [`fields`](#txfields) sets both.
+- **The node is asked [whether there is a contract](#is-there-a-contract)** at the first call: once,
+  or three times when there is none.
 
 ## Usage
 
-```ts title="pay.ts" {6,8}
+```ts title="pay.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -35,7 +40,7 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
 is. Calls are planned first, and have to be one step.
 
-```ts {11-14}
+```ts
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 // Planned first, and they must be one step. On a wallet that does not batch:
@@ -62,7 +67,7 @@ const deposit = (
 
 To have them as one transaction or not at all, say it with [`batch`](#optionsbatch-optional):
 
-```ts {5}
+```ts
 import { type Call, Tx } from "@ethect/core";
 
 const allOrNothing = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
@@ -76,7 +81,7 @@ Store a pending [with `Tx.toJson`](/reference/tx/storing/), and it survives a re
 its chain, and is
 [waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
-```ts {6-8,13}
+```ts
 import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -100,7 +105,7 @@ A wallet batch is known by an id. Chosen by you and stored before the prompt, th
 asked about after a reload, also when the page closed before the wallet answered. Left out,
 the signer makes one.
 
-```ts {8}
+```ts
 import { type Call, Tx } from "@ethect/core";
 
 const together = (
@@ -117,7 +122,7 @@ What `fields` sets is not estimated. With the gas and the fees set, a local sign
 the node nothing before it sends. Only [whether there is a contract](#is-there-a-contract) is asked:
 once, or at each send for an account that delegates.
 
-```ts {10}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (
@@ -138,7 +143,7 @@ a [method of your own](/rpc/method/make/), and give the answer in `fields`. On L
 depends on how large the transaction is, and `linea_estimateGas` knows it: a transfer pays a tip
 several times lower.
 
-```ts title="linea.ts" {7,21,23}
+```ts title="linea.ts"
 import { Effect, Schema } from "effect";
 import { Call, Quantity, Signer, Tx } from "@ethect/core";
 import { Method, TransactionRequest } from "@ethect/core/rpc";
@@ -194,10 +199,10 @@ signer can resolve. `E` is the errors the calls declare.
 
 ### step
 
-- **Type:** [`Tx.Step`](/reference/tx/plan/#txstep) `| Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
+- **Type:** [`Tx.Step`](/reference/tx/plan/#txstep) `|` [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
 
 A step of a plan, or [calls](/reference/call/) to sign as one, such as
-`Erc20(usdc).transfer(to, amount)`.
+`Erc20(usdc).transfer(to, amount)`. The call of a function that only reads does not compile.
 
 ### options.from (optional)
 
@@ -229,7 +234,7 @@ uses it. The same id twice is the same batch: nothing is sent again.
 EIP-5792 capabilities to ask of the wallet, by name. Each is an object the wallet reads, with
 one field read here: `optional`.
 
-```ts {5-9}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
@@ -245,6 +250,14 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 Without `optional`, a signer that lacks the capability fails with `TxUnsupported`
 `Capability`.
 
+### options.timeout (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** no limit
+
+How long the signer may take. The failure says what may have left:
+[a time limit](/reference/tx/send/#a-time-limit).
+
 ### options.fields (optional)
 
 - **Type:** [`Tx.Fields`](#txfields) `| ReadonlyArray<Tx.Fields>`
@@ -252,8 +265,28 @@ Without `optional`, a signer that lacks the capability fails with `TxUnsupported
 Fields for every transaction of the step, or a list with one set per call. A list of another
 length fails with `Signing`.
 
-`from`, `id`, `capabilities` and `fields` are `Tx.SubmitOptions`, for a step. `Tx.SubmitCallsOptions`
+### options.onSigned (optional)
+
+- **Type:** `(signed: Signer.Signed) => Effect<unknown, E, R>`
+
+Has each transaction once it is signed, and before its bytes leave: [save it there](/reference/tx/storing/#before-it-leaves),
+and a crash cannot hide a payment. What it fails with, the submit fails with, and that transaction is
+not sent. Its nonce is free again.
+
+- **Of several transactions, it runs before each one.** When it fails after the first, the submit fails
+  with `Tx.Partial`: `sent` holds what went out.
+- **It takes a signer with a key.** A wallet, a Safe and a smart account send by themselves: `Tx.Unsupported`
+  `Signing`, and nothing is asked.
+- **It has the payments, and nothing else.** The empty transaction that
+  [fills a missing nonce](/reference/signer/nonces/#a-missing-nonce) is not given to it.
+
+`from`, `id`, `capabilities`, `timeout` and `fields` are `Tx.SubmitOptions`, for a step. `Tx.SubmitCallsOptions`
 has `batch` too, for calls.
+
+### Tx.OnSigned
+
+The key `onSigned`, as a type: `{ readonly onSigned?: (signed: Signer.Signed) => Effect<unknown, E, R> }`.
+`E` is what it fails with, and `R` what it needs. The verb that takes it then has both.
 
 ### Tx.Fields
 
@@ -340,7 +373,6 @@ guide [Send blobs](/guides/blobs/) has the whole program.
 - **The reason is read with the errors of the call that failed, then with those of the other
   calls.** A call often reverts with an error of a contract it calls, such as the token a
   vault pulls from: another call of the step may be the one that declares it.
-- **A wallet estimates nothing.** Its revert shows later, in [`Tx.wait`](/reference/tx/wait/).
 - **What is not set is estimated as the node sees it.** Some nodes measure a call on their
   pending state, where a transaction that is stuck has already run. Another call at its nonce,
   measured there, can get less gas than it needs alone: set `gas` with the `nonce`.
@@ -416,12 +448,13 @@ A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
 | `Tx.Unsupported` | `UpgradeRejected` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `Capability` | the signer lacks a capability that is not `optional` |
 | `Tx.Unsupported` | `Gas` | a local key with no gas set: several calls on a node without `eth_simulateV1`, or on Monad, or [authorizations](#authorizations) the node ignored |
-| `Tx.Unsupported` | `Signing` | a transaction type the signer cannot sign, an authorization the chain would pass over, or `fields` on a smart account |
+| `Tx.Unsupported` | `Signing` | a transaction type the signer cannot sign, an authorization the chain would pass over, `fields` on a smart account, or `onSigned` with a signer that sends by itself |
 | `Tx.Unsupported` | `Creation` | a deployment in a wallet's batch, among calls that take several signatures, with a capability, or with authorizations |
 | [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call, or the account calls a function of itself and runs none. Nothing was sent |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | a local key: a call after the first was refused. `sent` holds what went out, `cause` why it stopped |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | `Unanswered` | a wallet that was asked to send did not clearly refuse: look at its activity before you try again |
+| `Tx.Lost`, `Signer.Error` | `TimedOut` | the `timeout` was over: [what may have left](/reference/tx/send/#a-time-limit) |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
 | [`Signer.Error`](/reference/signer/#failures) | | the wallet is unreachable, on another chain, or does not hold the account. Or, with a local key, [an earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) |
 | `Signer.Error` | `InsufficientFunds`, `FeeTooLow`, … | the node refused the transaction. `cause` is its `RpcError` |
@@ -464,7 +497,7 @@ The `Signer` is asked. What it sends is its own: see
     </Case>
     <Case when="a local key" gives="one hash per call">
       <Request to="node">the fees and the gas that are not set, and whether [an earlier nonce is missing](/reference/signer/nonces/#what-the-node-forgets)</Request>
-      <Request to="program">then for each call: a nonce, a signature</Request>
+      <Request to="program">then for each call: a nonce, a signature, and `onSigned`</Request>
       <Request to="node" method="eth_sendRawTransaction" />
     </Case>
   </Phase>

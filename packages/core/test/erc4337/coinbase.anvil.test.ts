@@ -1,4 +1,4 @@
-import { assert } from "@effect/vitest";
+import { assert, vi } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { createPublicClient, http } from "viem";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
@@ -20,7 +20,7 @@ import { Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import { programs } from "../harness/page.ts";
-import { bob, ether, funded, giving, key, Owned, setup } from "./kit.ts";
+import { bob, ether, funded, giving, key, Mine, Owned, setup } from "./kit.ts";
 
 const [alice, carol] = [accounts[0]!, accounts[1]!];
 const CHAIN = 31337;
@@ -230,28 +230,49 @@ anvil("A second passkey, added as the page of the account says", (it) => {
 });
 
 anvil("An operation sent by hand, as the page of its steps says", (it) => {
-  it.effect("is waited for with a handle written around its hash", () =>
+  it.effect("is stored, sent and waited for, and again when the page is opened again", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const { settle } = yield* programs<{
-        readonly settle: (
+      let stored: string | null = null;
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          vi.stubGlobal("localStorage", {
+            getItem: () => stored,
+            setItem: (_: string, text: string) => void (stored = text),
+          }),
+        ),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
+      type Receipts = Effect.Effect<
+        ReadonlyArray<Tx.Receipt>,
+        unknown,
+        Bundler.Bundler | Signer.Sender | Transport.Transport
+      >;
+      const { confirm, resume } = yield* programs<{
+        readonly confirm: (
           account: SmartAccount.SmartAccount,
-          signed: UserOperation.UserOperation,
-        ) => Effect.Effect<
-          ReadonlyArray<Tx.Receipt>,
-          unknown,
-          Bundler.Bundler | Transport.Transport
-        >;
-      }>("reference/erc4337/user-operation/prepare", ["settle.ts"]);
-      const receipts = yield* Effect.gen(function* () {
+          operation: UserOperation.Unsigned,
+        ) => Receipts;
+        readonly resume: Receipts;
+      }>(
+        "reference/erc4337/user-operation/prepare",
+        ["deposit.ts"],
+        `export { anvil as base } from "../../../src/chains.ts";`,
+      );
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* resume, []);
         const account = yield* SmartAccount.coinbase();
         yield* Anvil.setBalance(account.address, ether);
         const operation = yield* UserOperation.prepare(account, giving(token, account.address));
-        return yield* settle(account, yield* UserOperation.sign(account, operation));
-      }).pipe(Effect.provide([Signer.privateKey(key(0)), TestBundler.layer()]));
-      assert.deepStrictEqual(
-        receipts.map(({ status }) => status),
-        ["success"],
+        const receipts = yield* confirm(account, operation);
+        assert.deepStrictEqual(
+          receipts.map(({ status }) => status),
+          ["success"],
+        );
+        assert.deepStrictEqual(yield* resume, receipts);
+      }).pipe(
+        Effect.provide(Mine()),
+        Effect.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
       );
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.scoped),

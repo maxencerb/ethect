@@ -31,7 +31,7 @@ export const accountOf = (passkey: Passkey.Credential) => {
   );
 };
 ```
-```ts title="page.ts" {16,31,34}
+```ts title="page.ts"
 import { Effect, ManagedRuntime } from "effect";
 import { Address } from "@ethect/core";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
@@ -70,7 +70,7 @@ export const open = (passkey: Passkey.Credential) => {
   };
 };
 ```
-```ts title="deposit.ts" {12-15}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 
@@ -88,7 +88,7 @@ export const deposit = (
     ]);
   });
 ```
-```ts title="gas.ts" {39-40,53-54}
+```ts title="gas.ts"
 // On your server, at /api/gas.
 import { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -192,7 +192,7 @@ ethect is tested with Alto and Rundler, the open source programs behind Pimlico 
 Your service may ask which of your policies pays. For a page, `gas.ts` writes it. On a server, say it
 where you give the service:
 
-```ts {8}
+```ts
 import type { Redacted } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -272,7 +272,7 @@ An account with a key can become a smart account and keep its address
 ([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Its first send does it. Until that one is in
 a block, send nothing else with the key.
 
-```ts {6-7}
+```ts
 import { Layer, type Redacted } from "effect";
 import { Signer } from "@ethect/core";
 import { SmartAccount } from "@ethect/core/erc4337";
@@ -295,12 +295,15 @@ A key that pays for its own gas needs none of this to send both calls as one tra
 [`Tx.estimate`](/reference/tx/estimate/) prices a transaction from a key, which this is not. Take
 the three steps of `Tx.send` one at a time. What the person is shown is then what they sign.
 
-```ts title="review.ts" {15,29,35,44}
+```ts title="review.ts" {18,32,42}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
-import { EntryPoint, type Passkey } from "@ethect/core/erc4337";
-import { SmartAccount, UserOperation } from "@ethect/core/erc4337";
+import {
+  type Passkey,
+  SmartAccount,
+  UserOperation,
+} from "@ethect/core/erc4337";
 
 // "Deposit": works out what it costs. Nobody signs yet.
 export const review = (
@@ -324,23 +327,17 @@ export const sign = (
 ) =>
   Effect.gen(function* () {
     const account = yield* SmartAccount.coinbasePasskey(passkey);
-    return yield* UserOperation.sign(account, operation);
+    const signed = yield* UserOperation.sign(account, operation);
+    // what `Tx.submit` gives for a smart account
+    return yield* UserOperation.pending(signed, {
+      entryPoint: account.entryPoint,
+      chainId: base.id,
+    });
   });
 
 // Sends it, and waits for its block.
-export const settle = (signed: UserOperation.UserOperation) =>
-  Effect.gen(function* () {
-    const id = yield* UserOperation.send(EntryPoint.v06, signed);
-    // what `Tx.submit` gives for a smart account
-    const sent: Tx.Handle = {
-      _tag: "Handle",
-      kind: "erc4337",
-      id,
-      from: signed.sender,
-      chainId: base.id,
-    };
-    return yield* Tx.wait(sent);
-  });
+export const settle = (pending: Tx.Pending) =>
+  Effect.flatMap(UserOperation.send(pending), (sent) => Tx.wait(sent));
 ```
 
 Run each of them with `accountOf(passkey)`, as `deposit`.
@@ -355,7 +352,7 @@ Run each of them with `accountOf(passkey)`, as `deposit`.
 
 Send, then wait, to know what you can tell the person:
 
-```ts title="outcome.ts" {9,11}
+```ts title="outcome.ts"
 import { Effect } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 
@@ -407,14 +404,11 @@ To act on one refusal, as "add some ETH", read its reason with
 The same steps keep a deposit through a reload: prepare, sign, **store**, send. When the person
 closes the page after they signed, the next visit goes on from there.
 
-```ts title="kept.ts" {20,34}
-import { Effect, Schema } from "effect";
+```ts title="kept.ts" {17,31}
+import { Effect, Option } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import type { Passkey, UserOperation } from "@ethect/core/erc4337";
-import { UserOperation as Shapes } from "@ethect/core/rpc";
 import { settle, sign } from "./review";
-
-const Text = Schema.fromJsonString(Schema.toCodecJson(Shapes.schema));
 
 // one place for each account
 const place = Effect.map(Signer.address, (address) => `signed:${address}`);
@@ -425,9 +419,9 @@ export const confirm = (
   operation: UserOperation.Unsigned,
 ) =>
   Effect.gen(function* () {
-    const signed = yield* sign(passkey, operation);
+    const pending = yield* sign(passkey, operation);
     // before it is sent
-    localStorage.setItem(yield* place, Schema.encodeSync(Text)(signed));
+    localStorage.setItem(yield* place, Tx.toJson(pending));
     yield* follow;
   });
 
@@ -435,13 +429,13 @@ export const confirm = (
 export const follow = Effect.gen(function* () {
   const key = yield* place;
   const text = localStorage.getItem(key);
-  if (text === null) return;
+  const pending = Tx.fromJson(text);
+  if (Option.isNone(pending)) return;
   const forget = Effect.sync(() => {
     // another tab may have stored the next one
     if (localStorage.getItem(key) === text) localStorage.removeItem(key);
   });
-  const signed = yield* Schema.decodeUnknownEffect(Text)(text);
-  yield* settle(signed).pipe(
+  yield* settle(pending.value).pipe(
     // it is over, or it was refused: any other failure keeps it
     Effect.tapError((error) =>
       Tx.isOutcome(error) || error._tag === "UserOperationRefused"
@@ -461,19 +455,24 @@ contracts, as its [`errors`](/reference/tx/wait/).
 
 ## Test it
 
-[`TestBundler`](/reference/testing/test-bundler/) takes the place of the service on the node of
-your test, and [`TestPasskey`](/reference/testing/test-passkey/) signs as a browser would. Neither
-needs a key. On a fork, the contracts of the account are already there.
+[`TestBundler`](/reference/testing/test-bundler/) and
+[`TestPaymaster`](/reference/testing/test-paymaster/) take the place of the service on the node of your
+test, and [`TestPasskey`](/reference/testing/test-passkey/) signs as a browser would. None needs a key. On
+a fork, the contracts of the account are already there.
 
-```ts title="deposit.test.ts" {22-23,29-30}
+```ts title="deposit.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
-import { Anvil } from "@ethect/core/rpc";
-import { AnvilNode, TestBundler, TestPasskey } from "@ethect/core/testing";
+import {
+  AnvilNode,
+  TestBundler,
+  TestPasskey,
+  TestPaymaster,
+} from "@ethect/core/testing";
 
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -487,25 +486,29 @@ const Fork = Layer.unwrap(
     Transport.layer(base.pipe(Transport.http(httpUrl))),
   ),
 ).pipe(Layer.provideMerge(Node));
-const Chain = Layer.mergeAll(TestBundler.layer(), TestPasskey.layer()).pipe(
-  Layer.provideMerge(Fork),
-);
+const Chain = Layer.mergeAll(
+  TestBundler.layer(),
+  TestPaymaster.layer(),
+  TestPasskey.layer(),
+).pipe(Layer.provideMerge(Fork));
 
 layer(Chain, { excludeTestServices: true })("a passkey", (it) => {
-  it.effect("sends from its account", () =>
+  it.effect("sends from its account, which holds no ETH", () =>
     Effect.gen(function* () {
       const passkey = yield* Passkey.create({ name: "Ada" });
-      const App = SmartAccount.signer(SmartAccount.coinbasePasskey(passkey));
-      const receipt = yield* Effect.gen(function* () {
-        yield* Anvil.setBalance(yield* Signer.address, 10n ** 18n);
-        return yield* Tx.send(Erc20(USDC).approve(BOB, 1n));
-      }).pipe(Effect.provide(App));
+      const App = SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey));
+      const receipt = yield* Tx.send(Erc20(USDC).approve(BOB, 1n)).pipe(
+        Effect.provide(App),
+      );
       // the approval, and the operation itself
       assert.strictEqual(receipt.logs.length, 2);
     }),
   );
 });
 ```
+
+To see what your page says when the sponsor refuses, give it
+[`TestPaymaster.layer({ approve: () => false })`](/reference/testing/test-paymaster/#usage).
 
 ## How it works
 

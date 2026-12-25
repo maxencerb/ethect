@@ -14,15 +14,21 @@ export const topicsSchema = Schema.Array(
 );
 export type Topics = typeof topicsSchema.Type;
 
-/**
- * Which logs to match: from one contract or several, by topics, over a range
- * of blocks or in the one block with `blockHash`.
- */
-export const schema = Schema.Struct({
+const fields = {
   address: optional(Schema.Union([Address.wireSchema, Schema.Array(Address.wireSchema)])),
   topics: optional(topicsSchema),
   fromBlock: optional(BlockId.numberOrTagSchema),
   toBlock: optional(BlockId.numberOrTagSchema),
   blockHash: optional(Hash.schema),
-});
-export type Filter = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Filter;
+}
+
+/**
+ * Which logs to match: from one contract or several, by topics, over a range
+ * of blocks or in the one block with `blockHash`.
+ */
+export const schema: schema = Schema.Struct(fields);
+export interface Filter extends Schema.Struct.Type<typeof fields> {}

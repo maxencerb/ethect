@@ -3,7 +3,8 @@
  * its answer says of the transaction is read by signer/local/deliver.ts. Here is how long the node
  * may hold it, and that a node without the method is not asked for it again for 5 minutes.
  */
-import { Clock, Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option } from "effect";
+import * as Now from "../internal/now.ts";
 import { perTransport } from "../internal/perTransport.ts";
 import type { Synced } from "../internal/synced.ts";
 import { unserved } from "../internal/unserved.ts";
@@ -26,7 +27,7 @@ const GOOD_FOR = 300_000;
 const nodes = perTransport(() => ({ until: 0 }));
 
 const without = Effect.fnUntraced(function* (node: { until: number }) {
-  node.until = (yield* Clock.currentTimeMillis) + GOOD_FOR;
+  node.until = (yield* Now.now) + GOOD_FOR;
   yield* Effect.logDebug(
     "The node has no eth_sendRawTransactionSync: for 5 minutes, Tx.sync sends with eth_sendRawTransaction",
   );
@@ -39,7 +40,7 @@ export const heldFor = (input: Duration.Input): Synced["first"] => {
   const within = Duration.min(given, MOST);
   return Effect.gen(function* () {
     const node = nodes(yield* Transport.Transport);
-    if ((yield* Clock.currentTimeMillis) < node.until) return undefined;
+    if ((yield* Now.now) < node.until) return undefined;
     return (raw: Hex.Hex) =>
       sendRawTransactionSync(raw, Math.ceil(Duration.toMillis(within))).pipe(
         // in a batch, the answers beside it would come as late as this one

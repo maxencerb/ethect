@@ -28,9 +28,9 @@ const Vault = Contract.extend(
 type Props = { usdc: Address.Address; vault: Address.Address; amount: bigint };
 
 export function DepositButton({ usdc, vault, amount }: Props) {
-  const connection = useConnection({ status: "disconnected" });
+  const connection = useConnection({ _tag: "Disconnected" });
   const account =
-    connection.status === "connected" ? connection.accounts[0] : undefined;
+    connection._tag === "Connected" ? connection.accounts[0] : undefined;
   // Calls are plain data: building them sends nothing.
   // The same array until an input changes.
   const calls = useMemo(() => {
@@ -439,7 +439,7 @@ that runs [`Connection.watchAsset`](/reference/connection/watch-asset/) asks the
 Show the network fee beside the button. [`Tx.estimate`](/reference/tx/estimate/) takes the same
 `calls`, sends nothing, and works even when the account cannot pay.
 
-```tsx title="Fee.tsx" uses="guides/wallet-selection/ethect.tsx" {16}
+```tsx title="Fee.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
 import { BigDecimal, Effect, Fiber } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
@@ -495,7 +495,7 @@ finds them.
   went to a page that is closed. The button above does not cover this. To cover it, store the
   count of the account before the wallet is asked, and compare it on the next visit.
 
-```ts title="sent.ts" {7-10}
+```ts title="sent.ts"
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -546,7 +546,7 @@ export const sign = (deposit: Deposit, row: number) =>
     const steps = yield* Tx.plan(calls(deposit), { from: deposit.from });
     const pending = yield* Tx.submit(steps[row]!);
     // data again, for the state
-    return yield* Schema.encodeEffect(Tx.pendingSchema)(pending);
+    return yield* Schema.encodeEffect(Tx.Pending)(pending);
   });
 ```
 
@@ -564,7 +564,7 @@ export const sign = (deposit: Deposit, row: number) =>
   kept for the next plan.
 
 What the wallet answers is data. Keep it in the state with
-[`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema), or as text with
+[`Tx.Pending`](/reference/tx/storing/#txpending), or as text with
 [`Tx.toJson`](/reference/tx/storing/#txtojson), and `Tx.wait` takes it back as it was.
 
 ## Under the hood

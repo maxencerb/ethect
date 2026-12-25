@@ -5,6 +5,8 @@
 import { Cause, Effect, identity, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
+import { byNumber } from "../chain/heads.ts";
+import { again } from "../chain/retry.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
 import { smaller } from "../internal/bigint.ts";
@@ -16,6 +18,7 @@ import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import {
   arrived,
+  type Block as Known,
   type Blocks,
   isBehind,
   numberOf,
@@ -25,6 +28,7 @@ import {
   wellBefore,
 } from "./blocks.ts";
 import { type Criteria, logsIn } from "./criteria.ts";
+import { EvReplaced } from "./errors.ts";
 import * as Pace from "./range.ts";
 
 /**
@@ -76,6 +80,9 @@ const taggedBy = (
   });
 };
 
+/** What a reading fails with. */
+export type Failure = Error | EvReplaced;
+
 /** Where to start, and how to read. */
 export interface Options {
   readonly fromBlock?: BlockId.BlockId | undefined;
@@ -93,6 +100,13 @@ export interface Options {
    * less.
    */
   readonly whole?: ((read: Effect.Effect<Logs, Error, Transport>) => typeof read) | undefined;
+  /**
+   * The first block that can still be answered for: a reorg that replaced one before it fails. All
+   * of them, for a program that saves the ranges.
+   */
+  readonly floor?: (() => bigint) | undefined;
+  /** What was learned of the node, for a program that reads it more than once. */
+  readonly node?: { pace: Pace.Pace | undefined };
   /** What such an end is called in a failure. */
   readonly names: { readonly last: string; readonly all: string };
 }
@@ -108,20 +122,31 @@ export interface Logs {
 export interface Range extends Logs {
   /** The hash of `toBlock`. */
   readonly hash: Hash.Hash;
+  /** Whether it starts at or before a block that was read already. */
+  readonly replaces: boolean;
   /** The latest block when the range was read, or the one of the tag in `confirmations`. */
   readonly head: bigint;
+  /** Where to go on from: the ends of the last ranges, this one included. */
+  readonly ends: Blocks;
 }
 
-/** The ends to go on from, oldest first: as many as a reorg is followed. */
-const latestOf = (after: Blocks): Blocks =>
-  [...after]
-    .sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0))
-    .slice(-remembered);
+/**
+ * The ends that are remembered: as many as a reorg is followed. The oldest is always one of them.
+ * It is the first block of all, and says whether this is still the same chain.
+ */
+const kept = (ends: Blocks): Blocks =>
+  ends.length <= remembered ? ends : [ends[0]!, ...ends.slice(1 - remembered)];
 
-/** What was read of some blocks: their logs, and the hash of the last one. */
+/** The ends to go on from, oldest first. */
+const latestOf = (after: Blocks): Blocks =>
+  kept([...after].sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0)));
+
+/** What was read of some blocks: their logs, the hash of the last one, and the first one. */
 interface Read {
   readonly logs: Effect.Success<ReturnType<typeof logsIn>>;
   readonly hash: Hash.Hash;
+  /** Asked for when no range comes before. */
+  readonly first?: Known | undefined;
 }
 
 /**
@@ -133,40 +158,58 @@ interface Read {
  *   by their hash: up to 16 are one range.
  * - The blocks that come while a range is read, or while the program saves it, are read with
  *   what is left: a program that is late is given wider ranges, and not more.
+ * - With `Block.Retry`, it goes on after a node that failed: after the last range it gave.
  */
 export const reading = (
   criteria: Criteria | undefined,
-  { fromBlock, toBlock, confirmations = 0, most, after, whole = identity, names }: Options,
-): Stream.Stream<Range, Error, Transport> =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const tag = typeof confirmations === "string" ? confirmations : undefined;
-      const depth = typeof confirmations === "string" ? 0n : depthOf(confirmations);
-      let pace = Pace.starting(most);
+  {
+    fromBlock,
+    toBlock,
+    confirmations = 0,
+    most,
+    after,
+    whole = identity,
+    floor,
+    node,
+    names,
+  }: Options,
+): Stream.Stream<Range, Failure, Transport> =>
+  Stream.suspend(() => {
+    const tag = typeof confirmations === "string" ? confirmations : undefined;
+    const depth = typeof confirmations === "string" ? 0n : depthOf(confirmations);
 
-      /**
-       * None of as many ends as are remembered is on the chain: nothing says how far back it is
-       * another one.
-       */
-      const allReplaced = () =>
-        new TransportError({
-          reason: { _tag: "MalformedResponse", body: null },
-          message: `None of the last ${remembered} ${names.all}`,
-        });
+    // What it goes on from when a node failed, and all of this runs again:
+    let pace = node?.pace ?? Pace.starting(most);
+    /** Where the last pages end. The next one starts after the last of them. */
+    let ends = latestOf(after);
+    /** The last block of what was given: with a page from a block up to it on, that is over. */
+    let covered = ends.at(-1)?.number;
+    /**
+     * Where the next page starts when there is no end to follow, and the first block of all. Asked
+     * for once: a tag, or the latest block, is another one later.
+     */
+    let start = 0n;
+    let first = 0n;
+    let hasBegun = false;
+    /** The block that has the tag. */
+    let tagged: bigint | undefined;
+    /** The number of the head before the last reorg, or after it when that is higher. */
+    let replacedAt: bigint | undefined;
+
+    /** The width that the next range is asked for with. */
+    const paceIs = (next: Pace.Pace) => {
+      pace = next;
+      if (node !== undefined) node.pace = next;
+    };
+
+    const once = Effect.gen(function* () {
+      /** None of the ends is on the chain, and nothing says how far back it is another one. */
+      const allReplaced = () => new EvReplaced({ message: names.all });
 
       /** The latest blocks, as `Block.watch` gives them: each one follows the one before it. */
       let chain: ReadonlyArray<Block.Head> = [];
-      /** Where the last pages end. The next one starts after the last of them. */
-      let ends = latestOf(after);
-      /** Where the next page starts when there is no end to follow, and the first block of all. */
-      let start = 0n;
-      let first = 0n;
       /** Whether what is known of the chain is not enough to go on: a head says more. */
       let stuck = true;
-      /** The block that has the tag. */
-      let tagged: bigint | undefined;
-      /** The number of the head before the last reorg, or after it when that is higher. */
-      let replacedAt: bigint | undefined;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
       const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
@@ -194,23 +237,63 @@ export const reading = (
             );
       };
 
-      /** The hash the node has at the end of a page. */
-      const askedFor = (number: bigint) =>
-        Effect.flatMap(arrived(number), (head) =>
-          head === undefined ? isBehind(`${names.last} ${number}`) : Effect.succeed(head.hash),
-        );
+      /**
+       * Where to start when no end is on the chain. From the first block of all when it is near:
+       * everything is read again, and that is right whatever happened. Else as far back as a reorg
+       * is followed. None when it went further back: what was read before the oldest end may be of
+       * another chain too. It is at least as deep as the ends are apart, and the oldest was as
+       * deep as the confirmations.
+       */
+      const startOver = (): bigint | undefined => {
+        const [oldest, last] = [ends[0]!, ends.at(-1)!];
+        const before = wellBefore(oldest);
+        if (before <= first) return first;
+        const isDeep =
+          ends.length >= remembered ||
+          tag !== undefined ||
+          last.number - oldest.number + depth >= near;
+        return isDeep ? undefined : before;
+      };
+
+      /**
+       * The block at the height of the last end. A node that has none there is behind, or it is
+       * on another chain, which is shorter. The oldest end says which, for all: what follows a
+       * block that was replaced was replaced with it.
+       *
+       * None on another chain: at once when it is known where to start then, or that nobody can
+       * say. Else after the time a node is given to get there.
+       */
+      const atLast = Effect.gen(function* () {
+        const [oldest, last] = [ends[0]!, ends.at(-1)!];
+        const now = yield* byNumber(last.number);
+        if (now !== undefined) return now;
+        const below = yield* arrived(oldest.number);
+        const isOther = below !== undefined && ends.every(({ hash }) => hash !== below.hash);
+        const from = startOver();
+        if (isOther && (from === undefined || from === first)) return undefined;
+        const came = below === undefined ? undefined : yield* arrived(last.number);
+        if (came !== undefined || isOther) return came;
+        return yield* isBehind(`${names.last} ${last.number}`);
+      });
 
       /** Goes back to the last page that is still on the chain. */
       const goBack = Effect.gen(function* () {
-        const [oldest] = ends;
-        if (oldest === undefined) return;
-        const { length } = ends;
-        ends = yield* standing(ends, askedFor);
-        if (ends.length < length) replacedAt = latest();
-        if (ends.length > 0) return;
-        if (length >= remembered) return yield* Effect.fail(allReplaced());
-        const before = wellBefore(oldest);
-        start = before < first ? first : before;
+        if (ends.length === 0) return;
+        const top = yield* atLast;
+        const hashAt = (number: bigint) =>
+          Effect.flatMap(number === top?.number ? Effect.succeed(top) : arrived(number), (head) =>
+            head === undefined ? isBehind(`${names.last} ${number}`) : Effect.succeed(head.hash),
+          );
+        const stand = top === undefined ? [] : yield* standing(ends, hashAt);
+        const lost = ends[stand.length];
+        if (lost === undefined) return;
+        replacedAt = latest();
+        const from = stand.length > 0 ? start : startOver();
+        if (from === undefined || (floor !== undefined && lost.number < floor())) {
+          return yield* Effect.fail(allReplaced());
+        }
+        start = from;
+        ends = stand;
       });
 
       /**
@@ -219,7 +302,9 @@ export const reading = (
        * than it did then.
        */
       const begin = Effect.fnUntraced(function* (head: Block.Head) {
+        if (hasBegun) return;
         const from = fromBlock === undefined ? undefined : yield* numberOf(fromBlock);
+        hasBegun = true;
         const last = ends.at(-1);
         if (last === undefined) first = start = from ?? head.number + 1n;
         else if (from !== undefined && from <= last.number) first = from;
@@ -283,6 +368,7 @@ export const reading = (
         const read: Read = {
           logs: logs.flatMap((of) => of ?? []),
           hash: blocks.at(-1)!.hash,
+          first: blocks[0],
         };
         return logs.includes(undefined) ? undefined : read;
       });
@@ -291,13 +377,17 @@ export const reading = (
        * A range, by number. The hash of its last block is read before its logs: when the chain
        * changes in between, that hash is not on it any more, and the next page finds it. The
        * first block is read with the logs, where a reorg can reach it: it follows the page
-       * before, or that page was replaced. Each log names its block: behind a gateway, a node
-       * that is still on the chain of before gives the logs of blocks that were replaced.
+       * before, or that page was replaced. So is the first block of all, which says later whether
+       * this is still the same chain. Each log names its block: behind a gateway, a node that is
+       * still on the chain of before gives the logs of blocks that were replaced.
        */
       const wide = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const { hash } = yield* headerOf(to);
-        const tied = ends.length > 0 && latest() - from <= recent;
+        const isTied = ends.length > 0 && latest() - from <= recent;
         const asked = { fromBlock: from, toBlock: to };
+        const none = Effect.succeed(undefined);
+        // a node that does not give it reads the logs all the same
+        const firstOfAll = Effect.orElseSucceed(byNumber(from), () => undefined);
         const {
           range: { logs },
           block,
@@ -306,15 +396,16 @@ export const reading = (
             range: whole(
               Effect.map(Pace.logsOver(criteria, asked), (logs) => ({ ...asked, logs })),
             ),
-            block: tied ? headerOf(from) : Effect.succeed(undefined),
+            block: isTied ? headerOf(from) : ends.length === 0 ? firstOfAll : none,
           },
           { concurrency: "unbounded" },
         );
         const known = new Map(chain.map((head) => [head.number, head.hash])).set(to, hash);
+        if (block !== undefined) known.set(from, block.hash);
         const isOne = logs.every(
           ({ blockNumber, blockHash }) => (known.get(blockNumber!) ?? blockHash) === blockHash,
         );
-        const read: Read = { logs, hash };
+        const read: Read = { logs, hash, first: block };
         return isOne && (block === undefined || follows(block)) ? read : undefined;
       });
 
@@ -329,7 +420,12 @@ export const reading = (
           const to = smaller(target(), from + smaller(near, most) - 1n);
           return Effect.map(each(from, to), (value) => ({ value, toBlock: to, pace }));
         }
-        const read = (from: bigint, to: bigint) => (from === to ? each : wide)(from, to);
+        const read = (from: bigint, to: bigint) =>
+          from === to
+            ? each(from, to)
+            : Effect.tapError(wide(from, to), (error) =>
+                Effect.sync(() => paceIs(Pace.afterFailure(pace, to - from + 1n, error))),
+              );
         return Pace.piece(read, from, smaller(target(), far), pace);
       });
 
@@ -351,13 +447,23 @@ export const reading = (
             stuck = cursor() === from;
             continue;
           }
-          pace = then;
-          ends = [...ends, { number: to, hash: value.hash }].slice(-remembered);
-          const range: Range = { fromBlock: from, toBlock: to, head: top(), ...value };
+          paceIs(then);
+          const { logs, hash, first: block } = value;
+          // the first block of all is an end too: what comes after it is read again from there
+          const start =
+            ends.length === 0 && block !== undefined && from < to
+              ? [{ number: from, hash: block.hash }]
+              : ends;
+          ends = kept([...start, { number: to, hash }]);
+          const replaces = covered !== undefined && from <= covered;
+          covered = to;
+          const head = top();
+          const range: Range = { fromBlock: from, toBlock: to, hash, replaces, head, logs, ends };
           return [range] as const;
         }
       });
 
       return Stream.fromPull(Effect.succeed(pull));
-    }),
-  );
+    });
+    return again(Stream.unwrap(once));
+  });

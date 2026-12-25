@@ -42,6 +42,9 @@ export const connect = <R, Provided>(
 ): Connected<R, Provided> =>
   Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Any, chain, { transport });
 
+/** A chain as a message says it: `Ethereum (chain 1)`. */
+export const called = (chain: Chain.Any): string => `${chain.name} (chain ${chain.id})`;
+
 /** The failure of a chain that has no node, with what to do about it. */
 export const nowhereFor = (chain: Chain.Any, message: string): TransportUnknownChain =>
   new TransportUnknownChain({ chainId: chain.id, message });
@@ -65,10 +68,10 @@ const refusal = (
   chain: Chain.Any,
 ): string => {
   if (wrong === "unreadable") {
-    return `${verb} was given a URL that cannot be read for chain ${chain.id}: it starts with ${schemes}`;
+    return `${verb} was given a URL that cannot be read for ${called(chain)}: it starts with ${schemes}`;
   }
   const other = instead(chain);
-  return `${verb} was given no URL for chain ${chain.id}. Give one${other === undefined ? "" : `, or ${other}`}.`;
+  return `${verb} was given no URL for ${called(chain)}. Give one${other === undefined ? "" : `, or ${other}`}.`;
 };
 
 /** A connector that is given a URL. */

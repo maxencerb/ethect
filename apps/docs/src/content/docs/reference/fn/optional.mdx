@@ -11,7 +11,7 @@ otherwise. A revert with data and a failure of the node are still failures.
 
 ## Usage
 
-```ts {5,9-11}
+```ts
 import { Effect, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
@@ -35,7 +35,7 @@ A duration keeps a `Some` and never a `None`: an address with no code yet answer
 and is asked again at its next read. A rule `(exit) => …` is given the `Option` and decides for
 both.
 
-```ts {6-11}
+```ts
 import { Effect, Exit, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
@@ -88,8 +88,10 @@ A function that reads: one a [definer](/reference/fn/view/) made, one of a contr
 | bytes that do not decode | fails with an `AbiError` | fails the same way |
 | nothing: the node cannot be reached, or refuses | fails with that failure | fails the same way: never a `None` |
 
-A call that runs out of gas also reverts with no data: on a function that can run out of gas,
-`None` does not tell it from a missing function.
+**An answer lost to the gas of a neighbour is a `None` too.** Inside a multicall, a call that had no
+gas left reverts with no data, as a missing function does. Read a function that takes a lot of gas
+with [`Call.unbatched`](/reference/call/options/#unbatched): alone, out of gas is a failure of the
+node.
 
 ## What is kept
 
@@ -108,7 +110,7 @@ At a block hash, a [contract's answer is kept for good](/reference/call/caching/
 A `None` there is no answer the contract gave: a revert with no data is also what a call out of
 gas gives. So it follows the rule, as at a block number.
 
-In a [store](/reference/call/caching/#the-store), a `None` is kept as `0x`, and read back as a
+In a [store](/reference/call/caching/#the-store), a `None` is kept as no bytes, `0x`, and read back as a
 `None`. A duration writes none there, as it keeps none in memory. Sent to a browser by
 [`Call.dehydrate`](/reference/call/dehydrate/), a `None` travels as `0x` too.
 

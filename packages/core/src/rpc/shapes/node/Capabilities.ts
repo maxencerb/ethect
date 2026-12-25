@@ -4,18 +4,23 @@ import * as Hash from "../../../primitives/Hash.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import { optional } from "../../../internal/schema.ts";
 
-/** Whether a kind of data is served, from which block, and how old data is dropped. */
-export const resourceSchema = Schema.Struct({
+const resourceFields = {
   disabled: Schema.Boolean,
   oldestBlock: optional(Quantity.schema),
   deleteStrategy: optional(
     Schema.Struct({ type: Schema.String, retentionBlocks: optional(Quantity.schema) }),
   ),
-});
-export type Resource = typeof resourceSchema.Type;
+};
+/** The type of {@link resourceSchema}, under a name: what is built on it stays short. */
+export interface resourceSchema extends Schema.Struct<typeof resourceFields> {
+  readonly Type: Resource;
+}
 
-/** The node's head and its retention of each kind of data. */
-export const schema = Schema.Struct({
+/** Whether a kind of data is served, from which block, and how old data is dropped. */
+export const resourceSchema: resourceSchema = Schema.Struct(resourceFields);
+export interface Resource extends Schema.Struct.Type<typeof resourceFields> {}
+
+const fields = {
   head: Schema.Struct({ number: Quantity.schema, hash: Hash.schema }),
   state: resourceSchema,
   tx: resourceSchema,
@@ -23,5 +28,12 @@ export const schema = Schema.Struct({
   receipts: resourceSchema,
   blocks: resourceSchema,
   stateproofs: resourceSchema,
-});
-export type Capabilities = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Capabilities;
+}
+
+/** The node's head and its retention of each kind of data. */
+export const schema: schema = Schema.Struct(fields);
+export interface Capabilities extends Schema.Struct.Type<typeof fields> {}

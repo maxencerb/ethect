@@ -3,7 +3,7 @@
  * calls of another file. The steps, what is pending, the receipts and every failure are of
  * modules it does not import.
  */
-import { type Call, Err, Tx } from "@ethect/core";
+import { Call, Err, Tx } from "@ethect/core";
 import { Effect } from "effect";
 import { paid, write } from "./calls.js";
 import { user } from "./given.js";
@@ -83,3 +83,13 @@ export const gasOf = (receipts: ReadonlyArray<Tx.Receipt>) =>
 export const firstOf = (receipts: ReadonlyArray<Tx.Receipt>) => receipts[0];
 // and by its name it is still the data it was
 export const rowOf = (receipt: Tx.Receipt): Record<string, unknown> => receipt;
+
+export const sendAny = <const C extends Tx.Sendable>(call: C) => Tx.send(call);
+export const sendMany = <const C extends ReadonlyArray<Tx.Sendable>>(calls: C) => Tx.send(calls);
+// looked at before it is asked for, and its errors read once it is mined
+export const checkAndSend = <const C extends Tx.Sendable>(call: C) =>
+  Tx.simulate(call, { from: user }).pipe(Effect.andThen(Tx.send(call)));
+export const previewed = <const C extends Tx.Sendable>(call: C) => Tx.preview(call, { from: user });
+export const errorsOf = <const C extends ReadonlyArray<Tx.Sendable>>(calls: C) =>
+  Tx.wait(pending, { errors: Err.of(calls) });
+export const bytesOf = (call: Tx.Sendable) => Call.encode(call);

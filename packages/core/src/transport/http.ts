@@ -1,15 +1,4 @@
-import {
-  Clock,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Request,
-  RequestResolver,
-  type Tracer,
-} from "effect";
+import { Clock, type Context, Duration, Effect, Exit, Layer, Option, type Tracer } from "effect";
 import type * as Fiber from "effect/Fiber";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
@@ -27,14 +16,20 @@ import { asked, attributesOf, headersOf, named, sealing, type Url, whyOf } from 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
 
-interface Call extends Request.Request<unknown, Error> {
+/** A call of a batch, and how the fiber that waits for it goes on. */
+interface Call {
   readonly method: string;
   readonly params: JsonRpc.Params;
+  readonly resume: (outcome: JsonRpc.Outcome) => void;
 }
-const Call = Request.of<Call>();
 
-/** What to run when nobody waits for a call any more, once it left. */
-const left = new WeakMap<Call, () => void>();
+/** Calls that share a request, from the first of them until each has its outcome. */
+interface Batch {
+  /** Those that somebody waits for. */
+  readonly calls: Set<Call>;
+  /** Interrupts what it is at: its window, then the request. */
+  stop?: () => void;
+}
 
 /** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
 const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
@@ -67,6 +62,8 @@ export interface Posted {
   readonly status: number;
   readonly retryAfter: string | null | undefined;
   readonly text: string;
+  /** Whether another address answered, where the one that was asked sent the request to. */
+  readonly redirected?: boolean;
 }
 
 /** A way to post: `fetch`, or the `HttpClient` of the program. It fails with what it met. */
@@ -83,6 +80,7 @@ export const fetching: Effect.Effect<Post> = Effect.map(asking, (ask) => ({
       status: response.status,
       retryAfter: response.headers.get("retry-after"),
       text: await response.text(),
+      redirected: response.redirected,
     })),
 }));
 
@@ -99,6 +97,26 @@ const traceOf = ({ parent, sampled, spanId, traceId }: Tracer.Span) => ({
   b3: `${traceId}-${spanId}-${sampled ? "1" : "0"}${Option.match(parent, { onNone: () => "", onSome: (parent) => `-${parent.spanId}` })}`,
   traceparent: `00-${traceId.padStart(32, "0")}-${spanId}-${sampled ? "01" : "00"}`,
 });
+
+/**
+ * The failure of an answer that is none, in words that say what came. They are added once `failure`
+ * is sealed: they start as its body does, and a key that was cut in two is found no more.
+ */
+const saying = (failure: Error, redirected: boolean | undefined): Error => {
+  if (failure._tag === "RpcError") return failure;
+  const { cause, message, reason } = failure;
+  const said = reason._tag === "HttpStatus" ? JsonRpc.startOf(reason.body) : "";
+  const moved = redirected
+    ? ". The server redirected the request, and a redirect may drop its body: give the URL it leads to"
+    : "";
+  if (said === "" && moved === "") return failure;
+  return new TransportError({
+    reason,
+    message: `${message}${said === "" ? "" : `: ${said}`}${moved}`,
+    // a failure that had no cause gets none
+    ...(cause === undefined ? {} : { cause }),
+  });
+};
 
 /** The failure of an answer to another request, such as one a cache gave out twice. */
 const elsewhere = (id: number, { reason }: TransportError) =>
@@ -141,7 +159,7 @@ export const over = <R>(
             }),
           );
         });
-        const { status, text } = answer;
+        const { redirected, status, text } = answer;
         // An error status, kept with whatever error the body holds.
         const http =
           status >= 200 && status < 300
@@ -149,13 +167,16 @@ export const over = <R>(
             : { status, ...(yield* retryAfter(answer.retryAfter)) };
         let failure: Error | undefined;
         const unanswered = (): Error =>
-          (failure ??= seal(
-            http === undefined
-              ? JsonRpc.malformed(text)
-              : new TransportError({
-                  reason: { _tag: "HttpStatus", body: text, ...http },
-                  message: `${name} answered with HTTP status ${status}`,
-                }),
+          (failure ??= saying(
+            seal(
+              http === undefined
+                ? JsonRpc.malformed(text)
+                : new TransportError({
+                    reason: { _tag: "HttpStatus", body: text, ...http },
+                    message: `${name} answered with HTTP status ${status}`,
+                  }),
+            ),
+            redirected,
           ));
         answered(status, unanswered);
         const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
@@ -189,12 +210,11 @@ export const over = <R>(
           );
         });
 
-      const written = (message: JsonRpc.Request) =>
-        Effect.mapError(JsonRpc.stringify(message), seal);
+      const write = (message: JsonRpc.Request) => Effect.mapError(JsonRpc.stringify(message), seal);
 
       const single: Transport["Service"]["request"] = (method, params) => {
         const id = nextId++;
-        return written(JsonRpc.request(id, method, params)).pipe(
+        return write(JsonRpc.request(id, method, params)).pipe(
           Effect.flatMap(exchange),
           Effect.flatMap(({ read, json, unanswered }) => {
             const message = read(json);
@@ -242,57 +262,77 @@ export const over = <R>(
       };
 
       const { window, maxSize = 1000 } = options.batch;
-      const resolver = RequestResolver.makeWith<Call>({
-        batchKey: () => undefined,
-        delay: window === undefined ? Effect.yieldNow : Effect.sleep(window),
-        collectWhile: (entries) => entries.size < maxSize,
-        runAll: Effect.fnUntraced(function* (entries) {
-          // A call that cannot be written fails alone: the batch goes without it.
-          const calls = new Map<string, Request.Entry<Call>>();
-          const texts: Array<string> = [];
-          for (const entry of entries) {
-            const id = nextId++;
-            const { method, params } = entry.request;
-            const text = yield* Effect.exit(written(JsonRpc.request(id, method, params)));
-            if (Exit.isFailure(text)) entry.completeUnsafe(text);
-            else {
-              calls.set(String(id), entry);
-              texts.push(text.value);
-            }
+      const wait = window === undefined ? Effect.yieldNow : Effect.sleep(window);
+      /** The batch that calls join. It takes no more once it leaves. */
+      let open: Batch | undefined;
+
+      const leave = Effect.fnUntraced(function* (batch: Batch) {
+        if (open === batch) open = undefined;
+        const { calls } = batch;
+        // A call that cannot be written fails alone: the batch goes without it.
+        const written: Array<readonly [id: string, call: Call]> = [];
+        const texts: Array<string> = [];
+        for (const call of Array.from(calls)) {
+          const id = nextId++;
+          const text = yield* Effect.exit(write(JsonRpc.request(id, call.method, call.params)));
+          if (Exit.isSuccess(text)) {
+            written.push([String(id), call]);
+            texts.push(text.value);
+          } else {
+            calls.delete(call);
+            call.resume(text);
           }
-          if (calls.size === 0) return;
-          // The request is aborted once each of its calls was given up.
-          const abandoned = Deferred.makeUnsafe<undefined>();
-          let waited = calls.size;
-          for (const { request } of calls.values()) {
-            left.set(request, () => {
-              if (--waited === 0) Deferred.doneUnsafe(abandoned, Exit.void as Exit.Exit<undefined>);
-            });
-          }
-          const answer = yield* Effect.exit(
-            Effect.raceFirst(
-              Effect.map(exchange(`[${texts.join(",")}]`), outcomes),
-              Deferred.await(abandoned),
+        }
+        if (texts.length === 0) return;
+        const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`), outcomes));
+        const ended = written.map(([id, { resume }]) => ({
+          resume,
+          outcome: Exit.isFailure(answer) ? answer : answer.value(id),
+        }));
+        // Said before a call goes on: it may be asked again at once.
+        oneAnswer(ended.flatMap(({ outcome }) => Option.toArray(Exit.findErrorOption(outcome))));
+        for (const { outcome, resume } of ended) resume(outcome);
+      });
+
+      /** A batch is asked in the context of its first call, and in no fiber of a call. */
+      const join = (context: Context.Context<never>, call: Call): Batch => {
+        const batch: Batch = open ?? { calls: new Set() };
+        batch.calls.add(call);
+        const run = Effect.runCallbackWith(context);
+        if (batch.calls.size >= maxSize) {
+          batch.stop?.();
+          open = undefined;
+          batch.stop = run(leave(batch));
+        } else if (open === undefined) {
+          open = batch;
+          batch.stop = run(
+            Effect.andThen(
+              wait,
+              Effect.suspend(() => leave(batch)),
             ),
           );
-          const ended = Array.from(calls, ([id, entry]) => ({
-            entry,
-            outcome: Exit.isFailure(answer) ? answer : (answer.value?.(id) ?? Exit.interrupt()),
-          }));
-          // Said before a call goes on: it may be asked again at once.
-          oneAnswer(ended.flatMap(({ outcome }) => Option.toArray(Exit.findErrorOption(outcome))));
-          for (const { entry, outcome } of ended) entry.completeUnsafe(outcome);
-        }),
-      });
+        }
+        return batch;
+      };
+
+      const together: Transport["Service"]["request"] = (method, params) =>
+        Effect.contextWith((context: Context.Context<never>) =>
+          Effect.callback<unknown, Error>((resume) => {
+            const call: Call = { method, params, resume };
+            const batch = join(context, call);
+            return Effect.sync(() => {
+              batch.calls.delete(call);
+              if (batch.calls.size > 0) return;
+              // Nobody waits for any of them: it does not leave, or its request is aborted.
+              if (open === batch) open = undefined;
+              batch.stop?.();
+            });
+          }),
+        );
+
       return Transport.of({
         request: within((method, params) =>
-          Effect.flatMap(Apart, (isApart) => {
-            if (isApart) return single(method, params);
-            const call = Call({ method, params });
-            return Effect.onInterrupt(Effect.request(call, resolver), () =>
-              Effect.sync(() => left.get(call)?.()),
-            );
-          }),
+          Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params)),
         ),
       });
     }),

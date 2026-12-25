@@ -5,6 +5,7 @@
  */
 import { Effect, Fiber, Stream } from "effect";
 import * as Block from "../../chain/Block.ts";
+import { again } from "../../chain/retry.ts";
 import { smaller } from "../../internal/bigint.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -17,9 +18,18 @@ import {
   remembered,
   waiting,
 } from "../blocks.ts";
+import { keyOf } from "../criteria.ts";
 import * as Pace from "../range.ts";
-import { type Logs, near, type Options, type Range, reading, recent } from "../reading.ts";
-import type { Asked } from "../Source.ts";
+import {
+  type Failure,
+  type Logs,
+  near,
+  type Options,
+  type Range,
+  reading,
+  recent,
+} from "../reading.ts";
+import type { Asked, Source } from "../Source.ts";
 
 /** Blocks that were read once more: with it, the reading that went on from these ends is over. */
 interface Again extends Logs {
@@ -49,6 +59,10 @@ export interface Given {
   readonly lacked: (range: Logs) => Known | undefined;
   /** The lowest block with a log that the reading under way took back. */
   readonly lowest: () => bigint | undefined;
+  /** The logs of the blocks before this one were given, and are forgotten: none is taken back. */
+  readonly floor: () => bigint;
+  /** How wide a range the node accepts, as the last reading learned it. */
+  readonly node: { pace: Pace.Pace | undefined };
 }
 
 /** A log that was given, with the block it is in. */
@@ -65,8 +79,10 @@ export const from = (fromBlock: bigint): Given => {
   let floor = fromBlock;
   /** Every log up to this block was given. */
   let done = fromBlock - 1n;
-  /** The ends of the last ranges that were read. */
+  /** The ends a reading that is over goes on from: those of the last ranges. */
   let read: Blocks = [];
+  /** The last block that was read well before the head: no node was behind it. */
+  let deep = fromBlock - 1n;
   /**
    * Where the reading under way started, and the logs it took back: a node may tell of them only
    * then.
@@ -87,7 +103,7 @@ export const from = (fromBlock: bigint): Given => {
   const placed = (log: Log.Log): readonly (readonly [string, Held])[] => {
     const { blockHash: hash, blockNumber: number, logIndex } = log;
     if (hash === null || number === null || logIndex === null) return [];
-    return [[`${hash}:${logIndex}`, { log, block: { number, hash } }]];
+    return [[keyOf(log), { log, block: { number, hash } }]];
   };
 
   const told = (log: Log.Log) =>
@@ -120,8 +136,8 @@ export const from = (fromBlock: bigint): Given => {
     const fresh = [...now].filter(([key, { block }]) => block.number >= floor && !held.has(key));
     for (const [key, item] of fresh) held.set(key, item);
     if (!("over" in range)) {
-      const end = { number: range.toBlock, hash: range.hash };
-      read = [...read.filter(({ number }) => number < range.fromBlock), end].slice(-remembered);
+      read = range.ends;
+      if (range.head - range.toBlock >= near) deep = range.toBlock;
     } else if (range.over === under) {
       under = undefined;
       gone.clear();
@@ -136,7 +152,8 @@ export const from = (fromBlock: bigint): Given => {
   return {
     ends: () => {
       // a reading that was not over leaves the blocks at its end to be read again
-      const sure = under === undefined ? done : done - near;
+      const unsure = done - near;
+      const sure = under === undefined ? done : unsure > deep ? unsure : deep;
       const blocks = [...read, ...[...held.values()].map(({ block }) => block)];
       const known = blocks.filter(({ number }) => number <= sure);
       under = [...new Map(known.map((block) => [block.hash, block])).values()];
@@ -152,6 +169,8 @@ export const from = (fromBlock: bigint): Given => {
           (lowest, block) => (lowest && lowest.number <= block.number ? lowest : block),
           undefined,
         ),
+    floor: () => floor,
+    node: { pace: undefined },
     lowest: () => [...gone.values()].reduce<bigint | undefined>((a, b) => smaller(b, a), undefined),
   };
 };
@@ -159,14 +178,14 @@ export const from = (fromBlock: bigint): Given => {
 /** The words a failure of a watcher has for the blocks it read. */
 const names = {
   last: "the last block read is",
-  all: "blocks read is on this chain any more: it is another chain, or a reorg deeper than is followed. The events given before them may be wrong too",
+  all: "None of the last blocks read is on this chain any more: it is another chain, or a reorg deeper than is followed. The events given before them may be wrong too: forget them, and start again",
 };
 
 /** Reads the logs a source is asked for, in ranges. */
 const ranges = (
   { fromBlock, ...criteria }: Asked,
   options: Partial<Options> = {},
-): Stream.Stream<Range, Error, Transport> =>
+): Stream.Stream<Range, Failure, Transport> =>
   Stream.unwrap(
     Effect.map(Pace.Most, (most) =>
       reading(criteria, { fromBlock, after: [], most, names, ...options }),
@@ -197,8 +216,15 @@ const whole =
     );
 
 /** The ranges after what was given, past then live. */
-export const read = (asked: Asked, given: Given): Stream.Stream<Told, Error, Transport> =>
-  Stream.suspend(() => ranges(asked, { after: given.ends(), whole: whole(given) }));
+export const read = (asked: Asked, given: Given): Stream.Stream<Told, Failure, Transport> =>
+  Stream.suspend(() =>
+    ranges(asked, {
+      after: given.ends(),
+      whole: whole(given),
+      floor: given.floor,
+      node: given.node,
+    }),
+  );
 
 /**
  * What a node tells from now on, after what it did not tell: the ranges up to the head are read
@@ -212,7 +238,7 @@ export const readThen = <E, R>(
   asked: Asked,
   given: Given,
   node: Stream.Stream<Log.Log, E, R>,
-): Stream.Stream<Told, E | Error, R | Transport> =>
+): Stream.Stream<Told, E | Failure, R | Transport> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const { fromBlock: first, ...criteria } = asked;
@@ -239,12 +265,28 @@ export const readThen = <E, R>(
         return { ...(yield* whole(given)(read)), over: after };
       });
       return Stream.concat(
-        ranges(asked, { after, toBlock: head, whole: whole(given) }),
+        ranges(asked, {
+          after,
+          toBlock: head,
+          whole: whole(given),
+          floor: given.floor,
+          node: given.node,
+        }),
         Stream.merge(Stream.fromEffect(again), node),
       );
     }),
   );
 
-/** The logs to give for all a source is told. */
-export const each = <E, R>(told: Stream.Stream<Told, E, R>, given: Given) =>
-  told.pipe(Stream.map(given.take), Stream.flattenIterable);
+/**
+ * A source, from what it is told of. With `Block.Retry`, it is told again after a node that failed:
+ * what is remembered of the logs says where to go on from, and none is given twice.
+ */
+export const source = (
+  told: (asked: Asked, given: Given) => Stream.Stream<Told, Failure, Transport>,
+): Source => ({
+  logs: (asked) =>
+    Stream.suspend(() => {
+      const given = from(asked.fromBlock);
+      return again(told(asked, given)).pipe(Stream.map(given.take), Stream.flattenIterable);
+    }),
+});

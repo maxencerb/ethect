@@ -7,21 +7,23 @@ import * as Signature from "../../../src/crypto/Signature.ts";
 import * as Transaction from "../../../src/crypto/Transaction.ts";
 import * as TypedData from "../../../src/crypto/TypedData.ts";
 import {
-  type Address,
+  Address,
   type Call,
   Hex,
   RpcError,
   Signer,
   Transport,
   TransportError,
-  type Tx,
+  Tx,
 } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
+import { ExceededMaxDeposit, Token, Vault } from "../../contract/definitions.ts";
 import { accounts, compact, mirrored, ok } from "../../crypto/keys.ts";
 import * as Fixtures from "../../crypto/typedData.fixtures.ts";
 import { anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import * as Counting from "../../harness/counting.ts";
+import { CAP, setup } from "../../tx/kit.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf, pay, receipts, sent, submit } from "./kit.ts";
 
 type Account = (typeof accounts)[number];
@@ -394,6 +396,66 @@ anvil("a local signer signs a transaction", (it) => {
       const other = yield* Effect.flip(sign(pay(bob.address), {}, bob.address));
       assert.strictEqual(other._tag === "SignerError" && other.reason._tag, "Unauthorized");
     }).pipe(Effect.provide(Alice)),
+  );
+});
+
+anvil("Signer.signTransaction looks before it signs, as Tx.submit does", (it) => {
+  const NOWHERE = `0x${"9b".repeat(20)}` as Address.Address;
+  const transfer = { to: NOWHERE, data: Token.transfer(bob.address, 5n) };
+
+  /** What each of the two fails with, and that they say the same. Nothing is signed. */
+  const both = (call: Call.Call<unknown, unknown>, fields: Tx.Fields = {}) =>
+    Effect.gen(function* () {
+      const submitted: Error = yield* Effect.flip(Tx.submit(call, { fields }));
+      const signed: Tx.Failure<unknown> = yield* Effect.flip(
+        Signer.signTransaction(call, { fields }),
+      );
+      assert.deepStrictEqual<Error>(signed, submitted);
+      assert.strictEqual(signed.message, submitted.message);
+      return signed;
+    });
+
+  it.effect("no contract where the call goes: nothing is signed, whatever is set", () =>
+    Effect.gen(function* () {
+      const error = yield* both(transfer);
+      assert.instanceOf(error, Tx.NoContract);
+      assert.strictEqual(error.to, NOWHERE);
+      const all = {
+        nonce: 0,
+        gas: 60_000n,
+        maxFeePerGas: 3n * 10n ** 9n,
+        maxPriorityFeePerGas: 1n,
+      };
+      assert.instanceOf(yield* both(transfer, all), Tx.NoContract);
+      assert.instanceOf(yield* both({ ...transfer, to: Address.zero }), Tx.NoContract);
+      // the contract the account would delegate to is not there either
+      const delegating = yield* Effect.flip(
+        Signer.signTransaction(pay(bob.address)).pipe(Tx.delegate(NOWHERE)),
+      );
+      assert.instanceOf(delegating, Tx.NoContract);
+      // raw bytes are what was asked for, and so is ether alone
+      yield* Signer.signTransaction({ to: NOWHERE, data: "0x12345678" });
+      yield* Signer.signTransaction({ to: NOWHERE, value: 1n });
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect(
+    "a call that would revert: the error its function declares, unless the gas is set",
+    () =>
+      Effect.gen(function* () {
+        const vault = yield* setup;
+        const [approve, deposit] = [
+          { to: vault.token, data: Token.approve(vault.vault, 1000n) },
+          { to: vault.vault, data: Vault.deposit(CAP + 1n, alice.address) },
+        ];
+        yield* Tx.send(approve);
+        const error = yield* both(deposit);
+        assert(error._tag === "TxReverted");
+        assert.instanceOf(error.reason, ExceededMaxDeposit);
+        const gas = 300_000n;
+        const signed = yield* Signer.signTransaction(deposit, { fields: { gas } });
+        assert.strictEqual(yield* Eth.getTransactionCount(alice.address, "pending"), signed.nonce);
+      }).pipe(Effect.provide(Alice)),
   );
 });
 

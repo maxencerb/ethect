@@ -1,11 +1,23 @@
 import { assert } from "@effect/vitest";
-import { Effect, Logger, Option } from "effect";
-import { type Address, Call, Delegation, Err, Ev, Erc20, Signer, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Data, Effect, Logger, Option, Schema } from "effect";
+import {
+  Address,
+  Call,
+  Delegation,
+  Err,
+  Ev,
+  Erc20,
+  RpcError,
+  Signer,
+  SignOnly,
+  Transport,
+  Tx,
+} from "../../src/index.ts";
+import { Authorization, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { deposit } from "../delegation/kit.ts";
 import { anvil } from "../harness/anvil.ts";
-import { Alice, bob, carol } from "../signer/local/kit.ts";
+import { Alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly, setup } from "../tx/kit.ts";
 
 // The programs of `guides/batch-from-a-key`, run as the page has them, and the price on the page of
@@ -43,6 +55,36 @@ const priceOfBatch = (calls: Calls, me: Address.Address) =>
     return yield* Tx.estimate({ to: me, data }, { from: me }).pipe(
       Tx.delegate(Delegation.simple7702.address),
     );
+  });
+
+const body = Effect.gen(function* () {
+  const authorization = yield* Signer.signAuthorization(Delegation.simple7702.address);
+  return yield* Schema.encodeEffect(Schema.fromJsonString(Authorization.schema))(authorization);
+});
+
+class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
+
+const Json = Schema.fromJsonString(Authorization.schema);
+
+/** What you paid for: the account that signed, and its nonce. */
+const paid = new Set<string>();
+
+const sponsor = (body: string) =>
+  Effect.gen(function* () {
+    const authorization = yield* Schema.decodeEffect(Json)(body);
+    // Who signed, that it is still good, and for the contract you pay for.
+    const account = yield* Delegation.check(authorization, {
+      delegate: Delegation.simple7702.address,
+    });
+    // The same request may come many times before the first is mined.
+    const key = `${account} ${authorization.nonce}`;
+    if (paid.has(key)) return yield* new AlreadyPaid();
+    paid.add(key);
+    // An empty transaction: it only carries the signature.
+    yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } }).pipe(
+      Effect.tapError(() => Effect.sync(() => paid.delete(key))),
+    );
+    return yield* Delegation.of(account);
   });
 
 // --- its surroundings ---------------------------------------------------------------------------
@@ -94,8 +136,48 @@ anvil("guides/batch-from-a-key", (it) => {
     Effect.gen(function* () {
       const calls = deposit(yield* ready, CAP + 1n);
       const error = yield* Effect.flip(sign(calls));
-      assert.strictEqual(error._tag, "RpcError");
+      assert.strictEqual(error._tag, "TxReverted");
     }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect(
+    "pays once for a signature that comes three times at once, and again after a failure",
+    () =>
+      Effect.gen(function* () {
+        const { alice } = yield* ready;
+        const sent = Eth.getTransactionCount(alice, "latest");
+        const nonce = yield* sent;
+        const signed = yield* body.pipe(Effect.provide(SignOnly.privateKey(keyOf(bob))));
+
+        // the node is down: nothing is sent, and the signature is not used up
+        const down = Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) =>
+              method === "eth_sendRawTransaction"
+                ? Effect.fail(RpcError.fromWire({ code: -32000, message: "txpool is full" }))
+                : inner.request(method, params),
+          }),
+        );
+        const failed = yield* Effect.flip(sponsor(signed).pipe(down));
+        assert.strictEqual(failed._tag, "RpcError");
+        assert.strictEqual(yield* sent, nonce);
+
+        const outcomes = yield* Effect.all(
+          [1, 2, 3].map(() => Effect.result(sponsor(signed))),
+          {
+            concurrency: "unbounded",
+          },
+        );
+        const tags = outcomes.map((each) =>
+          each._tag === "Success" ? Option.getOrUndefined(each.success) : each.failure._tag,
+        );
+        assert.lengthOf(
+          tags.filter((tag) => tag === "AlreadyPaid"),
+          2,
+        );
+        assert.include(tags, Delegation.simple7702.address);
+        assert.strictEqual(yield* sent, nonce + 1);
+      }).pipe(Effect.provide(Alice), quickly),
   );
 
   it.effect("a batch behind a revoke of the same key is a success that did nothing", () =>

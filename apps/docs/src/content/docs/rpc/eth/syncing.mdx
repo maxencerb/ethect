@@ -7,7 +7,7 @@ Returns `false` when the node is in sync, or how far it has come while it is sti
 
 ## Usage
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -25,10 +25,10 @@ transport out.
 
 ### Read the progress
 
-Compare the result with `false` first. What is left is the progress, with three block
-numbers.
+Compare the result with `false` first. What is left is the progress: up to three block
+numbers, since some clients leave one out.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -36,7 +36,7 @@ const progress = Eth.syncing().pipe(
   Effect.map((status) =>
     status === false
       ? "in sync"
-      : `at block ${status.currentBlock} of ${status.highestBlock}`,
+      : `at block ${status.currentBlock ?? "unknown"} of ${status.highestBlock ?? "unknown"}`,
   ),
 );
 ```
@@ -45,7 +45,7 @@ const progress = Eth.syncing().pipe(
 
 A node that is syncing answers from old state. Fail before reading from it.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -65,8 +65,8 @@ const balance = Effect.gen(function* () {
 
 [`Effect<SyncStatus.SyncStatus, Method.Error, Transport>`](/rpc/method/#calling-a-method)
 
-`false`, or a [`SyncStatus.Progress`](/rpc/types/sync-status/) with `currentBlock`,
-`highestBlock` and, where the client reports it, `startingBlock`.
+`false`, or a [`SyncStatus.Progress`](/rpc/types/sync-status/) with `startingBlock`,
+`currentBlock` and `highestBlock`, each where the client reports it.
 
 ## Parameters
 
@@ -77,6 +77,7 @@ None.
 - **`false` on a development node.** anvil has nothing to sync and answers `false`.
 - **Three fields are kept.** A node that reports more than the three block numbers still
   decodes. The extra fields are not in the result.
+- **At least one of them is there.** An answer that names no block fails with a `CodecError`.
 - **To be told when it changes**, use
   [`Eth.subscribe.syncing`](/rpc/eth/subscribe/syncing/) instead of asking again.
 

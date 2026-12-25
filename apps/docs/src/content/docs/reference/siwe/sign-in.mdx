@@ -11,7 +11,7 @@ Writes the sign-in message and has the connected wallet, or any other
 
 ## Usage
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -27,21 +27,21 @@ const signIn = (nonce: string) =>
   });
 ```
 
-In a page, the signer is [`Signing.connected`](/reference/signing/connected/): the wallet the user
+In a page, the signer is [`SignOnly.connected`](/reference/sign-only/connected/): the wallet the user
 picked. An app that sends transactions has [`Signer.connected`](/reference/signer/connected/), which
 signs messages too.
 
 ### From a script
 
-A key signs in without a prompt. [`Signing`](/reference/signing/) is enough: nothing is sent.
+A key signs in without a prompt. [`SignOnly`](/reference/sign-only/) is enough: nothing is sent.
 
-```ts {5-7,9-15}
+```ts
 import { Config, Effect, Layer } from "effect";
-import { Signing } from "@ethect/core";
+import { SignOnly } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
 const Key = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), SignOnly.privateKey),
 );
 
 const signIn = (nonce: string) =>
@@ -52,6 +52,39 @@ const signIn = (nonce: string) =>
     nonce,
   }).pipe(Effect.provide(Key));
 ```
+
+### From a phone
+
+A session of [WalletConnect](/walletconnect/) holds the signer of the phone. Provide it to `signIn`.
+Two prompts open on the phone: one to connect, one to sign.
+
+```ts
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const showQrCode: (text: string) => void;
+
+const signIn = (nonce: string) =>
+  Effect.gen(function* () {
+    // The phone of an earlier visit, when it is still connected.
+    let [session] = yield* WalletConnect.sessions;
+    if (session === undefined) {
+      const { uri, approval } = yield* WalletConnect.connect();
+      showQrCode(uri);
+      session = yield* approval;
+    }
+    return yield* Siwe.signIn({
+      domain: location.host,
+      uri: location.origin,
+      chainId: 1,
+      nonce,
+    }).pipe(Effect.provide(session.signer));
+  });
+```
+
+Your server verifies it as any other. At the next visit, the cookie of your server says who is signed
+in: the phone is asked nothing.
 
 ## Returns
 

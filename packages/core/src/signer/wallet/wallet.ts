@@ -6,9 +6,12 @@ import { make } from "./make.ts";
 /**
  * Layer: an EIP-1193 wallet. It signs and sends.
  *
- * A send is for the chain of the transport in context. `onWrongChain` says what happens when
- * the wallet is on another one: `"switch"` (the default) asks the wallet to change chain
- * first, `"fail"` fails with `SignerError` `ChainMismatch`.
+ * It asks the wallet to change chain by itself, before a signature for another chain than the one
+ * the wallet is on: a send is for the chain of the transport in context. With
+ * `onWrongChain: "fail"` it never does, and fails with `SignerError` `ChainMismatch`.
+ *
+ * Your node is not asked whether a call would succeed, as it is with a key: the wallet shows it.
+ * One signature at a time: the next one waits for the answer, for a minute.
  *
  * A plan of several calls asks the wallet what it can do (`wallet_getCapabilities`), and waits
  * `capabilitiesRequestTimeout` at most, 3 seconds by default. With no answer by then, it plans

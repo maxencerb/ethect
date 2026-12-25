@@ -1,25 +1,27 @@
 /**
- * The reads of a node issued together, with no window: those issued before the
+ * The reads of a node issued together. With no window: those issued before the
  * code that issued them gives the thread back. They leave in one microtask.
  *
  * ```text
- * the first read        opens a batch, and queues the microtask that sends it
+ * the first read        opens a batch, and queues the microtask that sends it. With a window,
+ *                       the batch leaves once its clock says so
  * a read before then    joins it: those of fibers started together, and of programs run together
  * one with another      opens a batch of its own: it does not wait as long as the others, or is
  * `Timeout`, `Retries`  not asked again as they are
- * a read that gives up  leaves it; a batch that every read left sends nothing
+ * a read that gives up  leaves it; a batch that every read left is closed: it sends nothing, and
+ *                       stops its clock
  * the batch             is asked in the context of its first read, in the span of its readers
  *                       when they share one, else in none with a link to each (`spans.ts`)
  * ```
  *
- * No clock is read, and no turn of the scheduler is waited for: a read alone
- * waits only for the end of the code that issued it.
+ * With no window no clock is read, and no turn of the scheduler is waited for: a read alone
+ * waits only for the end of the code that issued it, under a test clock too.
  */
-import { Context, Effect, Equal, Exit } from "effect";
+import { type Context, Duration, Effect, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { patienceOf } from "../patience.ts";
+import { alike, patienceOf } from "../patience.ts";
 import type { Request as Read } from "../Reader.ts";
 import type { Outcome } from "./outcome.ts";
 import { ofReaders } from "./spans.ts";
@@ -42,15 +44,19 @@ interface Batch {
   readonly context: Context.Context<Transport>;
   readonly patience: ReturnType<typeof patienceOf>;
   readonly waiting: Set<Waiting>;
-  /** Interrupts what answers it, once it has left. */
+  /** Interrupts its window, then what answers it once it has left. */
   stop?: () => void;
 }
 
 /**
- * Reads that wait for the others issued with them, then leave as `answer` says. `stops`:
- * whether an answer that every read gave up on is interrupted, as that of a `Call.all` is.
+ * Reads that wait for the others issued with them, then leave as `answer` says. `window`: how
+ * long they wait, from the first of them. `stops`: whether an answer that every read gave up on
+ * is interrupted, as that of a `Call.all` is.
  */
-export const collector = (answer: Answer, stops = false) => {
+export const collector = (
+  answer: Answer,
+  { window = Duration.zero, stops = false }: { window?: Duration.Duration; stops?: boolean } = {},
+) => {
   let open: ReadonlyArray<Batch> = [];
 
   const send = (batch: Batch) => {
@@ -71,11 +77,14 @@ export const collector = (answer: Answer, stops = false) => {
 
   const batchOf = (context: Context.Context<Transport>): Batch => {
     const patience = patienceOf(context);
-    const joined = open.find((batch) => Equal.equals(batch.patience, patience));
+    const joined = open.find((batch) => alike(batch.patience, patience));
     if (joined !== undefined) return joined;
     const batch: Batch = { context, patience, waiting: new Set() };
     open = [...open, batch];
-    queueMicrotask(() => send(batch));
+    const leave = () => send(batch);
+    if (Duration.isZero(window)) queueMicrotask(leave);
+    // on the clock of the first read, and in no fiber of a read: any of them can give up
+    else batch.stop = Effect.runCallbackWith(context)(Effect.sleep(window), { onExit: leave });
     return batch;
   };
 
@@ -91,7 +100,10 @@ export const collector = (answer: Answer, stops = false) => {
       waiting.add(entry);
       return Effect.sync(() => {
         waiting.delete(entry);
-        if (stops && waiting.size === 0) batch.stop?.();
+        if (waiting.size > 0) return;
+        const waits = open.includes(batch);
+        open = open.filter((other) => other !== batch);
+        if (waits || stops) batch.stop?.();
       });
     });
 };

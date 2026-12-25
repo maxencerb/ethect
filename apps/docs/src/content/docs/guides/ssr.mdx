@@ -8,7 +8,7 @@ import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 A server has no wallet, and a page still has to show the account in its first HTML. The state
 of the connection is plain data: it is stored in a cookie, the server renders
 from it, and the wallet confirms it in the browser. To send what the render's reads kept as well, so the
-browser does not ask them again: [Send the cache to the browser](/guides/hydrate/).
+browser does not ask them again, with [`Call.recorded`](/reference/call/dehydrate/#recorded).
 
 <Files>
 ```tsx title="page.tsx"
@@ -21,20 +21,20 @@ export function Account({ initial }: { initial: Connection.State }) {
   // While another wallet is asked, the account
   // to show is still the one it would replace.
   const shown =
-    (connection.status === "connecting" && connection.replaces) || connection;
-  switch (shown.status) {
+    (connection._tag === "Connecting" && connection.replaces) || connection;
+  switch (shown._tag) {
     // the wallet says so. An address is shown in its EIP-55 form
-    case "connected":
+    case "Connected":
       return <p>{Address.checksum(shown.accounts[0])}</p>;
     // the cookie says so, and the wallet has not answered yet
-    case "reconnecting":
+    case "Reconnecting":
       return (
         <p className="unconfirmed">
           {shown.accounts[0] ? Address.checksum(shown.accounts[0]) : "…"}
         </p>
       );
     // the first wallet: one the user picked, or the one the page is open in
-    case "connecting":
+    case "Connecting":
       return <p>Connecting…</p>;
     default:
       return <p>Not connected</p>;
@@ -133,8 +133,7 @@ const optional = <A, E, R>(read: Effect.Effect<A, E, R>) =>
 // The account of the cookie, its name and what it holds, or nothing.
 const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  const account =
-    state.status === "reconnecting" ? state.accounts[0] : undefined;
+  const account = state._tag === "Reconnecting" ? state.accounts[0] : undefined;
   if (account === undefined) return undefined;
   const [name, onMainnet, onBase] = yield* Effect.all(
     [
@@ -182,23 +181,23 @@ server reads it with `Connection.fromCookie`, for the first render: that is all 
 Loading this file on a server touches no browser API, and builds nothing: the runtime is made
 when something first runs on it, and on a server nothing does.
 
-In a page that only the browser renders, start `useConnection` from `{ status: "disconnected" }`, as
+In a page that only the browser renders, start `useConnection` from `{ _tag: "Disconnected" }`, as
 the picker does: the state follows.
 
 ## What the cookie holds
 
 | The state | The value of the `connection` cookie |
 | --- | --- |
-| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
-| `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
-| `disconnected` otherwise | `{"v":1}` |
-| `connecting` | the connection it was before, if any, and `"asked"`: the wallet that is being asked |
+| `Connected`, `Reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
+| `Disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
+| `Disconnected` otherwise | `{"v":1}` |
+| `Connecting` | the connection it was before, if any, and `"asked"`: the wallet that is being asked |
 
 The `id` of the wallet, its accounts and its chain. No provider, no permission, no key and no
 signature. [`Connection.toCookie`](/reference/connection/cookie/) writes it percent-encoded,
 for the whole site and for a year.
 [`Connection.fromCookie`](/reference/connection/cookie/#fromcookie) finds it among the other
-cookies and never fails: anything it does not know reads as `disconnected`.
+cookies and never fails: anything it does not know reads as `Disconnected`.
 
 :::caution[A hint, never an identity]
 Anyone can write a cookie with any address in it. Render with it: a balance, a name, a
@@ -206,19 +205,19 @@ portfolio are public anyway. Decide nothing from it. What an account may see or 
 signature your server checked: [sign the user in](/guides/sign-in/). This cookie proves nothing.
 :::
 
-That is why a stored connection reads as `reconnecting`, and never as `connected`: only the
+That is why a stored connection reads as `Reconnecting`, and never as `Connected`: only the
 wallet can say that it is connected.
 
 ## From the request to the wallet
 
 | When | Where | The state | `Account` shows |
 | --- | --- | --- | --- |
-| the request arrives | server | `reconnecting`, read from the cookie | the address of the cookie |
+| the request arrives | server | `Reconnecting`, read from the cookie | the address of the cookie |
 | the page hydrates | browser | the same: `initial` came with the HTML | the same HTML |
-| the wallet answers | browser | `connected`, with what the wallet says now | the address, confirmed |
-| a wallet was being asked when the page closed | browser | `connecting`, for up to 2 seconds | the address in `replaces`, or `Connecting…` |
-| the user changed account since | browser | `connected`, with the new account first | the new address |
-| the wallet is gone, or gives no account | browser | `disconnected`. The cookie keeps it, for the next visit | `Not connected` |
+| the wallet answers | browser | `Connected`, with what the wallet says now | the address, confirmed |
+| a wallet was being asked when the page closed | browser | `Connecting`, for up to 2 seconds | the address in `replaces`, or `Connecting…` |
+| the user changed account since | browser | `Connected`, with the new account first | the new address |
+| the wallet is gone, or gives no account | browser | `Disconnected`. The cookie keeps it, for the next visit | `Not connected` |
 
 - **The first render is the same on both sides.** It comes from `initial`, which the server
   read and sent. The cookie the browser reads only tells the runtime which wallet to ask.
@@ -231,7 +230,7 @@ wallet can say that it is connected.
   tab is disconnected, and the others write `{"v":1}` in the same cookie. In a wallet's own browser,
   the next visit may then prompt again.
 - **A server does not know that a page opens inside a wallet.** On a first visit inside a wallet,
-  the server's HTML says `Not connected`. The browser then connects the wallet: see [Inside a wallet's browser](/guides/inside-a-wallet/).
+  the server's HTML says `Not connected`. The browser then connects the wallet: see [the wallet a page runs in](/reference/wallets/#the-wallet-a-page-runs-in).
 - **Nothing signs on a server.** A send or a signature fails at once with `SignerError`
   `Disconnected`. Reads work: they go to your node.
 
@@ -249,12 +248,12 @@ two kinds of layers.
 
 Call `load(request)` in your loader, and give its result to the page. The balances are `bigint`,
 which `JSON.stringify` refuses. To send them as JSON, and to follow them in the browser:
-[With React](/guides/hydrate/#with-react).
+[`Call.dehydrate`](/reference/call/dehydrate/).
 
 - **Do not build the nodes for each request.** Each build asks the node its chain id again before
   the first read.
 - **Kept answers are shared too, each under its own address.** One visitor's read never gets
-  another's answer. Send a page what its own render read, with [`Call.recorded`](/guides/hydrate/),
+  another's answer. Send a page what its own render read, with [`Call.recorded`](/reference/call/dehydrate/#recorded),
   and never `Call.dehydrate`, which has every visitor's.
 - **What a contract answered for good is asked once** for all visitors, as the `decimals` of a
   token: see [Cache reads](/guides/caching/).
@@ -265,8 +264,7 @@ which `JSON.stringify` refuses. To send them as JSON, and to follow them in the 
 - **A missing `MAINNET_RPC_URL` rejects `load`**: the server is not set up.
 - **The URL of your node stays on the server.** With `Transport.httpFromEnv` it is in no failure, no log
   and no JSON. Return from `load` what the page shows, and nothing else: a chain, a config or a
-  layer has no place in it. [What the page may hold](/guides/hydrate/#what-the-page-may-hold) makes
-  that a check.
+  layer has no place in it. [`Call.Dehydrated`](/reference/call/dehydrate/#what-is-sent) holds answers, and none of these.
 
 ## Under the hood
 
@@ -289,6 +287,6 @@ which `JSON.stringify` refuses. To send them as JSON, and to follow them in the 
 </Requests>
 
 `eth_requestAccounts`, the request that prompts, is sent only by a click on a wallet, or by a page
-that opens [inside a wallet](/guides/inside-a-wallet/). See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
+that opens [inside a wallet](/reference/wallets/#the-wallet-a-page-runs-in). See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
 [`Connection.toCookie`](/reference/connection/cookie/) and
 [`Signer.connected`](/reference/signer/connected/#on-a-server).

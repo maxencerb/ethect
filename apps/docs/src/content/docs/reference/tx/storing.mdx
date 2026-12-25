@@ -1,6 +1,6 @@
 ---
 title: Storing a pending
-description: Tx.toJson, Tx.fromJson and Tx.pendingSchema write what was submitted as text or as JSON data, and read it back to wait for it after a reload. Tx.fromSigned makes a pending of a transaction you signed.
+description: Tx.toJson, Tx.fromJson and Tx.Pending write what was submitted as text or as JSON data, and read it back to wait for it after a reload. Tx.fromSigned makes a pending of a transaction you signed.
 ---
 
 Store a [pending](/reference/tx/wait/#txpending) with `Tx.toJson`, and it survives a reload. What
@@ -8,7 +8,7 @@ a local key sent holds its gas and its fees as `bigint`s, and `JSON.stringify` t
 
 ## Usage
 
-```ts title="transfer.ts" {8,13}
+```ts title="transfer.ts"
 import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -29,18 +29,64 @@ const resume = Effect.gen(function* () {
 Remove it when the wait says it is over: it gives the receipts, or
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for its failure. Keep it
 otherwise, to ask again. [A button with steps](/guides/transaction-button/#a-reload) does both.
+[`Tx.sendOnce`](/reference/tx/send-once/) does all of it, in a `KeyValueStore`.
 
 | Where it is kept | Use |
 | --- | --- |
 | text: local storage, a cookie, a column | [`Tx.toJson`](#txtojson) and [`Tx.fromJson`](#txfromjson) |
-| data of your own: a command, a message, the state of a store | [`Tx.pendingSchema`](#txpendingschema) |
+| data of your own: a command, a message, the state of a store | [`Tx.Pending`](#txpending) |
+| a database, before the bytes leave: a payment that a crash may not hide | [`onSigned`](#before-it-leaves) |
 | nowhere yet: the bytes were signed, and you send them yourself | [`Tx.fromSigned`](#txfromsigned) |
+
+## Before it leaves
+
+A pending is there once the transaction left. A crash between the two leaves a payment that nobody
+stored. `onSigned` has the signed transaction first: save it there, and nothing is sent until that
+ends well. It takes a signer with a key.
+
+```ts title="payments.ts"
+import { Data, Effect } from "effect";
+import { type Call, type Signer, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+class NotSaved extends Data.TaggedError("NotSaved")<{}> {}
+
+/** Your database: one row for each payment. */
+declare const rows: {
+  readonly put: (
+    id: string,
+    signed: Signer.Signed,
+  ) => Effect.Effect<void, NotSaved>;
+};
+
+// NotSaved: nothing was sent
+const pay = <E>(id: string, call: Call.Call<unknown, E>) =>
+  Tx.send(call, { onSigned: (signed) => rows.put(id, signed) });
+
+/** After a crash, for a row that is there. To `pay` again could pay twice. */
+const resume = (signed: Signer.Signed) =>
+  Effect.gen(function* () {
+    // the same bytes are mined once. A node that has them refuses them
+    yield* Effect.ignore(Eth.sendRawTransaction(signed.raw));
+    return yield* Tx.wait(Tx.fromSigned(signed));
+  });
+```
+
+- **`Tx.send`, `Tx.submit`, `Tx.speedUp` and `Tx.cancel` take it.** After a raise, save over the row
+  of the payment: the new bytes have the same nonce, and one of the two is mined.
+- **When the send ends, the row has done its work.** Remove it, also after a failure that says that
+  nothing was sent. Keep it after a [`Tx.Lost`](/reference/tx/failures/#txlost).
+- **It may run twice for one call**, when the first nonce turns out to be used, or when Besu asks for
+  more. The last one is the one that counts.
+- **The next send of the account waits for it.** It runs while the nonce is held, so keep it short.
+- **A wallet sends by itself.** There the send fails with
+  [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Signing`, and the wallet is not asked.
 
 ## Tx.toJson
 
 - **Type:** `(pending: Tx.Pending) => string`
 
-A pending as text: `JSON.stringify` of the data [`Tx.pendingSchema`](#txpendingschema) encodes it
+A pending as text: `JSON.stringify` of the data [`Tx.Pending`](#txpending) encodes it
 to. Each `bigint` is written as the hex quantity a node writes, and each address in its EIP-55
 form, as every address ethect writes. The text is on one line. With line breaks added:
 
@@ -84,7 +130,7 @@ signed and you send yourself. It is what `Tx.submit` gives of the same transacti
 Keep `signed`, which is text and numbers. It has the bytes, and the pending is made of it again
 after a reload.
 
-```ts {8,10}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -109,21 +155,40 @@ const pay = (call: Call.Call<unknown>) =>
   ends in a [`TxLost`](/reference/tx/failures/#txlost) after two minutes. Send the same bytes again:
   they can be mined once.
 
-## Tx.pendingSchema
+## Tx.id
 
-The schema of a pending, for a pending in data of your own: the arguments of a command, a
-message, the state of a store. A framework that keeps all of it as encoded data, such as
-`effect/ui`, takes it as any other field. It decodes JSON data to a [`Tx.Pending`](/reference/tx/wait/#txpending),
-and encodes one to the data `Tx.toJson` writes as text.
+- **Type:** `(pending: Tx.Pending) => string`
 
-```ts {5-8}
+What to show of a pending, and to look it up by. For transactions it is the hash, the last when
+there are several. For a [`Tx.Handle`](/reference/tx/wait/#txhandle) it is its `id`: a batch of a
+wallet, or the operation of a smart account.
+
+```ts
+import { Tx } from "@ethect/core";
+
+const sentLine = (pending: Tx.Pending) => `Sent: ${Tx.id(pending)}`;
+```
+
+- **An explorer of transactions knows a hash, and no handle.** Link to it when `pending._tag` is
+  `"Transactions"`. For a handle, take the `transactionHash` of the receipt
+  [`Tx.wait`](/reference/tx/wait/) gives.
+
+## Tx.Pending
+
+The type of a [pending](/reference/tx/wait/#txpending), and its schema, for a pending in data of
+your own: the arguments of a command, a message, the state of a store. A framework that keeps all
+of it as encoded data, such as `effect/ui`, takes it as any other field.
+
+It decodes JSON data to a pending, and encodes one to the data `Tx.toJson` writes as text.
+
+```ts
 import { Effect, Schema } from "effect";
 import { Tx } from "@ethect/core";
 
 // The message that says a deposit went out.
 const Submitted = Schema.Struct({
   amount: Schema.BigIntFromString,
-  pending: Tx.pendingSchema,
+  pending: Tx.Pending,
 });
 
 // {
@@ -142,7 +207,7 @@ const received = (data: unknown) =>
   );
 ```
 
-- **Type:** `Tx.Pending`. **Encoded:** `Tx.pendingSchema.Encoded`, plain JSON data.
+- **Type:** `Tx.Pending`. **Encoded:** `Tx.Pending.Encoded`, plain JSON data.
 
 | What the pending holds | Encoded as |
 | --- | --- |

@@ -1,11 +1,14 @@
 /**
  * The games a withdrawal can be proved with: those the portal trusts, whose claim is of a state
- * of the L2 the withdrawal is in.
+ * of the L2 the withdrawal is in. Of any type: the portal takes a game whose type was trusted when
+ * it was made, and a chain may have moved to another one since.
  *
  * ```text
- * the latest games          Factory.findLatestGames, then what each one is about. One about a
- *                           time that is still to come is no claim of anything: left out
- *   none is late enough     → none, and when one should be, from their pace
+ * the latest games          Factory.gameAtIndex, then whether the portal trusts each and what
+ *                           it is about. Anyone can make one of a type nobody trusts, or about
+ *                           a time that is still to come: those are left out
+ *   hardly any is left      Factory.findLatestGames too, which goes further back
+ *   none is late enough     → none, and when one should be, from the pace of the type trusted now
  *   every one is            an older game may be settled sooner. Looked for only when it is the
  *                           game that is waited for, and not the age of the proof: the first
  *                           game made after the withdrawal, in the list of all games
@@ -14,8 +17,10 @@
  *   none of them is sound   those in between are read too, before saying that there is none
  * ```
  */
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
+import { all } from "../../call/all.ts";
 import type * as Address from "../../primitives/Address.ts";
+import type * as Hash from "../../primitives/Hash.ts";
 import type { Game, Withdrawal } from "../Withdrawal.ts";
 import * as Games from "./games.ts";
 import { at, latest } from "./moments.ts";
@@ -24,8 +29,6 @@ import { at, latest } from "./moments.ts";
 export interface Portal {
   readonly registry: Address.Address;
   readonly factory: Address.Address;
-  /** The type of game it trusts now. */
-  readonly gameType: number;
   /** How long after a proof its withdrawal can be finalised. */
   readonly maturity: bigint;
   /** How long after a game is settled a withdrawal can be finalised with it. */
@@ -52,37 +55,65 @@ export const finalizableAt = (
 export const soonest = (a: bigint | undefined, b: bigint | undefined): number =>
   a === b ? 0 : b === undefined ? -1 : a === undefined ? 1 : a < b ? -1 : 1;
 
-/** A game of the list of the factory, and what it is about: a block or a time. */
-interface Listed {
-  readonly index: bigint;
-  readonly address: Address.Address;
-  readonly createdAt: bigint;
-  readonly root: `0x${string}`;
+/** A game of the list of the factory, and its claim. */
+interface Claim extends Games.Listed {
+  readonly root: Hash.Hash;
+  /** What it is about: a block, or a time for a type that covers several chains. */
   readonly sequence: bigint;
 }
 
 /** How many games of the list are read at once. */
-const PAGE = 20n;
+const PAGE = 20;
 
 /** How many games are given at most, and how many of each end of a page are looked at. */
 const GIVEN = 5;
 
-/** The games of the trusted type from `start` down, the newest first. */
-const page = Effect.fnUntraced(function* ({ factory, gameType }: Portal, start: bigint) {
-  const found = yield* Games.Factory(factory).findLatestGames(gameType, start, PAGE);
-  return yield* Effect.forEach(
-    found,
-    ({ index, metadata, timestamp, rootClaim }) => {
-      const address = Games.addressOf(metadata);
-      return Effect.map(Games.Game(address).l2SequenceNumber(), (sequence): Listed => ({
-        index,
-        address,
-        createdAt: timestamp,
-        root: rootClaim,
-        sequence,
-      }));
+/**
+ * The claims of games, in their order. One whose type the portal did not trust has none, nor one
+ * about a time that is still to come: anyone can make both, for next to nothing.
+ */
+const claimsOf = Effect.fnUntraced(function* (
+  { registry, now }: Portal,
+  games: ReadonlyArray<Games.Listed>,
+) {
+  const claims = yield* Effect.forEach(
+    games,
+    (game) => {
+      const { l2SequenceNumber, rootClaim } = Games.Game(game.address);
+      const trusted = Games.Registry(registry).isGameRespected(game.address);
+      return Effect.map(
+        all([trusted, l2SequenceNumber(), rootClaim()], { mode: "result" }),
+        (read): ReadonlyArray<Claim> => {
+          const claim = Result.all(read);
+          if (Result.isFailure(claim)) return [];
+          const [isTrusted, sequence, root] = claim.success;
+          const isPast = !Games.isSuper(game.type) || sequence <= now;
+          return isTrusted && isPast ? [{ ...game, sequence, root }] : [];
+        },
+      );
     },
     { concurrency: "unbounded" },
+  );
+  return claims.flat();
+});
+
+/** The claims of the games from `start` down, the newest first. */
+const page = (portal: Portal, start: bigint) =>
+  Effect.flatMap(Games.listed(portal.factory, start, PAGE), (games) => claimsOf(portal, games));
+
+/**
+ * The claims of the latest games. When others left hardly any in the page, those of the type that
+ * is trusted now are looked for further back, before anything is concluded from there being none.
+ */
+const latestClaims = Effect.fnUntraced(function* (portal: Portal, gameType: number, count: bigint) {
+  if (count === 0n) return [];
+  const claims = yield* page(portal, count - 1n);
+  if (claims.length >= GIVEN || count <= PAGE) return claims;
+  const known = new Set(claims.map(({ index }) => index));
+  const further = yield* Games.latestOf(portal.factory, gameType, count - 1n, PAGE);
+  const others = further.filter(({ index }) => !known.has(index));
+  return [...claims, ...(yield* claimsOf(portal, others))].sort((a, b) =>
+    Number(b.index - a.index),
   );
 });
 
@@ -116,7 +147,7 @@ const firstSince = Effect.fnUntraced(function* (
 });
 
 /** When a game late enough should be made, from the pace of the ones there are. */
-const expected = (games: ReadonlyArray<Listed>, target: bigint, now: bigint) => {
+const expected = (games: ReadonlyArray<Claim>, target: bigint, now: bigint) => {
   const newest = games[0];
   const oldest = games.at(-1);
   if (newest === undefined || oldest === undefined) return undefined;
@@ -135,7 +166,7 @@ const isEnd = (_: unknown, index: number, list: ReadonlyArray<unknown>): boolean
   index < GIVEN - 1 || index >= list.length - (GIVEN - 1);
 
 /** A sound game, with the first second a withdrawal proved now with it could be finalised. */
-interface Sound extends Listed {
+interface Sound extends Claim {
   readonly moment: bigint | undefined;
 }
 
@@ -143,7 +174,7 @@ interface Sound extends Listed {
 const soundOf = Effect.fnUntraced(function* (
   portal: Portal,
   chainId: number,
-  listed: ReadonlyArray<Listed>,
+  listed: ReadonlyArray<Claim>,
 ) {
   const read = yield* Effect.forEach(
     listed,
@@ -151,7 +182,7 @@ const soundOf = Effect.fnUntraced(function* (
       Effect.all(
         {
           course: Games.course(portal.registry, game.address),
-          root: Games.isSuper(portal.gameType)
+          root: Games.isSuper(game.type)
             ? Games.rootOf(game.address, chainId)
             : Effect.succeed(game.root),
           game: Effect.succeed(game),
@@ -171,7 +202,7 @@ const soundOf = Effect.fnUntraced(function* (
 const atEnds = Effect.fnUntraced(function* (
   portal: Portal,
   chainId: number,
-  listed: ReadonlyArray<Listed>,
+  listed: ReadonlyArray<Claim>,
 ) {
   const sound = yield* soundOf(portal, chainId, listed.filter(isEnd));
   if (sound.length > 0) return sound;
@@ -188,38 +219,38 @@ export interface Found {
   readonly until: bigint | undefined;
 }
 
-/** The games a withdrawal can be proved with, the one that lets it end first in front. */
+/**
+ * The games a withdrawal can be proved with, the one that lets it end first in front. The list has
+ * `count` games, and `gameType` is the type that is trusted now.
+ */
 export const candidates = Effect.fnUntraced(function* (
   { chainId, blockNumber, timestamp }: Withdrawal,
   portal: Portal,
+  { count, gameType }: { readonly count: bigint; readonly gameType: number },
 ) {
-  const { factory, gameType, now, maturity } = portal;
-  const isSuper = Games.isSuper(gameType);
-  const target = isSuper ? timestamp : blockNumber;
-  /** The games that can be true: anyone can make one about a time that is still to come. */
-  const past = (games: ReadonlyArray<Listed>) =>
-    isSuper ? games.filter(({ sequence }) => sequence <= now) : games;
-  const lateEnough = (games: ReadonlyArray<Listed>) =>
-    games.filter(({ sequence }) => sequence >= target);
+  const { factory, now, maturity } = portal;
+  /** What a game of a type has to be about, at least. */
+  const target = (type: number) => (Games.isSuper(type) ? timestamp : blockNumber);
+  const lateEnough = (claims: ReadonlyArray<Claim>) =>
+    claims.filter(({ type, sequence }) => sequence >= target(type));
 
-  const count = yield* Games.Factory(factory).gameCount();
-  const latestGames = count === 0n ? [] : yield* page(portal, count - 1n);
-  const recent = past(latestGames);
+  const recent = yield* latestClaims(portal, gameType, count);
   const covering = lateEnough(recent);
   if (covering.length === 0) {
-    const none: Found = { games: [], until: expected(recent, target, now) };
+    const pace = recent.filter(({ type }) => type === gameType);
+    const none: Found = { games: [], until: expected(pace, target(gameType), now) };
     return none;
   }
   const sound = [...(yield* atEnds(portal, chainId, covering))];
   const newest = sound[0];
 
-  // The oldest game of a full page is late enough: there may be older ones, settled sooner. They
+  // The oldest game that was read is late enough: there may be older ones, settled sooner. They
   // are of use only when the game is what is waited for: the age of the proof is the same with any.
   const proofDecides = sound.some(({ moment }) => moment === now + maturity + 1n);
-  const mayBeOlder = latestGames.length === Number(PAGE) && covering.at(-1) === recent.at(-1);
+  const mayBeOlder = count > PAGE && covering.at(-1) === recent.at(-1);
   if (mayBeOlder && !proofDecides) {
-    const last = (yield* firstSince(factory, count, timestamp)) + PAGE - 1n;
-    const older = lateEnough(past(yield* page(portal, last < count ? last : count - 1n)));
+    const last = (yield* firstSince(factory, count, timestamp)) + BigInt(PAGE) - 1n;
+    const older = lateEnough(yield* page(portal, last < count ? last : count - 1n));
     const known = new Set(covering.map(({ index }) => index));
     const others = older.filter(({ index }) => !known.has(index));
     sound.push(...(yield* atEnds(portal, chainId, others)));
@@ -230,12 +261,12 @@ export const candidates = Effect.fnUntraced(function* (
   // the newest is always there: a node that keeps little of the past has the state it is about
   if (newest !== undefined && !given.includes(newest)) given[GIVEN - 1] = newest;
   const found: Found = {
-    games: given.map(({ index, address, root, sequence, moment }): Game => ({
+    games: given.map(({ index, address, type, root, sequence, moment }): Game => ({
       index,
       address,
-      type: gameType,
+      type,
       root,
-      at: isSuper
+      at: Games.isSuper(type)
         ? { _tag: "Timestamp", timestamp: sequence }
         : { _tag: "Block", number: sequence },
       ...(moment !== undefined && { finalizableAt: at(moment) }),

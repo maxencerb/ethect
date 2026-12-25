@@ -15,30 +15,36 @@
  *                                                  nonce may be undone by a reorganization
  * it does not say: no answer in the end, one       the hash, in doubt, and a warning in the log
  * that cannot be read, an error of its own
+ * the program is interrupted before it says        the same warning: nobody is there for the hash
  * ```
  *
  * A failure says that nothing was sent. In doubt the hash is given, and who waits for it finds
  * out what became of the operation: it is never signed again on a guess.
  */
-import { Clock, Effect } from "effect";
-import type { AbiError } from "../../errors/AbiError.ts";
+import { Cause, Effect, Exit, Option } from "effect";
+import { AbiError } from "../../errors/AbiError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import { now } from "../../internal/now.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { sendUserOperation } from "../../rpc/namespaces/BundlerRpc.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { again } from "../../signer/local/deliver.ts";
+import type { SignerError } from "../../signer/errors.ts";
 import { isRefusal } from "../../signer/refusals.ts";
 import { isGone, isRateLimited, isUntaken } from "../../transport/failures.ts";
 import type * as Transport from "../../transport/service.ts";
+import type * as Tx from "../../tx/Tx.ts";
+import { callsOnChain } from "../bundler/onChain.ts";
 import { Bundler, ask as toBundler } from "../bundler/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
 import type { UserOperation } from "../UserOperation.ts";
 import { asked } from "./asked.ts";
-import { fateOf, FURTHER } from "./fate.ts";
+import { fateOf, FURTHER, unreadBecause } from "./fate.ts";
 import { deploys } from "./forms.ts";
 import { hash } from "./hash.ts";
+import { heldIn } from "./pending.ts";
 import { heldBy } from "./reads.ts";
 import { isCertain, type UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
@@ -97,11 +103,18 @@ export interface Sent {
   readonly doubt: boolean;
 }
 
-/** Hands over an operation that was prepared at the block `since`, when that is known. */
+/**
+ * Hands over an operation that was prepared at the block `since`, when that is known. `goes` is told
+ * its hash just before it leaves. `left` is told of one that the bundler has, or may have, once and
+ * before anything else runs: also of one whose send is interrupted, which gives nothing to who sent
+ * it.
+ */
 export const sent = (
   entryPoint: EntryPoint,
   operation: UserOperation,
   since: Effect.Effect<bigint, Transport.Error, Transport.Transport> = ask(blockNumber()),
+  left: (sent: Sent) => void = () => undefined,
+  goes: (hash: Hash.Hash) => Effect.Effect<void> = () => Effect.void,
 ): Effect.Effect<Sent, Failure, Bundler | Transport.Transport> =>
   Effect.gen(function* () {
     const { chainId } = yield* Bundler;
@@ -110,10 +123,12 @@ export const sent = (
     const id = yield* hash(operation, on);
     const sure: Sent = { hash: id, doubt: false };
     const wire = yield* signed(operation, entryPoint);
-    const end = (yield* Clock.currentTimeMillis) + PATIENCE;
-    const left = Effect.map(Clock.currentTimeMillis, (now) => end - now);
+    const end = (yield* now) + PATIENCE;
+    const time = Effect.map(now, (at) => end - at);
     /** Whether the bundler may have taken it one of the times before. */
     let lost = false;
+    /** Whether it is asked right now. */
+    let isAsked = false;
 
     /** The hash of an operation that may be on its way, or not. */
     const maybe = (why: string) =>
@@ -137,30 +152,36 @@ export const sent = (
           reaches: FURTHER,
         }),
       ).pipe(
-        Effect.map(({ _tag }) => _tag),
         // a node that does not say proves nothing
-        Effect.catch(() => Effect.succeed("open" as const)),
+        Effect.catch(({ message }) =>
+          Effect.succeed({ _tag: "asked", why: `the node did not say: ${message}` } as const),
+        ),
         Effect.flatMap((fate) => {
-          if (fate === "ran") return Effect.succeed(sure);
-          return lost || (fate === "open" && isSpent(refusal))
-            ? maybe(refusal.message)
-            : Effect.fail(refusal);
+          if (fate._tag === "ran") return Effect.succeed(sure);
+          const isOpen = fate._tag === "open" || fate._tag === "asked";
+          if (!lost && !(isOpen && isSpent(refusal))) return Effect.fail(refusal);
+          const why =
+            fate._tag === "asked" ? fate.why : isOpen && fate.unread && unreadBecause(fate.unread);
+          return maybe(why ? `${refusal.message}, and ${why}` : refusal.message);
         }),
       );
 
-    const once = Effect.flatMap(left, (left) =>
-      within(Math.min(ATTEMPT, left), ask(sendUserOperation(wire, entryPoint.address))),
-    ).pipe(
+    const once = Effect.flatMap(time, (left) => {
+      isAsked = true;
+      return within(Math.min(ATTEMPT, left), ask(sendUserOperation(wire, entryPoint.address)));
+    }).pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {
+          isAsked = false;
           lost ||= isLost(error);
         }),
       ),
     );
 
+    yield* goes(id);
     return yield* asked(once, operation, on, heldBy(sender, entryPoint)).pipe(
       Effect.retry({
-        while: (error) => Effect.map(left, (left) => isPassing(error) && left > PAUSE),
+        while: (error) => Effect.map(time, (left) => isPassing(error) && left > PAUSE),
         schedule: again,
       }),
       Effect.as(sure),
@@ -175,6 +196,12 @@ export const sent = (
           !(isUntaken(answer) && isUnsent(answer))
           ? maybe(`the bundler said: ${answer.message}`)
           : unlessItRan(error);
+      }),
+      Effect.onExit((exit) => {
+        if (Exit.isSuccess(exit)) return Effect.sync(() => left(exit.value));
+        return Cause.hasInterrupts(exit.cause) && (isAsked || lost)
+          ? Effect.map(maybe("the send was cut"), left)
+          : Effect.void;
       }),
     );
   });
@@ -196,12 +223,14 @@ export const given = (
   }).pipe(Effect.catch(() => Effect.succeed(false)));
 
 /**
- * Hands a signed operation to the bundler, and gives its hash: it is on its way to a block. It
- * fails with `UserOperation.Refused` when the bundler does not take it.
+ * Gives a signed operation to the bundler: what `UserOperation.pending` gives, or what a send of a
+ * smart account gave. It gives it back, on its way to a block: `Tx.wait` follows it. The same one
+ * can be sent as often as you like, after a reload or a `Tx.Lost`: it runs once.
  *
- * A failure says that nothing was sent. With no answer, the same bytes are sent again for two
- * minutes. When nobody can say in the end whether the bundler took it, its hash is given too, with
- * a warning in the log.
+ * It fails with `UserOperation.Refused` when the bundler does not take it, with `AbiError` when
+ * `pending` holds no operation, and with `Signer.Error` when it is of another chain. A failure says that this did not send it. With no answer, the same
+ * bytes are sent again for two minutes. When nobody can say in the end whether the bundler took it,
+ * it succeeds, with a warning in the log.
  *
  * ```text
  * service   Bundler, Transport
@@ -212,7 +241,17 @@ export const given = (
  * ```
  */
 export const send = (
-  entryPoint: EntryPoint,
-  operation: UserOperation,
-): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> =>
-  Effect.map(sent(entryPoint, operation), ({ hash }) => hash);
+  pending: Tx.Pending,
+): Effect.Effect<Tx.Handle, Failure | SignerError, Bundler | Transport.Transport> =>
+  Effect.gen(function* () {
+    const held = pending._tag === "Handle" ? yield* heldIn(pending) : Option.none();
+    if (pending._tag !== "Handle" || Option.isNone(held)) {
+      const what = pending._tag === "Handle" ? `handle ${pending.id}` : "transactions";
+      return yield* new AbiError({
+        message: `There is no operation in the ${what}: UserOperation.pending makes one that holds it`,
+      });
+    }
+    yield* callsOnChain(yield* Bundler, pending.chainId);
+    yield* sent(held.value.entryPoint, held.value.operation);
+    return pending;
+  });

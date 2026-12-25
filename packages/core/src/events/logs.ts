@@ -7,8 +7,8 @@ import { criteriaFor } from "./criteria.ts";
 import * as Range from "./range.ts";
 
 /**
- * Past events, in one array. A wide range is asked in pieces the node accepts, or as wide as
- * `maxRange` says.
+ * Past events, in one array. It is one `eth_getLogs` when the node reads the range. A range it
+ * refuses is asked in pieces it accepts, one request each, or as wide as `maxRange` says.
  */
 export const logs: <const E extends Ev.Events>(
   events: E,

@@ -1,20 +1,22 @@
 ---
 title: SyncStatus
-description: What a node reports about its sync. The literal false once it is in sync, or its progress as three block numbers while it is syncing.
+description: What a node reports about its sync. The literal false once it is in sync, or what it says of its progress while it is syncing.
 ---
 
-What a node reports about its sync: the literal `false` once it is in sync, or its progress as
-three block numbers while it is syncing.
+What a node reports about its sync: the literal `false` once it is in sync, or what it
+says of its progress while it is syncing: up to three block numbers.
 
-```ts {6-8}
+Compare with `false`, and read the numbers as a detail: some clients leave one out.
+
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const remaining = Effect.gen(function* () {
+const state = Effect.gen(function* () {
   const status = yield* Eth.syncing();
-  if (status === false) return 0n;
+  if (status === false) return "in sync";
   // status: SyncStatus.Progress
-  return status.highestBlock - status.currentBlock;
+  return `syncing, at block ${status.currentBlock ?? "unknown"}`;
 });
 ```
 
@@ -30,14 +32,11 @@ Import a type to name it in your own signatures.
 ```ts
 import type { SyncStatus } from "@ethect/core/rpc";
 
-/** How much of the way from where it started the node has come. */
-const percent = ({ startingBlock = 0n, ...sync }: SyncStatus.Progress) =>
-  sync.highestBlock === startingBlock
-    ? 100
-    : Number(
-        ((sync.currentBlock - startingBlock) * 100n) /
-          (sync.highestBlock - startingBlock),
-      );
+/** How many blocks are left, from a client that says it. */
+const left = ({ currentBlock, highestBlock }: SyncStatus.Progress) =>
+  currentBlock === undefined || highestBlock === undefined
+    ? undefined
+    : highestBlock - currentBlock;
 ```
 
 ## Fields
@@ -46,16 +45,16 @@ const percent = ({ startingBlock = 0n, ...sync }: SyncStatus.Progress) =>
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `startingBlock` | `bigint` (optional) | the block the sync started from. Not sent by every client. |
-| `currentBlock` | `bigint` | the block the node has reached |
-| `highestBlock` | `bigint` | the block the node is syncing towards |
+| `startingBlock` | `bigint` (optional) | the block the sync started from. Erigon 2 leaves it out. |
+| `currentBlock` | `bigint` (optional) | the block the node has reached. The only one Arbitrum gives, as `blockNum`. |
+| `highestBlock` | `bigint` (optional) | the block the node is syncing towards. A Cosmos chain does not know it. |
 
 ## Behavior
 
 - **`false`, never `true`.** A node in sync answers `false`. A node that is syncing answers the
   progress object, not `true`: compare with `=== false` to narrow the type.
-- **`startingBlock` can be absent.** A client that does not say where it started gives a
-  progress without the key. Test it with `progress.startingBlock !== undefined`.
+- **At least one block.** An object with none of the three is refused with a `CodecError`: it
+  does not say how far the node is. `{ syncing: false }` is read as `false`.
 - **Other fields are dropped.** A node that reports more than these three still decodes. The
   extra fields are not in the result.
 - **Numbers.** The three fields are block numbers, so they are `bigint`. See

@@ -85,7 +85,9 @@ describe.skipIf(httpUrl === undefined)("a real node", () => {
           const { chainId, block } = yield* Node;
           assert.isAbove(chainId, 0);
           const syncing = yield* read(Eth.syncing)();
-          assert.isTrue(syncing === false || syncing.highestBlock >= syncing.currentBlock);
+          assert.isTrue(
+            syncing === false || (syncing.highestBlock ?? 0n) >= (syncing.currentBlock ?? 0n),
+          );
 
           const latest = (yield* read(withHashes)("latest", false))!;
           assert.isTrue(latest.number! > block.number!);

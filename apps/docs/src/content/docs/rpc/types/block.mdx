@@ -6,12 +6,12 @@ description: A block as a node returns it, in three shapes. The header alone, th
 A block as a node returns it, in three shapes: the header alone, the block with the hashes of
 its transactions, and the block with its transactions in full.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const latest = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   if (block === null) return "no such block";
   // block: Block.Block
   return `block ${block.number} has ${block.transactions.length} transaction(s)`;
@@ -23,7 +23,7 @@ const latest = Effect.gen(function* () {
 | Schema, type | Describes | Returned by |
 | --- | --- | --- |
 | `Block.headerSchema`, `Block.Header` | the header fields | [`Eth.getHeaderByNumber`](/rpc/eth/block-details/#getheaderbynumber), [`Eth.subscribe.newHeads`](/rpc/eth/subscribe/new-heads/) |
-| `Block.schema`, `Block.Block` | the header, the body, and `transactions` as hashes | [`Eth.getBlockByNumber(id, false)`](/rpc/eth/get-block-by-number/) |
+| `Block.schema`, `Block.Block` | the header, the body, and `transactions` as hashes | [`Eth.getBlockByNumber(id)`](/rpc/eth/get-block-by-number/) |
 | `Block.fullSchema`, `Block.Full` | the same with `transactions` as [`Transaction`](/rpc/types/transaction/) objects | [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
 | `Block.anySchema`, `Block.Any` | either of the two: `Block.Block \| Block.Full` | [`Eth.getBlockByNumber(id, full)`](/rpc/eth/get-block-by-number/#a-flag-known-at-run-time) with a `boolean` |
 
@@ -44,7 +44,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 | --- | --- | --- |
 | `hash` | `Hash \| null` | `null` on a pending block, from a node that has no hash for it yet |
 | `parentHash` | `Hash` | |
-| `sha3Uncles` | `Hash` | |
+| `sha3Uncles` | `Hash` (optional) | absent from the blocks of Celo before it was a rollup |
 | `miner` | `Address \| null` | the fee recipient. `null` on a pending block, from a node that has none yet |
 | `stateRoot` | `Hash` | |
 | `transactionsRoot` | `Hash` | |
@@ -76,7 +76,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 | Field | Type | Notes |
 | --- | --- | --- |
 | `size` | `bigint` | the encoded block, in bytes. Required on a block, optional on a header alone. |
-| `uncles` | `ReadonlyArray<Hash>` | always empty since the merge |
+| `uncles` | `ReadonlyArray<Hash>` | always empty since the merge, and on a chain that has none |
 | `withdrawals` | `ReadonlyArray<`[`Withdrawal`](/rpc/types/withdrawal/)`>` (optional) | since Shanghai |
 | `transactions` | `ReadonlyArray<Hash>` in `Block.Block` | |
 | `transactions` | `ReadonlyArray<`[`Transaction`](/rpc/types/transaction/)`>` in `Block.Full` | |
@@ -101,7 +101,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 A schema is an Effect `Schema.Struct`: copy its fields into a new one to add the fields of your
 chain, then define a method with it.
 
-```ts {6-9}
+```ts
 import { Schema } from "effect";
 import { Quantity } from "@ethect/core";
 import { Block, BlockId, Method } from "@ethect/core/rpc";

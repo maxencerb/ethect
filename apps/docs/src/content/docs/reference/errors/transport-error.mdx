@@ -34,7 +34,7 @@ const head = Eth.blockNumber().pipe(
 | Reason | Fields | Means | Raised by |
 | --- | --- | --- | --- |
 | `Unreachable` | `unsent` (optional) | No connection could be made. Over HTTP, also one that was cut before the end of the answer. `unsent` is `true` when the request certainly did not leave: a socket knows that it has no connection. | every transport |
-| `Timeout` | | The node did not answer in time: 30 seconds, or [what you gave it](/reference/transport/retries/#timeout). | HTTP, WebSocket, IPC |
+| `Timeout` | | The node did not answer in time: 30 seconds, or [what you gave it](/reference/transport/retries/#timeout). | HTTP, WebSocket, IPC, and a wallet for what it reads |
 | `WrongChain` | `expected`, `actual` | The node is on chain `actual`, and the transport was given for `expected`. Its answers are not used, and no transaction is sent to it. | the layer of a chain, a merged transport |
 | `HttpStatus` | `status`, `body`, `retryAfter` (optional) | The server answered with a non-2xx status and a body that is not JSON-RPC. `retryAfter` is the wait it asks for, a `Duration`. | HTTP |
 | `ConnectionLost` | | The socket closed while the call was in flight. | WebSocket, IPC |
@@ -67,7 +67,7 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 
 | The error | Written as |
 | --- | --- |
-| an error page | `{ "_tag": "TransportError", "reason": { "_tag": "HttpStatus", "status": 502, "body": "Bad gateway" }, "message": "rpc.example.com answered with HTTP status 502" }` |
+| an error page | `{ "_tag": "TransportError", "reason": { "_tag": "HttpStatus", "status": 502, "body": "Bad gateway" }, "message": "rpc.example.com answered with HTTP status 502: Bad gateway" }` |
 | a node that is down | `{ "_tag": "TransportError", "reason": { "_tag": "Unreachable" }, "message": "The HTTP request to rpc.example.com failed" }` |
 
 - **`cause` is never written, and is absent once read.** It holds the messages of the HTTP
@@ -89,17 +89,27 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
   reason the node may have received it, a plain `Unreachable` included: over HTTP, a connection
   cut before the answer is one. Look for the transaction before you send another.
 - **A node on another chain is `WrongChain`.** Its message is
-  `The transport rpc.example.com given for chain 1 is on chain 8453`. It is a mistake in the
+  `The transport rpc.example.com given for Ethereum (chain 1) is on chain 8453`. It is a mistake in the
   URL: it is never asked again by the layer, and `Transport.fallback` does not move on from it.
-- **The message of a `MalformedResponse` says how the answer starts**, by its first 100
-  characters: an HTML page shows as one.
+- **The message says how the answer starts**, by its first 100 characters, for a
+  `MalformedResponse` and an `HttpStatus`. An HTML page is said by its title:
+  `The answer is not valid JSON-RPC: a web page, "Just a moment..."`.
+- **A redirect is followed**, by `fetch`. When what answers there is no JSON-RPC, the message says
+  that the request was redirected: give the URL it leads to.
+- **A browser hides why a request failed.** The message of the `Unreachable` says so: whether the
+  node was out of reach, or refuses requests from your site (CORS), is in the console alone.
 - **An error status with a JSON-RPC body is not `HttpStatus`.** The body is read, and a
   JSON-RPC error in it is an [`RpcError`](/reference/errors/rpc-error/).
 - **EIP-1193.** A provider that rejects with something other than a JSON-RPC error object is
   a `MalformedResponse`, with the rejection as `cause`.
 - **Sockets.** While a socket transport cannot reach its node, calls fail at once with
-  `Unreachable` and the message `The node cannot be reached`. A URL the socket cannot use
-  fails the same way. See [Connection lifecycle](/concepts/connection-lifecycle/).
+  `Unreachable`, and a message such as `rpc.example.com cannot be reached: HTTP status 401`. A URL
+  the socket cannot use fails the same way. See
+  [Connection lifecycle](/reference/transport/reconnecting/).
+- **Why a WebSocket did not open is hidden by most platforms**, browsers and the `WebSocket` of
+  Node included, and the message says that. With a constructor that tells the HTTP status, given in
+  [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor), the
+  message has it.
 - **One bad message fails one call.** Over a socket or in an HTTP batch, an answer that is
   JSON but not JSON-RPC is a `MalformedResponse` for the call it names only.
 - **EIP-1193 events.** A provider whose events cannot be listened to fails its event streams
@@ -153,7 +163,7 @@ const head = Eth.blockNumber().pipe(
 | `TransportError.TransportError` | the error class |
 | `TransportError.Reason` | the union of the reasons above |
 
-A [custom transport](/guides/custom-transports/) builds one with `new`:
+A [transport of your own](/reference/transport/from-layer/) builds one with `new`:
 
 ```ts
 import { TransportError } from "@ethect/core";

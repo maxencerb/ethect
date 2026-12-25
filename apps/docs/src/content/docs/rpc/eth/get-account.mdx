@@ -8,7 +8,7 @@ Not served by every client.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -42,7 +42,7 @@ transport out.
 One request replaces [`Eth.getTransactionCount`](/rpc/eth/get-transaction-count/) and
 [`Eth.getBalance`](/rpc/eth/get-balance/).
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -62,7 +62,7 @@ const sender = Effect.gen(function* () {
 
 An account without code has the hash of empty code. `Hash.keccak256` of no bytes gives it.
 
-```ts {5,13}
+```ts
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -84,7 +84,7 @@ const isContract = Effect.gen(function* () {
 A node without the method answers with an `RpcError` whose reason is `MethodNotFound`. Fall
 back to the two calls every node serves.
 
-```ts {14-19}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -123,7 +123,7 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -142,7 +142,7 @@ The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"
 `"finalized"`), or an object that names the block by hash. Unlike the other state methods, it
 is required.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

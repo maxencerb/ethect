@@ -8,7 +8,7 @@ transaction came from (ERC-8021), such as the Builder Code of an app on Base.
 
 ## Usage
 
-```ts {6-9}
+```ts
 import { Effect } from "effect";
 import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
@@ -26,22 +26,58 @@ all have them.
 
 ### A list of calls
 
-```ts {4}
+```ts
 import { Call, type Hex, Tx } from "@ethect/core";
 
 const sendAll = (calls: ReadonlyArray<Call.Call>, suffix: Hex.Hex) =>
   Tx.send(calls.map(Call.suffix(suffix)));
 ```
 
-[Say which app sent it](/guides/transactions/#say-which-app-sent-it) does this for all an app
-sends, and leaves it to a wallet that can add the code itself.
+### For all an app sends
+
+A code after the calldata says which app a transaction came from (ERC-8021). On Base it is your
+Builder Code. Only a wallet knows where a smart account keeps it, so one that has the capability
+`dataSuffix` is asked to add it. For any other signer that sends an ordinary transaction,
+`Call.suffix` adds it to each call. In a smart account whose wallet
+lacks `dataSuffix`, the code does not count.
+
+```ts {22-23}
+import { Effect, Schema } from "effect";
+import { Call, type Hex, Signer, Tx } from "@ethect/core";
+
+// `Call.attribution(["bc_b7k3p9da"])`,
+// or the encoded string that Base shows you.
+const CODE: Hex.Hex =
+  "0x62635f62376b33703964610b0080218021802180218021802180218021";
+
+const takesSuffix = Schema.is(
+  Schema.Struct({
+    dataSuffix: Schema.Struct({ supported: Schema.Literal(true) }),
+  }),
+);
+
+/** `Tx.send`, for this app: its transactions say where they came from. */
+export const send = <C extends Call.Call<any, any, any>>(
+  calls: ReadonlyArray<C>,
+) =>
+  Effect.gen(function* () {
+    const { all } = yield* Signer.capabilities();
+    return yield* takesSuffix(all)
+      ? Tx.send(calls, { capabilities: { dataSuffix: { value: CODE } } })
+      : Tx.send(calls.map(Call.suffix(CODE)));
+  });
+```
+
+Use one or the other for a transaction. With both, the bytes are paid for twice and count once.
+[What it costs](#what-it-costs) is small on a call, and more on ether
+alone.
 
 ## attribution
 
 `Call.attribution(codes)` writes the suffix of one or several codes:
 `Effect<Hex.Hex, AbiError.AbiError>`.
 
-```ts {4}
+```ts
 import { Call } from "@ethect/core";
 
 // The app, then the service it is built on.

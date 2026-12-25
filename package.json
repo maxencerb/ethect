@@ -16,7 +16,7 @@
     "test:examples": "vp test run --root examples",
     "test:examples:night": "NIGHT=1 vp test run --root examples",
     "check:code": "vp run build:packages && vp check && vp run typecheck:checkers && vp run --filter './examples/*' typecheck",
-    "check:docs": "vp run @ethect/docs#check:format && vp run -r build && vp run @ethect/docs#typecheck && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
+    "check:docs": "vp run @ethect/docs#check:format && vp run @ethect/docs#check:guides && vp run -r build && vp run @ethect/docs#typecheck && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
     "build:packages": "vp run --filter './packages/*' build",
     "test:night": "vp run --filter './packages/*' test:night",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",

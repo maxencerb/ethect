@@ -12,7 +12,7 @@ does.
 can: see [A button with steps](/guides/transaction-button/).
 
 <Files>
-```ts title="deposit.ts" {11-17}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { Script } from "./script";
@@ -94,7 +94,7 @@ fails with `Tx.Unsupported`.
 
 ### Stop
 
-```ts title="stop.ts" {5}
+```ts title="stop.ts"
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 import { Script } from "./script";
@@ -119,7 +119,7 @@ three lines.
 A script that pays people signs the batch, writes the bytes down, and only then sends them. Whatever
 stops it, the next run sends the same bytes, and they can be mined once.
 
-```ts title="payroll.ts" {13-17,25-26,32}
+```ts title="payroll.ts"
 import { Effect } from "effect";
 import { Call, Delegation, Err, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -182,7 +182,7 @@ block. Any other answer than your contract is a doubt.
 
 None of the calls happens, and you get the error of the one that failed.
 
-```ts {30,35-37}
+```ts
 import { Effect } from "effect";
 import {
   Abi,
@@ -232,7 +232,7 @@ An account with no ether can still delegate. It signs, and your server sends the
 pays the gas.
 
 <Files>
-```ts title="account.ts" {7-9}
+```ts title="account.ts"
 import { Effect, Schema } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
@@ -247,29 +247,34 @@ export const body = Effect.gen(function* () {
   )(authorization);
 });
 ```
-```ts title="server.ts" {13-15,17,19-22}
+```ts title="server.ts"
 import { Data, Effect, Schema } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
 
-class NotOurContract extends Data.TaggedError("NotOurContract")<{}> {}
+class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
 
 const Json = Schema.fromJsonString(Authorization.schema);
+
+/** What you paid for: the account that signed, and its nonce. */
+const paid = new Set<string>();
 
 export const sponsor = (body: string) =>
   Effect.gen(function* () {
     const authorization = yield* Schema.decodeEffect(Json)(body);
-    // Whoever signs chooses the contract: pay for the one you know.
-    if (authorization.address !== Delegation.simple7702.address) {
-      return yield* new NotOurContract();
-    }
-    // Who signed, and that the signature is still good.
-    const account = yield* Delegation.check(authorization);
+    // Who signed, that it is still good, and for the contract you pay for.
+    const account = yield* Delegation.check(authorization, {
+      delegate: Delegation.simple7702.address,
+    });
+    // The same request may come many times before the first is mined.
+    const key = `${account} ${authorization.nonce}`;
+    if (paid.has(key)) return yield* new AlreadyPaid();
+    paid.add(key);
     // An empty transaction: it only carries the signature.
     yield* Tx.send(
       { to: Address.zero },
       { fields: { authorizationList: [authorization] } },
-    );
+    ).pipe(Effect.tapError(() => Effect.sync(() => paid.delete(key))));
     return yield* Delegation.of(account);
   });
 ```
@@ -278,6 +283,8 @@ export const sponsor = (body: string) =>
 The chain ignores a signature that is no longer good, and mines the transaction all the same.
 `check` finds that before you pay, and `Delegation.of` says whether it worked.
 
+With several servers, keep `paid` in your database, where the key is unique.
+
 **You pay for the delegation, not for what the account does next.** It still needs ether to send
 its own batches.
 
@@ -285,7 +292,7 @@ its own batches.
 
 A fresh anvil has no contract, so a batch is refused there. Put the contract at its address first:
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { type Call, Delegation, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";

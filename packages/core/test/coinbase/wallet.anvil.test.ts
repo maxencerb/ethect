@@ -34,7 +34,7 @@ const App = (
 ) =>
   Signer.connected().pipe(
     Layer.provideMerge(Connection.layer(initial && { initial })),
-    Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
+    Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets])),
     Layer.provideMerge(CoinbaseWallet.onPopup({ ...options, chains })),
     Layer.provide([coinbase.layer, kept]),
   );
@@ -51,7 +51,7 @@ anvil("CoinbaseWallet", (it) => {
       const coinbase = yield* TestCoinbase.make({ accounts: [alice], chains });
       yield* Effect.gen(function* () {
         assert.deepStrictEqual(yield* connect, {
-          status: "connected",
+          _tag: "Connected",
           wallet: CoinbaseWallet.id,
           accounts: [alice],
           chainId: local.id,
@@ -87,9 +87,9 @@ anvil("CoinbaseWallet", (it) => {
       const kept = store();
       const coinbase = yield* TestCoinbase.make({ accounts: [alice], chains });
       const state = yield* connect.pipe(Effect.provide(App(coinbase, kept.layer)));
-      const remembered = { ...state, status: "reconnecting" } as const;
+      const remembered = { ...state, _tag: "Reconnecting" } as const;
       yield* Effect.gen(function* () {
-        assert.strictEqual((yield* Connection.reconnect).status, "connected");
+        assert.strictEqual((yield* Connection.reconnect)._tag, "Connected");
         assert.strictEqual(yield* coinbase.opened, 1);
         yield* Tx.send({ to: bob, value: 1n });
         assert.strictEqual(yield* coinbase.opened, 2);
@@ -100,7 +100,7 @@ anvil("CoinbaseWallet", (it) => {
       const after = yield* Connection.reconnect.pipe(
         Effect.provide(App(coinbase, kept.layer, remembered)),
       );
-      assert.strictEqual(after.status, "disconnected");
+      assert.strictEqual(after._tag, "Disconnected");
     }),
   );
 
@@ -113,8 +113,8 @@ anvil("CoinbaseWallet", (it) => {
         yield* coinbase.forget;
         const error = yield* Effect.flip(Signer.signMessage("hello"));
         assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
-        assert.strictEqual((yield* connect).status, "connected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
+        assert.strictEqual((yield* connect)._tag, "Connected");
       }).pipe(Effect.provide(App(coinbase)));
     }),
   );
@@ -174,7 +174,10 @@ anvil("CoinbaseWallet", (it) => {
             );
             if (error._tag !== "TxLost") return assert.fail(`${error._tag}: ${error.message}`);
             assert.strictEqual(error.reason._tag, "Unanswered");
-            assert.include(error.message, "If you approved the payment, it may be on its way");
+            assert.include(
+              error.cause?.message,
+              "If you approved the payment, it may be on its way",
+            );
             if (error.pending !== undefined) {
               // the wallet knows the batch by the id of the app
               const [receipt] = yield* Tx.wait(error.pending);

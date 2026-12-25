@@ -7,7 +7,7 @@ Asks the wallet to send a batch of calls, and returns the id of the batch (EIP-5
 
 ## Usage
 
-```ts {13-24}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -46,7 +46,7 @@ below leave the transport out.
 
 The id is what [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) takes.
 
-```ts {14-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -70,7 +70,7 @@ const status = Effect.gen(function* () {
 `atomicRequired: true` asks the wallet to run every call or none. A wallet that cannot fails
 with the reason `AtomicityNotSupported`.
 
-```ts {17-24}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -105,7 +105,7 @@ const sent = Effect.gen(function* () {
 `capabilities` asks the wallet for optional features by name, such as a paymaster service. Mark
 one `optional` so that a wallet without it still sends the batch.
 
-```ts {11-13}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -127,7 +127,7 @@ const sponsored = Wallet.sendCalls({
 The user can refuse the batch in the wallet. By the EIP, the wallet then sends none of the
 calls.
 
-```ts {14-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -183,7 +183,7 @@ Each call has four optional fields.
 | `value` | `bigint` (optional) | the wei to send with the call |
 | `capabilities` | [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/) (optional) | capabilities asked for this call only |
 
-```ts {7-12}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

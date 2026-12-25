@@ -6,6 +6,7 @@ import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
+import { isNight } from "../harness/night.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import type { Market } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
@@ -42,7 +43,7 @@ const on = <A, E>(
 const elsewhere = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.updateService(effect, Transport.Transport, (transport) => ({ ...transport }));
 
-describe("Tx.cancel: the payment never goes out again", () => {
+describe("Tx.cancel: the payment never goes out again", { concurrent: true }, () => {
   it.effect("the node forgets the cancellation: the next send sends that one again", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -115,7 +116,7 @@ describe("Tx.cancel: the payment never goes out again", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel: an answer that is lost", () => {
+describe("Tx.speedUp and Tx.cancel: an answer that is lost", { concurrent: true }, () => {
   it.effect.each([
     ["speedUp", Tx.speedUp],
     ["cancel", Tx.cancel],
@@ -143,7 +144,7 @@ describe("Tx.speedUp and Tx.cancel: an answer that is lost", () => {
   );
 });
 
-describe("Tx.speedUp: a payment that is over", () => {
+describe("Tx.speedUp: a payment that is over", { concurrent: true }, () => {
   it.effect("lost, and another payment has its nonce: that one is left alone", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -226,7 +227,7 @@ describe("Tx.speedUp: a payment that is over", () => {
   );
 });
 
-describe("a nonce has one send at a time", () => {
+describe("a nonce has one send at a time", { concurrent: true }, () => {
   /** A payment of 7 at nonce 0 that a wait said is lost, which the node has forgotten. */
   const lost = Effect.fnUntraced(function* (node: ReturnType<typeof pool>) {
     const first = yield* send(set, 7n);
@@ -336,7 +337,7 @@ describe("a nonce has one send at a time", () => {
     on((node) =>
       Effect.gen(function* () {
         const pipelined = Signer.privateKey(keyOf(alice), {
-          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+          nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
         });
         node.state.price = "0x1";
         node.state.answersIn = 100;
@@ -366,7 +367,7 @@ describe("a nonce has one send at a time", () => {
     on((node) =>
       Effect.gen(function* () {
         const pipelined = Signer.privateKey(keyOf(alice), {
-          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+          nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
         });
         node.state.price = "0x1";
         node.state.gas = "no number";
@@ -446,7 +447,7 @@ describe("a nonce has one send at a time", () => {
   );
 });
 
-describe("a wait that does not know of a raise", () => {
+describe("a wait that does not know of a raise", { concurrent: true }, () => {
   const paid = (node: ReturnType<typeof Ledger.make>) => node.chain().map(({ value }) => value);
 
   /** Seconds go by, with a block every so often. */
@@ -487,6 +488,42 @@ describe("a wait that does not know of a raise", () => {
           assert.deepStrictEqual(paid(node), [7n]);
         }),
       ),
+  );
+
+  it.effect.each([
+    ["Tx.speedUp", Tx.speedUp],
+    ["Tx.cancel", Tx.cancel],
+  ] as const)("a crash in %s: what `onSigned` saved finds what was mined", ([name, press]) =>
+    onLedger((node) =>
+      Effect.gen(function* () {
+        const saved: Array<Signer.Signed> = [];
+        const onSigned = (signed: Signer.Signed) => Effect.sync(() => void saved.push(signed));
+        const first = yield* send(set, 7n);
+        node.state.answersIn = 3000;
+        const pressing = yield* Effect.forkChild(press(first, { onSigned }));
+        yield* pass(node, 1);
+        yield* Fiber.interrupt(pressing);
+        node.state.answersIn = 0;
+        assert.lengthOf(saved, 1);
+        const last = Tx.fromSigned(saved[0]!);
+        assert.strictEqual(node.at(0)?.hash, last.hashes[0]);
+        // the program starts again, and has the two that it stored
+        const waits = [first, last].map((stored) =>
+          Effect.forkChild(Effect.exit(elsewhere(Tx.wait(stored)))),
+        );
+        const [ofFirst, ofLast] = yield* Effect.all(waits);
+        node.mine();
+        yield* pass(node, 60, 12);
+        const found = yield* Fiber.join(ofLast!);
+        assert.strictEqual(
+          Exit.isSuccess(found) && found.value[0]?.transactionHash,
+          last.hashes[0],
+        );
+        // the wait on the payment never heard of the other one, and says what became of it
+        assert.strictEqual(Exit.isSuccess(yield* Fiber.join(ofFirst!)), name === "Tx.speedUp");
+        assert.deepStrictEqual(paid(node), [name === "Tx.speedUp" ? 7n : 0n]);
+      }),
+    ),
   );
 
   it.effect("a cancellation from elsewhere waits: the payment is lost only when it is over", () =>
@@ -632,9 +669,12 @@ describe("a wait that does not know of a raise", () => {
   );
 
   it.effect("pressed again around the time the first is lost, and refused: paid once", () =>
-    // the wait ends after two minutes and a few heads: the press comes at each second around that
+    // The wait ends after 145 seconds, or two minutes after a press that the node heard of. By day,
+    // the seconds on both sides of each change from one to the other, and of the end.
     Effect.forEach(
-      Array.from({ length: 60 }, (_, index) => 120 + index),
+      isNight
+        ? Array.from({ length: 60 }, (_, index) => 120 + index)
+        : [120, 121, 122, 130, 131, 133, 134, 142, 143, 144, 145, 146, 147, 160],
       (press) =>
         onLedger((node) =>
           Effect.gen(function* () {
@@ -709,10 +749,10 @@ describe("a wait that does not know of a raise", () => {
   );
 });
 
-describe("a raise that is refused after a reload", () => {
+describe("a raise that is refused after a reload", { concurrent: true }, () => {
   it.effect.each([
     ["serial", Signer.Nonces.serial],
-    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4 })],
+    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" })],
   ] as const)("%s, beside a send: the payment keeps its nonce", ([, nonces]) =>
     on((node) =>
       Effect.gen(function* () {
@@ -741,7 +781,7 @@ describe("a raise that is refused after a reload", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
+describe("Tx.speedUp and Tx.cancel, cut short or too late", { concurrent: true }, () => {
   const more = { maxFeePerGas: 2n * 10n ** 12n, maxPriorityFeePerGas: 2n * 10n ** 11n };
 
   it.effect("a cancellation cut short: the payment does not come back, and it goes again", () =>
@@ -887,7 +927,7 @@ describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel of a list", () => {
+describe("Tx.speedUp and Tx.cancel of a list", { concurrent: true }, () => {
   it.effect("stopped half way: what was replaced is in the failure, and no call is left", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -938,7 +978,7 @@ describe("Tx.speedUp and Tx.cancel of a list", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel: who can", () => {
+describe("Tx.speedUp and Tx.cancel: who can", { concurrent: true }, () => {
   const whole: Tx.Transactions = {
     _tag: "Transactions",
     hashes: [`0x${"aa".repeat(32)}`],
@@ -1072,7 +1112,7 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
   );
 });
 
-describe("on Besu, which counts the base fee in what is paid", () => {
+describe("on Besu, which counts the base fee in what is paid", { concurrent: true }, () => {
   const gwei = 10n ** 9n;
   const paid = { fields: { gas: 21_000n, maxFeePerGas: 60n * gwei, maxPriorityFeePerGas: gwei } };
 
@@ -1136,7 +1176,7 @@ describe("on Besu, which counts the base fee in what is paid", () => {
   );
 });
 
-describe("the fees of a replacement", () => {
+describe("the fees of a replacement", { concurrent: true }, () => {
   const gwei = 10n ** 9n;
 
   /** What each client asks of a replacement: its source, read in December 2026. */

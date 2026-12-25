@@ -9,10 +9,14 @@
  * tests the specification comes with, as the reference implementation publishes them
  * (`source` below says where and at which commit). Each is checked against its SHA-256.
  *
- * The tables are written the way the reference implementation stores them: every list as
- * small numbers, the numbers compressed with an arithmetic coder, the bytes as base64. This
- * is a port of its `src/make.js` and `src/encoder.js`, and what it writes is, byte for byte,
- * what `@adraffy/ens-normalize` ships: `test/ens/normalize/data.test.ts` compares the two.
+ * The tables are written as the lists of small numbers the reference implementation makes of
+ * them: a port of its `src/make.js`. It then compresses the numbers itself. Here they are
+ * written out, in one or a few characters each: a page is served compressed, and gzip makes the
+ * numbers smaller than it makes bytes that are compressed already.
+ *
+ * `asReference` compresses the same numbers as the reference does, a port of `src/encoder.js`,
+ * for `test/ens/normalize/data.test.ts`: byte for byte, they are what `@adraffy/ens-normalize`
+ * ships.
  *
  * What it writes is checked in, and the same test writes it again and compares.
  */
@@ -355,8 +359,12 @@ const sharedChunks = (
 
 // --- The two tables ---
 
-/** The rules: mappings, ignored and marked characters, scripts, confusables, emoji. */
-const ruleSymbols = (spec: Spec): Symbols => {
+/**
+ * The rules: mappings, ignored and marked characters, scripts, confusables, emoji. With `checks`,
+ * also the characters that may change under NFC, as the reference has them: it needs them to
+ * explain a name, and nothing here reads them.
+ */
+const ruleSymbols = (spec: Spec, checks: boolean): Symbols => {
   if (spec.emoji.some((sequence) => sequence.length < 2)) {
     throw new Error("an emoji of one code point: the reference has no such case to read");
   }
@@ -381,7 +389,7 @@ const ruleSymbols = (spec: Spec): Symbols => {
     spec.nsm.map((mark) => spec.cm.indexOf(mark)),
   );
   writeSet(out, spec.escape);
-  writeSet(out, spec.nfc_check);
+  if (checks) writeSet(out, spec.nfc_check);
 
   const chunks = sharedChunks(
     spec.groups.flatMap((group) => [group.primary, group.secondary]),
@@ -443,8 +451,11 @@ const ruleSymbols = (spec: Spec): Symbols => {
   return out;
 };
 
-/** The normalisation forms: combining classes, exclusions, decompositions, quick checks. */
-const formSymbols = (forms: Forms): Symbols => {
+/**
+ * The normalisation forms: combining classes, exclusions, decompositions. With `checks`, also the
+ * quick checks, which the reference has at the end of its table and nothing here reads.
+ */
+const formSymbols = (forms: Forms, checks: boolean): Symbols => {
   const out: Symbols = [];
   for (const rank of forms.ranks) writeSet(out, rank);
   writeSet(out, []);
@@ -457,11 +468,29 @@ const formSymbols = (forms: Forms): Symbols => {
     ],
     forms.decomp,
   );
-  writeSet(out, forms.qc);
+  if (checks) writeSet(out, forms.qc);
   return out;
 };
 
-// --- Numbers as bytes ---
+// --- Numbers as text ---
+
+/**
+ * Numbers as text: the five bits of a digit in each character, the largest digit first. The last
+ * digit of a number is one of the 32 characters from `]`, those before it of the 32 from `#`.
+ * None is a quote or a backslash. `reader` in `src/ens/normalize/decoder.ts` reads them.
+ */
+const written = (numbers: ReadonlyArray<number>): string =>
+  numbers
+    .map((number) => {
+      let text = String.fromCharCode(93 + (number & 31));
+      for (let rest = number >>> 5; rest > 0; rest >>>= 5) {
+        text = String.fromCharCode(35 + (rest & 31)) + text;
+      }
+      return text;
+    })
+    .join("");
+
+// --- Numbers as the reference compresses them ---
 
 const BITS = 31;
 const FULL = 2 ** BITS;
@@ -537,7 +566,7 @@ const compress = (numbers: ReadonlyArray<number>, linear: number): Array<number>
 /** The most symbols a number can be one of. The reference looks no further. */
 const MAX_LINEAR = 128;
 
-/** A table as text: its numbers compressed with the split that makes it shortest, in base64. */
+/** A table as the reference ships it: compressed with the split that makes it shortest, in base64. */
 const packed = (numbers: ReadonlyArray<number>): string => {
   let best: Array<number> | undefined;
   for (let linear = 0; linear <= MAX_LINEAR; linear++) {
@@ -546,6 +575,12 @@ const packed = (numbers: ReadonlyArray<number>): string => {
   }
   return Buffer.from(best!).toString("base64").replace(/=+$/, "");
 };
+
+/** The two tables of the reference implementation, from the data files in the fixtures. */
+export const asReference = () => ({
+  rules: packed(ruleSymbols(read<Spec>("spec.json"), true)),
+  forms: packed(formSymbols(read<Forms>("nf.json"), true)),
+});
 
 // --- The module ---
 
@@ -568,9 +603,9 @@ export const generate = (): Module => {
       `// ${source.repository} at ${source.version} (${source.commit}).\n`,
       `// Unicode ${spec.unicode.split(" ")[0]}. Do not edit: run the script again.\n\n`,
       `/**\n * The rules of ENSIP-15: what each character is mapped to, the ignored ones, the combining\n * marks, the scripts, the characters confused across scripts, and the emoji sequences.\n */\n`,
-      `export const rules =\n  "${packed(ruleSymbols(spec))}";\n\n`,
+      `export const rules =\n  "${written(ruleSymbols(spec, false))}";\n\n`,
       `/**\n * The Unicode normalisation forms: combining classes, composition exclusions and\n * decompositions.\n */\n`,
-      `export const forms =\n  "${packed(formSymbols(read<Forms>("nf.json")))}";\n\n`,
+      `export const forms =\n  "${written(formSymbols(read<Forms>("nf.json"), false))}";\n\n`,
       `/** The characters allowed only between two others, each with the name a failure gives it. */\n`,
       `export const fenced: ReadonlyArray<readonly [codePoint: number, name: string]> = [\n${fenced.join("")}];\n\n`,
       `/** How many non-spacing marks may follow one another. */\n`,

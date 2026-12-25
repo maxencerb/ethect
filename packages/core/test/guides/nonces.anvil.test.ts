@@ -78,7 +78,7 @@ anvil("guides/nonces", (it) => {
     Effect.gen(function* () {
       const to = yield* recipient;
       const Bot = Signer.privateKey(keyOf(alice), {
-        nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+        nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
       });
       const receipts = yield* Effect.forEach(
         Array.from({ length: 20 }, () => ({ to, value: 1n })),

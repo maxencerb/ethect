@@ -11,7 +11,7 @@ one read, or a whole program.
 
 ## Usage
 
-```ts {10,15,18,27}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, Erc4626, Tx, type Address } from "@ethect/core";
 
@@ -47,7 +47,7 @@ const allowed = Erc20(USDC)
 Piped on a program, an option holds for every read inside it, however deep: a read in a
 function you call, the reads of a `Call.all`, a state read such as `Call.blockNumber`.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Call, Erc4626, type Address } from "@ethect/core";
 
@@ -71,7 +71,7 @@ give a number or a hash.
 A key of `Call.all` says the same as the piped function, and wins: it is closer to the call.
 Inside an effect with an option, a part piped with another holds its own.
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -90,7 +90,7 @@ const atThreeBlocks = (token: Address.Address, user: Address.Address) =>
 (`"latest"`, `"safe"`, `"finalized"`, `"pending"`, `"earliest"`), or an object that names the
 block by its hash. Default `"latest"`.
 
-```ts {5,12}
+```ts
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // what the user holds for good: at the last finalized block
@@ -129,7 +129,7 @@ reader that batches counts, never sent. See [`gas` on a definition](/reference/f
 `balance`, `nonce`, `code`, and `state` or `stateDiff`. Nothing is written to the chain. Not
 every node takes one. Each read is then sent alone.
 
-```ts {8-10}
+```ts
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 // What would the balance be if this slot of the token held one million?
@@ -152,7 +152,7 @@ The type is [`StateOverride.StateOverride`](/rpc/types/state-override/).
 is then sent alone. A `baseFeePerGas` is taken and has no effect on most nodes: a read pays
 nothing, and they run it with a base fee of 0. The type is [`BlockOverride.BlockOverride`](/rpc/types/block-override/).
 
-```ts {6}
+```ts
 import { Call, Erc4626, type Address } from "@ethect/core";
 
 const later = (vault: Address.Address) =>
@@ -174,7 +174,7 @@ even when an answer is kept, and keeps the new one in its place, for every reade
 program: it is Effect's `Cache.refresh`. After a write of the program's own, it reads what the
 write changed.
 
-```ts {18}
+```ts
 import { Effect } from "effect";
 import { Call, Contract, Erc20, Signer, Tx, type Address } from "@ethect/core";
 
@@ -211,7 +211,7 @@ const approve = (
 node and keeps nothing: it goes past the memory of its function. It does not wait for the same
 read on its way, and no read waits for it. A store is neither asked nor written.
 
-```ts {5-6,11}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 // a token behind a proxy whose upgrade may

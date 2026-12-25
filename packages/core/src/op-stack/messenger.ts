@@ -12,6 +12,7 @@ import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import { TRANSACTION } from "../signer/local/gasMargin.ts";
 
 /** The call that runs a failed message again, and what it has to be sent with. */
 export interface Retry {
@@ -26,28 +27,23 @@ export interface Retry {
 /** Whether a message was run and succeeded, by its hash. */
 export const successfulMessages = Fn.view<[messageHash: _]>()("successfulMessages", {
   inputs: [bytes32],
-  output: bool,
+  outputs: bool,
 });
 
 /** Whether a message was run and failed, once at least: it stays true after a retry that worked. */
 export const failedMessages = Fn.view<[messageHash: _]>()("failedMessages", {
   inputs: [bytes32],
-  output: bool,
+  outputs: bool,
 });
 
 /** A message failed, and is kept. The transaction it is in succeeds. */
 export const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
 
 /**
- * Runs a message again, with twice the gas it had the first time, or the `most` a transaction may
- * have. Its ether is there already.
+ * Runs a message again, with twice the gas it had the first time, or the most a transaction may
+ * have: on the L2 too, where a deposit alone may have more. Its ether is there already.
  */
-export const again = (
-  to: Address.Address,
-  data: Hex.Hex,
-  gas: bigint,
-  most: bigint = 2n * gas,
-): Retry => ({
+export const again = (to: Address.Address, data: Hex.Hex, gas: bigint): Retry => ({
   call: { to, data },
-  fields: { gas: 2n * gas < most ? 2n * gas : most },
+  fields: { gas: 2n * gas < TRANSACTION ? 2n * gas : TRANSACTION },
 });

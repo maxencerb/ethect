@@ -16,6 +16,7 @@ import {
   Blob,
   Delegation,
   Err,
+  Ev,
   Fn,
   type Hex,
   Revert,
@@ -76,6 +77,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "AbiError", message: "uint8 takes 0 to 255, got 256" },
   ],
   [
+    Ev.Replaced,
+    new Ev.Replaced({ message: "Another chain" }),
+    { _tag: "EvReplaced", message: "Another chain" },
+  ],
+  [
     Revert.Reason,
     new Revert.Reason({ message: "ERC20: insufficient balance" }),
     { _tag: "RevertReason", message: "ERC20: insufficient balance" },
@@ -95,6 +101,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Signer.Rejected,
     new Signer.Rejected({ message: "The user refused to sign" }),
     { _tag: "SignerRejected", message: "The user refused to sign" },
+  ],
+  [
+    Signer.Rejected,
+    new Signer.Rejected({ chainId: 10, message: "The user refused to switch to chain 10" }),
+    { _tag: "SignerRejected", chainId: 10, message: "The user refused to switch to chain 10" },
   ],
   [
     Delegation.Skipped,
@@ -119,6 +130,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Delegation.Skipped,
     new Delegation.Skipped({ reason: { _tag: "Signature" }, message: "Nobody signed it" }),
     { _tag: "DelegationSkipped", reason: { _tag: "Signature" }, message: "Nobody signed it" },
+  ],
+  [
+    Delegation.Skipped,
+    new Delegation.Skipped({ reason: { _tag: "Delegate" }, message: "For another contract" }),
+    { _tag: "DelegationSkipped", reason: { _tag: "Delegate" }, message: "For another contract" },
   ],
   [
     Tx.Dropped,
@@ -275,12 +291,12 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     TransportError.TransportError,
     new TransportError.TransportError({
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     }),
     {
       _tag: "TransportError",
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     },
   ],
   [
@@ -700,6 +716,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
       RequestPending: { _tag: "RequestPending" },
       Unsupported: { _tag: "Unsupported" },
+      TimedOut: { _tag: "TimedOut" },
     };
     for (const reason of Object.values(reasons)) {
       const error = new Signer.Error({ reason, message: "No" });
@@ -782,7 +799,7 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   assets: Abi.uint256,
   max: Abi.uint256,
 }) {}
-class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class EnforcedPause extends Err.make("EnforcedPause") {}
 class Blocked extends Err.make("Blocked", {
   accounts: Abi.array(Abi.address),
   rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),
@@ -795,7 +812,7 @@ const exceeded = new ExceededMaxDeposit({
 });
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit, EnforcedPause],
 });
 
@@ -1024,7 +1041,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.instanceOf((back as Tx.Reverted).reason, EnforcedPause);
   });
 
-  it("what a partial send sent is written as Tx.pendingSchema writes it", () => {
+  it("what a partial send sent is written as Tx.Pending writes it", () => {
     const sent: Tx.Transactions = {
       _tag: "Transactions",
       hashes: [hash],
@@ -1043,7 +1060,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
     assert.deepStrictEqual(encodedBy(Tx.Partial, partial), {
       _tag: "TxPartial",
-      sent: Schema.encodeSync(Tx.pendingSchema)(sent),
+      sent: Schema.encodeSync(Tx.Pending)(sent),
       receipts: [],
       failedAt: 1,
       cause: { _tag: "SignerRejected", message: "The user said no" },

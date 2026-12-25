@@ -80,6 +80,8 @@ const inWords = (
           ? `Waits for ${before === 1 ? "the transaction" : `the ${before} transactions`} before it`
           : "One of you has to execute it, in Safe"
       }`;
+    case "NonceUsed":
+      return "The Safe ran a transaction in this place: this page is finding out whether it was yours";
     case "Executed":
       return <>Paid, in {<Link hash={status.hash} />}</>;
     case "Failed":

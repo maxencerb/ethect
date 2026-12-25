@@ -8,9 +8,12 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A signer over a private key the program holds. The key is always a `Redacted`, and is never
 written anywhere.
 
+**It sends one transaction at a time, also with `concurrency: 20`.** The next one waits until the node
+took the one before it. [More at once](#more-transactions-at-once) is an option.
+
 ## Usage
 
-```ts title="script.ts" {7,16}
+```ts title="script.ts"
 import { Effect, Layer } from "effect";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -39,7 +42,7 @@ transport out.
 A key that is a `string` can be logged, serialised, or end up in an error. A
 [`Redacted`](https://effect.website/docs/data-types/redacted/) cannot.
 
-```ts {6}
+```ts
 import { Redacted } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -64,7 +67,7 @@ The signer signs for the chain of the transport it is called with. One key works
 chain of [`Transport.chains`](/reference/transport/chains/), each with a nonce counter of its
 own.
 
-```ts {9,11}
+```ts
 import { Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -80,14 +83,14 @@ const onBase = Signer.capabilities().pipe(Transport.on(base));
 
 ### More transactions at once
 
-By default one transaction of an account is signed and sent at a time. Pass
-[`Signer.Nonces.pipelined`](/reference/signer/nonces/#pipelined) for more.
+Pass [`Signer.Nonces.pipelined`](/reference/signer/nonces/#pipelined) to have up to `inFlight`
+transactions of the account on their way.
 
-```ts {4}
+```ts
 import { Signer } from "@ethect/core";
 
 const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
-  nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
 });
 ```
 
@@ -139,10 +142,10 @@ holds no key fails it with `InvalidKey`. The message names the variable, and nev
 `Effect<Redacted<string>>`
 
 A new private key each time it is run, as `Signer.privateKey` and
-[`Signing.privateKey`](/reference/signing/private-key/) take it. Its random bytes are those of
+[`SignOnly.privateKey`](/reference/sign-only/private-key/) take it. Its random bytes are those of
 Effect's `WebCrypto`: `globalThis.crypto`, unless the program provides another one.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -157,7 +160,7 @@ const program = Effect.gen(function* () {
 
 The key is kept nowhere: what is sent to its account is lost when the program ends.
 
-A key that has to be written down is a [seed phrase](/guides/seed-phrases/):
+A key that has to be written down is a [seed phrase](/guides/keys/):
 [`Mnemonic.generate`](/reference/mnemonic/generate/).
 
 ## Behavior
