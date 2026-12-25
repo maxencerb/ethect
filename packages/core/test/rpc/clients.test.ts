@@ -168,18 +168,30 @@ describe("answers of other clients", () => {
     }),
   );
 
-  it.effect("a node that syncs is not in sync, whatever it says of how far it is", () =>
+  it.effect("a node that syncs says the block it has reached, each in its own words", () =>
     Effect.gen(function* () {
       // cosmos/evm, rpc/backend/node_info.go, Syncing: the highest block is not known
       assert.deepStrictEqual(
         yield* read(Eth.syncing, { startingBlock: "0x1", currentBlock: "0x2" }),
         { startingBlock: 1n, currentBlock: 2n },
       );
-      // nitro, execution/gethexec/sync_monitor.go, FullSyncProgressMap: messages, and no block
-      assert.deepStrictEqual(
-        yield* read(Eth.syncing, { consensusMaxMessageCount: 9, blockNum: 7 }),
-        {},
-      );
+      // nitro, execution/gethexec/sync_monitor.go, FullSyncProgressMap: it counts messages, and
+      // `blockNum` is the number of its latest block
+      const nitro = { consensusMaxMessageCount: 9, executionSyncTarget: 8, messageOfLastBlock: 7 };
+      assert.deepStrictEqual(yield* read(Eth.syncing, { ...nitro, blockNum: 7 }), {
+        currentBlock: 7n,
+      });
+    }),
+  );
+
+  it.effect("an object that names no block is no progress, and one may say it is in sync", () =>
+    Effect.gen(function* () {
+      for (const answer of [{}, { syncing: true }, { stages: [] }, { currentBlock: null }]) {
+        const error = yield* Effect.flip(read(Eth.syncing, answer));
+        assert.strictEqual(error._tag, "SchemaError");
+      }
+      assert.isFalse(yield* read(Eth.syncing, { syncing: false }));
+      assert.isFalse(yield* read(Eth.syncing, { syncing: false, currentBlock: "0x1" }));
     }),
   );
 
@@ -536,15 +548,25 @@ describe("answers recorded from the nodes themselves", () => {
   it.effect("geth pushes its progress under a status, and false once it is in sync", () =>
     Effect.gen(function* () {
       const pushed = Schema.decodeUnknownEffect(Eth.subscribe.syncing.item);
-      const status = { startingBlock: "0x1", currentBlock: "0x2", highestBlock: "0x3" };
       const progress = { startingBlock: 1n, currentBlock: 2n, highestBlock: 3n };
-      assert.deepStrictEqual(yield* pushed({ syncing: true, status }), {
-        syncing: true,
-        status: progress,
-      });
+      const wrapped = { syncing: true, status: progress } as const;
+      // eth/downloader/api.go, SyncingResult, whose `status` is the struct of interfaces.go: it
+      // names no key for JSON, so they are Go's, and its numbers are JSON numbers
+      const geth = { StartingBlock: 1, CurrentBlock: 2, HighestBlock: 3, PulledStates: 0 };
+      assert.deepStrictEqual(yield* pushed({ syncing: true, status: geth }), wrapped);
+      // as geth's own documentation shows it, and with the quantities of `eth_syncing`
+      const shown = { startingBlock: 1, currentBlock: 2, highestBlock: 3 };
+      const hex = { startingBlock: "0x1", currentBlock: "0x2", highestBlock: "0x3" };
+      assert.deepStrictEqual(yield* pushed({ syncing: true, status: shown }), wrapped);
+      assert.deepStrictEqual(yield* pushed({ syncing: true, status: hex }), wrapped);
       // or the progress alone, as `eth_syncing` answers it
-      assert.deepStrictEqual(yield* pushed(status), progress);
+      assert.deepStrictEqual(yield* pushed(hex), progress);
       assert.isFalse(yield* pushed(false));
+      assert.isFalse(yield* pushed({ syncing: false, status: shown }));
+      // a status that cannot be read is not a progress with nothing in it
+      for (const status of [{}, { blocks: 1 }, { CurrentBlock: "two" }, null]) {
+        yield* Effect.flip(pushed({ syncing: true, status }));
+      }
     }),
   );
 });
