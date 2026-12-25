@@ -83,6 +83,8 @@ Node.
 It gives its relay beside `Wallet`: your page can say that the network is away with
 [`Relay.state`](/walletconnect/relay/#state).
 
+A wallet hears requests while it is open, and finds the others when it opens. It takes no push notification.
+
 :::caution[The store holds keys, and what was asked]
 The store has the keys of the sessions as text, the requests that wait, and which ones were done. Whoever
 reads it can speak to the apps in the place of your wallet. It never has the key of an account. Give the
