@@ -206,8 +206,21 @@ account loses its code:
 
 It holds for all the signers of a key that have `batching`, on one transport. The rest is not seen: a
 signer of the same key without `batching`, another transport, another program or device. If one of
-them revokes, a batch may succeed and run nothing. Read
-[`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt to know.
+them revokes, the batch is mined as a success and runs nothing.
+
+### A batch that ran nothing
+
+The wait sees it, and fails with [`Tx.Reverted`](/reference/tx/failures/#a-batch-that-ran-nothing).
+Nobody was paid. Send the calls again: the account delegates again.
+
+- **The gas of the receipt tells.** A batch that ran used more than its data costs, and nothing is
+  asked. If the two are equal, the wait reads the code and the nonce of the account at that block.
+- **After a reload too.** The pending of [`Tx.toJson`](/reference/tx/storing/) holds the batch.
+- **A doubt is a success.** So is a batch with another transaction of the account after it in its
+  block, or one the node says nothing of.
+- **Not seen on Arbitrum, Monad and zkSync**, which count gas in another way, nor for a contract with
+  a batch function of its own. There, read [`Delegation.of`](/reference/delegation/of/#at-a-block) at the
+  block of the receipt.
 
 ### A function of the account itself
 
@@ -257,6 +270,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 | `Tx.Unsupported` | `Atomic` | the node ignored the authorization in its estimate. Set `gas`, or use another node |
 | `Tx.Unsupported` | `Atomic` | no account delegates on this chain: it does not have EIP-7702 |
 | `Tx.Reverted` | | a call would revert. With `simple7702`, `call` says which |
+| `Tx.Reverted` | | with `undone`: the batch was mined and [ran nothing](#a-batch-that-ran-nothing) |
 
 ## Under the hood
 

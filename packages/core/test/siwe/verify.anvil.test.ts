@@ -6,7 +6,7 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { encodeFunctionData, serializeErc6492Signature } from "viem";
 import { anvil as local, mainnet } from "../../src/chains.ts";
-import { type Address, type Hex, Signer, SignOnly, Transport } from "../../src/index.ts";
+import { type Address, Call, type Hex, Signer, SignOnly, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -120,6 +120,52 @@ anvil("Siwe.verify on a node", (it) => {
     }).pipe(Effect.provide(Siwe.noncesInMemory())),
   );
 
+  it.effect("looks for the account at the block piped with Call.block, where it asks it", () =>
+    Effect.gen(function* () {
+      const toBob = encodeFunctionData({
+        abi: Account.abi,
+        functionName: "setOwner",
+        args: [bob.address],
+      });
+      // Alice's key ran the code of an account that anyone can take (EIP-7702), and does no more.
+      const code = yield* deploy(Account, bob.address);
+      yield* Anvil.setCode(alice.address, `0xef0100${code.slice(2)}`);
+      yield* Anvil.mine();
+      const delegated = yield* Eth.blockNumber();
+      yield* Anvil.setCode(alice.address, "0x");
+      yield* Anvil.mine();
+      const theirs = yield* signedBy(bob, alice.address);
+      const signature = serializeErc6492Signature({
+        address: alice.address,
+        data: toBob,
+        signature: theirs.signature,
+      });
+      const stranger = Siwe.verify({ message: theirs.message, signature }, expected);
+      assert.strictEqual(yield* reasonOf(stranger.pipe(Call.block(delegated))), "Signature");
+
+      // Alice's account is younger than the block: she signs in with how to deploy it.
+      const factory = yield* deploy(Factory);
+      const args = [alice.address, salt] as const;
+      const call = (functionName: "addressOf" | "deploy") => ({
+        to: factory,
+        data: encodeFunctionData({ abi: Factory.abi, functionName, args }),
+      });
+      const word = yield* Eth.call(call("addressOf"), "latest");
+      const account = `0x${word.slice(-40)}` as Address.Address;
+      const before = yield* Eth.blockNumber();
+      const [from] = yield* Eth.accounts();
+      yield* Eth.sendTransactionSync({ from: from!, ...call("deploy") });
+      const hers = yield* signedBy(alice, account);
+      const wrapped = serializeErc6492Signature({
+        address: factory,
+        data: call("deploy").data,
+        signature: hers.signature,
+      });
+      const owner = Siwe.verify({ message: hers.message, signature: wrapped }, expected);
+      assert.strictEqual((yield* owner.pipe(Call.block(before))).address, account);
+    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+  );
+
   it.effect("refuses bytes that end as a signature with a call and hold none", () =>
     Effect.gen(function* () {
       const account = yield* deploy(Account, alice.address);
@@ -151,6 +197,7 @@ anvil("Siwe.verify on a node", (it) => {
           "no code": "0x",
           "code that answers nothing": "0x00",
           "code that reverts": "0x60006000fd",
+          "code that crashes": "0xfe",
           // `true`, which is not the answer of ERC-1271
           "code that answers another word": "0x600160005260206000f3",
           // its answer starts with the four bytes of a yes: they are those of the question

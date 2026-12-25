@@ -74,7 +74,8 @@ export interface Account {
  * primary name cannot be read because its resolver or its gateway fails: it then has no `name`.
  *
  * What is neither is an `EnsError` `InvalidName`, with a message for the person: a mistyped
- * address, a name that does not normalise, a word with no dot. Spaces around it are left out.
+ * address, an address with `.eth` after it that leads elsewhere, a name that does not normalise, a
+ * word with no dot. Spaces around it are left out.
  * `chainId` asks for the address, or the name, on another EVM chain.
  *
  * ```text
@@ -113,14 +114,20 @@ export const lookup = (
           invalidName(`${shown} is neither an address nor a name, such as alice.eth`),
         );
       }
-      return Option.map(yield* ens.address(name, options), (address): Account => ({
+      // as it was typed: a refusal repeats it
+      return Option.map(yield* ens.address(text, options), (address): Account => ({
         address,
         name,
       }));
     }),
   );
 
-/** The address a name points to. `chainId` asks for its address on another EVM chain (ENSIP-11). */
+/**
+ * The address a name points to. `chainId` asks for its address on another EVM chain (ENSIP-11).
+ *
+ * A name written with an address, `0xd8da…6045.eth`, is an `InvalidName` unless it leads to that
+ * very address: strangers hold such names, and who typed one meant the address.
+ */
 export const address = (
   name: string,
   options?: { readonly chainId?: number },
@@ -129,7 +136,7 @@ export const address = (
 
 /**
  * The primary name of an address, checked to point back to it. `chainId` asks for its name on
- * another EVM chain.
+ * another EVM chain. A name written with the address of somebody else is none.
  */
 export const name = (
   address: Address.Address,

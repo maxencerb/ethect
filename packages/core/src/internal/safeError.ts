@@ -49,7 +49,9 @@ export class SafeError extends Data.TaggedError("SafeError")<{
  * - `Unauthorized`: it wants an API key, or refuses the one it was given.
  * - `RateLimited`: too many requests, after the waits it asked for. Its `retryAt` is when it takes
  *   some again.
- * - `NotFound`: it has no transaction of this hash.
+ * - `NotFound`: it has no transaction of this hash. From `Safe.get`: and the Safe did not execute it.
+ * - `LogsMissing`: from `Safe.get`. It has no transaction of this hash, and nobody can say whether the
+ *   Safe executed it: the node does not have the logs of `executions` of those that it did.
  * - `Refused`: it takes no such transaction or signature. Its own words are in the message.
  * - `Unavailable`: no answer, or a chain it does not serve.
  * - `Unreadable`: the answer has another shape. The `CodecError` holds it, as its `value`.
@@ -66,6 +68,11 @@ export class SafeQueueError extends Data.TaggedError("SafeQueueError")<{
         readonly retryAt?: DateTime.Utc;
       }
     | { readonly _tag: "NotFound" }
+    | {
+        readonly _tag: "LogsMissing";
+        /** How many executions of the Safe the node has no log of. */
+        readonly executions: number;
+      }
     | { readonly _tag: "Refused" }
     | { readonly _tag: "Unavailable" }
     | { readonly _tag: "Unreadable" };

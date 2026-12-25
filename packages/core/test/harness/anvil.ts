@@ -2,6 +2,7 @@ import { layer, type Vitest } from "@effect/vitest";
 import { Layer } from "effect";
 import type { Call, Transport } from "../../src/index.ts";
 import type { AnvilNode } from "../../src/testing.ts";
+import { hurried } from "./hurry.ts";
 import * as Transports from "./transports.ts";
 
 type Suite<R> = (it: Vitest.MethodsNonLive<R | AnvilNode.AnvilNode>) => void;
@@ -30,6 +31,13 @@ export const anvil = (
   suite: Suite<Transport.Transport | Call.Reader>,
   options?: AnvilNode.Options,
 ) => suites(name, { http: Transports.all.http }, suite, options);
+
+/** {@link anvil}, on the clock of `hurry.ts`: for tests that wait for a next look or a next block. */
+export const hurriedAnvil = (
+  name: string,
+  suite: Suite<Transport.Transport | Call.Reader>,
+  options?: AnvilNode.Options,
+) => suites(name, { http: Layer.merge(Transports.all.http, hurried) }, suite, options);
 
 /**
  * Runs a suite against one anvil for all its tests, over HTTP: for tests that change nothing on

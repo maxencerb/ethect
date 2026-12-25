@@ -48,7 +48,9 @@ const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | und
   for (const [tag, field, signed] of rules) {
     const isLeftOut = field !== "domain" && !(field in expected);
     if (isLeftOut && field !== "scheme") continue;
-    const wanted = isLeftOut ? "https" : expected[field];
+    const known = isLeftOut ? "https" : expected[field];
+    // The address of a session that was kept as text may be in any case.
+    const wanted = field === "address" && typeof known === "string" ? known.toLowerCase() : known;
     // A setting that is missing, or a session that is over: a rule never turns itself off.
     if (wanted === undefined) {
       return refuse(
@@ -97,7 +99,8 @@ const isSigned = Effect.fnUntraced(function* (
  * service   Nonces, Transport
  * RPC       none for the signature of a key. Else eth_chainId, once per transport and only
  *           when it was given for no chain, then one eth_call. Before it, eth_getCode when the
- *           signature says how to deploy the account: one that is there is asked as it is
+ *           signature says how to deploy the account: one that is there is asked as it is. After
+ *           it, one more when the node says that the call failed: did the account crash?
  * ```
  */
 export const verify: (

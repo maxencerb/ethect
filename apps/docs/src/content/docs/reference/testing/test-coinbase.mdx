@@ -28,7 +28,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { Connection, Signer, Transport, Tx, Wallets } from "@ethect/core";
+import { Connection, Signer, Tx, Wallets } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { Eth } from "@ethect/core/rpc";
@@ -36,11 +36,7 @@ import { AnvilNode, TestCoinbase } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
+const Http = AnvilNode.http();
 
 layer(Layer.provideMerge(Http, Node), {
   buildPerTest: true,

@@ -109,6 +109,13 @@ describe("UserOperation.Refused", () => {
     });
   }
 
+  it("reads AA10 where Rundler looks for the account itself, and names no code", () => {
+    const message = `precheck failed: sender ${sender} is an existing contract, but initCode is nonempty`;
+    const refusal = read(RpcError.fromWire({ code: -32000, message }), about);
+    assert.deepStrictEqual([refusal.reason._tag, refusal.code], ["Deployment", "AA10"]);
+    assert.include(refusal.message, `The account ${sender} is on Anvil already, or about to be`);
+  });
+
   it("reads every code of the entry point", () => {
     const codes: { readonly [reason in UserOperation.Reason["_tag"]]?: ReadonlyArray<string> } = {
       Deployment: ["AA10", "AA13", "AA14", "AA15", "AA20"],

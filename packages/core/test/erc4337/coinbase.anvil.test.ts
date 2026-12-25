@@ -1,5 +1,5 @@
 import { assert, vi } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { createPublicClient, http } from "viem";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { anvil as viemAnvil } from "viem/chains";
@@ -9,6 +9,7 @@ import {
   Abi,
   Contract,
   Fn,
+  RpcError,
   Signature,
   Signer,
   type Transport,
@@ -20,7 +21,20 @@ import { Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import { programs } from "../harness/page.ts";
-import { bob, ether, funded, giving, key, Mine, Owned, setup } from "./kit.ts";
+import { eventually } from "../tx/kit.ts";
+import {
+  between,
+  bob,
+  bundled,
+  ether,
+  funded,
+  giving,
+  key,
+  Mine,
+  Owned,
+  recorded,
+  setup,
+} from "./kit.ts";
 
 const [alice, carol] = [accounts[0]!, accounts[1]!];
 const CHAIN = 31337;
@@ -275,6 +289,44 @@ anvil("An operation sent by hand, as the page of its steps says", (it) => {
         Effect.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
       );
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+
+      // closed while a bundler has it, which sets aside what it costs, and cannot take it twice
+      const { given, operations, provide } = recorded();
+      yield* Effect.gen(function* () {
+        const account = yield* SmartAccount.coinbase();
+        yield* Anvil.setBalance(account.address, ether);
+        const operation = yield* UserOperation.prepare(account, giving(token, account.address));
+        const { entryPoint } = account;
+        const sent = yield* UserOperation.pending(yield* UserOperation.sign(account, operation), {
+          entryPoint,
+          chainId: CHAIN,
+        });
+        const closed = yield* Effect.forkChild(confirm(account, operation));
+        yield* given(sent);
+        yield* Fiber.interrupt(closed);
+
+        let refused = false;
+        const full = between((request) => (method, params) => {
+          if (method !== "eth_sendUserOperation") return request(method, params);
+          refused = true;
+          return Effect.fail(
+            RpcError.fromWire({ code: -32500, message: "AA21 didn't pay prefund" }),
+          );
+        });
+        const reopened = yield* Effect.forkChild(resume.pipe(full));
+        yield* eventually(() => refused);
+        yield* bundled;
+        assert.deepStrictEqual(
+          (yield* Fiber.join(reopened)).map(({ status }) => status),
+          ["success"],
+        );
+        assert.lengthOf(operations, 1);
+      }).pipe(
+        Effect.provide(Mine(1)),
+        provide,
+        Effect.provide([Signer.privateKey(key(1)), TestBundler.layer({ manual: true })]),
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 8n);
     }).pipe(Effect.scoped),
   );
 });
