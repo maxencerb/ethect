@@ -10,7 +10,8 @@
  *                                 batch, an operation or a transaction of a Safe, is there by then
  *     a key of the program        "Unsigned" is there until it signs. What it signed is written in its
  *                                 place, and leaves only then
- *     refused: nothing was sent   what is there is removed
+ *     refused: nothing was sent   what is there is removed. So it is when this is interrupted before the
+ *                                 signer said that it asks somebody, or that something leaves
  *     the signer did not say      what is there stays
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
  *                                 the node has them not, are sent again
@@ -61,7 +62,7 @@ import { Options } from "./options.ts";
 import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
-import type { Failure, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
+import type { Failure, Handle, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
@@ -217,15 +218,25 @@ const asking = Effect.fnUntraced(function* (
     restore,
     Effect.onError(() => free),
   );
+  /** Whether somebody was asked, or something may have left. */
+  let isAsked = false;
+  /** Whether this was cut before that. What still runs of it, in a fiber of its own, asks nobody. */
+  let isCut = false;
   /** A handle is there before what it names leaves: a program that stops finds it again. */
+  const name = (sent: Handle) => later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
   const keeps = (sent: Left) =>
-    typeof sent === "string" || sent._tag !== "Handle"
-      ? Effect.void
-      : later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+    Effect.andThen(
+      typeof sent === "string" || sent._tag !== "Handle" ? Effect.void : name(sent),
+      Effect.suspend(() => {
+        if (isCut) return Effect.interrupt;
+        isAsked = sent !== "nothing";
+        return Effect.void;
+      }),
+    );
   // a signer of a program names nothing: it was given the id of the batch
   if (!signsHere && step.atomic && step.calls.length > 1 && !isOurs(yield* Sender)) {
     const { from, chainId } = step;
-    yield* keeps({ _tag: "Handle", kind: "eip5792", id, from, chainId });
+    yield* name({ _tag: "Handle", kind: "eip5792", id, from, chainId });
   }
 
   /** The last transaction that was signed, and is there with its bytes. */
@@ -255,6 +266,12 @@ const asking = Effect.fnUntraced(function* (
       if (error._tag === "TxPartial" || error._tag === "Overtaken") return Effect.void;
       if (error._tag !== "TxLost") return later(key, Effect.as(put(undefined), true));
       return error.pending === undefined ? Effect.void : write(error.pending);
+    }),
+    // a page that is left, or a component that is taken away, before the wallet was asked
+    Effect.onError((cause) => {
+      if (signsHere || isAsked || Cause.hasFails(cause)) return Effect.void;
+      isCut = true;
+      return free;
     }),
   );
   return { text: there.at(-1)!, pending };

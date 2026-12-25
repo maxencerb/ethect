@@ -207,12 +207,13 @@ the wallet forgot its batch, or when another one is connected.
 | How it ended | The key |
 | --- | --- |
 | nothing was sent: refused in the wallet, or it would revert | free |
+| interrupted before anybody was asked: a page that is left, a component that is taken away | free |
 | all of it reverted, or [was dropped](/reference/tx/failures/#txdropped) | free |
 | the calls of a [smart account](/reference/erc4337/smart-account/) or of a Safe reverted, in a transaction that is a success | free |
 | a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
 | a receipt | stays: the same call gives the same receipt |
 | a list of calls, where one was made and one reverted | stays |
-| `Tx.Lost`, `Tx.Partial`, or the program stopped | stays |
+| `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
 A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
 invoice is paid.

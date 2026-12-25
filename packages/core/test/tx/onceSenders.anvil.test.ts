@@ -1,19 +1,20 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer, type Scope } from "effect";
+import { type Duration, Effect, Fiber, Layer, Result, type Scope } from "effect";
 import { Bundler } from "../../src/erc4337.ts";
 import { type Call, type Eip1193, Signer, type Transport, Tx, Wallets } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeApp, SafeQueue } from "../../src/safe.ts";
 import { type AnvilNode, TestBundler, TestSafe, TestWallet } from "../../src/testing.ts";
-import { between, Mine, setup } from "../erc4337/kit.ts";
+import { Batching, deployed } from "../delegation/kit.ts";
+import { between, betweenNode, Mine, setup } from "../erc4337/kit.ts";
 import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { alice, bob, carol, nobody, signerOf } from "../safe/owners.ts";
 import { eventually, quickly } from "./kit.ts";
 
-// A program that pays under a key and is killed, just before its payment leaves and just after, for
-// each kind of sender. The next one knows the store alone. What it says is in the table, and the
-// money is counted on the chain. `onceKilled` has a key of the program, at each of its steps.
+// A payment under a key, from each kind of sender. The program is killed just before the payment leaves
+// and just after, or it is interrupted at each request it makes. The next one knows the store alone.
+// What it says is in the table, and the money is counted on the chain. A new sender is a new row.
 
 const key = "payout-7";
 const one: ReadonlyArray<Call.Encoded> = [{ to: nobody, data: "0x", value: 7n }];
@@ -23,25 +24,33 @@ const two: ReadonlyArray<Call.Encoded> = [
 ];
 
 type Moment = "before" | "after";
-/** Passed just before a payment leaves, and just after. */
-type Gate = (moment: Moment) => Effect.Effect<void>;
+/** Passed before and after each thing a program asks. One of them is the payment, which leaves with it. */
+type Gate = (moment: Moment, isPayment: boolean) => Effect.Effect<void>;
 const open: Gate = () => Effect.void;
 
 /** What is asked of a service, between the two. */
 const passing =
-  (gate: Gate) =>
+  (gate: Gate, isPayment: boolean) =>
   <A, E, R>(asked: Effect.Effect<A, E, R>) =>
-    Effect.andThen(gate("before"), asked).pipe(Effect.tap(() => gate("after")));
+    Effect.andThen(gate("before", isPayment), asked).pipe(
+      Effect.tap(() => gate("after", isPayment)),
+    );
 
 /** The wallet lives on when the program is killed. */
 const walletOf = (provider: Eip1193.Provider, gate: Gate) =>
   Signer.wallet({
     on: (event, listener) => provider.on(event, listener),
     removeListener: (event, listener) => provider.removeListener(event, listener),
-    request: (request) =>
-      ["eth_sendTransaction", "wallet_sendCalls"].includes(request.method)
-        ? Effect.runPromise(passing(gate)(Effect.promise(() => provider.request(request))))
-        : provider.request(request),
+    request: (request) => {
+      const isPayment = ["eth_sendTransaction", "wallet_sendCalls"].includes(request.method);
+      const asked = Effect.tryPromise({
+        try: () => provider.request(request),
+        catch: (error) => error,
+      });
+      return Effect.runPromise(Effect.result(passing(gate, isPayment)(asked))).then((answer) =>
+        Result.isSuccess(answer) ? answer.success : Promise.reject(answer.failure),
+      );
+    },
   });
 
 const extension = (atomic: "supported" | "unsupported") =>
@@ -69,7 +78,10 @@ const custodian = (gate: Gate) =>
         replace: () => Effect.die("It replaces nothing"),
         signTransaction: () => Effect.die("It signs nothing that it does not send"),
         submit: ({ calls: [call], chainId, from }) =>
-          passing(gate)(Eth.sendTransaction({ from, ...call! } as never)).pipe(
+          passing(
+            gate,
+            true,
+          )(Eth.sendTransaction({ from, ...call! } as never)).pipe(
             Effect.map(
               (hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId }) as const,
             ),
@@ -107,6 +119,18 @@ interface Row {
  * paid twice, and a handle in what it says is of the sender: somebody can look for it there.
  */
 const senders: Readonly<Record<string, Row>> = {
+  "a key": {
+    calls: one,
+    made: Effect.succeed({ signer: () => signerOf(alice) }),
+    before: "receipts",
+    after: "receipts",
+  },
+  "a key that batches": {
+    calls: two,
+    made: Effect.as(deployed, { signer: () => Batching }),
+    before: "receipts",
+    after: "receipts",
+  },
   "a wallet": {
     calls: one,
     made: extension("unsupported"),
@@ -119,7 +143,15 @@ const senders: Readonly<Record<string, Row>> = {
     before: "UnknownBatch eip5792",
     after: "receipts",
   },
-  "a Safe of one owner": {
+  "a Safe of one owner, a key": {
+    calls: two,
+    made: Effect.map(Safes.make({ owners: [alice.address] }), ({ safe }) => ({
+      signer: () => Layer.provide(Safe.signer(safe), signerOf(alice)),
+    })),
+    before: "TimedOut safe",
+    after: "receipts",
+  },
+  "a Safe of one owner, a wallet": {
     calls: one,
     made: Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: [alice.address] });
@@ -138,7 +170,7 @@ const senders: Readonly<Record<string, Row>> = {
         Layer.effect(SafeQueue.SafeQueue)(
           Effect.map(SafeQueue.SafeQueue, (queue) => ({
             ...queue,
-            put: (entry: SafeQueue.Entry) => passing(gate)(queue.put(entry)),
+            put: (entry: SafeQueue.Entry) => passing(gate, true)(queue.put(entry)),
           })),
         );
       return {
@@ -179,9 +211,7 @@ const senders: Readonly<Record<string, Row>> = {
         Layer.effect(Bundler.Bundler)(
           between(
             (request) => (method, params) =>
-              method === "eth_sendUserOperation"
-                ? passing(gate)(request(method, params))
-                : request(method, params),
+              passing(gate, method === "eth_sendUserOperation")(request(method, params)),
           )(Bundler.Bundler),
         );
       const signer = (gate: Gate) => Layer.provide(Mine(), bundler(gate));
@@ -200,70 +230,141 @@ const senders: Readonly<Record<string, Row>> = {
   },
 };
 
+/** What a program is, whoever sends: a table that outlives it, and what it says of its payment. */
+const programs = Effect.fnUntraced(function* ({ calls, made }: Row) {
+  const { signer, others } = yield* made;
+  const rows = new Map<string, string>();
+  const Table = Tx.Once.make({
+    claim: (key, text) =>
+      Effect.sync(() => {
+        const there = rows.get(key);
+        if (there === undefined) rows.set(key, text);
+        return there;
+      }),
+    swap: (key, was, text) =>
+      Effect.sync(() => {
+        if (rows.get(key) !== was) return false;
+        if (text === undefined) rows.delete(key);
+        else rows.set(key, text);
+        return true;
+      }),
+  });
+  const run = (gate: Gate, timeout: Duration.Input) =>
+    Tx.sendOnce(calls, { key, timeout }).pipe(
+      quickly,
+      Effect.match({
+        onSuccess: () => "receipts",
+        onFailure: (error) =>
+          error._tag === "TxLost"
+            ? [
+                error.reason._tag,
+                ...(error.pending?._tag === "Handle" ? [error.pending.kind] : []),
+              ].join(" ")
+            : `${error._tag}: ${error.message}`,
+      }),
+      Effect.provide(signer(gate), { local: true }),
+      Effect.provide(Table),
+      betweenNode(
+        (request) => (method, params) =>
+          passing(gate, method === "eth_sendRawTransaction")(request(method, params)),
+      ),
+    );
+  return {
+    run,
+    rows,
+    paid: Eth.getBalance(nobody),
+    forget: Effect.provide(Tx.forget(key), Table),
+    others,
+    /** The next program. It has a short limit only where nothing else would end it. */
+    next: (...expected: ReadonlyArray<string>) =>
+      !expected.some((one) => one.startsWith("TimedOut"))
+        ? Effect.gen(function* () {
+            const running = yield* Effect.forkChild(run(open, "10 seconds"));
+            while (others !== undefined && running.pollUnsafe() === undefined) {
+              yield* others;
+              yield* Effect.sleep("20 millis");
+            }
+            return yield* Fiber.join(running);
+          })
+        : run(open, "500 millis"),
+  };
+});
+
+const Around = Layer.merge(SafeQueue.memory, TestBundler.layer());
+
 hurriedAnvil("Tx.sendOnce, killed as its payment leaves", (it) => {
-  for (const [name, { calls, made, ...said }] of Object.entries(senders)) {
+  for (const [name, row] of Object.entries(senders)) {
     for (const moment of ["before", "after"] as const) {
       it.effect(`${name}: ${moment}`, () =>
         Effect.gen(function* () {
-          const { signer, others = Effect.void } = yield* made;
-          const rows = new Map<string, string>();
-          const Table = Tx.Once.make({
-            claim: (key, text) =>
-              Effect.sync(() => {
-                const there = rows.get(key);
-                if (there === undefined) rows.set(key, text);
-                return there;
-              }),
-            swap: (key, was, text) =>
-              Effect.sync(() => {
-                if (rows.get(key) !== was) return false;
-                if (text === undefined) rows.delete(key);
-                else rows.set(key, text);
-                return true;
-              }),
-          });
-          const paid = Eth.getBalance(nobody);
-          const run = (gate: Gate, timeout: "10 seconds" | "500 millis") =>
-            Tx.sendOnce(calls, { key, timeout }).pipe(
-              quickly,
-              Effect.match({
-                onSuccess: () => "receipts",
-                onFailure: (error) =>
-                  error._tag === "TxLost"
-                    ? [
-                        error.reason._tag,
-                        ...(error.pending?._tag === "Handle" ? [error.pending.kind] : []),
-                      ].join(" ")
-                    : `${error._tag}: ${error.message}`,
-              }),
-              Effect.provide(signer(gate), { local: true }),
-              Effect.provide(Table),
-            );
-          const next = (expected: string) =>
-            run(open, expected.startsWith("TimedOut") ? "500 millis" : "10 seconds");
-
+          const { forget, next, others, paid, run } = yield* programs(row);
           let isKilled = false;
           yield* Effect.forkDetach(
-            run((now) => {
-              isKilled ||= now === moment;
+            run((now, isPayment) => {
+              isKilled ||= isPayment && now === moment;
               return isKilled ? Effect.never : Effect.void;
             }, "10 seconds"),
           );
           yield* eventually(() => isKilled);
-          assert.strictEqual(yield* next(said[moment]), said[moment]);
-          if (moment === "before") {
+          const said = row[moment];
+          assert.strictEqual(yield* next(said), said);
+          if (moment === "before" && said !== "receipts") {
             assert.strictEqual(yield* paid, 0n);
             // somebody looked, and it is not there
-            yield* Effect.provide(Tx.forget(key), Table);
-            yield* run(open, others === Effect.void ? "10 seconds" : "500 millis");
+            yield* forget;
+            assert.strictEqual(yield* next("receipts"), "receipts");
           }
-          yield* others;
+          yield* others ?? Effect.void;
           assert.strictEqual(yield* paid, 7n);
-          const last = moment === "before" || others !== Effect.void ? "receipts" : said.after;
+          const last = moment === "before" || others ? "receipts" : said;
           assert.strictEqual(yield* next(last), last);
           assert.strictEqual(yield* paid, 7n);
-        }).pipe(Effect.scoped, Effect.provide(Layer.merge(SafeQueue.memory, TestBundler.layer()))),
+        }).pipe(Effect.scoped, Effect.provide(Around)),
       );
     }
+  }
+});
+
+hurriedAnvil("Tx.sendOnce, interrupted at each request", (it) => {
+  for (const [name, row] of Object.entries(senders)) {
+    it.effect(name, () =>
+      Effect.gen(function* () {
+        const { next, others, paid, rows, run } = yield* programs(row);
+        /** How many requests a send still makes once its payment is out, as far as this goes. */
+        const MORE = 4;
+        const met = { nothing: 0, asked: 0 };
+        for (let at = 0, last = Infinity; at <= last; at++) {
+          rows.clear();
+          const before = yield* paid;
+          let count = 0;
+          let isAsked = false;
+          let isCut = false;
+          const running = yield* Effect.forkChild(
+            run((moment, isPayment) => {
+              if (isCut) return Effect.never;
+              isAsked ||= isPayment;
+              if (isPayment && moment === "after") last = Math.min(last, count + MORE);
+              isCut = count++ === at;
+              return isCut ? Effect.never : Effect.void;
+            }, "10 seconds"),
+          );
+          yield* eventually(() => isCut || running.pollUnsafe() !== undefined);
+          if (!isCut) break;
+          yield* Fiber.interrupt(running);
+
+          const where = `cut at ${at}`;
+          const may = isAsked ? [row.before, row.after] : ["receipts"];
+          const said = yield* next(...may);
+          assert.include([...may, "receipts"], said, where);
+          yield* others ?? Effect.void;
+          const now = (yield* paid) - before;
+          assert.isTrue(now === 7n || (now === 0n && said !== "receipts"), `${where}: ${now}`);
+          met[isAsked ? "asked" : "nothing"]++;
+        }
+        // the send of a program's own signer begins with its payment
+        const isFirst = name === "a signer of a program";
+        assert.isTrue(met.asked > 1 && met.nothing > 0 !== isFirst, JSON.stringify(met));
+      }).pipe(Effect.scoped, Effect.provide(Around)),
+    );
   }
 });
