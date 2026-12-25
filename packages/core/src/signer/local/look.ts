@@ -37,9 +37,10 @@
  *
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
-import { Clock, Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import * as Now from "../../internal/now.ts";
 import { reworded } from "../../internal/reworded.ts";
 import { type Place, together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -119,7 +120,7 @@ const FOUND = 256;
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
 ): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   counter.looked = now;
   const count = yield* Counter.read(counter);
   const end = counter.next;
@@ -256,7 +257,7 @@ export const before = (
   );
 
 const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Counter.Gap) {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   const { missing } = counter;
   if (missing === undefined || now - missing.warned < WARNED_FOR) return;
   missing.warned = now;
@@ -277,7 +278,7 @@ export const isStuck = ({ missing }: Counter.Counter): boolean =>
 
 /** Whether the last look is too old to say anything. */
 const isOld = (counter: Counter.Counter): Effect.Effect<boolean> =>
-  Effect.map(Clock.currentTimeMillis, (now) => now - counter.looked >= GOOD_FOR);
+  Effect.map(Now.now, (now) => now - counter.looked >= GOOD_FOR);
 
 /** Whether a send that did not look first has a look beside it. */
 export const isDue = (counter: Counter.Counter): Effect.Effect<boolean> =>

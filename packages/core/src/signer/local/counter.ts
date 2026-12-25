@@ -39,10 +39,11 @@
  * A nonce is given back by whoever has it last: a send that has it, or is on its way there, what is
  * kept there, one that authorizes there, or what was cut there.
  */
-import { Clock, Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import { Effect, Exit, Option, Predicate, Semaphore } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
 import type { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import { now } from "../../internal/now.ts";
 import type { Over, Word } from "../../internal/lookout.ts";
 import { perTransport } from "../../internal/perTransport.ts";
 import { reworded } from "../../internal/reworded.ts";
@@ -329,7 +330,7 @@ const unsaid =
 const isThere = Effect.fnUntraced(function* (cut: Cut) {
   for (let pause = 200; ; pause *= 2) {
     const there = yield* isKnown(cut.hash);
-    const left = cut.at + ARRIVES_IN - (yield* Clock.currentTimeMillis);
+    const left = cut.at + ARRIVES_IN - (yield* now);
     if (there || left <= 0) return there;
     yield* Effect.sleep(Math.min(left, pause));
   }
@@ -371,7 +372,7 @@ const by = (counter: Counter, count: number, gone: ReadonlyArray<Cut>) => {
 export const read = (counter: Counter): Effect.Effect<number, Error, Transport> =>
   Effect.suspend(() => {
     const { doubts } = counter;
-    const all = Effect.all([asked(counter), past(counter), Clock.currentTimeMillis], {
+    const all = Effect.all([asked(counter), past(counter), now], {
       concurrency: "unbounded",
     });
     return Effect.map(all, ([{ count, gone }, past, at]) => {
@@ -730,7 +731,7 @@ const place = <A extends Sent, E, R>(
               going.signed = signed;
             }),
       (going, exit) =>
-        Effect.map(Clock.currentTimeMillis, (now) => {
+        Effect.map(now, (now) => {
           if (going === undefined) return;
           counter.going.delete(going);
           // read again: a wait or a reset may have forgotten it since

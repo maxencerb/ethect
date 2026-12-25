@@ -15,7 +15,7 @@
  *         → the transaction signed → sent
  * ```
  */
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
@@ -23,6 +23,7 @@ import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
 import * as Lookout from "../../internal/lookout.ts";
+import * as Now from "../../internal/now.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -188,7 +189,7 @@ export const sender = (
             const { hash: signed, raw } = yield* sign({ ...transaction, nonce });
             leaves(kept(signed, raw, false, 0));
             const { hash, doubt } = yield* deliver({ hash: signed, raw });
-            const now = yield* Clock.currentTimeMillis;
+            const now = yield* Now.now;
             return { ...kept(hash, raw, doubt === undefined, now), hash, content, doubt };
           }),
           count,
