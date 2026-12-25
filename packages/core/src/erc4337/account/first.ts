@@ -18,7 +18,8 @@
  * and refuses a send        that deployed it: the send then starts again, and deploys it
  * ```
  */
-import { Data, Deferred, Effect, Exit, Semaphore } from "effect";
+import { Data, Deferred, Effect, Exit } from "effect";
+import { turns } from "../../internal/alive.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type { Arrival } from "../operation/prepare.ts";
 
@@ -69,7 +70,7 @@ export const make = <E, R>({
   /** An account that was there is no more: what was known of it is to be forgotten. */
   readonly away: () => void;
 }): First<E, R> => {
-  const turn = Semaphore.makeUnsafe(1);
+  const turn = turns(1);
   let there = false;
   /** The operation that puts the account there, while the others wait for it. */
   let first: { readonly hash: Hash.Hash; readonly isOver: Deferred.Deferred<void> } | undefined;
@@ -115,7 +116,7 @@ export const make = <E, R>({
       ) => Effect.Effect<A | void, E2 | Away, R2>,
     ) => {
       /** The send that puts the account there: alone, and once nothing does. */
-      const alone = turn.withPermit(
+      const alone = turn(
         Effect.gen(function* () {
           // the send before this one may have found the account, or be the first
           if (there || first !== undefined) return undefined;

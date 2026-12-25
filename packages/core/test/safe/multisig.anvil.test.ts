@@ -345,6 +345,17 @@ anvil("A Safe, one step at a time", (it) => {
       // a call before may bring some in: what fails is said as it is
       const mixed = yield* Safe.sign(yield* Safe.prepare(safe, [probe.fail(), pay(4n)]));
       expect(yield* Effect.flip(Safe.execute(mixed))).toMatchObject({ _tag: "TxReverted" });
+      // what it sends itself it still holds: only the rest is said to be too much
+      const itself = (value: bigint) => ({ ...pay(value), to: safe });
+      const both = yield* Safe.sign(yield* Safe.prepare(safe, [itself(2n), pay(3n)]));
+      expect(yield* Effect.flip(Safe.execute(both).pipe(halting))).toMatchObject({
+        _tag: "TxReverted",
+        cause: { message: "EVM error StackUnderflow" },
+      });
+      const more = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n), itself(3n), pay(1n)]));
+      const over = yield* Effect.flip(Safe.execute(more));
+      expect(over).toMatchObject(lacks);
+      expect(over.message).toContain("holds 3.5 ether, and this transaction sends 4 ether");
     }).pipe(as(alice)),
   );
 

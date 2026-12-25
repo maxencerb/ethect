@@ -16,7 +16,8 @@
  * It is shared by all the signers of a key that batch on a transport, as their nonces are. What a
  * signer that does not batch, or another program, sends with the same key is not seen here.
  */
-import { Effect, Exit, Option, Semaphore } from "effect";
+import { Effect, Exit, Option } from "effect";
+import { type Turns, turns as turnsOf } from "../internal/alive.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Counter from "../signer/local/counter.ts";
@@ -37,8 +38,8 @@ interface Placed {
 
 interface Turn {
   /** Passed by all, in the order they come: a change is not overtaken by the batches after it. */
-  readonly door: Semaphore.Semaphore;
-  readonly room: Semaphore.Semaphore;
+  readonly door: Turns;
+  readonly room: Turns;
   /** The last change of the code, by its nonce. */
   last: Placed | undefined;
   /** The batches that went out and may wait, by nonce. */
@@ -49,8 +50,8 @@ const turns = new WeakMap<Counter.Counter, Turn>();
 
 const of = (counter: Counter.Counter): Turn => {
   const turn = turns.get(counter) ?? {
-    door: Semaphore.makeUnsafe(1),
-    room: Semaphore.makeUnsafe(ALL),
+    door: turnsOf(1),
+    room: turnsOf(ALL),
     last: undefined,
     batches: new Map(),
   };
@@ -158,7 +159,7 @@ export const changing = <E, R>(
       Effect.suspend(() => allowed(counter, change)),
       watched(counter, { ...change, takes: true }, above, (placed) => changed(counter, placed)),
     );
-    return door.withPermit(room.withPermits(ALL)(alone));
+    return door(room(alone, ALL));
   });
 
 /** Runs a batch from its look on: nothing changes the code of the account until it is out. */
@@ -168,7 +169,7 @@ export const running = <A, E, R>(
 ): Effect.Effect<A, E, R> =>
   Effect.suspend(() => {
     const { door, room } = of(counter);
-    return Effect.andThen(door.withPermit(Effect.void), room.withPermit(batch));
+    return Effect.andThen(door(Effect.void), room(batch));
   });
 
 /** Sends a batch, in {@link running} or {@link changing}, and keeps where it waits. */

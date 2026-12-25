@@ -102,17 +102,21 @@ const inner = ({
 
 /**
  * The ether a Safe has not, when it is what a transaction lacks: the contract says `GS013` of it, as
- * of anything else. A call with data may bring some in, and nothing is said of those after it.
+ * of anything else. What it sends itself it has to hold, and still holds after. A call with data may
+ * bring some in, and nothing is said of those after it.
  */
 const lacking = ({
   safe,
   calls,
 }: Safe.Transaction): Effect.Effect<SignerError | undefined, never, Transport.Transport> => {
-  const end = calls.findIndex(({ data }) => data !== "0x");
-  const sent = (end === -1 ? calls : calls.slice(0, end + 1)).reduce(
-    (sum, { value }) => sum + value,
-    0n,
-  );
+  /** What it has to hold, and what has left it so far. */
+  let sent = 0n;
+  let left = 0n;
+  for (const { to, value, data } of calls) {
+    if (left + value > sent) sent = left + value;
+    if (to.toLowerCase() !== safe.toLowerCase()) left += value;
+    if (data !== "0x") break;
+  }
   if (sent === 0n) return Effect.succeed(undefined);
   return getBalance(safe, "latest").pipe(
     Effect.map((held) =>

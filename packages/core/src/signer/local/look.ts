@@ -130,6 +130,8 @@ const search = Effect.fnUntraced(function* (
   const now = yield* Now.now;
   counter.looked = now;
   const count = yield* Counter.read(counter);
+  // its answer came once it was over, and somebody looked since
+  if (counter.looked !== now) return [];
   const end = counter.next;
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
@@ -179,6 +181,17 @@ const search = Effect.fnUntraced(function* (
 });
 
 /**
+ * How long the look that runs still has, in milliseconds. None when none runs. Who began it may have
+ * been stopped with the request it was in, and its timers too: that one never ends, and is left.
+ */
+const rest = (counter: Counter.Counter): Effect.Effect<number | undefined> =>
+  Effect.map(Now.now, (now) => {
+    const left = counter.looked + GOOD_FOR - now;
+    if (left <= 0) counter.looking = undefined;
+    return counter.looking && left;
+  });
+
+/**
  * The gaps of an account, once what can be sent again was. Those who look at once share one look.
  */
 export const look = (
@@ -200,12 +213,23 @@ export const look = (
     ),
     Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
   );
-  return together(place, inTime, () => false);
+  const looking = together(place, inTime, () => false);
+  return Effect.flatMap(rest(counter), (duration) =>
+    duration === undefined
+      ? looking
+      : Effect.timeoutOrElse(looking, { duration, orElse: () => Effect.succeed([]) }),
+  );
 };
 
 /** Ends with the look that runs, whatever it finds. */
 export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
-  Effect.suspend(() => Effect.ignore(counter.looking ?? Effect.void));
+  Effect.flatMap(rest(counter), (duration) =>
+    duration === undefined
+      ? Effect.void
+      : Effect.ignore(
+          Effect.timeoutOrElse(counter.looking!, { duration, orElse: () => Effect.succeed([]) }),
+        ),
+  );
 
 /** What a gap means, and what to do. */
 const failure = (

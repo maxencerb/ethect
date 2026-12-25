@@ -52,6 +52,11 @@ export interface Listener {
   readonly keeps?: ((left: Left) => Effect.Effect<void>) | undefined;
   /** Hears what a wallet answered, also once the time is over. Only `Tx.sendOnce` has it. */
   readonly hears?: ((answer: Exit.Exit<Tx.Pending, Refusal>) => Effect.Effect<unknown>) | undefined;
+  /**
+   * Said once a signer of this library refused, to a signer of a program that asked it: that one may
+   * go on and pay in another way. Only `Tx.sendOnce` has it.
+   */
+  readonly goesOn?: Effect.Effect<void> | undefined;
   /** Who listens to a signer of this library that is asked for this. */
   readonly within: (request: Request) => Listener;
 }
@@ -97,7 +102,9 @@ export const muted = ({ isOver }: Pick<Listener, "isOver">): Listener => {
 /** Listens to what a signer of a program has sent through one of these, for the calls it was given. */
 const naming = (limit: Listener, { atomic, calls = [] }: Request): Listener => ({
   ...muted(limit),
-  keeps: limit.keeps,
+  // one that was refused says nothing of what the program does next
+  keeps: limit.keeps && ((left) => limit.keeps!(left === "nothing" ? "unnamed" : left)),
+  goesOn: limit.keeps?.("unnamed"),
   leaves: (left) => {
     // a part of a list would be taken for all of it
     const isAll =
@@ -122,11 +129,13 @@ export const own = <Q extends Request, A, E, R>(
   ask: (request: Q) => Effect.Effect<A, E, R>,
 ): ((request: Q) => Effect.Effect<A, E, R>) => {
   const known = (request: Q) =>
-    Effect.flatMap(Limit, (limit) =>
-      limit === undefined
-        ? ask(request)
-        : Effect.provideService(ask(request), Limit, limit.within(request)),
-    );
+    Effect.flatMap(Limit, (limit) => {
+      if (limit === undefined) return ask(request);
+      const listener = limit.within(request);
+      const asked = Effect.provideService(ask(request), Limit, listener);
+      const { goesOn } = listener;
+      return goesOn === undefined ? asked : Effect.tapError(asked, () => goesOn);
+    });
   ours.add(known);
   return known;
 };

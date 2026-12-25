@@ -86,13 +86,19 @@ page is still there, what the person answers then is kept as well.
 | They answer late | The next call |
 | --- | --- |
 | yes | gives the receipts. Nothing is signed |
-| no | asks the wallet again |
+| no, or the wallet says that it would revert | asks the wallet again |
 | nothing yet | fails with a `Tx.Lost` `Unanswered`. For a batch, asks the wallet what became of it |
 
 - **Over [WalletConnect](/walletconnect/), a `timeout` ends the request too.** The wallet is told the limit, and
   what it answers later is not heard: the key stays until `Tx.forget`.
 - **The wallet has to be asked for these calls itself.** What one answers that pays for a
   [Safe](/reference/safe/signer/), or that a signer of your own asks, is not kept.
+
+### A request that its server stopped
+
+Cloudflare Workers stop what a request had asked once its visitor leaves. With one runtime for all
+requests, a call that waits for that one, with the same key, notices after seven seconds. It then goes on
+as [after a reload](#after-a-reload): what was sent is waited for, and is not signed again.
 
 ### Other calls under the key
 
@@ -256,6 +262,13 @@ the wallet forgot its batch, or when another one is connected.
 | a list of calls, where one was made and one reverted | stays |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
+**In a Safe whose owner signs while another account pays, look at the Safe before you pay again.** The
+transaction reverted, so the key is free, but [anyone can execute it later](/reference/safe/signer/#the-nonce):
+the owner's signature is in it.
+
+**A signer of your own is asked from the moment it is called.** When it asks one of these first, and pays in
+another way once that one refused, the key stays if it is interrupted there: it may have paid.
+
 A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
 invoice is paid.
 
@@ -300,7 +313,8 @@ somebody has to look.
 
 A payment was signed and never left. Another one, to the same person and of the same amount, may then take its
 nonce. The first one fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), its key is free, and the
-next call pays it.
+next call pays it. When the chain does not have the block of the other one, after a reorg, nothing is over:
+the failure is a `Tx.Lost`, and the key stays.
 
 The fees say which payment a transaction is. When you give none, the last digits of both come from the key:
 
@@ -309,7 +323,8 @@ The fees say which payment a transaction is. When you give none, the last digits
 | `maxPriorityFeePerGas` | 65,535 wei for a unit of gas |
 | `maxFeePerGas` | 0.017 gwei more than that. It is a cap, paid only when the base fee doubles |
 
-`Tx.speedUp` keeps these digits, unless you give it the `fees`. One other key in 65,536 has the same ones.
+`Tx.speedUp` keeps these digits, unless you give it the `fees` or its `limit` has no room for them. One other
+key in 65,536 has the same ones.
 
 **Without them, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
 

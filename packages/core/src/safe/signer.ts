@@ -22,10 +22,11 @@
  * What is submitted is prepared, signed and proposed one at a time: two transactions at once would
  * take the same nonce, and one of them would never run.
  */
-import { Context, Effect, type Layer, Option, Predicate, Result, Semaphore } from "effect";
+import { Context, Effect, type Layer, Option, Predicate, Result } from "effect";
 import * as Call from "../call/Call.ts";
 import * as Message from "../crypto/Message.ts";
 import * as TypedData from "../crypto/TypedData.ts";
+import { turns } from "../internal/alive.ts";
 import * as Now from "../internal/now.ts";
 import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
@@ -147,7 +148,7 @@ const build = Effect.fnUntraced(function* (
   const queue = yield* SafeQueue;
   const reader = yield* Call.Reader;
   const transport = yield* Transport.Transport;
-  const turn = yield* Semaphore.make(1);
+  const inTurn = turns(1);
   /** What reads a Safe and its queue, on the transport of whoever asks. */
   const around = Context.add(Context.make(Call.Reader, reader), SafeQueue, queue);
 
@@ -413,7 +414,7 @@ const build = Effect.fnUntraced(function* (
       replace: irreplaceable("its owners reject it on the page of the Safe"),
       submit: own((request) =>
         submit(request).pipe(
-          Semaphore.withPermit(turn),
+          inTurn,
           Effect.catchTag("AbiError", ({ message }) =>
             Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),

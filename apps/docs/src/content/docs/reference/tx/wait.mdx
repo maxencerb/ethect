@@ -370,6 +370,9 @@ ends the wait, so a wallet on a closed phone does not hold it up.
 - **A block the node has, without the receipt**, is asked about for a minute. Then the wait fails
   with a `TransportError` that names the block: another node may have it.
 
+- **The waits of a transport ask once per head**, and share the answer. One that is five seconds late is
+  asked for again: a server that stopped the request that asked never gets it.
+
 ### Who keeps a wait going
 
 | Who has the transaction | The wait |

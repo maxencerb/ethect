@@ -225,8 +225,8 @@ time, as the [diagram](#under-the-hood) shows.
   next request asks again. A batch with a `window` that the request had opened leaves with the next
   call.
 
-  A send whose request is cut keeps the turn of its account: the later sends of that account wait
-  behind it.
+  The next send of an account notices one whose request was cut
+  [after seven seconds](/reference/signer/nonces/#a-send-that-its-server-stopped), and goes on.
 
 ## Errors
 

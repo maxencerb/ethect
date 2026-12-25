@@ -142,9 +142,9 @@ export const rabby: Extension = {
   id: "io.rabby",
   name: "Rabby Wallet",
   release: {
-    version: "0.94.21",
-    url: "https://github.com/RabbyHub/Rabby/releases/download/v0.94.21/Rabby_v0.94.21.zip",
-    sha256: "4013964884b438e52b4abea4128140377b82967b9fd0180e7a184db1310da8dd",
+    version: "0.94.22",
+    url: "https://github.com/RabbyHub/Rabby/releases/download/v0.94.22/Rabby_v0.94.22.zip",
+    sha256: "d5b0c17b200b542fbfd82a16218a9d0de27e24540bef44952db903edef939043",
   },
   nodeOf: () => undefined,
   routes: [route],

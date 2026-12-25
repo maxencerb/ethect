@@ -222,8 +222,9 @@ What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without wha
 | `Unavailable` | it did not answer, or answered that it is broken, three times. The store failed, for `SafeQueue.stored` | try later. A given nonce goes on without it |
 | `Unreadable` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
 
-`mayHaveIt` is `true` when a transaction was given and an answer was lost: the queue has it, or not.
-An `HttpClient` that posts it again by itself, as with `HttpClient.retryTransient`, counts as one.
+`mayHaveIt` is `true` when a transaction was given and an answer was lost, or when the queue took it and then
+could not be asked for it: the queue has it, or not. An `HttpClient` that posts it again by itself, as with
+`HttpClient.retryTransient`, counts as a lost answer.
 [`Safe.propose`](/reference/safe/propose/#behavior) and `Tx.submit` then give the handle.
 
 The class is no Schema: [`Err.schema(SafeQueue.Error)`](/reference/err/schema/) is its Schema.
