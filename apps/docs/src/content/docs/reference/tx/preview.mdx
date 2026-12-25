@@ -307,7 +307,7 @@ contract from the first call on. There is no `method`: `eth_simulateV1` is the o
   burns its gas stops at a million: that token is in `unread`.
 - **All reads share the gas the node gives one request.** Tokens that burn a million each may take
   it all, and the preview then fails: it never takes a read that had no gas for an answer.
-- **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`. More are made to find [a call that takes all the gas](/reference/tx/simulate/#behavior), and for the gas limits on a chain that runs the Glamsterdam fork: [one or a few](/reference/tx/simulate/#under-the-hood).
+- **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`. More are made to find [a call that takes all the gas](/reference/tx/simulate/#behavior), and for the gas limits on a chain that runs the Glamsterdam fork: [one for most calls, and 12 at most](/reference/tx/simulate/#under-the-hood).
 - **A fee is in no balance.** Some nodes, such as those of Mantle and Katana, give back in a simulation
   fees that they never took. The calls are then asked a second time, and ether is told from its
   transfers.

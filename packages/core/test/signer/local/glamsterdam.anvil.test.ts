@@ -125,24 +125,35 @@ anvil(
       }).pipe(Effect.provide(Alice)),
     );
 
-    it.effect(
-      "a call that looks at the gas it has keeps the first limit it went through with",
-      () =>
-        Effect.gen(function* () {
-          const contract = yield* deploy(burns(yield* deploy(Burner)));
-          const calls = [probe(contract, "0x"), pay(bob.address)];
-          const counter = Counting.make();
-          const { gas } = yield* Tx.simulate(calls, {
-            from: alice.address,
-            method: "simulateV1",
-          }).pipe(counter.provide);
-          const [first] = simulatedGas(counter.requests)[1]!;
-          // that limit, and the margin
-          assert.strictEqual(first, 232_057n);
-          assert.deepStrictEqual(gas, [278_469n, 31_500n]);
-          // doubled from there to the 30,000,000 of the block, and not once more
-          assert.isAtMost(counter.count("eth_simulateV1"), 10);
-        }).pipe(Effect.provide(Alice)),
+    it.effect("a call that looks at the gas it has is tried once", () =>
+      Effect.gen(function* () {
+        const contract = yield* deploy(burns(yield* deploy(Burner)));
+        const calls = [probe(contract, "0x"), pay(bob.address)];
+        const counter = Counting.make();
+        const options = { from: alice.address, method: "simulateV1" } as const;
+        const { gas } = yield* Tx.simulate(calls, options).pipe(counter.provide);
+        const [first] = simulatedGas(counter.requests)[1]!;
+        assert.strictEqual(first, 232_057n);
+        // that limit, and the margin
+        assert.deepStrictEqual(gas, [278_469n, 31_500n]);
+        assert.strictEqual(counter.count("eth_simulateV1"), 2);
+      }).pipe(Effect.provide(Alice)),
+    );
+
+    it.effect("a pending block has no hash to be found by: the tries name it as it was given", () =>
+      Effect.gen(function* () {
+        const to = yield* deploy(TakesBack);
+        const calls = [
+          { to, data: "0x" },
+          { to: bob.address, value: 1n },
+        ] as const;
+        const { gas } = yield* Tx.simulate(calls, {
+          from: alice.address,
+          method: "simulateV1",
+          block: "pending",
+        });
+        assert.deepStrictEqual(gas, [ROOM, 31_500n]);
+      }).pipe(Effect.provide(Alice)),
     );
 
     it.effect(
@@ -305,21 +316,40 @@ anvil(
         }).pipe(Effect.provide(Alice)),
     );
 
-    it.effect("a node that measures once and refuses to try the limits changes nothing", () =>
+    it.effect("a node that refuses to try the limits stops the send, with what it says", () =>
       Effect.gen(function* () {
-        let asked = 0;
-        const once = Effect.updateService(Transport.Transport, (inner) =>
-          Transport.Transport.of({
-            request: (method, params) =>
-              method === "eth_simulateV1" && ++asked > 1
-                ? Effect.fail(RpcError.fromWire({ code: -32000, message: "too much gas" }))
-                : inner.request(method, params),
-          }),
-        );
-        const pending = yield* sent(alice.address, [pay(bob.address), pay(bob.address)]).pipe(once);
-        assert.strictEqual(asked, 2);
-        const limits = (yield* transactions(pending)).map(({ gas }) => gas);
-        assert.deepStrictEqual(limits, [31_500n, 31_500n]);
+        const contract = yield* deploy(TakesBack);
+        const calls = [pay(bob.address), probe(contract, "0x")];
+        // at the first try, and once a limit was seen to be short
+        for (const from of [2, 3]) {
+          let asked = 0;
+          const refusing = Effect.updateService(Transport.Transport, (inner) =>
+            Transport.Transport.of({
+              request: (method, params) =>
+                method === "eth_simulateV1" && ++asked >= from
+                  ? Effect.fail(RpcError.fromWire({ code: -32005, message: "too many requests" }))
+                  : inner.request(method, params),
+            }),
+          );
+          const counter = Counting.make();
+          const refused = yield* sent(alice.address, calls).pipe(
+            refusing,
+            counter.provide,
+            Effect.flip,
+          );
+          assert.strictEqual(refused.message, "too many requests");
+          assert.strictEqual(asked, from);
+          assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+
+          asked = 0;
+          const options = { from: alice.address, method: "simulateV1" } as const;
+          const list = [
+            { to: bob.address, value: 1n },
+            { to: contract, data: "0x" },
+          ] as const;
+          const error = yield* Tx.simulate(list, options).pipe(refusing, Effect.flip);
+          assert.strictEqual(error.message, "too many requests");
+        }
       }).pipe(Effect.provide(Alice)),
     );
 

@@ -34,12 +34,13 @@ interface Between extends Pick<Answer, "outcomes"> {
   /** Nothing when a call burnt the gas of the block. */
   readonly after: Outcome | undefined;
   /**
-   * The gas limit of each call, and what each did with it. More requests since Glamsterdam: the
-   * last thing to ask, once nothing else is wanted of the calls.
+   * The gas limit of each call, and what each did with it. More requests since Glamsterdam, and the
+   * failure of the node when it does not answer them: the last thing to ask, once nothing else is
+   * wanted of the calls.
    */
   readonly limits: Effect.Effect<
     Pick<Answer, "outcomes"> & { readonly gas: ReadonlyArray<bigint> },
-    never,
+    Error,
     Transport
   >;
 }
@@ -63,10 +64,10 @@ export const between: (
   const on = {
     ...(blockOverride && { blockOverrides: blockOverride }),
     ...(stateOverride && { stateOverrides: stateOverride }),
+    ...(traceTransfers && { traceTransfers }),
   };
   const asked = {
     ...on,
-    ...(traceTransfers && { traceTransfers }),
     calls: [...beside, ...requests, ...beside],
   };
   const simulated = yield* OneBlock.run(asked, block).pipe(

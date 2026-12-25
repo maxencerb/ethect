@@ -360,7 +360,7 @@ const asAnAccount = (
 
 | The method | `"override"` | `"simulateV1"` |
 | --- | --- | --- |
-| Request | one `eth_call` | one `eth_simulateV1`, and one more or a few on a chain that runs the Glamsterdam fork |
+| Request | one `eth_call` | one `eth_simulateV1`. On a chain that runs the Glamsterdam fork, [two for most calls, and 13 at most](#under-the-hood) |
 | How | the code of an executor is placed on the sender for the call. It runs the calls | each call is a transaction of a block the node makes up |
 | Picked | for a sender without code | for a sender with code, when the node refuses the override, or when a call creates a contract |
 | The sender, during the calls | has code, 386 bytes | is the account it is |
@@ -548,5 +548,14 @@ what each call used.
 
 On a chain that runs the Glamsterdam fork, the calls are simulated again with these limits, on the
 same block. A call that fills a slot and empties it gets that gas back, so it needs far more than it
-uses. Its limit is doubled and tried again, up to what the block has left. Most calls need one more
-request.
+uses. Each limit that falls short is doubled and tried again, up to what the block has left.
+
+| `eth_simulateV1` on that chain | Requests |
+| --- | --- |
+| most calls: the first limits are enough | 2 |
+| a call that needs 1,000,000 gas and uses 90,000 | 5 |
+| the most, where a block has 200,000,000 gas | 13 |
+
+A node that refuses one of them ends the simulation with what it says: no limit is known to be enough
+then. One that does not have the block yet is asked again for 1.5 seconds. Several servers may be
+behind one address.

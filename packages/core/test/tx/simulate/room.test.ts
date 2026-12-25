@@ -1,6 +1,7 @@
 /** How the limits of simulated calls are found, on a node that is made up: what it asks, and when it stops. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { RpcError, Transport, Tx } from "../../../src/index.ts";
 import type { Address, Hex } from "../../../src/index.ts";
 import type { Made } from "../../../src/internal/oneBlock.ts";
@@ -21,20 +22,46 @@ const needs =
   (gas) =>
     gas < need ? undefined : used;
 
+const LOG = {
+  address: to,
+  topics: [],
+  data: "0x",
+  blockHash: HASH,
+  blockNumber: "0x2",
+  transactionHash: HASH,
+  transactionIndex: "0x0",
+  logIndex: "0x0",
+  removed: false,
+};
+
 const wire = (value: bigint) => `0x${value.toString(16)}`;
 
 /**
  * Finds the limits of made-up calls. `refuses` says from which try on the node answers with an
- * error, `forgets` from which one it leaves the last call out.
+ * error, and `until` which one it answers again, `said` in which words, `forgets` from which try it
+ * leaves the last call out, and `logs` how many a call writes with this much gas.
  */
 const finding = Effect.fnUntraced(function* (
   models: ReadonlyArray<Model>,
   {
     fork = true,
     refuses = Infinity,
+    until = Infinity,
+    said = "too many requests",
     forgets = Infinity,
     block = BLOCK,
-  }: { fork?: boolean; refuses?: number; forgets?: number; block?: bigint } = {},
+    logs = () => 0,
+    maxUsedGas,
+  }: {
+    fork?: boolean;
+    refuses?: number;
+    until?: number;
+    said?: string;
+    forgets?: number;
+    block?: bigint;
+    logs?: (gas: bigint) => number;
+    maxUsedGas?: bigint;
+  } = {},
 ) {
   const counter = Counting.make();
   const tried: Array<ReadonlyArray<bigint>> = [];
@@ -46,7 +73,7 @@ const finding = Effect.fnUntraced(function* (
         status: failed ? "0x0" : "0x1",
         returnData: failed ? "0xdead" : "0x",
         gasUsed: wire(failed ? used.reverts : used),
-        logs: [],
+        logs: failed ? [] : Array.from({ length: logs(gas[index]!) }, () => LOG),
         ...(failed && {
           error: { code: 3, message: "execution reverted", data: "0xdead" },
         }),
@@ -82,8 +109,8 @@ const finding = Effect.fnUntraced(function* (
         const [{ blockStateCalls }] = params as [any];
         const gas = blockStateCalls[0].calls.map(({ gas }: { gas: Hex.Hex }) => BigInt(gas));
         tried.push(gas);
-        return tried.length >= refuses
-          ? Effect.fail(RpcError.fromWire({ code: -38015, message: "block gas limit reached" }))
+        return tried.length >= refuses && tried.length < until
+          ? Effect.fail(RpcError.fromWire({ code: -32000, message: said }))
           : Effect.succeed([
               { ...header, calls: run(gas).slice(0, tried.length >= forgets ? -1 : undefined) },
             ]);
@@ -93,10 +120,11 @@ const finding = Effect.fnUntraced(function* (
     status: "success",
     returnData: "0x",
     gasUsed: model(block) as bigint,
-    logs: [],
+    logs: Array.from({ length: logs(block) }, () => LOG),
+    ...(maxUsedGas !== undefined && { maxUsedGas }),
   }));
   const answered = {
-    on: PARENT,
+    on: { blockHash: PARENT },
     gasLimit: block,
     ...(fork && { blockAccessListHash: HASH }),
     calls,
@@ -167,16 +195,16 @@ describe("the room of simulated calls", () => {
         needs(10_000_000n, 10_000_000n),
         needs(45_000_000n, 4_000_000n),
       ]);
-      assert.deepStrictEqual(tried.at(-1), [12_500_000n, 50_000_000n]);
+      assert.deepStrictEqual(tried.at(-1), [12_500_000n, 47_500_000n]);
       assert.strictEqual(tried.length, 5);
       // alone in its block, it may have more
-      assert.deepStrictEqual(limits, [15_000_000n, 60_000_000n]);
+      assert.deepStrictEqual(limits, [15_000_000n, 57_000_000n]);
       // nor is the first one tried
       const large = yield* finding([
         needs(10_000_000n, 10_000_000n),
         needs(45_000_000n, 45_000_000n),
       ]);
-      assert.deepStrictEqual(large.tried, [[12_500_000n, 50_000_000n]]);
+      assert.deepStrictEqual(large.tried, [[12_500_000n, 47_500_000n]]);
     }),
   );
 
@@ -192,31 +220,56 @@ describe("the room of simulated calls", () => {
     }),
   );
 
-  it.effect("a call that looks at its gas keeps the first limits all went through with", () =>
+  it.effect("a call that looks at its gas is not raised, not even for the need of another", () =>
     Effect.gen(function* () {
       const looks: Model = (gas) => 30_000n + (gas < 2n ** 24n ? gas : 2n ** 24n) / 100n;
-      const { limits, tried } = yield* finding([looks, needs(150_000n, 50_000n)]);
-      // the other one had room from the second try on
-      assert.deepStrictEqual(limits[1], 240_000n);
-      assert.deepStrictEqual(limits[0], (tried[1]![0]! * 12n) / 10n);
-      assert.isAbove(tried.length, 2);
-      assert.isBelow(tried.length, 9);
+      const { limits, tried } = yield* finding([looks, needs(700_000n, 80_000n)]);
+      assert.deepStrictEqual(
+        tried.map(([, gas]) => gas),
+        [100_000n, 200_000n, 400_000n, 800_000n],
+      );
+      assert.strictEqual(new Set(tried.map(([gas]) => gas)).size, 1);
+      // half as much again as it used with no limit
+      assert.deepStrictEqual(limits, [((looks(BLOCK) as bigint) * 3n) / 2n, 960_000n]);
+      const alone = yield* finding([looks]);
+      assert.strictEqual(alone.tried.length, 1);
     }),
   );
 
-  it.effect("a call that uses less with less gas, and as much with more, gets what it needs", () =>
+  it.effect("a call that uses less and says less is raised until it says as much", () =>
     Effect.gen(function* () {
-      // a loop that stops early when little gas is left
-      const { limits } = yield* finding([(gas) => (gas < 300_000n ? 40_000n : 80_000n)]);
+      // it goes through, and leaves out what it has no gas for
+      const stops: Model = (gas) => (gas < 300_000n ? 40_000n : 80_000n);
+      const { limits } = yield* finding([stops], { logs: (gas) => (gas < 300_000n ? 1 : 2) });
       assert.deepStrictEqual(limits, [480_000n]);
     }),
   );
 
-  it.effect("a call that never does the same keeps the first limit it went through with", () =>
+  it.effect("a call that never does the same goes out with all there is", () =>
     Effect.gen(function* () {
-      const never: Model = (gas) => (gas < 150_000n ? undefined : gas < BLOCK ? 70_000n : 80_000n);
+      const never: Model = (gas) => (gas < BLOCK ? 90_000n : 80_000n);
       const { limits } = yield* finding([needs(10_000_000n, 10_000_000n), never]);
-      assert.deepStrictEqual(limits, [15_000_000n, 240_000n]);
+      // what the first one leaves of the block, and the margin
+      assert.deepStrictEqual(limits, [15_000_000n, ((BLOCK - 12_500_000n) * 6n) / 5n]);
+    }),
+  );
+
+  it.effect("a call that is short late takes no round more than the others", () =>
+    Effect.gen(function* () {
+      for (const [block, most] of [
+        [60_000_000n, 11],
+        [200_000_000n, 12],
+      ] as const) {
+        // the second one has nothing to do until the first one goes through
+        let done = false;
+        const first: Model = (gas) => {
+          done = gas >= 12_000_000n;
+          return done ? 30_000n : undefined;
+        };
+        const second: Model = (gas) => (done && gas < block - 40_000n ? undefined : 30_000n);
+        const { tried } = yield* finding([first, second], { block });
+        assert.strictEqual(tried.length, most);
+      }
     }),
   );
 
@@ -239,19 +292,54 @@ describe("the room of simulated calls", () => {
     }),
   );
 
-  it.effect("a node that refuses a try leaves the first limits, whenever it does", () =>
+  it.effect("what the calls before took of the block is counted before the refund", () =>
+    Effect.gen(function* () {
+      const calls = [needs(1_000_000n, 1_000_000n), needs(58_000_000n, 1_000_000n)];
+      // at most a fifth is given back
+      const { tried } = yield* finding(calls);
+      assert.deepStrictEqual(tried.at(-1), [1_250_000n, BLOCK - 1_250_000n]);
+      // or what the node says
+      const said = yield* finding(calls, { maxUsedGas: 1_100_000n });
+      assert.deepStrictEqual(said.tried.at(-1), [1_250_000n, BLOCK - 1_100_000n]);
+    }),
+  );
+
+  it.effect("a node that refuses a try is what it fails with, whenever it does", () =>
     Effect.gen(function* () {
       const calls = [plain, needs(900_000n, 90_000n)];
       for (const refuses of [1, 2, 3]) {
-        const { limits, tried } = yield* finding(calls, { refuses });
-        assert.deepStrictEqual(limits, [31_500n, 135_000n]);
-        assert.strictEqual(tried.length, refuses);
+        const error = yield* Effect.flip(finding(calls, { refuses }));
+        assert.strictEqual(error._tag, "RpcError");
+        assert.strictEqual(error.message, "too many requests");
       }
       // nor does an answer with a call less say anything
       for (const forgets of [1, 2]) {
-        const { limits } = yield* finding(calls, { forgets });
-        assert.deepStrictEqual(limits, [31_500n, 135_000n]);
+        const error = yield* Effect.flip(finding(calls, { forgets }));
+        assert.strictEqual(error._tag, "TransportError");
+        assert.include(error.message, "answers for 1 of them");
       }
     }),
   );
+
+  for (const said of [
+    "header not found",
+    "header for hash not found",
+    `block not found: hash ${PARENT}`,
+  ]) {
+    it.effect(`a server without the block is asked again: ${said}`, () =>
+      Effect.gen(function* () {
+        const calls = [plain, needs(150_000n, 90_000n)];
+        const looking = yield* Effect.forkChild(finding(calls, { said, refuses: 2, until: 4 }));
+        yield* TestClock.adjust("300 millis");
+        const { limits, tried } = yield* Fiber.join(looking);
+        assert.deepStrictEqual(limits, [31_500n, 270_000n]);
+        // two that were refused
+        assert.strictEqual(tried.length, 4);
+        // and a second and a half at most
+        const waiting = yield* Effect.forkChild(Effect.flip(finding(calls, { said, refuses: 1 })));
+        yield* TestClock.adjust("1500 millis");
+        assert.strictEqual((yield* Fiber.join(waiting)).message, said);
+      }),
+    );
+  }
 });
