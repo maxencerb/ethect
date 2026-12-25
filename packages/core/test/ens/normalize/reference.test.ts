@@ -2,10 +2,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { ens_emoji, nfc as referenceNfc, nfd as referenceNfd } from "@adraffy/ens-normalize";
 import { read } from "../../../scripts/ens-data.ts";
 import { nfc, nfd } from "../../../src/ens/normalize/forms.ts";
+import { cases } from "../../harness/night.ts";
 import { agrees } from "./reference.ts";
 
 // Names nobody wrote, against the reference implementation: the same normal form, or the same
 // reason. `@adraffy/ens-normalize` is a dev dependency for this only.
+//
+// By day a few of them, beside the 38,613 names of the validation set (`vectors.test.ts`).
 
 /** A generator of numbers that gives the same ones on every run (mulberry32). */
 const seeded = (seed: number) => () => {
@@ -62,10 +65,10 @@ const pieces = (random: () => number): ReadonlyArray<() => ReadonlyArray<number>
 };
 
 describe("names nobody wrote", () => {
-  it("fifty thousand generated names: the same answer as the reference", () => {
+  it("generated names: the same answer as the reference", () => {
     const random = seeded(15);
     const wrong: Array<ReadonlyArray<string>> = [];
-    for (let count = 0; count < 50_000; count++) {
+    for (let count = 0; count < cases({ day: 2_000, night: 50_000 }); count++) {
       const from = pieces(random);
       const length = 1 + Math.floor(random() * 12);
       const codePoints = Array.from({ length }, () => from[Math.floor(random() * from.length)]!());
@@ -75,13 +78,15 @@ describe("names nobody wrote", () => {
     assert.deepStrictEqual(wrong, []);
   });
 
-  // 2.2 million names through both: eight seconds on a laptop, three times that on a CI runner
+  // At night 2.2 million names through both: eight seconds on a laptop. By day one code point in
+  // 97, a prime, so that no script or block is always missed the same way.
   it(
-    "every code point, alone and between two letters: the same answer as the reference",
+    "code points, alone and between two letters: the same answer as the reference",
     { timeout: 120_000 },
     () => {
+      const step = cases({ day: 97, night: 1 });
       const wrong: Array<string> = [];
-      for (let codePoint = 0; codePoint < 0x110000; codePoint++) {
+      for (let codePoint = 0; codePoint < 0x110000; codePoint += step) {
         const character = String.fromCodePoint(codePoint);
         for (const name of [character, `a${character}b`]) {
           if (!agrees(name)) wrong.push(codePoint.toString(16));
@@ -102,11 +107,11 @@ describe("names nobody wrote", () => {
     assert.deepStrictEqual(wrong, []);
   });
 
-  it("ten thousand generated texts: the same forms as the reference", () => {
+  it("generated texts: the same forms as the reference", () => {
     const random = seeded(17);
     const from = pieces(random);
     const wrong: Array<ReadonlyArray<number>> = [];
-    for (let count = 0; count < 10_000; count++) {
+    for (let count = 0; count < cases({ day: 1_000, night: 10_000 }); count++) {
       const length = 1 + Math.floor(random() * 20);
       const text = Array.from({ length }, () => from[Math.floor(random() * from.length)]!()).flat();
       const same =
