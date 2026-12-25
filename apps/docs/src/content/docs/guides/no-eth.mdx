@@ -47,11 +47,11 @@ export const pay = (sponsor: string) =>
 **An account with a passkey.** They have no wallet, and your app gives them an account. `accountOf` is the one of
 [Pay with a passkey](/guides/smart-accounts/#1-define).
 
-```ts title="passkey.ts" uses="guides/smart-accounts/account.ts"
+```ts title="passkey.ts" uses="guides/smart-accounts/smart-account.ts"
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import type { Passkey } from "@ethect/core/erc4337";
-import { accountOf } from "./account";
+import { accountOf } from "./smart-account";
 import { payment } from "./payment";
 
 export const pay = (passkey: Passkey.Credential) =>

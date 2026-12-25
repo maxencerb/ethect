@@ -22,7 +22,18 @@ import { chain } from "../erc4337/delegated.ts";
 import { ether, key } from "../erc4337/kit.ts";
 import { page } from "../harness/browser.ts";
 import { browser } from "./browser.ts";
-import { edited, guide, paid, type Post, served, SHOP, USDC, usdc, World } from "./gasless.ts";
+import {
+  edited,
+  guide,
+  paid,
+  type Post,
+  route,
+  served,
+  SHOP,
+  USDC,
+  usdc,
+  World,
+} from "./gasless.ts";
 
 // The programs of `guides/no-eth`, taken from the page. The wallet that takes a paymaster is a
 // smart account that asks the URL it is given, as ERC-7677 has it.
@@ -273,11 +284,11 @@ it.live("somebody with no wallet: an account with a passkey pays, and never has 
     const { address } = yield* SmartAccount.coinbasePasskey(passkey);
     vi.stubGlobal("accountOfSession", async () => address);
     // the account and its route are those of the guide this page sends to
-    const { POST } = yield* guide<Guide>("guides/smart-accounts", "gas.ts", "policy.ts");
+    const { POST } = yield* route<Guide>();
     routes["/api/gas"] = POST;
     const { pay } = yield* guide<{
       readonly pay: (passkey: Passkey.Credential) => Effect.Effect<Receipt.Receipt, unknown>;
-    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/account.ts", "passkey.ts");
+    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/smart-account.ts", "passkey.ts");
     yield* paid(address, 100n * USD);
 
     const receipt = yield* pay(passkey);
