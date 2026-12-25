@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { anvil, mainnet } from "../../src/chains.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -134,7 +136,7 @@ describe("what is given for a URL", () => {
   ] as const)("says what to write, before anything is sent: %s", ([, given, message]) =>
     Effect.gen(function* () {
       const page = BrowserFetch.make(onMainnet);
-      const needs = page.layer;
+      const needs = Layer.merge(page.layer, Socket.layerWebSocketConstructorGlobal);
       const alone = Eth.chainId().pipe(
         Effect.provide(Transport.layer(given).pipe(Layer.provide(needs))),
         Effect.flip,
@@ -191,7 +193,7 @@ describe("what is given for a URL", () => {
     // the condition is a chain, with a transport or without
     const layer: Layer.Layer<Transport.Transport, Transport.UnknownChain> = Transport.bare(
       maybe ? mainnet.pipe(Transport.http(maybe)) : mainnet,
-    );
+    ).pipe(Layer.provide(FetchHttpClient.layer));
     assert.isTrue(Layer.isLayer(layer));
   });
 });

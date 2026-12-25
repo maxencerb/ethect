@@ -36,7 +36,9 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { type Ask, asking } from "../internal/fetch.ts";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { type Ask, asking } from "../internal/client.ts";
 import { failureOf } from "../internal/rejection.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
 import { type Failure, internal, Refused, rejected, unopened, unsent } from "./failures.ts";
@@ -170,12 +172,8 @@ const cutting = Effect.fnUntraced(
   function* (ask: Ask): Effect.fn.Return<string | undefined, unknown> {
     const here = globalThis.location as Location | undefined;
     if (here === undefined) return undefined;
-    const said = yield* ask(
-      `${here.origin}${here.pathname}`,
-      { method: "HEAD" },
-      async ({ headers }) => headers.get("cross-origin-opener-policy"),
-    );
-    const policy = (said ?? "").split(";")[0]!.trim();
+    const { headers } = yield* ask(HttpClientRequest.head(`${here.origin}${here.pathname}`));
+    const policy = (headers["cross-origin-opener-policy"] ?? "").split(";")[0]!.trim();
     return sharing.includes(policy) ? undefined : policy;
   },
   Effect.timeoutOption(HEADERS),
@@ -187,9 +185,10 @@ export const make = Effect.fnUntraced(function* (options: {
   readonly url: string;
   readonly app: Protocol.App;
   readonly loadTimeout: Duration.Input;
-}): Effect.fn.Return<Windows, never, Popup | Scope.Scope> {
+}): Effect.fn.Return<Windows, never, Popup | HttpClient.HttpClient | Scope.Scope> {
   const popup = yield* Popup;
-  const ask = yield* asking();
+  // its own server may send the page to another address of its own
+  const ask = yield* asking((given) => given);
   const scope = yield* Effect.scope;
   const blocked = yield* SubscriptionRef.make(Option.none<Blocked>());
   let listeners = 0;

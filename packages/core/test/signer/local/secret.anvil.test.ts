@@ -2,6 +2,7 @@ import { inspect } from "node:util";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Redacted, Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import { Signer, SignOnly, Transport } from "../../../src/index.ts";
 import { Anvil } from "../../../src/rpc.ts";
@@ -169,7 +170,7 @@ describe("the key of a local signer stays secret", () => {
           assert.strictEqual(seen.error._tag, "TransportError");
           assertSealed(seen);
         }
-      }).pipe(Effect.provide([transport, Holder]));
+      }).pipe(Effect.provide([transport, Holder]), Effect.provide(FetchHttpClient.layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

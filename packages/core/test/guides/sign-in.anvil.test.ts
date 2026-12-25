@@ -2,6 +2,7 @@ import { assert, vi } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema } from "effect";
 import { Redis } from "effect/persistence/Redis";
 import { TestClock } from "effect/testing";
+import { FetchHttpClient } from "effect/http";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Address, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
@@ -25,7 +26,9 @@ const location = { host: "app.example.com", origin: "https://app.example.com" };
 const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.Nonces.memory()) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
-    const Server = Layer.merge(nonces, Transport.layer(local.pipe(Transport.http(httpUrl))));
+    const Server = Layer.merge(nonces, Transport.layer(local.pipe(Transport.http(httpUrl)))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
     const runtime = ManagedRuntime.make(Server);
     yield* Effect.addFinalizer(() => runtime.disposeEffect);
 
@@ -474,7 +477,7 @@ anvil("guides/sign-in", (it) => {
       const Nodes = Transport.chains([
         mainnet.pipe(Transport.http("http://127.0.0.1:1")),
         local.pipe(Transport.http(httpUrl)),
-      ]);
+      ]).pipe(Layer.provide(FetchHttpClient.layer));
       const { app } = yield* page();
       yield* Effect.gen(function* () {
         const nonce = yield* Siwe.nonce;

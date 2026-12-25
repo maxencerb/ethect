@@ -5,6 +5,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Address from "@ethect/core/Address";
 import * as Chain from "@ethect/core/Chain";
@@ -45,7 +46,7 @@ const node = Layer.effect(Anvil)(
 /** The node, as the only chain of the app and of the wallet. */
 const chains = Layer.unwrap(
   Anvil.useSync((anvil) => Layer.merge(Transport.layer(anvil), Transport.chains([anvil]))),
-).pipe(Layer.provideMerge(node));
+).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(node));
 
 const sides = Layer.unwrap(
   Anvil.useSync((anvil) =>
@@ -180,6 +181,7 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
         const inOtherTab = pay.pipe(
           Effect.provide(Signer.privateKey(KEY)),
           Effect.provide(Layer.fresh(Transport.layer(anvil))),
+          Effect.provide(FetchHttpClient.layer),
         );
         yield* Effect.acquireRelease(AnvilRpc.setAutomine(false), () =>
           Effect.ignore(AnvilRpc.setAutomine(true)),

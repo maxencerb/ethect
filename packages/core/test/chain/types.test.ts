@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Context, type Duration, Effect, Layer, type Pipeable, type Result, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
@@ -50,7 +51,7 @@ describe("types of blocks and chains", () => {
     const Chains = Transport.chains([
       mainnet.pipe(Transport.http("https://mainnet.example")),
       base.pipe(Transport.http("https://base.example")),
-    ]);
+    ]).pipe(Layer.provide(FetchHttpClient.layer));
     expectTypeOf(Chains).toEqualTypeOf<Layer.Layer<Transport.Chains | Call.Reader>>();
 
     const read = Eth.chainId();

@@ -1,4 +1,5 @@
 import { Context, Duration, Effect, Layer, LayerMap, Option, Stream } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import { reader as batched } from "../call/batching/reader.ts";
 import { complete } from "../call/complete.ts";
@@ -34,7 +35,7 @@ export class Chains extends Context.Service<
  * public URL. A chain with no public URL has no node. Its transport is the one that fails to
  * be built, with `TransportUnknownChain`: `layer` and `chains` say so when the chain is used.
  */
-export const publicly = (chain: Chain.Any): Connected => {
+export const publicly = (chain: Chain.Any): Connected<HttpClient.HttpClient> => {
   const [url] = chain.rpc.http;
   if (url !== undefined) return Http.publicly(url)(chain);
   return nowhere(
@@ -133,9 +134,17 @@ export const bare = <const Entry extends Chain.Chain | Connected<any, any>>(
 const reads = Layer.succeed(Reader)(complete(batched));
 
 /**
- * Layer: one chain and its node, `Transport.layer(mainnet.pipe(Transport.http(url)))`. With no URL,
- * `Transport.layer(mainnet)` asks a public node that somebody else runs, the first of
- * `mainnet.rpc.http`: it takes few requests, and it is for trying something.
+ * Layer: one chain and its node.
+ *
+ * ```ts
+ * const Node = Transport.layer(mainnet.pipe(Transport.http(url))).pipe(
+ *   Layer.provide(FetchHttpClient.layer),
+ * );
+ * ```
+ *
+ * With no URL, `Transport.layer(mainnet)` asks a public node that somebody else runs, the first of
+ * `mainnet.rpc.http`: it takes few requests, and it is for trying something. It needs an
+ * `HttpClient` too.
  *
  * It is `Transport.bare` and the reader that batches: a call run as an effect,
  * `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs want.
@@ -153,7 +162,8 @@ export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
  * Layer: every chain of an app, and the reader that batches. A chain given with no URL asks a public
  * node that somebody else runs, the first of its `rpc.http`. Each transport is built the first time its chain
  * is used, and kept: its node is asked `eth_chainId` with its first request. Of two entries with
- * one id, the last is the chain. `Transport.on(chain)` picks the chain of what it is piped on.
+ * one id, the last is the chain. `Transport.on(chain)` picks the chain of what it is piped on. It
+ * needs what its transports need: an `HttpClient` for those over HTTP.
  */
 export const chains = <const Entries extends ReadonlyArray<Chain.Chain | Connected<any, any>>>(
   entries: Entries,

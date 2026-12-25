@@ -4,6 +4,8 @@
  * that the suite has in `programs/` are read from there.
  */
 import { Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import {
   Address,
   Connection,
@@ -36,33 +38,53 @@ const wrapSubscriptions = () =>
 
 const http = () => mainnet.pipe(Transport.http(URL));
 
-export const httpAlone = () => balance(Transport.bare(http()));
+export const httpAlone = () =>
+  balance(Transport.bare(http()).pipe(Layer.provide(FetchHttpClient.layer)));
 export const httpFallback = () =>
   balance(
     Transport.bare(
       mainnet.pipe(Transport.fallback([Transport.http(URL), Transport.http(`${URL}/2`)])),
+    ).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
+export const httpWrap = () =>
+  balance(Transport.bare(http().pipe(wrap())).pipe(Layer.provide(FetchHttpClient.layer)));
+export const httpMeasured = () =>
+  balance(
+    Transport.bare(http().pipe(Transport.measured)).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
+export const httpWrapSubscriptions = () =>
+  balance(
+    Transport.bare(http().pipe(wrapSubscriptions())).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
+export const httpMeasuredSubscriptions = () =>
+  balance(
+    Transport.bare(http().pipe(Transport.measuredSubscriptions)).pipe(
+      Layer.provide(FetchHttpClient.layer),
     ),
   );
-export const httpWrap = () => balance(Transport.bare(http().pipe(wrap())));
-export const httpMeasured = () => balance(Transport.bare(http().pipe(Transport.measured)));
-export const httpWrapSubscriptions = () =>
-  balance(Transport.bare(http().pipe(wrapSubscriptions())));
-export const httpMeasuredSubscriptions = () =>
-  balance(Transport.bare(http().pipe(Transport.measuredSubscriptions)));
 
 // The same request over a WebSocket.
 
 const ws = () => mainnet.pipe(Transport.webSocket(WSS));
 
-export const socketAlone = () => balance(Transport.bare(ws()));
+export const socketAlone = () =>
+  balance(Transport.bare(ws()).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)));
 export const socketWrapSubscriptions = () =>
-  balance(Transport.bare(ws().pipe(wrapSubscriptions())));
+  balance(
+    Transport.bare(ws().pipe(wrapSubscriptions())).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
+  );
 export const socketMeasuredSubscriptions = () =>
-  balance(Transport.bare(ws().pipe(Transport.measuredSubscriptions)));
+  balance(
+    Transport.bare(ws().pipe(Transport.measuredSubscriptions)).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
+  );
 
 // One message signed with a key that could send.
 
-const node = () => Transport.layer(http());
+const node = () => Transport.layer(http()).pipe(Layer.provide(FetchHttpClient.layer));
 const signed = (signer: Layer.Layer<Signer.Signer, unknown, never>) =>
   Signer.signMessage(MESSAGE).pipe(Effect.provide(signer), Effect.runPromise);
 

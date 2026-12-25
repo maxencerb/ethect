@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
 import { EntryPoint, Passkey, Paymaster, SmartAccount } from "../../src/erc4337.ts";
@@ -84,6 +85,7 @@ const Sponsored = Effect.gen(function* () {
           const service = base.pipe(Transport.http(capabilities.paymasterService.url));
           const Mine = SmartAccount.sponsored(Account).pipe(
             Layer.provide(Paymaster.layer(service)),
+            Layer.provide(FetchHttpClient.layer),
           );
           const pending = yield* Tx.submit(
             calls.map(({ to, data }) => ({ to: Address.makeUnsafe(to), data })),

@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import {
   Abi,
@@ -239,7 +240,9 @@ anvil("guides/fast-sending", (it) => {
       const node = yield* AnvilNode.AnvilNode;
       // The relay: another endpoint, which here reaches the same anvil.
       const taken: Array<Hex.Hex> = [];
-      const Relay = Transport.layer(local.pipe(Transport.http(node.httpUrl)));
+      const Relay = Transport.layer(local.pipe(Transport.http(node.httpUrl))).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
 
       /** Signed bytes go to the relay, which is built once. */
       const ViaRelay = Layer.effect(Tx.Broadcast)(

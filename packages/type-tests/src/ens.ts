@@ -10,6 +10,7 @@ import {
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const user: Address.Address;
@@ -19,18 +20,26 @@ type Lookup<A> = Effect.Effect<Option.Option<A>, Failure, Ens.Ens>;
 
 // --- the layer: a transport and a reader of its own ---
 expectType<
-  Same<ReturnType<typeof Ens.layer>, Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader>>
+  Same<
+    ReturnType<typeof Ens.layer>,
+    Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient.HttpClient>
+  >
 >();
 
 export const Names = Ens.layer({
   gateways: { ipfs: "https://ipfs.example", arweave: "https://arweave.example" },
-}).pipe(Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))));
+}).pipe(
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
+  Layer.provide(FetchHttpClient.layer),
+);
 // the transport is built when the layer is: a node on another chain fails there
 expectType<Same<typeof Names, Layer.Layer<Ens.Ens, Transport.UnknownChain>>>();
 
 // another chain's resolver, or a test's
-export const elsewhere = Ens.layer({ resolver: user });
-export const named = Ens.layer({ hosts: ["api.coinbase.com"] });
+export const elsewhere = Ens.layer({ resolver: user }).pipe(Layer.provide(FetchHttpClient.layer));
+export const named = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 // @ts-expect-error a list of hosts, not one
 Ens.layer({ hosts: "api.coinbase.com" });
 

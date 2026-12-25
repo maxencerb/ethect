@@ -17,6 +17,7 @@ const fetch = Node.fetch as unknown as typeof globalThis.fetch;
 export const layers = {
   provider: Transport.layer(mainnet.pipe(Transport.eip1193(Node.provider))),
   http: Transport.layer(mainnet.pipe(Transport.http(URL))).pipe(
+    Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   ),
 };

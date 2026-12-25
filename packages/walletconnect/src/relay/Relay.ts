@@ -15,6 +15,7 @@ import {
   Stream,
 } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
+import type { WebSocketConstructor } from "effect/socket/Socket";
 import type { RelayError } from "./errors.ts";
 import { make as inMemory } from "./memory.ts";
 import { reown as onReown } from "./reown.ts";
@@ -96,15 +97,15 @@ export interface Options {
  * The relay at `url`, as `wss://relay.example.com`. Give one that holds a key as a `Redacted`: then no
  * failure shows it.
  *
- * It is over a WebSocket of the platform, or the one the reference
- * `Transport.WebSocketConstructor` of `@ethect/core` makes. The socket opens for the first topic and closes with the last one,
- * and is opened again when it is lost. The identity this program has at the relay is drawn once,
- * and kept in the `KeyValueStore`.
+ * It opens with the `WebSocketConstructor` in context: `Socket.layerWebSocketConstructorGlobal`
+ * where there is a global `WebSocket`, or the one of your platform. The socket opens for the first
+ * topic and closes with the last one, and is opened again when it is lost. The identity this program
+ * has at the relay is drawn once, and kept in the `KeyValueStore`.
  */
 export const webSocket = (
   url: string | URL | Redacted.Redacted<string>,
   options: Options = {},
-): Layer.Layer<Relay, never, KeyValueStore> =>
+): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> =>
   Layer.effect(Relay)(
     overSocket({
       ...options,
@@ -116,7 +117,7 @@ export const webSocket = (
 /** The relay every existing wallet is on: Reown's. It asks for the id of a project. */
 export const reown = (options: {
   readonly projectId: string;
-}): Layer.Layer<Relay, never, KeyValueStore> =>
+}): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> =>
   onReown({ projectId: options.projectId, keptAs: "walletconnect/relay" });
 
 /** A relay in this process: for tests, and for two sides in one program. */

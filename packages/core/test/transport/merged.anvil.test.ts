@@ -1,5 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Stream } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Block, Call, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -11,11 +13,15 @@ import { anvil } from "../harness/anvil.ts";
 const nowhere = Transport.http("http://127.0.0.1:9");
 
 /** The node of the test, behind what `merge` makes of its two URLs. */
-const over = <R, Provided>(
-  merge: (node: AnvilNode.AnvilNode["Service"]) => Transport.Connector<R, Provided>,
+const over = <Provided>(
+  merge: (
+    node: AnvilNode.AnvilNode["Service"],
+  ) => Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor, Provided>,
   chain = local,
 ) =>
-  Layer.unwrap(Effect.map(AnvilNode.AnvilNode, (node) => Transport.layer(chain.pipe(merge(node)))));
+  Layer.unwrap(
+    Effect.map(AnvilNode.AnvilNode, (node) => Transport.layer(chain.pipe(merge(node)))),
+  ).pipe(Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]));
 
 anvil("several transports as one, against a node", (it) => {
   it.effect("fallback: a node that cannot be reached is passed, and the next one answers", () =>

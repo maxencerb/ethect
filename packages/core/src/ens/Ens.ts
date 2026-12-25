@@ -3,6 +3,7 @@
  * the Universal Resolver, and the calls that write them.
  */
 import { Context, Effect, Layer, Option, Result } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
 import { servers } from "../internal/http.ts";
@@ -240,15 +241,16 @@ export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
 /**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
  *
- * **A lookup also asks the servers a name points to**, with the `fetch` of the platform: a name
+ * **A lookup also asks the servers a name points to**, with the `HttpClient` in context: a name
  * such as `jesse.base.eth` keeps its records on a server its owner chose, and an avatar can be on
- * another. Each sees the name asked for and the IP address. `hosts` names the only ones to ask.
+ * another. Each sees the name asked for, the IP address, and what your client adds to every request,
+ * such as a key. `hosts` names the only ones to ask.
  *
  * Its reads go through the `Call.Reader` it is built with (`Transport.layer` gives one), at the
  * latest block: the read options piped around a lookup do not reach them.
  *
  * ```text
- * service   needs Transport and Call.Reader; gives Ens
+ * service   needs Transport, HttpClient and Call.Reader; gives Ens
  * RPC       eth_call to the Universal Resolver, through the reader. An NFT avatar: also
  *           eth_chainId, and the token's URI read the same way
  * HTTP      a GET or a POST to the gateway an offchain name is kept on, and a GET of the
@@ -271,7 +273,7 @@ export const layer = (
      */
     readonly hosts?: ReadonlyArray<string>;
   } = {},
-): Layer.Layer<Ens, never, Transport.Transport | Call.Reader> =>
+): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader> =>
   Layer.effect(Ens)(
     Effect.gen(function* () {
       // The names have a transport of their own: every read of a lookup is made on it.

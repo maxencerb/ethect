@@ -151,7 +151,7 @@ describe("a chain in the list", () => {
         Effect.provide(Transport.chains([base.pipe(Transport.http("https://mine.base.test"))])),
         Effect.provide(server.layer),
       );
-      assert.deepStrictEqual(server.urls, ["https://mine.base.test", "https://mine.base.test"]);
+      assert.deepStrictEqual(server.urls, ["https://mine.base.test/", "https://mine.base.test/"]);
     }),
   );
 
@@ -195,7 +195,7 @@ describe("a chain in the list", () => {
           assert.isTrue(yield* canPush.pipe(Transport.on(8453)));
         }).pipe(Effect.provide(Chains), Effect.provide(server.layer));
       }
-      assert.isTrue(server.urls.every((url) => url === "https://public.mainnet.test"));
+      assert.isTrue(server.urls.every((url) => url === "https://public.mainnet.test/"));
     }),
   );
 
@@ -259,7 +259,7 @@ describe("Transport.layer", () => {
         Effect.provide(server.layer),
       );
       assert.strictEqual(height, 1n);
-      assert.deepStrictEqual(server.urls, ["https://op.test", "https://op.test"]);
+      assert.deepStrictEqual(server.urls, ["https://op.test/", "https://op.test/"]);
     }),
   );
 

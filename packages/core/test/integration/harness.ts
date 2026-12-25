@@ -4,6 +4,7 @@
  * does not serve from one that fails.
  */
 import { Context, Data, Effect, Layer, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { type Block, Eth, type Method, Web3 } from "../../src/rpc.ts";
 import * as Fixtures from "../harness/fixtures.ts";
@@ -136,7 +137,8 @@ export class Node extends Context.Service<
 }
 
 /** The transport to the node under test, over HTTP. */
-export const Http = (url: string) => counted(alone(Transport.http(url)));
+export const Http = (url: string) =>
+  counted(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer)));
 
 /** The lines of the report, for the end of a run. */
 export const summary = (): string =>

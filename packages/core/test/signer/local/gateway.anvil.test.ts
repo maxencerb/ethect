@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Duration, Effect, Layer } from "effect";
+import type { HttpClient } from "effect/http";
 import { anvil as local } from "../../../src/chains.ts";
 import { Transport, Tx } from "../../../src/index.ts";
 import { AnvilNode } from "../../../src/testing.ts";
@@ -61,7 +62,7 @@ const unknown = Array.from({ length: 5 }, () => error(200, -32000, "a sentence n
 const send = Tx.send(pay(bob.address, 7n));
 
 type Through = readonly [
-  connector: Transport.Connector<never, any>,
+  connector: Transport.Connector<HttpClient.HttpClient, any>,
   hosts: Parameters<typeof servers>[1],
 ];
 

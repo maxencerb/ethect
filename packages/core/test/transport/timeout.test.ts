@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { Socket } from "effect/socket";
 import { Eip1193, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
@@ -61,7 +62,7 @@ const webSocket = (opens: boolean, options?: Transport.SocketOptions) =>
     chain(1).pipe(Transport.webSocket("wss://node.test/k3y", { keepAlive: false, ...options })),
   ).pipe(
     Layer.provide(
-      Layer.succeed(Transport.WebSocketConstructor)(
+      Layer.succeed(Socket.WebSocketConstructor)(
         () => new Silent(opens) as unknown as globalThis.WebSocket,
       ),
     ),

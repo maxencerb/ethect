@@ -93,11 +93,10 @@ type Sent = Array<{ readonly url: string; readonly method: string }>;
 /** The `fetch` of the platform, which notes what is sent. */
 const noting = (sent: Sent) =>
   Layer.succeed(FetchHttpClient.Fetch)((input, init) => {
-    if (typeof init?.body === "string") {
-      for (const { method } of [JSON.parse(init.body)].flat()) {
-        sent.push({ url: input as string, method });
-      }
-    }
+    // a client gives `fetch` a `URL`, and the bytes of what it sends
+    const { origin } = new URL(input as URL);
+    const body = new TextDecoder().decode(init?.body as Uint8Array);
+    for (const { method } of [JSON.parse(body)].flat()) sent.push({ url: origin, method });
     return fetch(input, init);
   });
 
