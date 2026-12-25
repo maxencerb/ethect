@@ -23,7 +23,7 @@ import { TestCoinbase } from "@ethect/core/testing";
 
 A payment the user approves, then one whose popup the browser blocks.
 
-```ts title="coinbase.test.ts" {26-39,47}
+```ts title="coinbase.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -84,7 +84,7 @@ layer(Layer.provideMerge(Http, Node), {
 
 `silent` names requests the user looks at and does not answer. The test can then close the popup.
 
-```ts {10,24}
+```ts
 import { Effect, Fiber } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -116,7 +116,7 @@ const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
 A payment may be approved just before the popup closes. `unlock` after `close` is that user: the
 wallet sends, and the program reads `TxLost`.
 
-```ts {20,23}
+```ts
 import { Effect, Fiber } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { TestCoinbase } from "@ethect/core/testing";
