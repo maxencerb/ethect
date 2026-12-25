@@ -81,7 +81,6 @@ const NOT_YET = new Set([
   "guides/what-wallets-do",
   "guides/your-own-account",
   "walletconnect/guides/relay",
-  "walletconnect/guides/sessions",
   "walletconnect/guides/show-a-request",
   "walletconnect/guides/wallet",
 ]);
