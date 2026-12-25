@@ -4,6 +4,7 @@ import { Signer, TransportError, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { hurriedAnvil as anvil } from "../harness/anvil.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import * as Safes from "../harness/safes.ts";
 import * as Service from "../harness/safeService.ts";
 import { aheadOfTime, quickly } from "../tx/kit.ts";
@@ -184,6 +185,29 @@ anvil("A Safe and the queue of its service", (it) => {
       }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)));
     }).pipe(quickly, Effect.provide(over(service)));
   });
+
+  it.effect(
+    "a queue that does not show it yet has its time, whatever the date of the machine",
+    () => {
+      const service = Service.make(ABC, {
+        before: ({ method }) =>
+          method === "POST" ? new Response("{}", { status: 504 }) : undefined,
+      });
+      return Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+        const date = yield* dateSet;
+        yield* Effect.gen(function* () {
+          const pending = yield* Tx.submit([pay(7n)]);
+          const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
+          for (const [, skew] of ways) {
+            expect(yield* status).toEqual({ _tag: "Pending" });
+            yield* date.by(skew);
+            expect(yield* status).toEqual({ _tag: "Pending" });
+          }
+        }).pipe(date.provide, Effect.provide(safeOf(safe, alice)));
+      }).pipe(quickly, Effect.provide(over(service)));
+    },
+  );
 
   it.effect("asks the service about what it took once a minute, and not at each block", () => {
     const service = Service.make(ABC);

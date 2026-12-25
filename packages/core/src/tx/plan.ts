@@ -27,7 +27,7 @@
  */
 import { Effect } from "effect";
 import { chainId } from "../internal/chainId.ts";
-import type { Calls, Input } from "../internal/calls.ts";
+import { type Calls, type Input, isCalls } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -35,13 +35,10 @@ import { Sender } from "../signer/service.ts";
 import * as Account from "../signer/wallet/account.ts";
 import type * as Transport from "../transport/service.ts";
 import { deployed, looked } from "./contract.ts";
-import { creation, type TxNoContract, TxUnsupported } from "./errors.ts";
+import { creation, readAmong, type TxNoContract, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import type { Fails, PlanOptions, Reverts, Sendable, SendOptions, Step } from "./Tx.ts";
-
-/** Whether several calls were given, and not one. */
-export const isCalls = (input: Input): input is Calls => Array.isArray(input);
 
 /** Who sends, and on which chain: what every step says. */
 export const origin = (
@@ -97,6 +94,8 @@ export const plan: <const I extends Sendable | ReadonlyArray<Sendable>>(
 > = Effect.fnUntraced(function* (input: Input, given?: PlanOptions) {
   const { batch = "auto", from: asked, fields }: SendOptions = merge(yield* Options, given);
   const calls = isCalls(input) ? input : [input];
+  const read = readAmong(calls);
+  if (read !== undefined) return yield* read;
   const { from, chainId } = yield* origin(asked);
   const step = (calls: Calls, atomic: boolean): Step<unknown, unknown> => ({
     _tag: "Calls",

@@ -354,7 +354,7 @@ Send, then wait, to know what you can tell the person:
 
 ```ts title="outcome.ts"
 import { Effect } from "effect";
-import { type Call, Err, Tx } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
 const MAYBE = "This may still go through. Look at your balance first.";
 
@@ -363,7 +363,7 @@ export const outcome = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     // it fails: nothing was sent
     const pending = yield* Tx.submit(calls);
     // it fails: it is over, or nobody knows
-    return yield* Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+    return yield* Tx.wait(pending, { calls }).pipe(
       Effect.as("Done"),
       Effect.catch((error) =>
         Effect.succeed(Tx.isOutcome(error) ? error.message : MAYBE),

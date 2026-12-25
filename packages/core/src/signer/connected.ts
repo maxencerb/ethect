@@ -17,7 +17,7 @@
  * change chain.
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
-import { leaves } from "../internal/limit.ts";
+import { asking, own } from "../internal/limit.ts";
 import type { Address } from "../primitives/Address.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { isOpen } from "../wallets/connection/kept.ts";
@@ -108,12 +108,10 @@ export const connected = (
           accounts,
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
-          submit: (request) =>
-            Effect.andThen(
-              // the wallet may have to be found first, and nothing is asked of it before
-              leaves("nothing"),
-              Effect.flatMap(as(request.from), ({ sender }) => sender.submit(request)),
-            ),
+          // the wallet may have to be found first, and nothing is asked of it before
+          submit: own((request) =>
+            Effect.flatMap(as(request.from), ({ sender }) => asking(sender, "submit", request)),
+          ),
           replace: (request) => Effect.flatMap(current, ({ sender }) => sender.replace(request)),
           status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>

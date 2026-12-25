@@ -211,6 +211,9 @@ Effect has a service of the same name, `Socket.WebSocketConstructor`. ethect doe
   opens, calls fail at once with `Unreachable`.
 - **The server says why it closes.** Its code and its words are in the message: `The socket closed
   before the node answered: closed with 1008: rate limited`.
+- **The log says that the node is away**, once for each outage, and when it is back. A subscription
+  waits and fails with nothing, so this line is where a wrong URL shows: see
+  [In the log](/reference/transport/reconnecting/#in-the-log).
 - **A URL the socket cannot use fails calls too.** Every call over
   `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,

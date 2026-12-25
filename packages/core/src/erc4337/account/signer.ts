@@ -23,7 +23,7 @@ import type { AbiError } from "../../errors/AbiError.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
-import { leaves } from "../../internal/limit.ts";
+import { leaves, own } from "../../internal/limit.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -323,34 +323,35 @@ const make = Effect.fnUntraced(function* (
     replace: irreplaceable(
       "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
     ),
-    submit: Effect.fnUntraced(function* ({
-      calls,
-      from,
-      chainId,
-      capabilities: asked,
-      delegate,
-      fields,
-    }) {
-      yield* leaves("nothing");
-      yield* held(from);
-      if (delegate !== undefined) {
-        return yield* unsupported(
-          { _tag: "Signing" },
-          `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
-        );
-      }
-      const lacking = required(asked);
-      if (lacking !== undefined) {
-        return yield* unsupported(
-          { _tag: "Capability" },
-          `A smart account has no capability "${lacking}": it is this program that makes its operations`,
-        );
-      }
-      const runs = yield* executions(calls);
-      const given = yield* fieldsOf(fields);
-      yield* callsOnChain(bundler, chainId);
-      return yield* operate(runs, given).pipe(asSigner, Effect.provideService(Bundler, bundler));
-    }),
+    submit: own(
+      Effect.fnUntraced(function* ({
+        calls,
+        from,
+        chainId,
+        capabilities: asked,
+        delegate,
+        fields,
+      }) {
+        yield* held(from);
+        if (delegate !== undefined) {
+          return yield* unsupported(
+            { _tag: "Signing" },
+            `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
+          );
+        }
+        const lacking = required(asked);
+        if (lacking !== undefined) {
+          return yield* unsupported(
+            { _tag: "Capability" },
+            `A smart account has no capability "${lacking}": it is this program that makes its operations`,
+          );
+        }
+        const runs = yield* executions(calls);
+        const given = yield* fieldsOf(fields);
+        yield* callsOnChain(bundler, chainId);
+        return yield* operate(runs, given).pipe(asSigner, Effect.provideService(Bundler, bundler));
+      }),
+    ),
     status: (handle) =>
       handle.kind !== KIND
         ? Effect.fail(

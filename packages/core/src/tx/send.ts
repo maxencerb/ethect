@@ -5,8 +5,7 @@
  * steps = Tx.plan(calls, options), which looks at the first call: is its contract there
  * for each step
  *   pending  = Tx.submit(step, options), which looks at the first call of the later steps
- *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
- *              of the call that reverted come first
+ *   receipts = Tx.wait(pending, { confirmations, calls: step.calls })
  *              without its check of the chain: the step was submitted on this transport
  *              nobody answers → TxLost Unanswered, with the pending
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
@@ -23,7 +22,7 @@
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { about } from "../contract/internal/error.ts";
-import type { Input } from "../internal/calls.ts";
+import { type Input, isCalls } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -32,12 +31,12 @@ import type * as Transport from "../transport/service.ts";
 import { looked } from "./contract.ts";
 import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
 import { lone } from "../internal/beside.ts";
-import { Limit } from "../internal/limit.ts";
+import { isOurs, leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import { Synced } from "../internal/synced.ts";
 import { limited, timedOut } from "./limited.ts";
 import { Delegating, Options } from "./options.ts";
-import { isCalls, plan } from "./plan.ts";
+import { plan } from "./plan.ts";
 import { checked, raised } from "./onSigned.ts";
 import { submitting } from "./submit.ts";
 import { heldFor } from "./sync.ts";
@@ -53,6 +52,7 @@ import type {
   Step,
 } from "./Tx.ts";
 import { settled } from "./wait.ts";
+import { checkedDepth } from "./wait/depth.ts";
 
 /** The options of a send, whatever its `onSigned` fails with and needs. */
 type Asked = SendOptions & OnSigned<unknown, any>;
@@ -179,7 +179,6 @@ interface At {
 const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
   const signer = yield* Sender;
   yield* checked(signer, options.onSigned, sender(signer, options.from));
-  const limit = yield* Limit;
   const { receipts } = at;
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);
@@ -204,8 +203,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
       ),
       Effect.mapError(placed(step, { first, of }, receipts)),
     );
-    // of what is signed next, nothing left yet
-    limit?.leaves("nothing");
+    // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
+    if (!(signed instanceof TxUnsupported) || isOurs(signer)) yield* leaves("nothing");
     if (signed instanceof TxUnsupported) {
       yield* Effect.logDebug(
         `${step.calls.length} calls go one by one, and not as one: ${signed.message}`,
@@ -274,13 +273,14 @@ export const send: <
   given?: Asked,
 ): Effect.fn.Return<any, unknown, Needs> {
   const options: Asked = merge(yield* Options, given);
+  yield* checkedDepth(options.confirmations);
   const at: At = { step: undefined, first: 0, receipts: [] };
   const sending = limited(run(options, input, at), options.timeout, (reached) => {
     const { step, first, receipts } = at;
     const of = isCalls(input) ? input.length : 1;
     // the last one was mined as the time was over
     if (step !== undefined && first >= of) return Effect.succeed(receipts);
-    const failure = timedOut(reached, step);
+    const failure = timedOut(reached, step, first > 0);
     return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
   });
   const receipts = yield* raised(sending);
