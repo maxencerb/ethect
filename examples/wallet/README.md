@@ -27,6 +27,7 @@ machine alone, also with `--host`: a browser makes no key on a page that comes o
 | [`src/typedData.ts`](src/typedData.ts) | permits, which give tokens away with a signature, in the same words as an approval         |
 | [`src/words.ts`](src/words.ts)         | a text, a sign-in and the site it is for, and a new connection                             |
 | [`src/activity.ts`](src/activity.ts)   | what the wallet did, written before it does it, so that a restart cannot hide a payment    |
+| [`src/Home.tsx`](src/Home.tsx)         | the page, which says while the relay is away that an answer goes out later                 |
 | [`shop/main.ts`](shop/main.ts)         | the app: a link, who is connected, one payment. [`connect`](../connect) is the full picker |
 
 ## What a person reads
@@ -47,7 +48,6 @@ The largest line says what the wallet found out, and never what the app says of 
 - Several calls in one transaction. They are sent one by one, and an app that needs all or nothing is
   refused.
 - `eth_signTransaction`: apps are told that the wallet does not have it.
-- A sign that the relay is away. The wallet says so when you paste a link, and not later.
 - A relay for transactions, in place of your node. What it has not shown to the node is not in the count of the
   account, so two tabs that send through it can take the same nonce, and one payment is lost.
 - A question is worked out once. If the chain moves while you read it, the words do not follow.
