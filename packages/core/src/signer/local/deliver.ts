@@ -44,7 +44,7 @@
  *   answer that was lost, or       there           the hash
  *   words that nobody knows        anything else   the hash, in doubt
  *
- * What is at the nonce:
+ * What is at the nonce, the first two at once:
  *   eth_getTransactionByHash                        there: it is this one
  *   eth_getTransactionCount(account, "latest")      not past the nonce: it is not used
  *   eth_getBlockByNumber("latest"), then the        the transaction of the account at this nonce,
@@ -194,8 +194,12 @@ const taken = Effect.fnUntraced(function* ({ hash, from, nonce }: Signed) {
 const found = Effect.fnUntraced(function* (
   signed: Signed,
 ): Effect.fn.Return<Found, Transport.Error, Transport.Transport> {
-  if (yield* isKnown(signed.hash)) return "this";
-  if ((yield* ask(getTransactionCount(signed.from, "latest"))) <= signed.nonce) return "unused";
+  const count = ask(getTransactionCount(signed.from, "latest"));
+  const [isThis, used] = yield* Effect.all([isKnown(signed.hash), Effect.exit(count)], {
+    concurrency: "unbounded",
+  });
+  if (isThis) return "this";
+  if ((yield* used) <= signed.nonce) return "unused";
   return yield* Effect.orElseSucceed(taken(signed), () => "unsaid" as const);
 });
 

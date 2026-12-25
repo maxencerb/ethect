@@ -454,7 +454,8 @@ anvil("pipelined nonces", (it) => {
 
   it.effect("a refusal in the middle: the next send takes the hole first", () =>
     Effect.gen(function* () {
-      const { broadcast } = refusingOnce(20);
+      // early: the node is asked about the refused one while the others go on
+      const { broadcast } = refusingOnce(4);
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 50 }, (_, index) => BigInt(index + 1)),
         (value) => Effect.result(sent(alice.address, [pay(bob.address, value)])),
