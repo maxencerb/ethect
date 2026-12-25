@@ -4,10 +4,12 @@ import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Call, Signer, Transport, Tx } from "../../../src/index.ts";
 import { cut } from "../../harness/cut.ts";
+import * as MockChain from "../../harness/mockChain.ts";
 import * as MockPool from "../../harness/mockPool.ts";
 import { table } from "../../tx/table.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { look, quiet } from "../../../src/signer/local/look.ts";
+import { once } from "../../../src/tx/wait/shared.ts";
 import { alice, ANVIL, bob, carol, keyOf, pay } from "./kit.ts";
 
 // A server that keeps one runtime for all its requests, and stops what a request asked once its
@@ -215,6 +217,30 @@ describe("a send that its server stopped", () => {
 });
 
 describe("what a server stopped before its answer came", () => {
+  it.effect("is asked again at the same head by the waits that shared it", () =>
+    Effect.gen(function* () {
+      const { provide } = MockPool.make();
+      const head = MockChain.make({ length: 3 }).at();
+      let asks = 0;
+      const ask = once(
+        head,
+        "count",
+        Effect.suspend(() => (++asks === 1 ? Effect.never : Effect.succeed(asks))),
+      );
+      yield* Effect.gen(function* () {
+        yield* cut(ask);
+        assert.strictEqual(asks, 1);
+        const waits = yield* Effect.forEach([1, 2], () => Effect.forkChild(ask));
+        yield* TestClock.adjust("4 seconds");
+        assert.strictEqual(asks, 1);
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(yield* Effect.forEach(waits, Fiber.join), [2, 2]);
+        // and is kept, as any other
+        assert.strictEqual(yield* ask, 2);
+      }).pipe(provide);
+    }),
+  );
+
   it.effect("is looked for again, once the time of a look is over", () =>
     Effect.gen(function* () {
       let asks = 0;
