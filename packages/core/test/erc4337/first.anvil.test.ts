@@ -227,9 +227,23 @@ anvil("The first operation of an account", (it) => {
     );
   }
 
-  for (const [name, firstNonceKey] of [
-    ["the same nonce", 0n],
-    ["a lane of its own", 9n],
+  /** Says as Rundler does that the account is there. */
+  const asRundler = between(
+    (request) => (method, params) =>
+      Effect.mapError(request(method, params), (error) =>
+        error._tag === "RpcError" && /AA10/.test(error.message)
+          ? RpcError.fromWire({
+              code: -32000,
+              message: `precheck failed: sender ${bob} is an existing contract, but initCode is nonempty`,
+            })
+          : error,
+      ),
+  );
+
+  for (const [name, firstNonceKey, said] of [
+    ["the same nonce", 0n, between((request) => request)],
+    ["a lane of its own", 9n, between((request) => request)],
+    ["a lane of its own, as Rundler says it", 9n, asRundler],
   ] as const) {
     it.effect(`is signed again, once, when another program was there first, with ${name}`, () =>
       Effect.gen(function* () {
@@ -253,7 +267,13 @@ anvil("The first operation of an account", (it) => {
         });
         yield* Effect.gen(function* () {
           yield* Tx.send(giving(token, yield* funded));
-        }).pipe(Effect.provide(Mine()), provide, overtaken, Effect.provide(TestBundler.layer()));
+        }).pipe(
+          Effect.provide(Mine()),
+          provide,
+          overtaken,
+          said,
+          Effect.provide(TestBundler.layer()),
+        );
         assert.deepStrictEqual(deploying(operations), [true, false]);
         assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
       }),

@@ -6,6 +6,9 @@
  *   in turn          the operation that puts the account on the chain goes alone  account/first.ts
  *                    nobody can say whether the bundler has that one: a send that waits for it
  *                    gives it the same bytes again first
+ *                    its send was cut, and nobody has its handle: it is never given again. The next
+ *                    one takes the same nonce, so one of the two runs. When the bundler refuses it
+ *                    for the first, it waits for that one, and is given again
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
  *   sent             a handle that holds the operation: Tx.wait follows it   operation/pending.ts
@@ -155,6 +158,9 @@ const make = Effect.fnUntraced(function* (
   /** The first operation of the account, while nobody can say whether the bundler has it. */
   let doubted: { readonly hash: Hash.Hash; readonly operation: UserOperation } | undefined;
 
+  /** The first operation of the account, when its send was cut: the bundler may have it. */
+  let cut: Hash.Hash | undefined;
+
   /** Gives a first operation in doubt to the bundler again, before it is waited for. */
   const givenFirst = Effect.fnUntraced(function* (hash: Hash.Hash) {
     if (doubted?.hash !== hash) return;
@@ -171,33 +177,36 @@ const make = Effect.fnUntraced(function* (
           : `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
     });
 
+  /** Until the first operation is over, whatever became of it. */
+  const ended = (hash: Hash.Hash) =>
+    Effect.andThen(
+      givenFirst(hash),
+      settled(
+        { _tag: "Handle", kind: KIND, id: hash, from: address, chainId: bundler.chainId },
+        { errors: [] },
+        {},
+      ),
+    ).pipe(
+      Effect.catchTags({
+        TxReverted: () => Effect.void,
+        TxDropped: () => Effect.void,
+        // nobody knows whether it runs: a second one that deploys the account could run too
+        TxLost: () => Effect.fail(waited(hash, true)),
+      }),
+      Effect.timeoutOrElse({
+        duration: PATIENCE,
+        orElse: () => Effect.fail(waited(hash)),
+      }),
+      Effect.provideService(Sender, sender),
+      Effect.provideService(Bundler, bundler),
+    );
+
   const { arrival, begun, inTurn, over } = First.make({
     read: arrivalOf(account, bundler.chainId),
     stays: deployment !== undefined,
     refused: (error) => Predicate.isTagged(error, "UserOperationRefused"),
     away: lanes.forget,
-    ended: (hash) =>
-      Effect.andThen(
-        givenFirst(hash),
-        settled(
-          { _tag: "Handle", kind: KIND, id: hash, from: address, chainId: bundler.chainId },
-          { errors: [] },
-          {},
-        ),
-      ).pipe(
-        Effect.catchTags({
-          TxReverted: () => Effect.void,
-          TxDropped: () => Effect.void,
-          // nobody knows whether it runs: a second one that deploys the account could run too
-          TxLost: () => Effect.fail(waited(hash, true)),
-        }),
-        Effect.timeoutOrElse({
-          duration: PATIENCE,
-          orElse: () => Effect.fail(waited(hash)),
-        }),
-        Effect.provideService(Sender, sender),
-        Effect.provideService(Bundler, bundler),
-      ),
+    ended,
   });
 
   /** The calls as an operation on its way. */
@@ -229,16 +238,26 @@ const make = Effect.fnUntraced(function* (
           const operation = yield* sign(account, unsigned);
           const first = deploys(operation);
           const text = yield* textOf(operation, entryPoint);
-          const { hash } = yield* sent(
-            entryPoint,
-            operation,
-            Effect.succeed(since),
-            ({ hash, doubt }) => {
-              if (first) begun(hash);
-              if (first && doubt) doubted = { hash, operation };
-              lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
-            },
-          );
+          const handed = (isBehind: boolean) =>
+            sent(entryPoint, operation, {
+              since: Effect.succeed(since),
+              isBehind,
+              left: ({ hash, doubt, isCut }) => {
+                // it has no lane, and holds no other: the next one is signed with its nonce
+                if (first && isCut) return void (cut = hash);
+                if (first) begun(hash);
+                if (first && doubt) doubted = { hash, operation };
+                lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
+              },
+            });
+          const before = first ? cut : undefined;
+          const { hash } = yield* before === undefined
+            ? handed(false)
+            : Effect.catchIf(
+                handed(true),
+                (error) => error._tag === "UserOperationRefused" && isSpent(error),
+                () => Effect.andThen(ended(before), handed(false)),
+              );
           return handleOf(hash, text, address, bundler.chainId);
         }),
         passing,

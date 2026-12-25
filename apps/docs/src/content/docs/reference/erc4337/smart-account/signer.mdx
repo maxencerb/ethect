@@ -133,6 +133,8 @@ a slow operation does not hold the next.
 - **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing.
 - **A send that you interrupt may still run**, once the bundler was given its operation. A warning in
   the log has its hash. Look before you send the same calls again.
+- **The first operation, when you interrupt it, is not given again.** The next send takes its nonce, so
+  one of the two runs. When the bundler has the first already, the next one waits for it, and both run.
 
 ### What a wait says
 
