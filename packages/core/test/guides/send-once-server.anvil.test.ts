@@ -5,6 +5,7 @@ import { assert } from "@effect/vitest";
 import { Deferred, Effect, Layer } from "effect";
 import { Address, Call, type Signer, Transport, type Tx } from "../../src/index.ts";
 import { anvil } from "../harness/anvil.ts";
+import { jump } from "../harness/hurry.ts";
 import { programs } from "../harness/page.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { quickly } from "../tx/kit.ts";
@@ -76,7 +77,7 @@ const start = Effect.fnUntraced(function* (database: string, at = Number.POSITIV
   const run = payAll([
     { id: "payout-1", to: SHOP, value: 7n },
     { id: "payout-2", to: SHOP, value: 7n },
-  ]).pipe(quickly, Effect.provide(Layer.merge(Payments, Alice), { local: true }), one.transport);
+  ]).pipe(Effect.provide(Layer.merge(Payments, Alice), { local: true }), one.transport);
   return { ...one, run };
 });
 
@@ -128,7 +129,7 @@ const stopped = Effect.gen(function* () {
     [...met],
     ["before a statement", "after a statement", "before it leaves", "after it left"],
   );
-}).pipe(Effect.scoped);
+}).pipe(quickly, Effect.scoped);
 
 /** A new payment takes the nonce of one that was signed before the crash. */
 const crossed = Effect.gen(function* () {
@@ -142,7 +143,8 @@ const crossed = Effect.gen(function* () {
     yield* eventually(() => first.isDead() || killed.pollUnsafe() !== undefined);
     step = first.steps.at(-1)!;
   }
-  const lines = yield* (yield* start(`${database}-${at - 1}`)).run.pipe(overtaken);
+  // no block comes after its own: a wait looks again fifteen seconds later
+  const lines = yield* (yield* start(`${database}-${at - 1}`)).run.pipe(overtaken, jump);
   assert.strictEqual((yield* balance) - before, 14n);
   assert.isTrue(
     lines.every((line) => line.includes(" paid: ")),
