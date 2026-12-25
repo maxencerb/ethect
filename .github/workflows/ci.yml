@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  FOUNDRY_VERSION: v1.9.0 # pinned: the tests run against this anvil
+  FOUNDRY_VERSION: v1.11.0 # pinned: the tests run against this anvil
 
 # Jobs side by side, a few minutes each on a runner with four cores. `test` and `checks` together
 # run what `vp run ready` runs, and `examples` what `vp run examples` runs.

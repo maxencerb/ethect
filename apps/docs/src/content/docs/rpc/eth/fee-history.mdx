@@ -131,13 +131,13 @@ The param is required: pass `[]` for none.
 - **`reward` can be absent.** The field is optional in the type. With `[]`, anvil answers with
   an empty array.
 - **No block, empty arrays.** With a `blockCount` of `0`, `baseFeePerGas` and `gasUsedRatio`
-  are `[]`: anvil 1.9 leaves them out of its answer, and a node that sends `null` reads the
+  are `[]`: anvil 1.11 leaves them out of its answer, and a node that sends `null` reads the
   same.
 
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

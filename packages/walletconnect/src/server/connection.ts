@@ -34,7 +34,10 @@ const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
 const BEAT = "30 seconds";
 /** The characters of a frame that count for a request more: a long one takes longer to read. */
 const WEIGHT = 20_000;
-/** How much may wait in the memory of a socket for a client to read it, in bytes. */
+/**
+ * How much may wait for a client to read it, in bytes: in the memory of its socket, and before it,
+ * since a write waits for a socket that is full.
+ */
 const UNREAD = 8_000_000;
 
 const refuse = (code: number, message: string, data?: string): Problem => ({
@@ -107,7 +110,11 @@ export const serve = ({
     const pull = yield* Socket.readerString(socket);
     const writer = yield* socket.writer;
     const frames = yield* Queue.unbounded<string>();
-    const say = (text: string) => void Queue.offerUnsafe(frames, text);
+    /** The characters of the frames no write has taken yet. A message may have more bytes. */
+    let unsent = 0;
+    const say = (text: string) => {
+      if (Queue.offerUnsafe(frames, text)) unsent += text.length;
+    };
     /** Done with why the relay ends the connection. */
     const ending = yield* Deferred.make<string>();
 
@@ -238,7 +245,10 @@ export const serve = ({
     // --- the connection -------------------------------------------------------------------------
 
     yield* Queue.takeAll(frames).pipe(
-      Effect.flatMap((texts) => writer.writeAll(texts)),
+      Effect.flatMap((texts) => {
+        for (const text of texts) unsent -= text.length;
+        return writer.writeAll(texts);
+      }),
       Effect.forever,
       Effect.ignore,
       Effect.forkScoped,
@@ -258,7 +268,9 @@ export const serve = ({
       while (true) {
         for (const text of yield* pull) {
           left -= hear(text) + text.length / WEIGHT;
-          if (wire.behind() > UNREAD) yield* Deferred.succeed(ending, "This client does not read");
+          if (unsent + wire.behind() > UNREAD) {
+            yield* Deferred.succeed(ending, "This client does not read");
+          }
           left = Math.min(
             limits.requestsPerSecond,
             left + ((now() - at) / 1000) * limits.requestsPerSecond,
