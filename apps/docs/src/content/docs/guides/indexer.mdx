@@ -64,7 +64,7 @@ on from.
 ```ts title="indexer.ts"
 import { Console, Effect, Schedule, Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
-import { empty, ends, save } from "./store";
+import { empty, ends, save } from "./store.ts";
 
 export const index = (vault: Address.Address, fromBlock: bigint) =>
   Stream.unwrap(
@@ -96,7 +96,7 @@ puts it in the place of the old ones. It works the same for a reorg that came wh
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { index } from "./indexer";
+import { index } from "./indexer.ts";
 
 // sUSDS, and the block it was deployed at
 const VAULT = Address.makeUnsafe("0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD");

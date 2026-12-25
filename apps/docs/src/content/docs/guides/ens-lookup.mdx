@@ -48,8 +48,8 @@ Anybody can claim `vitalik.eth` for their address. The name you get for an addre
 
 ```ts title="main.ts"
 import { Effect } from "effect";
-import { Names } from "./names";
-import { profile } from "./profile";
+import { Names } from "./names.ts";
+import { profile } from "./profile.ts";
 
 console.log(
   await profile("vitalik.eth").pipe(Effect.provide(Names), Effect.runPromise),

@@ -34,7 +34,7 @@ One read is a function call, `usdc.balanceOf(owner)`. There are three ways to ma
 
 ```ts title="balances.ts"
 import { Call, type Address } from "@ethect/core";
-import { dai, usdc, usdt } from "./tokens";
+import { dai, usdc, usdt } from "./tokens.ts";
 
 export const balances = (owner: Address.Address) =>
   Call.all({
@@ -50,7 +50,7 @@ request to your server.
 ```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
-import { dai, usdc } from "./tokens";
+import { dai, usdc } from "./tokens.ts";
 
 const balances = (owner: Address.Address) =>
   Effect.all(
@@ -92,7 +92,7 @@ The program says what it reads. A transport says where:
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { balances } from "./balances";
+import { balances } from "./balances.ts";
 
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
@@ -174,7 +174,7 @@ const known = (
 
 ```ts
 import { Call, type Address } from "@ethect/core";
-import { balances } from "./balances";
+import { balances } from "./balances.ts";
 
 const before = (owner: Address.Address) =>
   balances(owner).pipe(Call.block(21_000_000n));

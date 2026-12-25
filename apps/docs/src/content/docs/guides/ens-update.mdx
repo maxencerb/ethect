@@ -49,8 +49,8 @@ What you leave out stays as it is, and an empty text removes the record. A few n
 
 ```ts title="main.ts"
 import { Config, Effect } from "effect";
-import { App } from "./app";
-import { update } from "./update";
+import { App } from "./app.ts";
+import { update } from "./update.ts";
 
 const program = Effect.gen(function* () {
   return yield* update(yield* Config.String("NAME"), {

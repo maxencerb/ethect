@@ -64,7 +64,7 @@ that is no amount of this token is a failure, with a `message` to show.
 ```ts title="pay.ts"
 import { Effect } from "effect";
 import { Amount, Call, Signer, Tx, type Address } from "@ethect/core";
-import { usdc } from "./tokens";
+import { usdc } from "./tokens.ts";
 
 export const pay = (to: Address.Address, typed: string) =>
   Effect.gen(function* () {
@@ -86,7 +86,7 @@ rounding. A price that is late is a failure, so nobody reads a wrong total.
 ```ts title="worth.ts"
 import { BigDecimal, Data, Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
-import { usdc, wbtc, weth } from "./tokens";
+import { usdc, wbtc, weth } from "./tokens.ts";
 
 export class OldPrice extends Data.TaggedError("OldPrice")<{
   readonly symbol: string;
@@ -129,7 +129,7 @@ Reading needs a node and no key. To run `pay`, add a signer, as in
 import { BigDecimal, Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { worth } from "./worth";
+import { worth } from "./worth.ts";
 
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
