@@ -49,7 +49,7 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`trimStart`, `trimEnd`](#trimstart-and-trimend) | function | Removes the zero bytes of one side. |
 | [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
 | [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
-| [`Error`](#error) | error | What `make`, `toBytes`, `toUtf8`, `Hash.make` and `Address.fromCreate2` fail with. Its `_tag` is `"HexError"`. |
+| [`Error`](#error) | error | What this module, `Hash.make` and `Address.fromCreate2` fail with. Its `_tag` is `"HexError"`. |
 
 ## Hex
 
@@ -500,8 +500,9 @@ const receipt = (hash: Hex.Hex) =>
 
 ## Error
 
-`Hex.Error` is the error `make`, `toBytes`, `toUtf8` and their `Result` forms fail with, and
-[`Hash.make`](/reference/primitives/hash/#make).
+`Hex.Error` is the error every function of this module fails with. So do
+[`Hash.make`](/reference/primitives/hash/#make) and
+[`Address.fromCreate2`](/reference/primitives/address/#fromcreate2).
 
 | Field | Type | Notes |
 | --- | --- | --- |

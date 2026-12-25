@@ -356,7 +356,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization. `reason` says why |
 | `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
 | `AddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
-| `HexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
+| `HexError` | [`Hex`](/reference/primitives/hex/#error), `Hash.make`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, a hash or a salt is not 32 bytes, or a number does not fit its size. `reason` says which |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |

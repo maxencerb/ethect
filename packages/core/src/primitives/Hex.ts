@@ -281,7 +281,7 @@ export const fromBigIntResult = (
   if (typeof value !== "bigint") return refused(`Expected a bigint, got ${typed(value)}`);
   if (size === undefined) {
     return value < 0n || signed
-      ? refused(`Expected a size in bytes and signed: true, to write ${value} with a sign`)
+      ? refused(`Expected a size in bytes and signed: true, to write ${quoted(value)} with a sign`)
       : Result.succeed(`0x${value.toString(16)}` as const);
   }
   if (!(Number.isInteger(size) && size >= 1 && size <= WORD)) {
@@ -290,7 +290,7 @@ export const fromBigIntResult = (
   const bits = size * 8;
   // what is left of it once cut to the size is the same number, or it does not fit
   if ((signed ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value)) !== value) {
-    return refused(`${value} does not fit in ${signed ? "int" : "uint"}${bits}`);
+    return refused(`${quoted(value)} does not fit in ${signed ? "int" : "uint"}${bits}`);
   }
   const digits = BigInt.asUintN(bits, value).toString(16);
   return Result.succeed(`0x${digits.padStart(size * 2, "0")}` as const);

@@ -11,4 +11,4 @@ Address.make(typed).pipe(Effect.catchTag("InvalidAddressError", show));
 Address.make(typed).pipe(Effect.catchTag("AddressError", show));
 ```
 
-`Hex.Error` has a `reason`: `Characters`, `Length` or `NotText`.
+`Hex.Error` has a `reason`: `Characters`, `Length`, `NotText` or `OutOfRange`.
