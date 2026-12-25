@@ -26,7 +26,7 @@ export const away = (chain: Chain.Any, name: string, actual: number): TransportE
 };
 
 /**
- * Whether a wallet is on another chain. That is no mistake of the program: its user moved it, and may
- * move it back. Another member of the list is asked meanwhile.
+ * Whether a wallet is on another chain. That is no mistake of the program: its user moved it, and
+ * may move it back. Another member of the list is asked meanwhile.
  */
 export const isAway = (error: Error): boolean => moved.has(error);

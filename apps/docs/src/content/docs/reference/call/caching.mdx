@@ -384,10 +384,11 @@ that needs a `Scope` gets the layer's: it is closed when the layer is released.
 - **Default:** 1,000
 
 Answers kept in memory, per function and per chain, for a function with a rule whose rule and
-definition say none. The metadata of a token says its own: `decimals`, `symbol`, `name` and `asset`
-keep 10,000, also under `capacity: 0` here. `Call.rule` changes them. A function with no rule is read past the cache, whatever this says. Past
-it, the answer read the longest ago leaves first. `0`: none in memory, and reads on their way
-are still shared. A read on its way counts against the capacity: with more different reads on
+definition say none. Past it, the answer read the longest ago leaves first. The metadata of a token
+says its own: `decimals`, `symbol`, `name` and `asset` keep 10,000, also under `capacity: 0` here.
+`Call.rule` changes them. A function with no rule is read past the cache, whatever this says.
+
+`0`: none in memory, and reads on their way are still shared. A read on its way counts against the capacity: with more different reads on
 their way than the capacity, one can leave the memory before the same read joins it, and that
 read asks again.
 

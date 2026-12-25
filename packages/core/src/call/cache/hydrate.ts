@@ -21,9 +21,9 @@ import { ages, Caching, type Dehydrated, type Hydrated } from "./configuration.t
 /**
  * What was hydrated into one registry, and how a lookup takes an entry: out of it, whatever
  * follows. A fresh read drops it. Else it is served when it has time left on the clock of the
- * lookup's fiber, by its own end and by the rule here, and its bytes decode with the function
- * read; it is dropped otherwise, and the lookup goes on. Served, it is kept as the rule keeps it from the time its node was asked, and
- * never past the entry's `until`.
+ * lookup's fiber, by its own end and by the rule here, and its bytes decode with the function read;
+ * it is dropped otherwise, and the lookup goes on. Served, it is kept as the rule keeps it from the
+ * time its node was asked, and never past the entry's `until`.
  */
 const taking = (): Hydrated => {
   const entries = new Map<string, unknown>();

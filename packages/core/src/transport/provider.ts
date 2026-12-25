@@ -154,9 +154,9 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
 const wallet: Node = { name: "eip1193" };
 
 /**
- * What a wallet pushes, each item given once it said the chain it is on: it goes on pushing after its
- * user moved it, under the same subscription. The subscription ends with that failure, and a list goes
- * to its next member. A wallet that is busy with its user says it later.
+ * What a wallet pushes, each item given once it said the chain it is on: it goes on pushing after
+ * its user moved it, under the same subscription. The subscription ends with that failure, and a
+ * list goes to its next member. A wallet that is busy with its user says it later.
  */
 const staying = (
   pusher: Subscriptions["Service"],
@@ -210,8 +210,10 @@ const following = (chain: Chain.Any, provider: Eip1193.Provider) =>
   Layer.effectContext(
     Effect.map(Layer.build(layer(provider)), (context) => {
       const inner = Context.get(context, Transport);
-      // not shared: the answer of a question asked before says nothing of a request that leaves now
-      /** Fails while the wallet is on another chain. Whether it said which chain it is on. */
+      /**
+       * Fails while the wallet is on another chain. Whether it said which chain it is on. Not shared:
+       * the answer of a question asked before says nothing of a request that leaves now.
+       */
       const here: Effect.Effect<boolean, Error> = within(
         wallet,
         "eth_chainId",

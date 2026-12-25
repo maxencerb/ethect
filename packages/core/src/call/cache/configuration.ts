@@ -30,11 +30,11 @@ import type * as Transport from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 
 /**
- * Where answers go besides the memory: kept across restarts, or between processes. A `KeyValueStore`
- * of Effect is one: this is what the cache calls of it, so that a store of your own is no more than
- * that. Its key is `<chain id>:<key of the read>`, its value `<milliseconds>:<hex>`: when the node was asked, and
- * the bytes the contract answered. Asked only for a function whose rule can keep an answer, on a
- * memory shared by chain.
+ * Where answers go besides the memory: kept across restarts, or between processes. A
+ * `KeyValueStore` of Effect is one: this is what the cache calls of it, so that a store of your own
+ * is no more than that. Its key is `<chain id>:<key of the read>`, its value
+ * `<milliseconds>:<hex>`: when the node was asked, and the bytes the contract answered. Asked only
+ * for a function whose rule can keep an answer, on a memory shared by chain.
  *
  * An answer found is served while it is younger than the rule of the read, however long the store
  * held it: a store that lets nothing expire is right too.
@@ -118,8 +118,8 @@ export interface Memory {
   /** The reads a transport makes while the same read of another one is on its way: none is kept. */
   readonly aside: (transport: Transport.Transport["Service"]) => Memory["cache"];
   /**
-   * Drops what is kept under a key. A read on its way is joined by no other from then on, and what it
-   * is answered is not kept.
+   * Drops what is kept under a key. A read on its way is joined by no other from then on, and what
+   * it is answered is not kept.
    */
   readonly forget: (key: string) => Effect.Effect<void>;
   /** The function it was made for: its outputs decode every answer kept. */
@@ -141,8 +141,9 @@ export interface Memory {
 
 /**
  * What a store does in a lookup: nothing, `undefined`, when the rule `timeToLive` can keep no
- * answer; else asked before the node unless the read is fresh, and what the node answers written to it for the time the rule gives the decoded answer. Made by
- * `Call.caching` from the program's store, so that a program without one ships none of it.
+ * answer; else asked before the node unless the read is fresh, and what the node answers written to
+ * it for the time the rule gives the decoded answer. Made by `Call.caching` from the program's
+ * store, so that a program without one ships none of it.
  */
 export type Keep = (
   pending: Pending,
@@ -157,11 +158,11 @@ export type Keep = (
  * `Call.recorded` make it, `Call.hydrate` takes it. Plain data: `JSON.stringify` takes it, and
  * two merge with a spread. A program never reads it.
  *
- * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the
- * answer encoded back, as hex, so that a bigint never travels (the bytes the contract answered,
- * except through an `Abi.oneOf` read by a type that is not its first), when its node was asked, and
- * when it ends, in the milliseconds of the clock (since 1970 on the default one). No `until`: never.
- * No `at`: it is not known, and counts as asked when it is taken.
+ * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the answer
+ * encoded back, as hex, so that a bigint never travels (the bytes the contract answered, except
+ * through an `Abi.oneOf` read by a type that is not its first), when its node was asked, and when
+ * it ends, in the milliseconds of the clock (since 1970 on the default one). No `until`: never. No
+ * `at`: it is not known, and counts as asked when it is taken.
  */
 export interface Dehydrated {
   readonly [key: string]: {
@@ -173,8 +174,8 @@ export interface Dehydrated {
 
 /**
  * How a lookup takes what was hydrated under its key: given the memory, the read, how its bytes
- * decode, the rule it is kept by, and the lookup's fiber, whose clock says the time. The value served, or `undefined`
- * for the store and the node.
+ * decode, the rule it is kept by, and the lookup's fiber, whose clock says the time. The value
+ * served, or `undefined` for the store and the node.
  */
 export type Take = (
   memory: Memory,
@@ -202,8 +203,8 @@ export interface Age {
 }
 
 /**
- * The age of what each lookup gives, by its fiber. A lookup says that it asks now, and who serves an
- * older answer in it says its own: a store, `Call.hydrate`, a read that was asked aside.
+ * The age of what each lookup gives, by its fiber. A lookup says that it asks now, and who serves
+ * an older answer in it says its own: a store, `Call.hydrate`, a read that was asked aside.
  */
 export const ages = new WeakMap<Fiber.Fiber<unknown, unknown>, Age>();
 

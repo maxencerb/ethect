@@ -71,8 +71,8 @@ export const isForAny = (method: string): boolean =>
   method === "eth_sendUserOperation";
 
 /**
- * What a wallet is asked whatever its chain: which one it is on, to move to another, who its accounts
- * are, to push no more. A `wallet_` method that is for a chain names it.
+ * What a wallet is asked whatever its chain: which one it is on, to move to another, who its
+ * accounts are, to push no more. A `wallet_` method that is for a chain names it.
  */
 export const isOfNoChain = (method: string): boolean =>
   method.startsWith("wallet_") ||

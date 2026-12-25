@@ -101,8 +101,8 @@ export const retrying = (
           ? !isPassed
           : isLost || (!isSend && error.reason._tag === "Timeout");
         const last = isLost && !isUnknown(error) ? error : (kept ?? (isSilent ? error : undefined));
-        // A node on another chain is a mistake in the list, and no failure of a node. A wallet there
-        // was moved by its user: the next member is asked.
+        // A node on another chain is a mistake in the list, and no failure of a node. A wallet
+        // there was moved by its user: the next member is asked.
         const isNext = isMismatch(error)
           ? isAway(error)
           : (options?.when?.(error) ?? (isLost || isPassed || isNodeFailure(error)));

@@ -1,6 +1,7 @@
 /**
  * How a program keeps answers, and its hands on what is kept: `Call.caching`, `Call.rule`,
- * `Call.forget`, `Call.cacheOf`, `Call.cacheKey`. Each is dropped from a program that does not use it.
+ * `Call.forget`, `Call.cacheOf`, `Call.cacheKey`. Each is dropped from a program that does not use
+ * it.
  */
 import {
   type Cache,
@@ -79,9 +80,9 @@ export interface Caching<E = never, R = never> {
    */
   readonly shared?: boolean | undefined;
   /**
-   * Where answers also go, behind the memory and in front of the node: `KeyValueStore.KeyValueStore`
-   * of Effect, or functions of your own. Made when the layer is built: the layer needs what it
-   * needs. Default: the memory only.
+   * Where answers also go, behind the memory and in front of the node:
+   * `KeyValueStore.KeyValueStore` of Effect, or functions of your own. Made when the layer is
+   * built: the layer needs what it needs. Default: the memory only.
    */
   readonly store?: Effect.Effect<Store, E, R> | undefined;
   /** Rules for some functions, made with `Call.rule`: each takes the place of its definition's. */
@@ -113,8 +114,9 @@ const made = (said: Omit<Configuration, "registry" | "keep" | "remove">) =>
   Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined, remove: undefined });
 
 /**
- * A store's step, which gives nothing when it failed, died or took more than a second, unless it was
- * interrupted. A second is far above what a store takes, and what a reader waits for one that hangs.
+ * A store's step, which gives nothing when it failed, died or took more than a second, unless it
+ * was interrupted. A second is far above what a store takes, and what a reader waits for one that
+ * hangs.
  */
 const survived = <A>(step: () => Effect.Effect<A, unknown>) =>
   Effect.catchCause(Effect.timeout(Effect.suspend(step), "1 second"), (cause) =>
@@ -122,19 +124,20 @@ const survived = <A>(step: () => Effect.Effect<A, unknown>) =>
   );
 
 /**
- * The reads that ask the node and will write a store, by their lookup's fiber, with the key they write.
- * One that is no longer there when it is answered was forgotten meanwhile, and writes nothing.
+ * The reads that ask the node and will write a store, by their lookup's fiber, with the key they
+ * write. One that is no longer there when it is answered was forgotten meanwhile, and writes
+ * nothing.
  */
 type Writing = Map<Fiber.Fiber<unknown, unknown>, string>;
 
 /**
- * The store in a lookup: asked first unless the read is fresh, and what the node answers
- * written to it for the rule's time, when it is above 0. A store that fails, dies or hangs is a miss,
- * and such a write is ignored. Bytes that do not decode are a miss.
+ * The store in a lookup: asked first unless the read is fresh, and what the node answers written to
+ * it for the rule's time, when it is above 0. A store that fails, dies or hangs is a miss, and such
+ * a write is ignored. Bytes that do not decode are a miss.
  *
- * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule
- * of this read, and kept in memory for what is left: how long the store held it, and the rule it
- * was written under, do not matter. A value with no time is a miss, and so is one of a time to come.
+ * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule of
+ * this read, and kept in memory for what is left: how long the store held it, and the rule it was
+ * written under, do not matter. A value with no time is a miss, and so is one of a time to come.
  */
 const keeping =
   (store: Store, writing: Writing): Keep =>
@@ -241,8 +244,8 @@ export const caching: {
 /**
  * Gives the memory of a function for the transport, as Effect's `Cache`: the one of its chain, or
  * its own on a local chain, under `shared: false` or given for no chain. `Cache.set`, `invalidate`,
- * `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys `Call.cacheKey` gives. Made if
- * it is not yet. `Cache.get` on it reads what is not kept, at the latest block for a key without
+ * `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys `Call.cacheKey` gives. Made
+ * if it is not yet. `Cache.get` on it reads what is not kept, at the latest block for a key without
  * one: it needs the transport and the reader. A revert is kept as the node gave it, a
  * `Revert.Unknown`: a read of the function decodes it with the errors of its own contract,
  * `Cache.get` gives it as it is. Under a rule that keeps nothing, `Cache.set` keeps nothing either.
@@ -351,15 +354,15 @@ const requestIn = <A, E, F>(
 };
 
 /**
- * Drops what a read kept, where the next read of the program looks: in the memory of its function, in
- * the store of its `Call.caching` when it can delete, and in what `Call.hydrate` gave. The next read
- * asks the node. A read already on its way is answered as it would have been, and its answer is not
- * kept: it may be from before the write.
+ * Drops what a read kept, where the next read of the program looks: in the memory of its function,
+ * in the store of its `Call.caching` when it can delete, and in what `Call.hydrate` gave. The next
+ * read asks the node. A read already on its way is answered as it would have been, and its answer
+ * is not kept: it may be from before the write.
  *
  * The answer dropped is the one of this call, at the block given, else the one piped around, else
  * `"latest"`, and with the same sender. Name the function the program reads with: one made by
- * `Fn.rules` or `Contract.rules` has a memory of its own. Another process keeps what its memory has.
- * A function that keeps nothing has nothing to drop.
+ * `Fn.rules` or `Contract.rules` has a memory of its own. Another process keeps what its memory
+ * has. A function that keeps nothing has nothing to drop.
  *
  * ```ts
  * yield* Tx.send(token.approve(spender, amount))

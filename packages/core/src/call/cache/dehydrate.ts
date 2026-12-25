@@ -94,12 +94,12 @@ const put = (
  * on a server, what every request read. Send it for what every visitor may see, the tokens'
  * metadata or what a build read, and `Call.recorded` for one visitor's render.
  *
- * Each entry holds its answer encoded back to bytes, as hex, so a bigint never travels: the
- * bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its
- * first. An answer is sent only when those bytes decode back to it with its function: a browser
- * decodes an entry with whatever definition reads its key, so both sides read with the same
- * definitions. Each entry holds when its node was asked and when the answer ends, in the clock's
- * milliseconds, the end absent for never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
+ * Each entry holds its answer encoded back to bytes, as hex, so a bigint never travels: the bytes
+ * the contract answered, except through an `Abi.oneOf` read by a type that is not its first. An
+ * answer is sent only when those bytes decode back to it with its function: a browser decodes an
+ * entry with whatever definition reads its key, so both sides read with the same definitions. Each
+ * entry holds when its node was asked and when the answer ends, in the clock's milliseconds, the
+ * end absent for never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
  *
  * Left out: an answer at a block hash, as a store leaves it (`Call.recorded` gives those), a kept
  * revert, a read on its way, an answer under `Call.caching({ shared: false })` or of a transport

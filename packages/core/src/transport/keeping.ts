@@ -1,7 +1,7 @@
 /**
  * What a read that will be kept asks of a transport: to be surer of its answer than for one that is
- * given and forgotten. A wallet can be moved to another chain while it answers, and an answer of that
- * chain would then be given for as long as it is kept.
+ * given and forgotten. A wallet can be moved to another chain while it answers, and an answer of
+ * that chain would then be given for as long as it is kept.
  *
  * ```text
  * the memory of a function    says that the answer is to be kept, around its lookup
