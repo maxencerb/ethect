@@ -102,7 +102,6 @@ It fails as [`Tx.send`](/reference/tx/send/) does, and with `Tx.Unsupported` `Ga
   <Request to="node" method='eth_getCode(delegate, "pending")'>is the contract there? Once per contract, and never for `revoke`</Request>
   <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
   <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it</Request>
-  <Request to="node" method='eth_getCode(account, "latest")'>only on a chain that runs the Glamsterdam fork: an account with no code pays 35,190 for the one it takes</Request>
   <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
   <Request to="program">the authorization is signed for the nonce `n + 1`. `revoke` signs for the zero address</Request>
   <Request to="node" method="eth_sendRawTransaction(raw)">the transaction, of type `eip7702`</Request>

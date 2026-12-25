@@ -1,6 +1,6 @@
 /** How the limits of simulated calls are found, on a node that is made up: what it asks, and when it stops. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, Tx } from "../../../src/index.ts";
 import type { Address, Hex } from "../../../src/index.ts";
@@ -39,7 +39,8 @@ const wire = (value: bigint) => `0x${value.toString(16)}`;
 /**
  * Finds the limits of made-up calls. `refuses` says from which try on the node answers with an
  * error, and `until` which one it answers again, `said` in which words, `forgets` from which try it
- * leaves the last call out, and `logs` how many a call writes with this much gas.
+ * leaves the last call out, and `logs` how many a call writes with this much gas. One that `counts`
+ * refuses a call that is given more than those before it left of the block, as Geth does.
  */
 const finding = Effect.fnUntraced(function* (
   models: ReadonlyArray<Model>,
@@ -51,6 +52,7 @@ const finding = Effect.fnUntraced(function* (
     forgets = Infinity,
     block = BLOCK,
     logs = () => 0,
+    counts = false,
     maxUsedGas,
   }: {
     fork?: boolean;
@@ -60,7 +62,8 @@ const finding = Effect.fnUntraced(function* (
     forgets?: number;
     block?: bigint;
     logs?: (gas: bigint) => number;
-    maxUsedGas?: bigint;
+    counts?: boolean;
+    maxUsedGas?: (used: bigint) => bigint;
   } = {},
 ) {
   const counter = Counting.make();
@@ -109,6 +112,17 @@ const finding = Effect.fnUntraced(function* (
         const [{ blockStateCalls }] = params as [any];
         const gas = blockStateCalls[0].calls.map(({ gas }: { gas: Hex.Hex }) => BigInt(gas));
         tried.push(gas);
+        let left = block;
+        for (const [index, model] of models.entries()) {
+          const limit = gas[index]!;
+          if (counts && limit > left) {
+            const message = `block gas limit reached: remaining: ${left}, required: ${limit}`;
+            return Effect.fail(RpcError.fromWire({ code: -38015, message }));
+          }
+          const used = model(limit);
+          // what runs out of gas burns all it has
+          left -= typeof used === "bigint" ? used : (used?.reverts ?? limit);
+        }
         return tried.length >= refuses && tried.length < until
           ? Effect.fail(RpcError.fromWire({ code: -32000, message: said }))
           : Effect.succeed([
@@ -121,7 +135,7 @@ const finding = Effect.fnUntraced(function* (
     returnData: "0x",
     gasUsed: model(block) as bigint,
     logs: Array.from({ length: logs(block) }, () => LOG),
-    ...(maxUsedGas !== undefined && { maxUsedGas }),
+    ...(maxUsedGas !== undefined && { maxUsedGas: maxUsedGas(model(block) as bigint) }),
   }));
   const answered = {
     on: { blockHash: PARENT },
@@ -299,9 +313,77 @@ describe("the room of simulated calls", () => {
       const { tried } = yield* finding(calls);
       assert.deepStrictEqual(tried.at(-1), [1_250_000n, BLOCK - 1_250_000n]);
       // or what the node says
-      const said = yield* finding(calls, { maxUsedGas: 1_100_000n });
+      const said = yield* finding(calls, { maxUsedGas: () => 1_100_000n });
       assert.deepStrictEqual(said.tried.at(-1), [1_250_000n, BLOCK - 1_100_000n]);
     }),
+  );
+
+  it.effect("a call that burns all it is given leaves the others what the node has left", () =>
+    Effect.gen(function* () {
+      const large = needs(9_700_000n, 9_700_000n);
+      const { limits, tried } = yield* finding([needs(800_000n, 90_000n), large, large, large], {
+        block: 30_000_000n,
+        counts: true,
+        maxUsedGas: (used) => used,
+      });
+      assert.deepStrictEqual(tried, [
+        // the last one: what it used, as the others may take all of theirs
+        [112_500n, 12_125_000n, 12_125_000n, 9_700_000n],
+        [225_000n, 12_125_000n, 12_125_000n, 9_700_000n],
+        [450_000n, 12_125_000n, 12_125_000n, 9_700_000n],
+        [900_000n, 12_125_000n, 12_125_000n, 9_700_000n],
+      ]);
+      // each is alone in its block when it is sent
+      assert.deepStrictEqual(limits, [1_080_000n, 14_550_000n, 14_550_000n, 14_550_000n]);
+    }),
+  );
+
+  it.effect.prop(
+    "whatever they need, a limit that comes out is enough, in 12 tries at most",
+    [
+      Schema.Array(
+        Schema.Struct({
+          // from 21,000 gas to 43 million, and up to 30 times as much that has to be there
+          doublings: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 11 })),
+          quarters: Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: 120 })),
+        }),
+      ).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
+    ],
+    ([list]) =>
+      Effect.gen(function* () {
+        const block = 200_000_000n;
+        const calls = list.map(({ doublings, quarters }) => {
+          const used = 21_000n << BigInt(doublings);
+          return { used, need: (used * BigInt(quarters)) / 4n };
+        });
+        // they went through with no limit, one after the other
+        let before = 0n;
+        for (const { used, need } of calls) {
+          if (before + need > block) return;
+          before += used;
+        }
+        const models = calls.map(({ used, need }) => needs(need, used));
+        const found = yield* finding(models, {
+          block,
+          counts: true,
+          maxUsedGas: (used) => used,
+        }).pipe(Effect.provideService(Tx.GasMargin, 0), Effect.result);
+        const isFound =
+          Result.isSuccess(found) &&
+          found.success.calls.every(({ status }) => status === "success");
+        if (isFound) {
+          const { limits, tried } = found.success;
+          assert.isTrue(calls.every(({ need }, index) => limits[index]! >= need));
+          assert.isAtMost(tried.length, 12);
+        }
+        // a list that fits with twice what each needs is never refused
+        const roomy = calls.reduce((total, { used, need }) => {
+          const most = [(used * 5n) / 4n, 2n * need, 200_000n];
+          return total + most.reduce((one, other) => (one > other ? one : other));
+        }, 0n);
+        if (roomy <= block) assert.isTrue(isFound);
+      }),
+    { arbitrary: { runs: 300 } },
   );
 
   it.effect("a node that refuses a try is what it fails with, whenever it does", () =>

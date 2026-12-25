@@ -9,6 +9,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { glamsterdam } from "../harness/glamsterdam.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, fees, more, quickly, setup } from "../tx/kit.ts";
@@ -757,103 +758,112 @@ anvil("a wallet beside a key", (it) => {
 /** What carol has: it says whether the calls that pay carol ran. */
 const paid = Eth.getBalance(carol.address, "latest");
 
-anvil("a batch behind a delegation that is on its way", (it) => {
-  const pay = [
-    { to: carol.address, value: 1n },
-    { to: carol.address, value: 2n },
-  ];
+for (const [when, options] of [
+  ["", {}],
+  [", since Glamsterdam", glamsterdam],
+] as const) {
+  anvil(
+    `a batch behind a delegation that is on its way${when}`,
+    (it) => {
+      const pay = [
+        { to: carol.address, value: 1n },
+        { to: carol.address, value: 2n },
+      ];
 
-  /** Mines what is pending, then `waiting`: anvil leaves in its queue what waited for an authorization. */
-  const mineBehind = Effect.fnUntraced(function* (waiting: Tx.Transactions) {
-    const [hash] = waiting.hashes;
-    const raw = yield* Eth.getRawTransactionByHash(hash!);
-    yield* Chain.mine();
-    yield* Chain.drop(hash!);
-    yield* Eth.sendRawTransaction(raw!);
-    yield* Chain.mine();
-  });
+      /** Mines what is pending, then `waiting`: anvil leaves in its queue what waited for an authorization. */
+      const mineBehind = Effect.fnUntraced(function* (waiting: Tx.Transactions) {
+        const [hash] = waiting.hashes;
+        const raw = yield* Eth.getRawTransactionByHash(hash!);
+        yield* Chain.mine();
+        yield* Chain.drop(hash!);
+        yield* Eth.sendRawTransaction(raw!);
+        yield* Chain.mine();
+      });
 
-  it.effect("delegates again: after a revoke that is not mined, its calls run", () =>
-    Effect.gen(function* () {
-      const kit = yield* chain;
-      yield* Tx.send(pay, { batch: "atomic" });
-      const before = yield* paid;
-      yield* Chain.automine(false);
-      yield* Tx.submit({ to: Address.zero }).pipe(Tx.delegate(Address.zero));
-      const batch = yield* submitted(Tx.submit(stepOf(pay)));
-      const [sent] = yield* found(batch);
-      assert.deepStrictEqual(
-        sent!.authorizationList!.map(({ address, nonce }) => [address, nonce]),
-        [[simple7702.address, BigInt(sent!.nonce + 1)]],
+      it.effect("delegates again: after a revoke that is not mined, its calls run", () =>
+        Effect.gen(function* () {
+          const kit = yield* chain;
+          yield* Tx.send(pay, { batch: "atomic" });
+          const before = yield* paid;
+          yield* Chain.automine(false);
+          yield* Tx.submit({ to: Address.zero }).pipe(Tx.delegate(Address.zero));
+          const batch = yield* submitted(Tx.submit(stepOf(pay)));
+          const [sent] = yield* found(batch);
+          assert.deepStrictEqual(
+            sent!.authorizationList!.map(({ address, nonce }) => [address, nonce]),
+            [[simple7702.address, BigInt(sent!.nonce + 1)]],
+          );
+          yield* mineBehind(batch);
+          yield* Tx.wait(batch);
+          // a call to an account without code would have succeeded too, and paid nobody
+          assert.strictEqual((yield* paid) - before, 3n);
+          assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
+          yield* Chain.automine(true);
+          // all of it is mined: the next one is an ordinary transaction
+          const next = yield* submitted(Tx.submit(stepOf(pay)));
+          assert.strictEqual((yield* found(next))[0]!.type, "eip1559");
+        }).pipe(Effect.provide(Batching), quickly),
       );
-      yield* mineBehind(batch);
-      yield* Tx.wait(batch);
-      // a call to an account without code would have succeeded too, and paid nobody
-      assert.strictEqual((yield* paid) - before, 3n);
-      assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
-      yield* Chain.automine(true);
-      // all of it is mined: the next one is an ordinary transaction
-      const next = yield* submitted(Tx.submit(stepOf(pay)));
-      assert.strictEqual((yield* found(next))[0]!.type, "eip1559");
-    }).pipe(Effect.provide(Batching), quickly),
-  );
 
-  it.effect("after a revoke that was cut, and that the node has", () =>
-    Effect.gen(function* () {
-      const arrived = yield* Deferred.make<void>();
-      let isSilent = false;
-      yield* Effect.gen(function* () {
-        const kit = yield* chain;
-        yield* Tx.send(pay, { batch: "atomic" });
-        const before = yield* paid;
-        yield* Chain.automine(false);
-        isSilent = true;
-        const revoking = yield* Tx.submit({ to: Address.zero }).pipe(
-          Tx.delegate(Address.zero),
-          Effect.forkChild,
-        );
-        yield* Deferred.await(arrived);
-        yield* Fiber.interrupt(revoking);
-        isSilent = false;
-        const batch = yield* submitted(Tx.submit(stepOf(pay)));
-        yield* mineBehind(batch);
-        yield* Tx.wait(batch);
-        assert.strictEqual((yield* paid) - before, 3n);
-        assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
-      }).pipe(
-        // one transport for all of it: the node has the revoke, and its answer does not come
-        Effect.updateService(Transport.Transport, (inner) =>
-          Transport.Transport.of({
-            request: (method, params) => {
-              const answer = inner.request(method, params);
-              if (!isSilent || method !== "eth_sendRawTransaction") return answer;
-              const heard = Effect.andThen(answer, Deferred.succeed(arrived, undefined));
-              return Effect.andThen(heard, Effect.never);
-            },
-          }),
-        ),
+      it.effect("after a revoke that was cut, and that the node has", () =>
+        Effect.gen(function* () {
+          const arrived = yield* Deferred.make<void>();
+          let isSilent = false;
+          yield* Effect.gen(function* () {
+            const kit = yield* chain;
+            yield* Tx.send(pay, { batch: "atomic" });
+            const before = yield* paid;
+            yield* Chain.automine(false);
+            isSilent = true;
+            const revoking = yield* Tx.submit({ to: Address.zero }).pipe(
+              Tx.delegate(Address.zero),
+              Effect.forkChild,
+            );
+            yield* Deferred.await(arrived);
+            yield* Fiber.interrupt(revoking);
+            isSilent = false;
+            const batch = yield* submitted(Tx.submit(stepOf(pay)));
+            yield* mineBehind(batch);
+            yield* Tx.wait(batch);
+            assert.strictEqual((yield* paid) - before, 3n);
+            assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
+          }).pipe(
+            // one transport for all of it: the node has the revoke, and its answer does not come
+            Effect.updateService(Transport.Transport, (inner) =>
+              Transport.Transport.of({
+                request: (method, params) => {
+                  const answer = inner.request(method, params);
+                  if (!isSilent || method !== "eth_sendRawTransaction") return answer;
+                  const heard = Effect.andThen(answer, Deferred.succeed(arrived, undefined));
+                  return Effect.andThen(heard, Effect.never);
+                },
+              }),
+            ),
+          );
+        }).pipe(Effect.provide(Batching), quickly),
       );
-    }).pipe(Effect.provide(Batching), quickly),
-  );
 
-  it.effect("and behind the first batch", () =>
-    Effect.gen(function* () {
-      yield* deployed;
-      const before = yield* paid;
-      yield* Chain.automine(false);
-      const first = yield* submitted(Tx.submit(stepOf(pay)));
-      const second = yield* submitted(Tx.submit(stepOf(pay)));
-      const sent = yield* Effect.forEach([first, second], found);
-      assert.deepStrictEqual(
-        sent.flat().map((transaction) => transaction!.type),
-        ["eip7702", "eip7702"],
+      it.effect("and behind the first batch", () =>
+        Effect.gen(function* () {
+          yield* deployed;
+          const before = yield* paid;
+          yield* Chain.automine(false);
+          const first = yield* submitted(Tx.submit(stepOf(pay)));
+          const second = yield* submitted(Tx.submit(stepOf(pay)));
+          const sent = yield* Effect.forEach([first, second], found);
+          assert.deepStrictEqual(
+            sent.flat().map((transaction) => transaction!.type),
+            ["eip7702", "eip7702"],
+          );
+          yield* mineBehind(second);
+          yield* Tx.wait(second);
+          assert.strictEqual((yield* paid) - before, 6n);
+        }).pipe(Effect.provide(Batching), quickly),
       );
-      yield* mineBehind(second);
-      yield* Tx.wait(second);
-      assert.strictEqual((yield* paid) - before, 6n);
-    }).pipe(Effect.provide(Batching), quickly),
+    },
+    options,
   );
-});
+}
 
 anvil("a contract that would ignore the batch", (it) => {
   const pay = [

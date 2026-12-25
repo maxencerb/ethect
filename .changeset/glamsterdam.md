@@ -24,13 +24,14 @@ yield* Ev.logs(Erc20.Transfer, { address: Ev.ether, args: { to: me }, fromBlock 
 **New**
 
 - **[`Ev.ether`](https://ethect.dev/reference/ev/ether/)** is the address that the logs of ether come from.
+- **`missedGas`**, an optional field of a [`SmartAccount` of your own](https://ethect.dev/reference/erc4337/smart-account/custom/), is the gas that an estimate leaves out: it is added to the limits.
 
 **Repaired**
 
 - Several calls sent from a key, and `Tx.simulate` with `eth_simulateV1`, had too little gas for a slot that is filled and emptied again. On a chain that runs the fork they are simulated again with their limits, and one that falls short is doubled. Most calls need one more `eth_simulateV1`, and 12 more is the most on a block of 200,000,000 gas. When the node refuses one of them, the send or the simulation fails with what it says, before anything is signed.
-- A transaction in which an account of a key takes the code of a contract (`Tx.delegate`, `Delegation.set`, a first batch) is measured with what that code costs since the fork. An authorization that somebody else could use up no longer stands in for the one that is not signed yet.
+- A transaction in which an account of a key takes the code of a contract (`Tx.delegate`, `Delegation.set`, a first batch) is measured with what that code costs since the fork. So is one behind a revoke that is not mined yet. An authorization that somebody else could use up no longer stands in for the one that is not signed yet.
 - The same transaction, with much data, was refused with "it left them out" by any node.
-- A `verificationGasLimit` for the account of a passkey has room for the check of the passkey on top of the estimate: since the fork, its deployment alone takes more than the least there was. An account of your own says so with `missedGas`.
+- A `verificationGasLimit` for the account of a passkey has room for the check of the passkey on top of the estimate: since the fork, its deployment alone takes more than the least there was.
 - A gas limit stopped at 2^24, which the fork no longer asks: a call that needed almost that much had no margin left.
 - `Tx.wait` said that a batch had succeeded when the account ran none of it. The gas of such a transaction is another one since the fork.
 - `Tx.preview` counted ether twice on a node that gives its own log of a transfer beside that of the chain, as anvil does.
