@@ -1,5 +1,5 @@
 ---
-title: UserOperation.refused
+title: UserOperation.reasonOf
 description: Finds why the operation of a Tx.send was refused. The account cannot pay, the signature is wrong, the paymaster says no, and what to do for each.
 ---
 
@@ -18,7 +18,7 @@ const send = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
     Effect.as("Done"),
     Effect.catchTag("SignerError", (error) =>
       Effect.succeed(
-        Option.match(UserOperation.refused(error), {
+        Option.match(UserOperation.reasonOf(error), {
           onNone: () => error.message,
           onSome: ({ reason, message }) =>
             reason._tag === "Paymaster"

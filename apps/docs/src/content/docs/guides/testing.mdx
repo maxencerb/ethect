@@ -204,7 +204,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
           silent: ["wallet_getCapabilities"],
         });
         const signer = Signer.wallet(wallet.provider, {
-          capabilitiesRequestTimeout: "1 second",
+          capabilitiesTimeout: "1 second",
         });
         // no answer within 1 s: one signature per payment
         yield* split([bob, carol]).pipe(Effect.provide(signer));
@@ -225,7 +225,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   its EIP-7702 list, Rainbow needs a `from`, Rabby has no EIP-5792 at all. Every profile, and the
   file each behaviour was read in: [Profiles](/reference/testing/profiles/).
 - **A wallet may not answer.** Asked while it is locked, Ambire opens its unlock popup and waits.
-  `capabilitiesRequestTimeout` is how long a plan waits before it goes on without the answer.
+  `capabilitiesTimeout` is how long a plan waits before it goes on without the answer.
   `wallet.unlock` gives the late answer, which the next plan uses.
 
 ## A wallet in a real browser

@@ -28,7 +28,7 @@ const sponsor = (authorization: Authorization.Authorization) =>
     );
     // the account may have sent something in between: this says whether it
     // worked
-    return yield* Delegation.of(account);
+    return yield* Delegation.get(account);
   });
 ```
 
@@ -126,9 +126,9 @@ const digest = Delegation.digest({ chainId: 1, address, nonce: 7 });
 ```
 
 - **Parameters:** a [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization), or a signed one.
-- **Returns:** `Effect<Hash.Hash, Delegation.Error>`. It fails for a field that no
-  authorization holds, such as a negative nonce. `Delegation.Error` is
-  [`Transaction.Error`](/reference/transaction/#failures).
+- **Returns:** `Effect<Hash.Hash, Transaction.Error>`. It fails with a
+  [`Transaction.Error`](/reference/transaction/#failures) for a field that no authorization holds,
+  such as a negative nonce.
 
 ## digestResult
 

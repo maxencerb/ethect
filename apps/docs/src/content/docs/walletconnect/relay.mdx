@@ -10,7 +10,7 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {14-17,22}
+```ts {14-16,21}
 import { Layer } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -24,8 +24,7 @@ const metadata = {
 };
 
 // A relay of your own, in place of the one of `WalletConnect.layer`.
-const MyRelay = Relay.webSocket({
-  url: "wss://relay.example.com",
+const MyRelay = Relay.webSocket("wss://relay.example.com", {
   requestTimeout: "10 seconds",
 });
 
@@ -38,13 +37,13 @@ const WalletConnectLive = WalletConnect.onRelay({
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Relay.reown(options)`](#reown) | layer | Reown's relay, the one every existing wallet is on. |
-| [`Relay.webSocket(options)`](#websocket) | layer | Any other relay that speaks the same protocol. |
+| [`Relay.webSocket(url, options?)`](#websocket) | layer | Any other relay that speaks the same protocol. |
 | [`Relay.memory`](#memory) | layer | A relay in this process. |
 | [`Relay.acrossTabs(relay)`](#acrosstabs) | function | One socket for all the tabs of an app. |
-| [`Relay.state`](#state) | stream | Where the connection stands: connected, or away, and since when. |
-| [`Relay.State`](#state) | type | What `state` gives. |
+| [`Relay.changes`](#changes) | stream | Where the connection stands: connected, or away, and since when. |
+| [`Relay.State`](#changes) | type | What `changes` gives. |
 | [`Relay.Options`](#websocket) | type | The options of `webSocket`. |
-| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`, `state`. |
+| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`, `changes`. |
 | [`Relay.Outgoing`](#outgoing-and-incoming) | type | A message handed to a relay. |
 | [`Relay.Incoming`](#outgoing-and-incoming) | type | A message a relay hands over. |
 | [`Relay.Error`](#errors) | error | What goes wrong, by `reason`. |
@@ -58,11 +57,13 @@ name it only to change what is around it.
 
 ## webSocket
 
-- **Type:** `(options: Relay.Options) => Layer<Relay, never, KeyValueStore>`
+- **Type:** `(url: string | URL | Redacted<string>, options?: Relay.Options) => Layer<Relay, never, KeyValueStore>`
+
+`url` is the address of the relay, as `wss://relay.example.com`. Give a `Redacted` when it holds a
+secret: then no failure shows it.
 
 | Option | Type | Description |
 | --- | --- | --- |
-| `url` | `string \| Redacted<string>` | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
 | `projectId` | `string`, optional | Sent when the socket opens, for a relay that asks for one. |
 | `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. With one that is no duration, or none above zero, each call fails with `InvalidOption`. |
 
@@ -113,7 +114,7 @@ It takes `navigator.locks` and `BroadcastChannel`, which every browser has since
 over `https` or from `localhost`. Without them, on an older version of Node for instance, it changes
 nothing, and an answer may then go to the wrong tab. A recent Node has both: there, the layers of a process that share a store share a socket.
 
-## state
+## changes
 
 - **Type:** `Stream<Relay.State, never, Relay>`
 
@@ -121,17 +122,17 @@ Where the connection stands now, and then each time it changes. What is sent whi
 that calls it done is wrong: say that it goes out later.
 
 ```ts
-import { Effect, Stream } from "effect";
+import { DateTime, Effect, Stream } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 
-const showConnection = Relay.state.pipe(
+const showConnection = Relay.changes.pipe(
   Stream.runForEach((state) =>
     Effect.sync(() => {
       document.querySelector("#connection")!.textContent =
         state._tag === "Away"
-          ? `Offline since ${new Date(state.since).toLocaleTimeString()}. Your answer goes out once you are back.`
+          ? `Offline since ${DateTime.formatLocal(state.since, { timeStyle: "short" })}. Your answer goes out once you are back.`
           : "";
     }),
   ),
@@ -157,7 +158,7 @@ the program too, with `Layer.provideMerge`.
 | `Idle` | Nothing to listen to, and nothing to send. No socket is open. |
 | `Connecting` | A socket is being opened, for the first time or in the place of one that was lost. |
 | `Connected` | The relay answers. One that went silent is found out within a minute, and at once when the browser says that the network is gone. |
-| `Away` | The last attempt failed, and the next ones go on. `since` is when the connection was lost, in milliseconds since 1970. `error` says why. |
+| `Away` | The last attempt failed, and the next ones go on. `since` is when the connection was lost, as a `DateTime.Utc`. `error` says why. |
 
 To look at the state connects nothing. Each tab has the state of the socket they share, and the stream ends when the
 relay is closed.
@@ -172,7 +173,7 @@ relay is closed.
 | `publish` | `(message: Relay.Outgoing) => Effect<void, Relay.Error>` | Done once the relay has the message. A failure says that nothing was sent, except `Unconfirmed`. |
 | `subscribe` | `(topic, receive) => Effect<void, Relay.Error, Scope>` | Runs `receive` for each message of a topic, in order, those that were kept first, until the scope closes. |
 | `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to, and is done once `receive` has read it. A session does it before a request that prompts, and before it says that no answer came. |
-| `state` | `Stream<Relay.State>` | [Where the connection stands](#state). The one there is comes first. |
+| `changes` | `Stream<Relay.State>` | [Where the connection stands](#changes). The one there is comes first. |
 
 A message may come twice, and so may one this program published. `receive` tells them apart.
 

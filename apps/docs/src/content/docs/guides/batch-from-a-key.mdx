@@ -155,7 +155,7 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
 
 - **What `sign` gives is text and numbers**: `JSON.stringify` writes it, to a file or a row.
 - **`Tx.delegate` takes the place of any other contract** the account has. Ask
-  [`Delegation.of`](/reference/delegation/of/) first when the account is in a wallet too.
+  [`Delegation.get`](/reference/delegation/get/) first when the account is in a wallet too.
 - **The wait sends nothing again.** A node can forget a transaction: the wait then ends in a
   [`TxLost`](/reference/tx/failures/#txlost), and `settle` is run again.
 - **Read the warning when the wait ends in `TxLost`.** It says why the node did not take the
@@ -174,7 +174,7 @@ A call to an account without code is a success that does nothing. That happens t
 `Tx.wait` sees it and fails with a `TxReverted`: none of the calls ran, and they can be signed again.
 Arbitrum, Monad and zkSync count gas in another way: there it is a success. Look at what moved then:
 each token payment has a [`Transfer` log](/reference/ev/decode/) in the receipt. Ether leaves none, and
-[`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt tells.
+[`Delegation.get`](/reference/delegation/get/#at-a-block) at the block of the receipt tells.
 
 ## When a call reverts
 
@@ -273,13 +273,13 @@ export const sponsor = (body: string) =>
       { to: Address.zero },
       { fields: { authorizationList: [authorization] } },
     ).pipe(Effect.tapError(() => Effect.sync(() => paid.delete(key))));
-    return yield* Delegation.of(account);
+    return yield* Delegation.get(account);
   });
 ```
 </Files>
 
 The chain ignores a signature that is no longer good, and mines the transaction all the same.
-`check` finds that before you pay, and `Delegation.of` says whether it worked.
+`check` finds that before you pay, and `Delegation.get` says whether it worked.
 
 With several servers, keep `paid` in your database, where the key is unique.
 
@@ -356,7 +356,7 @@ On a test chain, the approval and the deposit used this much gas:
   `simple7702`, with a second key that has a limit per day.
 - [`Delegation`](/reference/delegation/): every function, and the contracts it knows.
 - [`Delegation.set`](/reference/delegation/set/#set), [`Tx.delegate`](/reference/tx/options/#delegate)
-  and [`Delegation.of`](/reference/delegation/of/): delegate by hand, and read what an account runs.
+  and [`Delegation.get`](/reference/delegation/get/): delegate by hand, and read what an account runs.
 - [How nonces are managed](/guides/nonces/#an-account-that-delegates): what a delegated account
   can send at once.
 - [Gasless deposits and passkeys](/guides/smart-accounts/#keep-the-address-of-a-key): the same

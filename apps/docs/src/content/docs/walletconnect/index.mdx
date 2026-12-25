@@ -90,7 +90,7 @@ It needs one service:
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | [`KeyValueStore.layerFileSystem(directory)`](#on-node) |
 
 It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
-[`Relay.state`](/walletconnect/relay/#state), and has nothing more to wire.
+[`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire.
 
 The socket is the `WebSocket` of the platform, or what
 [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) opens.
@@ -150,7 +150,7 @@ The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both
 
 It takes the options of [`layer`](#layer), and no `projectId`.
 
-```ts {13-15}
+```ts {13-14}
 import { Layer } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -164,9 +164,7 @@ const metadata = {
 };
 
 const App = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
-  Layer.provide(
-    Relay.acrossTabs(Relay.webSocket({ url: "wss://relay.example.com" })),
-  ),
+  Layer.provide(Relay.acrossTabs(Relay.webSocket("wss://relay.example.com"))),
 );
 ```
 

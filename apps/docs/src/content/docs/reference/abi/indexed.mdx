@@ -119,7 +119,7 @@ A type of your own built on one does.
 - **A type marked the wrong way is not a type.** A type of your own built on a `string`,
   marked without `"hash"`, is typed as its values, which no topic holds. `Abi.indexed` does
   not throw: every use of such a type fails with an
-  [`AbiError`](/reference/errors/abi-error/) that says how to mark it, and an event with such
+  [`AbiError`](/reference/abi/error/) that says how to mark it, and an event with such
   a field decodes no log. The same goes for `Abi.indexed(Abi.address, "hash")`.
 - **A filter takes what the topic holds.** For a field stored as its hash, that is the hash:
   hash the text yourself to match it.

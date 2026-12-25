@@ -157,19 +157,19 @@ A layer that provides both [services](/reference/signer/#the-services): `Signer.
 What happens when a signature is for another chain than the one the wallet is on: see
 [the table above](#a-wallet-on-another-chain).
 
-### options.capabilitiesRequestTimeout (optional)
+### options.capabilitiesTimeout (optional)
 
 - **Type:** `Duration.Input`
 - **Default:** `"3 seconds"`
 
 How long a plan waits for the wallet to say what it can do before it plans one step per
 call. The ask goes on, and its answer is kept for the next plan. See
-[`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiesrequesttimeout-optional).
+[`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiestimeout-optional).
 
 ```ts
 import { Signer } from "@ethect/core";
 
-const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
+const Impatient = Signer.connected({ capabilitiesTimeout: "1 second" });
 ```
 
 ## Behavior

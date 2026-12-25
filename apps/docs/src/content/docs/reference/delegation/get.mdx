@@ -1,5 +1,5 @@
 ---
-title: Delegation.of
+title: Delegation.get
 description: Gives the contract an account delegates to, if it does. One request, for the code of the account.
 ---
 
@@ -15,7 +15,7 @@ import { type Address, Delegation } from "@ethect/core";
 
 const program = (account: Address.Address) =>
   Effect.gen(function* () {
-    const delegate = yield* Delegation.of(account);
+    const delegate = yield* Delegation.get(account);
     return Option.match(delegate, {
       onNone: () => "delegates to nothing",
       onSome: (address) => `delegates to ${address}`,
@@ -30,7 +30,7 @@ import { type Address, Call, Delegation } from "@ethect/core";
 
 // what it ran at that block
 const before = (account: Address.Address, block: bigint) =>
-  Delegation.of(account).pipe(Call.block(block));
+  Delegation.get(account).pipe(Call.block(block));
 ```
 
 ## Returns

@@ -1,14 +1,14 @@
 ---
-title: AbiError
+title: Abi.Error
 description: A value that is not what its Solidity type allows, or bytes that are not the ABI encoding of it.
 ---
 
 A value that is not what its Solidity type allows, or bytes that are not the ABI encoding of
 it: an amount out of range, data cut short, a signature that does not parse. It is a value in
-the error channel, as every failure is.
+the error channel, as every failure is. Its tag is `"AbiError"`.
 
 ```ts
-import { AbiError } from "@ethect/core";
+import { Abi } from "@ethect/core";
 ```
 
 ## Properties
@@ -20,14 +20,14 @@ import { AbiError } from "@ethect/core";
 
 ## As a Schema
 
-`AbiError.AbiError` is a plain class, no Schema: a program that only encodes and decodes ships
-none. [`Err.schema(AbiError.AbiError)`](/reference/err/schema/) is its Schema. Declared in the
+`Abi.Error` is a plain class, no Schema: a program that only encodes and decodes ships
+none. [`Err.schema(Abi.Error)`](/reference/err/schema/) is its Schema. Declared in the
 failure of a query or of a command, it is written as its tag and its message, and read back as
-an `AbiError.AbiError`.
+an `Abi.Error`.
 
 | The error | Written as |
 | --- | --- |
-| `new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" })` | `{ "_tag": "AbiError", "message": "uint8 takes 0 to 255, got 256" }` |
+| `new Abi.Error({ message: "uint8 takes 0 to 255, got 256" })` | `{ "_tag": "AbiError", "message": "uint8 takes 0 to 255, got 256" }` |
 
 `new` checks nothing: with fields of their types, it never throws.
 
@@ -42,4 +42,4 @@ an `AbiError.AbiError`.
 
 | Type | Is |
 | --- | --- |
-| `AbiError.AbiError` | the error |
+| `Abi.Error` | the error |

@@ -37,7 +37,7 @@ const sponsored = (params: ReadonlyArray<unknown>, isSigned: boolean) =>
       [validUntil, token ?? NOBODY, token ? RATE : 0n],
     );
     // A signature that is not one has the length of the real one: it is for the estimate.
-    if (!isSigned) return Hex.concat(PAYMASTER, terms, `0x${"ff".repeat(65)}`);
+    if (!isSigned) return Hex.concat([PAYMASTER, terms, `0x${"ff".repeat(65)}`]);
     const operation = yield* Schema.decodeUnknownEffect(UserOperation.v06Schema)({
       ...(asked as object),
       signature: "0x",
@@ -46,7 +46,7 @@ const sponsored = (params: ReadonlyArray<unknown>, isSigned: boolean) =>
     const signature = yield* Signer.signMessage({ raw: hash }).pipe(
       Effect.provide(PaymasterSigner),
     );
-    return Hex.concat(PAYMASTER, terms, signature);
+    return Hex.concat([PAYMASTER, terms, signature]);
   });
 
 const answer = (method: string, params: ReadonlyArray<unknown>) =>

@@ -27,7 +27,7 @@ const persist = Connection.changes.pipe(
 
 // On the next visit, the app starts from it.
 const App = (stored: string | null) =>
-  Connection.layer({ initial: Connection.fromJson(stored ?? undefined) }).pipe(
+  Connection.layer({ initial: Connection.fromJson(stored) }).pipe(
     Layer.provideMerge(Wallets.browser),
   );
 
@@ -79,7 +79,7 @@ Connection.fromJson('{"v":1,"left":"io.metamask"}');
 // { _tag: "Disconnected", left: "io.metamask" }
 
 Connection.fromJson('{"v":1}'); // { _tag: "Disconnected" }
-Connection.fromJson(undefined); // { _tag: "Disconnected" }: no cookie
+Connection.fromJson(null); // { _tag: "Disconnected" }: nothing stored
 Connection.fromJson("not json"); // { _tag: "Disconnected" }
 ```
 
@@ -127,9 +127,9 @@ gives.
 
 ### text
 
-- **Type:** `string | undefined`
+- **Type:** `string | null | undefined`
 
-What storage holds, or `undefined` when it holds nothing.
+What storage holds: `null` or `undefined` when it holds nothing.
 
 ## Behavior
 

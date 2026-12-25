@@ -100,7 +100,7 @@ sent by both can be the same operation, which runs once.
 - **It goes alone.** Only one operation can deploy the account. The sends beside it wait until it is
   in a block, before anybody is asked to sign them.
 - **They wait two minutes.** They are then refused, as
-  [`Deployment`](/reference/erc4337/user-operation/refused/#reasons): nothing of them was sent.
+  [`Deployment`](/reference/erc4337/user-operation/reason-of/#reasons): nothing of them was sent.
 - **In doubt, it is given again.** When nobody can say whether the bundler has it, the next send first
   hands over the same signed bytes. They have one hash, so they run once.
 - **When it is lost, send the same one again**, with
@@ -169,7 +169,7 @@ Nothing was sent when `submit` fails, whatever the error. You can send again.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `Signer.Error` | `Unknown` | the operation was refused: [`UserOperation.refused`](/reference/erc4337/user-operation/refused/) says why |
+| `Signer.Error` | `Unknown` | the operation was refused: [`UserOperation.reasonOf`](/reference/erc4337/user-operation/reason-of/) says why |
 | `Signer.Error` | `ChainMismatch` | the node, the bundler and the calls are not on one chain |
 | `Signer.Error` | `Unauthorized` | `from` is not the smart account. When the layer is built: the owner is not one of the account's |
 | `Signer.Rejected` | | the person closed the dialog of their passkey |

@@ -16,7 +16,7 @@ import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
 
-const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet));
+const Server = Layer.merge(Siwe.Nonces.memory(), Transport.layer(mainnet));
 
 const accountOf = (body: unknown) =>
   Effect.gen(function* () {
@@ -197,7 +197,7 @@ Some wallets go on writing it once the account is there. They are refused too.
 - **A deployed account cannot sign in with an owner that is not deployed.** When its owner is a contract
   too, that contract has to be there: the call that would deploy it does not run. Deploy the owner first.
 - **`issuedAt` is not checked.** It is the clock of the user's device. How long a sign-in may
-  take is the [lifetime of the nonce](/reference/siwe/nonces/#optionslifetime-optional).
+  take is the [lifetime of the nonce](/reference/siwe/nonces/#optionstimetolive-optional).
 - **The time is the `Clock` of Effect.** A test moves it with `TestClock`.
 - **What is checked is the text that came**, byte for byte, and never one written again.
 
