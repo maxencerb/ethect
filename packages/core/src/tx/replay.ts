@@ -19,6 +19,7 @@
 import { Effect, Result } from "effect";
 import type { RpcError } from "../errors/RpcError.ts";
 import { ask } from "../internal/ask.ts";
+import { halts } from "../internal/halts.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
 import type { Error, Transport } from "../transport/service.ts";
@@ -36,20 +37,6 @@ export interface Ran {
   /** What the node said, when that is more than its data. */
   readonly cause?: RpcError;
 }
-
-/** The words of a sender that cannot pay, for its gas or its value: nothing was run. */
-export const cannotPay = ({ message }: Error): boolean =>
-  /insufficient funds|OutOfFunds/i.test(message);
-
-/**
- * The words of a run that failed and did not revert: out of gas, an invalid opcode. reth and anvil
- * say "EVM error" before most of them, and Geth's words are those of the other clients.
- */
-const halts = (error: RpcError): boolean =>
-  !cannotPay(error) &&
-  /^EVM error|out of gas|invalid (opcode|jump)|stack (underflow|limit)|return data out of bounds|code size/i.test(
-    error.message,
-  );
 
 /** The words of a node that no longer has the state of a block. */
 const forgotten = ({ message }: Error): boolean =>

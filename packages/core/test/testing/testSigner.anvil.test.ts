@@ -285,6 +285,12 @@ anvil("TestSigner: one transaction per call", (it) => {
       assert.notProperty(sent, "fields");
       assert.strictEqual((yield* Chain.mined(sent.hashes[0]!)).status, "success");
       assert.strictEqual(yield* valueOf(probe), 1n);
+      // one that takes all the gas and does not revert: what the node says of it
+      const burner = `0x${"fe".repeat(20)}` as Address.Address;
+      yield* Anvil.setCode(burner, "0xfe");
+      const burns = [call(probe, set(2n)), call(burner, "0x")];
+      const burnt = yield* Effect.flip(submit(alice, burns, { atomic: false }));
+      assert.match(burnt.message, /^1 call went out.*the node said: .*opcode/i);
     }).pipe(Effect.provide(Plain)),
   );
 

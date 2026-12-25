@@ -411,7 +411,7 @@ export const send = (
 | [`Signer.Rejected`](/reference/signer/) | `submit` | the user refused to sign. Nothing was sent |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `plan`, `submit` | the signer cannot do what was asked: `reason` says what |
 | [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | `plan` | there is no contract at the address of the first call. Nothing was sent |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, in its block or while it was estimated. `reason` is typed |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | `submit`, `wait` | a call reverted, or failed without reverting, in its block or while it was estimated. `reason` is typed |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | `wait` | another transaction took its nonce, and does something else |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | `submit`, `wait` | nobody knows how it ended: wait for its `pending` again, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce) with a local key, or look in the wallet before you send again |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | `submit` | a list was stopped half way: `sent` went out, and `cause` says why it stopped |

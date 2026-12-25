@@ -183,8 +183,8 @@ const through = (
     const pending = yield* sender
       .submit({ ...request, calls: [itself], ...(asked !== undefined && { delegate: asked }) })
       .pipe(
-        Effect.catchTag("EstimateReverted", (found) =>
-          Effect.fail(new Reverted({ ...opened(data, found.data ?? "0x") })),
+        Effect.catchTag("EstimateReverted", ({ data: returned = "0x", cause }) =>
+          Effect.fail(new Reverted({ ...opened(data, returned), ...(cause && { cause }) })),
         ),
         // the node leaves the authorization out: the calls may still go one by one
         Effect.catchIf(

@@ -181,7 +181,7 @@ pays anything as a state override. The override lives for that one request.
 
 | The node | Gives, for one call |
 | --- | --- |
-| Geth, reth, Erigon, Nethermind, Besu, anvil | the cost |
+| Geth, reth, Erigon, Nethermind, Besu, ethrex, anvil | the cost |
 | most public nodes of other chains | the cost |
 | Rootstock | the cost: it measures without looking at the balance |
 | Scroll | [`Signer.Error`](/reference/signer/#failures) `InsufficientFunds`: it takes no override |
@@ -252,7 +252,7 @@ counted with that limit, and one that is too low is found in its block.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `call` says which, `reason` is typed |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert, or fail without reverting. `call` says which, `reason` is typed |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | `fields` is a list, and not one set per call. Or a `nonce`, an `authorizationList` or a `sidecar` is given once for several calls |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | a `type` that carries no authorization with `Tx.delegate`, blobs with an authorization, or names of blobs without their `sidecar` |
 | [`Signer.Error`](/reference/signer/#failures) | `Unknown` | fields that do not go together: a tip above `maxFeePerGas`, or a `gasPrice` with `Tx.delegate` |
@@ -273,6 +273,7 @@ counted with that limit, and one that is too low is found in its block.
     </Case>
     <Case when="several calls">
       <Request to="node" method="eth_simulateV1">each call sees the ones before it</Request>
+      <Request to="node" method="the same, with fewer calls">only to find a call that took all the gas</Request>
     </Case>
     <Case when="the node refuses, or a call reverts and says nothing">
       <Request to="node" method="the same">once more, with a balance that pays anything. So is any revert of an account that runs code</Request>

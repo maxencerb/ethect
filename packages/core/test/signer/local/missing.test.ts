@@ -1021,6 +1021,27 @@ describe("one the node lost, and refuses now", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("and replaced while it is sent again: its bytes are not sent any more", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send(instead(0), 1000n);
+      const [first] = node.sends;
+      yield* node.forget(0);
+      // the next send has it sent again, for three seconds
+      node.state.refuses = () => "a sentence nobody knows";
+      const next = yield* Effect.forkChild(send(open, 1n));
+      yield* TestClock.adjust("300 millis");
+      assert.deepStrictEqual(node.sends, [first, first, first]);
+      node.state.refuses = () => undefined;
+      // the program gives it up, for a payment with a lower fee: the node would take the first one back
+      yield* send({ ...set, nonce: 0 }, 2n);
+      yield* TestClock.adjust("3 seconds");
+      yield* Fiber.join(next);
+      assert.deepStrictEqual(node.paid(), [2n, 1n]);
+      assert.notInclude(node.sends.slice(3), first);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("a replacement that a server let nobody in with: the first one is sent again", () => {
     const node = pool();
     const closed = new TransportError.TransportError({

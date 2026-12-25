@@ -34,6 +34,7 @@ import { ask } from "../../internal/ask.ts";
 import { chainOf } from "../../internal/chain.ts";
 import { chargesLimit } from "../../internal/chargesLimit.ts";
 import type { Carried } from "../../internal/content.ts";
+import { cannotPay } from "../../internal/halts.ts";
 import { refused } from "../../internal/unserved.ts";
 import { getBlockByHash } from "../../rpc/namespaces/eth/blocks.ts";
 import { getTransactionByHash } from "../../rpc/namespaces/eth/transactions.ts";
@@ -44,7 +45,7 @@ import type * as TransactionRequest from "../../rpc/shapes/execution/Transaction
 import * as Transport from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
 import type { TxReverted } from "../errors.ts";
-import { cannotPay, fits, runs, twice, unanswered } from "../replay.ts";
+import { fits, runs, twice, unanswered } from "../replay.ts";
 import { why } from "../why.ts";
 import { carriedBy } from "./known.ts";
 

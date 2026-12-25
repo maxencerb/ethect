@@ -1,6 +1,6 @@
 import { afterAll, assert, describe, layer } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { Abi, type Address, Contract, Erc20, Hex, Tx } from "../../src/index.ts";
+import { Abi, type Address, Contract, Erc20, Hex, Revert, Tx } from "../../src/index.ts";
 import { runtime } from "../../src/internal/bytecode/Executor.ts";
 import { Probe } from "../contract/definitions.ts";
 import { fieldsOf } from "../contract/logs.ts";
@@ -240,6 +240,31 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
         }
         const alone = yield* Tx.simulate(approvals[1], { from: sender });
         assert.deepStrictEqual(alone.results, [true]);
+      }),
+    );
+
+    it.effect("names a transfer of USDT above the balance, which takes all the gas", () =>
+      Effect.gen(function* () {
+        const usdt = "0xdac17f958d2ee523a2206206994597c13d831ec7" as Address.Address;
+        if ((yield* Eth.getCode(usdt, "latest")) === "0x") return;
+        const { approve, transfer } = Erc20(usdt);
+        const says = (error: unknown, call: number) => {
+          assert(error instanceof Tx.Reverted, String(error));
+          assert.strictEqual(error.call, call);
+          assert.instanceOf(error.reason, Revert.Unknown);
+          report.notes.add(`USDT: ${error.message}`);
+        };
+        const alone = { from: sender };
+        says(yield* Effect.flip(Tx.simulate(transfer(probe, 1n), alone)), 0);
+        says(yield* Effect.flip(Tx.estimate(transfer(probe, 1n), alone)), 0);
+        // the calls after it have no gas left, and the node refuses the list
+        const calls = [approve(probe, 1n), transfer(probe, 1n), approve(probe, 0n)] as const;
+        const options = { from: sender, method: "simulateV1" } as const;
+        const simulated = Effect.flip(Tx.simulate(calls, options));
+        const failure = yield* simulated;
+        if (failure instanceof Tx.Unsupported) return void report.notes.add(failure.message);
+        says(failure, 1);
+        says(yield* Effect.flip(Tx.estimate(calls, alone)), 1);
       }),
     );
   });
