@@ -191,7 +191,7 @@ Type 'Sender' is not assignable to type 'never'.
 
 | It says | You provide |
 | --- | --- |
-| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/), the node. In a program with several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
+| `Reader`, `Transport` | [`Transport.layer(mainnet.pipe(Transport.http(url)))`](/reference/transport/layer/), the node. In a program with several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
 | `HttpClient` | `FetchHttpClient.layer`, of `effect/http`, after the node: it asks over HTTP |
 | `Sender`, `Signer` | [`Signer.privateKeyConfig(config)`](/reference/signer/private-key/#privatekeyconfig), or [another signer](/reference/signer/) |
 | `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
