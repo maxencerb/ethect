@@ -61,7 +61,6 @@ const NOT_YET = new Set([
   "guides/errors",
   "guides/send-errors",
   "guides/send-once",
-  "guides/simulation",
   "guides/transaction-button",
   "walletconnect/guides/picker",
   "walletconnect/guides/relay",

@@ -1021,7 +1021,7 @@ export const guides = {
         label: "Override",
         summary: "Try an approval and a deposit together without changing the allowance.",
         demo: {
-          api: "Tx.simulate(calls, { from: user })",
+          api: "Tx.simulate(calls, { from: me })",
           moves: [
             ["pack", ["approve", "deposit"], "Trial", "2 calls"],
             ["Node", "code + trial", "Code", "0x"],
@@ -1034,7 +1034,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Pack `approve` and `deposit` for 100 USDC with `from: user`.",
+            "Pack `approve` and `deposit` for 100 USDC with `from: me`.",
             "Pack both calls",
           ],
           [
@@ -1061,7 +1061,7 @@ export const guides = {
         demo: {
           api: "Tx.simulate → eth_simulateV1",
           moves: [
-            ["Node", "getCode(user)", "Code", "0x60…80"],
+            ["Node", "getCode(me)", "Code", "0x60…80"],
             ["test", ["0x60…80", "0x"], "Trial", "Dropped", true],
             ["Node", "simulate × 2", "Result", "2 OK"],
             ["decode", "2 OK", "Result", "2 limits"],
@@ -1071,7 +1071,7 @@ export const guides = {
         steps: [
           [
             "Node",
-            "`eth_getCode` finds code at `user` alongside the trial `eth_call`.",
+            "`eth_getCode` finds code at `me` alongside the trial `eth_call`.",
             "Sender has code",
           ],
           [
@@ -1092,32 +1092,30 @@ export const guides = {
         ],
       },
       {
-        label: "Gas limits",
-        summary: "Measure both calls in execution order for a later send.",
+        label: "What moves",
+        summary: "Read the balances before the calls and after them, in one request.",
         demo: {
-          api: 'Tx.simulate → method: "simulateV1"',
+          api: "Tx.preview(calls, { from: me })",
           moves: [
-            ["pack", ["approve", "deposit"], "Calls", "2"],
-            ["Node", "simulate × 2", "Gas used", "46k · 80k"],
-            ["decode", "46k · 80k", "Limits", "2"],
+            ["pack", ["approve", "deposit"], "Trial", "2 calls"],
+            ["Node", "read · calls · read", "Trial", "before · after"],
+            ["decode", "250 → 150", "USDC", "−100"],
+            ["decode", "0 → 86.7", "Shares", "+86.7"],
           ],
         },
-        names: ["Select", "Simulate", "Limits"],
+        names: ["Pack", "Simulate", "Given", "Got"],
         steps: [
-          [
-            "Program",
-            '`method: "simulateV1"` skips the code check and the override.',
-            "Force simulateV1",
-          ],
+          ["Program", "`moves` takes the two calls, and asks for the symbols too.", "2 calls"],
           [
             "Node",
-            "One `eth_simulateV1` measures the approval and then the deposit.",
+            "One `eth_simulateV1` runs them, between two reads of the balances.",
             "eth_simulateV1",
           ],
+          ["Program", "Subtract the two balances of USDC: the person gives 100.", "−100 USDC"],
           [
             "Program",
-            "`limits` returns the two gas limits in call order for a later send.",
-            "Two gas limits",
+            "Subtract the two balances of the vault: they get its shares. Nothing was signed.",
+            "+86.7 shares",
           ],
         ],
       },
