@@ -117,6 +117,34 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
     }),
   );
 
+  it.effect("a payment its user agreed to as it was taken away is not sent", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const asked = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<boolean>();
+      const wallet = yield* TestWallet.onChains({
+        accounts: [alice],
+        chains: [1, 8453],
+        // the switch takes the payment away, in the turn both are agreed to
+        approve: ({ method }) =>
+          method === "eth_sendTransaction"
+            ? Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer))
+            : Deferred.succeed(answer, true),
+      });
+      const before = yield* received(bob);
+      const paying = yield* Wallet.sendTransaction({ from: alice, to: bob, value: 1n }).pipe(
+        through(wallet),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(asked);
+      yield* Wallet.switchEthereumChain({ chainId: 8453 }).pipe(through(wallet));
+      const refused = yield* Fiber.join(paying);
+      assert.strictEqual(refused._tag === "RpcError" && refused.code, 4001);
+      assert.deepStrictEqual(yield* received(bob), before);
+    }),
+  );
+
   it.effect("follows a batch where it was sent, after its user went to another chain", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
