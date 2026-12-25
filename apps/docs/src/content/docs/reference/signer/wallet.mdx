@@ -5,12 +5,20 @@ description: A signer over an EIP-1193 wallet. One call is one eth_sendTransacti
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-A [signer](/reference/signer/) over an EIP-1193 wallet. One call is one `eth_sendTransaction`,
-and several calls are one EIP-5792 batch.
+A browser wallet as a [signer](/reference/signer/): it signs and it sends. One call is one
+`eth_sendTransaction`, and several calls are one EIP-5792 batch.
+
+- **It asks the wallet to change chain by itself** when a signature is for another chain than the one
+  the wallet is on: a prompt of its own, that the user may refuse. With
+  [`onWrongChain: "fail"`](#a-wallet-on-another-chain) it never does.
+- **Your node is not asked whether a call would succeed.** The wallet shows it, and a user may send a
+  call that reverts. A key refuses it. [`Tx.simulate`](/reference/tx/simulate/) runs it first.
+- **One signature at a time.** The second waits for the answer to the first,
+  [for a minute](#one-signature-at-a-time).
 
 ## Usage
 
-```ts {10-13}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Eip1193, Signer, Transport } from "@ethect/core";
@@ -40,15 +48,12 @@ program runs with a wallet here and with a key in a script.
 
 To find the providers of the installed wallets, see [`Wallets`](/reference/wallets/).
 
-The examples below send through [`Tx`](/reference/tx/), which asks the
-[`Sender` service](/reference/signer/#the-services) of this wallet.
-
 ### One call
 
 One call, with no capability asked for, is a transaction. The wallet estimates its gas and its
 fees: only the fields you set are sent.
 
-```ts {5-11}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 
@@ -60,7 +65,7 @@ const pay = (to: Address.Address, value: bigint) =>
       fields: { gas: 21_000n },
     },
   ).pipe(
-    // the user said no: nothing was sent
+    // the user said no
     Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)),
   );
 ```
@@ -88,7 +93,7 @@ A transaction field you set is refused there, as on any batch: the wallet decide
 Several calls go to the wallet as one batch, all or nothing. The answer is a handle: only the
 wallet knows where its batch stands.
 
-```ts {10,13}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -120,7 +125,7 @@ Whether a wallet takes a batch is what `capabilities` says, before any prompt.
 A capability is asked of the wallet with the batch, so one call that asks for one is a batch
 too. Without `optional`, a wallet that lacks it refuses.
 
-```ts {5-7}
+```ts
 import { type Call, Tx } from "@ethect/core";
 
 const sponsored = (call: Call.Call<unknown, unknown>, url: string) =>
@@ -137,7 +142,7 @@ A signature is for a chain: a transaction for the chain of the
 [`Transport`](/reference/transport/) in context, typed data for the `chainId` of its domain.
 The wallet may be on another one, so it is asked where it is before every signature.
 
-```ts {7,11-13}
+```ts
 import { Effect } from "effect";
 import { type Call, type Eip1193, Signer, Tx } from "@ethect/core";
 
@@ -177,7 +182,7 @@ Either way, nothing is signed for a chain the wallet is not on.
 
 ### Signing without sending
 
-```ts {10-13,15}
+```ts
 import { Effect } from "effect";
 import { Hex, Signer } from "@ethect/core";
 
@@ -238,7 +243,7 @@ no capability, and a plan of several calls is one step per call. The ask is not 
 answer is kept when it comes, and the next plan uses it. A wallet that is locked answers once
 its user has typed a password, and a hidden tab may hold the request until it is shown.
 
-```ts {5-7}
+```ts
 import { type Eip1193, Signer } from "@ethect/core";
 
 declare const provider: Eip1193.Provider;
@@ -314,92 +319,65 @@ phone does not hold the wait up.
 
 ## Behavior
 
-- **The app's transport is never the wallet.** The wallet is reached through a transport of
-  the signer's own. Your reads, your simulations and your receipts go to your node.
-- **One signature at a time.** The chain is checked and the signature asked as one step. The second
-  signature waits for the first to be answered, **for a minute**: a phone that was put away holds
-  nothing back after that, and the first is still heard. The minute counts the switch too. A
-  signature that is late there takes its turn again, and the chain is checked again.
-- **A wallet is not moved under an open request.** A payment on Ethereum waits in the wallet, and
-  the next signature is for Base. Moved to Base, Rainbow would send the first one there, once its
-  user approves it. The next one fails with `SignerError` `RequestPending`, and no switch is
-  asked, until the user answers the request that waits, or closes it. A signature for the same
-  chain still goes.
-- **Nothing is signed under an open switch.** The wallet asks its user to go to Base, and the next
-  signature is for Ethereum. The user may agree first, and sign it on Base. It fails with
-  `RequestPending` too, until the switch is answered.
-- **The signers of one provider take turns together.** A page may build one for each click: what
-  the wallet still asks is known to all of them.
-- **A transaction names its chain.** `chainId` is in what the wallet is asked to send. Rabby
-  refuses one for another chain than its own, and it fails with `ChainMismatch`. MetaMask,
-  Rainbow and Ambire do not read it.
-- **Three things can still move a wallet under a request.**
-  [`Connection.switchChain`](/reference/connection/switch-chain/): do not offer another chain while a
-  signature is open. The user, who picks another chain in the wallet. And a page that was loaded
-  again: the request stays [open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits),
-  and the new page does not know of it.
-- **The wallet's chain is asked before every signature.** `eth_chainId`, each time, and nothing
-  it said before is kept: a user changes chain in the wallet, and not every wallet says so.
-- **A switch is checked.** After `wallet_switchEthereumChain`, the wallet is asked `eth_chainId`
-  again. One that has not moved yet is asked every 100 ms, for two seconds. Then it signs nothing.
-- **Typed data is for the chain of its domain.** With a `chainId` in its domain, it is signed
-  on that chain, as a transaction is. The `chainId` is read as a number, a bigint, or digits in
-  a string. A domain without one is for no chain.
-- **Capabilities are kept per account and chain, for the session.** `accountsChanged` forgets
-  them all. The chain is in what they are kept by, so `chainChanged` forgets nothing: with
-  `onWrongChain: "switch"`, the wallet changes chain before a send, and what it said holds.
-  Nothing is kept across a reload: a wallet can upgrade an account between two visits.
-- **Every chain of an answer is kept.** Some wallets answer for all their chains, whatever was
-  asked: the next plan on another of them asks nothing.
-- **Chain `0x0` holds everywhere.** What a wallet reports under chain `0x0` is merged into the
-  capabilities of every chain.
-- **One ask at a time.** Asked again for the same account and chain while an ask is out,
-  `capabilities` waits for that one: two plans at once send one request.
-- **A wallet that is slow to answer is not waited for.** After `capabilitiesRequestTimeout`,
-  `capabilities` gives none, and that is not kept. The ask goes on as long as the layer lives:
-  its answer is kept when it comes.
-- **Only a wallet the app may not ask, or one that is gone, fails.** `4100` and `4900`, `4901`
-  fail as below. A wallet without the method has no capability, which is kept. Any other
-  failure, such as a wallet that does not find the account, is no capability: not kept, and
-  logged at the Debug level.
-- **A batch gets an id.** Yours, or 32 random bytes in hex. It is sent to the wallet, so the
-  batch can be asked about later. The id of the handle is the one the wallet answers.
-- **The same id twice is the same batch.** A wallet that answers 5720 already has it: the
-  handle of that id is returned, and nothing is sent again.
-- **The wallet chooses its own gas.** [`Tx.GasMargin`](/reference/tx/gas-margin/) is for signers
-  that sign here, and changes nothing of it.
-- **A batch has no transaction fields.** EIP-5792 has no place for a nonce, a gas limit or
-  fees. With one of them set, several calls fail with `TxUnsupported` `Atomic` before the
-  wallet is asked: each may go alone, with its fields.
-- **A contract account takes no transaction fields at all.** Its wallet decides them. One call or
-  several fail with `TxUnsupported` `Signing`, and so do calls that ask for a capability: each is a
-  batch, alone too.
-- **A contract stays one.** The code of an account is asked before each single call, until it is
-  a contract: that answer is kept while the layer lives. A key is asked for again, since the
-  first transaction of a smart account may deploy it. The node has 2 seconds. When it fails or
-  takes longer, the account counts as a key and the call goes by `eth_sendTransaction`.
-- **Several calls are atomic or refused.** With `atomic: false`, several calls fail with
-  `TxUnsupported` `Atomic` before the wallet is asked: a wallet takes several calls only as
-  one.
-- **Every address is sent in its EIP-55 form.** The account of `wallet_getCapabilities`,
-  `personal_sign` and `eth_signTypedData_v4`, the `from` and `to` of a transaction or a batch,
-  and every address inside typed data. Asked about an account in lowercase, Ambire answers
-  that it cannot batch, and a plan of two calls would be two steps. The accounts a
-  wallet answers are read in any case, to the lowercase `Address`.
-- **Typed data is checked first.** It has to have a digest, as for a local key: the wallet is
-  not asked to sign data that does not. `EIP712Domain` is declared from the fields of the
-  domain when the types leave it out.
-- **A signed transaction is read back.** `nonce` and `chainId` come from the bytes the wallet
-  answered. A transaction signed for another chain than the one asked is a failure.
-- **A provider without events is asked its capabilities every time.** When `on` throws,
-  nothing can say that the accounts changed, so capabilities are not kept.
-- **Listeners are removed.** `accountsChanged`, which says when capabilities may have changed,
-  and `message` are listened to while the layer lives, and removed when its scope closes.
-- **Nothing is thrown.** What a provider throws or rejects with is a failure in the error
-  channel.
-- **Every request is in the Debug log.** A wallet's requests never show in the Network tab of
-  a browser. With `References.MinimumLogLevel` at `"Debug"`, each one is logged with its
-  method, how long it took, its params and the answer as the wallet gave it: see
+### One signature at a time
+
+The chain is checked and the signature asked as one step, and the next signature waits for the answer.
+A signer knows what the wallet still asks through every other signer of the same provider: a page may
+build one for each click.
+
+- **It waits for a minute**, the switch included: a phone that was put away holds nothing back after
+  that. The first signature is still heard. The next one checks the chain again.
+- **A wallet is not moved under an open request.** A payment on Ethereum waits in the wallet, and the
+  next signature is for Base. Moved to Base, Rainbow would send the first one there. The next one fails
+  with `SignerError` `RequestPending` until the first is answered. One for the same chain goes.
+- **Nothing is signed under an open switch** to another chain: the user may agree to it first, and sign
+  there. It fails with `RequestPending` too.
+
+Three things can still move a wallet under a request: the user,
+[`Connection.switchChain`](/reference/connection/switch-chain/), and a page that was loaded again, which
+does not know what is [open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
+
+### The chain
+
+- **The wallet is asked where it is before every signature**, with `eth_chainId`. Nothing it said
+  before is kept: a user changes chain in the wallet, and not every wallet says so.
+- **A switch is checked.** The wallet is asked `eth_chainId` again. One that has not moved yet is asked
+  every 100 ms, for two seconds. Then it signs nothing.
+- **A transaction names its chain.** Rabby refuses one for another chain than its own, and it fails
+  with `ChainMismatch`. MetaMask, Rainbow and Ambire do not read it.
+- **The `chainId` of a domain** is read as a number, a bigint, or digits in a string.
+
+### What a wallet can do
+
+- **It is asked once** per account and chain, until `accountsChanged` or the end of the layer. Two plans
+  at once send one request. Nothing is kept across a reload.
+- **Every chain of an answer is kept**, and what is under chain `0x0` holds on every chain.
+- **`4100`, `4900` and `4901` fail.** A wallet without the method has no capability, which is kept. Any
+  other failure is no capability this time, and is logged at the Debug level.
+- **A provider without events is asked every time**: nothing can say that its accounts changed.
+
+### A batch
+
+- **It gets an id**: yours, or 32 random bytes in hex. The id of the handle is the one the wallet
+  answers.
+- **The same id twice is the same batch.** A wallet that answers 5720 has it already: you get its
+  handle, and nothing is sent again.
+- **It has no transaction fields.** With a nonce, a gas limit or fees, several calls fail with
+  `TxUnsupported` `Atomic` before the wallet is asked, and calls of a contract account with
+  `TxUnsupported` `Signing`.
+- **Several calls are atomic or refused.** With `atomic: false` they fail with `TxUnsupported`
+  `Atomic`, and the wallet is not asked.
+
+### What is sent and read
+
+- **Addresses are sent in EIP-55**, those inside typed data too: asked about an account in lowercase,
+  Ambire answers that it cannot batch. They are read in any case.
+- **Typed data is checked first.** The wallet is not asked to sign data that has no digest.
+  `EIP712Domain` is declared from the fields of the domain when the types leave it out.
+- **The code of the account is asked before each single call**, until it is a contract. The node has 2
+  seconds. When it fails or takes longer, the account counts as a key.
+- **A signed transaction is read back.** One signed for another chain than the one asked is a failure.
+- **Every request is in the Debug log.** See
   [`Transport.eip1193`](/reference/transport/eip1193/#seeing-what-the-wallet-answers).
 
 ## Errors
