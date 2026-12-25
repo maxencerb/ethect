@@ -8,10 +8,14 @@
  *                      decoded, and read as `fromJson` reads it
  *                      no such cookie, or a value that is not percent-encoded → disconnected
  * ```
+ *
+ * A browser keeps no cookie longer than 4,096 bytes, and says nothing of one it drops: a wallet that
+ * gives more accounts than fit has the first ones written.
  */
 import { Array as Arr, Duration, Option } from "effect";
 import type { CookieOptions, Disconnected, Reconnecting, State } from "../Connection.ts";
 import { fromJson, toJson } from "./json.ts";
+import { restored } from "./state.ts";
 
 const NAME = "connection";
 const YEAR = Duration.days(365);
@@ -29,6 +33,22 @@ const named = (name: string | undefined): string =>
     Option.filter((written) => written !== ""),
     Option.getOrElse(() => NAME),
   );
+
+/** What a browser keeps: the name, the `=` and the value. */
+const LONGEST = 4096;
+/** What each account after the first takes: its 42 characters, two quotes and a comma, encoded. */
+const ACCOUNT = 51;
+
+/** `name=value`, with as many accounts as a browser keeps. */
+const pair = (name: string, state: State): string => {
+  const connection = restored(state);
+  // The text of `toJson` is always well formed: it encodes.
+  const write = (stored: State) => `${name}=${Option.getOrElse(encode(toJson(stored)), () => "")}`;
+  const whole = write(connection);
+  if (whole.length <= LONGEST || connection.status === "disconnected") return whole;
+  const kept = connection.accounts.length - Math.ceil((whole.length - LONGEST) / ACCOUNT);
+  return write({ ...connection, accounts: connection.accounts.slice(0, Math.max(1, kept)) });
+};
 
 /** What percent-encoding writes, and nothing else: a value with a quote or a brace was not. */
 const ENCODED = /^[\w\-.!~*'()%]*$/;
@@ -86,7 +106,8 @@ const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
 
 /**
  * Writes the connection as the text of a cookie, with its attributes: to give to `document.cookie`,
- * or to send as a `Set-Cookie` header. Never throws.
+ * or to send as a `Set-Cookie` header. Never throws. Of a wallet with more accounts than a browser
+ * keeps in a cookie, about 78, it has the first ones.
  */
 export const toCookie = (state: State, options: CookieOptions = {}): string => {
   const partitioned = options.partitioned === true;
@@ -94,8 +115,7 @@ export const toCookie = (state: State, options: CookieOptions = {}): string => {
     ? SAME_SITE.none
     : (SAME_SITE[options.sameSite ?? "lax"] ?? SAME_SITE.lax);
   return [
-    // The text of `toJson` is always well formed: it encodes.
-    `${named(options.name)}=${Option.getOrElse(encode(toJson(state)), () => "")}`,
+    pair(named(options.name), state),
     `Path=${Option.getOrElse(writable(options.path), () => "/")}`,
     ...Option.toArray(Option.map(writable(options.domain), (domain) => `Domain=${domain}`)),
     `Max-Age=${seconds(options.maxAge)}`,

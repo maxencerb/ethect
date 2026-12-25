@@ -178,6 +178,9 @@ wrote. A browser drops a name that starts with `__Host-` or `__Secure-` unless `
 How long the browser keeps the cookie: `"30 days"`, `Duration.weeks(2)`, or a number of
 milliseconds. It is written in whole seconds. `0` makes the browser forget the cookie.
 
+A browser may keep it for less: Safari keeps what a page writes with `document.cookie` for 7 days, and
+Chrome keeps a cookie for 400 days at most.
+
 ### options.path (optional)
 
 - **Type:** `string`
@@ -249,8 +252,8 @@ The options of the cookie have a type of their own, `Connection.CookieOptions`.
 - **An option that cannot be written is the default.** A path or a domain with a `;`, a space
   or a character that is not ASCII is left out, and a `maxAge` that is not a finite duration
   is a year.
-- **A browser keeps about 4,000 bytes per cookie.** An account takes 51 once encoded. From 79
-  accounts on, the browser drops the cookie without a word, and keeps the one it had.
+- **A cookie has the first 78 accounts or so.** A browser keeps 4,096 bytes per cookie, and drops a
+  longer one without a word. The state has them all once the wallet is asked again.
 
 ## Under the hood
 
