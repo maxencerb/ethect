@@ -239,7 +239,7 @@ describe("CoinbaseWallet: the chain of a request", () => {
   );
 });
 
-describe("CoinbaseWallet.blocked: what the person reads", () => {
+describe("CoinbaseWallet.blocked: what the person reads", { concurrent: true }, () => {
   it.live("a click that opens nothing changes the message, once", () =>
     Effect.gen(function* () {
       const wallet = yield* scripted({ answer: yes });
@@ -268,13 +268,16 @@ describe("CoinbaseWallet.blocked: what the person reads", () => {
     }),
   );
 
-  it.live("with nobody to show it, the failure says the same", () =>
+  it.effect("with nobody to show it, the failure says the same", () =>
     Effect.gen(function* () {
       const wallet = yield* scripted({ answer: yes });
       const app = yield* wallet.page();
       Object.assign(wallet.browser, { blocks: true, clicked: true });
-      const error = yield* Effect.flip(app.ask("eth_requestAccounts"));
-      assert.strictEqual(error.message, "Not here");
+      const connecting = yield* Effect.forkChild(Effect.flip(app.ask("eth_requestAccounts")), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual((yield* Fiber.join(connecting)).message, "Not here");
     }),
   );
 });

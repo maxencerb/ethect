@@ -499,7 +499,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
   );
 });
 
-describe("CoinbaseWallet.blocked", () => {
+describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
   /** What a page shows for a blocked popup, and every value it was given. */
   const showing = Effect.fnUntraced(function* (app: Effect.Success<ReturnType<typeof page>>) {
     const seen: Array<CoinbaseWallet.Blocked | undefined> = [];
