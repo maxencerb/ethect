@@ -8,7 +8,8 @@ the name, with some ether on Ethereum: a change is a transaction.
 
 ## 1. Define
 
-Names are kept on Ethereum, so one node reads and writes them. The key is a secret of the environment:
+Names are kept on Ethereum, so one node reads and writes them. Its URL and the key come from the
+environment:
 
 ```ts title="app.ts"
 import { Layer } from "effect";
@@ -19,7 +20,11 @@ import { Ens } from "@ethect/core/ens";
 export const App = Layer.merge(
   Ens.layer(),
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
-).pipe(Layer.provideMerge(Transport.layer(mainnet)));
+).pipe(
+  Layer.provideMerge(
+    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  ),
+);
 ```
 
 ## 2. Write the program
@@ -68,11 +73,26 @@ In a page, the signer is the wallet of the user: [Connect a wallet](/guides/wall
 ## Run it
 
 ```sh
-NAME=alice.eth PRIVATE_KEY=0x… node main.ts
+NAME=alice.eth RPC_URL=https://… PRIVATE_KEY=0x… node main.ts
 ```
 
 ```text
 alice.eth is updated
+```
+
+**To try it with no name and no money**, start a copy of Ethereum in another terminal, with
+`anvil --fork-url https://ethereum-rpc.publicnode.com`. There, `cast` can act for the owner of any name, and give it to
+the test key of anvil:
+
+```sh
+export NAME=vitalik.eth RPC_URL=http://127.0.0.1:8545
+export PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+REGISTRY=0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e # of ENS: who manages each name
+OWNER=$(cast call $REGISTRY 'owner(bytes32)(address)' $(cast namehash $NAME))
+cast rpc anvil_impersonateAccount $OWNER
+cast send $REGISTRY 'setOwner(bytes32,address)' $(cast namehash $NAME) \
+  $(cast wallet address $PRIVATE_KEY) --from $OWNER --unlocked
+node main.ts # vitalik.eth is updated
 ```
 
 ## Variations
