@@ -356,6 +356,52 @@ describe("a wallet that runs", () => {
     }),
   );
 
+  it.effect("says of a yes that failed whether its question still waits", () =>
+    Effect.gen(function* () {
+      const told: Array<string> = [];
+      const { logged, relay, wallet } = yield* running(
+        {
+          onProposal: ({ approve, app }) =>
+            approve({ chains: App.chains, accounts: [alice] }).pipe(
+              Effect.tapError(({ message }) => Effect.sync(() => void told.push(message))),
+              // one handler catches it, and the other one does not
+              Effect.catch((error) =>
+                told.length === 2 ? Effect.fail(error) : Effect.succeed(app),
+              ),
+            ),
+        },
+        {
+          relayOf: (relay) => ({
+            ...relay,
+            publish: (message) =>
+              message.tag === 1102
+                ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
+                : relay.publish(message),
+          }),
+        },
+      );
+      const proposing = Effect.fnUntraced(function* (chain: number) {
+        const { answer, uri } = yield* Dapp.show(relay, Dapp.wishing([chain]));
+        yield* wallet.pair(uri);
+        yield* settled;
+        return answer;
+      });
+      // the two share no chain: the app was told, and nobody waits
+      const answer = yield* proposing(10);
+      assert.strictEqual((yield* Effect.flip(answer)).code, 5100);
+      assert.lengthOf(told, 1);
+      assert.deepStrictEqual(logged, []);
+      yield* proposing(10);
+      assert.lengthOf(logged, 1);
+      assert.include(logged[0], "A proposal of Test dapp is over");
+      // the relay does not have this yes: it can be said again
+      yield* proposing(1);
+      assert.lengthOf(logged, 2);
+      assert.include(logged[1], "its handler ended, and the question still waits");
+      assert.strictEqual((yield* Phone.next(wallet.proposals)).chainIds[0], 1);
+    }),
+  );
+
   it.effect("closes its screens when it is stopped, and leaves what waits", () =>
     Effect.gen(function* () {
       const { events, show } = screens();

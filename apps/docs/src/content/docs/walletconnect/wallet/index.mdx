@@ -124,9 +124,9 @@ The loop of a wallet. It runs until it is interrupted, so fork it.
   answered: the handler is interrupted. An answer that has begun goes on to its end. If it fails, the handler has 5
   seconds to say why.
 - **What only reads is answered at once**, also while a question is open. `onRequest` never gets a `Read`.
-- **A handler that fails is logged**, and so is one that ends with no answer. The next question comes. Nothing is
-  refused for the user: what was not answered waits until its time is over, and is asked again when the wallet next
-  starts.
+- **A handler that fails is logged**, and so is one that ends while its question still waits. The next question comes.
+  Nothing is refused for the user: what was not answered waits until its time is over, and is asked again when the
+  wallet next starts.
 
 For another order, such as several questions at once, run the two streams below yourself.
 

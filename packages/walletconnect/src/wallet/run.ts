@@ -10,7 +10,7 @@
  * the handler has begun to answer          it goes on to its end, whatever closes meanwhile
  * that answer fails, and nobody waits      it has 5 seconds to say why, then it is interrupted
  * the handler fails, or breaks             it is logged, and the next one is heard
- * it ends, and gave no answer              the same: the question still waits
+ * it ends, and the question still waits    the same
  * ```
  */
 import { Effect, Latch, Stream } from "effect";
@@ -24,6 +24,10 @@ const SAYING = "5 seconds";
 
 /** Marks that a handler gives its answer, for as long as that does not fail. */
 type Answering = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+
+/** Whether nobody waits for an answer any more, as it is now. */
+const isOver = (over: Effect.Effect<void>): Effect.Effect<boolean> =>
+  Effect.raceFirst(Effect.as(over, true), Effect.as(Effect.yieldNow, false));
 
 /** Runs a handler for as long as somebody waits for its answer. */
 const heard = <R>(
@@ -39,13 +43,13 @@ const heard = <R>(
         silent.closeUnsafe();
         return Effect.onError(work, () => Effect.sync(() => silent.openUnsafe()));
       });
-    const ended = Effect.suspend(() =>
-      silent.isOpen()
-        ? Effect.logWarning(
-            `${what} was not answered: its handler ended, and the question still waits`,
-          )
-        : Effect.void,
-    );
+    const ended = Effect.gen(function* () {
+      // a yes that failed may have ended the question: its app was told why
+      if (!silent.isOpen() || (yield* isOver(over))) return;
+      yield* Effect.logWarning(
+        `${what} was not answered: its handler ended, and the question still waits`,
+      );
+    });
     const left = Effect.gen(function* () {
       yield* over;
       if (silent.isOpen()) return;
@@ -57,7 +61,14 @@ const heard = <R>(
   }).pipe(
     Effect.asVoid,
     Effect.catchCause((cause) =>
-      Effect.logError(`${what} was not answered: its handler did not come to its end`, cause),
+      Effect.flatMap(isOver(over), (isOver) =>
+        Effect.logError(
+          isOver
+            ? `${what} is over, and its handler did not come to its end`
+            : `${what} was not answered: its handler did not come to its end, and the question still waits`,
+          cause,
+        ),
+      ),
     ),
   );
 
