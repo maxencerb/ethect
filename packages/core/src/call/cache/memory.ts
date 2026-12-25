@@ -210,7 +210,7 @@ const make = (
     keep: Configuration["keep"],
     fiber: Fiber.Fiber<unknown, unknown>,
   ) => {
-    const { key, fn: read, request, sink } = pending;
+    const { fn: read, request, sink } = pending;
     // asked as it is, or as its function says (`Fn.optional`, `Fn.firstOf`), through this memory
     // a wallet given for no chain: nothing remembered of what answered on the chain before; a
     // capacity of 0: nothing remembered at all
@@ -220,9 +220,7 @@ const make = (
     // the program's rule says none; `keep` asks whether the rule can keep an answer
     return (
       configuration.registry.hydrated?.take(memory, pending, decode, fiber) ||
-      (chainId !== undefined &&
-        rule.store &&
-        keep?.(`${chainId}:${key}`, !pending.fresh, node, decode, timeToLive)) ||
+      (chainId !== undefined && rule.store && keep?.(pending, node, decode, timeToLive, fiber)) ||
       Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)))
     );
   };

@@ -63,7 +63,8 @@ export interface View<out A = unknown, out E = never, out F = never> {
  * ```text
  * service   Call.Reader (a transport's layer gives it), Transport
  * RPC       none for an answer kept. Else eth_call to Multicall3 aggregate3, with the other
- *           reads of the same window. With from, gas or an override, or on Call.direct: an eth_call of its own
+ *           reads of the same window. With from, gas or an override, or on Call.direct: an
+ *           eth_call of its own
  * ```
  */
 export interface Read<out A = unknown, out E = never, out F = never>

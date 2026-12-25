@@ -41,7 +41,7 @@ export const App = Layer.mergeAll(
 | The read | Its answer |
 | --- | --- |
 | of a function with no rule | asked now |
-| under a duration | that old at most, twice that behind a [store](#the-store). After a write of your own, read with [`Call.fresh`](/reference/call/options/#fresh) |
+| under a duration | that old at most, taken from a [store](#the-store) too. After a write of your own, read with [`Call.fresh`](/reference/call/options/#fresh) |
 | under `"Infinity"` | as old as the process, at any block: a proxy that changes its `symbol` is not noticed |
 | at a [block hash](#at-a-block-hash) | what the contract answers at that block, always |
 
@@ -187,8 +187,7 @@ It keeps answers across restarts, or between processes. `store` is an effect tha
 when the layer is built: the layer needs what it needs. It is asked only for a function whose
 rule can keep an answer: a `balanceOf` with no rule costs no round trip to it. A
 [`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) never asks it nor writes it, whatever the
-rules say. A `None` of [`Fn.optional`](/reference/fn/optional/#what-is-kept) is kept there as
-`0x`. An answer a browser took from what a server sent is never written there: see
+rules say. An answer a browser took from what a server sent is never written there: see
 [`Call.hydrate`](/reference/call/dehydrate/#hydrate).
 
 ```ts
@@ -206,17 +205,11 @@ interface Kv {
 }
 declare const kv: Kv;
 
-// Kept as long as each rule says. KV expires nothing sooner than 60 s.
 const Persistent = Effect.succeed<Call.Store>({
   // a store that does not answer in 50 ms is a miss: the node is asked
   get: (key) =>
-    Effect.map(
-      Effect.timeout(
-        Effect.tryPromise(() => kv.get(key)),
-        "50 millis",
-      ),
-      (value) => value ?? undefined,
-    ),
+    Effect.tryPromise(() => kv.get(key)).pipe(Effect.timeout("50 millis")),
+  // KV expires nothing sooner than 60 s: no read takes what is too old
   set: (key, value, timeToLive) =>
     Effect.tryPromise(() =>
       kv.put(
@@ -226,7 +219,7 @@ const Persistent = Effect.succeed<Call.Store>({
           ? { expirationTtl: Math.max(60, Duration.toSeconds(timeToLive)) }
           : {},
       ),
-    ),
+    ).pipe(Effect.timeout("50 millis")),
 });
 
 export const Persisted: Layer.Layer<never> = Call.caching({
@@ -262,7 +255,7 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
   store: Effect.gen(function* () {
     const redis = yield* Redis;
     const store: Call.Store = {
-      get: (key) => Effect.map(redis.get(key), (value) => value ?? undefined),
+      get: redis.get,
       set: (key, value, timeToLive) =>
         redis.set(
           key,
@@ -286,20 +279,22 @@ page has none of it. To save those, [send the cache to the browser](/guides/hydr
   store sees nothing of that render. `Call.recorded` sends what the render found in memory too.
 - **A hydrated answer is not written to a store**, and the store is not asked for it.
 - **Across visits, a store in the browser.** A `Call.Store` over `localStorage` keeps answers
-  between two visits.
+  between two visits. `localStorage` lets nothing expire: a page opened a day later asks again
+  what its rules no longer hold.
 
 ### What a store must do
 
 | A store | What |
 | --- | --- |
-| is given | the key `<chain id>:<key of the read>`, as `1:0xa0b8…eb48:0x313ce567`, and the bytes the contract answered, as hex |
-| must | let a key expire when its `timeToLive` ends. An answer it gives back is kept in memory again for the rule's whole time, so a store that keeps longer serves stale answers longer |
+| is given | the key `<chain id>:<key of the read>`, as `1:0xa0b8…eb48:0x313ce567`, and the value `<milliseconds>:<hex>`, as `1797422480000:0x00…06`: when the node was asked, and the bytes the contract answered |
+| gives back | the value as it was given. A read takes it while it is younger than the read's own rule, and keeps it in memory for what is left |
+| can | let a key expire when its `timeToLive` ends, to free the room. One that keeps longer, or for ever, never makes an answer older than its rule |
 | is asked | on a miss of the memory, before the node, for a function whose rule can keep: a duration above 0, `"Infinity"`, or a function. Not for a function with no rule, a constant `0`, a read at a block hash with no rule, or a [fresh](/reference/call/options/#fresh) read |
 | is written | after the node answered, for the rule's time, when it is above 0. Never with `0` |
 | is not written | a revert, a failure, an answer kept only for being at a block hash |
 | may fail | a `get` that fails, dies or throws when called is a miss: the node is asked. A `set` is awaited, and its failure, death or throw ignored. An interruption stays one |
-| must not hang | a `get` that never answers holds the read, and every read that joined it. Give it a timeout, `Effect.timeout` |
-| may hold anything | bytes that do not decode as the function's answer are a miss |
+| must not hang | a `get` or a `set` that never ends holds the read, and every read that joined it. So does a client that waits for its connection: give both a timeout, `Effect.timeout` |
+| may hold anything | a value with no time, or bytes that do not decode as the function's answer, are a miss |
 
 - **Only a memory shared by chain uses it.** With `shared: false`, on a transport given for no
   chain, or on a [local chain](/reference/chain/#a-local-chain) as `anvil`, the store is neither
@@ -418,12 +413,14 @@ that batches, at a block hash too. A
 import type { Duration, Effect } from "effect";
 
 interface Store {
-  /** The bytes kept under `key`, or `undefined`. */
-  readonly get: (key: string) => Effect.Effect<string | undefined, unknown>;
+  /** The value kept under `key`, as it was given to `set`. */
+  readonly get: (
+    key: string,
+  ) => Effect.Effect<string | null | undefined, unknown>;
   /**
-   * Keeps `value` under `key` for `timeToLive`,
-   * the rule's time for that answer: a store must let
-   * the key expire when it ends. Never called with `0`.
+   * Keeps `value` under `key`. After `timeToLive`, the
+   * rule's time for that answer, the store can let the
+   * key expire. Never called with `0`.
    */
   readonly set: (
     key: string,
@@ -474,11 +471,11 @@ goes straight to the reader.
   <Phase when="a read through the memory of its function">
     <Request to="program" label="memory">`Cache.get` on the key. Kept: answered here. On its way: waits for it. No request</Request>
     <Case when="a miss, a rule that can keep, a store given, a memory shared by chain, the read not fresh">
-      <Request to="program" label="store">`store.get("<chain id>:<key>")`. Found and decoded: kept, and no request</Request>
+      <Request to="program" label="store">`store.get("<chain id>:<key>")`. Found, decoded and younger than the rule: kept for what is left, and no request</Request>
     </Case>
     <Request to="node" label="Call.Reader" method="eth_call(…)">how the reader sends it: in the wave's multicall, or alone</Request>
     <Case when="the node answered, a store given, a memory shared by chain, the rule's time above 0, and kept not only for being at a block hash">
-      <Request to="program" label="store">`store.set("<chain id>:<key>", bytes, timeToLive)`, awaited</Request>
+      <Request to="program" label="store">`store.set("<chain id>:<key>", "<milliseconds>:<bytes>", timeToLive)`, awaited</Request>
     </Case>
     <Request to="program" label="memory">kept for the rule's time, given the exit. A failure of the node: `0`. No request</Request>
   </Phase>

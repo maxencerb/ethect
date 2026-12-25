@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Cache, Cause, Context, Duration, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { Abi, Call, Contract, Err, Fn, type Hex, type Transport } from "../../../src/index.ts";
+import { Abi, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
 import { Caching } from "../../../src/call/cache/configuration.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
@@ -260,9 +260,9 @@ describe("the store", () => {
       const key = `10:${yield* Call.keyOf(read)}`;
       assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
       assert.deepStrictEqual(kept.asked, [key]);
-      assert.deepStrictEqual(kept.written, [[key, word(1n), Duration.minutes(1)]]);
+      assert.deepStrictEqual(kept.written, [[key, `0:${word(1n)}`, Duration.minutes(1)]]);
       // found there by a memory that does not have it: the node is not asked
-      kept.entries.set(`10:${yield* Call.keyOf(fn(2n).at(TOKEN))}`, word(7n));
+      kept.entries.set(`10:${yield* Call.keyOf(fn(2n).at(TOKEN))}`, `0:${word(7n)}`);
       assert.strictEqual(yield* fn(2n).at(TOKEN).pipe(Effect.provide(layer), node.provide), 7n);
       assert.strictEqual(ran(node), 1);
       // then kept in memory for the rule's time
@@ -380,10 +380,71 @@ describe("the store", () => {
       const node = onChain();
       const kept = recording();
       const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
-      kept.entries.set(`10:${yield* Call.keyOf(read)}`, "0x01" as Hex.Hex);
+      kept.entries.set(`10:${yield* Call.keyOf(read)}`, "0:0x01");
       const layer = Call.caching({ store: Effect.succeed(kept.store) });
       assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
       assert.strictEqual(ran(node), 1);
+    }),
+  );
+
+  it.effect("holding a value that does not say its time is a miss: its age is not known", () =>
+    Effect.gen(function* () {
+      const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
+      const key = `10:${yield* Call.keyOf(read)}`;
+      for (const held of [word(7n), `now:${word(7n)}`, "", null]) {
+        const node = onChain();
+        const store = { get: () => Effect.succeed(held), set: () => Effect.void };
+        const layer = Call.caching({ store: Effect.succeed<Call.Store>(store) });
+        const answer = yield* read.pipe(Effect.provide(layer), node.provide);
+        assert.strictEqual(answer, 1n, `${key} held as ${held}`);
+      }
+    }),
+  );
+
+  it.effect("never makes an answer older than its rule, though it lets nothing expire", () =>
+    Effect.gen(function* () {
+      const kept = recording();
+      const node = onChain();
+      const fn = echo({ timeToLive: "1 minute" });
+      const read = fn(1n).at(TOKEN);
+      const server = () => {
+        const layer = Call.caching({ store: Effect.succeed(kept.store) });
+        return read.pipe(Effect.provide(layer), node.provide);
+      };
+      yield* server();
+      // another server finds it 50 seconds later: 10 seconds are left
+      yield* TestClock.adjust("50 seconds");
+      const other = server();
+      const [sent] = yield* Call.recorded(other);
+      assert.deepStrictEqual(
+        Object.values(sent).map(({ until }) => until),
+        [60_000],
+      );
+      yield* TestClock.adjust("9 seconds");
+      yield* other;
+      assert.strictEqual(ran(node), 1);
+      yield* TestClock.adjust("1 second");
+      yield* other;
+      assert.strictEqual(ran(node), 2);
+      // a server started a day later asks
+      yield* TestClock.adjust("1 day");
+      yield* server();
+      assert.strictEqual(ran(node), 3);
+    }),
+  );
+
+  it.effect("gives a read nothing older than its own rule, whichever rule wrote it", () =>
+    Effect.gen(function* () {
+      const kept = recording();
+      const node = onChain();
+      const layer = Call.caching({ store: Effect.succeed(kept.store) });
+      const trade = echo({ timeToLive: "1 minute" });
+      const chart = Fn.rules(trade, { cache: { timeToLive: "1 hour" } });
+      const at = (fn: typeof trade) => fn(1n).at(TOKEN).pipe(Effect.provide(layer), node.provide);
+      yield* at(chart);
+      yield* TestClock.adjust("30 minutes");
+      yield* at(trade);
+      assert.strictEqual(ran(node), 2);
     }),
   );
 
