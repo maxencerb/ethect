@@ -186,7 +186,7 @@ anvil("Tx.send: each shape of call", (it) => {
   it.effect("raw bytes, with ether: sent as they are", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(ProbeCode);
-      const data = yield* Fn.encode(Probe.pay());
+      const data = yield* Fn.encodeCall(Probe.pay());
       const receipt = yield* Tx.send({ to: probe, data, value: 3n });
       const sent = yield* Eth.getTransactionByHash(receipt.transactionHash);
       assert.deepStrictEqual([sent?.input, sent?.value], [data, 3n]);
@@ -215,7 +215,7 @@ anvil("Tx.send: each shape of call", (it) => {
       const receipts = yield* Tx.send([
         { to: token, data: Token.transfer(bob, 10n) },
         { to: probe, data: Probe.pay(), value: 5n },
-        { to: probe, data: yield* Fn.encode(Probe.set(9n)) },
+        { to: probe, data: yield* Fn.encodeCall(Probe.set(9n)) },
         { to: bob, value: 1n },
         { data: ProbeCode.creation },
       ]);
@@ -241,7 +241,7 @@ anvil("Tx.send: each shape of call", (it) => {
       assert.instanceOf(typed, Tx.Reverted);
       assert.instanceOf(typed.reason, ExceededMaxDeposit);
       // the same call as bytes: a plain revert, with the data the vault gave
-      const raw = yield* Effect.flip(Tx.send({ to: vault, data: yield* Fn.encode(deposit) }));
+      const raw = yield* Effect.flip(Tx.send({ to: vault, data: yield* Fn.encodeCall(deposit) }));
       assert.instanceOf(raw, Tx.Reverted);
       assert.instanceOf(raw.reason, Revert.Unknown);
       assert.strictEqual(raw.reason.selector, ExceededMaxDeposit.selector);

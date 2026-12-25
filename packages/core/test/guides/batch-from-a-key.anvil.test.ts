@@ -121,13 +121,13 @@ it.live("the scripts: a new key deposits in one transaction, again, and stops", 
       types.push((yield* Eth.getTransactionReceipt(hash))!.type);
       assert.strictEqual(yield* Erc4626(VAULT).balanceOf(address), deposits * amount);
       assert.deepStrictEqual(
-        yield* Delegation.of(address),
+        yield* Delegation.get(address),
         Option.some(Delegation.simple7702.address),
       );
     }
     assert.deepStrictEqual(types, ["eip7702", "eip1559"]);
     assert.strictEqual(yield* script("stop.ts"), "The account runs no contract");
-    assert.deepStrictEqual(yield* Delegation.of(address), Option.none());
+    assert.deepStrictEqual(yield* Delegation.get(address), Option.none());
   }).pipe(Effect.scoped, Effect.provide(Ethereum)),
 );
 
@@ -279,7 +279,7 @@ anvil("what the reference has of a batch from a key", (it) => {
       const [receipt] = failed.receipts;
       assert.strictEqual(receipt!.status, "success");
       assert.lengthOf(transfersIn(receipt), 0);
-      const ran = yield* Delegation.of(alice).pipe(Call.block(receipt!.blockNumber));
+      const ran = yield* Delegation.get(alice).pipe(Call.block(receipt!.blockNumber));
       assert.isTrue(Option.isNone(ran));
     }).pipe(Effect.scoped, Effect.provide(Alice), quickly),
   );

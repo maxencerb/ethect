@@ -81,19 +81,19 @@ const baseFeeOf = ({
 
 const plain: StateReads["plain"] = (state, block) => {
   switch (state._tag) {
-    case "blockNumber":
+    case "BlockNumber":
       return Effect.map(numberOf(block), returned);
-    case "chainId":
+    case "ChainId":
       return Effect.map(chainId, returned);
-    case "balance":
+    case "Balance":
       return Effect.map(ask(getBalance(state.account, block)), returned);
-    case "blockHash":
+    case "BlockHash":
       return Effect.map(ask(headerByNumber(state.block, false)), (found) => found?.hash ?? noHash);
-    case "timestamp":
+    case "Timestamp":
       return Effect.map(blockAt(block), (found) => returned(found.timestamp));
-    case "gasLimit":
+    case "GasLimit":
       return Effect.map(blockAt(block), (found) => returned(found.gasLimit));
-    case "baseFee":
+    case "BaseFee":
       return Effect.flatMap(blockAt(block), baseFeeOf);
   }
 };

@@ -330,7 +330,7 @@ export const toBigInt = (
 ): Effect.Effect<bigint, HexError> => Effect.fromResult(toBigIntResult(hex, options));
 
 /** Joins hex strings into one, each in the case it came in. */
-export const concat = (...values: ReadonlyArray<Hex>): Hex => {
+export const concat = (values: ReadonlyArray<Hex>): Hex => {
   let joined = "0x";
   for (let index = 0; index < values.length; index++) joined += values[index]!.slice(2);
   return joined as Hex;

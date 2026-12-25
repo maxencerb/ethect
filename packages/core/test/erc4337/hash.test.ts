@@ -23,9 +23,9 @@ const viem = ({ eip7702Auth, ...rest }: UserOperation.UserOperation) =>
   ({
     ...rest,
     ...(eip7702Auth && { authorization: eip7702Auth }),
-    initCode: rest.factory ? Hex.concat(rest.factory, rest.factoryData ?? "0x") : "0x",
+    initCode: rest.factory ? Hex.concat([rest.factory, rest.factoryData ?? "0x"]) : "0x",
     paymasterAndData: rest.paymaster
-      ? Hex.concat(rest.paymaster, rest.paymasterData ?? "0x")
+      ? Hex.concat([rest.paymaster, rest.paymasterData ?? "0x"])
       : "0x",
   }) as unknown as ViemOperation;
 
@@ -60,7 +60,7 @@ describe("UserOperation", () => {
         // viem writes the flag on its two bytes, and the data after it would be read as the flag's
         const initCode =
           operation.factory === "0x7702"
-            ? Hex.concat(`0x7702${"00".repeat(18)}`, operation.factoryData!)
+            ? Hex.concat([`0x7702${"00".repeat(18)}`, operation.factoryData!])
             : expected.initCode;
         assert.deepStrictEqual(packed, { ...expected, initCode } as never);
       }),
@@ -97,12 +97,12 @@ describe("UserOperation", () => {
       const chainId = 1;
       const signed = {
         ...operation,
-        paymasterData: Hex.concat(
+        paymasterData: Hex.concat([
           operation.paymasterData!,
           signature,
           "0x0041",
           "0x22e325a297439656",
-        ),
+        ]),
       };
       const hashOf = (operation: UserOperation.Unsigned, entryPoint: EntryPoint.EntryPoint) =>
         UserOperation.hash(operation, { entryPoint, chainId });
@@ -116,12 +116,12 @@ describe("UserOperation", () => {
         }),
       );
       // the signature can change once the account has signed
-      const other = Hex.concat(
+      const other = Hex.concat([
         operation.paymasterData!,
         `0x${"6b".repeat(65)}`,
         "0x0041",
         "0x22e325a297439656",
-      );
+      ]);
       assert.strictEqual(
         yield* hashOf({ ...signed, paymasterData: other }, EntryPoint.v09),
         yield* hashOf(signed, EntryPoint.v09),

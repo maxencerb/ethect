@@ -296,7 +296,7 @@ it.live("a key with no ether pays from its own address, and is a smart account a
     assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
     assert.strictEqual(yield* Erc20(USDC).balanceOf(address), 60n * USD);
     assert.strictEqual(yield* Eth.getBalance(address), 0n);
-    assert.isTrue(Option.isSome(yield* Delegation.of(address)));
+    assert.isTrue(Option.isSome(yield* Delegation.get(address)));
   }).pipe(Effect.scoped, Effect.provide(World)),
 );
 

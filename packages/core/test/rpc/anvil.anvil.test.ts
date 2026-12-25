@@ -91,10 +91,10 @@ anvil("anvil: state", (it) => {
       //   PUSH0 KECCAK256 SLOAD                ; storage[keccak256(arguments)]
       //   PUSH0 MSTORE PUSH1 32 PUSH0 RETURN
       yield* Anvil.setCode(token, "0x600436038060045f375f20545f5260205ff3");
-      const balanceOf = Eth.call({ to: token, data: Hex.concat("0x70a08231", padded(owner!)) });
+      const balanceOf = Eth.call({ to: token, data: Hex.concat(["0x70a08231", padded(owner!)]) });
       const allowance = Eth.call({
         to: token,
-        data: Hex.concat("0xdd62ed3e", padded(owner!), padded(spender!)),
+        data: Hex.concat(["0xdd62ed3e", padded(owner!), padded(spender!)]),
       });
 
       yield* Anvil.dealERC20(owner!, token, 5n);

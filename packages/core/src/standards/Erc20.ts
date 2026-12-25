@@ -29,7 +29,7 @@ import { text32 } from "./internal/text32.ts";
 
 // A string, else text in 32 bytes, as DSToken (MKR, SAI) answers: a program reads any token one
 // way. A string is tried first: it is two words at least, so 32 bytes never decode as one.
-const text = oneOf(string, text32);
+const text = oneOf([string, text32]);
 
 // A token can change its name: it is asked once a day per token and chain. What never changes says
 // so, and is kept for good. The lists of tokens that wallets and exchanges show are longer than the

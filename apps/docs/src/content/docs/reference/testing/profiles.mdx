@@ -96,7 +96,7 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
           silent: ["wallet_getCapabilities"],
         });
         const signer = Signer.wallet(wallet.provider, {
-          capabilitiesRequestTimeout: "1 second",
+          capabilitiesTimeout: "1 second",
         });
         // no answer within 1 s: one signature per payment
         yield* split([bob, carol]).pipe(Effect.provide(signer));
@@ -111,7 +111,7 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
 ```
 
 `Tx.plan` asks the wallet what it can do: one signature for a wallet that batches, one per payment for any
-other. It waits `capabilitiesRequestTimeout` for the answer, then goes on without it. Once the user typed
+other. It waits `capabilitiesTimeout` for the answer, then goes on without it. Once the user typed
 their password, `wallet.unlock` in a test, the late answer serves the next plan.
 
 ## Play its user

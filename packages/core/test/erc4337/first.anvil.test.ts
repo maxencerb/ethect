@@ -291,7 +291,7 @@ anvil("The first operation of an account", (it) => {
         const error = yield* Effect.flip(hurried(Tx.submit(Token(token).mint(me, 1n))));
         assert(error._tag === "SignerError");
         assert.strictEqual(
-          Option.getOrThrow(UserOperation.refused(error)).reason._tag,
+          Option.getOrThrow(UserOperation.reasonOf(error)).reason._tag,
           "Deployment",
         );
         assert.strictEqual(
@@ -447,7 +447,7 @@ anvil("The first operation of an account", (it) => {
         const me = yield* Signer.address;
         const mint = Tx.send(Token(token).mint(bob, 1n));
         yield* Effect.all([mint, mint, mint], together);
-        assert.deepStrictEqual(yield* Delegation.of(me), Option.some(delegate));
+        assert.deepStrictEqual(yield* Delegation.get(me), Option.some(delegate));
         // and again, once somebody took the code away
         yield* Delegation.revoke.pipe(Effect.provide(Signer.privateKey(key(0))));
         yield* Effect.all([mint, mint], together);

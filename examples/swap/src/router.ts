@@ -34,10 +34,10 @@ export const swapCall = ({ from, to, quote, least }: Order, deadline: bigint) =>
     if (from.native) {
       const wrap = yield* Abi.encode(amount, [TO_ROUTER, quote.amountIn]);
       return router
-        .execute(Hex.concat(WRAP, SWAP), [wrap, swap], deadline)
+        .execute(Hex.concat([WRAP, SWAP]), [wrap, swap], deadline)
         .pipe(Tx.value(quote.amountIn));
     }
     if (!to.native) return router.execute(SWAP, [swap], deadline);
     const unwrap = yield* Abi.encode(amount, [TO_SENDER, least]);
-    return router.execute(Hex.concat(SWAP, UNWRAP), [swap, unwrap], deadline);
+    return router.execute(Hex.concat([SWAP, UNWRAP]), [swap, unwrap], deadline);
   });

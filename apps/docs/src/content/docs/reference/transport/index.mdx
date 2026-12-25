@@ -43,7 +43,7 @@ Several of them make one:
 | --- | --- |
 | [`Transport.fallback(members, options?)`](/reference/transport/fallback/) | the first member, and the next one when it fails |
 | [`Transport.weighted(members, options?)`](/reference/transport/fallback/#weighted) | a member drawn at random by weight, and the others when it fails |
-| [`Transport.custom(members, route)`](/reference/transport/fallback/#custom) | where your function sends it |
+| [`Transport.routed(members, route)`](/reference/transport/fallback/#routed) | where your function sends it |
 | [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | (a predicate) whether a failure is the node's, so that another node may answer: the default of `fallback` and `weighted` |
 
 One goes around another:
@@ -227,7 +227,7 @@ at once, and each part of the program says which chain it is on.
 | `Transport.ProvidesSome` | what a transport made of several provides, of the list of its members: `Subscriptions` when one of them pushes |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Request` | a request as a merged transport sees it: `{ method, params }` |
-| `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.custom`](/reference/transport/fallback/#custom) is given |
+| `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.routed`](/reference/transport/fallback/#routed) is given |
 | `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) and `Transport.wrapSubscriptions` give: a function of a chain, alone or with its transport, that gives the chain with its transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs. It is no `Transport.Connector` |
 | `Transport.Self` | what the `request` of a wrap and the `subscribe` of a wrap of subscriptions [are told](/reference/transport/wrap/#self): `{ chain, transport, model }` |
 | `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `while` and `cooldown` |

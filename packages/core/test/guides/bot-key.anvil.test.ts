@@ -149,7 +149,7 @@ anvil("guides/bot-key: the key of the bot", (it) => {
       // `perDay[bot][USDC]`, under the slot that `cast index-erc7201 my-app.BotAccount` gives
       const root = "0xe4a133299be63ee2ba186442b5f595b53ba9c4cc9105b812ace2c82e646a8f00";
       const under = (key: Address.Address, slot: Hex.Hex) =>
-        Hash.keccak256Hex(Hex.concat(Hex.padStart(key, 32), slot));
+        Hash.keccak256Hex(Hex.concat([Hex.padStart(key, 32), slot]));
       const slot = yield* under(USDC, yield* under(bot, root));
       assert.strictEqual(BigInt(yield* Eth.getStorageAt(owner, slot)), 7n);
     }).pipe(quickly),

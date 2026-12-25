@@ -223,7 +223,7 @@ their text is what types the contract.
 
 - **A signature that does not parse does not compile**, and the message says why. When the
   program runs it gives a definition under its name whose every use fails with an
-  [`AbiError`](/reference/errors/abi-error/). The message quotes the signature and says where
+  [`AbiError`](/reference/abi/error/). The message quotes the signature and says where
   it stops: `transfer: Cannot parse "function transfer(adress to, uint256 amount)": adress is
   not a type: it is no Solidity type, and no struct of that name is declared, at character 18:
   "adress to, uint256 amount)"`.
@@ -254,5 +254,5 @@ their text is what types the contract.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a call of, or decoding what came back from, a function whose signature does not parse |
+| [`AbiError`](/reference/abi/error/) | encoding a call of, or decoding what came back from, a function whose signature does not parse |
 | `AbiError` | the same for a function that uses a struct whose signature does not parse |

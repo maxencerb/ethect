@@ -87,6 +87,6 @@ const failure = Effect.flip(Abi.encode(Pair, [1]));
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a value that is not an array, or not of the fixed length |
+| [`AbiError`](/reference/abi/error/) | encoding a value that is not an array, or not of the fixed length |
 | `AbiError` | encoding an item its type refuses. The message says which: `at [1]` |
 | `AbiError` | decoding a length that the data cannot hold |

@@ -56,7 +56,7 @@ const answered = (http: Http, lookup: OffchainLookup): Effect.Effect<Batch.Answe
 /** The call back to the contract: `callbackFunction(response, extraData)`. */
 const callback = (lookup: OffchainLookup, response: Hex.Hex): Effect.Effect<Hex.Hex, Unanswered> =>
   Abi.encode([Abi.bytes, Abi.bytes], [response, lookup.extraData]).pipe(
-    Effect.map((args) => Hex.concat(lookup.callbackFunction, args)),
+    Effect.map((args) => Hex.concat([lookup.callbackFunction, args])),
     Effect.mapError(({ message }) => broken(message, lookup.extraData)),
   );
 

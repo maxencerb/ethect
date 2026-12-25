@@ -31,7 +31,7 @@ transport out.
 
 ### A contract call
 
-Put the calldata in `data`, as hex. [`Fn.encode`](/reference/fn/encode/) builds it from a
+Put the calldata in `data`, as hex. [`Fn.encodeCall`](/reference/fn/encode-call/) builds it from a
 function and its arguments.
 
 ```ts
@@ -47,7 +47,7 @@ const RECIPIENT = Address.makeUnsafe(
 
 const gas = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument
-  const data = yield* Fn.encode(Erc20.transfer(RECIPIENT, 10n ** 18n));
+  const data = yield* Fn.encodeCall(Erc20.transfer(RECIPIENT, 10n ** 18n));
   return yield* Eth.estimateGas({ from: FROM, to: TOKEN, data });
 });
 ```

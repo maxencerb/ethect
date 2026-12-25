@@ -41,12 +41,12 @@ const program = Effect.gen(function* () {
 | [`Fn.rules(fn, rules)`](/reference/fn/rules/) | function | The same function with other rules: its answers kept as they say, in a memory of its own. |
 | [`Fn.optional(fn)`](/reference/fn/optional/) | function | The same function, its answer an `Option`: `None` when the contract reverts with no data or answers no bytes. |
 | [`Fn.firstOf(functions, options?)`](/reference/fn/first-of/) | function | Several functions that give the same information, read as one: the answer of the first that answers. |
-| [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
-| [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
-| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decode` the other way. |
+| [`Fn.encodeCall(data)`](/reference/fn/encode-call/) | function | The calldata of the data a function gives: the selector, then the arguments. |
+| [`Fn.decodeOutput(fn, data)`](/reference/fn/decode-output/) | function | What the function returned, from the bytes a node answered. |
+| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decodeOutput` the other way. |
 | [`Fn.decodeCall(functions, data)`](/reference/fn/decode-call/) | function | Which function calldata calls, and with what. |
 | [`Fn.Called`](/reference/fn/decode-call/#called) | type | A call read back: `name`, `fn` and `args`. |
-| [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
+| [`Fn.isFn(definition)`](/reference/fn/is-fn/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
 | [`Fn.Fn<Name, Args, A, E, M>`](#what-a-function-holds) | type | A function: called with its arguments, it gives its data. `name`, `length`, `signature`, `selector`, `mutability`. |
 | [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`, and [`at`](/reference/fn/at/), which puts them at an address. |
 | `Fn.Any` | type | Any function, whatever it takes and returns. |
@@ -137,7 +137,7 @@ or with `Address.make` when it comes from outside.
 | of a `view` or a `pure` function | a read: `data.at(to)`, [`Call.Read`](/reference/call/read/), run with `yield*` or given to [`Call.all`](/reference/call/all/) |
 | of any other function | a write: `data.at(to)`, [`Call.Write`](/reference/call/#what-a-call-is), sent with `Tx.send` or simulated with [`Tx.simulate`](/reference/tx/simulate/) |
 | of a `payable` function | a write with ether: `data.at(to).pipe(Tx.value(wei))` |
-| of any function | [`Fn.encode(data)`](/reference/fn/encode/): its calldata, with no network |
+| of any function | [`Fn.encodeCall(data)`](/reference/fn/encode-call/): its calldata, with no network |
 
 ### Arguments
 
@@ -200,7 +200,7 @@ be one for each input: any other number does not compile.
 
 - **Calling a function never fails and never encodes.** The arguments are kept as you gave
   them. A value its type refuses is found when the data is encoded: when a call of it is run
-  or sent, or by `Fn.encode`, as an [`AbiError`](/reference/errors/abi-error/).
+  or sent, or by `Fn.encodeCall`, as an [`AbiError`](/reference/abi/error/).
 - **Data is a value.** Build it where you like, keep it, put it in a list. Nothing reaches a
   node until a call of it is run or sent.
 - **Data is not an effect.** `yield*` on it does not compile, the data of a view included. Its

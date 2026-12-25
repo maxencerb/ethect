@@ -14,7 +14,6 @@ import {
 } from "viem";
 import {
   Abi,
-  type AbiError,
   type Address,
   Contract,
   Erc20,
@@ -85,7 +84,7 @@ const parametersOf = (given: Fields): Array<AbiParameter> =>
 
 describe("Fn.encodeOutput", () => {
   it.effect.prop(
-    "gives the bytes of viem for values made up at random, which Fn.decode reads back",
+    "gives the bytes of viem for values made up at random, which Fn.decodeOutput reads back",
     [fields],
     ([given]) =>
       Effect.gen(function* () {
@@ -102,13 +101,16 @@ describe("Fn.encodeOutput", () => {
         const values = given.map(({ value }) => value);
         const result = values.length === 1 ? values[0] : values;
         assert.strictEqual(all, encodeFunctionResult({ abi, result } as never));
-        assert.deepStrictEqual(yield* Fn.decode(several, all), written(valuesOf(given)) as never);
+        assert.deepStrictEqual(
+          yield* Fn.decodeOutput(several, all),
+          written(valuesOf(given)) as never,
+        );
 
         const [first] = given;
         const one = Fn.view("read", { outputs: first!.type });
         const data = yield* Fn.encodeOutput(one, first!.value);
         assert.strictEqual(data, encodeAbiParameters([first!.parameter], [first!.value]));
-        assert.deepStrictEqual(yield* Fn.decode(one, data), written(first!.value) as never);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(one, data), written(first!.value) as never);
       }),
     { arbitrary: { runs: 200 } },
   );
@@ -117,7 +119,7 @@ describe("Fn.encodeOutput", () => {
     Effect.gen(function* () {
       const share = Fn.view("share", { outputs: Percent });
       const encoded = Fn.encodeOutput(share, 200);
-      expectTypeOf(encoded).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError | TooMuch>>();
+      expectTypeOf(encoded).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error | TooMuch>>();
       assert.deepStrictEqual(yield* Effect.flip(encoded), new TooMuch({ value: 200 }));
 
       assert.strictEqual(yield* Fn.encodeOutput(Erc20.balanceOf, 7n), word("7"));
@@ -132,7 +134,7 @@ describe("Fn.encodeOutput", () => {
     Effect.gen(function* () {
       const poke = Fn.nonpayable("poke");
       assert.strictEqual(yield* Fn.encodeOutput(poke, undefined), "0x");
-      assert.isUndefined(yield* Fn.decode(poke, "0x"));
+      assert.isUndefined(yield* Fn.decodeOutput(poke, "0x"));
     }),
   );
 
@@ -163,7 +165,7 @@ describe("Fn.encodeOutput", () => {
       );
       const data = yield* Fn.encodeOutput(pair, [7n, true]);
       assert.strictEqual(data, `${word("7")}${word("1").slice(2)}`);
-      assert.deepStrictEqual(yield* Fn.decode(pair, data), [7n, true]);
+      assert.deepStrictEqual(yield* Fn.decodeOutput(pair, data), [7n, true]);
       assert.instanceOf(yield* Effect.flip(Fn.encodeOutput(pair, null as never)), Error);
     }),
   );
@@ -192,7 +194,7 @@ describe("Fn.encodeOutput", () => {
       for (const answer of [Option.none(), Option.some("DAI")]) {
         const data = yield* Fn.encodeOutput(symbolOf, answer);
         assert.strictEqual(data === "0x", Option.isNone(answer));
-        assert.deepStrictEqual(yield* Fn.decode(symbolOf, data), answer);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(symbolOf, data), answer);
       }
       for (const wrong of [undefined, null, "DAI"]) {
         const failure = yield* Effect.flip(Fn.encodeOutput(symbolOf, wrong as never));
@@ -204,7 +206,7 @@ describe("Fn.encodeOutput", () => {
       const either = Fn.optional(Fn.firstOf([text, number]));
       const data = yield* Fn.encodeOutput(either, Option.some(18));
       assert.strictEqual(data, word("12"));
-      assert.deepStrictEqual(yield* Fn.decode(either, data), Option.some(18));
+      assert.deepStrictEqual(yield* Fn.decodeOutput(either, data), Option.some(18));
     }),
   );
 
@@ -215,7 +217,7 @@ describe("Fn.encodeOutput", () => {
       const either = Fn.firstOf([text, bytes]);
       for (const answer of ["DAI", 18]) {
         const data = yield* Fn.encodeOutput(either, answer);
-        assert.strictEqual(yield* Fn.decode(either, data), answer);
+        assert.strictEqual(yield* Fn.decodeOutput(either, data), answer);
       }
       const failure = yield* Effect.flip(Fn.encodeOutput(either, 300));
       assert.include(failure.message, "uint8");
@@ -279,7 +281,7 @@ describe("Err.encode", () => {
       );
       class Fee extends Err.make("Fee", { share: Percent, limit: Abi.uint8 }) {}
       const refused = Err.encode(new Fee({ share: 200, limit: 1 }));
-      expectTypeOf(refused).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+      expectTypeOf(refused).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
       assert.strictEqual((yield* Effect.flip(refused)).message, `Fee: share: ${tooMuch}`);
       const range = yield* Effect.flip(Err.encode(new Fee({ share: 1, limit: 300 })));
       assert.include(range.message, "Fee: limit: Cannot encode uint8: ");
@@ -303,7 +305,7 @@ describe("Err.encode", () => {
 
   it("takes an instance of any error class, as a helper is given one", () => {
     const helper = <E extends Err.Any>(error: InstanceType<E>) => Err.encode(error);
-    expectTypeOf(helper).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+    expectTypeOf(helper).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
   });
 });
 
@@ -477,7 +479,7 @@ describe("Ev.encode", () => {
     Effect.gen(function* () {
       const Fee = Ev.make("Fee", { share: Percent });
       const refused = Ev.encode(Fee, { share: 200 });
-      expectTypeOf<Effect.Error<typeof refused>>().toEqualTypeOf<AbiError.AbiError>();
+      expectTypeOf<Effect.Error<typeof refused>>().toEqualTypeOf<Abi.Error>();
       assert.strictEqual((yield* Effect.flip(refused)).message, `Fee: share: ${tooMuch}`);
       const failure = yield* Effect.flip(Ev.encode(Date as never, {} as never));
       assert.include(failure.message, "Not an event");

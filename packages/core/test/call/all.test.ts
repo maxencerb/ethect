@@ -1,13 +1,6 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Result } from "effect";
-import {
-  type AbiError,
-  Call,
-  type Hex,
-  Revert,
-  type Transport,
-  TransportError,
-} from "../../src/index.ts";
+import { Abi, Call, type Hex, Revert, type Transport, TransportError } from "../../src/index.ts";
 import { callsOf } from "./aggregates.ts";
 import * as FakeNode from "./fakeNode.ts";
 import * as FakeReader from "./fakeReader.ts";
@@ -95,7 +88,7 @@ describe("Call.all", () => {
         { one: echoed(1n), many: [echoed(-1n), echoed(2n)], none: [], row: { three: echoed(3n) } },
         { mode: "result" },
       ).pipe(node.provide);
-      type Outcome = Result.Result<bigint, Revert.Revert | AbiError.AbiError>;
+      type Outcome = Result.Result<bigint, Revert.Revert | Abi.Error>;
       expectTypeOf(read).toEqualTypeOf<{
         readonly one: Outcome;
         readonly many: readonly [Outcome, Outcome];
@@ -270,7 +263,7 @@ describe("Call.all", () => {
       const [fine, reverted] = yield* Call.all([yield* raw(1n), yield* raw(7n)], {
         mode: "result",
       }).pipe(node.provide);
-      expectTypeOf(fine).toEqualTypeOf<Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>>();
+      expectTypeOf(fine).toEqualTypeOf<Result.Result<Hex.Hex, Revert.Revert | Abi.Error>>();
       assert.deepStrictEqual(fine, Result.succeed(FakeNode.word(1n)));
       // bytes declare no error: what they revert with is a revert of its own
       const failure = Result.isFailure(reverted) ? reverted.failure : undefined;

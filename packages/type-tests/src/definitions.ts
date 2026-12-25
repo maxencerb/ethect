@@ -1,7 +1,6 @@
 /** Functions, errors, events and contracts defined by hand, and the calls they build. */
 import {
   Abi,
-  type AbiError,
   type Address,
   Call,
   Contract,
@@ -23,7 +22,7 @@ declare const logs: ReadonlyArray<Log.Log>;
 declare const data: Hex.Hex;
 
 /** What any read can fail with, beyond the errors of its function. */
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 
 // --- definitions --------------------------------------------------------------
 export class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
@@ -133,12 +132,12 @@ const mine = position(data, user);
 expectType<Same<typeof mine, Fn.Data<Position, never, "view">>>();
 
 // encoding and decoding by hand
-const input = Fn.encode(deposit(100n, user));
-expectType<Same<typeof input, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
-const output = Fn.decode(position, data);
-expectType<Same<typeof output, Effect.Effect<Position, AbiError.AbiError>>>();
+const input = Fn.encodeCall(deposit(100n, user));
+expectType<Same<typeof input, Effect.Effect<Hex.Hex, Abi.Error>>>();
+const output = Fn.decodeOutput(position, data);
+expectType<Same<typeof output, Effect.Effect<Position, Abi.Error>>>();
 export const answered = (held: Position) => Fn.encodeOutput(position, held);
-expectType<Same<ReturnType<typeof answered>, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<ReturnType<typeof answered>, Effect.Effect<Hex.Hex, Abi.Error>>>();
 // @ts-expect-error the value is the one the function returns
 export const wrongOutput = () => Fn.encodeOutput(position, 1n);
 // @ts-expect-error the arguments are those of the function
@@ -151,7 +150,7 @@ expectType<
     typeof called,
     Effect.Effect<
       Fn.Called<typeof deposit> | Fn.Called<typeof ownerOf> | Fn.Called<typeof wrap>,
-      AbiError.AbiError
+      Abi.Error
     >
   >
 >();
@@ -165,16 +164,16 @@ export const received = Effect.map(called, (call) => {
 // a list built at run time: any function, and still a typed failure
 declare const functions: ReadonlyArray<Fn.Any>;
 const anyCalled = Fn.decodeCall(functions, data);
-expectType<Same<Effect.Error<typeof anyCalled>, AbiError.AbiError>>();
+expectType<Same<Effect.Error<typeof anyCalled>, Abi.Error>>();
 // @ts-expect-error an event is no function
 export const notCalled = () => Fn.decodeCall([Transfer], data);
 
 // a definition is told apart by what it is
 declare const anything: Contract.Definition;
-export const selector = Fn.is(anything) ? anything.selector : undefined;
+export const selector = Fn.isFn(anything) ? anything.selector : undefined;
 expectType<Same<typeof selector, Hex.Hex | undefined>>();
-export const emitted = Ev.is(anything) ? Ev.decode(anything, logs) : [];
-export const thrown = Err.is(anything) ? Err.decode([anything], data) : undefined;
+export const emitted = Ev.isEv(anything) ? Ev.decode(anything, logs) : [];
+export const thrown = Err.isErr(anything) ? Err.decode([anything], data) : undefined;
 // @ts-expect-error a name that several functions share has no selector
 export const noSelector = () => anything.selector;
 
@@ -344,7 +343,7 @@ expectType<Same<typeof error.max, bigint>>();
 expectType<Same<typeof error.message, string>>();
 export const yieldable: Cause.YieldableError = error;
 const revertData = Err.encode(error);
-expectType<Same<typeof revertData, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<typeof revertData, Effect.Effect<Hex.Hex, Abi.Error>>>();
 // what is decoded is encoded again, a plain revert included
 export const again = () => Err.encode(Err.decode([ExceededMaxDeposit, NonexistentToken], data));
 
@@ -375,10 +374,7 @@ export const emittedAgain = (event: Transfer) => Ev.encode(Transfer, event);
 expectType<
   Same<
     ReturnType<typeof emittedAgain>,
-    Effect.Effect<
-      { readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex },
-      AbiError.AbiError
-    >
+    Effect.Effect<{ readonly topics: ReadonlyArray<Hex.Hex>; readonly data: Hex.Hex }, Abi.Error>
   >
 >();
 // @ts-expect-error a field is missing
@@ -468,9 +464,9 @@ expectType<Same<Effect.Success<typeof rawRead>, Hex.Hex>>();
 expectType<Same<Effect.Error<typeof rawRead>, ReadError>>();
 expectType<Same<Effect.Services<typeof rawRead>, Transport.Transport | Call.Reader>>();
 const encoded = Call.encode(deposited);
-expectType<Same<typeof encoded, Effect.Effect<Call.Encoded, AbiError.AbiError>>>();
+expectType<Same<typeof encoded, Effect.Effect<Call.Encoded, Abi.Error>>>();
 const encodedRaw = Call.encode(raw);
-expectType<Same<typeof encodedRaw, Effect.Effect<Call.Encoded, AbiError.AbiError>>>();
+expectType<Same<typeof encodedRaw, Effect.Effect<Call.Encoded, Abi.Error>>>();
 expectType<Same<ReturnType<typeof Call.key>, string>>();
 // the options of a read are piped, each by its word
 const past = owner.pipe(Call.block(19_000_000n), Call.from(user));

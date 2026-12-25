@@ -793,9 +793,7 @@ const client = (url: string) =>
   Effect.gen(function* () {
     const kept = yield* store;
     const context = yield* Layer.build(
-      Relay.webSocket({ url }).pipe(
-        Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(kept)),
-      ),
+      Relay.webSocket(url).pipe(Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(kept))),
     );
     return Context.get(context, Relay.Relay);
   });

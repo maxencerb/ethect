@@ -131,7 +131,7 @@ import { Script } from "./script.ts";
 
 const stop = Effect.gen(function* () {
   yield* Delegation.revoke;
-  return yield* Delegation.of(yield* Signer.address); // what it runs now
+  return yield* Delegation.get(yield* Signer.address); // what it runs now
 });
 
 const left = await stop.pipe(Effect.provide(Script), Effect.runPromise);

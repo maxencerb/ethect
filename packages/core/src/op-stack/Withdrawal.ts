@@ -48,17 +48,17 @@ import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
-import type { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
+import { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
 import { status as statusOf } from "./withdrawal/status.ts";
 
 export {
+  // `Proof.Invalid` of `@ethect/core/rpc`, for who only has this import
+  ProofInvalid,
   WithdrawalNoGame as NoGame,
   WithdrawalUndone as Undone,
   WithdrawalUnsupported as Unsupported,
 };
-// `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
-export type { ProofInvalid };
 export type { Moved, Retry };
 
 /** A withdrawal that was started. */

@@ -51,7 +51,7 @@ The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected
 | [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call, or where `Tx.delegate` says |
 | [`Signer.Rejected`](/reference/signer/) | `submit`, `send`, `speedUp`, `cancel` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
-| [`AbiError`](/reference/errors/abi-error/) | `submit`, `send` | an argument is no value of its type |
+| [`AbiError`](/reference/abi/error/) | `submit`, `send` | an argument is no value of its type |
 | [`RpcError`](/reference/errors/rpc-error/) | all | the node refused a request |
 | [`TransportError`](/reference/errors/transport-error/) | all | the node did not answer |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | `wait` | it is [on another chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on), and nothing was asked |
@@ -602,7 +602,7 @@ calls before `failedAt` went out.
 | `sent` | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | all that went out: it can be waited for |
 | `receipts` | `ReadonlyArray<Receipt>` | the receipts of those in a block already. Empty from a key, which sends several before any is mined |
 | `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
-| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.NoContract`](#txnocontract), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
+| `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.NoContract`](#txnocontract), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/abi/error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
 | `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause`. `1 call may have gone out` when a time limit cut the last one before its answer |
 
 With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have

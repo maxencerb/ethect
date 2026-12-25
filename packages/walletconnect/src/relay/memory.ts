@@ -54,7 +54,7 @@ export const make: Effect.Effect<Relay["Service"], never, Scope.Scope> = Effect.
         );
         yield* Inbox.reading(inbox, receive);
       }),
-    state: states.stream,
+    changes: states.stream,
     // a message is handed over as soon as it is published: what is left is to read it
     refresh: (name) => Effect.suspend(() => Inbox.allRead(of(name).inboxes)),
   };

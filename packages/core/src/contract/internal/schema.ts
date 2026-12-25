@@ -120,7 +120,7 @@ const build = (error: Function): Schema.Top => {
  * error is an instance of its class.
  *
  * ```ts
- * error: Schema.Union([Err.schema(EnforcedPause), Err.schema(AbiError.AbiError), Call.Error]),
+ * error: Schema.Union([Err.schema(EnforcedPause), Err.schema(Abi.Error), Call.Error]),
  * ```
  */
 export const schema = <C extends Schemable>(

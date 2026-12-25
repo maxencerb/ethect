@@ -1,7 +1,6 @@
 /** Several reads as one, the state of the chain as calls, and how batching is tuned. */
 import {
   Abi,
-  type AbiError,
   type Address,
   Call,
   Err,
@@ -20,7 +19,7 @@ declare const user: Address.Address;
 declare const holders: ReadonlyArray<Address.Address>;
 
 /** What any read can fail with, beyond the errors of its function. */
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 
 class NonexistentToken extends Err.make("ERC721NonexistentToken", { tokenId: Abi.uint256 }) {}
 
@@ -109,8 +108,8 @@ expectType<
     typeof outcomes,
     Effect.Effect<
       readonly [
-        Result.Result<string, Revert.Revert | AbiError.AbiError>,
-        Result.Result<Address.Address, NonexistentToken | Revert.Revert | AbiError.AbiError>,
+        Result.Result<string, Revert.Revert | Abi.Error>,
+        Result.Result<Address.Address, NonexistentToken | Revert.Revert | Abi.Error>,
       ],
       Transport.Error,
       Transport.Transport | Call.Reader
@@ -126,7 +125,7 @@ const rawOutcomes = Call.all([{ to: TOKEN, data }], { mode: "result" });
 expectType<
   Same<
     Effect.Success<typeof rawOutcomes>,
-    readonly [Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>]
+    readonly [Result.Result<Hex.Hex, Revert.Revert | Abi.Error>]
   >
 >();
 

@@ -55,7 +55,7 @@ export const signIn = (message: string) =>
 
 - **Ask for the same text again.** A signature is found by its message, so keep the message, with its nonce, until you
   have it. The nonce of a sign-in lasts 10 minutes by default: give several owners
-  [a longer `lifetime`](/reference/siwe/nonces/#noncesinmemory).
+  [a longer `lifetime`](/reference/siwe/nonces/#noncesmemory).
 - **Give it a time limit.** Some Safes sign with a transaction, and Safe\{Wallet} does not say when its user closes that
   window. A prompt your page gives up stays open there, and the next one fails with `SignerError` until it is closed.
 - **Check it with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, or

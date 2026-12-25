@@ -265,7 +265,7 @@ export const onRelay = (options: {
 
 /**
  * A wallet on Reown's relay, the one apps are on. Its project id is made on
- * https://dashboard.reown.com. It gives that relay too, so that a page can say with `Relay.state` that
+ * https://dashboard.reown.com. It gives that relay too, so that a page can say with `Relay.changes` that
  * the network is away.
  */
 export const layer = (options: {

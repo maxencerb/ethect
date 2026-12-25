@@ -106,7 +106,7 @@ const put = (
  * given for no chain or for a `local` chain as anvil, the answers of `Fn.firstOf`, an entry
  * hydrated that no read took yet, and a value that does not come back the same: one whose encoding
  * throws, as a one-way `Abi.map`'s, or one an `Abi.oneOf` holds that its first type does not
- * encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a
+ * encode, as a number in `Abi.oneOf([Abi.string, Abi.uint256])`. The same is by `Equal.equals`: a
  * value holding a function made at each decode, or compared by reference (`Equal.byReference`), is
  * never sent. A function the program keeps out of the store, `Call.rule(fn, { store: false })`, is
  * in it. What is sent is what the memories hold: 10,000 answers for the metadata of `Erc20`, 1,000

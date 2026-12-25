@@ -38,7 +38,7 @@ WalletConnect.layer({ projectId: "abc", metadata, chains: [] });
 
 // Another relay, whose URL may be a secret, with the same socket for every tab.
 export const Own = WalletConnect.onRelay({ metadata, chains }).pipe(
-  Layer.provide(Relay.acrossTabs(Relay.webSocket({ url: Redacted.make("wss://relay.example") }))),
+  Layer.provide(Relay.acrossTabs(Relay.webSocket(Redacted.make("wss://relay.example")))),
 );
 expectType<Same<typeof Own, Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore>>>();
 expectType<Same<typeof Relay.memory, Layer.Layer<Relay.Relay>>>();
@@ -149,9 +149,9 @@ export const silent = Layer.succeed(Relay.Relay)({
   publish: () => Effect.void,
   subscribe: () => Effect.void,
   refresh: () => Effect.void,
-  state: Stream.never,
+  changes: Stream.never,
 });
-expectType<Same<typeof Relay.state, Stream.Stream<Relay.State, never, Relay.Relay>>>();
+expectType<Same<typeof Relay.changes, Stream.Stream<Relay.State, never, Relay.Relay>>>();
 expectType<
   Same<
     ReturnType<Relay.Relay["Service"]["subscribe"]>,

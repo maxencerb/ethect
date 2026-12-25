@@ -325,7 +325,7 @@ anvil("guides/your-own-account: gas paid by someone else", (it) => {
       // its key still sends for itself, and stops
       yield* Anvil.setBalance(owner, 10n ** 18n);
       yield* Delegation.revoke.pipe(Effect.provide(Alice));
-      assert.isTrue(Option.isNone(yield* Delegation.of(owner)));
+      assert.isTrue(Option.isNone(yield* Delegation.get(owner)));
     }).pipe(quickly),
   );
 });

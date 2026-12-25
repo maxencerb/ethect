@@ -1,7 +1,7 @@
 import { Redacted } from "effect";
-import type { Options } from "./Relay.ts";
 
-type Url = Options["url"];
+/** Where a relay is. A `Redacted` one is a secret: no failure names it. */
+export type Url = string | Redacted.Redacted<string>;
 
 const parsed = (url: Url): URL | undefined => {
   try {

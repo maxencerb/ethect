@@ -77,7 +77,7 @@ describe("reference/siwe", () => {
       }).pipe(
         Effect.provide(
           Layer.merge(
-            Siwe.noncesInMemory(),
+            Siwe.Nonces.memory(),
             Transport.chains([mainnet.pipe(Transport.http("http://127.0.0.1:1"))]),
           ),
         ),

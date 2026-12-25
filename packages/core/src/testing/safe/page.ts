@@ -295,7 +295,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     if (confirmedBy.length < threshold || Deferred.isDoneUnsafe(signature)) return;
     // as long as those of real owners, and good because the account says so
     const written = Hex.concat(
-      ...confirmedBy.flatMap((owner) => [
+      confirmedBy.flatMap((owner) => [
         Hash.keccak256Utf8(`${owner}${id}r`),
         Hash.keccak256Utf8(`${owner}${id}s`),
         "0x1b" as const,

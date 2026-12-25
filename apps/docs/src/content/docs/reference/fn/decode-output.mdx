@@ -1,5 +1,5 @@
 ---
-title: Fn.decode
+title: Fn.decodeOutput
 description: Decodes what a function returned, from the bytes a node answered a call with.
 ---
 
@@ -23,8 +23,8 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // a read written out by hand
 const balance = Effect.gen(function* () {
-  const data = yield* Fn.encode(balanceOf(USER));
-  return yield* Fn.decode(
+  const data = yield* Fn.encodeCall(balanceOf(USER));
+  return yield* Fn.decodeOutput(
     balanceOf,
     yield* Eth.call({ to: USDC, data }, "latest"),
   );
@@ -51,7 +51,7 @@ const getReserves = Fn.view("getReserves", {
   },
 });
 
-const reserves = (data: Hex.Hex) => Fn.decode(getReserves, data);
+const reserves = (data: Hex.Hex) => Fn.decodeOutput(getReserves, data);
 // Effect<{ reserve0: bigint, reserve1: bigint,
 //   blockTimestampLast: number }, AbiError>
 ```
@@ -86,7 +86,7 @@ The bytes a node returned for a call of the function.
   address that has no code, and so may a contract that does not match the ABI: the
   message names both causes. A [read](/reference/call/read/) names the address.
 - **The decoder is as strict as Solidity.** Data that is too short, an offset past the end, a
-  `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/errors/abi-error/). Bytes
+  `bool` that is neither 0 nor 1: each is an [`AbiError`](/reference/abi/error/). Bytes
   after the last value are ignored. See [`Abi.decode`](/reference/abi/decode/#behavior).
 - **The other way is [`Fn.encodeOutput`](/reference/fn/encode-output/)**, for a test that answers a
   call itself.
@@ -100,7 +100,7 @@ The bytes a node returned for a call of the function.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | the data is `0x` and the function returns a value |
+| [`AbiError`](/reference/abi/error/) | the data is `0x` and the function returns a value |
 | `AbiError` | the data is not the ABI encoding of what the function returns |
 | `AbiError` | an output of the function is not a Solidity type, or is named by a number |
 | `F` | a [type of your own](/reference/abi/#abimaporfail) refuses what was decoded, with its error |

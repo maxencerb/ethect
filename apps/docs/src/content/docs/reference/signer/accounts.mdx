@@ -118,9 +118,9 @@ every chain. With [`Delegation.batching`](/reference/delegation/batching/), `ato
 `"supported"`.
 
 A wallet is asked once per account and chain, and its answer kept until it changes account.
-One that does not answer within `capabilitiesRequestTimeout`, 3 seconds by default, has no
+One that does not answer within `capabilitiesTimeout`, 3 seconds by default, has no
 capability that time: `{ atomic: "unsupported", unattended: false, all: {} }`. Its answer is
-kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiesrequesttimeout-optional).
+kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiestimeout-optional).
 
 ### Parameters
 

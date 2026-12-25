@@ -18,6 +18,7 @@ import { type Codec, TypeId } from "./Type.ts";
 
 type Types = ReadonlyArray<Type<any, any>>;
 
+export { AbiError as Error } from "../errors/AbiError.ts";
 export { fromJson } from "./json/fromJson.ts";
 export type { FromJson } from "./json/types.ts";
 export { parse } from "./parse/abi.ts";

@@ -1,5 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Latch, Layer, Redacted, Scope, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Layer,
+  Redacted,
+  Scope,
+  Stream,
+} from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
@@ -36,13 +47,16 @@ const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow
 /** A client of the relay, with an identity of its own unless a store is given. */
 const client = (
   live: LiveRelay.LiveRelay,
-  options: Partial<Relay.Options> & { readonly store?: KeyValueStore.KeyValueStore } = {},
+  options: Relay.Options & {
+    readonly url?: string | URL | Redacted.Redacted<string>;
+    readonly store?: KeyValueStore.KeyValueStore;
+  } = {},
 ) =>
   Effect.gen(function* () {
-    const { store: given, ...rest } = options;
+    const { store: given, url = "wss://relay.example.com", ...rest } = options;
     const kept = given ?? (yield* store);
     const context = yield* Layer.build(
-      Relay.webSocket({ url: "wss://relay.example.com", projectId: "abc", ...rest }).pipe(
+      Relay.webSocket(url, { projectId: "abc", ...rest }).pipe(
         Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
       ),
     );
@@ -79,7 +93,9 @@ describe("a relay over a WebSocket", () => {
     () =>
       Effect.gen(function* () {
         const live = yield* LiveRelay.make;
-        const relay = yield* client(live, { url: "wss://relay.example.com/v2?region=eu" });
+        const relay = yield* client(live, {
+          url: new URL("wss://relay.example.com/v2?region=eu"),
+        });
         yield* relay.publish(message("one"));
         const [url] = live.dialed;
         assert.strictEqual(url!.searchParams.get("projectId"), "abc");
@@ -813,13 +829,17 @@ describe("the state of the connection", () => {
   const watching = (relay: Relay.Relay["Service"]) =>
     Effect.gen(function* () {
       const seen: Array<string | readonly [string, number, string]> = [];
-      yield* relay.state.pipe(
+      yield* relay.changes.pipe(
         Stream.runForEach((state) =>
           Effect.sync(
             () =>
               void seen.push(
                 state._tag === "Away"
-                  ? [state._tag, state.since - LiveRelay.START, state.error.reason._tag]
+                  ? [
+                      state._tag,
+                      DateTime.toEpochMillis(state.since) - LiveRelay.START,
+                      state.error.reason._tag,
+                    ]
                   : state._tag,
               ),
           ),
@@ -901,7 +921,7 @@ describe("the state of the connection", () => {
   it.effect("ends when the relay is closed, whichever it is, though it was never used", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const own = Relay.webSocket({ url: "wss://relay.example.com" }).pipe(
+      const own = Relay.webSocket("wss://relay.example.com").pipe(
         Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(yield* store)]),
       );
       for (const [layer, first] of [
@@ -910,13 +930,13 @@ describe("the state of the connection", () => {
         [Relay.memory, "Connected"],
       ] as const) {
         const page = yield* Scope.make();
-        const { state } = Context.get(yield* Layer.buildWithScope(layer, page), Relay.Relay);
-        const seen = yield* Effect.forkChild(Stream.runCollect(state));
+        const { changes } = Context.get(yield* Layer.buildWithScope(layer, page), Relay.Relay);
+        const seen = yield* Effect.forkChild(Stream.runCollect(changes));
         yield* settled;
         yield* Scope.close(page, Exit.void);
         assert.deepStrictEqual(yield* Fiber.join(seen), [{ _tag: first }]);
         // and so does one that is asked for later
-        yield* Stream.runDrain(state);
+        yield* Stream.runDrain(changes);
       }
     }),
   );

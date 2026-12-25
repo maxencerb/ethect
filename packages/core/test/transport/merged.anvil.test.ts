@@ -53,7 +53,7 @@ anvil("several transports as one, against a node", (it) => {
     Effect.gen(function* () {
       const asked: Array<string> = [];
       const merged = over((node) =>
-        Transport.custom(
+        Transport.routed(
           [
             Transport.weighted([
               [Transport.http(node.httpUrl), 3],

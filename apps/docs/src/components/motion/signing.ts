@@ -4296,7 +4296,7 @@ export const signing = {
         label: "Delegating",
         summary: "An account signs, a transaction carries it, and a call to the account runs code.",
         demo: {
-          api: "Delegation.set → Delegation.of",
+          api: "Delegation.set → Delegation.get",
           moves: [
             ["pack", ["chain 1", "simple7702", "nonce 7"], "Signed", "3 fields"],
             ["sign", "0x0091…8826", "Signed", "r, s, parity"],
@@ -4442,14 +4442,14 @@ export const signing = {
       },
     ],
   },
-  "reference/delegation/of": {
+  "reference/delegation/get": {
     question: "How is the contract of an account found?",
     paths: [
       {
         label: "Delegates",
         summary: "Read the address in the code of the account.",
         demo: {
-          api: "Delegation.of(account)",
+          api: "Delegation.get(account)",
           moves: [
             ["Node", "eth_getCode", "Code", "0xef0100e6ca…"],
             ["test", ["23 bytes", "0xef0100"], "Code", "Delegated"],
@@ -4467,7 +4467,7 @@ export const signing = {
         label: "Does not",
         summary: "An account without code, and a contract, delegate to none.",
         demo: {
-          api: "Delegation.of(account)",
+          api: "Delegation.get(account)",
           moves: [
             ["Node", "eth_getCode", "Code", "0x"],
             ["test", ["0 bytes", "0xef0100"], "Delegate", "None", true],

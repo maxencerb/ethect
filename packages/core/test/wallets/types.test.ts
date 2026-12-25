@@ -157,7 +157,7 @@ describe("types of Connection", () => {
   it("stores any state as text, and reads back only what can be rendered from", () => {
     expectTypeOf(Connection.toJson).toEqualTypeOf<(state: Connection.State) => string>();
     expectTypeOf(Connection.fromJson).toEqualTypeOf<
-      (text: string | undefined) => Connection.Disconnected | Connection.Reconnecting
+      (text: string | null | undefined) => Connection.Disconnected | Connection.Reconnecting
     >();
     expectTypeOf(Connection.fromJson("")).toExtend<Connection.State>();
   });

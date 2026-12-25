@@ -473,7 +473,7 @@ contracts take one from an account.
 | `Tx.Unsupported` | `Simulation` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `Simulation` | `method: "override"` with a call that creates a contract. Nothing is sent |
 | [`Signer.Error`](/reference/signer/#failures) | `Unauthorized`, `Disconnected` | no `from`, and the signer gives no account |
-| [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
+| [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
 | `RpcError` | `BlockGasLimitExceeded` (`-38015`), or `IntrinsicGasTooLow` (`-38013`) with "intrinsic gas too high" from anvil | the list is too long: with `eth_simulateV1` its calls share the gas of one block, and those before left too little for the next one, though none failed. Cut the list: [how many payments fit](/reference/tx/send/#how-many-fit) in one transaction |

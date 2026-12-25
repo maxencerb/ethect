@@ -66,7 +66,7 @@ does both in one call.
 ### Calling a contract
 
 Put the contract in `to` and the calldata in `data`, as hex.
-[`Fn.encode`](/reference/fn/encode/) builds the calldata from a function and its arguments.
+[`Fn.encodeCall`](/reference/fn/encode-call/) builds the calldata from a function and its arguments.
 
 ```ts
 import { Effect } from "effect";
@@ -81,7 +81,7 @@ const RECIPIENT = Address.makeUnsafe(
 
 const hash = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument
-  const data = yield* Fn.encode(Erc20.transfer(RECIPIENT, 10n ** 18n));
+  const data = yield* Fn.encodeCall(Erc20.transfer(RECIPIENT, 10n ** 18n));
   return yield* Eth.sendTransaction({ from: FROM, to: TOKEN, data });
 });
 ```

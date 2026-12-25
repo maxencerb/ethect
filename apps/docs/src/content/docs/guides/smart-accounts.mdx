@@ -198,7 +198,7 @@ Somebody who reloads while a payment is on its way may click again. Give each pa
 | --- | --- | --- |
 | `SignerRejected` | the person closed the dialog. Nothing was sent | let them click again |
 | `TxReverted` | the token refuses the transfer, such as one that is too large. Nobody signed | show `message` |
-| `SignerError` | the service refused, or does not pay. Nothing was sent | show `message`: [each reason](/reference/erc4337/user-operation/refused/) |
+| `SignerError` | the service refused, or does not pay. Nothing was sent | show `message`: [each reason](/reference/erc4337/user-operation/reason-of/) |
 | `TransportError`, `RpcError` | the node, your route or the service did not answer. Nothing was sent | let them click again |
 | `TxLost` | nobody can say what became of it | [know what was sent](/guides/send-errors/#when-it-fails) before they pay again |
 

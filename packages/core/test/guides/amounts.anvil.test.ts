@@ -61,7 +61,7 @@ const feed = (price: bigint, updatedAt: bigint) => {
     [8n, price, updatedAt, updatedAt, 8n],
   );
   // copies the 160 bytes that follow these ten, and returns them
-  return Hex.concat("0x60a0600a5f3960a05ff3", words);
+  return Hex.concat(["0x60a0600a5f3960a05ff3", words]);
 };
 
 const market = Effect.gen(function* () {

@@ -107,7 +107,7 @@ import { Layer } from "effect";
 import { Relay } from "@ethect/walletconnect/relay";
 import { AppSide, WalletSide } from "./sides.ts";
 
-const Mine = Relay.webSocket({ url: "ws://localhost:8787" });
+const Mine = Relay.webSocket("ws://localhost:8787");
 
 /** For a page: its tabs share one socket, and know when the relay is away. */
 export const App = AppSide.pipe(Layer.provideMerge(Relay.acrossTabs(Mine)));

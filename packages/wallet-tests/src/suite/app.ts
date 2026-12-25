@@ -34,7 +34,7 @@ export const PATIENCE = "3 seconds";
 /** Blocks come as fast as transactions do: they are asked for often. */
 const pace = Layer.succeed(Block.Interval)("100 millis");
 
-export const layer = Signer.connected({ capabilitiesRequestTimeout: PATIENCE }).pipe(
+export const layer = Signer.connected({ capabilitiesTimeout: PATIENCE }).pipe(
   Layer.provideMerge(connection),
   Layer.provideMerge(node),
   Layer.provideMerge(pace),

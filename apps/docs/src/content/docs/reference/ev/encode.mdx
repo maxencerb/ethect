@@ -99,7 +99,7 @@ What `new` takes, without the `log`. A decoded event is taken as it is.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | a field is missing, or holds a value its type does not take |
+| [`AbiError`](/reference/abi/error/) | a field is missing, or holds a value its type does not take |
 | `AbiError` | a decoded event is given, and the event has a field named `_tag` or `log` |
 | `AbiError` | a field is not a Solidity type, or the class is no event |
 | `AbiError` | a [type of your own](/reference/abi/#abimaporfail) refuses a value: its reason is in the message |

@@ -115,7 +115,7 @@ use another of the list.
 
 - **A signature that does not parse does not compile**, and the message says why. When the
   program runs it gives a function whose every use fails with an
-  [`AbiError`](/reference/errors/abi-error/) that quotes the signature and says where it
+  [`AbiError`](/reference/abi/error/) that quotes the signature and says where it
   stops. It is a view: a read of it fails with that error, and nothing is sent. Nothing
   throws.
 - **The function is the one a definer builds by hand**: same signature, same selector, same
@@ -129,4 +129,4 @@ use another of the list.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a call of, or decoding what came back from, a function whose signature does not parse |
+| [`AbiError`](/reference/abi/error/) | encoding a call of, or decoding what came back from, a function whose signature does not parse |

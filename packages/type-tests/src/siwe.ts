@@ -79,9 +79,9 @@ const Node = Transport.layer(mainnet);
 // @ts-expect-error nothing keeps the nonces
 export const forgetful: Promise<Siwe.Message> = Effect.runPromise(Effect.provide(verified, Node));
 export const kept: Promise<Siwe.Message> = Effect.runPromise(
-  Effect.provide(verified, Layer.merge(Node, Siwe.noncesInMemory())),
+  Effect.provide(verified, Layer.merge(Node, Siwe.Nonces.memory())),
 );
-expectType<Same<ReturnType<typeof Siwe.noncesInMemory>, Layer.Layer<Siwe.Nonces>>>();
+expectType<Same<ReturnType<typeof Siwe.Nonces.memory>, Layer.Layer<Siwe.Nonces>>>();
 
 /** What a server shares with others, as a service of its own. */
 export const Shared = Layer.succeed(Siwe.Nonces)({

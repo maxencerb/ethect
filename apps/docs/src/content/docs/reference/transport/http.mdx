@@ -369,7 +369,7 @@ redirect. Its span is off, since it holds the URL: the request has the one of th
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure,
   log or span of the transport holds anything of it: see [`url`](#url).
 - **A member of a merged transport is named by its host.** In
-  [`Transport.custom`](/reference/transport/fallback/#custom), the `name` of this transport is
+  [`Transport.routed`](/reference/transport/fallback/#routed), the `name` of this transport is
   the host of its URL, and `<redacted>` for a secret one.
 
 ## Errors

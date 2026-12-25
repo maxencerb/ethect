@@ -298,7 +298,7 @@ const program = Effect.gen(function* () {
   const id = yield* Hex.fromBigInt(8453n, { size: 4 }); // "0x00002105"
   const tick = yield* Hex.fromBigInt(-60n, { size: 3, signed: true });
   // "0xffffc4", as an int24
-  return Hex.concat(id, tick);
+  return Hex.concat([id, tick]);
 });
 ```
 
@@ -367,7 +367,7 @@ Joins hex strings into one.
 import { Hex } from "@ethect/core";
 
 // a selector followed by one 32-byte argument
-const data = Hex.concat("0xa9059cbb", `0x${"00".repeat(32)}`);
+const data = Hex.concat(["0xa9059cbb", `0x${"00".repeat(32)}`]);
 ```
 
 - **Parameters:** any number of `Hex.Hex` values.

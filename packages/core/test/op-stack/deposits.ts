@@ -52,13 +52,13 @@ export const deposited = (
   },
 ): Log => {
   const [event, , , version] = portalLog.topics;
-  const packed = Hex.concat(
+  const packed = Hex.concat([
     uint(mint, 32),
     uint(value, 32),
     uint(90_000n, 8),
     isCreation ? "0x01" : "0x00",
     data,
-  );
+  ]);
   return {
     ...portalLog,
     // each is another log of its block

@@ -373,7 +373,7 @@ describe("Hex", () => {
       assert.deepStrictEqual([...bytes], [0, 255, 16, 171]);
       assert.strictEqual(Hex.fromBytes(bytes), "0x00ff10ab");
       assert.strictEqual(Hex.size("0x00ff10ab"), 4);
-      assert.strictEqual(Hex.concat("0x00", "0xff"), "0x00ff");
+      assert.strictEqual(Hex.concat(["0x00", "0xff"]), "0x00ff");
       assert.strictEqual(Hex.fromUtf8("hi"), "0x6869");
     }),
   );
@@ -485,9 +485,9 @@ describe("Hex", () => {
   );
 
   it("joins any number of hex strings", () => {
-    assert.strictEqual(Hex.concat(), "0x");
-    assert.strictEqual(Hex.concat("0x"), "0x");
-    assert.strictEqual(Hex.concat("0x01", "0x", "0xABcd", "0x2"), "0x01ABcd2");
+    assert.strictEqual(Hex.concat([]), "0x");
+    assert.strictEqual(Hex.concat(["0x"]), "0x");
+    assert.strictEqual(Hex.concat(["0x01", "0x", "0xABcd", "0x2"]), "0x01ABcd2");
   });
 
   it.effect("decodes to lowercase, and writes what it is given", () =>

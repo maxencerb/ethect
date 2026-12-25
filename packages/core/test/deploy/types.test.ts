@@ -2,7 +2,6 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
   Abi,
-  type AbiError,
   type Address,
   type Call,
   Deploy,
@@ -102,12 +101,12 @@ describe("Deploy: the types", () => {
       // simulated: the code of the contract, or where it goes
       expectTypeOf(Tx.simulate(plain)).toExtend<Effect.Effect<Tx.Simulation<any>, unknown, any>>();
       expectTypeOf(Deploy.address(there)).toEqualTypeOf<
-        Effect.Effect<Address.Address, AbiError.AbiError>
+        Effect.Effect<Address.Address, Abi.Error>
       >();
       expectTypeOf(Deploy.find(there)).toEqualTypeOf<
         Effect.Effect<
           Address.Address,
-          Deploy.NotDeployed | AbiError.AbiError | Transport.Error,
+          Deploy.NotDeployed | Abi.Error | Transport.Error,
           Transport.Transport
         >
       >();

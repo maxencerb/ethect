@@ -61,10 +61,10 @@ expectType<Same<ReturnType<typeof Signer.make>, Layer.Layer<Signer.Signer | Sign
 const upgraded = Signer.make({ ...device, signAuthorization: () => Effect.succeed("0x") });
 expectType<Same<typeof upgraded, Layer.Layer<Exclude<Local, Signer.Digests>>>>();
 
-const Team = Signer.all(Signer.privateKey(key), Kms, Signer.make(device));
+const Team = Signer.all([Signer.privateKey(key), Kms, Signer.make(device)]);
 expectType<Same<typeof Team, Layer.Layer<Local, Signer.Error>>>();
 // of accounts that sign none, together, there is none
-const Devices = Signer.all(Signer.make(device), Signer.make(device));
+const Devices = Signer.all([Signer.make(device), Signer.make(device)]);
 expectType<Same<typeof Devices, Layer.Layer<Signer.Signer | Signer.Sender>>>();
 
 // --- authorizations ---------------------------------------------------------------------------

@@ -55,7 +55,7 @@ describe("types of the signers that only sign", () => {
     void SignOnly.privateKey(key, { nonces: Signer.Nonces.serial });
     expectTypeOf(SignOnly.wallet).toBeCallableWith(provider, { onWrongChain: "fail" });
     // @ts-expect-error capabilities are asked by what sends
-    void SignOnly.wallet(provider, { capabilitiesRequestTimeout: "1 second" });
+    void SignOnly.wallet(provider, { capabilitiesTimeout: "1 second" });
     expectTypeOf(SignOnly.connected).toBeCallableWith({ onWrongChain: "switch" });
     // an account of Signer.make signs messages too: it is an account of SignOnly.make
     const full: Signer.Account = { ...account, signTransaction: never };

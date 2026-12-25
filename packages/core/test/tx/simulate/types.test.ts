@@ -2,7 +2,6 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
   Abi,
-  type AbiError,
   Address,
   Call,
   Fn,
@@ -37,7 +36,7 @@ const deposit = { to: VAULT, data: Vault.deposit(1n, user) };
 type TokenError = InsufficientBalance | InvalidReceiver | InsufficientAllowance | InvalidSpender;
 type VaultError = TokenError | ExceededMaxDeposit | ExceededMaxWithdraw;
 /** What any simulation can fail with, beyond a call that reverts. */
-type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
+type Failure = Tx.Unsupported | Abi.Error | Transport.Error;
 
 // The assertions are checked by `vp check`: the effects built here are never run.
 describe("types of Tx.simulate", () => {

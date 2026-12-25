@@ -15,7 +15,7 @@ import { Effect, ManagedRuntime } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
 // Built once, for the life of the server: the nonces are kept in it.
-const runtime = ManagedRuntime.make(Siwe.noncesInMemory());
+const runtime = ManagedRuntime.make(Siwe.Nonces.memory());
 
 const nonceRoute = async () => {
   const nonce = await runtime.runPromise(Siwe.nonce);
@@ -26,7 +26,7 @@ const nonceRoute = async () => {
 `Siwe.nonce` is an effect: it gives a new nonce each time it runs. A program that provides no
 [`Siwe.Nonces`](#nonces) does not compile.
 
-### noncesInMemory
+### Nonces.memory
 
 Nonces in the memory of the process, for one server. A restart forgets them, and a user who was
 signing in asks for another. Expired nonces are removed when a new one is made. Several servers need
@@ -38,7 +38,7 @@ request, it refuses every sign-in.
 ```ts
 import { Siwe } from "@ethect/core/siwe";
 
-const Nonces = Siwe.noncesInMemory({ lifetime: "5 minutes" });
+const Nonces = Siwe.Nonces.memory({ timeToLive: "5 minutes" });
 ```
 
 ## Returns
@@ -50,9 +50,9 @@ unless the program provides another one.
 
 ## Parameters
 
-Those of `noncesInMemory`.
+Those of `Nonces.memory`.
 
-### options.lifetime (optional)
+### options.timeToLive (optional)
 
 - **Type:** `Duration.Input`
 - **Default:** `"10 minutes"`
@@ -84,7 +84,7 @@ export const NoncesInSql = Layer.effect(Siwe.Nonces)(
     yield* sql`CREATE TABLE IF NOT EXISTS nonces (
       nonce TEXT PRIMARY KEY, until BIGINT NOT NULL
     )`;
-    const lifetime = Duration.toMillis("10 minutes");
+    const timeToLive = Duration.toMillis("10 minutes");
     const failed = Effect.mapError(
       (cause: Error) =>
         new Siwe.NoncesError({ message: "The database did not answer", cause }),
@@ -95,7 +95,7 @@ export const NoncesInSql = Layer.effect(Siwe.Nonces)(
           const now = yield* Clock.currentTimeMillis;
           // those nobody used
           yield* sql`DELETE FROM nonces WHERE until <= ${now}`;
-          yield* sql`INSERT INTO nonces ${sql.insert({ nonce, until: now + lifetime })}`;
+          yield* sql`INSERT INTO nonces ${sql.insert({ nonce, until: now + timeToLive })}`;
         }).pipe(failed),
       take: (nonce) =>
         Effect.gen(function* () {

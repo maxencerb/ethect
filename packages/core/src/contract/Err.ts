@@ -141,7 +141,7 @@ export const of = <const C extends ReadonlyArray<Call<any, any, any>>>(
  * Whether a definition is an error class `Err.make` built: what tells it from a function or an
  * event in a contract read from an ABI that is not `as const`.
  */
-export const is = (definition: unknown): definition is Any =>
+export const isErr = (definition: unknown): definition is Any =>
   Predicate.hasProperty(definition, Internal.TypeId);
 
 export { schema, type Schemable } from "./internal/schema.ts";

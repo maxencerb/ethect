@@ -100,7 +100,7 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
 
 - **What `sign` gives is text and numbers.** `JSON.stringify` writes it, to a file or a row.
 - **`Tx.delegate` replaces any other contract** of the account. Ask
-  [`Delegation.of`](/reference/delegation/of/) first when the account is in a wallet too.
+  [`Delegation.get`](/reference/delegation/get/) first when the account is in a wallet too.
 - **The wait sends nothing again.** A node can forget a transaction: the wait then ends in a
   [`TxLost`](/reference/tx/failures/#txlost). Run `settle` again, and read its warning: it says why the
   node did not take the transaction.

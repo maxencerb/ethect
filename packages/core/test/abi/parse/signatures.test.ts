@@ -110,14 +110,14 @@ describe("Abi.parse: the grammar", () => {
           "function spaced() view returns(uint8)",
         ]);
         const words = `0x${"00".repeat(31)}01${"00".repeat(31)}01` as const;
-        assert.strictEqual(yield* Fn.decode(one, words), 1n);
-        assert.deepStrictEqual(yield* Fn.decode(named, words), {
+        assert.strictEqual(yield* Fn.decodeOutput(one, words), 1n);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(named, words), {
           reserve0: 1n,
           reserve1: 1n,
         });
-        assert.deepStrictEqual(yield* Fn.decode(mixed, words), [1n, true]);
-        assert.isUndefined(yield* Fn.decode(none, "0x"));
-        assert.strictEqual(yield* Fn.decode(spaced, words), 1);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(mixed, words), [1n, true]);
+        assert.isUndefined(yield* Fn.decodeOutput(none, "0x"));
+        assert.strictEqual(yield* Fn.decodeOutput(spaced, words), 1);
       }),
   );
 

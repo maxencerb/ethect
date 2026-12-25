@@ -9,7 +9,7 @@ import type { Connector, Error, Member, Needs, ProvidesSome, Request } from "./T
  *
  * ```ts
  * optimism.pipe(
- *   Transport.custom(
+ *   Transport.routed(
  *     [Transport.http(url), Transport.http("https://rpc.example-protect.xyz")],
  *     (request, [node, protect]) =>
  *       request.method === "eth_sendRawTransaction" ? protect.request(request) : node.request(request),
@@ -22,7 +22,7 @@ import type { Connector, Error, Member, Needs, ProvidesSome, Request } from "./T
  * still checked: one on another chain fails its requests. Subscriptions are held by the
  * first member that can push, and by the next one when its connection is lost.
  */
-export const custom = <const Members extends ReadonlyArray<Connector<any, any>>>(
+export const routed = <const Members extends ReadonlyArray<Connector<any, any>>>(
   members: Members,
   route: (
     request: Request,
@@ -30,7 +30,7 @@ export const custom = <const Members extends ReadonlyArray<Connector<any, any>>>
   ) => Effect.Effect<unknown, Error>,
 ): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> =>
   merged(
-    "custom",
+    "routed",
     members,
     (built) => (request) => route(request, built as { readonly [K in keyof Members]: Member }),
   );

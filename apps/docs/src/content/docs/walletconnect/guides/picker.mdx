@@ -141,7 +141,7 @@ import { Stream } from "effect";
 import { Relay } from "@ethect/walletconnect/relay";
 import { useStream } from "./ethect";
 
-const isAway = Stream.map(Relay.state, ({ _tag }) => _tag === "Away");
+const isAway = Stream.map(Relay.changes, ({ _tag }) => _tag === "Away");
 
 export const Offline = () =>
   useStream(isAway, false) && (

@@ -172,8 +172,8 @@ describe("Contract.extend", () => {
     it.effect("encodes the call it encoded", () =>
       Effect.gen(function* () {
         assert.strictEqual(
-          yield* Fn.encode(Both.transfer(bob, 5n)),
-          yield* Fn.encode(Token.transfer(bob, 5n)),
+          yield* Fn.encodeCall(Both.transfer(bob, 5n)),
+          yield* Fn.encodeCall(Token.transfer(bob, 5n)),
         );
       }),
     );
@@ -217,7 +217,7 @@ describe("Contract.extend", () => {
           "transfer(address,uint256,bytes)",
         );
         assert.strictEqual(
-          yield* Fn.encode(Overloaded.transfer(bob, 1n, "0x12")),
+          yield* Fn.encodeCall(Overloaded.transfer(bob, 1n, "0x12")),
           encodeFunctionData({
             abi: parseAbi(["function transfer(address to, uint256 value, bytes data)"]),
             args: [bob, 1n, "0x12"],
@@ -291,8 +291,8 @@ describe("Contract.extend", () => {
     const Both = Contract.extend(Token, Other);
 
     it("is the one of what the contract is extended with", () => {
-      assert.deepStrictEqual(keysOf(Both, Ev.is), ["Transfer"]);
-      assert.deepStrictEqual(keysOf(Both, Err.is), ["InsufficientBalance"]);
+      assert.deepStrictEqual(keysOf(Both, Ev.isEv), ["Transfer"]);
+      assert.deepStrictEqual(keysOf(Both, Err.isErr), ["InsufficientBalance"]);
       assert.strictEqual(Both.Transfer, Other.Transfer);
       assert.strictEqual(Both.InsufficientBalance, Other.InsufficientBalance);
       assert.deepStrictEqual(Object.keys(Both.Transfer.indexed), ["from", "to", "tokenId"]);
@@ -356,7 +356,7 @@ describe("Contract.extend", () => {
         Token,
         Abi.parse(["event Transfer(address to)", "event Transfer(address from, address to)"]),
       );
-      assert.deepStrictEqual(keysOf(Back, Ev.is), [
+      assert.deepStrictEqual(keysOf(Back, Ev.isEv), [
         "Transfer(address)",
         "Transfer(address,address)",
       ]);
@@ -381,7 +381,7 @@ describe("Contract.extend", () => {
       ]);
       const One = Contract.extend(Clash, Abi.parse(["event Moved(address to)"]));
       assert.deepStrictEqual(Object.keys(One), ["owner", "Moved"]);
-      assert.isTrue(Ev.is(One.Moved));
+      assert.isTrue(Ev.isEv(One.Moved));
       assert.strictEqual(One.Moved.signature, "Moved(address)");
       // the error it took the place of is no failure of the functions any more
       assert.deepStrictEqual(errorsOf(Clash.owner), [Clash["error Moved()"]]);
@@ -400,14 +400,14 @@ describe("Contract.extend", () => {
         Abi.parse(["error Paused()", "event pause(address account)"]),
       );
       assert.deepStrictEqual(Object.keys(Both), ["paused", "pause", "Paused"]);
-      assert.isTrue(Ev.is(Both.pause));
-      assert.isTrue(Err.is(Both.Paused));
+      assert.isTrue(Ev.isEv(Both.pause));
+      assert.isTrue(Err.isErr(Both.Paused));
       // and the error is a failure of every function that is left
       assert.deepStrictEqual(errorsOf(Both.paused), [Both.Paused]);
       // a function where there was an error
       const Back = Contract.extend(Both, Abi.parse(["function Paused() view returns (bool)"]));
       assert.deepStrictEqual(Object.keys(Back), ["paused", "pause", "Paused"]);
-      assert.isTrue(Fn.is(Back.Paused));
+      assert.isTrue(Fn.isFn(Back.Paused));
       assert.deepStrictEqual(errorsOf(Back.paused), []);
     });
   });
@@ -474,7 +474,7 @@ describe("Contract.extend", () => {
       freeze: Fn.nonpayable<[account: _]>()("freeze", { inputs: [Abi.address], errors: [Frozen] }),
     });
     const Both = Contract.extend(Made, Abi.parse(["error Frozen()", "error Paused()"]));
-    assert.deepStrictEqual(keysOf(Both, Err.is), ["Frozen", "Paused"]);
+    assert.deepStrictEqual(keysOf(Both, Err.isErr), ["Frozen", "Paused"]);
     // its own stays: the contract never had it under a name
     assert.lengthOf(errorsOf(Both.freeze), 3);
     assert.include(errorsOf(Both.freeze), Frozen);
@@ -495,9 +495,9 @@ describe("Contract.extend", () => {
       "Moved",
     ]);
     assert.strictEqual(Both.send.signature, "transfer(address)");
-    assert.deepStrictEqual(keysOf(Both, Ev.is), ["Transfer", "Moved"]);
+    assert.deepStrictEqual(keysOf(Both, Ev.isEv), ["Transfer", "Moved"]);
     const Back = Contract.extend(Made, Token);
-    assert.deepStrictEqual(keysOf(Back, Fn.is), ["send", "balanceOf", "transfer"]);
+    assert.deepStrictEqual(keysOf(Back, Fn.isFn), ["send", "balanceOf", "transfer"]);
     assert.lengthOf(errorsOf(Back.send), 1);
   });
 
@@ -506,8 +506,8 @@ describe("Contract.extend", () => {
       Contract.extend(Token, Permit),
       Abi.parse(["function pause()", "error Paused()"]),
     );
-    assert.deepStrictEqual(keysOf(Three, Fn.is), ["balanceOf", "transfer", "nonces", "pause"]);
-    assert.deepStrictEqual(keysOf(Three, Err.is), [
+    assert.deepStrictEqual(keysOf(Three, Fn.isFn), ["balanceOf", "transfer", "nonces", "pause"]);
+    assert.deepStrictEqual(keysOf(Three, Err.isErr), [
       "InsufficientBalance",
       "ExpiredSignature",
       "Paused",
@@ -523,12 +523,12 @@ describe("Contract.extend", () => {
     ];
     const Loose = Abi.fromJson(loaded);
     const Both = Contract.extend(Token, Loose);
-    assert.deepStrictEqual(keysOf(Both, Fn.is), ["balanceOf", "transfer", "poke"]);
+    assert.deepStrictEqual(keysOf(Both, Fn.isFn), ["balanceOf", "transfer", "poke"]);
     const poke = Both["poke"];
-    assert.isTrue(Fn.is(poke));
-    if (Fn.is(poke)) assert.lengthOf(errorsOf(poke), 2);
+    assert.isTrue(Fn.isFn(poke));
+    if (Fn.isFn(poke)) assert.lengthOf(errorsOf(poke), 2);
     const Back = Contract.extend(Loose, Token);
-    assert.deepStrictEqual(keysOf(Back, Err.is), ["Stale", "InsufficientBalance"]);
+    assert.deepStrictEqual(keysOf(Back, Err.isErr), ["Stale", "InsufficientBalance"]);
   });
 
   it("never throws: what is no contract adds nothing", () => {

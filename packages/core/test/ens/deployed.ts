@@ -119,7 +119,7 @@ export const withAdmin = (roles: bigint): bigint => roles | (roles << 128n);
 
 /** The call that lets an account write one record of a name of ENSv2: the one that `write` writes. */
 export const letWrite = (write: Call.Write<unknown, unknown>, account: Address.Address) =>
-  Effect.map(Fn.encode(write.data), (data) =>
+  Effect.map(Fn.encodeCall(write.data), (data) =>
     Permissioned(write.to).grantSetterRoles(data, account),
   );
 
@@ -141,10 +141,10 @@ export const relayTo = (registry: Address.Address) =>
   Effect.gen(function* () {
     const owner = yield* Signer.address;
     const provider = yield* deploy({
-      creation: Hex.concat(
+      creation: Hex.concat([
         creation.BatchGatewayProvider,
         encodeAbiParameters(parseAbiParameters("address, string[]"), [owner, []]),
-      ),
+      ]),
     });
     const code = runtime.ENSV1Resolver.replaceAll(
       "00000000000c2e074ec69a0dfb2997ba6c7d2e1e",

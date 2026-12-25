@@ -114,7 +114,7 @@ here.
 
 `UserOperation.send(pending)` gives the operation to the bundler, and gives `pending` back. It takes
 what `pending` made, or what `Tx.submit` gave for a smart account. It fails with
-[`UserOperation.Refused`](/reference/erc4337/user-operation/refused/).
+[`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/).
 
 - **Send the same one as often as you like.** It has one hash, so it runs once: after a reload, or
   after a [`TxLost`](#after-a-txlost).
@@ -201,7 +201,7 @@ The limits you give are used as they are. With every limit given, the bundler is
 
 | Error | From | When |
 | --- | --- | --- |
-| [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) | `prepare`, `send` | the bundler, the entry point or the paymaster refused it |
+| [`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/) | `prepare`, `send` | the bundler, the entry point or the paymaster refused it |
 | [`Tx.Reverted`](/reference/tx/failures/) | `prepare` | a call reverts. `reason` is one of the errors your calls declare |
 | `Tx.Unsupported` | `prepare` | reason `Creation`: a call without a `to` |
 | `Signer.Error` | `prepare`, `send` | reason `ChainMismatch`: the node, the bundler or the operation is of another chain |

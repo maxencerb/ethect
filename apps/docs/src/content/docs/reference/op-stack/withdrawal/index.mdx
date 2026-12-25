@@ -56,7 +56,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.Game`](/reference/op-stack/withdrawal/status/#game), [`Withdrawal.Proof`](/reference/op-stack/withdrawal/status/#proof) | type | A claim it can be proved with, and a proof. |
 | [`Withdrawal.Undelivered`](/reference/op-stack/withdrawal/status/#undelivered), [`Withdrawal.Retry`](#retry) | type | A message that failed, and what runs it again. |
 | [`Withdrawal.NoGame`](#errors), [`Withdrawal.Undone`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove` and `status` fail with. |
-| [`Withdrawal.ProofInvalid`](#errors) | type | [`Proof.Invalid`](/rpc/types/proof/#verify), which `prove` fails with too. |
+| [`Withdrawal.ProofInvalid`](#errors) | error | [`Proof.Invalid`](/rpc/types/proof/#verify), which `prove` fails with too. |
 
 ## ether
 

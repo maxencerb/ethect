@@ -6,7 +6,7 @@
  *   every chain of the answer is kept           not only the one asked: some wallets answer for all
  *   what is under chain 0x0 holds on every chain: it is merged into each
  *   a second ask while one is out               waits for that one
- *   no answer within capabilitiesRequestTimeout (3 s by default)
+ *   no answer within capabilitiesTimeout (3 s by default)
  *                                               no capability, not kept. The ask goes on in the
  *                                               signer's scope: its answer is kept for the next one
  *   4100, 4900, 4901                            SignerError Unauthorized, Disconnected

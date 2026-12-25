@@ -48,7 +48,7 @@ const service = Effect.gen(function* () {
   const { stub, pay } = yield* sponsor({ ...EntryPoint.v06, version: "0.6" });
   const bundler = yield* Bundler.Bundler;
   const joined = ({ paymaster, paymasterData }: Paymaster.Sponsorship) => ({
-    paymasterAndData: Hex.concat(paymaster, paymasterData),
+    paymasterAndData: Hex.concat([paymaster, paymasterData]),
   });
   const payer = MockProvider.make([
     MockProvider.handler(PaymasterRpc.getPaymasterStubData, () => Effect.succeed(joined(stub))),

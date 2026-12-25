@@ -79,7 +79,7 @@ export const funding = (
 ): StateOverride.StateOverride => ({ ...under, [from]: { ...under[from], balance: BALANCE } });
 
 /** Whether a call reads the base fee: the call that carries it has to offer a fee. */
-export const readsFee = ({ state }: Request) => state?._tag === "baseFee";
+export const readsFee = ({ state }: Request) => state?._tag === "BaseFee";
 
 /**
  * The outcome of each call, or nothing where no Multicall3 answered. `placed` puts its code there.
