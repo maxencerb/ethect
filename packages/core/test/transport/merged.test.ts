@@ -386,6 +386,15 @@ describe("signed bytes over several members", () => {
     );
   }
 
+  it.effect("the same: the failure of one, though a `when` of your own stops at the next", () =>
+    Effect.gen(function* () {
+      const options = { when: (error: Transport.Error) => error === busy };
+      const method = "pimlico_getUserOperationStatus";
+      const outcome = yield* sent([busy, without], Transport.fallback, options, method);
+      assert.strictEqual(outcome._tag === "Failure" && outcome.failure, busy);
+    }),
+  );
+
   it.effect("the same: what one of them says, after others that do not take the question", () =>
     Effect.gen(function* () {
       const method = "pimlico_getUserOperationStatus";

@@ -446,17 +446,21 @@ anvil("A payment is made once", (it) => {
       }),
   );
 
-  /** A payment of four that waits in a bundler, and what a look at it says, or fails with. */
+  /** What a look at a payment says, or fails with. */
+  const whatIsSaid = (clock: ReturnType<typeof aheadOfTime>, pending: Tx.Pending) =>
+    Effect.match(clock.provide(lookAt(pending)), {
+      onSuccess: ({ _tag }) => _tag as string,
+      onFailure: (error) => (error._tag === "SignerError" ? error.reason._tag : error._tag),
+    });
+
+  /** A payment of four that waits in a bundler, and a look at it. */
   const waiting = Effect.fnUntraced(function* (token: Address.Address) {
     const clock = aheadOfTime();
     const first = yield* Tx.submit(giving(token, yield* funded, 0n));
     yield* bundled;
     yield* Tx.wait(first);
     const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
-    const look = Effect.match(clock.provide(lookAt(pending)), {
-      onSuccess: ({ _tag }) => _tag,
-      onFailure: (error) => (error._tag === "SignerError" ? error.reason._tag : error._tag),
-    });
+    const look = whatIsSaid(clock, pending);
     /** Two looks, and two minutes with none. */
     const twice = Effect.tap(Effect.all([look, look]), () => clock.skip(TWO_MINUTES));
     return { clock, pending, look, twice };
@@ -476,15 +480,15 @@ anvil("A payment is made once", (it) => {
         yield* Effect.gen(function* () {
           const { look, twice } = yield* waiting(token);
           const looks = [...(yield* twice)];
-          // no answer proves nothing
+          // no answer proves nothing, however often there is none
           isBusy = true;
-          looks.push(yield* look);
+          looks.push(yield* look, yield* look, yield* look);
           // it is there: the two minutes start again
           isThere = true;
           looks.push(yield* look);
           [isThere, isBusy] = [false, false];
           looks.push(...(yield* twice), yield* look, yield* look, yield* look);
-          assert.deepStrictEqual(looks, [...Array(8).fill("pending"), "UnknownBatch"]);
+          assert.deepStrictEqual(looks, [...Array(10).fill("pending"), "UnknownBatch"]);
         }).pipe(Effect.provide(Mine()), forgetting);
       }).pipe(Effect.provide(Manual)),
   );
@@ -617,42 +621,98 @@ anvil("A payment is made once", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect(
-    "and not when Alto names the transaction it is in, though it has no receipt of it",
-    () =>
-      Effect.gen(function* () {
-        const { token } = yield* setup;
-        const paid = yield* Effect.gen(function* () {
-          const { pending } = yield* waiting(token);
-          yield* bundled;
-          const [receipt] = yield* Tx.wait(pending);
-          return { pending, transactionHash: receipt!.transactionHash };
-        }).pipe(Effect.provide(Mine()));
-        // the page is opened again: Alto looks for a receipt in the last blocks alone
-        let transactionHash: Hash.Hash = paid.transactionHash;
-        const alto = between((request) => (method, params) => {
-          if (method === "pimlico_getUserOperationStatus") {
-            return Effect.succeed({ status: "included", transactionHash });
-          }
-          return method === "eth_getUserOperationByHash" || method === "eth_getUserOperationReceipt"
-            ? Effect.succeed(null)
-            : request(method, params);
-        });
-        yield* Effect.gen(function* () {
-          const clock = aheadOfTime();
-          const look = clock.provide(statusOf(paid.pending));
-          assert.strictEqual(yield* look, "pending");
-          yield* clock.skip(TWO_MINUTES);
-          // one that the node does not have yet
-          transactionHash = `0x${"ab".repeat(32)}` as Hash.Hash;
-          assert.strictEqual(yield* look, "pending");
-          ({ transactionHash } = paid);
-          yield* clock.skip(TWO_MINUTES);
-          assert.deepStrictEqual([yield* look, yield* look], ["pending", "pending"]);
-          yield* clock.skip(TWO_MINUTES);
-          assert.strictEqual(yield* look, "included");
-        }).pipe(Effect.provide(Mine()), alto);
-      }).pipe(Effect.provide(Manual)),
+  /**
+   * The page of a payment that ran is opened again: it has the handle, and nothing else. Its Alto
+   * has a status of the operation, and may have a receipt.
+   */
+  const reopened = <A, E, R>(
+    seen: (page: {
+      readonly clock: ReturnType<typeof aheadOfTime>;
+      readonly ran: Hash.Hash;
+      readonly says: { status: string; transactionHash: Hash.Hash | null; hasReceipt: boolean };
+      readonly look: ReturnType<typeof whatIsSaid>;
+    }) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { pending, ran } = yield* Effect.gen(function* () {
+        const { pending } = yield* waiting(token);
+        yield* bundled;
+        const [receipt] = yield* Tx.wait(pending);
+        return { pending, ran: receipt!.transactionHash };
+      }).pipe(Effect.provide(Mine()));
+      const says: Parameters<typeof seen>[0]["says"] = {
+        status: "not_found",
+        transactionHash: null,
+        hasReceipt: false,
+      };
+      const alto = between((request) => (method, params) => {
+        if (method === "pimlico_getUserOperationStatus") {
+          const { status, transactionHash } = says;
+          return Effect.succeed({ status, transactionHash });
+        }
+        const isKept = method === "eth_getUserOperationReceipt" && says.hasReceipt;
+        return method.startsWith("eth_getUserOperation") && !isKept
+          ? Effect.succeed(null)
+          : request(method, params);
+      });
+      const clock = aheadOfTime();
+      yield* seen({ clock, ran, says, look: whatIsSaid(clock, pending) }).pipe(
+        Effect.provide(Mine()),
+        alto,
+      );
+    }).pipe(Effect.provide(Manual));
+  const nowhere = `0x${"ab".repeat(32)}` as Hash.Hash;
+
+  it.effect("and not when Alto names the transaction it is in, though it has no receipt", () =>
+    reopened(
+      Effect.fnUntraced(function* ({ clock, ran, says, look }) {
+        says.status = "included";
+        // one that the node does not have yet
+        says.transactionHash = nowhere;
+        const looks = [yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look);
+        says.transactionHash = ran;
+        yield* clock.skip(TWO_MINUTES);
+        // Alto had it: the two minutes started again
+        looks.push(yield* look);
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look);
+        assert.deepStrictEqual(looks, ["pending", "pending", "pending", "included"]);
+      }),
+    ),
+  );
+
+  it.effect("and not at a look that finds it, though Alto gave it up", () =>
+    reopened(
+      Effect.fnUntraced(function* ({ clock, ran, says, look }) {
+        says.status = "failed";
+        says.transactionHash = nowhere;
+        const looks = [yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look, yield* look);
+        says.transactionHash = ran;
+        looks.push(yield* look);
+        assert.deepStrictEqual(looks, ["pending", "pending", "pending", "included"]);
+      }),
+    ),
+  );
+
+  it.effect("and the two minutes start again once it was seen in a block", () =>
+    reopened(
+      Effect.fnUntraced(function* ({ clock, says, look }) {
+        const looks = [yield* look];
+        yield* clock.skip(TWO_MINUTES);
+        looks.push(yield* look, yield* look);
+        says.hasReceipt = true;
+        looks.push(yield* look);
+        says.hasReceipt = false;
+        looks.push(yield* look);
+        const before = ["pending", "pending", "pending"];
+        assert.deepStrictEqual(looks, [...before, "included", "pending"]);
+      }),
+    ),
   );
 
   it.effect("and not when one of two bundlers behind one address does not have it", () =>
