@@ -151,7 +151,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
     await connect(app, "Plain Wallet");
     await fill(app, "1", "ETH", "USDC");
     await expect(button(app, "Swap")).toBeEnabled();
-    await app.faster(10);
+    await app.faster(5);
     app.node("down");
     await expect(app.page.getByText("The network does not answer")).toBeVisible();
     await expect(button(app, "Looking for a price…")).toBeDisabled();
@@ -174,7 +174,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
   test("says that the user cancelled it in their wallet", async ({ app }) => {
     await connect(app, "Plain Wallet");
     await app.run(Anvil.setAutomine(false));
-    await app.faster(10);
+    await app.faster(5);
     await swap(app, "1", "ETH", "USDC");
     // The page asks what it carries, to know it again under another hash.
     const looked = app.page.waitForResponse((response) =>

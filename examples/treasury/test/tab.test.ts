@@ -149,7 +149,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
       await connect(app, "Batching Wallet");
       await app.page.getByLabel("Payments, one on each line").fill(LIST);
       await expect(app.page.getByRole("button", { name: /^Pay 3/ })).toBeEnabled();
-      await app.faster(10);
+      await app.faster(5);
       app.node(state);
       await app.page.getByRole("button", { name: /^Pay 3/ }).click();
       await expect(status(app).getByRole("alert")).toHaveText(

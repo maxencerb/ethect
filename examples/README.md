@@ -40,7 +40,7 @@ is in blocks that start with `describe.runIf(process.env["NIGHT"])`. `NIGHT=1 vp
 from the root `vp run examples:night` does so for every app.
 
 A page is tested as `vp build` makes it, in Chromium, on a chain of its own. Where an app waits for ten
-seconds, its test calls `app.faster(10)` and waits for one.
+seconds, its test calls `app.faster(5)` and waits for two.
 
 ## How they are written
 
@@ -59,7 +59,7 @@ What runs the apps for development and tests. An app never imports it from `src/
 | `@ethect/examples-devnet/browser` | `appTest(root)`: a `test` whose `app` is the page in Chromium, on a chain of its own                                |
 |                                   | `pageTest(root)`: the same without the chain and the wallets                                                        |
 |                                   | `serve(config)`: the address of one more app, built and served                                                      |
-|                                   | `app.faster(10)`: from now on, time goes ten times faster in the page                                               |
+|                                   | `app.faster(5)`: from now on, time goes five times faster in the page                                               |
 | `@ethect/examples-devnet`         | `Devnet`: the contracts below on a chain. `Local`: an empty chain, several, or a fork                               |
 |                                   | `deploy`, `deployToken`, `deployNames` for ENS, `Addresses`, and `eventually`, that waits for an answer to be right |
 
