@@ -150,7 +150,9 @@ export const openAndRaise = Effect.fnUntraced(function* (salt: Hash.Hash) {
 });
 ```
 
-[`Tx.simulate`](/reference/tx/simulate/) takes the same list, and sends nothing.
+The private key of this page cannot: it fails with `TxUnsupported`, and sends nothing.
+[`Delegation.batching`](/guides/batch-from-a-key/) makes it able. [`Tx.simulate`](/reference/tx/simulate/) takes the
+same list to try it.
 
 **With ether.** A `payable` constructor takes it with `Tx.value`. On any other, this does not compile.
 
