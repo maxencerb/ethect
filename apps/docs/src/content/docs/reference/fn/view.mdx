@@ -183,8 +183,10 @@ const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
 
 A function that writes, and takes no ether: neither `view` nor `payable` in Solidity. Its data
 at an address is a call to send, `approve(spender, amount).at(token).pipe(Tx.send)`
-([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it. A nonpayable function
-that runs a swap and undoes it with a revert it catches, as a quoter does, is read once
+([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it, and TypeScript says that
+`Type 'Write<…>' must have a '[Symbol.iterator]()' method`. Pipe `Tx.send` on the call.
+
+A nonpayable function that runs a swap and undoes it with a revert it catches, as a quoter does, is read once
 [`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) says it has
 no side effects.
 

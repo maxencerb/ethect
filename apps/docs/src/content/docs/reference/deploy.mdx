@@ -307,7 +307,8 @@ What `deployed` and `find` fail with.
 
 - **A bytecode that is none fails where the deployment is used**, with an `AbiError` that says
   why: no `0x`, not hex, a line break at its end, empty as that of an interface, or a library that
-  is not linked. An artifact of Foundry has the string in `bytecode.object`.
+  is not linked. An artifact of Foundry has the string under `bytecode`, then
+  `object`.
 - **The factory hides why a constructor reverted.** The node is then asked for the code at the
   address, and to run the same call again with a state override: in place of the factory's code,
   one that passes the error on. The sender, the factory and the address of the contract are those
