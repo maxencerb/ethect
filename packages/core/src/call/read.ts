@@ -13,7 +13,16 @@ import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { merge } from "../internal/merge.ts";
 import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
-import { cached, isOfNode, keyOf, memoryOf, Pending, type Sink, under } from "./cache/memory.ts";
+import {
+  cached,
+  isOfNode,
+  isSettled,
+  keyOf,
+  memoryOf,
+  Pending,
+  type Sink,
+  under,
+} from "./cache/memory.ts";
 import { patienceOf } from "./patience.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
@@ -209,14 +218,13 @@ export const plan = (
   const request = requestFrom(call, options);
   if (Result.isFailure(request)) return fromCall(Result.fail(request.failure), call);
   const data = call.data;
-  const { block } = options;
   if (
     typeof data !== "object" ||
     isOfState(call) ||
     options.cache === false ||
     changed(options) ||
     // the one condition: off, or no rule and not at a block hash
-    !cached(around.caching, data.fn, typeof block === "object" && "blockHash" in block)
+    !cached(around.caching, data.fn, isSettled(options.block))
   )
     return past(call, request.success, sink);
   const memory = memoryOf(around.caching, around.transport, data.fn);

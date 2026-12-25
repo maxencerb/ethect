@@ -158,7 +158,8 @@ gave there is kept for good, in memory only.
 - **A function that is off is read past the cache there too**, under `Call.caching(false)` or
   `Call.rule(fn, false)`: nothing kept, and no read shares another's lookup.
 - **A function whose capacity is 0 keeps nothing there.** A read on its way is still shared.
-- **A hash with `requireCanonical: true` is a key of its own.**
+- **A hash with `requireCanonical: true` is read as a block number is.** Kept by the function's
+  rule, for its time, and asked at each read without one: after a reorg, the node refuses it.
 
 ## A failure of the node
 

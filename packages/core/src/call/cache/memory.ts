@@ -10,7 +10,8 @@
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
  *                 with its own function
  * how long        the rule, given the exit: a failure of the node 0; at a block hash an
- *                 answer is kept for good, in memory only
+ *                 answer is kept for good, in memory only. A hash that must be canonical is
+ *                 no such block: a reorg changes what the node says
  * ```
  */
 import { Cache, Cause, Context, Duration, Effect, Exit, type Fiber } from "effect";
@@ -99,6 +100,17 @@ const blockKey = (block: BlockId.BlockId): string =>
         ? // a hash the node must find on the canonical chain is a key of its own
           `${block.blockHash.toLowerCase()}${block.requireCanonical === true ? "!" : ""}`
         : block.blockNumber.toString();
+
+/**
+ * Whether what is read at a block can never change: a block named by its hash. Asked to be on the
+ * canonical chain too, the node says no after a reorg: such an answer holds as the rule says, as
+ * at a number.
+ */
+export const isSettled = (block: BlockId.BlockId | undefined): boolean =>
+  typeof block === "object" && "blockHash" in block && block.requireCanonical !== true;
+
+/** Whether a key which has a block is at a settled one: a hash, 66 characters, with no `!`. */
+const atSettled = (key: string): boolean => key.startsWith("0x") && key[66] !== "!";
 
 /** The key of a request in the memory of its function. */
 export const keyOf = (blockless: boolean, request: Request): string => {
@@ -226,7 +238,7 @@ const make = (
       never || ofNode(exit) || unanswered(exit)
         ? zero
         : // a revert, or what the function keeps by no duration, gives `zero` itself
-          !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
+          !blockless && atSettled(key) && ruled(atHash, exit) !== zero
           ? Duration.infinity
           : ruled(
               timeToLive,

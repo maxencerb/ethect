@@ -293,6 +293,22 @@ describe("at a block hash", () => {
     }),
   );
 
+  it.effect("with requireCanonical, the node is asked again: a reorg changes what it says", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const at = { blockHash: node.chain.at(3).hash, requireCanonical: true } as const;
+      yield* twice(echo()(1n).at(TOKEN).pipe(Call.block(at))).pipe(node.provide);
+      assert.strictEqual(ran(node), 2);
+      // under a rule, it holds for the rule's time, as at a number
+      const minute = echo({ timeToLive: "1 minute" })(2n).at(TOKEN).pipe(Call.block(at));
+      yield* twice(minute).pipe(node.provide);
+      assert.strictEqual(ran(node), 3);
+      yield* TestClock.adjust("1 minute");
+      yield* minute.pipe(node.provide);
+      assert.strictEqual(ran(node), 4);
+    }),
+  );
+
   it.effect("with requireCanonical, is another key than the same hash without", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
