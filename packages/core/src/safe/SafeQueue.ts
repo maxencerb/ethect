@@ -13,6 +13,7 @@
  * and check each signature. The functions of `Safe` are what a program calls.
  */
 import type { DateTime, Layer, Redacted } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type * as KeyValueStore from "effect/persistence/KeyValueStore";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -76,9 +77,12 @@ export interface AtOptions {
  * chain, and so does anybody who asks the service for this Safe. The owners find them in
  * Safe{Wallet}.
  *
- * It is asked nothing until a transaction is proposed or looked for.
+ * It is asked with the `HttpClient` in context, and nothing until a transaction is proposed or looked
+ * for.
  */
-export const hosted: (options?: HostedOptions) => Layer.Layer<SafeQueue> = Http.hosted;
+export const hosted: (
+  options?: HostedOptions,
+) => Layer.Layer<SafeQueue, never, HttpClient.HttpClient> = Http.hosted;
 
 /**
  * A queue service that you run, at its URL, or a route of your server in front of Safe's. Whoever
@@ -90,7 +94,7 @@ export const hosted: (options?: HostedOptions) => Layer.Layer<SafeQueue> = Http.
 export const at: (
   url: string | Redacted.Redacted<string>,
   options?: AtOptions,
-) => Layer.Layer<SafeQueue> = Http.at;
+) => Layer.Layer<SafeQueue, never, HttpClient.HttpClient> = Http.at;
 
 /**
  * The memory of this program: nobody else sees the proposals, the other owners neither. They are

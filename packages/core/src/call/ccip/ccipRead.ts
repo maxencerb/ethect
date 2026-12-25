@@ -1,4 +1,5 @@
 import { Effect, Layer, Result } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import * as Revert from "../../contract/Revert.ts";
 import { servers } from "../../internal/http.ts";
 import { TransportError } from "../../errors/TransportError.ts";
@@ -28,12 +29,13 @@ type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
  * asks the server the contract names, and calls the contract back with the answer, which it checks.
  *
  * It is never on by default: the contract chooses the server, and the server is sent the address
- * of the contract, the data it asks with, and the IP address of the program. `hosts` lists the
- * only servers to ask.
+ * of the contract, the data it asks with, and the IP address of the program. What your `HttpClient`
+ * adds to every request, such as a key, goes there too. `hosts` lists the only servers to ask.
  *
  * ```ts
  * const Reads = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
  *   Layer.provideMerge(Transport.layer(mainnet)),
+ *   Layer.provide(FetchHttpClient.layer),
  * )
  * ```
  *
@@ -43,16 +45,15 @@ type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
  * others have their values.
  *
  * ```text
- * service   gives Call.Reader; needs Call.Reader, the reader it wraps
+ * service   gives Call.Reader; needs Call.Reader, the reader it wraps, and HttpClient
  * RPC       what the reader sends, and once more per lookup, for the call back. Four lookups a
  *           read at most
- * HTTP      GET or POST to the URLs the contract names, in order, until one answers: with the
- *           `fetch` of the platform
+ * HTTP      GET or POST to the URLs the contract names, in order, until one answers
  * ```
  */
 export const ccipRead = (
   options: Call.CcipRead = {},
-): Layer.Layer<Call.Reader, never, Call.Reader> =>
+): Layer.Layer<Call.Reader, never, Call.Reader | HttpClient.HttpClient> =>
   Layer.effect(Reader)(
     Effect.gen(function* () {
       const inner = yield* Reader;

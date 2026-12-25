@@ -44,9 +44,8 @@ import {
   Result,
   type Scope,
 } from "effect";
-import { WebSocketConstructor } from "@ethect/core/Transport";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import type { WebSocketLike } from "effect/socket/Socket";
+import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
 import * as Read from "../protocol/read.ts";
@@ -130,7 +129,7 @@ export const make = (
     readonly url: Url;
     readonly keptAs: string;
   },
-): Effect.Effect<Relay["Service"], never, KeyValueStore | Scope.Scope> =>
+): Effect.Effect<Relay["Service"], never, KeyValueStore | WebSocketConstructor | Scope.Scope> =>
   Effect.gen(function* () {
     const makeSocket = yield* WebSocketConstructor;
     const identity = yield* Identity.make(options.keptAs);
@@ -162,7 +161,7 @@ export const make = (
     const calls = new Map<string, Call>();
     let closed = false;
     let link: Link | undefined;
-    /** The socket of the platform, the last one that was made. */
+    /** The socket itself, the last one that was made. */
     let platform: WebSocketLike | undefined;
     /** The one that was opened last, once it is lost too. */
     let latest: Link | undefined;

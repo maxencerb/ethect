@@ -48,7 +48,7 @@ export const connecting = <E, R>({
  * ```ts
  * const App = Layer.merge(
  *   Connection.page({ wallets: Wallets.browser }),
- *   Transport.layer(mainnet),
+ *   Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer)),
  * );
  * ```
  *

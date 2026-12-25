@@ -29,7 +29,7 @@ import {
   Schedule,
   Scope,
 } from "effect";
-import { Fetch } from "effect/http/FetchHttpClient";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { anvil } from "../chains/anvil.ts";
 import { getAutomine, setAutomine } from "../rpc/namespaces/anvil/mining.ts";
@@ -148,11 +148,12 @@ const METHOD = /^[a-z]+\d*_\w+$/;
 const on = (node: Node) => {
   const real = Context.empty().pipe(
     Context.add(Clock.Clock, Context.get(Context.empty(), Clock.Clock)),
-    Context.add(Fetch, globalThis.fetch),
+    Context.add(FetchHttpClient.Fetch, globalThis.fetch),
   );
   return <A, E>(asking: Effect.Effect<A, E, Transport.Transport>) =>
     asking.pipe(
       Effect.provide(Transport.http(node.httpUrl)(anvil).transport),
+      Effect.provide(FetchHttpClient.layer),
       Effect.provide(real),
       Effect.withTracerEnabled(false),
     );
