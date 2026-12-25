@@ -85,8 +85,9 @@ Only what needs the Safe waits for it: `SafeApp.info`, and
 - **A Safe that is late is found all the same.** The page asks again, every 5 seconds in the end.
   Where the browser names the Safe, the page around is `"asking"` until it answers. Elsewhere the app
   goes on without a Safe after `timeout`, and a Safe that answers later is listed then.
-- **The Safe and its chain never change under your page.** Safe\{Wallet} loads the page again when
-  its user picks another Safe.
+- **Another Safe is another page.** Safe\{Wallet} loads your page again when its user picks another
+  Safe. When it does not, the next prompt is refused, and says to load the page again: no other owners
+  are asked for what this Safe was shown.
 
 ## Under the hood
 

@@ -15,7 +15,9 @@
  * | anything else                         | nothing: 4200                                             |
  *
  * ```text
- * before a prompt        rpcCall eth_getCode(the Safe), until there is code. With none it is refused:
+ * before a prompt        getSafeInfo. Of another Safe than the one the page was opened in: refused, or
+ *                        the calls would be proposed to the owners of that one
+ *                        rpcCall eth_getCode(the Safe), until there is code. With none it is refused:
  *                        a Safe that is not deployed signs nothing, and Safe{Wallet} would deploy it
  *                        and never answer
  * a prompt               waits for as long as the owner takes
@@ -57,7 +59,7 @@ import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
 import { isOver } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
-import { asking, type Identity, signed } from "./answers.ts";
+import { asking, type Identity, identity, signed } from "./answers.ts";
 import { node } from "./node.ts";
 import { SafeApp } from "./service.ts";
 import { patiently, persistently } from "./status.ts";
@@ -143,6 +145,23 @@ export const make: (
 
     // --- what it is allowed to ask -----------------------------------------------
 
+    /**
+     * The user may go to another Safe with this page open: Safe{Wallet} loads the page again, but not
+     * when it still has that Safe from a moment ago. A prompt does not say which Safe it is for.
+     */
+    const here = identity.pipe(
+      Effect.mapError((error): Refusal => ({ ...refusalOf(error), data: notSent })),
+      Effect.flatMap(({ address, chainId }) =>
+        address === safe.address && chainId === safe.chainId
+          ? Effect.void
+          : Effect.fail<Refusal>({
+              code: codes.Unauthorized,
+              message: `Safe{Wallet} now shows the Safe ${address} on chain ${chainId}, and this page is of ${safe.address} on chain ${safe.chainId}. Load the page again`,
+              data: notSent,
+            }),
+      ),
+    );
+
     let deployed = false;
     /**
      * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself.
@@ -195,6 +214,7 @@ export const make: (
     ): Effect.fn.Return<A, Refusal, SafeApp> {
       // From when it is asked for, as whoever asks counts it.
       const since = yield* Clock.currentTimeMillis;
+      yield* here;
       yield* ready;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
@@ -448,8 +468,8 @@ export const make: (
       ),
     ]);
 
-    // It tells the app nothing: the Safe and its chain are the same for as long as the page is
-    // open, and another one reloads it.
+    // It tells the app nothing: Safe{Wallet} does not say when its user goes to another Safe. The
+    // next prompt finds out.
     const { provider } = yield* Made.make(
       (method, params) =>
         methods.get(method)?.(params) ??

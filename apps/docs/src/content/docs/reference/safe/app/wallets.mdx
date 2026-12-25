@@ -123,6 +123,8 @@ library works with it unchanged.
 
 ### What is refused
 
+- **A prompt of another Safe than the one the page was opened in.** Safe\{Wallet} is asked which Safe
+  it shows before each prompt. `Tx.submit` fails with `SignerError` `Unauthorized`: nothing was sent.
 - **A Safe that is not activated signs nothing.** Its contract is not on the chain yet. A submit is
   refused before the owner is asked, and says to activate the Safe first.
 - **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message
@@ -137,6 +139,7 @@ library works with it unchanged.
 <Requests>
   <Phase when="`Tx.submit(call)`">
     <Request to="node" method="eth_getCode">the account is a contract: the call goes by `wallet_sendCalls`</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it still the Safe of this page?</Request>
     <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">is the Safe on the chain? Asked until it is</Request>
     <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="`safeTxHash`">the owner signs</Request>
     <Case when='"Transaction was rejected"' fails="`SignerRejected`" />
@@ -149,6 +152,7 @@ library works with it unchanged.
     </Case>
   </Phase>
   <Phase when="`Signer.signMessage(text)`">
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it still the Safe of this page?</Request>
     <Request to="wallet" label="Safe{Wallet}" method="signMessage">the owner signs</Request>
     <Case when="the hash alone">
       <Request to="wallet" label="Safe{Wallet}" method="getOffChainSignature" repeat="every 5 s">until the signature is complete</Request>
@@ -160,5 +164,5 @@ library works with it unchanged.
   </Phase>
 </Requests>
 
-The accounts, the chain and the capabilities come from one `getSafeInfo`, asked when the Safe is
+The accounts, the chain and the capabilities come from the first `getSafeInfo`, asked when the Safe is
 first used.

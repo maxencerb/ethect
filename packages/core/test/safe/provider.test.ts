@@ -98,9 +98,11 @@ const knowing =
       : node(answers)(asked);
 const deployed = knowing(others);
 
+const named = { safeAddress: account, chainId: 1, version: "1.4.1" };
+
 /** The provider, over a page that answers as the script says. A request gives what it rejects with. */
 const opened = Effect.fnUntraced(function* (script: Script = {}) {
-  const page = around(SITE, { getSafeInfo: () => ({}), rpcCall: deployed, ...script });
+  const page = around(SITE, { getSafeInfo: () => named, rpcCall: deployed, ...script });
   const app = yield* make(page);
   yield* turn;
   const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
@@ -293,7 +295,7 @@ describe("the provider of a Safe", () => {
 
     it.effect("for a minute from when it was asked for, however slow the page around is", () =>
       Effect.gen(function* () {
-        const page = around(SITE, { getSafeInfo: () => ({}) });
+        const page = around(SITE, { getSafeInfo: () => named });
         const app = yield* make(page);
         yield* turn;
         const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
@@ -346,6 +348,39 @@ describe("the provider of a Safe", () => {
       }),
     );
   });
+
+  // Safe{Wallet} keeps the page open when its user goes to a Safe it has shown a moment ago
+  it.effect("asks nothing of the owners of another Safe than the one the page was opened in", () =>
+    Effect.gen(function* () {
+      let shown: object = named;
+      const { asked, page, request } = yield* opened({
+        getSafeInfo: () => shown,
+        sendTransactions: () => ({ safeTxHash: ID }),
+      });
+      for (const other of [
+        { ...named, safeAddress: to },
+        { ...named, chainId: 10 },
+      ]) {
+        shown = other;
+        for (const [method, ...params] of [
+          ["wallet_sendCalls", batch()],
+          ["eth_sendTransaction", { to }],
+          ["personal_sign", Hex.fromUtf8("Hello"), account],
+          ["eth_signTypedData_v4", account, JSON.stringify(order)],
+        ] as const) {
+          const error = yield* Effect.flip(request(method, ...params));
+          assert.strictEqual(error.code, 4100);
+          assert.include(error.message, "Load the page again");
+          assert.deepStrictEqual(error.data, { sent: false });
+        }
+      }
+      assert.deepStrictEqual(page.asked(), []);
+      // the user is back
+      shown = named;
+      assert.strictEqual(yield* request("eth_sendTransaction", { to }), ID);
+      assert.strictEqual(asked("sendTransactions").length, 1);
+    }),
+  );
 
   it.effect("refuses to have a Safe that is not deployed sign", () =>
     Effect.gen(function* () {
