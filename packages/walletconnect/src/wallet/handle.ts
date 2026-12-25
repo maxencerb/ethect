@@ -167,6 +167,9 @@ export const handle = (
  * Does what a request asks, and tells the app what came of it: after the person said yes. The
  * same as `request.answerWith(handle(request))`, and like it `false` when nobody waited any more,
  * and nothing was done.
+ *
+ * `true` while the relay is away too, after 5 seconds: the answer is kept, and goes out once the relay
+ * is back, for as long as the app waits. `Relay.state` says where the connection stands.
  */
 export const answer = (request: Request): Effect.Effect<boolean, never, Needs> =>
   request.answerWith(handle(request));

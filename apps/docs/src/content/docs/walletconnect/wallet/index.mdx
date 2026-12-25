@@ -105,7 +105,7 @@ Reads the text of a code, `wc:…`. Once it is done, what the app proposes is on
 
 | It fails with | When |
 | --- | --- |
-| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. |
+| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. On a device whose clock is five minutes ahead, every code is. |
 | `Unreachable` | The relay did not answer in 10 seconds. The code may still be good: read it again once the network is back. |
 | `NoAnswer` | The relay is there, and no proposal came in 10 seconds: the code was used, or its page is closed. |
 | `Unsupported` | The app requires an account that is not on an Ethereum chain. The app is told. |
