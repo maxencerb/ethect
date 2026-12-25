@@ -364,7 +364,7 @@
     },
     "packages/core": {
       "name": "@ethect/core",
-      "version": "0.1.0-alpha.8",
+      "version": "0.1.0-alpha.9",
       "dependencies": {
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",
@@ -429,7 +429,7 @@
     },
     "packages/walletconnect": {
       "name": "@ethect/walletconnect",
-      "version": "0.1.0-alpha.1",
+      "version": "0.1.0-alpha.2",
       "dependencies": {
         "@noble/ciphers": "catalog:",
         "@noble/curves": "catalog:",
