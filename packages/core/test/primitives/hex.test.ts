@@ -120,3 +120,28 @@ describe("Hash.keccak256Hex", () => {
     }),
   );
 });
+
+describe("Hash.sha256", () => {
+  it("gives the hash of the standard", () => {
+    // FIPS 180-4, the example of one block
+    assert.strictEqual(
+      Hash.sha256(new TextEncoder().encode("abc")),
+      "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+
+  it.effect.prop("hashes hex as its bytes, as viem does", [Schema.Uint8Array], ([bytes]) =>
+    Effect.gen(function* () {
+      const hex = Hex.fromBytes(bytes);
+      assert.strictEqual(yield* Hash.sha256Hex(hex), viem.sha256(hex));
+      assert.strictEqual(yield* Hash.sha256Hex(hex), Hash.sha256(bytes));
+    }),
+  );
+
+  it.effect("fails on what is no hex, or half a byte", () =>
+    Effect.gen(function* () {
+      for (const hex of ["0xnope", "0x123"] as const)
+        assert.strictEqual((yield* Effect.flip(Hash.sha256Hex(hex)))._tag, "InvalidHexError");
+    }),
+  );
+});

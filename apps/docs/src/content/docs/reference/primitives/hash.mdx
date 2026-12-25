@@ -1,10 +1,10 @@
 ---
 title: Hash
-description: A 32-byte hash as hex. The hash of a block or a transaction, a storage root, a log topic. The module also has Keccak-256.
+description: A 32-byte hash as hex. The hash of a block or a transaction, a storage root, a log topic. The module also has Keccak-256 and SHA-256.
 ---
 
 A 32-byte hash as hex: the hash of a block or a transaction, a storage root, a log topic. The
-module also has Keccak-256.
+module also has Keccak-256 and SHA-256.
 
 ```ts {4-5}
 import { Hash } from "@ethect/core";
@@ -47,6 +47,8 @@ in place of `Abi.encode`.
 | [`keccak256`](#keccak256) | function | Keccak-256 of bytes. |
 | [`keccak256Hex`](#keccak256hex) | function | Keccak-256 of the bytes a hex string stands for. |
 | [`keccak256Utf8`](#keccak256utf8) | function | Keccak-256 of a string, encoded as UTF-8. |
+| [`sha256`](#sha256) | function | SHA-256 of bytes. |
+| [`sha256Hex`](#sha256hex) | function | SHA-256 of the bytes a hex string stands for. |
 
 ## Hash
 
@@ -174,6 +176,38 @@ const selector = Hash.keccak256Utf8("transfer(address,uint256)").slice(0, 10);
 - **Parameters:** `value` (`string`).
 - **Returns:** `Hash.Hash`, in lowercase.
 
+## sha256
+
+Returns the SHA-256 hash of bytes: what `sha256(…)` gives in Solidity. Ethereum itself hashes with
+Keccak-256, so use it for a contract that says so.
+
+```ts
+import { Hash } from "@ethect/core";
+
+const hash = Hash.sha256(new TextEncoder().encode("abc"));
+// "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+```
+
+- **Parameters:** `bytes` (`Uint8Array`).
+- **Returns:** `Hash.Hash`, in lowercase.
+
+## sha256Hex
+
+Returns the SHA-256 hash of the bytes a hex string stands for, such as the secret of a swap between
+two chains:
+
+```ts
+import { Effect } from "effect";
+import { Hash, type Hex } from "@ethect/core";
+
+const opens = (secret: Hex.Hex, lock: Hash.Hash) =>
+  Hash.sha256Hex(secret).pipe(Effect.map((hash) => hash === lock));
+```
+
+- **Parameters:** `hex` (`Hex.Hex`).
+- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It fails on a string that is no hex, or has
+  half a byte.
+
 ## Behavior
 
 - **Keccak-256, not SHA3-256.** It is the variant Ethereum uses, from before the standard was
@@ -183,5 +217,5 @@ const selector = Hash.keccak256Utf8("transfer(address,uint256)").slice(0, 10);
   hex string, so a literal works where one is expected.
 - **Lowercase from a node.** A hash in a result is lowercase, as is one from `keccak256`. Only
   a hash you wrote by hand can be in another case: lowercase it before comparing.
-- **No ABI coding.** The three functions hash. They do not encode arguments:
+- **No ABI coding.** These functions hash. They do not encode arguments:
   [`Abi.encode`](/reference/abi/encode/) does.

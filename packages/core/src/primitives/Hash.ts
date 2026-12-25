@@ -1,6 +1,7 @@
 /**
- * 32-byte hashes (blocks, transactions, storage roots, topics) and Keccak-256.
+ * 32-byte hashes (blocks, transactions, storage roots, topics), Keccak-256 and SHA-256.
  */
+import { sha256 as sha2 } from "@noble/hashes/sha2.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Effect, Result } from "effect";
 import * as Bytes from "../crypto/bytes.ts";
@@ -54,3 +55,16 @@ const encoder = new TextEncoder();
 
 /** Keccak-256 of a UTF-8 string, e.g. a function or event signature. */
 export const keccak256Utf8 = (value: string): Hash => keccak256(encoder.encode(value));
+
+/**
+ * SHA-256 of raw bytes: what the precompile `sha256` of Solidity gives. Ethereum itself hashes
+ * with {@link keccak256}.
+ */
+export const sha256 = (bytes: Uint8Array): Hash => Hex.fromBytes(sha2(bytes));
+
+/**
+ * SHA-256 of the bytes a hex string stands for. Two digits are a byte: an odd number of them
+ * fails.
+ */
+export const sha256Hex = (hex: Hex.Hex): Effect.Effect<Hash, Hex.InvalidHexError> =>
+  Effect.map(Effect.fromResult(Bytes.wholeResult(hex)), sha256);
