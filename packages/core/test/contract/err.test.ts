@@ -45,7 +45,7 @@ describe("Err.make", () => {
     );
     assert.strictEqual(InsufficientBalance.selector, "0xe450d38c");
     assert.strictEqual(insufficient.slice(0, 10), InsufficientBalance.selector);
-    class Unauthorized extends Err.make("Unauthorized", {}) {}
+    class Unauthorized extends Err.make("Unauthorized") {}
     assert.strictEqual(Unauthorized.signature, "Unauthorized()");
     // a class of one's own on top of an error is known by the same
     class Mine extends InsufficientBalance {}
@@ -57,8 +57,8 @@ describe("Err.make", () => {
       new InsufficientBalance({ sender: alice, balance: 0n, needed: 1n }).message,
       `ERC20InsufficientBalance(sender: ${alice}, balance: 0, needed: 1)`,
     );
-    class Unauthorized extends Err.make("Unauthorized", {}) {}
-    assert.strictEqual(new Unauthorized({}).message, "Unauthorized()");
+    class Unauthorized extends Err.make("Unauthorized") {}
+    assert.strictEqual(new Unauthorized().message, "Unauthorized()");
     class Rejected extends Err.make("Rejected", {
       order: Abi.struct({ maker: Abi.address, amount: Abi.uint256 }),
       path: Abi.array(Abi.uint24),

@@ -120,12 +120,13 @@ A class. An instance holds the fields of the event, its `_tag`, and `log`: where
 
 The name of the event in the contract.
 
-### fields
+### fields (optional)
 
 - **Type:** `Abi.Fields`
 
 The [Solidity types](/reference/abi/types/) of the fields, by name, in the order the contract
 declares them. The names are yours: only the order, the types and which are indexed matter.
+Left out, the event has none: `Ev.make("Ping")`.
 
 ## The log of an event
 

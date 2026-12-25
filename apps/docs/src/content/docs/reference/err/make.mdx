@@ -92,13 +92,16 @@ the error.
 
 ### No field
 
-An error without fields takes an empty object.
+An error without fields is its name, and `new` takes nothing.
 
 ```ts
 import { Err } from "@ethect/core";
 
 // error Unauthorized()
-class Unauthorized extends Err.make("Unauthorized", {}) {}
+class Unauthorized extends Err.make("Unauthorized") {}
+
+const error = new Unauthorized();
+error.message; // "Unauthorized()"
 ```
 
 ## Returns
@@ -150,12 +153,13 @@ const Json = Schema.toCodecJson(Err.schema(InsufficientBalance));
 
 The name of the error in the contract.
 
-### fields
+### fields (optional)
 
 - **Type:** `Abi.Fields`
 
 The [Solidity types](/reference/abi/types/) of the fields, by name, in the order the contract
 declares them. The names are yours: only the order and the types are in the selector.
+Left out, the error has none.
 
 ```ts
 import { Abi, Err } from "@ethect/core";

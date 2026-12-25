@@ -106,7 +106,7 @@ a parser nor a reader of JSON ABIs.
 import { Abi, Deploy, Err, type _ } from "@ethect/core";
 
 declare const bytecode: string;
-const CapIsZero = Err.make("CapIsZero", {});
+const CapIsZero = Err.make("CapIsZero");
 
 const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
   inputs: [Abi.address, Abi.uint256],

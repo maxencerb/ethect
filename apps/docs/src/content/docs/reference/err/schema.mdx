@@ -47,7 +47,7 @@ written. [`Call.Error`](/reference/call/#what-a-read-fails-with) and
 import { Schema } from "effect";
 import { AbiError, Call, Err, Signer } from "@ethect/core";
 
-class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class EnforcedPause extends Err.make("EnforcedPause") {}
 
 // What a read of the vault fails with.
 const ReadFailure = Schema.Union([Err.schema(EnforcedPause), Call.Error]);

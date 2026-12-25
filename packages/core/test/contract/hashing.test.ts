@@ -23,7 +23,7 @@ describe("the hash of a signature", () => {
       const made = Contract.make({
         burn: Fn.nonpayable("burn", { inputs: [Abi.uint256] }),
         Burnt: Ev.make("Burnt", { id: Abi.uint256 }),
-        Empty: Err.make("Empty", {}),
+        Empty: Err.make("Empty"),
       });
       const token = Contract.extend(Contract.extend(Erc20, parsed), made);
       Contract.rules(token, { symbol: { cache: { timeToLive: 0 } } });
@@ -34,7 +34,7 @@ describe("the hash of a signature", () => {
 
   it("is taken once for a function and its copies", () => {
     const burn = Fn.nonpayable("burn", { inputs: [Abi.uint256] });
-    const Token = Contract.make({ burn, Empty: Err.make("Empty", {}) });
+    const Token = Contract.make({ burn, Empty: Err.make("Empty") });
     const hashed = hashedBy(() => {
       assert.strictEqual(Token.burn.selector, "0x42966c68");
       assert.strictEqual(Token.burn.selector, burn.selector);
@@ -44,7 +44,7 @@ describe("the hash of a signature", () => {
   });
 
   it("is taken once for an event and for an error", () => {
-    const Paused = Err.make("Paused", {});
+    const Paused = Err.make("Paused");
     const Transfer = Ev.make("Transfer", { value: Abi.uint256 });
     const hashed = hashedBy(() => {
       for (let time = 0; time < 2; time++) {

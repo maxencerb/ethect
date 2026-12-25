@@ -22,7 +22,7 @@ const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const salt = Hash.keccak256Utf8("treasury v1");
 const args = ["Main", alice, 100n, Address.zero] as const;
 
-const CapIsZero = Err.make("CapIsZero", {});
+const CapIsZero = Err.make("CapIsZero");
 const deployTreasury = Deploy.fromJson(abi, creation);
 
 const signatures = [

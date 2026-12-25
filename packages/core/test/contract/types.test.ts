@@ -687,6 +687,19 @@ describe("the types of Err", () => {
     void (() => Err.make("Broken", { 0: Abi.uint256 }));
   });
 
+  it("an error or an event with no fields is its name, on its own and in a contract", () => {
+    const Paused = Err.make("Paused");
+    expectTypeOf(Paused).toEqualTypeOf<Err.Class<"Paused", {}>>();
+    expectTypeOf(new Paused()._tag).toEqualTypeOf<"Paused">();
+    const Ping = Ev.make("Ping");
+    const own = Contract.make({ Ping: Ev.make("Ping"), Paused: Err.make("Paused") });
+    expectTypeOf(own.Paused).toEqualTypeOf(Paused);
+    expectTypeOf(own.Ping).toEqualTypeOf(Ping);
+    expectTypeOf<Ev.Of<typeof Ping>["_tag"]>().toEqualTypeOf<"Ping">();
+    // @ts-expect-error one with fields is given their values
+    void (() => new ExceededMaxDeposit());
+  });
+
   it("a class and its instance are written with the values the fields hold", () => {
     const TooMuch = Err.make("TooMuch", { asked: Abi.uint256, to: Abi.address });
     type Values = { readonly asked: bigint; readonly to: Address.Address };

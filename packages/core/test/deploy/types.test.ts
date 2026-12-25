@@ -22,7 +22,7 @@ declare const salt: Hex.Hex;
 const loaded: ReadonlyArray<unknown> = [];
 declare const texts: ReadonlyArray<string>;
 
-class CapIsZero extends Err.make("CapIsZero", {}) {}
+class CapIsZero extends Err.make("CapIsZero") {}
 
 type Failure<T> = T extends Effect.Effect<any, infer E, any> ? E : never;
 type Tags<T> =

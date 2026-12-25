@@ -38,7 +38,10 @@ export type Instance<Name extends string, Values> = Cause.YieldableError &
  * an `address` in EIP-55, read in any case.
  */
 export interface Class<Name extends string, Values> {
-  new (value: Values): Instance<Name, Values>;
+  /** Its values, and nothing when it holds none: `new Paused()`. */
+  new (
+    ...values: [keyof Values] extends [never] ? [values?: {}] : [values: Values]
+  ): Instance<Name, Values>;
   /** `ERC20InsufficientBalance(address,uint256,uint256)` */
   readonly signature: string;
   /** The first four bytes of the hash of the signature: what its revert data starts with. */
@@ -58,12 +61,14 @@ export interface Declared<out E> {
 }
 
 /** The fields given, without the tag: a field named `_tag` is not kept. */
-const untagged = (value: object): { readonly [field: string]: unknown } =>
+const untagged = (value: object = {}): { readonly [field: string]: unknown } =>
   Object.fromEntries(Object.entries(value).filter(([field]) => field !== "_tag"));
 
 /**
  * A custom error: a tagged error class, decoded from revert data. It is no
  * Schema: `Err.schema` gives its Schema.
+ *
+ * An error with no fields is its name: `class Paused extends Err.make("Paused") {}`.
  *
  * Its `message` is the error as Solidity writes it, with its values:
  * `ERC20InsufficientBalance(sender: 0x…, balance: 0, needed: 1)`. `new` checks
@@ -76,11 +81,11 @@ const untagged = (value: object): { readonly [field: string]: unknown } =>
  * message when it is an `Abi.string`. Of another type, as the bytes of an error a router
  * passes on, it is under `message_`, or `message__` when the error has a `message_` too.
  */
-export const make = <const Name extends string, const F extends Abi.Fields>(
+export const make = <const Name extends string, const F extends Abi.Fields = {}>(
   name: Name,
-  fields: F & Solidity<F>,
+  fields?: F & Solidity<F>,
 ): Class<Name, ErrorFieldsOf<F>> => {
-  const defined = errorFieldsOf(fields);
+  const defined = errorFieldsOf(fields ?? {});
   const known = new Signature(name, defined.types);
   const definition: Internal.Definition = {
     name,
@@ -97,7 +102,7 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
       return known.selector;
     }
 
-    constructor(value: object) {
+    constructor(value?: object) {
       super(untagged(value));
     }
 
@@ -153,7 +158,7 @@ export const decode = <const Errors extends ReadonlyArray<new (value: any) => un
  * of a node, a gateway of offchain lookups.
  *
  * ```ts
- * const data = yield* Err.encode(new EnforcedPause({})); // "0xd93c0665"
+ * const data = yield* Err.encode(new EnforcedPause()); // "0xd93c0665"
  * const words = yield* Err.encode(new Revert.Reason({ message: "paused" })); // Error("paused")
  * ```
  *

@@ -242,7 +242,7 @@ export class Closed extends Err.make("Closed", {
   time: Abi.uint256,
 }) {}
 
-export class Taken extends Err.make("Taken", {}) {}
+export class Taken extends Err.make("Taken") {}
 
 /** `Window.sol`: a contract that looks at the block it runs in. */
 export const Window = Contract.make({
