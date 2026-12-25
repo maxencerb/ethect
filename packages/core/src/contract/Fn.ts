@@ -12,7 +12,7 @@ import { effectOf } from "../abi/codec/parameters.ts";
 import { isType } from "../abi/Type.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, TypeOf, Values } from "../internal/abi.ts";
-import type { Matching, Named, Unnamed } from "../internal/names.ts";
+import type { Defined, Matching, Named, Unnamed } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Err from "./Err.ts";
@@ -192,34 +192,38 @@ type Define<M extends Mutability, Names extends ReadonlyArray<unknown>> = <
   const Errors extends ReadonlyArray<Err.Any> = readonly [],
 >(
   name: Name,
-  definition?: {
-    /** The types of what it takes, in order. Left out, it takes nothing. */
-    readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
-    /**
-     * What it returns: a type for one value, a struct included. Several values are a record of
-     * types, or a list of them. Left out, it returns nothing.
-     */
-    readonly outputs?: Outputs;
-    /** @deprecated It is `outputs`, for one value too. */
-    readonly output?: "It is `outputs`, for one value too";
-    /** The custom errors the function can revert with. */
-    readonly errors?: Errors;
-    /**
-     * How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes.
-     * A function that writes takes none: it is not read.
-     */
-    readonly cache?: M extends Reading
-      ? Cache<
-          Returned<Outputs>,
-          Failure<InstanceType<Errors[number]>, ErrorOf<Inputs> | Refusals<Outputs>>
-        >
-      : never;
-    /**
-     * The most gas one call takes: the batching reader puts no more calls in one request than
-     * its `maxGas` holds. A function that writes takes none: it is not read.
-     */
-    readonly gas?: M extends Reading ? bigint : never;
-  },
+  ...definition: Defined<
+    Names,
+    Inputs,
+    {
+      /** The types of what it takes, in order. Left out, it takes nothing. */
+      readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
+      /**
+       * What it returns: a type for one value, a struct included. Several values are a record of
+       * types, or a list of them. Left out, it returns nothing.
+       */
+      readonly outputs?: Outputs;
+      /** @deprecated It is `outputs`, for one value too. */
+      readonly output?: "It is `outputs`, for one value too";
+      /** The custom errors the function can revert with. */
+      readonly errors?: Errors;
+      /**
+       * How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes.
+       * A function that writes takes none: it is not read.
+       */
+      readonly cache?: M extends Reading
+        ? Cache<
+            Returned<Outputs>,
+            Failure<InstanceType<Errors[number]>, ErrorOf<Inputs> | Refusals<Outputs>>
+          >
+        : never;
+      /**
+       * The most gas one call takes: the batching reader puts no more calls in one request than
+       * its `maxGas` holds. A function that writes takes none: it is not read.
+       */
+      readonly gas?: M extends Reading ? bigint : never;
+    }
+  >
 ) => Fn<
   Name,
   Taken<Inputs, Names>,

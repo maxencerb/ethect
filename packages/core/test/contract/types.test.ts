@@ -111,6 +111,12 @@ describe("the types of Fn", () => {
     expectTypeOf(named("deposit")).toEqualTypeOf(wrap);
     // @ts-expect-error the names are those of inputs that are there
     void (() => Fn.view<[owner: _]>()("balanceOf", { inputs: [] }));
+    // @ts-expect-error Property 'inputs' is missing: names are those of inputs
+    void (() => Fn.view<[owner: _]>()("balanceOf", { outputs: Abi.uint256 }));
+    // @ts-expect-error Expected 2 arguments
+    void (() => Fn.view<[owner: _]>()("balanceOf"));
+    // no names at all are the names of nothing
+    expectTypeOf(Fn.payable<[]>()("deposit").signature).toEqualTypeOf<string>();
     // @ts-expect-error a definition is no list of types
     void (() => Fn.view("balanceOf", [Abi.address]));
   });

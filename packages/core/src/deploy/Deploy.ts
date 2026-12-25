@@ -23,7 +23,7 @@ import type * as Fn from "../contract/Fn.ts";
 import { TypeId } from "../contract/internal/function.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, Values } from "../internal/abi.ts";
-import type { Matching, Named, Unnamed } from "../internal/names.ts";
+import type { Defined, Matching, Named, Unnamed } from "../internal/names.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { type Constructor, type Deploy, deployOf, failing, none } from "./define.ts";
 
@@ -150,14 +150,18 @@ type Make<Names extends ReadonlyArray<unknown>> = <
   const Payable extends boolean = false,
 >(
   bytecode: string,
-  constructor?: {
-    /** The types of what it takes, in order. Left out, it takes nothing. */
-    readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
-    /** The custom errors the constructor can revert with. */
-    readonly errors?: Errors;
-    /** Whether the constructor takes ether. Default `false`. */
-    readonly payable?: Payable;
-  },
+  ...constructor: Defined<
+    Names,
+    Inputs,
+    {
+      /** The types of what it takes, in order. Left out, it takes nothing. */
+      readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
+      /** The custom errors the constructor can revert with. */
+      readonly errors?: Errors;
+      /** Whether the constructor takes ether. Default `false`. */
+      readonly payable?: Payable;
+    }
+  >
 ) => Deploy<
   Named<Values<Inputs>, Names>,
   InstanceType<Errors[number]>,

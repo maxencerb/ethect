@@ -37,3 +37,17 @@ export type Matching<Args, Names extends ReadonlyArray<unknown>> = number extend
   : [Shape<Args>, Shape<Names>] extends [Shape<Names>, Shape<Args>]
     ? unknown
     : "The names are not those of the params";
+
+/**
+ * A definition as an argument. It is left out when there is nothing to say, and names say something:
+ * under them, the definition is there and has its `inputs`.
+ */
+export type Defined<
+  Names extends ReadonlyArray<unknown>,
+  Inputs,
+  Definition,
+> = number extends Names["length"]
+  ? [definition?: Definition]
+  : Names extends readonly []
+    ? [definition?: Definition]
+    : [definition: Definition & { readonly inputs: Inputs }];

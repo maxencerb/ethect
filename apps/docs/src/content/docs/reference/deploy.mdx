@@ -118,7 +118,7 @@ const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
 - **The first call** (optional) names the arguments, for the editor. Without names:
   `Deploy.make(bytecode, { … })`.
 - **`inputs`** (optional): the [types](/reference/abi/types/) of the arguments. Left out, there are
-  none.
+  none. Under names, it has to be there.
 - **`errors`** (optional): the [errors](/reference/err/) it reverts with.
 - **`payable`** (`boolean`, optional): whether it takes ether. Default `false`.
 - **Returns:** [`Deploy.Deploy`](#deploy).
