@@ -8,9 +8,12 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A signer with a key that sends several calls as one transaction, all or nothing when the send
 says `batch: "atomic"`.
 
+**The account stays delegated after the batch**, until [`Delegation.revoke`](/reference/delegation/set/#revoke).
+The code of the contract can move everything the account holds.
+
 ## Usage
 
-```ts {13,25-30}
+```ts
 import { Config, Effect, Layer } from "effect";
 import {
   type Address,
@@ -58,7 +61,7 @@ Leave it out only when that is fine.
 
 ### Several keys
 
-```ts {9}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 
@@ -94,7 +97,7 @@ first four.
 
 ### erc7821
 
-```ts {4-6}
+```ts
 import { Address, Delegation } from "@ethect/core";
 
 // Solady's `BasicEOABatchExecutor`
@@ -127,7 +130,7 @@ A contract, and how it is told to run several calls. Write one for a contract wi
 function of its own. [Write your own smart account](/guides/your-own-account/) goes from the Solidity
 to its tests.
 
-```ts {13}
+```ts
 import { type _, Abi, Address, Delegation, Fn } from "@ethect/core";
 
 const executeBatch = Fn.payable<[calls: _]>()("executeBatch", {
@@ -180,10 +183,22 @@ The contract the account runs its batches through.
   with `Tx.Unsupported` `Atomic`. That contract may hold owners and state. To replace it, say
   so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
 - **A delegation outlives the batch.** It stays when the batch reverts in its block.
-- **Another device with the same key can end the delegation** between the send and the block. The
-  batch then succeeds and runs nothing. If that can happen to you, read
-  [`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt.
 - **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
+- **To undo a first batch that waits, do not send at its nonce by hand.** The authorization is
+  public, and good for the nonce after: anyone can still send it. [`Tx.cancel`](/reference/tx/speed-up/) refuses.
+
+### A batch beside a revoke
+
+A call to an account without code succeeds and runs nothing. So a batch must not go out while the
+account loses its code:
+
+- **From this signer, they take turns.** `Delegation.revoke`, `Delegation.set` and `Tx.delegate` go out
+  after the batches before them, and before those after them.
+- **After a revoke that is not mined, a batch delegates again.** After another contract that is not
+  mined, it is refused, as when the account runs that contract already.
+- **From another program or device with the same key, nothing is seen.** The batch then succeeds
+  and runs nothing. If that can happen to you, read
+  [`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt.
 
 ### A function of the account itself
 
@@ -211,8 +226,15 @@ nothing. So it delegates too:
   beside a key does as before.
 - **The pending says so.** [`Tx.Transactions`](/reference/tx/wait/#txtransactions) has one hash
   and `atomic: true`, and [`Tx.wait`](/reference/tx/wait/) reads which call reverted.
-- **On anvil, a transaction sent right behind the first batch may stay in the pool.** anvil
-  holds it back and does not look at it again. Wait for the first batch in a test.
+
+### On anvil
+
+- **A new chain has no contract to delegate to.** Put it there with
+  [`AnvilNode.placeDelegate`](/reference/testing/place-delegate/).
+- **On a fork, use a key of your own.** The development keys of anvil are public, and on the real
+  chain others had them delegate: the batch is refused, "delegates to … already".
+- **A transaction sent right behind the first batch may stay in the pool.** anvil holds it back
+  and does not look at it again. Wait for the first batch.
 
 ## Errors
 
@@ -224,6 +246,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 | `Tx.Unsupported` | `Atomic` | the calls cannot be one transaction: see above |
 | `Tx.Unsupported` | `Atomic` | the contract is not on this chain, or does not say that it runs batches |
 | `Tx.Unsupported` | `Atomic` | the node ignored the authorization in its estimate. Set `gas`, or use another node |
+| `Tx.Unsupported` | `Atomic` | no account delegates on this chain: it does not have EIP-7702 |
 | `Tx.Reverted` | | a call would revert. With `simple7702`, `call` says which |
 
 ## Under the hood
@@ -247,7 +270,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
     <Case when="nothing">the call as it is, in a transaction of type `eip7702`, with the requests of a first batch</Case>
     <Case when="anything else" fails='`Tx.Unsupported` `Atomic`' />
   </Phase>
-  <Phase when="the first batch on a chain">
+  <Phase when="the first batch on a chain, together with the code of the account">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>
     <Request to="node" method='eth_getCode(delegate, "latest")'>of any other, such as `simple7702`: the contract is on this chain</Request>
   </Phase>

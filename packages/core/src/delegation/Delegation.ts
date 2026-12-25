@@ -99,7 +99,8 @@ export const check = (
 
 /**
  * The account that sends delegates to a contract, and does nothing else: a transaction to the
- * zero address, with no ether and no data. To run calls in the same transaction, pipe
+ * zero address, with no ether and no data. It replaces the contract the account runs, whatever it
+ * is, and stays until {@link revoke}. To run calls in the same transaction, pipe
  * `Tx.delegate` after them. What is said around it holds: `Tx.from`, `Tx.confirmations`. With no
  * contract at the address, it fails with `Tx.NoContract` and nothing is sent.
  *
@@ -195,7 +196,8 @@ export const calibur: Known = {
 /**
  * The signer, able to send several calls as one transaction: `Tx.send([approve, deposit])` is
  * then one transaction and one receipt, all or nothing. The account calls itself through
- * `delegate`, and delegates to it in the first of these transactions.
+ * `delegate`, and delegates to it in the first of these transactions. It stays delegated after the
+ * batch, until {@link revoke}, and the contract can move all the account holds.
  *
  * With `batch: "atomic"` the calls go that way or not at all. Under `"auto"`, the default,
  * `Tx.send` sends them one by one when they cannot be one transaction: an account that delegates
@@ -209,7 +211,7 @@ export const calibur: Known = {
  * ```text
  * service   those of the signer
  * RPC       eth_getCode of the account at each batch and each such call, and its eth_getTransactionCount at "latest"
- *           while a delegation this signer sent may not be mined. Before the first batch on a
+ *           while a delegation this signer sent may not be mined. With the first batch on a
  *           chain, eth_call of supportsExecutionMode, or eth_getCode, of the delegate
  * ```
  */
