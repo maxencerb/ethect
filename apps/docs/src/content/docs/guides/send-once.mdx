@@ -243,7 +243,7 @@ export const payout = (db: Payouts, id: string, call: Call.Call<unknown>) =>
 
 With one process and no crash to survive, [`Tx.send`](/reference/tx/send/) is enough: the signer
 [never uses a nonce again on a guess](/reference/signer/nonces/#what-the-node-answered). For several
-processes that share a key, see [Two processes on one key](/guides/nonces/#when-it-goes-wrong).
+processes that share a key, see [One key, one sender](/guides/nonces/#one-key-one-sender).
 
 ## A contract that refuses the second one
 

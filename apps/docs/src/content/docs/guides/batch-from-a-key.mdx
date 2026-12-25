@@ -89,7 +89,7 @@ fails with `Tx.Unsupported`.
 | --- | --- |
 | After the script ends | the account keeps the contract, until you replace or remove it |
 | On other chains | nothing changes. The signature is for one chain. Run the script on another chain, and the account delegates there too |
-| Sending | most nodes take one pending transaction at a time from this account. For many at once, [use another key](/guides/nonces/#an-account-that-delegates) |
+| Sending | most nodes take one pending transaction at a time from this account. For many at once, [use another key](/reference/signer/nonces/#an-account-that-delegates) |
 | Contracts that check for code | the account now has some. A contract that refuses contracts may refuse it |
 
 ### Stop
@@ -359,7 +359,7 @@ On a test chain, the approval and the deposit used this much gas:
 - [`Delegation`](/reference/delegation/): every function, and the contracts it knows.
 - [`Delegation.set`](/reference/delegation/set/#set), [`Tx.delegate`](/reference/tx/options/#delegate)
   and [`Delegation.of`](/reference/delegation/of/): delegate by hand, and read what an account runs.
-- [How nonces are managed](/guides/nonces/#an-account-that-delegates): what a delegated account
+- [`Signer.Nonces`](/reference/signer/nonces/#an-account-that-delegates): what a delegated account
   can send at once.
 - [Gasless deposits and passkeys](/guides/smart-accounts/#keep-the-address-of-a-key): the same
   account, when someone else pays for its gas.

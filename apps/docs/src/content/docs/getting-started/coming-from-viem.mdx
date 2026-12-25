@@ -357,7 +357,7 @@ A transport is a layer, given once: see [Choose a node](/guides/transports/).
 | --- | --- | --- |
 | `createPublicClient` | [`Transport.layer`](/reference/transport/layer/) of a chain, with `Transport.http(url)` piped to it | A layer, and no client. A node on another chain fails every request |
 | `http()`, with the URL of the chain | `Transport.layer(chain)` | The first public URL of the chain |
-| `http(url)`, where `url` may be `undefined` | [the chain with `url`, or alone](/guides/transports/#a-url-from-the-environment) | An absent URL does not compile. viem takes the URL of the chain |
+| `http(url)`, where `url` may be `undefined` | [the chain with `url`, or alone](/guides/transports/#variations) | An absent URL does not compile. viem takes the URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/) | Calls made together leave as one JSON-RPC batch |
 | `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/) | 3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
 | `http(url, { timeout: 10_000 })` | [`Transport.http(url, { timeout: "10 seconds" })`](/reference/transport/http/#less-time-or-more) | 30 seconds by default, and 10 in viem. A request that ran out of it is not sent again. For one call: [`Transport.Timeout`](/reference/transport/retries/#timeout) |
