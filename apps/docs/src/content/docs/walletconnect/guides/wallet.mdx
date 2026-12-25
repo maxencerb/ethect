@@ -52,7 +52,7 @@ const Apps = Wallet.layer({
 export const WalletLive = Layer.mergeAll(
   Apps,
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
-  Transport.chains(chains.map(Transport.publicNode)),
+  Transport.chains(chains.map(Transport.http())),
 ).pipe(
   Layer.provide([
     Socket.layerWebSocketConstructorGlobal, // for the relay

@@ -46,13 +46,15 @@ const block = Call.blockNumber.pipe(
 );
 ```
 
-A chain alone does not compile either: nothing says which node to ask. The error is
+A chain alone does not compile either: nothing says how to reach it. The error is
 `Property 'transport' is missing in type 'Chain'`.
 
-### A public node, or a local one
+### The node of the chain
 
-[`Transport.publicNode`](/reference/transport/http/#publicnode) asks a node that somebody else runs. It
-takes few requests: it is for trying something. A local node has a URL like any other.
+With no URL, [`Transport.http()`](/reference/transport/http/#the-node-of-the-chain) asks the node that the
+chain names. For `mainnet` it is a public one, which takes few requests and is for trying something.
+For `anvil` it is the one on your machine, and in
+[a chain you define](/reference/chains/#a-chain-that-is-not-here) it is yours.
 
 ```ts
 import { Layer } from "effect";
@@ -60,12 +62,12 @@ import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+const Mainnet = Transport.layer(mainnet.pipe(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
-const Local = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545")),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Local = Transport.layer(anvil.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 ### A transport that pushes
@@ -100,7 +102,7 @@ const Base = Transport.layer(
   base.pipe(
     Transport.fallback([
       Transport.http("https://base.example"),
-      Transport.publicNode, // when yours fails
+      Transport.http(), // when yours fails
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -206,8 +208,8 @@ time, as the [diagram](#under-the-hood) shows.
   [when a node fails](/guides/transports/#when-a-node-fails).
 - **Once the layer is released, a request fails** with the reason `Closed`. A fiber that outlives
   the program the layer was provided to meets it.
-- **A chain with nothing to reach it fails the layer.** No URL where its transport looks for one, or
-  no public node: `TransportUnknownChain` says what to give.
+- **A chain with no node fails the layer.** Its transport found no URL where it looks for one, and
+  `TransportUnknownChain` says what to give.
 - **What the chain sets belongs to that transport.** A layer of your own that wraps the
   `Transport` service is another transport: it knows nothing of the chain, and asks as a
   transport provided alone does. Wrap the node before the chain, with
@@ -234,7 +236,7 @@ time, as the [diagram](#under-the-hood) shows.
 
 | Error | When |
 | --- | --- |
-| `TransportUnknownChain`, from the layer | the chain has no node: `Transport.http`, `Transport.webSocket` or their `Config` gave a URL that is absent or cannot be read, or the chain of `Transport.publicNode` has no public node |
+| `TransportUnknownChain`, from the layer | the chain has no node: the URL that its transport was given, that a `Config` says or that the chain names is absent, or cannot be read |
 | `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for Base (chain 8453) is on chain 1` |
 
 The first is a mistake in what the program was given, and is in the type of the layer:

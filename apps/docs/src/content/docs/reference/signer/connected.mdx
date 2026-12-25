@@ -32,7 +32,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   // 1. the node it reads from
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

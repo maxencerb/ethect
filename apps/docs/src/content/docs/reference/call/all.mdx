@@ -28,7 +28,7 @@ const token = await Call.all({
   decimals: Erc20(USDC).decimals(),
   balance: Erc20(USDC).balanceOf(USER),
 }).pipe(
-  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

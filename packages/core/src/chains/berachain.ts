@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Berachain. Multicall3 is there from its first block.
  *
- * Its `Transport.publicNode` is `rpc.berachain.com`.
+ * `Transport.http()` asks `rpc.berachain.com`, a public node.
  */
 export const berachain: Chain.Chain = Chain.make({
   id: 80_094,

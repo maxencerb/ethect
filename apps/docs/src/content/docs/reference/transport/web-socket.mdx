@@ -36,6 +36,25 @@ const result = await program.pipe(Effect.provide(WebSocket), Effect.runPromise);
 `Socket.layerWebSocketConstructorGlobal` uses the global `WebSocket`, which browsers, Node 22
 and later, Bun and Deno have. The call and the subscription travel on the same connection.
 
+### The node of the chain
+
+With no URL, `Transport.webSocket()` opens the one that the chain names: the first of its
+[`rpc.webSocket`](/reference/chain/#fields). `anvil` names the one on your machine.
+
+```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
+import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+
+const Local = Transport.layer(anvil.pipe(Transport.webSocket())).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
+```
+
+Many chains name none, as `mainnet` and `base`: the layer then fails with `TransportUnknownChain`, and
+the message says to give a URL.
+
 ### On Node, with the `ws` package
 
 `@effect/platform-node` has a constructor backed by the `ws` package, for a runtime without
@@ -98,7 +117,8 @@ holds the subscriptions.
 - **Type:** `Transport.Url | URL`
 
 The WebSocket endpoint, `ws://` or `wss://`: a `string`, a `URL`, or a
-`Redacted<string>` for a URL that is a secret.
+`Redacted<string>` for a URL that is a secret. Left out, it is the one
+[that the chain names](#the-node-of-the-chain).
 
 ```ts
 import { Layer } from "effect";
@@ -131,9 +151,8 @@ A user and a password in the URL, `wss://user:password@rpc.example.com`, are sen
 is, and does what it does with one. So does a constructor of your own.
 
 An absent URL is refused by the types. One typed `any`, as Vite types its variables, fails the
-layer with `TransportUnknownChain`, as one with no `wss://` or `ws://` does. A chain has no
-public WebSocket URL to fall back to: give one, or use
-[`Transport.http`](/reference/transport/http/).
+layer with `TransportUnknownChain`, as one with no `wss://` or `ws://` does. It is not taken for a
+URL that was left out.
 
 ### options (optional)
 
@@ -200,8 +219,6 @@ It is read, and a variable that is missing or wrong is named, as with
 - **The log says that the node is away**, once for each outage, and when it is back. A subscription
   waits and fails with nothing, so this line is where a wrong URL shows: see
   [In the log](/reference/transport/reconnecting/#in-the-log).
-- **A URL the socket cannot use fails calls too.** Every call over
-  `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
   is not replayed: [`opened`](/reference/transport/#opened) says when to read it.

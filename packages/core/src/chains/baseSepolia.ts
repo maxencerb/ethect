@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Base Sepolia, the testnet of Base. It settles on Sepolia.
  *
- * Its `Transport.publicNode` is `sepolia.base.org`.
+ * `Transport.http()` asks `sepolia.base.org`, a public node.
  */
 export const baseSepolia: Chain.OpStack = Chain.make({
   id: 84_532,

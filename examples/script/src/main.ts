@@ -20,7 +20,7 @@ const network = (name: keyof typeof chains) =>
   Layer.unwrap(
     Effect.map(Config.Redacted("RPC_URL").pipe(Config.option), (url) => {
       const node = Option.match(url, {
-        onNone: () => Transport.publicNode,
+        onNone: () => Transport.http(),
         onSome: (url) => Transport.http(url),
       });
       return Ens.layer().pipe(Layer.provideMerge(Transport.layer(chains[name].pipe(node))));

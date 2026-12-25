@@ -54,7 +54,7 @@ import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -88,7 +88,7 @@ const App = Layer.merge(
   Ens.layer(),
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -249,7 +249,7 @@ import { Ens } from "@ethect/core/ens";
 
 // the gateway of *.base.eth, and no other
 const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

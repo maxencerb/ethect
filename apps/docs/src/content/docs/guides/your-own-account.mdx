@@ -92,9 +92,9 @@ export const contract = Deploy.parse([], artifact.bytecode.object)().pipe(
   Deploy.deterministic(Hash.keccak256Utf8("my account v1")),
 );
 
-const Node = Transport.layer(
-  anvil.pipe(Transport.http("http://127.0.0.1:8545")),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Node = Transport.layer(anvil.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 const Owner = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 export const Key = Layer.merge(Owner, Node);
 

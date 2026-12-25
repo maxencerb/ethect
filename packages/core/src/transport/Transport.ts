@@ -6,8 +6,8 @@
  *
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
+ * the chain's own      Transport.http(), webSocket()
  * by the environment   Transport.httpConfig(config), webSocketConfig(config)
- * somebody else's      Transport.publicNode
  * several, as one      Transport.fallback([…]), weighted([…]), routed([…], route)
  * one of your own      Transport.fromLayer(layer)
  * around its requests  Transport.wrap({ init, request }), Transport.measured
@@ -56,7 +56,7 @@ export { httpConfig, webSocketConfig } from "./config.ts";
 export { fromLayer } from "./connector.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
-export { http, publicNode } from "./http.ts";
+export { http } from "./http.ts";
 export { ipc } from "./ipc.ts";
 export { measured } from "./measured.ts";
 export { measuredSubscriptions } from "./measuredSubscriptions.ts";
@@ -211,7 +211,7 @@ export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : never;
 
 /**
  * What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. Of a
- * condition, `url ? base.pipe(Transport.webSocket(url)) : base.pipe(Transport.publicNode)`, it is
+ * condition, `url ? base.pipe(Transport.webSocket(url)) : base.pipe(Transport.http())`, it is
  * what both sides give.
  */
 export type Provides<Entry> = [Entry] extends [Connected<any, Transport | Subscriptions>]

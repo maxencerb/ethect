@@ -9,7 +9,7 @@ import { known, type Settings } from "./settings.ts";
 export const ethect = ({ chains }: Settings) => {
   const node = (chain: Chain.Chain) => {
     const url = chains.find(({ id }) => id === chain.id)?.url;
-    return chain.pipe(url ? Transport.http(url) : Transport.publicNode);
+    return chain.pipe(url ? Transport.http(url) : Transport.http());
   };
   return Ens.layer().pipe(
     Layer.provide(Transport.fromChains(mainnet)),

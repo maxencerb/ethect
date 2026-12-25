@@ -263,7 +263,7 @@ describe("Transport.wrap", () => {
     }),
   );
 
-  it.effect("wraps the public node of a chain, as any other", () =>
+  it.effect("wraps the node that a chain names, as any other", () =>
     Effect.gen(function* () {
       const nodes = web(() => "0x9");
       const wheres: Array<string> = [];
@@ -279,7 +279,7 @@ describe("Transport.wrap", () => {
       });
       assert.strictEqual(
         yield* Eth.blockNumber().pipe(
-          Effect.provide(Transport.layer(mine.pipe(Transport.publicNode, told))),
+          Effect.provide(Transport.layer(mine.pipe(Transport.http(), told))),
           Effect.provide(nodes.layer),
         ),
         9n,
@@ -301,12 +301,12 @@ describe("Transport.wrap", () => {
       const seen: Array<string> = [];
       const nodes = web(() => "0x9");
       const alone = yield* Eth.blockNumber().pipe(
-        Effect.provide(Transport.layer(chain(5).pipe(Transport.publicNode))),
+        Effect.provide(Transport.layer(chain(5).pipe(Transport.http()))),
         Effect.provide(nodes.layer),
         Effect.flip,
       );
       const wrapped = yield* Eth.blockNumber().pipe(
-        Effect.provide(Transport.layer(chain(5).pipe(Transport.publicNode, noting("wrap", seen)))),
+        Effect.provide(Transport.layer(chain(5).pipe(Transport.http(), noting("wrap", seen)))),
         Effect.provide(nodes.layer),
         Effect.flip,
       );
@@ -315,9 +315,7 @@ describe("Transport.wrap", () => {
       // and under Transport.chains, where it is said when the chain is used
       const listed = yield* Eth.blockNumber().pipe(
         Transport.on(5),
-        Effect.provide(
-          Transport.chains([chain(5).pipe(Transport.publicNode, noting("wrap", seen))]),
-        ),
+        Effect.provide(Transport.chains([chain(5).pipe(Transport.http(), noting("wrap", seen))])),
         Effect.provide(nodes.layer),
         Effect.flip,
       );

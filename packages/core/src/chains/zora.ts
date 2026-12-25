@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Zora, an OP Stack chain that settles on Ethereum.
  *
- * Its `Transport.publicNode` is `rpc.zora.energy`.
+ * `Transport.http()` asks `rpc.zora.energy`, a public node.
  */
 export const zora: Chain.OpStack = Chain.make({
   id: 7_777_777,

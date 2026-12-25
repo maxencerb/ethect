@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Base, an OP Stack chain that settles on Ethereum.
  *
- * Its `Transport.publicNode` is `mainnet.base.org`.
+ * `Transport.http()` asks `mainnet.base.org`, a public node.
  */
 export const base: Chain.OpStack = Chain.make({
   id: 8453,

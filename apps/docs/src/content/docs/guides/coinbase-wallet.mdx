@@ -35,7 +35,7 @@ export const App = Connection.page({
   wallets: Wallets.all([Wallets.browser, CoinbaseWallet.wallets]),
 }).pipe(
   Layer.provideMerge(Coinbase),
-  Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   // the account and the payments are there after a reload
   Layer.provide(Wallets.storage),
   Layer.merge(Tx.Once.page),

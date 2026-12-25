@@ -25,7 +25,7 @@ const App = Layer.merge(
   Ens.layer(),
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

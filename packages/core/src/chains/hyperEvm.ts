@@ -7,7 +7,7 @@ import { multicall3 } from "./deployments.ts";
  * past block with the state of the latest one, and says nothing. In `ethereum-lists/chains`, the
  * id 999 is also the one of a test network of Wanchain.
  *
- * Its `Transport.publicNode` is `hyperliquid-rpc.publicnode.com`.
+ * `Transport.http()` asks `hyperliquid-rpc.publicnode.com`, a public node.
  */
 export const hyperEvm: Chain.Chain = Chain.make({
   id: 999,

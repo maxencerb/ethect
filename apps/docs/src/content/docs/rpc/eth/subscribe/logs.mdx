@@ -26,9 +26,7 @@ const program = Eth.subscribe
   .pipe(Stream.take(5), Stream.runCollect);
 
 const logs = await program.pipe(
-  Effect.provide(
-    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
-  ),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket()))),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );

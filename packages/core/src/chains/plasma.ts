@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Plasma. Multicall3 is there from its first block.
  *
- * Its `Transport.publicNode` is `rpc.plasma.to`.
+ * `Transport.http()` asks `rpc.plasma.to`, a public node.
  */
 export const plasma: Chain.Chain = Chain.make({
   id: 9745,

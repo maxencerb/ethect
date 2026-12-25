@@ -80,9 +80,7 @@ import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 const App = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")).pipe(
-  Layer.provideMerge(
-    Transport.chains([mainnet, base].map(Transport.publicNode)),
-  ),
+  Layer.provideMerge(Transport.chains([mainnet, base].map(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

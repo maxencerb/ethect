@@ -11,7 +11,7 @@ const { DEV, VITE_RPC_URL, VITE_BASE_RPC_URL, VITE_RELAY_URL, VITE_REOWN_PROJECT
   .env as { readonly DEV: boolean } & Record<string, string | undefined>;
 
 const on = (chain: Chain.Chain, url?: string) =>
-  chain.pipe(url ? Transport.http(url) : Transport.publicNode);
+  chain.pipe(url ? Transport.http(url) : Transport.http());
 
 /** The chains of the wallet. `vp dev` has a local one. */
 export const chains = DEV

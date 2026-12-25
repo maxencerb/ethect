@@ -69,10 +69,7 @@ export const programs = <Exports>(
       const code = (yield* Effect.promise(() => filesOf(of))).get(name);
       if (code === undefined) return yield* Effect.die(new Error(`${of} shows no ${name}`));
       const here = edit(code)
-        .replaceAll(
-          /Transport\.http\(\s*"http:\/\/127\.0\.0\.1:8545",?\s*\)/g,
-          "Transport.publicNode",
-        )
+        .replaceAll(/Transport\.http\(\s*"http:\/\/127\.0\.0\.1:8545",?\s*\)/g, "Transport.http()")
         .replaceAll(`"@ethect/core/chains"`, `"./chains.ts"`)
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
         .replaceAll(/"@ethect\/core\/([\w-]+)"/g, `"../../../src/$1.ts"`)

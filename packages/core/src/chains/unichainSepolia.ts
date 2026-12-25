@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Unichain Sepolia, the testnet of Unichain. It settles on Sepolia.
  *
- * Its `Transport.publicNode` is `sepolia.unichain.org`.
+ * `Transport.http()` asks `sepolia.unichain.org`, a public node.
  */
 export const unichainSepolia: Chain.OpStack = Chain.make({
   id: 1301,

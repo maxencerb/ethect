@@ -20,7 +20,7 @@ import { Connection, Transport, Tx, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const App = Connection.page({ wallets: Wallets.browser }).pipe(
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.merge(Tx.Once.page),
   Layer.provide(FetchHttpClient.layer),
 );

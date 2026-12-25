@@ -360,12 +360,12 @@ A transport is a layer, given once: see [Choose a node](/guides/transports/).
 | viem | ethect, and what differs |
 | --- | --- |
 | `createPublicClient` | [`Transport.layer`](/reference/transport/layer/) of a chain, with `Transport.http(url)` piped to it<br />A layer, and no client. A node on another chain fails every request |
-| `http()`, with the URL of the chain | [`Transport.publicNode`](/reference/transport/http/#publicnode)<br />The first public URL of the chain. A chain with no node does not compile |
-| `http(url)`, where `url` may be `undefined` | [`Transport.http(url)`, or `Transport.publicNode`](/guides/transports/#variations)<br />An absent URL does not compile. viem takes the URL of the chain |
+| `http()`, with the URL of the chain | [`Transport.http()`](/reference/transport/http/#the-node-of-the-chain)<br />The same: the first URL that the chain names. A chain alone does not compile |
+| `http(url)`, where `url` may be `undefined` | [`url ? Transport.http(url) : Transport.http()`](/guides/transports/#variations)<br />An absent URL does not compile. viem takes the URL of the chain |
 | `http(url, { batch })` | [`Transport.http(url, { batch })`](/reference/transport/http/)<br />Calls made together leave as one JSON-RPC batch |
 | `http(url, { retryCount, retryDelay })` | [`Transport.Retries`](/reference/transport/retries/)<br />3 more tries by default, as in viem. Of reads alone: viem repeats a request that sends too, to the same node |
 | `http(url, { timeout: 10_000 })` | [`Transport.http(url, { timeout: "10 seconds" })`](/reference/transport/http/#less-time-or-more)<br />30 seconds by default, and 10 in viem. A request that ran out of it is not sent again. For one call: [`Transport.Timeout`](/reference/transport/retries/#timeout) |
-| `webSocket(url)` | [`Transport.webSocket(url)`](/reference/transport/web-socket/)<br />It reconnects forever by default |
+| `webSocket(url)`, `webSocket()` | [`Transport.webSocket(url)`](/reference/transport/web-socket/), [`Transport.webSocket()`](/reference/transport/web-socket/#the-node-of-the-chain)<br />It reconnects forever by default |
 | `ipc(path)` | [`Transport.ipc()`](/reference/transport/ipc/)<br />The path goes to the `Socket` layer |
 | `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/)<br />[`Eip1193.layer`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
 | a client per chain | [`Transport.chains([…])`](/reference/transport/chains/), each chain with its node<br />A part of the program says its chain with `Transport.on(base)` |

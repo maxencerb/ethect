@@ -19,9 +19,9 @@ import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.layer(
-  anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket())).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 
 const program = Effect.gen(function* () {
   // both travel on the same socket, at the same time

@@ -5,7 +5,7 @@ import { ensUniversalResolver, multicall3 } from "./deployments.ts";
 /**
  * Sepolia, the testnet of Ethereum.
  *
- * Its `Transport.publicNode` is `11155111.rpc.thirdweb.com`.
+ * `Transport.http()` asks `11155111.rpc.thirdweb.com`, a public node.
  */
 export const sepolia: Chain.Chain = Chain.make({
   id: 11_155_111,

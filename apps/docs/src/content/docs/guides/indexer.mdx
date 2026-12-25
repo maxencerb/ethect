@@ -103,7 +103,7 @@ import { index } from "./indexer.ts";
 const VAULT = Address.makeUnsafe("0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD");
 
 await index(VAULT, 20_677_434n).pipe(
-  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

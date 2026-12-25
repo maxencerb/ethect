@@ -29,7 +29,7 @@ const getAuthor = Method.make<[block: unknown]>()(
 );
 
 const author = await getAuthor("latest").pipe(
-  Effect.provide(Transport.layer(polygon.pipe(Transport.publicNode))),
+  Effect.provide(Transport.layer(polygon.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -48,11 +48,11 @@ node main.ts
 
 ## On your node and your chain
 
-`Transport.publicNode` asks a node that somebody else runs. For yours, give its URL. A chain with an id of its own is
-made with [`Chain.make`](/reference/chain/#make):
+`Transport.http()` asks the node that the chain names: for `polygon`, a public one. A chain of your own is made with
+[`Chain.make`](/reference/chain/#make), and names yours:
 
 ```ts title="node.ts"
-import { Config, Layer } from "effect";
+import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Chain, Transport } from "@ethect/core";
 
@@ -60,12 +60,12 @@ const mine = Chain.make({
   id: 4242, // what your node answers to eth_chainId
   name: "My chain",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: [] }, // its public nodes: none
+  rpc: { http: ["http://10.0.0.5:8545"] }, // your node
 });
 
-export const Node = Transport.layer(
-  mine.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
-).pipe(Layer.provide(FetchHttpClient.layer));
+export const Node = Transport.layer(mine.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 Provide `Node` in place of the layer of Polygon. When the node has another id, calls name both and fail.

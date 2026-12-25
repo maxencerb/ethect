@@ -24,7 +24,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const balance = await balanceOf(USER)
   .at(USDC)
   .pipe(
-    Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+    Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
     Effect.provide(FetchHttpClient.layer),
     Effect.runPromise,
   );

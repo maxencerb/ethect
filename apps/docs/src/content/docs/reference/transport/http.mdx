@@ -1,6 +1,6 @@
 ---
 title: Transport.http
-description: A transport that POSTs each call to a URL, with optional JSON-RPC batching, for the chain it is piped into. publicNode asks a node that somebody else runs, and httpConfig reads the URL from a Config.
+description: A transport that POSTs each call to a URL, with optional JSON-RPC batching, for the chain it is piped into. With no URL it asks the node that the chain names, and httpConfig reads the URL from a Config.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
@@ -35,10 +35,35 @@ chains, it is [`Transport.chains`](/reference/transport/chains/).
 `FetchHttpClient.layer` is the client built on the global `fetch`, which browsers, Node, Bun,
 Deno and workers all have. You can give [another client](#another-client).
 
-### No node of your own
+### The node of the chain
 
-`mainnet.pipe(Transport.publicNode)` asks a node that somebody else runs. It takes few requests, and
-it is for trying something: see [`publicNode`](#publicnode).
+With no URL, `Transport.http()` asks the node that the chain names: the first URL of its
+[`rpc.http`](/reference/chain/#fields). In a chain you define, that is your node.
+
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Chain, Transport } from "@ethect/core";
+
+const mine = Chain.make({
+  id: 99_999,
+  name: "My chain",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: ["http://10.0.0.5:8545"] },
+});
+
+const Mine = Transport.layer(mine.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+The chains of [`@ethect/core/chains`](/reference/chains/) name a public node. Somebody else runs it.
+It takes few requests and sees all of them, so it is for trying something, or for the last member of a
+[`Transport.fallback`](/reference/transport/fallback/). The hover of a chain says which one it is,
+`ethereum.reth.rs` for `mainnet`, and [this list](/reference/chains/#what-is-public) what each one
+refuses.
+
+For several chains, each at the node it names: `[mainnet, base].map(Transport.http())`.
 
 ### Batching
 
@@ -143,7 +168,7 @@ const Counted = Layer.effect(HttpClient.HttpClient)(
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Http = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+const Http = Transport.layer(mainnet.pipe(Transport.http())).pipe(
   Layer.provide(Counted),
 );
 ```
@@ -201,7 +226,7 @@ member of [`Transport.fallback`](/reference/transport/fallback/).
 - **Type:** `Transport.Url | URL`
 
 Where the calls are POSTed. A `Transport.Url` is a `string`, or a `Redacted<string>` for a URL
-that is a secret.
+that is a secret. Left out, it is the one [that the chain names](#the-node-of-the-chain).
 
 ```ts
 import { Layer } from "effect";
@@ -250,8 +275,8 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 - **An absent URL is refused by the types.** One typed `any`, as Vite types
   `import.meta.env.VITE_RPC_URL`, fails the layer of the chain with
   [`TransportUnknownChain`](/reference/transport/chains/#unknownchain), and the message says
-  what to do. An empty one does too. See
-  [a URL from the environment](/guides/transports/#variations).
+  what to do. An empty one does too. Neither is taken for a URL that was left out: no call goes to a
+  public node unasked. See [a URL from the environment](/guides/transports/#variations).
 - **A URL needs its `https://`, or `http://`.** Without it the layer fails in the same way,
   before anything is sent. In a page, a path such as `/rpc` is a URL of your own site.
 - **The `data` of a node's error is written without the URL too.** Bytes in hex stay as they
@@ -323,58 +348,6 @@ a long first call does not make it late.
 
 In a batch, a call waits for the whole answer. Beside a trace of a minute, the other calls of its
 batch run out of their own time.
-
-## publicNode
-
-- **Type:** `Transport.Connector<HttpClient>`
-
-The public node of the chain it is piped into: `Transport.http` to the first URL of its
-[`rpc.http`](/reference/chain/#fields). Somebody else runs that node. It takes few requests and sees
-all of them, so it is for trying something, or for the last member of a
-[`Transport.fallback`](/reference/transport/fallback/).
-
-```ts
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-
-// one chain
-const Mainnet = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
-
-// several
-const Chains = Transport.chains([mainnet, base].map(Transport.publicNode)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
-```
-
-The hover of a chain names its node: `ethereum.reth.rs` for `mainnet`. What each one refuses is in
-[the list of chains](/reference/chains/#what-is-public). It takes no options: to batch, or to wait
-less, give a URL to `Transport.http`.
-
-The layer of a chain with an empty `rpc.http` fails:
-
-```txt
-TransportUnknownChain: My chain (chain 99999) has no public node. Give it one of yours, chain.pipe(Transport.http(url))
-```
-
-### Under the hood
-
-<Trace />
-
-<Requests>
-  <Phase when="the layer is built">
-    <Request to="program">the first URL of `rpc.http` is read from the chain. Nothing is sent</Request>
-  </Phase>
-  <Phase when="the first request">
-    <Request to="node" method="eth_chainId">with it when it reads, before it when it sends: [the check of every transport](/reference/transport/layer/#under-the-hood)</Request>
-  </Phase>
-  <Phase when="every request">
-    <Request to="node">one POST, to that URL. The other URLs of the chain are not asked</Request>
-  </Phase>
-</Requests>
 
 ## httpConfig
 
@@ -503,3 +476,19 @@ request blocked by the browser fails with. The reason is in the browser's consol
 
 A JSON-RPC error in the answer is an [`RpcError`](/reference/errors/rpc-error/), as on every
 transport.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the layer is built">
+    <Request to="program">the URL is read: the one you give, or the first of the chain's `rpc.http`. Nothing is sent</Request>
+  </Phase>
+  <Phase when="the first request">
+    <Request to="node" method="eth_chainId">with it when it reads, before it when it sends: [the check of every transport](/reference/transport/layer/#under-the-hood)</Request>
+  </Phase>
+  <Phase when="every request">
+    <Request to="node">one POST, to that URL. The other URLs of the chain are not asked</Request>
+  </Phase>
+</Requests>
