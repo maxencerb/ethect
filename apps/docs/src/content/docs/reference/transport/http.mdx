@@ -148,6 +148,10 @@ const Http = Transport.layer(mainnet).pipe(Layer.provide(Counted));
 A client that takes an error status for a failure, as `HttpClient.filterStatusOk` makes one, changes
 nothing here. What the node said with that status is read: a revert is still a revert.
 
+Two transports can each have a client of their own: provide each layer with its own. Write
+`Transport.layer(chain)` at each place. Effect builds a layer once in a build, so one that is kept
+in a constant and given two clients asks with the first.
+
 ### Redirects
 
 A node that redirects is not followed: the host it names would be sent your transaction and your

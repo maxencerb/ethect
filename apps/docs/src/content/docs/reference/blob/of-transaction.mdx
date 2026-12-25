@@ -159,7 +159,7 @@ It gives one blob for each of `hashes`, in the same order.
 | --- | --- | --- |
 | [`Blob.Error`](/reference/blob/#failures) | `NotFound` | the node knows no such transaction, it is in no block yet, or it carries no blobs |
 | `Blob.Error` | `NotFound` | the beacon node does not have a blob: it is too old, or the node keeps a part of it. Or the node is of another chain |
-| `Blob.Error` | `Unreachable` | the beacon node did not answer in 30 seconds, or its answer cannot be read |
+| `Blob.Error` | `Unreachable` | the beacon node did not answer in 30 seconds, it redirects, which is not followed, or its answer cannot be read |
 | `Blob.Error` | `InvalidBlob` | with [`Blob.checked`](#check-them): the source gave another blob |
 | `Blob.Error` | `Kzg` | with `Blob.checked`: the KZG library failed |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | your node refused, or did not answer |
