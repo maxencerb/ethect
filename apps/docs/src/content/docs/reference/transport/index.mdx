@@ -7,7 +7,7 @@ A transport carries JSON-RPC calls to a node or a wallet. It is said for a chain
 `base.pipe(Transport.http(url))` is Base, reached at that URL. The layer of that chain provides
 the `Transport` service, and the `Subscriptions` service when its connection can push.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -83,7 +83,7 @@ Sends one call and returns its `result` as the node sent it, undecoded. Every
 [method](/rpc/method/) is written against this service, which is why a definition works
 over every transport.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -108,7 +108,7 @@ Call it directly only for a method you have no definition for and do not want to
 Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
 does not provide it, so a program that subscribes does not compile against HTTP alone.
 
-```ts {5-6}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -137,7 +137,7 @@ The same subscription, said each time the node takes it: when it answers `eth_su
 the connection that is open, then on each connection that replaces it. Use it when you read
 the node besides listening to it.
 
-```ts {14-20}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 

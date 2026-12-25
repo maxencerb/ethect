@@ -7,7 +7,7 @@ A call fails with one of three tagged errors: `RpcError` when the node answered 
 `TransportError` when no answer came back, `CodecError` when a value does not match its schema.
 They are values in the error channel of the `Effect`. No effect throws.
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -86,7 +86,7 @@ type.
 | `Effect.catchReason("RpcError", "ExecutionReverted", handler)` | one reason of an error. The handler receives the reason. |
 | `Effect.catchReasons("RpcError", { MethodNotFound, RateLimited })` | several reasons of an error |
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -107,7 +107,7 @@ A failure has a tag. Many also have a `reason`, which says why, and the reason h
 `Effect.catchTag` handles a failure whatever its reason. `Effect.catchReason` handles one reason, and
 lets the others through.
 
-```ts {7-15}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -167,7 +167,7 @@ These failures have one:
 A helper of yours may take an effect that also fails with errors the caller chooses, `E` here.
 `Effect.catchReason` does not compile in a `pipe` then. Give it the effect first:
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import type { Signer } from "@ethect/core";
 

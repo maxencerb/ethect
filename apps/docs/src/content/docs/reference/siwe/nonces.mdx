@@ -72,7 +72,7 @@ them over a restart, is a layer of two functions.
 
 This one is for your SQL database. Copy it: it is the same for Postgres and for SQLite.
 
-```ts title="nonces-in-sql.ts" {29-31}
+```ts title="nonces-in-sql.ts"
 import { Clock, Duration, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { Siwe } from "@ethect/core/siwe";

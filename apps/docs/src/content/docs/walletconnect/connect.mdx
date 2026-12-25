@@ -13,7 +13,7 @@ The code is good for five minutes, or less with [`timeout`](#give-up-a-code). It
 
 ## Usage
 
-```ts {8,12}
+```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -39,7 +39,7 @@ The wallet is asked for the `chains` and the `methods` of
 
 What you give to `connect` takes the place of what the layer says, this once.
 
-```ts {5}
+```ts
 import { optimism } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -84,7 +84,7 @@ before it could.
 [CAIP-25](https://chainagnostic.org/CAIPs/caip-25) defines them. A wallet ignores what it does not
 know.
 
-```ts {4-7}
+```ts
 import { WalletConnect } from "@ethect/walletconnect";
 
 const connected = WalletConnect.connect({

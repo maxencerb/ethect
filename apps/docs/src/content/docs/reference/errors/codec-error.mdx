@@ -6,7 +6,7 @@ description: A value that does not match its method's schema. Params that cannot
 A value that does not match its method's schema: params that cannot be encoded, in which case
 nothing was sent, or a result the node sent in an unexpected shape.
 
-```ts {6-10}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -47,7 +47,7 @@ Invalid params for eth_getBlockByNumber: it takes 2 parameters, the second is mi
 `value` stays out of the message, which it could make large. Read it to see what a node or a
 wallet really sent:
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 

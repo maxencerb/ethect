@@ -8,7 +8,7 @@ A transport that POSTs each call to a URL, with optional JSON-RPC batching. It a
 
 ## Usage
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -42,7 +42,7 @@ The examples of this site that read a local node write `Transport.layer(anvil)`.
 
 With `batch`, the calls made together leave as one JSON-RPC batch.
 
-```ts {7,13}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -68,7 +68,7 @@ own beside it: it [checks the chain of the node](/reference/transport/layer/). S
 A provider's URL often has an API key in it. [`httpFromEnv`](#httpfromenv) reads it from the
 environment as a secret: a failure names the variable, and nothing writes the URL.
 
-```ts {4}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -82,7 +82,7 @@ A key that comes from elsewhere is given as a `Redacted`. See [`url`](#url) for 
 
 `headers` go with every request. Give a secret one as a `Redacted`.
 
-```ts {9-11}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -107,7 +107,7 @@ A request is made with `FetchHttpClient.Fetch`, a reference of Effect whose defa
 `fetch`. Give another one to the layer, or around a program: a proxy, a log, or the fake of a
 test.
 
-```ts {7-10,14}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -174,7 +174,7 @@ member of [`Transport.fallback`](/reference/transport/fallback/).
 Where the calls are POSTed. A `Transport.Url` is a `string`, or a `Redacted<string>` for a URL
 that is a secret.
 
-```ts {5}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -196,7 +196,7 @@ repeats the key alone, as in `Invalid API key: my-key`, still shows the key of a
 | the span of the request | says the scheme, the host and the port | says `<redacted>`, with the label |
 | the failure, encoded by its [Schema](/reference/errors/transport-error/#as-a-schema) to cross a wire | its host is in its `message`. The `cause` is never written | nothing of the URL. The `cause` is never written |
 
-```ts {7-9}
+```ts
 import { Redacted } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -241,7 +241,7 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 | `traceHeaders` | `boolean` | `false` | Whether a request carries the trace it is part of, in the headers `traceparent` and `b3`. For a node of your own that records traces. A batch carries the trace of its first call. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. Longer than zero, and `"Infinity"` is no limit. See [Less time, or more](#less-time-or-more). |
 
-```ts {5}
+```ts
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -256,7 +256,7 @@ Pass `batch: {}` for the defaults. Without `batch`, every call is a request of i
 
 A node of your own that records traces is sent the trace of each request:
 
-```ts {2}
+```ts
 import { Transport } from "@ethect/core";
 const traced = Transport.http("http://10.0.0.7:8545", { traceHeaders: true });
 ```
@@ -271,7 +271,7 @@ A page learns after 30 seconds that its node does not answer. With `timeout` it 
 It holds for every request to this node, the `eth_chainId` that
 [checks its chain](/reference/transport/layer/) included.
 
-```ts {2-4}
+```ts
 import { Transport } from "@ethect/core";
 const node = Transport.http("https://rpc.example.com", {
   timeout: "10 seconds",
@@ -294,7 +294,7 @@ batch run out of their own time.
 `Transport.http` to the URL in a variable of the environment. The variable is read through
 Effect's `Config` when the layer is built, so a `ConfigProvider` of the program answers too.
 
-```ts {6}
+```ts
 import { Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -322,7 +322,7 @@ the other chains answer. The message never holds what is in the variable.
 `Transport.http` with Effect's `HttpClient` in place of `fetch`, for a program that has one set
 up: a proxy, a pool of connections, the client of `@effect/platform-node`.
 
-```ts {7-8}
+```ts
 import { NodeHttpClient } from "@effect/platform-node";
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";

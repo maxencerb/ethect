@@ -10,7 +10,7 @@ node has to answer. Set them for one call, or for a whole program.
 
 ## For one call
 
-```ts {9-10}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Transport } from "@ethect/core";
 
@@ -28,7 +28,7 @@ The settings are for what they are piped on, and for nothing beside it.
 
 ## For a whole program
 
-```ts {7-14,19}
+```ts
 import { Layer, Schedule } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -60,7 +60,7 @@ nothing.
 `while` says which failures are worth another try. Start from
 [`Transport.isTransient`](#istransient), the default.
 
-```ts {6-8}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -130,7 +130,7 @@ How long a node has to answer one request, its body included. A request that run
 fails with the reason [`Timeout`](/reference/errors/transport-error/#reasons), and over HTTP it
 is aborted. `"Infinity"` is no limit.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { type Hash, Transport } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";

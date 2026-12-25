@@ -12,7 +12,7 @@ its connection, and the transport does not manage it.
 
 ## One connection
 
-```ts {6-7}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -70,7 +70,7 @@ The default schedule is an exponential backoff that starts at 500 ms, is capped 
 never ends. A node that accepts connections and closes them is therefore dialled at that pace,
 not in a loop.
 
-```ts {6-7}
+```ts
 import { Schedule } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -152,7 +152,7 @@ connection that is open, then on each one that replaces it.
 | events | use [`Ev.watch`](/reference/ev/watch/): on each connection it takes back the events a reorg replaced meanwhile, then reads the ones it missed |
 | anything else | read what you missed each time `opened` says the node took the subscription, as below |
 
-```ts {14-20}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -185,7 +185,7 @@ answer of the node to `eth_subscribe` is when it starts pushing: read after it.
 With a raw `newHeads` subscription, the stream itself shows the gap: block numbers stop being
 consecutive.
 
-```ts {5-14}
+```ts
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -216,7 +216,7 @@ For logs, nothing in the stream tells you. Three ways to not miss any:
 | read the gap when the node takes the subscription again | each time `opened` emits, read with `Eth.getLogs` from the last block you handled. It is what [`Ev.subscription`](/reference/ev/source/#subscription) does. |
 | make the stream fail instead | give the transport a `reconnect` schedule that ends, catch the failure, read what you missed with `Eth.getLogs`, and start again |
 
-```ts {11-22}
+```ts
 import { Effect, Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

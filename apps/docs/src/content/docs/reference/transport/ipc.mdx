@@ -8,7 +8,7 @@ subscriptions on one connection and reconnects when it drops.
 
 ## Usage
 
-```ts {7-9}
+```ts
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
@@ -42,7 +42,7 @@ anvil --ipc /tmp/anvil.ipc
 
 An IPC connection can push, so subscriptions work as over WebSocket.
 
-```ts {12}
+```ts
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer, Stream } from "effect";
 import { Transport } from "@ethect/core";
@@ -86,7 +86,7 @@ It is no layer by itself: [`Transport.layer`](/reference/transport/layer/) and
 | `keepAlive` | a `Duration` input, or `false` | off | How often `net_version` is called to check the connection. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
 
-```ts {7}
+```ts
 import { NodeSocket } from "@effect/platform-node";
 import { Layer, Schedule } from "effect";
 import { Transport } from "@ethect/core";

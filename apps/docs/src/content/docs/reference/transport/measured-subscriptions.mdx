@@ -15,7 +15,7 @@ The requests of a transport are measured by
 
 ## Usage
 
-```ts {6-8}
+```ts
 import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -55,7 +55,7 @@ Both have the same attributes:
 The two wraps go together, in either order: one measures the requests, `eth_subscribe` among
 them, and the other what follows.
 
-```ts {8-9}
+```ts
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -73,7 +73,7 @@ const Base = base.pipe(
 [`Transport.metrics`](#metrics) holds the two counters as values. One series is one set of
 attributes:
 
-```ts {7-13}
+```ts
 import { Effect, Metric } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -98,7 +98,7 @@ Around one member of a [merged transport](/reference/transport/fallback/) it cou
 node pushes, under the name of the node. Around the merged transport it counts what the
 program is pushed, under the name of the whole.
 
-```ts {11,19}
+```ts
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";

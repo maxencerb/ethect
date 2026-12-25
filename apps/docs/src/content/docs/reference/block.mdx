@@ -78,7 +78,7 @@ const nextBlock = Block.watch.pipe(Stream.drop(1), Stream.runHead);
 With [`Transport.chains`](/reference/transport/chains/), say the chain of the stream. Each
 chain has a stream of its own.
 
-```ts {5}
+```ts
 import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
 
@@ -300,7 +300,7 @@ The base fee is read from the header, pushed or polled: it costs no request.
 For the rest of a block, read it by its hash with
 [`Eth.getBlockByHash`](/rpc/eth/get-block-by-hash/).
 
-```ts {7}
+```ts
 import { Stream } from "effect";
 import { Block } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -324,7 +324,7 @@ stream of a transport starts, and has no effect on a transport that pushes.
 | `"auto"` | every half of the time between the last two blocks, and never more often than every 250 ms or less often than every 4 s. It holds from the first pause: every second on a chain of 2 s blocks, every 4 s on Ethereum. Before two blocks were polled, the time between blocks is the `blockTime` of the [chain](/reference/chain/) the transport was given for. Without one, the parent of the first block is read once when the poller starts. A node that cannot give that parent is asked every 4 s until a second block is polled. |
 | a `Duration` input, such as `"1 second"` | that often |
 
-```ts {7}
+```ts
 import { Effect, Stream } from "effect";
 import { Block } from "@ethect/core";
 

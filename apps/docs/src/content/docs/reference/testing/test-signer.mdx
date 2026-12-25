@@ -25,7 +25,7 @@ import { TestSigner } from "@ethect/core/testing";
 A transfer, sent with [`Tx.send`](/reference/tx/send/): the signer in context signs it, the
 node mines it, and the test gets its receipt.
 
-```ts title="transfer.test.ts" {13,21-22}
+```ts title="transfer.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -78,7 +78,7 @@ The examples below leave the node out.
 With `atomic: "supported"`, calls submitted as one go out as one transaction. The answer is a
 handle, which only the signer can resolve: its `id` is the hash of that transaction.
 
-```ts {9,12}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
@@ -109,7 +109,7 @@ and the wait with [`TxLost`](/reference/tx/failures/#txlost).
 The signer asks the node for the gas of each transaction first. A revert found there fails
 with `Signer.Estimate.Reverted`, which holds the revert data, and nothing is sent.
 
-```ts {7-11}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -132,7 +132,7 @@ anvil mines the transaction as reverted.
 The default accounts are [the ten of anvil](#testsigneraccounts). To send as any other account, have the node
 unlock it and give it to the signer.
 
-```ts {9-10,13-15}
+```ts
 import { Effect } from "effect";
 import { Address, Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";

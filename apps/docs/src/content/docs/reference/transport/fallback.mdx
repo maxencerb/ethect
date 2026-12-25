@@ -18,7 +18,7 @@ into it, and it can be a member of another one.
 
 ## Usage
 
-```ts {6-10}
+```ts
 import { Effect } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -46,7 +46,7 @@ The program does not change: it reads a `Transport`, and does not know there are
 `while` says whether a failure is the node's, so that another node may answer. The default is
 [`Transport.isNodeFailure`](#isnodefailure). Widen it for what your nodes do:
 
-```ts {9-14}
+```ts
 import { Transport } from "@ethect/core";
 
 declare const main: string;
@@ -71,7 +71,7 @@ const either = Transport.fallback(
 A member that failed is asked after the others for 30 seconds. `cooldown` changes how long,
 and `0` turns it off: every request starts with the first member.
 
-```ts {6-8}
+```ts
 import { Transport } from "@ethect/core";
 
 declare const main: string;
@@ -109,7 +109,7 @@ the transaction before you send another.
 Each member comes with its weight. A request goes to a member drawn at random: one of weight
 3 is asked three times as often as one of weight 1.
 
-```ts {7-12}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -141,7 +141,7 @@ those of `fallback`: [`while` and `cooldown`](#options-optional).
 
 Each request goes where `route` sends it. The members come built, in the order of the list.
 
-```ts {8-15}
+```ts
 import { Transport } from "@ethect/core";
 import { optimism } from "@ethect/core/chains";
 
@@ -173,7 +173,7 @@ is one transport of the list:
 Nothing is done for `route`: no member is asked a second time, and none cools down. It is
 what `fallback` and `weighted` are written with, so anything they do can be written here.
 
-```ts {9-12}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -193,7 +193,7 @@ const fastest = Transport.routed(
 
 A merged transport is a member like any other.
 
-```ts {8-14}
+```ts
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -222,7 +222,7 @@ moves on from that.
 A merged transport can push when one of its members can. A subscription is held by one member
 at a time, whatever the strategy:
 
-```ts {5-8}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
