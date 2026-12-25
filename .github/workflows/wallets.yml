@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  FOUNDRY_VERSION: v1.9.0 # the anvil of `ci.yml`
+  FOUNDRY_VERSION: v1.11.0 # the anvil of `ci.yml`
 
 jobs:
   extension:

@@ -1,4 +1,3 @@
-import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Data, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -14,10 +13,11 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { AnvilNode, TestWallet } from "../../src/testing.ts";
+import { type AnvilNode, TestWallet } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { deploy } from "../harness/deploy.ts";
+import * as Leased from "../harness/leased.ts";
 import { alone } from "../harness/transports.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { sendNow } from "../tx/kit.ts";
@@ -108,10 +108,7 @@ const quickly = Effect.provideService(Block.Interval, "10 millis");
  */
 const setup = Effect.gen(function* () {
   const [one, two] = yield* Effect.all(
-    [
-      AnvilNode.make({ args: ["--chain-id", "1"] }),
-      AnvilNode.make({ args: ["--chain-id", "8453"] }),
-    ],
+    [Leased.make({ args: ["--chain-id", "1"] }), Leased.make({ args: ["--chain-id", "8453"] })],
     { concurrency: "unbounded" },
   );
   // the transport of each node, and the reader that batches, as a transport's layer gives it
@@ -140,10 +137,8 @@ const setup = Effect.gen(function* () {
   };
 });
 
-const live = <A, E>(
-  name: string,
-  test: Effect.Effect<A, E, NodeServices.NodeServices | import("effect").Scope.Scope>,
-) => it.live(name, () => test.pipe(Effect.scoped, Effect.provide(NodeServices.layer), quickly));
+const live = <A, E>(name: string, test: Effect.Effect<A, E, import("effect").Scope.Scope>) =>
+  it.live(name, () => test.pipe(Effect.scoped, quickly));
 
 live(
   "guides/multi-chain: a balance on each chain and a send on one, with a wallet that switches",

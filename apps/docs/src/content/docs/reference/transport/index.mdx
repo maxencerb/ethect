@@ -84,7 +84,7 @@ import { Transport } from "@ethect/core";
 const version = Effect.gen(function* () {
   const transport = yield* Transport.Transport;
   return yield* transport.request("web3_clientVersion", []);
-  // unknown: "anvil/v1.9.0" as the node sent it
+  // unknown: "anvil/v1.11.0" as the node sent it
 });
 ```
 
