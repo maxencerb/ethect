@@ -295,10 +295,9 @@ describe("Transport.eip1193", () => {
         Transport.chainId,
       ]).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.eip1193(provider)))));
       assert.deepStrictEqual([height, pushes, chainId], [7n, true, 8453]);
-      // asked its chain when it is first used, and beside every request
+      // asked its chain beside every request, and not for the chain it was given for
       assert.deepStrictEqual(provider.requests.map(({ method }) => method).toSorted(), [
         "eth_blockNumber",
-        "eth_chainId",
         "eth_chainId",
       ]);
     }),

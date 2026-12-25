@@ -315,7 +315,8 @@ Whether a failure is the node's, and not the answer to the call.
 | `RpcError`: `ExecutionReverted`, `InvalidParams`, `InvalidInput`, `TransactionRejected` | no: another node gives the same answer |
 | `RpcError`: any other reason, the codes of wallets included | no |
 | `TransportError`: `Unserializable`, `Closed` | no: nothing was sent, and nothing can be |
-| `TransportError`: `WrongChain` | no, whatever `when` says: it is a mistake in the list |
+| `TransportError`: `WrongChain`, of a node | no, whatever `when` says: it is a mistake in the list |
+| `TransportError`: `WrongChain`, of a [wallet](/reference/transport/eip1193/#as-the-transport-of-a-chain) | yes, whatever `when` says: its user moved it, and may move it back |
 
 `InvalidInput` is the code `-32000`. Geth uses it for "header not found", where another node
 may have the block, and for "nonce too low", where none will help: it does not move on by
@@ -328,8 +329,10 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 - **A member is asked which chain it is on, with its first request.** One `eth_chainId`,
   once. A backup on another chain shows when it is first needed, and not when the app starts.
   A member that pushes is asked before its first subscription.
-- **A member on another chain serves nothing.** Its requests fail, and no other member is
+- **A node on another chain serves nothing.** Its requests fail, and no other member is
   asked: it is a mistake in the list, and no failure of a node. See [Errors](#errors).
+- **A wallet on another chain is passed over.** Its user moved it. The next member is asked, and holds
+  what the wallet pushed. The wallet cools down, as a member that failed does.
 - **A member that does not serve `eth_chainId` is used unchecked**, as a relay that only takes
   transactions. One that was not reached, or is in trouble, is asked again the next time.
 - **A member that failed cools down.** For `cooldown`, it is asked after the members that did
@@ -381,7 +384,8 @@ Each member is asked through its own `Transport`.
   <Phase when="the first request that goes to a member">
     <Request to="other" label="that member" method="eth_chainId">once: with the request when it reads, before it when it sends</Request>
     <Case when="the id of the chain">the request is answered</Case>
-    <Case when="another id" fails="`TransportError`, reason `WrongChain`" />
+    <Case when="another id, of a node" fails="`TransportError`, reason `WrongChain`" />
+    <Case when="another id, of a wallet">the member failed. A wallet is asked with every request</Case>
     <Case when="it has no such method">it cannot say its chain: it is used</Case>
     <Case when="no answer, or trouble">the member failed. It is asked `eth_chainId` again the next time</Case>
   </Phase>

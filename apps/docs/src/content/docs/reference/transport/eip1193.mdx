@@ -41,7 +41,7 @@ The layer needs nothing from the platform: the provider is the connection.
 ### As the transport of a chain
 
 Pipe a chain into `Transport.eip1193(provider)`, as into any transport. The wallet is asked
-`eth_chainId` with every request, and while it is on another chain each request fails.
+`eth_chainId` with every request, and while it is on another chain each read fails.
 
 ```ts
 import { Effect } from "effect";
@@ -67,13 +67,28 @@ const supply = Erc20(USDC)
   );
 ```
 
-A user changes chain with no word, so an answer is given only when the wallet said its chain
-beside it. Nothing of another chain is returned, or [kept](/reference/call/caching/), and a
-transaction does not leave for one.
+A user changes chain with no word, so an answer is given once the wallet said its chain:
 
-- **One more request each time.** Wallets answer `eth_chainId` themselves, so no node is asked.
-  A read leaves beside the question, anything else after it.
+| Request | The wallet is asked its chain |
+| --- | --- |
+| a read | beside it. The answer waits for that, and so does a revert |
+| a read whose answer is [kept](/reference/call/caching/) | beside it, and once more after the answer |
+| `eth_sendTransaction`, a signature | before it |
+| `wallet_…`, `eth_accounts`, `eth_requestAccounts` | no: they pass wherever the wallet is, `wallet_switchEthereumChain` first |
+| what it pushes | with each item. The subscription ends when the wallet is elsewhere |
+
+Wallets answer `eth_chainId` themselves, so no node is asked.
+
+- **What is left.** A read that is not kept can be of another chain when the wallet moves after it
+  said its chain. For one that is kept, the wallet has to leave and come back while it answers.
+- **A wallet that refuses to say its chain is believed.** Its answers are given, and never kept.
 - **The wallet moved back is used again**, with the next request.
+- **A send moves the wallet.** With [`Signer.wallet`](/reference/signer/wallet/#a-wallet-on-another-chain)
+  over the same provider, `Tx.send` asks the wallet to switch, as `onWrongChain` says. The reads
+  after it are on the right chain.
+- **A wallet that waits for its user may hold its reads.** Some answer one request at a time: a read
+  made while a prompt is open then fails after the
+  [`Timeout`](/reference/transport/retries/#timeout). Read through a node of your own to avoid it.
 - **An app that follows the wallet** uses [`Signer.connected`](/reference/signer/connected/)
   and its own node.
 
@@ -217,4 +232,5 @@ See [Wallets](/guides/wallets/) for a connect flow built on this transport.
 | --- | --- | --- |
 | `RpcError` | the reason of the code | the provider rejected with a JSON-RPC error object |
 | `TransportError` | `MalformedResponse` | the provider rejected with anything else |
+| `TransportError` | `WrongChain` | as the transport of a chain: the wallet is on another one. `actual` says which |
 | `TransportError` | `Unreachable` | a subscription, on a provider whose events cannot be listened to |

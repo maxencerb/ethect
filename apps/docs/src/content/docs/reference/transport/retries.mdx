@@ -153,7 +153,7 @@ There are two places to say it:
 | --- | --- |
 | HTTP, WebSocket, IPC | is one request to one node. On a socket, the wait for a connection counts |
 | several nodes | is each node's own: [`Transport.fallback`](/reference/transport/fallback/) moves on from one that is silent |
-| a wallet, or a [transport of your own](/reference/transport/from-layer/) | none: a person may be reading a prompt |
+| a wallet, or a [transport of your own](/reference/transport/from-layer/) | none: a person may be reading a prompt. The question of its chain, for a wallet [given for one](/reference/transport/eip1193/#as-the-transport-of-a-chain), has it |
 | a subscription | is for the answer to `eth_subscribe`. What is pushed after it may be hours away |
 
 It is for one request to one node. Tries and nodes add up: for a limit on the whole, use

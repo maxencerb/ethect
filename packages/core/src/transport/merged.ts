@@ -108,7 +108,11 @@ export const merged =
           const own = hereOf(transport);
           return own === undefined
             ? checked(chain, nodes[index]!, transport.request)
-            : Effect.succeed({ through: (send: typeof transport.request) => send, here: own });
+            : Effect.succeed({
+                through: (send: typeof transport.request) => send,
+                // a wallet says so for what it pushes: see `provider.ts`
+                here: (pushers[index] && hereOf(pushers[index])) ?? own,
+              });
         });
         const pushing = pushers.flatMap((pusher, index) => {
           if (pusher === undefined) return [];

@@ -37,6 +37,7 @@ import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import { type Kept, Keeping } from "../../transport/keeping.ts";
 import { Transport } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import { patienceOf } from "../patience.ts";
@@ -65,6 +66,11 @@ export const isForever = (rule: TimeToLive | undefined): boolean => {
   const decoded = Duration.fromInput(rule);
   return decoded._tag === "Some" && !Duration.isFinite(decoded.value);
 };
+
+/** Whether a rule can keep an answer: there is one, and it is no constant `0`. */
+export const keeps = (rule: TimeToLive | undefined): rule is TimeToLive =>
+  rule !== undefined &&
+  (typeof rule === "function" || !Duration.isZero(Duration.fromInputUnsafe(rule)));
 
 /** What the rule gives an exit: a duration keeps an answer, never a failure. */
 export const ruled = (
@@ -100,6 +106,9 @@ export const under = new WeakMap<object, ReturnType<typeof patienceOf>>();
 
 /** The transport each lookup asks: a read of another one does not wait for it. */
 const asking = new WeakMap<Fiber.Fiber<unknown, unknown>, Node["Service"]>();
+
+/** The lookups whose answer nobody could say the chain of: it is given, and not kept. */
+const doubted = new WeakSet<Fiber.Fiber<unknown, unknown>>();
 
 /** The transport a fiber reads with. */
 const transportOf = (fiber: Fiber.Fiber<unknown, unknown>): Node["Service"] =>
@@ -237,6 +246,7 @@ const make = (
   // at a block hash, an answer the contract gave holds for good, as the function keeps it
   const atHash = kept?.("Infinity") ?? "Infinity";
   const never = rule.capacity <= 0;
+  const mayKeep = !never && keeps(timeToLive);
 
   const serve = (
     pending: Pending,
@@ -280,14 +290,22 @@ const make = (
         pending === undefined
           ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
           : serve(pending, keep, fiber);
-      return Effect.mapError(served, (error) => {
-        under.set(error as object, patienceOf(fiber.context));
-        return error;
-      });
+      const kept: Kept = { doubted: false };
+      // at a block hash, the answer is of the chain that has the block
+      const isSure = !mayKeep || (!blockless && atSettled(key));
+      return Effect.onExit(
+        isSure ? served : Effect.provideService(served, Keeping, kept),
+        (exit) => {
+          if (kept.doubted) doubted.add(fiber);
+          const error = Exit.findErrorOption(exit);
+          if (error._tag === "Some") under.set(error.value as object, patienceOf(fiber.context));
+          return Effect.void;
+        },
+      );
     });
 
   const lasting = (exit: Exit.Exit<unknown, unknown>, key: string): Duration.Input =>
-    never || ofNode(exit) || unanswered(exit)
+    never || ofNode(exit) || unanswered(exit) || doubted.has(Fiber.getCurrent()!)
       ? zero
       : // a revert, or what the function keeps by no duration, gives `zero` itself
         !blockless && atSettled(key) && ruled(atHash, exit) !== zero
@@ -326,7 +344,10 @@ const make = (
       const before = entryOf(memory, key);
       return Effect.flatMap(Effect.exit(lookup(key)), (exit) => {
         const pending = readIn(fiber, key);
-        return pending === undefined || ofNode(exit) || entryOf(memory, key) !== before
+        return pending === undefined ||
+          ofNode(exit) ||
+          doubted.has(fiber) ||
+          entryOf(memory, key) !== before
           ? exit
           : Effect.provideService(Cache.refresh(cache, key), Pending, {
               ...pending,

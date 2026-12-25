@@ -17,9 +17,10 @@
  * With no window no clock is read, and no turn of the scheduler is waited for: a read alone
  * waits only for the end of the code that issued it, under a test clock too.
  */
-import { type Context, Duration, Effect, Exit } from "effect";
+import { Context, Duration, Effect, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
+import { type Kept, Keeping } from "../../transport/keeping.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { alike, patienceOf } from "../patience.ts";
 import type { Request as Read } from "../Reader.ts";
@@ -66,12 +67,18 @@ export const collector = (
     const answered = answer(waiting.map(({ read }) => read)).pipe(
       ofReaders(waiting.map(({ context }) => context)),
     );
-    batch.stop = Effect.runCallbackWith(batch.context)(answered, {
+    // those whose answer is to be kept: they share what is learnt of the answer
+    const keeping = waiting.flatMap(({ context }) => Context.get(context, Keeping) ?? []);
+    const kept: Kept | undefined = keeping.length === 0 ? undefined : { doubted: false };
+    const context = Context.add(batch.context, Keeping, kept);
+    batch.stop = Effect.runCallbackWith(context)(answered, {
       // a defect is everyone's
-      onExit: (exit) =>
+      onExit: (exit) => {
+        if (kept?.doubted) for (const one of keeping) one.doubted = true;
         waiting.forEach(({ resume }, index) =>
           resume(Exit.isSuccess(exit) ? exit.value[index]! : Exit.failCause(exit.cause)),
-        ),
+        );
+      },
     });
   };
 

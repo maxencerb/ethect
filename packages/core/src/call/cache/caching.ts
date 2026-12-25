@@ -24,6 +24,7 @@ import { merge } from "../../internal/merge.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import { Keeping } from "../../transport/keeping.ts";
 import * as Transport from "../../transport/service.ts";
 import type { Reader as ReaderOf, ReadOptions, Request, View } from "../Call.ts";
 import { Options } from "../read.ts";
@@ -37,7 +38,7 @@ import {
   registry,
   type Store,
 } from "./configuration.ts";
-import { isForever, keyOf as keyIn, memoryOf, ruled, ruleOf } from "./memory.ts";
+import { isForever, keeps, keyOf as keyIn, memoryOf, ruled, ruleOf } from "./memory.ts";
 
 /**
  * The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching`
@@ -120,11 +121,7 @@ const keeping =
   (store: Store): Keep =>
   ({ memory, key, fresh }, node, decode, rule, fiber) => {
     // a rule that keeps nothing asks no store
-    if (
-      rule === undefined ||
-      (typeof rule !== "function" && Duration.isZero(Duration.fromInputUnsafe(rule)))
-    )
-      return undefined;
+    if (!keeps(rule)) return undefined;
     const where = `${memory.chainId}:${key}`;
     const now = () => fiber.getRef(Clock.Clock).currentTimeMillisUnsafe();
     const lasting = (value: unknown) => Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
@@ -133,12 +130,15 @@ const keeping =
       return Effect.flatMap(node, (bytes) =>
         Effect.flatMap(Effect.fromResult(decode(bytes)), (value) => {
           const time = lasting(value);
-          return Duration.isZero(time)
-            ? Effect.succeed(value)
-            : Effect.as(
-                survived(Effect.suspend(() => store.set(where, `${at}:${bytes}`, time))),
-                value,
-              );
+          return Effect.withFiber((current) =>
+            // nobody could say of which chain the answer is: it is given, and not kept
+            Duration.isZero(time) || current.getRef(Keeping)?.doubted
+              ? Effect.succeed(value)
+              : Effect.as(
+                  survived(Effect.suspend(() => store.set(where, `${at}:${bytes}`, time))),
+                  value,
+                ),
+          );
         }),
       );
     });

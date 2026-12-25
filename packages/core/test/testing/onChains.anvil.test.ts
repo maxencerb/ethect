@@ -4,6 +4,7 @@ import { FetchHttpClient } from "effect/http";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import {
   type Address,
+  Call,
   Connection,
   Eip1193,
   type Hash,
@@ -75,6 +76,44 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
       yield* wallet.setChain(1);
       assert.deepStrictEqual([yield* reading, yield* count], [1, 1]);
     }),
+  );
+
+  it.effect(
+    "is the transport of a chain, and the signer moves it back when its user moved it",
+    () =>
+      Effect.gen(function* () {
+        const { alice, bob } = yield* users;
+        const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [8453, 1] });
+        const overIt = (onWrongChain: "switch" | "fail") =>
+          Effect.provide(
+            Layer.merge(
+              Transport.layer(base.pipe(Transport.eip1193(wallet.provider))),
+              Signer.wallet(wallet.provider, { onWrongChain }),
+            ),
+          );
+        const before = yield* received(bob);
+
+        yield* Effect.gen(function* () {
+          const height = yield* Call.blockNumber;
+          yield* wallet.setChain(1);
+          // it is read on no other chain than its own
+          const elsewhere = yield* Effect.flip(Call.blockNumber);
+          assert.isTrue(
+            elsewhere._tag === "TransportError" && elsewhere.reason._tag === "WrongChain",
+          );
+          // asked to send, the signer moves it, and what is read after that is on Base
+          const receipt = yield* Tx.send({ to: bob, value: 5n });
+          assert.strictEqual(receipt.status, "success");
+          assert.isAbove(Number(yield* Call.blockNumber), Number(height));
+        }).pipe(overIt("switch"));
+        assert.deepStrictEqual(yield* received(bob), [before[0]!, before[1]! + 5n]);
+
+        // a signer that may not move it says so, and nothing is sent
+        yield* wallet.setChain(1);
+        const refused = yield* Tx.send({ to: bob, value: 5n }).pipe(overIt("fail"), Effect.flip);
+        assert.isTrue(refused._tag === "SignerError" && refused.reason._tag === "ChainMismatch");
+        assert.deepStrictEqual(yield* received(bob), [before[0]!, before[1]! + 5n]);
+      }),
   );
 
   it.effect("follows a batch where it was sent, after its user went to another chain", () =>

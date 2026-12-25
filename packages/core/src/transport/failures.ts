@@ -56,6 +56,8 @@ export const refusesAll = (error: Error): boolean => {
  */
 export const isUntaken = (error: Error): boolean => {
   const { reason } = error;
+  // asked its chain first, and sent nothing
+  if (reason._tag === "WrongChain") return true;
   if (reason._tag === "Unreachable") return reason.unsent === true;
   if (reason._tag === "MethodNotFound" || reason._tag === "MethodNotSupported") return true;
   const status = statusOf(error);

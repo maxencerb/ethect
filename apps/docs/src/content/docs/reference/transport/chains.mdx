@@ -348,6 +348,7 @@ const program = Effect.gen(function* () {
 | The transport | The chain id is | The node is asked |
 | --- | --- | --- |
 | given for a chain, by `Transport.layer` or `Transport.chains` | the `id` of that chain | never: it is checked with the first request. When this is the first, it waits for the check |
+| a wallet given for a chain, by [`Transport.eip1193`](/reference/transport/eip1193/#as-the-transport-of-a-chain) | the `id` of that chain | never, wherever the wallet is: each request checks that, and a send moves it |
 | provided without a chain | what the node answers `eth_chainId` | once: the answer is kept for as long as the transport lives |
 | a wallet given for no chain, by `Eip1193.layer` or `Eip1193.bare` | what the wallet answers `eth_chainId` | each time: its user moves it, and not every wallet says so. Those who ask at once share one request |
 
