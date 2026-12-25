@@ -331,12 +331,26 @@ A signer knows what the wallet still asks through every other signer of the same
   next signature is for Base. Moved to Base, Rainbow would send the first one there. The next one fails
   with `SignerError` `RequestPending` until the first is answered. One for the same chain goes.
 - **Nothing is signed under an open switch** to another chain: the user may agree to it first, and sign
-  there. It fails with `RequestPending` too. When `Connection.switchChain` asked for the switch, it fails
-  at once.
+  there. It fails with `RequestPending`, at once.
+- **It is for a wallet that signs on the chain it is on.** WalletConnect and Coinbase Wallet are told the
+  chain of each request: [their provider says so](/reference/eip1193/#provider), and nothing fails there.
 
 `Connection.switchChain` moves no wallet under an open request either. Two things still can: the user,
 and a page that was loaded again, which does not know what is
 [open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
+
+### A request that was lost
+
+Your program gives a payment up, and the wallet still shows it. So the next signature for another chain
+fails, until one of these:
+
+- the wallet answers the payment, whatever it says;
+- its user takes another account;
+- its user moves the wallet to another chain than the ones of the request.
+
+A wallet that lost its window does none of them by itself. No time ends the wait: the payment may still
+be there. The message says what to do: answer it or close it, and load the page again when the wallet
+shows nothing.
 
 ### The chain
 

@@ -304,12 +304,14 @@ export const make = Effect.fnUntraced(function* (options: {
     );
 
   /** Asks the person, in the popup. */
-  const person = (request: Request): Effect.Effect<unknown, Failure> =>
+  const person = (request: Request): Effect.Effect<unknown, Failure> => {
+    // The window may wait for a click, and the page may go to another chain meanwhile.
+    const { chain } = kept.now();
     // First, and before anything is waited for: the browser wants the window in the click.
-    windows.use(request.method, (window) =>
+    return windows.use(request.method, (window) =>
       Effect.gen(function* () {
         const then = given;
-        const { accounts, chain } = yield* kept.read;
+        const { accounts } = yield* kept.read;
         if (accounts.length === 0 && !CONNECTS.has(request.method)) {
           return yield* Effect.fail(elsewhere);
         }
@@ -327,6 +329,7 @@ export const make = Effect.fnUntraced(function* (options: {
         return yield* settled(asked, request, yield* said);
       }),
     );
+  };
 
   /** The same, known for as long as the person is asked. */
   const ask = (request: Request): Effect.Effect<unknown, Failure> =>
@@ -478,6 +481,6 @@ export const make = Effect.fnUntraced(function* (options: {
       if (!passing.includes(true)) return Effect.void;
       return passing.includes(false) ? dropped : give;
     }),
-    provider,
+    provider: { ...provider, namesChain: true },
   };
 });

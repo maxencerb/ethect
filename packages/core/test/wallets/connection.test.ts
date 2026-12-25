@@ -1643,21 +1643,46 @@ describe("Connection.switchChain", () => {
       }).pipe(Effect.provide(Signer.connected()), app(), node()),
     );
 
-    it.effect("a wallet that went there and never answered holds no payment for good", () =>
+    it.effect("neither can the app go back: agreed to later, the first would undo it", () =>
+      Effect.gen(function* () {
+        const { answers, provider } = yield* asking;
+        const moving = yield* Effect.forkChild(Connection.switchChain(10));
+        yield* turn;
+        for (const givenUp of [false, true]) {
+          if (givenUp) yield* Fiber.interrupt(moving);
+          const back = yield* Effect.forkChild(Effect.flip(Connection.switchChain(1)));
+          yield* turn;
+          if (back.pollUnsafe() === undefined) assert.fail("it was not refused: it still waits");
+          assert.strictEqual(tagged(yield* Fiber.join(back)), "SignerError RequestPending");
+        }
+        assert.strictEqual(switches(provider), 1);
+        answers[0]!(false);
+        yield* turn;
+        const back = yield* Effect.forkChild(Connection.switchChain(1));
+        yield* turn;
+        answers[1]!(true);
+        yield* Fiber.join(back);
+      }).pipe(app(), node()),
+    );
+
+    it.effect("a wallet that is there and never answered takes a payment for that chain", () =>
       Effect.gen(function* () {
         const { answers, sent, state } = yield* asking;
         const moving = yield* Effect.forkChild(Connection.switchChain(10));
         yield* turn;
+        yield* Fiber.interrupt(moving);
         state.chainId = 10;
+        yield* pay(10);
+        assert.deepStrictEqual(sent, [10]);
+        assert.strictEqual(tagged(yield* Effect.flip(pay(1))), "SignerError RequestPending");
+        // Its user goes on to another chain by hand: nothing is left to agree to.
+        state.chainId = 137;
         const paying = yield* Effect.forkChild(pay(1));
-        yield* turn;
-        yield* TestClock.adjust("61 seconds");
         yield* turn;
         answers[1]!(true);
         yield* Fiber.join(paying);
-        assert.deepStrictEqual(sent, [1]);
-        yield* Fiber.interrupt(moving);
-      }).pipe(Effect.provide(Signer.connected()), app(), node()),
+        assert.deepStrictEqual(sent, [10, 1]);
+      }).pipe(Effect.provide(Signer.connected()), app(), node(10)),
     );
 
     it.effect("a chain is offered to nobody once the app gave the switch up", () =>

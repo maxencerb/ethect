@@ -139,7 +139,11 @@ for a wallet to add it.
 - **No payment is asked under it.** Until the wallet answers the switch, a payment for another chain
   fails with `RequestPending`, and the wallet does not see it: its user could agree to the switch
   first, and pay there. One for the chain it goes to waits for the switch.
-- **Giving it up closes nothing.** The switch stays open in the wallet until its user answers it.
+  `switchChain` for another chain fails with `RequestPending` too, the way back included.
+- **Giving it up closes nothing.** The switch, or the payment, stays open in the wallet until its user
+  answers it. What else ends the wait is [with the signer](/reference/signer/wallet/#a-request-that-was-lost).
+- **A phone is never held back.** WalletConnect and Coinbase Wallet are told the chain of each request:
+  nothing here waits or fails with them.
 - **A switch is checked.** Not every wallet says that it changed chain: it is asked `eth_chainId`. One
   that has not moved yet is asked every 100 ms, for two seconds. Then it fails with `SignerError`
   `ChainMismatch`, and the state has the chain the wallet is on.
@@ -163,7 +167,7 @@ for a wallet to add it.
 | `SignerError` | `Disconnected` | no wallet is connected, or it answered `4900`, `4901` |
 | `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain, and no `Chain` was given. `cause` is the wallet's error |
 | `SignerError` | `ChainMismatch` | the wallet said it switched, and is on another chain |
-| `SignerError` | `RequestPending` | the wallet is already asking its user something: tell them to open it. Or it shows a payment for another chain, and was not asked |
+| `SignerError` | `RequestPending` | the wallet is already asking its user something: tell them to open it. Or it shows a payment for another chain, or a switch to one, and was not asked |
 | `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet does not have the method |
 | `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`, or the `CodecError` of an answer that cannot be read |
 
@@ -174,7 +178,7 @@ for a wallet to add it.
 Only the wallet is asked.
 
 <Requests>
-  <Case when="the wallet shows a transaction, or typed data, for another chain" fails='`SignerError` `RequestPending`'>no request</Case>
+  <Case when="the wallet shows a transaction, typed data or a switch, for another chain" fails='`SignerError` `RequestPending`'>no request</Case>
   <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
   <Case when="4902 or -32600, and a `Chain` was given">
     <Request to="wallet" method="wallet_addEthereumChain({ chainId, chainName, nativeCurrency, rpcUrls, blockExplorerUrls })" />

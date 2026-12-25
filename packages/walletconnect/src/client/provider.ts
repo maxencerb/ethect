@@ -72,13 +72,16 @@ export const reasonOf = ({
 };
 
 /**
- * A provider of `answer`. It is never closed: a request that comes, or still waits, once the layer
+ * A provider of `answer`. A session names the chain of each request, so a request that waits on the
+ * phone stays on its own. It is never closed: a request that comes, or still waits, once the layer
  * is closed is for `answer` to say why it has no answer, and whether the wallet may have it.
  */
 export const make = (
   context: Context.Context<never>,
   answer: (method: string, params: unknown) => Effect.Effect<unknown, Rejection>,
-) =>
-  Effect.runSyncWith(context)(
+) => {
+  const { emit, provider } = Effect.runSyncWith(context)(
     Effect.provideService(Eip1193.make(answer), Scope.Scope, Scope.makeUnsafe()),
   );
+  return { emit, provider: { ...provider, namesChain: true } as const };
+};

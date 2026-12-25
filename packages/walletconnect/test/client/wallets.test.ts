@@ -422,6 +422,40 @@ describe("WalletConnect as a wallet of the list", () => {
     }),
   );
 
+  it.effect("a signature that waits on the phone holds no other chain back", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        const connecting = yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1, 8453]),
+        });
+        yield* Fiber.join(connecting);
+        const { provider } = yield* Connection.session;
+        const signer = yield* Layer.build(Signer.wallet(provider));
+        const permit = (chainId: number) =>
+          Signer.signTypedData({
+            domain: { chainId },
+            types: { Permit: [{ name: "value", type: "uint256" }] },
+            primaryType: "Permit",
+            message: { value: 1n },
+          }).pipe(Effect.provide(signer));
+        const first = yield* Effect.forkChild(permit(1));
+        const one = yield* phone.next;
+        yield* Fiber.interrupt(first);
+        // Its prompt is still on the phone, for chain 1.
+        yield* Connection.switchChain(8453);
+        const second = yield* Effect.forkChild(permit(8453));
+        const other = yield* phone.next;
+        assert.deepStrictEqual(
+          [one, other].map(({ chainId }) => chainId),
+          ["eip155:1", "eip155:8453"],
+        );
+        yield* Fiber.interrupt(second);
+      }).pipe(Effect.scoped, Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
   it.effect("tells the wallet that approved while the app was giving up", () =>
     Effect.gen(function* () {
       const relay = yield* memory;

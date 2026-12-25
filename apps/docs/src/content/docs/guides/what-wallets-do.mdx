@@ -98,9 +98,12 @@ A [`Signer`](/reference/signer/wallet/#behavior) does not move a wallet in that 
 signature, for another chain, fails with `SignerError` `RequestPending`, and so does
 `Connection.switchChain`. Tell the person to answer the request that waits, or to close it.
 
-**Do not tell them to load the page again.** All four wallets keep the payment, and the new page does
+**Do not tell them to load the page again while the wallet shows the payment.** All four wallets keep the payment, and the new page does
 not know of it: its next signature may move the wallet. The window of Rainbow went from Base to
 Ethereum that way, and the payment for Base was sent on Ethereum.
+
+A wallet can lose its window, and never answer. The refusal then stays. When the wallet shows no
+request, and only then, tell them to load the page again.
 
 {/* Written by the tests of the wallets, from here */}
 

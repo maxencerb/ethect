@@ -548,6 +548,24 @@ describe("CoinbaseWallet.blocked", () => {
     }),
   );
 
+  it.live("a payment that waits for it keeps the chain it was asked on", () =>
+    Effect.gen(function* () {
+      const { app, coinbase } = yield* connected();
+      const { seen } = yield* showing(app);
+      yield* coinbase.block(true);
+      const payment = { from: wire.alice, to: wire.bob, value: "0x1", chainId: "0x2105" };
+      const paying = yield* Effect.forkChild(app.ask("eth_sendTransaction", [payment]));
+      yield* until(() => seen.length === 2);
+      yield* app.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      yield* coinbase.block(false);
+      yield* seen[1]!.open;
+      yield* Fiber.join(paying);
+      // the wallet is on the chain that the message names
+      const on = Effect.promise(() => coinbase.wallet.provider.request({ method: "eth_chainId" }));
+      assert.strictEqual(yield* on, "0x2105");
+    }),
+  );
+
   it.live("shown once the request waits, or by another part of the page: in time", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
