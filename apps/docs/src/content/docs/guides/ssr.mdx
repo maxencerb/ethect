@@ -21,20 +21,20 @@ export function Account({ initial }: { initial: Connection.State }) {
   // While another wallet is asked, the account
   // to show is still the one it would replace.
   const shown =
-    (connection.status === "connecting" && connection.replaces) || connection;
-  switch (shown.status) {
+    (connection._tag === "Connecting" && connection.replaces) || connection;
+  switch (shown._tag) {
     // the wallet says so. An address is shown in its EIP-55 form
-    case "connected":
+    case "Connected":
       return <p>{Address.checksum(shown.accounts[0])}</p>;
     // the cookie says so, and the wallet has not answered yet
-    case "reconnecting":
+    case "Reconnecting":
       return (
         <p className="unconfirmed">
           {shown.accounts[0] ? Address.checksum(shown.accounts[0]) : "…"}
         </p>
       );
     // the first wallet: one the user picked, or the one the page is open in
-    case "connecting":
+    case "Connecting":
       return <p>Connecting…</p>;
     default:
       return <p>Not connected</p>;
@@ -133,8 +133,7 @@ const optional = <A, E, R>(read: Effect.Effect<A, E, R>) =>
 // The account of the cookie, its name and what it holds, or nothing.
 const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  const account =
-    state.status === "reconnecting" ? state.accounts[0] : undefined;
+  const account = state._tag === "Reconnecting" ? state.accounts[0] : undefined;
   if (account === undefined) return undefined;
   const [name, onMainnet, onBase] = yield* Effect.all(
     [
@@ -182,23 +181,23 @@ server reads it with `Connection.fromCookie`, for the first render: that is all 
 Loading this file on a server touches no browser API, and builds nothing: the runtime is made
 when something first runs on it, and on a server nothing does.
 
-In a page that only the browser renders, start `useConnection` from `{ status: "disconnected" }`, as
+In a page that only the browser renders, start `useConnection` from `{ _tag: "Disconnected" }`, as
 the picker does: the state follows.
 
 ## What the cookie holds
 
 | The state | The value of the `connection` cookie |
 | --- | --- |
-| `connected`, `reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
-| `disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
-| `disconnected` otherwise | `{"v":1}` |
-| `connecting` | the connection it was before, if any, and `"asked"`: the wallet that is being asked |
+| `Connected`, `Reconnecting` | `{"v":1,"wallet":"io.metamask","accounts":["0x…"],"chainId":1}` |
+| `Disconnected`, after the user left a wallet | `{"v":1,"left":"io.metamask"}` |
+| `Disconnected` otherwise | `{"v":1}` |
+| `Connecting` | the connection it was before, if any, and `"asked"`: the wallet that is being asked |
 
 The `id` of the wallet, its accounts and its chain. No provider, no permission, no key and no
 signature. [`Connection.toCookie`](/reference/connection/cookie/) writes it percent-encoded,
 for the whole site and for a year.
 [`Connection.fromCookie`](/reference/connection/cookie/#fromcookie) finds it among the other
-cookies and never fails: anything it does not know reads as `disconnected`.
+cookies and never fails: anything it does not know reads as `Disconnected`.
 
 :::caution[A hint, never an identity]
 Anyone can write a cookie with any address in it. Render with it: a balance, a name, a
@@ -206,19 +205,19 @@ portfolio are public anyway. Decide nothing from it. What an account may see or 
 signature your server checked: [sign the user in](/guides/sign-in/). This cookie proves nothing.
 :::
 
-That is why a stored connection reads as `reconnecting`, and never as `connected`: only the
+That is why a stored connection reads as `Reconnecting`, and never as `Connected`: only the
 wallet can say that it is connected.
 
 ## From the request to the wallet
 
 | When | Where | The state | `Account` shows |
 | --- | --- | --- | --- |
-| the request arrives | server | `reconnecting`, read from the cookie | the address of the cookie |
+| the request arrives | server | `Reconnecting`, read from the cookie | the address of the cookie |
 | the page hydrates | browser | the same: `initial` came with the HTML | the same HTML |
-| the wallet answers | browser | `connected`, with what the wallet says now | the address, confirmed |
-| a wallet was being asked when the page closed | browser | `connecting`, for up to 2 seconds | the address in `replaces`, or `Connecting…` |
-| the user changed account since | browser | `connected`, with the new account first | the new address |
-| the wallet is gone, or gives no account | browser | `disconnected`. The cookie keeps it, for the next visit | `Not connected` |
+| the wallet answers | browser | `Connected`, with what the wallet says now | the address, confirmed |
+| a wallet was being asked when the page closed | browser | `Connecting`, for up to 2 seconds | the address in `replaces`, or `Connecting…` |
+| the user changed account since | browser | `Connected`, with the new account first | the new address |
+| the wallet is gone, or gives no account | browser | `Disconnected`. The cookie keeps it, for the next visit | `Not connected` |
 
 - **The first render is the same on both sides.** It comes from `initial`, which the server
   read and sent. The cookie the browser reads only tells the runtime which wallet to ask.

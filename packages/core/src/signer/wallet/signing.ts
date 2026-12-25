@@ -18,9 +18,8 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import { SignerError } from "../errors.ts";
 import type { Sender, Signer } from "../service.ts";
-import type { Chain } from "./chain.ts";
 import { failure, refusal, refusedToSend } from "./failures.ts";
-import type { Link } from "./link.ts";
+import type { Link, Prompt } from "./link.ts";
 import * as Request from "./request.ts";
 import * as Signed from "./signed.ts";
 import * as TypedData from "./typedData.ts";
@@ -32,7 +31,7 @@ const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown"
 /** What a wallet signs without sending, for its `Signer`: a message and typed data. */
 export const messages = (
   wallet: Link,
-  chain: Chain,
+  prompt: Prompt,
 ): Pick<Signer["Service"], "signMessage" | "signTypedData"> => ({
   signMessage: (account, message) =>
     wallet(Wallet.personalSign(message, account)).pipe(
@@ -48,19 +47,20 @@ export const messages = (
         );
         // A wallet signs typed data for the chain it is on, and refuses any other.
         const chainId = TypedData.chainOf(data);
-        return chainId === undefined ? sign : chain.on(chainId, sign);
+        return chainId === undefined ? sign : prompt(account, chainId, sign);
       }),
     ),
 });
 
 /** What a wallet signs without sending, for its `Sender`: a transaction. */
-export const transaction = (wallet: Link, chain: Chain): Sender["Service"]["signTransaction"] =>
+export const transaction = (wallet: Link, prompt: Prompt): Sender["Service"]["signTransaction"] =>
   Effect.fnUntraced(function* (account, call, fields) {
     const refused = Request.refused(fields);
     if (refused !== undefined) return yield* refused;
     // the chain of the caller's transport is the chain the transaction is for
     const chainId = yield* chainOfTransport;
-    const raw = yield* chain.on(
+    const raw = yield* prompt(
+      account,
       chainId,
       wallet(Wallet.signTransaction(Request.transaction(account, chainId, call, fields))).pipe(
         Effect.mapError(

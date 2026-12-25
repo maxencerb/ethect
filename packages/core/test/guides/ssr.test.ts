@@ -63,7 +63,7 @@ const server = (http: FakeHttp.FakeHttp) =>
 
 const visitor = (account: Address.Address, signal?: AbortSignal) => {
   const cookie = Connection.toCookie({
-    status: "reconnecting",
+    _tag: "Reconnecting",
     wallet: "io.metamask",
     accounts: [account],
     chainId: 1,

@@ -14,16 +14,16 @@ import {
 import { announcing, app, interrupted, listed, turn, watched } from "./app.ts";
 import { extension as installed, page } from "./page.ts";
 
-const disconnected: Connection.State = { status: "disconnected" };
-const connecting: Connection.State = { status: "connecting", wallet: "host.wallet" };
-const left: Connection.State = { status: "disconnected", left: "host.wallet" };
+const disconnected: Connection.State = { _tag: "Disconnected" };
+const connecting: Connection.State = { _tag: "Connecting", wallet: "host.wallet" };
+const left: Connection.State = { _tag: "Disconnected", left: "host.wallet" };
 
 const connectedTo = (
   wallet: string,
   account: Address.Address = alice,
   hosted = wallet === "host.wallet",
 ): Connection.State => ({
-  status: "connected",
+  _tag: "Connected",
   wallet,
   accounts: [account],
   chainId: 1,
@@ -32,7 +32,7 @@ const connectedTo = (
 
 /** What storage held: a connection to the wallet `id`. */
 const stored = (id: string): Connection.Reconnecting => ({
-  status: "reconnecting",
+  _tag: "Reconnecting",
   wallet: id,
   accounts: [bob],
   chainId: 1,
@@ -159,7 +159,7 @@ describe("Connection.reconnect: a wallet that hosts the page", () => {
       assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("host.wallet"));
     }).pipe(
       app(
-        { initial: { status: "disconnected", left: "wallet.uninstalled" } },
+        { initial: { _tag: "Disconnected", left: "wallet.uninstalled" } },
         Wallets.of([host(known())]),
       ),
     ),
@@ -296,7 +296,7 @@ describe("Connection.reconnect: a wallet that hosts the page", () => {
       yield* Connection.connect(listed("picked.wallet", picked));
       // it had nothing more to do: the wallet the user picked was being asked by then
       assert.deepStrictEqual(yield* Fiber.join(opening), {
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "picked.wallet",
       });
       assert.deepStrictEqual(yield* Connection.get, connectedTo("picked.wallet", bob));
@@ -399,7 +399,7 @@ describe("Connection.reconnect: a host whose id changes", () => {
           yield* Connection.reconnect;
           yield* Connection.disconnect;
           const state = yield* Connection.get;
-          assert.deepStrictEqual(state, { status: "disconnected", left: "injected" });
+          assert.deepStrictEqual(state, { _tag: "Disconnected", left: "injected" });
           window.install({ ...rainbow, provider });
           yield* turn;
           assert.deepStrictEqual(yield* Connection.reconnect, state);
@@ -409,7 +409,7 @@ describe("Connection.reconnect: a host whose id changes", () => {
         const next = Connection.reconnect.pipe(
           app({ initial: Connection.fromCookie(cookie) }, Wallets.browser),
         );
-        assert.deepStrictEqual(yield* next, { status: "disconnected", left: "injected" });
+        assert.deepStrictEqual(yield* next, { _tag: "Disconnected", left: "injected" });
         assert.strictEqual(asked(provider).length, before);
       }),
     );
@@ -420,7 +420,7 @@ describe("Connection.reconnect: a host whose id changes", () => {
       const window = yield* opened;
       const provider = fresh();
       window.ethereum = provider;
-      const initial: Connection.State = { status: "disconnected", left: "me.rainbow" };
+      const initial: Connection.State = { _tag: "Disconnected", left: "me.rainbow" };
       assert.deepStrictEqual(
         yield* Connection.reconnect.pipe(app({ initial }, Wallets.browser)),
         initial,
@@ -459,12 +459,12 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
         connectedTo("picked.wallet", bob),
       );
       assert.deepStrictEqual(yield* late(Connection.connect(picked(Effect.never))), {
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "picked.wallet",
         replaces: stored("io.metamask"),
       });
       assert.deepStrictEqual(yield* late(Connection.disconnect), {
-        status: "disconnected",
+        _tag: "Disconnected",
         left: "io.metamask",
       });
     }),
@@ -489,7 +489,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
         yield* Connection.disconnect;
         // a component mounted again
         const state = yield* Connection.reconnect;
-        assert.deepStrictEqual(state, { status: "disconnected", left: "picked.wallet" });
+        assert.deepStrictEqual(state, { _tag: "Disconnected", left: "picked.wallet" });
         yield* source.announce(host(provider));
         yield* turn;
         assert.deepStrictEqual(yield* Connection.reconnect, state);
@@ -509,7 +509,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
       act: Effect.asVoid(Effect.exit(Connection.connect(picked(Effect.never)))),
       // it is connected behind the prompt, for a user who will refuse
       ends: (id: string, gave: boolean, hosted: boolean) => ({
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "picked.wallet",
         ...(gave && { replaces: connectedTo(id, alice, hosted) as Connection.Connected }),
       }),
@@ -524,7 +524,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
     },
     disconnected: {
       act: Connection.disconnect,
-      ends: (id: string) => ({ status: "disconnected", left: id }) as const,
+      ends: (id: string) => ({ _tag: "Disconnected", left: id }) as const,
       stays: false,
     },
   } as const satisfies Record<
@@ -598,7 +598,7 @@ describe("Connection.reconnect: a user who does something meanwhile", () => {
       yield* turn;
       const state = yield* Connection.get;
       assert.deepStrictEqual(state, {
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "picked.wallet",
         left: "host.wallet",
       });
@@ -685,7 +685,7 @@ describe("Connection.reconnect: a host that does not connect", () => {
         const opening = yield* Effect.forkChild(Connection.reconnect);
         yield* TestClock.adjust("10 seconds");
         yield* Fiber.join(opening);
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
       }).pipe(
         app(initial && { initial }, Wallets.of([wallet])),
         Effect.provide(Logger.layer([logger])),
@@ -877,7 +877,7 @@ describe("Connection.reconnect: a host that takes long to answer", () => {
             yield* wake;
             yield* Fiber.join(opening);
             yield* TestClock.adjust("1 hour");
-            assert.strictEqual((yield* Connection.get).status, "disconnected");
+            assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
             assert.strictEqual(
               asked(provider).filter((method) => method === "eth_requestAccounts").length,
               1,
@@ -1019,8 +1019,8 @@ describe("Wallet.cancel: what a wallet shows for a connection", () => {
         assert.deepStrictEqual(yield* Fiber.join(third), connectedTo("phone"));
         yield* turn;
         assert.deepStrictEqual(
-          states.map((state) => state.status),
-          ["disconnected", "connecting", "connected"],
+          states.map((state) => state._tag),
+          ["Disconnected", "Connecting", "Connected"],
         );
         assert.strictEqual(events.length, 3);
       }).pipe(app());
@@ -1148,7 +1148,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
         assert.strictEqual(session.ended, 0);
         yield* Connection.disconnect;
         assert.strictEqual(session.ended, 1);
-        assert.deepStrictEqual(states, [{ status: "disconnected", left: "phone" }]);
+        assert.deepStrictEqual(states, [{ _tag: "Disconnected", left: "phone" }]);
         // there is nothing left to end
         yield* Connection.disconnect;
         assert.strictEqual(session.ended, 1);
@@ -1183,7 +1183,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
       );
       yield* turn;
       yield* Fiber.interrupt(asking);
-      assert.strictEqual((yield* Connection.get).status, "connected");
+      assert.strictEqual((yield* Connection.get)._tag, "Connected");
       // the same wallet once more is no other one
       yield* Connection.connect(wallet);
       yield* turn;
@@ -1212,7 +1212,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
       yield* Connection.connect({ ...listed("one", provider), disconnect });
       yield* Connection.connect({ ...listed("two", provider), disconnect });
       yield* turn;
-      assert.deepInclude(yield* Connection.get, { status: "connected", wallet: "two" });
+      assert.deepInclude(yield* Connection.get, { _tag: "Connected", wallet: "two" });
       assert.strictEqual(ended, 0);
       yield* Connection.disconnect;
       assert.strictEqual(ended, 1);
@@ -1242,7 +1242,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
     return Effect.gen(function* () {
       yield* Connection.connect(wallet);
       yield* Connection.disconnect;
-      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "phone" });
+      assert.deepStrictEqual(yield* Connection.get, { _tag: "Disconnected", left: "phone" });
     }).pipe(app());
   });
 
@@ -1258,7 +1258,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
         const leaving = yield* Effect.forkChild(Connection.disconnect);
         yield* turn;
         assert.isUndefined(leaving.pollUnsafe());
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
         // the app goes on
         yield* Connection.connect(host(known()));
         assert.deepStrictEqual(yield* Connection.get, connectedTo("host.wallet"));
@@ -1313,7 +1313,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
       );
       yield* turn;
       yield* Connection.disconnect;
-      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "phone" });
+      assert.deepStrictEqual(yield* Connection.get, { _tag: "Disconnected", left: "phone" });
       assert.deepStrictEqual([first.session.ended, second.session.ended], [1, 1]);
     }).pipe(app());
   });
@@ -1331,7 +1331,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
         const click = yield* Effect.forkChild(Connection.connect(again));
         yield* turn;
         // the app shows it at once, and the wallet is asked nothing yet
-        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.strictEqual((yield* Connection.get)._tag, "Connecting");
         assert.deepStrictEqual(asked(provider), []);
         // left again meanwhile: it is the same ending
         yield* Effect.forkChild(Connection.disconnect);
@@ -1360,7 +1360,7 @@ describe("Connection.disconnect: what a wallet keeps open", () => {
         const leaving = yield* Effect.forkChild(Connection.disconnect);
         yield* turn;
         assert.deepStrictEqual(yield* Connection.get, {
-          status: "disconnected",
+          _tag: "Disconnected",
           left: "io.metamask",
         });
         yield* Fiber.interrupt(leaving);

@@ -409,7 +409,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
           yield* Chain.mine();
           yield* eventually(() => one.requests.length > asked);
         }
-        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.strictEqual((yield* Connection.get)._tag, "Connecting");
         assert.isFalse(isDone(waiting));
         yield* Deferred.fail(refused, { code: 4001, message: "No" });
         yield* Fiber.join(picking);

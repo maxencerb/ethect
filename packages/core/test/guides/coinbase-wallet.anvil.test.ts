@@ -14,7 +14,7 @@ import { ethect, eventually, last } from "./ethect.ts";
 // as what its hook gives it, and what its two buttons run.
 
 const Sources = (coinbase: TestCoinbase.TestCoinbase) =>
-  Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
+  Wallets.all([Wallets.browser, CoinbaseWallet.wallets]).pipe(
     Layer.provideMerge(
       CoinbaseWallet.onPopup({
         metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },

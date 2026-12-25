@@ -166,7 +166,7 @@ export const id = "walletConnect";
 
 /**
  * WalletConnect as a wallet of the list, beside those of the browser:
- * `Wallets.all(Wallets.browser, WalletConnect.wallets)`. While it connects, the code to show is in
+ * `Wallets.all([Wallets.browser, WalletConnect.wallets])`. While it connects, the code to show is in
  * `WalletConnect.code`. While there is a session, it has the name and the icon of the phone's
  * wallet.
  */
