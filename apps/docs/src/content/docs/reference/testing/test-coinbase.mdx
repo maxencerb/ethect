@@ -28,7 +28,6 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Tx, Wallets } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -59,8 +58,8 @@ layer(Layer.provideMerge(Http, Node), {
             chains: [anvil],
           }),
         ),
+        // the popup, and the client that answers for the nodes of the wallet
         Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
-        Layer.provide(FetchHttpClient.layer),
       );
       yield* Effect.gen(function* () {
         const [wallet] = yield* Wallets.get;

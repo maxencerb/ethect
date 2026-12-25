@@ -109,9 +109,8 @@ The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A tes
 [`TestCoinbase`](/reference/testing/test-coinbase/).
 
 ```ts
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { FetchHttpClient } from "effect/http";
 import { base } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import type { TestCoinbase } from "@ethect/core/testing";
@@ -121,8 +120,8 @@ const page = (coinbase: TestCoinbase.TestCoinbase) =>
     metadata: { name: "Test dapp" },
     chains: [base],
   }).pipe(
+    // coinbase.layer is the popup, and the client that answers for the nodes
     Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
-    Layer.provide(FetchHttpClient.layer),
   );
 ```
 
