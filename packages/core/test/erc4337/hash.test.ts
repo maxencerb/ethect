@@ -177,6 +177,11 @@ describe("UserOperation", () => {
           const pending = yield* UserOperation.pending(operation, on);
           const text = pending.signed!;
           const place = at % text.length;
+          // cut anywhere, and at its end: there is no operation left
+          for (const end of [place, -1 - (at % 9)]) {
+            const cut = { ...pending, signed: text.slice(0, end) };
+            assert.isTrue(Option.isNone(yield* heldIn(cut)));
+          }
           for (const signed of [
             text.slice(0, place) + by,
             text.slice(0, place) + by + text.slice(place + 1),
