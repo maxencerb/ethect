@@ -205,12 +205,22 @@ describe("answers of other clients", () => {
         gas: 21_000,
         failed: false,
         returnValue: "",
-        structLogs: [{ ...log, memory: [slot, word(2)], storage: { [slot]: slot } }],
+        structLogs: [{ ...log, memory: [slot, `0X${slot}`], storage: { [slot]: slot } }],
       });
       assert.strictEqual(trace.returnValue, "0x");
       assert.deepStrictEqual(trace.structLogs, [
         { ...log, memory: [word(2), word(2)], storage: { [word(2)]: word(2) } },
       ]);
+    }),
+  );
+
+  it.effect("the version of the protocol is a number, in hex, in JSON or in decimal", () =>
+    Effect.gen(function* () {
+      for (const answer of ["0x41", 65, "65"])
+        assert.strictEqual(yield* read(Eth.protocolVersion, answer), 65);
+      // no number, or one that a double does not hold
+      for (const answer of ["", "1e3", "-5", " 65", "0x20000000000001", "9007199254740993"])
+        yield* Effect.flip(read(Eth.protocolVersion, answer));
     }),
   );
 

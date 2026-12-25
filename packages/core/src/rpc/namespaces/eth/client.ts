@@ -1,5 +1,5 @@
 /** `eth_` methods about the node itself: its chain, its head, its accounts, what it keeps. */
-import { Schema } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 import { count } from "../../../internal/schema.ts";
 import * as Address from "../../../primitives/Address.ts";
 import * as Capabilities from "../../shapes/node/Capabilities.ts";
@@ -30,12 +30,16 @@ export const coinbase = Method.make()("eth_coinbase", [], Address.wireSchema);
 /** The accounts the node or wallet holds keys for. */
 export const accounts = Method.make()("eth_accounts", [], Schema.Array(Address.wireSchema));
 
+const decimal = Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
+  Schema.decodeTo(Schema.Int, SchemaTransformation.numberFromString),
+);
+
 /** The version of the `eth` wire protocol. Not served by every client. */
 export const protocolVersion = Method.make()(
   "eth_protocolVersion",
   [],
   // anvil answers with a JSON number, and Tenderly in decimal
-  Schema.Union([count, Schema.FiniteFromString]),
+  Schema.Union([count, decimal]),
 );
 
 /** The fork configuration: the fork in effect, the next and the last (EIP-7910). */

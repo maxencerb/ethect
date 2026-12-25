@@ -120,7 +120,7 @@ export const count = Schema.Union([Quantity.numberSchema, Schema.Number]);
 export const prefixed = <S extends Hex.schema>(schema: S): Schema.decodeTo<S, Schema.String> =>
   Schema.String.pipe(
     Schema.decodeTo(schema, {
-      decode: SchemaGetter.transform((hex) => (hex.startsWith("0x") ? hex : `0x${hex}`)),
+      decode: SchemaGetter.transform((hex) => (/^0x/i.test(hex) ? hex : `0x${hex}`)),
       encode: SchemaGetter.passthrough({ strict: false }),
     }),
   );
