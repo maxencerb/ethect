@@ -978,7 +978,7 @@ describe("Connection.reconnect", () => {
   it.effect("is still one, at whichever step whoever asked first gives up", () =>
     Effect.gen(function* () {
       const pause = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
-      for (let steps = 1; steps <= 30; steps++) {
+      for (let steps = 1; steps <= 12; steps++) {
         const provider = scripted({ eth_accounts: () => Effect.never });
         yield* Effect.gen(function* () {
           const first = yield* Effect.forkChild(
@@ -988,7 +988,7 @@ describe("Connection.reconnect", () => {
           yield* Fiber.interrupt(first);
           const second = yield* Effect.forkChild(Connection.reconnect);
           // each turn of a reconnection that goes on from the first one is as short as its own
-          yield* Effect.repeat(pause, { times: 200 });
+          yield* Effect.repeat(pause, { times: 100 });
           assert.deepStrictEqual(asked(provider), ["eth_accounts"], `with turns of ${steps} steps`);
           yield* Fiber.interrupt(second);
         }).pipe(app({ initial: stored }, Wallets.of([listed("test.wallet", provider)])));

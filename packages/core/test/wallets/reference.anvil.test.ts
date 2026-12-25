@@ -1,4 +1,4 @@
-import { assert } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import {
   type Address,
@@ -14,6 +14,7 @@ import { Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Mined from "../harness/chain.ts";
+import { alice, node } from "../signer/wallet/scripted.ts";
 import { turn } from "./app.ts";
 
 // The examples of `reference/wallets`, `reference/connection/*` and `reference/signer/connected`,
@@ -175,13 +176,11 @@ const signIn = Signer.signMessage("Sign in to Example").pipe(
   ),
 );
 
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
-
-anvil("reference: Wallets, Connection, Signer.connected", (it) => {
+// The first three ask a node nothing: the wallet alone answers.
+describe("reference: Wallets, Connection", () => {
   it.effect("a picker fills in, and a click connects", () =>
     Effect.gen(function* () {
-      const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [1] });
       const { found, Paired } = yield* paired;
       const ledger = sdkWallet(() => Promise.reject(new Error("offline")));
       yield* Effect.gen(function* () {
@@ -197,7 +196,7 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
           status: "connected",
           wallet: "test.wallet",
           accounts: [alice],
-          chainId: ANVIL,
+          chainId: 1,
         });
         assert.strictEqual(yield* onPick(wallet.wallet), `Connected as ${alice}`);
         // a wallet whose SDK does not load: its failure is the one of `connect`
@@ -207,14 +206,14 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
           left: "test.wallet",
         });
       }).pipe(Effect.provide(App(Wallets.all(Paired, Wallets.of([ledger])))));
-    }),
+    }).pipe(node()),
   );
 
   it.effect("a refusal is a sentence, and the state is as it was", () =>
     Effect.gen(function* () {
-      const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        chains: [1],
         permitted: false,
         approve: () => Effect.succeed(false),
       });
@@ -224,9 +223,28 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         // and nothing is signed: no wallet is connected
         assert.isUndefined(yield* signIn);
       }).pipe(Effect.provide(App(Wallets.of([wallet.wallet]))));
-    }),
+    }).pipe(node()),
   );
 
+  it.effect("a button brings the wallet to a chain, offered when it is not known", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [1] });
+      yield* Effect.gen(function* () {
+        yield* onPick(wallet.wallet);
+        // only an id, for a chain the wallet does not know
+        const error = yield* Effect.flip(toBase);
+        assert.strictEqual(error.reason._tag, "UnknownChain");
+        yield* Connection.switchChain(base);
+        const state = yield* toBase;
+        assert.strictEqual(state.status === "connected" && state.chainId, 8453);
+      }).pipe(Effect.provide(App(Wallets.of([wallet.wallet]))));
+    }).pipe(node()),
+  );
+});
+
+const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
+
+anvil("reference: Wallets, Connection, Signer.connected", (it) => {
   it.effect("the cookie follows the state, and the next visit starts from it", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
@@ -269,22 +287,6 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         assert.strictEqual(label(after), alice);
         assert.strictEqual(Hex.size((yield* signIn)!), 65);
       }).pipe(Effect.provide(App(wallets, stored)));
-    }),
-  );
-
-  it.effect("a button brings the wallet to a chain, offered when it is not known", () =>
-    Effect.gen(function* () {
-      const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      yield* Effect.gen(function* () {
-        yield* onPick(wallet.wallet);
-        // only an id, for a chain the wallet does not know
-        const error = yield* Effect.flip(toBase);
-        assert.strictEqual(error.reason._tag, "UnknownChain");
-        yield* Connection.switchChain(base);
-        const state = yield* toBase;
-        assert.strictEqual(state.status === "connected" && state.chainId, 8453);
-      }).pipe(Effect.provide(App(Wallets.of([wallet.wallet]))));
     }),
   );
 
