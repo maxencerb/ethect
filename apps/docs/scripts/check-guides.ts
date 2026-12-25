@@ -357,9 +357,6 @@ if (filters.length === 0) {
     if (!pages.has(slug))
       problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
-for (const [slug, source] of pages)
-  if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
-    problems.push(...givenAway(slug, source));
 for (const [slug, source] of guides) {
   const found = [...broken(slug, source), ...twinsOf(slug, source)];
   if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);

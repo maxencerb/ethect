@@ -11,7 +11,7 @@ People pay with a fingerprint, and install nothing. Coinbase Wallet opens in a w
 
 :::caution[Not tried with a real account yet]
 In our tests, a stand-in answers in that window. Connect, sign and pay with an account of your own before
-you ship.
+you ship. To try the page with no account, take [`TestCoinbase`](/reference/testing/test-coinbase/) in a test.
 :::
 
 ## 1. Define
@@ -67,6 +67,7 @@ export const pay = ({ id, shop, price }: Order) =>
     Effect.as("Paid"),
     Effect.catchTags({
       SignerRejected: () => Effect.succeed("Not paid"),
+      // lost: nobody said whether it was sent
       TxLost: () => Effect.succeed(LOOK),
     }),
     Effect.catch((error) => Effect.succeed(error.message)),
@@ -141,8 +142,7 @@ import { WalletPicker } from "./WalletPicker";
 
 const order: Order = {
   id: "order-7", // the payment, and not the click
-  // the address of the shop
-  shop: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"),
+  shop: Address.makeUnsafe("0x…"), // your shop
   price: Amount.ether / 1000n,
 };
 
@@ -160,7 +160,9 @@ export function Checkout() {
 
 ## Run it
 
-Put these files in `src/`, beside those of the picker, and render `<Checkout />` in `App.tsx`:
+Put these files in `src/`, beside those of the picker, and render `<Checkout />` in `App.tsx`. The picker is made for
+Ethereum: in its `wallet.ts` and its `Account.tsx`, write `base` for `mainnet`, or the page offers "Switch to
+Ethereum".
 
 ```sh
 npm run dev

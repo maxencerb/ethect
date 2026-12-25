@@ -68,16 +68,20 @@ const installed = Effect.fnUntraced(function* (
       // the node of the test in place of those of Base
       `import * as Chain from "../../../src/chain/Chain.ts";
        import { anvil } from "../../../src/chains.ts";
-       export { mainnet } from "../../../src/chains.ts";
        export const base = Chain.make({ ...anvil, rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
       {},
       // Each visit has a `Tx.Once` of its own, as a page that is loaded again has: two clicks of one
       // page share an answer, and here the page before goes on.
+      // The address is the one the reader writes, and `base` is what the page tells them to write in the
+      // files of the picker.
       (code) =>
-        code.replace(
-          "Tx.Once.page",
-          "Layer.provide(Layer.effect(Tx.Once)(Tx.Once.useSync((once) => ({ ...once }))), Tx.Once.page)",
-        ),
+        code
+          .replace(
+            "Tx.Once.page",
+            "Layer.provide(Layer.effect(Tx.Once)(Tx.Once.useSync((once) => ({ ...once }))), Tx.Once.page)",
+          )
+          .replace("0x…", shop)
+          .replaceAll(/\bmainnet\b/g, "base"),
     );
     yield* Effect.addFinalizer(() => runtime.disposeEffect);
     return <Checkout />;
@@ -85,6 +89,7 @@ const installed = Effect.fnUntraced(function* (
   const connect = Effect.gen(function* () {
     yield* page.click("Coinbase Wallet (passkey)");
     yield* page.shows(Address.checksum(alice));
+    assert.notInclude(page.text(), "Switch to");
   });
   /** What the shop was paid, in payments. */
   const paid = Effect.map(Call.balance(shop), (now) => (now - 10_000n * Amount.ether) / price);

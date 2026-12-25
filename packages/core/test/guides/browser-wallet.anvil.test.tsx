@@ -36,6 +36,9 @@ const visit = Effect.gen(function* () {
      import { anvil as real } from "../../../src/chains.ts";
      export { mainnet } from "../../../src/chains.ts";
      export const anvil = Chain.make({ ...real, rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
+    {},
+    // the address that the reader writes
+    (code) => code.replace("0x…", bob),
   );
   yield* Effect.addFinalizer(() => runtime.disposeEffect);
   yield* page.render(<Shop />);

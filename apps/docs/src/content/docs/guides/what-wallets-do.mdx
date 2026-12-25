@@ -45,13 +45,29 @@ The person signs more often than you expect, or the payment is not where you loo
 
 ## Show each signature
 
-One step for both calls in a wallet that batches, and two steps in Rabby:
+The two programs below take a list of calls. Here, an approval and a deposit in a vault:
+
+```ts title="calls.ts"
+import { type Address, Erc20, Erc4626 } from "@ethect/core";
+
+export const approveAndDeposit = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  amount: bigint, // 1_000_000n is one USDC
+  owner: Address.Address, // who gets the shares
+) => [
+  Erc20(usdc).approve(vault, amount),
+  Erc4626(vault).deposit(amount, owner),
+];
+```
+
+`deposit` signs one step for both in a wallet that batches, and two steps in Rabby:
 
 ```ts title="deposit.ts"
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
-const deposit = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+export const deposit = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls);
     for (const step of steps) {
@@ -72,7 +88,7 @@ Signed one by one, the approval stays when the deposit fails. In a batch, neithe
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
-const send = (
+export const send = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
   from: Address.Address,
 ) =>
@@ -92,9 +108,9 @@ A payment is open in the wallet, the app asks for another chain, and then the pe
 | Rabby 0.94.21, Ambire 7.3.2 | at once | sent on its own chain |
 | Rainbow 1.6.3 | at once | sent on the other chain: Rainbow does not read the chain it names |
 
-A [`Signer`](/reference/signer/wallet/#behavior) does not move the wallet then. The next signature for another chain
-fails with `SignerError` `RequestPending`, and so does `Connection.switchChain`. Tell the person to answer the
-request that waits, or to close it.
+While the payment is open, ethect [does not ask the wallet to change chain](/reference/signer/wallet/#behavior). A
+signature for the other chain fails with `SignerError` `RequestPending`, and so does `Connection.switchChain`. Tell
+the person to answer the request that waits, or to close it.
 
 :::caution[Do not tell them to load the page again]
 The wallet keeps the payment, and the new page does not know of it. Its next signature may change the chain of
@@ -193,6 +209,7 @@ What each extension did when ethect ran against it in a browser:
 
 ## Next
 
-- [Test a page in a real browser](/guides/browser-wallet/): a wallet that answers `like` one of these
-- [Profiles of `TestWallet`](/reference/testing/profiles/): the source that each one was read in
+- [Test a page in a real browser](/guides/browser-wallet/): a test wallet that answers `like` one of these
+- [What a test wallet does not replay](/reference/testing/profiles/#play-its-user): the refusal of a call that reverts,
+  for which `approve` says no, and the `TxLost` of MetaMask
 - [The answers of a wallet](/reference/signer/wallet/#errors): which failure each code gives
