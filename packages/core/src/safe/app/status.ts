@@ -28,7 +28,7 @@ import { SafeAppError } from "../../internal/safeAppError.ts";
 import { pauses } from "../waiting.ts";
 import type * as Safe from "../Safe.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { info, transaction, type Transaction } from "./answers.ts";
+import { identity, transaction, type Transaction } from "./answers.ts";
 import { Transport } from "../../transport/service.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { node } from "./node.ts";
@@ -101,7 +101,7 @@ const idOf = (pending: Tx.Pending) =>
 
 /** The same, once it is found to be of the Safe around the page. */
 const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeApp> =>
-  Effect.flatMap(info, ({ address, chainId }) =>
+  Effect.flatMap(identity, ({ address, chainId }) =>
     pending.from === address && pending.chainId === chainId
       ? Effect.succeed(idOf(pending))
       : Effect.fail(

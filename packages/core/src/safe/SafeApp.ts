@@ -163,7 +163,9 @@ const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }
           message: `This can be signed by nobody: ${message}`,
         }),
     ),
-    Effect.flatMap((hash) => Effect.flatMap(info, (safe) => Answers.signed(hashOf(safe, hash)))),
+    Effect.flatMap((hash) =>
+      Effect.flatMap(Answers.identity, (safe) => Answers.signed(hashOf(safe, hash))),
+    ),
   );
 
 /**

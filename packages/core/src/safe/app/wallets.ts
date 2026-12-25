@@ -16,7 +16,7 @@
 import { Effect, Exit, Layer, type Scope, Stream } from "effect";
 import { SignerError } from "../../signer/errors.ts";
 import { type Wallet, Wallets } from "../../wallets/service.ts";
-import { info } from "./answers.ts";
+import { identity } from "./answers.ts";
 import * as Provider from "./provider.ts";
 import { type Around, SafeApp } from "./service.ts";
 
@@ -30,7 +30,7 @@ export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallet
     const context = yield* Effect.context<SafeApp | Scope.Scope>();
     // One provider for the page, made again only when it could not be.
     const provider = yield* Effect.cachedWithTTL(
-      Effect.provideContext(Effect.flatMap(info, Provider.make), context),
+      Effect.provideContext(Effect.flatMap(identity, Provider.make), context),
       (exit) => (Exit.isSuccess(exit) ? "Infinity" : 0),
     );
     const safe: Wallet = {

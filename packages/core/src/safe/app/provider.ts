@@ -57,8 +57,7 @@ import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
 import { isOver } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
-import type * as Safe from "../Safe.ts";
-import { asking, signed } from "./answers.ts";
+import { asking, type Identity, signed } from "./answers.ts";
 import { node } from "./node.ts";
 import { SafeApp } from "./service.ts";
 import { patiently, persistently } from "./status.ts";
@@ -137,7 +136,7 @@ const unsure: Refusal = {
 
 /** A wallet over the Safe, until the scope closes. */
 export const make: (
-  safe: Safe.Info,
+  safe: Identity,
 ) => Effect.Effect<Eip1193.Provider, never, SafeApp | Scope.Scope> = Effect.fnUntraced(
   function* (safe) {
     const page = yield* node;
