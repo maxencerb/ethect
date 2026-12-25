@@ -256,8 +256,8 @@ export const status = {
 } as const;
 
 export const closing = {
-  title: "Read your first block.",
-  text: "Start a local Anvil node, read a balance and send your first transaction.",
+  title: "Read your first balance.",
+  text: "Read it from Ethereum in two minutes, then send a transaction on a node of your own.",
 };
 
 export const agentPrompt = (
