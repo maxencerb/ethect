@@ -3,37 +3,31 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import { programs } from "../harness/page.ts";
 import * as Service from "../harness/safeService.ts";
-import { alice, nobody } from "../safe/owners.ts";
+import { alice, nobody } from "./owners.ts";
 
-// `server.ts` of the guide `guides/send-from-a-safe`, as the page has it, between a queue that asks it
-// and Safe's service, played in memory.
+// `server.ts` of `reference/safe/queue`, taken from the page, between a queue that asks it and Safe's
+// service, played in memory.
 
 const QUEUE = "https://api.safe.global/queue";
 const TRANSACTIONS = "/api/v1/multisig-transactions";
 
-async function safeQueue(request: Request, apiKey: string): Promise<Response> {
-  const { pathname, search } = new URL(request.url);
-  const path = pathname.replace(/^\/safe/, "");
-  if (!path.startsWith(TRANSACTIONS)) return new Response(null, { status: 404 });
-  const answer = await fetch(`${QUEUE}${path}${search}`, {
-    method: request.method,
-    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-    ...(request.method === "POST" && { body: await request.text() }),
-  });
-  const reset = answer.headers.get("x-ratelimit-reset");
-  return new Response(answer.body, {
-    status: answer.status,
-    headers: reset === null ? {} : { "x-ratelimit-reset": reset },
-  });
-}
+const { safeQueue } = await Effect.runPromise(
+  Effect.scoped(
+    programs<{ readonly safeQueue: (request: Request, apiKey: string) => Promise<Response> }>(
+      "reference/safe/queue",
+      ["server.ts"],
+    ),
+  ),
+);
 
 const safe = `0x${"5a".repeat(20)}` as Address.Address;
 const zero = `0x${"00".repeat(20)}` as Address.Address;
 
 afterEach(() => void vi.unstubAllGlobals());
 
-describe("guides/send-from-a-safe, server.ts", () => {
+describe("reference/safe/queue, server.ts", () => {
   it.effect("adds the key to what a page asks, and lets nothing else through", () =>
     Effect.gen(function* () {
       const service = Service.make([alice.address]);
