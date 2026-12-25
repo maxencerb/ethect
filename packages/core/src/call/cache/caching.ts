@@ -1,15 +1,15 @@
 /**
  * How a program keeps answers, and its hands on what is kept: `Call.caching`, `Call.rule`,
- * `Call.cacheOf`, `Call.keyOf`. Each is dropped from a program that does not use it.
+ * `Call.forget`, `Call.cacheOf`, `Call.cacheKey`. Each is dropped from a program that does not use
+ * it.
  */
 import {
   type Cache,
   Cause,
   Clock,
-  Context,
   Duration,
   Effect,
-  Exit,
+  type Fiber,
   Layer,
   Result,
   type Scope,
@@ -24,20 +24,31 @@ import { merge } from "../../internal/merge.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import { Keeping } from "../../transport/keeping.ts";
 import * as Transport from "../../transport/service.ts";
 import type { Reader as ReaderOf, ReadOptions, Request, View } from "../Call.ts";
 import { Options } from "../read.ts";
 import { Reader } from "../Reader.ts";
 import {
+  ages,
   Caching as Configured,
   type Configuration,
-  ends,
   type FunctionCaching,
   type Keep,
   registry,
   type Store,
 } from "./configuration.ts";
-import { isForever, keyOf as keyIn, memoryOf, ruled, ruleOf } from "./memory.ts";
+import {
+  cached,
+  isForever,
+  isSettled,
+  keeps,
+  keyOf as keyIn,
+  lifeOf,
+  memoryOf,
+  ruleOf,
+  transportOf,
+} from "./memory.ts";
 
 /**
  * The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching`
@@ -69,7 +80,8 @@ export interface Caching<E = never, R = never> {
    */
   readonly shared?: boolean | undefined;
   /**
-   * Where answers also go, behind the memory and in front of the node. Made when the layer is
+   * Where answers also go, behind the memory and in front of the node:
+   * `KeyValueStore.KeyValueStore` of Effect, or functions of your own. Made when the layer is
    * built: the layer needs what it needs. Default: the memory only.
    */
   readonly store?: Effect.Effect<Store, E, R> | undefined;
@@ -98,63 +110,90 @@ export const rule = <A, E, F>(
   caching: FunctionCaching<A, Fn.Failure<E, F>> | false,
 ): Rule => ({ fn, caching: caching as FunctionCaching<never, never> | false });
 
-const made = (said: Omit<Configuration, "registry" | "keep">) =>
-  Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined });
+const made = (said: Omit<Configuration, "registry" | "keep" | "remove">) =>
+  Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined, remove: undefined });
 
-/** A store's step, which gives nothing when it failed or died, unless it was interrupted. */
-const survived = <A>(step: Effect.Effect<A, unknown>) =>
-  Effect.catchCause(step, (cause) =>
-    Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.undefined,
+/**
+ * A store's step, which gives nothing when it failed, died or took more than a second, unless it
+ * was interrupted. A second is far above what a store takes, and what a reader waits for one that
+ * hangs.
+ */
+const survived = <A>(step: () => Effect.Effect<A, unknown>) =>
+  Effect.catchCause(Effect.timeout(Effect.suspend(step), "1 second"), (cause) =>
+    Cause.hasInterrupts(cause) ? Effect.failCause(cause as Cause.Cause<never>) : Effect.undefined,
   );
 
 /**
- * The store in a lookup: asked first unless the read is fresh, and what the node answers
- * written to it for the rule's time, when it is above 0. A store that fails or dies is a miss,
- * and a write that fails or dies is ignored. Bytes that do not decode are a miss.
+ * The reads that ask the node and will write a store, by their lookup's fiber, with the key they
+ * write. One that is no longer there when it is answered was forgotten meanwhile, and writes
+ * nothing.
+ */
+type Writing = Map<Fiber.Fiber<unknown, unknown>, string>;
+
+/**
+ * The store in a lookup: asked first unless the read is fresh, and what the node answers written to
+ * it for the rule's time, when it is above 0. A store that fails, dies or hangs is a miss, and such
+ * a write is ignored. Bytes that do not decode are a miss.
  *
- * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule
- * of this read, and kept in memory for what is left: how long the store held it, and the rule it
- * was written under, do not matter. A value with no time is a miss.
+ * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule of
+ * this read, and kept in memory for what is left: how long the store held it, and the rule it was
+ * written under, do not matter. A value with no time is a miss, and so is one of a time to come.
  */
 const keeping =
-  (store: Store): Keep =>
+  (store: Store, writing: Writing): Keep =>
   ({ memory, key, fresh }, node, decode, rule, fiber) => {
     // a rule that keeps nothing asks no store
-    if (
-      rule === undefined ||
-      (typeof rule !== "function" && Duration.isZero(Duration.fromInputUnsafe(rule)))
-    )
-      return undefined;
+    if (!keeps(rule)) return undefined;
     const where = `${memory.chainId}:${key}`;
     const now = () => fiber.getRef(Clock.Clock).currentTimeMillisUnsafe();
-    const lasting = (value: unknown) => Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
     const asked = Effect.suspend(() => {
       const at = now();
-      return Effect.flatMap(node, (bytes) =>
+      ages.set(fiber, { at });
+      writing.set(fiber, where);
+      const answered = Effect.flatMap(node, (bytes) =>
         Effect.flatMap(Effect.fromResult(decode(bytes)), (value) => {
-          const time = lasting(value);
-          return Duration.isZero(time)
-            ? Effect.succeed(value)
-            : Effect.as(
-                survived(Effect.suspend(() => store.set(where, `${at}:${bytes}`, time))),
-                value,
-              );
+          const life = lifeOf(rule, value);
+          return Effect.withFiber((current) =>
+            // nobody could say of which chain the answer is: it is given, and not kept
+            life === 0 || !writing.has(fiber) || current.getRef(Keeping)?.doubted
+              ? Effect.succeed(value)
+              : Effect.as(
+                  survived(() => store.set(where, `${at}:${bytes}`, Duration.millis(life))),
+                  value,
+                ),
+          );
         }),
       );
+      return Effect.onExit(answered, () => {
+        writing.delete(fiber);
+        return Effect.void;
+      });
     });
     if (fresh) return asked;
-    return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (held) => {
-      const [, at, bytes] = /^([\d.]+):(0x.*)$/.exec(held ?? "") ?? [];
-      if (bytes === undefined) return asked;
-      const found = decode(bytes as Hex.Hex);
-      if (Result.isFailure(found)) return asked;
-      const until = Number(at) + Duration.toMillis(lasting(found.success));
-      // too old for the rule of this read
-      if (until <= now()) return asked;
-      if (until < Infinity) ends.set(fiber, until);
-      return Effect.succeed(found.success);
-    });
+    return Effect.flatMap(
+      survived(() => store.get(where)),
+      (held) => {
+        const [, at, bytes] = /^(\d+):(0x.*)$/.exec(held ?? "") ?? [];
+        // an answer of a time to come: a clock was wrong, there or here, and its age is not known
+        if (bytes === undefined || !(Number(at) <= now())) return asked;
+        const found = decode(bytes as Hex.Hex);
+        if (Result.isFailure(found)) return asked;
+        // too old for the rule of this read
+        if (Number(at) + lifeOf(rule, found.success) <= now()) return asked;
+        ages.set(fiber, { at: Number(at) });
+        return Effect.succeed(found.success);
+      },
+    );
   };
+
+/** The store in `Call.forget`: the key deleted, and written by no read already on its way. */
+const removing =
+  (store: Store, writing: Writing) =>
+  (where: string): Effect.Effect<unknown> =>
+    survived(() => {
+      for (const [fiber, key] of writing) if (key === where) writing.delete(fiber);
+      return store.remove?.(where) ?? Effect.void;
+    });
 
 /**
  * Layer: how the program keeps answers, whatever its reader. It goes beside the reader's. Its
@@ -191,11 +230,13 @@ export const caching: {
   const { store } = options;
   if (store === undefined) return made(said);
   const kept = registry();
+  const writing: Writing = new Map();
   return Layer.effect(Configured)(
     Effect.map(store, (given): Configuration => ({
       ...said,
       registry: kept,
-      keep: keeping(given),
+      keep: keeping(given, writing),
+      remove: removing(given, writing),
     })),
   );
 }) as never;
@@ -203,8 +244,8 @@ export const caching: {
 /**
  * Gives the memory of a function for the transport, as Effect's `Cache`: the one of its chain, or
  * its own on a local chain, under `shared: false` or given for no chain. `Cache.set`, `invalidate`,
- * `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys `Call.keyOf` gives. Made if
- * it is not yet. `Cache.get` on it reads what is not kept, at the latest block for a key without
+ * `invalidateWhen`, `refresh`, `size`, `keys` work on it, with the keys `Call.cacheKey` gives. Made
+ * if it is not yet. `Cache.get` on it reads what is not kept, at the latest block for a key without
  * one: it needs the transport and the reader. A revert is kept as the node gave it, a
  * `Revert.Unknown`: a read of the function decodes it with the errors of its own contract,
  * `Cache.get` gives it as it is. Under a rule that keeps nothing, `Cache.set` keeps nothing either.
@@ -230,11 +271,7 @@ export const cacheOf = <A, E, F>(
   Transport.Transport
 > =>
   Effect.withFiber((fiber) => {
-    const memory = memoryOf(
-      fiber.getRef(Configured),
-      Context.getUnsafe(fiber.context as Context.Context<Transport.Transport>, Transport.Transport),
-      fn,
-    );
+    const memory = memoryOf(fiber.getRef(Configured), transportOf(fiber), fn);
     // a key no read gave is read through the reader of whoever asks
     memory.unasked ??= (key) =>
       Effect.map(Reader, (reader) => ({
@@ -254,7 +291,8 @@ export const cacheOf = <A, E, F>(
  */
 const requestOf = (blockless: boolean, key: string, weight: bigint | undefined): Request => {
   const parts = key.split(":");
-  const block = blockless ? "latest" : parts.shift()!;
+  // a wallet given for no chain keeps nothing for good, and `Call.cacheKey` gives its keys no block
+  const block = blockless || parts[0]!.length === 42 ? "latest" : parts.shift()!;
   const [to, data, from] = parts as [Address.Address, Hex.Hex, Address.Address?];
   return {
     to,
@@ -285,23 +323,75 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
  * RPC       none
  * ```
  */
-export const keyOf = <A, E, F>(
+export const cacheKey = <A, E, F>(
   call: View<A, E, F>,
   options?: ReadOptions,
 ): Effect.Effect<string, AbiError | F> =>
   Effect.withFiber((fiber) => {
-    const said = merge(fiber.getRef(Options), options);
-    const encoded = Internal.encode(call);
-    if (Result.isFailure(encoded)) return Effect.fail(unwrap(encoded.failure) as AbiError | F);
     const { timeToLive } = ruleOf(fiber.getRef(Configured), call.data.fn);
-    const { from } = said;
-    return Effect.succeed(
-      keyIn(isForever(timeToLive), {
-        to: call.to,
-        data: encoded.success.data,
-        block: said.block ?? "latest",
-        ...(from !== undefined && { from }),
-        batch: false,
-      }),
+    return Effect.map(requestIn(fiber, call, options), (request) =>
+      keyIn(isForever(timeToLive), request),
     );
   });
+
+/** What a read of a call asks where it is run: with what is piped around. */
+const requestIn = <A, E, F>(
+  fiber: Fiber.Fiber<unknown, unknown>,
+  call: View<A, E, F>,
+  options: ReadOptions | undefined,
+): Effect.Effect<Request, AbiError | F> => {
+  const { block = "latest", from } = merge(fiber.getRef(Options), options);
+  const encoded = Internal.encode(call);
+  return Result.isFailure(encoded)
+    ? Effect.fail(unwrap(encoded.failure) as AbiError | F)
+    : Effect.succeed({
+        to: call.to,
+        data: encoded.success.data,
+        block,
+        ...(from !== undefined && { from }),
+        batch: false,
+      });
+};
+
+/**
+ * Drops what a read kept, where the next read of the program looks: in the memory of its function,
+ * in the store of its `Call.caching` when it can delete, and in what `Call.hydrate` gave. The next
+ * read asks the node. A read already on its way is answered as it would have been, and its answer
+ * is not kept: it may be from before the write.
+ *
+ * The answer dropped is the one of this call, at the block given, else the one piped around, else
+ * `"latest"`, and with the same sender. Name the function the program reads with: one made by
+ * `Fn.rules` or `Contract.rules` has a memory of its own. Another process keeps what its memory
+ * has. A function that keeps nothing has nothing to drop.
+ *
+ * ```ts
+ * yield* Tx.send(token.approve(spender, amount))
+ * yield* Call.forget(token.allowance(me, spender))
+ * ```
+ *
+ * ```text
+ * service   Transport
+ * RPC       none
+ * ```
+ */
+export const forget = <A, E, F>(
+  call: View<A, E, F>,
+  options?: ReadOptions,
+): Effect.Effect<void, AbiError | F, Transport.Transport> =>
+  Effect.withFiber((fiber) =>
+    Effect.flatMap(requestIn(fiber, call, options), (request) => {
+      const { fn } = call.data;
+      const configuration = fiber.getRef(Configured);
+      if (!cached(configuration, fn, isSettled(request.block))) return Effect.void;
+      const memory = memoryOf(configuration, transportOf(fiber), fn);
+      const key = keyIn(memory.blockless, request);
+      const forgotten = memory.forget(key);
+      if (memory.chainId === undefined) return forgotten;
+      const where = `${memory.chainId}:${key}`;
+      const { registry } = configuration;
+      const remove = ruleOf(configuration, fn).store ? configuration.remove : undefined;
+      registry.hydrated?.entries.delete(where);
+      // the store first: a read made meanwhile finds it there, and is dropped with the memory
+      return remove === undefined ? forgotten : Effect.andThen(remove(where), forgotten);
+    }),
+  );

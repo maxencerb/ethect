@@ -66,6 +66,9 @@ const SET_TEXT_BY_NAME = "0xc7279f88";
 /** ERC-165: `text(bytes32,string)`, which a resolver of ENSv1 that keeps text records has. */
 const TEXT_BY_NODE = "0x59d1d43c";
 
+/** ERC-165: `resolve(bytes,bytes)` of ENSIP-10, which one that answers for names under another has. */
+const WILDCARD = "0x9061b923";
+
 /** How many relays are followed, one after the other. */
 const MAX_RELAYS = 4;
 
@@ -135,21 +138,27 @@ export const resolverOf = (
       ens.read({ to: ens.resolver, data: Universal.findResolver(encoded) }),
     );
     let address = Option.map(found, ({ resolver }) => resolver);
+    // how far in the name the one that has a resolver starts: past the first byte, it is a parent
+    const parents = Option.exists(found, ({ offset }) => offset > 0n);
     for (let relays = 0; ; relays++) {
       if (Option.isNone(address) || isZero(address.value)) return Option.none();
       const to = address.value;
-      const [behind, takesName, takesNode, several] = yield* Effect.all(
+      const [behind, takesName, takesNode, several, answers] = yield* Effect.all(
         [
           asked({ to, data: Universal.getResolver(encoded) }),
           has(to, SET_TEXT_BY_NAME),
           has(to, TEXT_BY_NODE),
           // most that have it do not say so by ERC-165: it is called, with nothing to do
           asked({ to, data: Universal.multicall([]) }),
+          // of what a relay gives, the relay has seen to it
+          parents && relays === 0 ? has(to, WILDCARD) : Effect.succeed(true),
         ],
         { concurrency: "unbounded" },
       );
       // the address of a resolver on another chain is none on this one
       if (Option.isNone(behind) || behind.value.offchain || relays === MAX_RELAYS) {
+        // it would take a record of this name, and the Universal Resolver would not ask it for one
+        if (!answers) return Option.none();
         const takes = takesName ? "name" : takesNode ? "node" : "nothing";
         return Option.some<Resolver>({ address: to, takes, multicall: Option.isSome(several) });
       }

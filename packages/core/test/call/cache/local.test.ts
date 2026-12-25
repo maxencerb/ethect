@@ -91,7 +91,7 @@ describe("a local chain, as anvil", () => {
   it.effect("takes no entry of Call.hydrate: its node is asked", () =>
     Effect.gen(function* () {
       // an entry under the chain id and the key, as a server of a chain that is not local sends
-      const key = yield* Call.keyOf(read);
+      const key = yield* Call.cacheKey(read);
       const entry = { [`${anvil.id}:${key}`]: { answer: FakeNode.word(6) } };
       const browser = started(anvil, 18);
       const value = yield* Effect.andThen(Call.hydrate(wire(entry)), read).pipe(

@@ -10,7 +10,7 @@ export const runs = [
     name: "First run",
     sent: [0, 1, 2, 3],
     caption:
-      "Memory starts empty. The batching reader sends all four calls to Multicall3. The program keeps decimals and symbol for good and the price for one minute.",
+      "Memory starts empty. The batching reader sends all four calls to Multicall3. The program keeps decimals for good, symbol for a day and the price for one minute.",
   },
   {
     name: "Next run",

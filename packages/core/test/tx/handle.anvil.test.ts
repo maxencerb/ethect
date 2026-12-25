@@ -636,6 +636,45 @@ anvil("Tx.wait: calls that share their transaction with those of others", (it) =
       assert.deepStrictEqual(error.receipts, [{ ...receipt, logs: [receipt.logs[1]!] }]);
     }).pipe(quickly),
   );
+
+  it.effect("a receipt the signer has read is not asked for again", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const requests = Counting.make();
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "Included", hashes, receipts: [receipt], logs }),
+      });
+      assert.deepStrictEqual(yield* Tx.wait(handle).pipe(signer.provide, requests.provide), [
+        { ...receipt, logs: [receipt.logs[1]!] },
+      ]);
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 0);
+    }).pipe(quickly),
+  );
+
+  it.effect("it is once the chain is deeper: a reorg may have put the calls in another block", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const requests = Counting.make();
+      const taken = { ...receipt, blockHash: `0x${"ab".repeat(32)}` } as const;
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "Included", hashes, receipts: [taken], logs }),
+      });
+      const waiting = yield* Effect.forkChild(
+        Tx.wait(handle, { confirmations: 2 }).pipe(signer.provide, requests.provide),
+      );
+      yield* eventually(() => requests.count("eth_blockNumber") > 0);
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 0);
+      yield* Chain.mine();
+      // the wait goes on with what the node says then, and ends at the next look
+      yield* eventually(() => requests.count("eth_getTransactionReceipt") > 0);
+      yield* Chain.mine();
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [
+        { ...receipt, logs: [receipt.logs[1]!] },
+      ]);
+    }).pipe(quickly),
+  );
 });
 
 anvil("Tx.wait: what a signer says of a revert", (it) => {

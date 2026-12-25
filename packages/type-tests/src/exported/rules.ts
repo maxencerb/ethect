@@ -1,7 +1,7 @@
 /**
  * How long an answer holds: `cache` on a definition, `Fn.rules` and `Contract.rules`, the read
  * options `fresh` and `cache`, and the program's `Call.caching`, `Call.rule`, `Call.cacheOf`,
- * `Call.keyOf`. The tabs of the design "Calls as effects", sections rules, cases, kept and
+ * `Call.cacheKey`, `Call.forget`. The tabs of the design "Calls as effects", sections rules, cases, kept and
  * config, as written, in a program that emits its declarations; then what is refused, and
  * generic wrappers of each.
  */
@@ -24,6 +24,8 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { BigDecimal, Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { Redis } from "effect/persistence/Redis";
 import { expectType, type Same } from "../assert.js";
 
 declare const USDC: Address.Address;
@@ -259,10 +261,10 @@ export const seed = Effect.gen(function* () {
     Effect.gen(function* () {
       const token = Erc20(listed.address);
       // The key of a call: the call itself says it.
-      yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.decimals);
-      yield* Cache.set(tickers, yield* Call.keyOf(token.symbol()), listed.symbol);
+      yield* Cache.set(units, yield* Call.cacheKey(token.decimals()), listed.decimals);
+      yield* Cache.set(tickers, yield* Call.cacheKey(token.symbol()), listed.symbol);
       // @ts-expect-error the cache of `decimals` holds numbers
-      yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.symbol);
+      yield* Cache.set(units, yield* Call.cacheKey(token.decimals()), listed.symbol);
     }),
   );
 });
@@ -272,7 +274,7 @@ expectType<Same<Effect.Services<typeof seed>, Transport.Transport>>();
 // Or dropped, or counted.
 export const forget = Effect.gen(function* () {
   const allowances = yield* Call.cacheOf(Token.allowance);
-  yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(USDC).allowance(me, MORPHO)));
+  yield* Cache.invalidate(allowances, yield* Call.cacheKey(Token(USDC).allowance(me, MORPHO)));
   return yield* Cache.size(allowances);
 });
 
@@ -329,11 +331,7 @@ declare const kv: Kv;
 
 // Kept across restarts, as long as each rule says. KV expires nothing sooner than 60 s.
 const Persistent = Effect.succeed<Call.Store>({
-  get: (key) =>
-    Effect.map(
-      Effect.tryPromise(() => kv.get(key)),
-      (value) => value ?? undefined,
-    ),
+  get: (key) => Effect.tryPromise(() => kv.get(key)),
   set: (key, value, timeToLive) =>
     Effect.tryPromise(() =>
       kv.put(
@@ -357,32 +355,26 @@ export const Persisted = Layer.merge(
 expectType<Same<typeof Persisted, Layer.Layer<Transport.Transport | Call.Reader>>>();
 
 // === config: redis.ts ==========================================================================
-/** A store that is a service of the program, shared by its processes. */
-class Redis extends Context.Service<
-  Redis,
-  {
-    readonly get: (key: string) => Effect.Effect<string | null>;
-    readonly set: (key: string, value: string, seconds?: number) => Effect.Effect<void>;
-  }
->()("app/Redis") {}
-
-// Layer<never, never, Redis>: what the store needs, the layer needs.
+// A store that is a service of the program, shared by its processes. What it needs, the layer needs.
 export const Shared = Call.caching({
-  store: Effect.gen(function* () {
-    const redis = yield* Redis;
-    const store: Call.Store = {
-      get: (key) => Effect.map(redis.get(key), (value) => value ?? undefined),
-      set: (key, value, timeToLive) =>
-        redis.set(
-          key,
-          value,
-          Duration.isFinite(timeToLive) ? Duration.toSeconds(timeToLive) : undefined,
-        ),
-    };
-    return store;
-  }),
+  store: Effect.map(Redis, (redis): Call.Store => ({
+    get: (key) => redis.send<string | null>("GET", key),
+    set: (key, value, timeToLive) =>
+      Duration.isFinite(timeToLive)
+        ? redis.send("SET", key, value, "PX", `${Math.ceil(Duration.toMillis(timeToLive))}`)
+        : redis.send("SET", key, value),
+  })),
 });
 expectType<Same<typeof Shared, Layer.Layer<never, never, Redis>>>();
+
+// === config: table.ts ==========================================================================
+// The KeyValueStore of Effect, as it is or under a prefix.
+export const Kept = Call.caching({ store: KeyValueStore.KeyValueStore });
+expectType<Same<typeof Kept, Layer.Layer<never, never, KeyValueStore.KeyValueStore>>>();
+export const KeptApart = Call.caching({
+  store: Effect.map(KeyValueStore.KeyValueStore, KeyValueStore.prefix("fork:")),
+});
+expectType<Same<typeof KeptApart, Layer.Layer<never, never, KeyValueStore.KeyValueStore>>>();
 
 // === config: read.ts ===========================================================================
 // One read past the cache: asked, and kept nowhere.
@@ -475,7 +467,7 @@ export const caught = Effect.flatMap(Call.cacheOf(Guarded.decimals), (units) =>
   ),
 );
 
-export const key = Call.keyOf(Erc20(USDC).decimals(), { block: 12n });
+export const key = Call.cacheKey(Erc20(USDC).decimals(), { block: 12n });
 expectType<Same<Effect.Services<typeof key>, never>>();
 
 // === generic wrappers: what a library of the program's own exports ============================
@@ -502,7 +494,10 @@ export const ruledByAnswer = <F>(fn: Fn.Fn<"count", [], bigint, never, "view", F
 export const ruleFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view" | "pure", F>) =>
   Call.rule(fn, { timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 hour" : 0) });
 export const cacheFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view", F>) => Call.cacheOf(fn);
-export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.keyOf(call, { block: "safe" });
+export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.cacheKey(call, { block: "safe" });
+export const forgetFor = <A, E, F>(call: Call.View<A, E, F>) => Call.forget(call);
+export const forgotten = Call.forget(Erc20(USDC).balanceOf(me), { block: "safe" });
+expectType<Same<typeof forgotten, Effect.Effect<void, AbiError.AbiError, Transport.Transport>>>();
 export const cachingWith = <E, R>(store: Effect.Effect<Call.Store, E, R>) =>
   Call.caching({ store, capacity: 10 });
 // A contract whose functions are not known takes no rule by name: only `{}`.

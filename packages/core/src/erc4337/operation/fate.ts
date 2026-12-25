@@ -45,8 +45,8 @@ export interface Given {
   readonly nonce?: bigint | undefined;
   readonly hash: Hash.Hash;
   /**
-   * Where to look for it: the last block before it was given, or the last one looked at. Left out,
-   * the last one there is.
+   * Where to look for it: the last block before it was given, or the last one there was at the first
+   * look. Left out, the last one there is.
    */
   readonly since?: bigint | undefined;
   /** Whether it carries the factory of its account. */
@@ -68,11 +68,12 @@ export interface Unread {
 }
 
 export type Fate =
-  /**
-   * `seen`: no block up to that one says that it ran, or what used its nonce. `unread`: the node did
-   * not say it, so it may be in a block.
-   */
-  | { readonly _tag: "open"; readonly seen?: bigint; readonly unread?: Unread }
+  /** `next`: where to look for it the next time. `unread`: the node did not say, so it may have run. */
+  | {
+      readonly _tag: "open";
+      readonly next?: Pick<Given, "since" | "reaches">;
+      readonly unread?: Unread;
+    }
   /**
    * Its account is there without it, and not for long: it is refused, and runs all the same if a
    * reorganization takes that away.
@@ -101,8 +102,16 @@ const REORGANIZED = 64n;
  */
 export const FURTHER: ReadonlyArray<bigint> = [REORGANIZED, 1_000n, 10_000n];
 
-/** What says nothing of the question: the node is over a limit, or broken. */
-const passing: ReadonlySet<string> = new Set(["RateLimited", "LimitExceeded", "InternalError"]);
+/**
+ * What says nothing of the question: the node is over a limit, broken, or gives -32000, the code of
+ * "query timeout exceeded" and of "header not found".
+ */
+const passing: ReadonlySet<string> = new Set([
+  "RateLimited",
+  "LimitExceeded",
+  "InternalError",
+  "InvalidInput",
+]);
 
 /** Whether a node refuses to look for the logs, and would the next time: it takes fewer blocks. */
 const isRefused = (why: Error): boolean =>
@@ -173,6 +182,10 @@ const deployedBy: (given: Given, at: bigint) => Effect.Effect<Fate, Error, Trans
 /**
  * What ran it, or used its nonce, as the logs say. `at`: the block its nonce was read at, when one
  * was said. A node that does not answer proves nothing: the bundler may still say it.
+ *
+ * A nonce that is used was used below, and logs that do not say by whom are late: the next look is
+ * for the same blocks. Of a hash alone nobody knows whether it ran. It is looked for in the blocks
+ * that came since, once it is in none of the others.
  */
 const usedBy = Effect.fnUntraced(function* (
   given: Given,
@@ -182,18 +195,16 @@ const usedBy = Effect.fnUntraced(function* (
   const head = at === undefined ? yield* Effect.result(ask(blockNumber())) : Result.succeed(at);
   if (Result.isFailure(head)) return unread(blockNumber.method, head.failure);
   const { since = head.success, reaches = [REORGANIZED] } = given;
-  for (const [index, reach] of reaches.entries()) {
+  const next = { since, reaches };
+  for (const reach of reaches) {
     const told = yield* Effect.result(toldBy(RAN, given, since - reach));
-    if (Result.isFailure(told)) {
-      const fate = unread(getLogs.method, told.failure);
-      // it looked through as many blocks as it takes: the next look starts from there
-      return index > 0 && isRefused(told.failure) ? { ...fate, seen: head.success } : fate;
-    }
+    if (Result.isFailure(told)) return { ...unread(getLogs.method, told.failure), next };
     if (told.success !== undefined) return told.success;
     // nothing is below the first block
     if (since <= reach) break;
   }
-  return { _tag: "open", seen: head.success };
+  const isUsed = given.nonce !== undefined;
+  return { _tag: "open", next: isUsed ? next : { since: head.success, reaches: [REORGANIZED] } };
 });
 
 export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> =
