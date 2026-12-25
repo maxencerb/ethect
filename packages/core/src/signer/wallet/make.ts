@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, type Scope } from "effect";
+import { Effect, type Scope } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { layer as eip1193 } from "../../transport/provider.ts";
+import { requests } from "../../transport/requests.ts";
 import { Transport } from "../../transport/service.ts";
 import { irreplaceable } from "../irreplaceable.ts";
 import type { Both, Signer } from "../service.ts";
@@ -25,8 +25,7 @@ const linked = (
   told?: Chain.Told,
 ) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(eip1193(provider));
-    const wallet: Link = Effect.provideService(Transport, Context.get(context, Transport));
+    const wallet: Link = Effect.provideService(Transport, requests(provider));
     const chain = yield* Chain.make(wallet, onWrongChain, told);
     const accounts = wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts")));
     return { wallet, chain, accounts };
