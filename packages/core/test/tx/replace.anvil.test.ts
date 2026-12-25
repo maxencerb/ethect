@@ -114,6 +114,7 @@ anvil("Tx.speedUp", (it) => {
       assert(first._tag === "Transactions");
       yield* Tx.speedUp(first);
       const clock = aheadOfTime();
+      const counts = requests.count("eth_getTransactionCount");
       const waiting = yield* Effect.forkChild(
         Effect.exit(Tx.wait(first).pipe(quickly, clock.provide)),
       );
@@ -130,11 +131,13 @@ anvil("Tx.speedUp", (it) => {
           );
         }
       });
+      // it knows of the last block: one that comes before that is not a new one
+      yield* eventually(() => requests.count("eth_getTransactionCount") > counts);
       yield* blocks(30);
       assert.isUndefined(waiting.pollUnsafe());
       yield* Tx.submit({ to: bob.address, value: 1n }, { fields: { nonce } });
       // what took its nonce is looked for once it is seen taken for ten seconds
-      yield* blocks(5);
+      yield* blocks(30);
       assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
       assert.strictEqual((yield* balance) - had, 8n);
     }).pipe(Effect.provide(Alice), requests.provide);
