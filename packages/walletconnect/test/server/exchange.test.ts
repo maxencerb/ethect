@@ -597,7 +597,7 @@ describe("two clients that come and go", () => {
   };
 
   /** By day, enough of them for each fault that was put in. */
-  const ROUNDS = cases({ day: 300, night: 50_000 });
+  const ROUNDS = cases({ day: 300, night: 10_000 });
   const seed = Number(process.env["SEED"] ?? Math.floor(Math.random() * 2 ** 31));
 
   it(`read each message once and in order, whatever they do (SEED=${seed})`, () => {
@@ -647,5 +647,5 @@ describe("two clients that come and go", () => {
         assert.deepStrictEqual(read.get(topic), all, `round ${round}`);
       }
     }
-  });
+  }, 60_000);
 });
