@@ -8,7 +8,7 @@
  *                    gives it the same bytes again first
  *                    its send was cut, and nobody has its handle: it is never given again. The next
  *                    one takes the same nonce, so one of the two runs. When the bundler refuses it
- *                    for the first, it waits for that one, and is given again
+ *                    for the first, it waits for that one, and is prepared again
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
  *   sent             a handle that holds the operation: Tx.wait follows it   operation/pending.ts
@@ -159,7 +159,7 @@ const make = Effect.fnUntraced(function* (
   let doubted: { readonly hash: Hash.Hash; readonly operation: UserOperation } | undefined;
 
   /** The first operation of the account, when its send was cut: the bundler may have it. */
-  let cut: Hash.Hash | undefined;
+  let cut: { readonly hash: Hash.Hash; readonly text: string } | undefined;
 
   /** Gives a first operation in doubt to the bundler again, before it is waited for. */
   const givenFirst = Effect.fnUntraced(function* (hash: Hash.Hash) {
@@ -182,7 +182,15 @@ const make = Effect.fnUntraced(function* (
     Effect.andThen(
       givenFirst(hash),
       settled(
-        { _tag: "Handle", kind: KIND, id: hash, from: address, chainId: bundler.chainId },
+        {
+          _tag: "Handle",
+          kind: KIND,
+          id: hash,
+          from: address,
+          chainId: bundler.chainId,
+          // no lane has the nonce of one that was cut: its text does
+          ...(cut?.hash === hash && { signed: cut.text }),
+        },
         { errors: [] },
         {},
       ),
@@ -216,53 +224,58 @@ const make = Effect.fnUntraced(function* (
     passing?: Lanes.Lane,
   ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
+    /** The one that was cut, whose nonce this one takes. */
+    let before: Hash.Hash | undefined;
     return inTurn((arrival) =>
-      lanes.on(
-        Effect.fnUntraced(function* (lane) {
-          tried = lane;
-          const { operation: unsigned, since } = yield* Effect.all(
-            {
-              operation: prepared({
-                account,
-                calls,
-                nonce: lanes.nonce(lane),
-                arrival,
-                fees: feesOf(given),
-                gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
-                paymaster,
-              }),
-              since: ask(blockNumber()),
-            },
-            { concurrency: "unbounded" },
-          );
-          const operation = yield* sign(account, unsigned);
-          const first = deploys(operation);
-          const text = yield* textOf(operation, entryPoint);
-          const handed = (isBehind: boolean) =>
-            sent(entryPoint, operation, {
+      lanes
+        .on(
+          Effect.fnUntraced(function* (lane) {
+            tried = lane;
+            const { operation: unsigned, since } = yield* Effect.all(
+              {
+                operation: prepared({
+                  account,
+                  calls,
+                  nonce: lanes.nonce(lane),
+                  arrival,
+                  fees: feesOf(given),
+                  gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
+                  paymaster,
+                }),
+                since: ask(blockNumber()),
+              },
+              { concurrency: "unbounded" },
+            );
+            const operation = yield* sign(account, unsigned);
+            const first = deploys(operation);
+            const text = yield* textOf(operation, entryPoint);
+            before = first ? cut?.hash : undefined;
+            const { hash } = yield* sent(entryPoint, operation, {
               since: Effect.succeed(since),
-              isBehind,
+              isBehind: before !== undefined,
               left: ({ hash, doubt, isCut }) => {
                 // it has no lane, and holds no other: the next one is signed with its nonce
-                if (first && isCut) return void (cut = hash);
+                if (first && isCut) return void (cut = { hash, text });
                 if (first) begun(hash);
                 if (first && doubt) doubted = { hash, operation };
                 lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
               },
             });
-          const before = first ? cut : undefined;
-          const { hash } = yield* before === undefined
-            ? handed(false)
-            : Effect.catchIf(
-                handed(true),
-                (error) => error._tag === "UserOperationRefused" && isSpent(error),
-                () => Effect.andThen(ended(before), handed(false)),
-              );
-          return handleOf(hash, text, address, bundler.chainId);
-        }),
-        passing,
-      ),
+            return handleOf(hash, text, address, bundler.chainId);
+          }),
+          passing,
+        )
+        .pipe(
+          Effect.catchIf(
+            (error) =>
+              before !== undefined && error._tag === "UserOperationRefused" && isSpent(error),
+            // the bundler has that one: this one goes again after it
+            () => Effect.sync(() => begun(before!)),
+          ),
+        ),
     ).pipe(
+      // the bundler may have lost it: the next send asks, with the same nonce again
+      Effect.tapError(() => Effect.sync(() => before && over(before, false))),
       Effect.catchTag("UserOperationRefused", (refusal) => {
         if (!isSpent(refusal) || tried === undefined) return Effect.fail(refusal);
         lanes.refused(tried);
