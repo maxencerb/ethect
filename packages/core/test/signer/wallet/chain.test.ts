@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
+import { isNight } from "../../harness/night.ts";
 import * as Chain from "../../../src/signer/wallet/chain.ts";
 import {
   alice,
@@ -633,10 +634,11 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       return done === 2 && most === 1;
     });
 
-    // Effect gives another fiber a turn after 2,048 steps of one: that is where it is given up.
+    // Effect gives another fiber a turn after 2,048 steps of one: that is where it is given up. By
+    // day, the steps around it: a permit taken in one step and guarded in the next is lost there.
     it.effect("at each of its first 2,100 steps", () =>
       Effect.gen(function* () {
-        for (let steps = 1; steps <= 2_100; steps++) {
+        for (let steps = isNight ? 1 : 1_980; steps <= 2_100; steps++) {
           const chain = yield* Chain.make(wallet({}), link, "switch");
           const before = Effect.forEach(Array.from({ length: steps }), () => Effect.void);
           const given = yield* Effect.forkChild(Effect.andThen(before, chain.on(1, Effect.never)), {
