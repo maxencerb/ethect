@@ -446,19 +446,6 @@ anvil("A payment is made once", (it) => {
       }),
   );
 
-  /**
-   * Alto: it gives nothing by the hash of an operation, as until a block has it, and says where one
-   * is in its own way.
-   */
-  const inAlto = (says: () => Effect.Effect<unknown, Transport.Error>) =>
-    between((request) => (method, params) => {
-      if (method === "eth_getUserOperationByHash") return Effect.succeed(null);
-      return method === "pimlico_getUserOperationStatus"
-        ? Effect.suspend(says)
-        : request(method, params);
-    });
-  const standing = (status: string) => Effect.succeed({ status, transactionHash: null });
-
   /** A payment of four that waits in a bundler, and what a look at it says, or fails with. */
   const waiting = Effect.fnUntraced(function* (token: Address.Address) {
     const clock = aheadOfTime();
@@ -474,6 +461,46 @@ anvil("A payment is made once", (it) => {
     const twice = Effect.tap(Effect.all([look, look]), () => clock.skip(TWO_MINUTES));
     return { clock, pending, look, twice };
   });
+
+  it.effect(
+    "and not before its bundler said for two minutes, look after look, that it is not there",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        let isThere = false;
+        let isBusy = false;
+        const forgetting = between((request) => (method, params) => {
+          if (method !== "eth_getUserOperationByHash" || isThere) return request(method, params);
+          return isBusy ? answered(-32005, "Too many requests") : Effect.succeed(null);
+        });
+        yield* Effect.gen(function* () {
+          const { look, twice } = yield* waiting(token);
+          const looks = [...(yield* twice)];
+          // no answer proves nothing
+          isBusy = true;
+          looks.push(yield* look);
+          // it is there: the two minutes start again
+          isThere = true;
+          looks.push(yield* look);
+          [isThere, isBusy] = [false, false];
+          looks.push(...(yield* twice), yield* look);
+          assert.deepStrictEqual(looks, [...Array(6).fill("pending"), "UnknownBatch"]);
+        }).pipe(Effect.provide(Mine()), forgetting);
+      }).pipe(Effect.provide(Manual)),
+  );
+
+  /**
+   * Alto: it gives nothing by the hash of an operation, as until a block has it, and says where one
+   * is in its own way.
+   */
+  const inAlto = (says: () => Effect.Effect<unknown, Transport.Error>) =>
+    between((request) => (method, params) => {
+      if (method === "eth_getUserOperationByHash") return Effect.succeed(null);
+      return method === "pimlico_getUserOperationStatus"
+        ? Effect.suspend(says)
+        : request(method, params);
+    });
+  const standing = (status: string) => Effect.succeed({ status, transactionHash: null });
 
   it.effect("and not while Alto has it, which says so in its own way", () =>
     Effect.gen(function* () {

@@ -94,7 +94,7 @@ node again, whatever `when` says.
 
 | The method | Is sent to the same node again |
 | --- | --- |
-| `eth_call`, `eth_get…`, `eth_blockNumber`, `eth_estimateGas` and the others that read, with `net_`, `web3_`, `trace_`, `txpool_`, `debug_trace…` and `debug_getRaw…` | when `when` says so |
+| `eth_call`, `eth_get…`, `eth_blockNumber`, `eth_estimateGas` and the others that read, with `net_`, `web3_`, `trace_`, `txpool_`, `debug_trace…`, `debug_getRaw…`, and [what Alto and Rundler add](/rpc/bundlerrpc/) | when `when` says so |
 | `eth_subscribe`, `eth_newFilter`, `eth_newBlockFilter`, `eth_newPendingTransactionFilter`, `eth_uninstallFilter`, `eth_getFilterChanges` | only when the node refused it for its rate. A lost answer would lose a subscription, or logs |
 | `eth_send…`, `eth_sign…`, `personal_…`, `wallet_…`, `eth_requestAccounts` | never: it may have arrived, and a person may have been asked |
 | a method the library does not know | never: nothing says that it only reads |
