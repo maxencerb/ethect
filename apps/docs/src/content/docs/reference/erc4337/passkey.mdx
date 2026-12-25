@@ -32,8 +32,7 @@ gives it an account.
 | [`Passkey.create(options)`](#create) | function | Makes a passkey. |
 | [`Passkey.pick(options?)`](#pick) | function | Asks a person who comes back which passkey is theirs. |
 | [`Passkey.browser`](#browser) | layer | The passkeys of the browser. |
-| [`Passkey.credentialSchema`](#credential) | schema | To store a passkey and to read it back. |
-| [`Passkey.Credential`](#credential) | type | What an app remembers of a passkey. |
+| [`Passkey.Credential`](#credential) | type, schema | What an app remembers of a passkey. |
 | [`Passkey.CreateOptions`](#create) | type | `name`, `app`, `rpId`. |
 | [`Passkey.PickOptions`](#pick) | type | `rpId`. |
 | [`Passkey.Passkey`](#the-service) | service | What makes passkeys and has them sign. |
@@ -101,7 +100,18 @@ compute the address of an account: that asks no browser. Anything else fails wit
 | `publicKey` | `Hex` | its public key, 64 bytes. The address of the account comes from it |
 | `rpId` (optional) | `string` | its domain, when you gave one |
 
-`Passkey.credentialSchema` writes it as JSON, and reads it back.
+`Passkey.Credential` is its [Schema](https://effect.website/docs/schema/introduction/) too, for the body of a
+request or a column of your database:
+
+```ts
+import { Schema } from "effect";
+import { Passkey } from "@ethect/core/erc4337";
+
+const SignUp = Schema.Struct({
+  name: Schema.String,
+  passkey: Passkey.Credential,
+});
+```
 
 **Keep it on your server.** The browser gives the public key once, when the passkey is made, and
 your app needs it to find the address. Many passkeys follow the person to a new device. Some stay

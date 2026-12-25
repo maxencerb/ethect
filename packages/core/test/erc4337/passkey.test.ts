@@ -235,7 +235,7 @@ describe("The dialog of the browser", () => {
 describe("Passkey", () => {
   it.effect("a credential is stored as JSON, and read back", () =>
     Effect.gen(function* () {
-      const codec = Schema.fromJsonString(Passkey.credentialSchema);
+      const codec = Schema.fromJsonString(Passkey.Credential);
       for (const credential of [
         { id: "AQID", publicKey },
         { id: "AQID", publicKey, rpId: "example.com" },

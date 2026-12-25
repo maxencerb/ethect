@@ -341,7 +341,7 @@ export const smartAccounts = {
         names: ["Create", "Store", "Address"],
         steps: [
           ["Signer", "The person agrees, and the device makes a key.", "credentials.create"],
-          ["Program", "Keep the id and the public key. Neither is secret.", "credentialSchema"],
+          ["Program", "Keep the id and the public key. Neither is secret.", "Credential"],
           ["Program", "Find the address of the account from the public key.", "coinbasePasskey"],
         ],
       },
