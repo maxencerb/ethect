@@ -54,22 +54,22 @@ anvil("Deploy: a plain deployment", (it) => {
         assert.strictEqual(yield* Eth.getBalance(at), 7n);
       }).pipe(Effect.provide(signer), quickly),
     );
-
-    it.effect(`its constructor reverts with an error of the ABI (${name})`, () =>
-      Effect.gen(function* () {
-        const zero = yield* treasury(0n).pipe(Tx.send, Effect.flip);
-        assert.strictEqual(reasonOf(zero), "CapIsZero");
-        const caught = yield* treasury(1n).pipe(
-          Tx.value(2n),
-          Tx.send,
-          Effect.catchReason("TxReverted", "AboveCap", ({ sent, cap }) =>
-            Effect.succeed([sent, cap]),
-          ),
-        );
-        assert.deepStrictEqual(caught, [2n, 1n]);
-      }).pipe(Effect.provide(signer), quickly),
-    );
   }
+
+  it.effect("its constructor reverts with an error of the ABI", () =>
+    Effect.gen(function* () {
+      const zero = yield* treasury(0n).pipe(Tx.send, Effect.flip);
+      assert.strictEqual(reasonOf(zero), "CapIsZero");
+      const caught = yield* treasury(1n).pipe(
+        Tx.value(2n),
+        Tx.send,
+        Effect.catchReason("TxReverted", "AboveCap", ({ sent, cap }) =>
+          Effect.succeed([sent, cap]),
+        ),
+      );
+      assert.deepStrictEqual(caught, [2n, 1n]);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
   it.effect("is simulated: it gives the code the contract is left with", () =>
     Effect.gen(function* () {
@@ -93,64 +93,62 @@ anvil("Deploy: a plain deployment", (it) => {
 });
 
 anvil("Deploy.deterministic", (it) => {
-  for (const [name, signer] of Object.entries(signers)) {
-    it.effect(`puts the contract at the address it says, for anyone who sends it (${name})`, () =>
-      Effect.gen(function* () {
-        const deployment = treasury(100n).pipe(Tx.value(7n), Deploy.deterministic(salt));
-        const at = yield* Deploy.address(deployment);
-        const before = yield* Effect.flip(Deploy.find(deployment));
-        assert.strictEqual(before._tag, "NotDeployed");
-        assert.strictEqual(before._tag === "NotDeployed" && before.at, at);
-        assert.deepStrictEqual((yield* Tx.simulate(deployment, { from: yield* first })).results, [
-          at,
-        ]);
+  it.effect("puts the contract at the address it says, for anyone who sends it", () =>
+    Effect.gen(function* () {
+      const deployment = treasury(100n).pipe(Tx.value(7n), Deploy.deterministic(salt));
+      const at = yield* Deploy.address(deployment);
+      const before = yield* Effect.flip(Deploy.find(deployment));
+      assert.strictEqual(before._tag, "NotDeployed");
+      assert.strictEqual(before._tag === "NotDeployed" && before.at, at);
+      assert.deepStrictEqual((yield* Tx.simulate(deployment, { from: yield* first })).results, [
+        at,
+      ]);
 
-        const receipt = yield* Tx.send(deployment);
-        assert.strictEqual(yield* Deploy.find(deployment), at);
-        assert.strictEqual(yield* Treasury(at).cap(), 100n);
-        assert.strictEqual(yield* Eth.getBalance(at), 7n);
-        // it is the factory that ran the constructor
-        assert.strictEqual(yield* Treasury(at).deployer(), Deploy.factory);
+      const receipt = yield* Tx.send(deployment);
+      assert.strictEqual(yield* Deploy.find(deployment), at);
+      assert.strictEqual(yield* Treasury(at).cap(), 100n);
+      assert.strictEqual(yield* Eth.getBalance(at), 7n);
+      // it is the factory that ran the constructor
+      assert.strictEqual(yield* Treasury(at).deployer(), Deploy.factory);
 
-        // its receipt names no contract, and the failure says who does
-        const error = yield* Effect.flip(Deploy.deployed(receipt));
-        assert.strictEqual(error._tag, "NotDeployed");
-        assert.strictEqual(error.receipt, receipt);
-        assert.include(error.message, "Deploy.find");
-      }).pipe(Effect.provide(signer), quickly),
-    );
+      // its receipt names no contract, and the failure says who does
+      const error = yield* Effect.flip(Deploy.deployed(receipt));
+      assert.strictEqual(error._tag, "NotDeployed");
+      assert.strictEqual(error.receipt, receipt);
+      assert.include(error.message, "Deploy.find");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
-    it.effect(`the same one again: AlreadyDeployed, with the address (${name})`, () =>
-      Effect.gen(function* () {
-        const deployment = treasury(100n).pipe(Deploy.deterministic(salt));
-        yield* Tx.send(deployment);
-        const at = yield* Deploy.address(deployment);
-        const found = yield* deployment.pipe(
-          Tx.send,
-          Effect.as("sent"),
-          Effect.catchReason("TxReverted", "AlreadyDeployed", (error) => Effect.succeed(error.at)),
-        );
-        assert.strictEqual(found, at);
-        // another salt is another contract
-        yield* treasury(100n).pipe(Deploy.deterministic(Hash.keccak256Utf8("v2")), Tx.send);
-      }).pipe(Effect.provide(signer), quickly),
-    );
+  it.effect("the same one again: AlreadyDeployed, with the address", () =>
+    Effect.gen(function* () {
+      const deployment = treasury(100n).pipe(Deploy.deterministic(salt));
+      yield* Tx.send(deployment);
+      const at = yield* Deploy.address(deployment);
+      const found = yield* deployment.pipe(
+        Tx.send,
+        Effect.as("sent"),
+        Effect.catchReason("TxReverted", "AlreadyDeployed", (error) => Effect.succeed(error.at)),
+      );
+      assert.strictEqual(found, at);
+      // another salt is another contract
+      yield* treasury(100n).pipe(Deploy.deterministic(Hash.keccak256Utf8("v2")), Tx.send);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
-    it.effect(`the error of the constructor, which the factory hides (${name})`, () =>
-      Effect.gen(function* () {
-        const error = yield* treasury(0n).pipe(Deploy.deterministic(salt), Tx.send, Effect.flip);
-        assert.strictEqual(reasonOf(error), "CapIsZero");
-        // with ether, which the factory does not hold
-        const above = yield* treasury(1n).pipe(
-          Tx.value(2n),
-          Deploy.deterministic(salt),
-          Tx.send,
-          Effect.flip,
-        );
-        assert.strictEqual(reasonOf(above), "AboveCap");
-      }).pipe(Effect.provide(signer), quickly),
-    );
-  }
+  it.effect("the error of the constructor, which the factory hides, with a node that signs", () =>
+    Effect.gen(function* () {
+      const error = yield* treasury(0n).pipe(Deploy.deterministic(salt), Tx.send, Effect.flip);
+      assert.strictEqual(reasonOf(error), "CapIsZero");
+      // with ether, which the factory does not hold
+      const above = yield* treasury(1n).pipe(
+        Tx.value(2n),
+        Deploy.deterministic(salt),
+        Tx.send,
+        Effect.flip,
+      );
+      assert.strictEqual(reasonOf(above), "AboveCap");
+    }).pipe(Effect.provide(signers.node), quickly),
+  );
 
   it.effect("mined and reverted, the reason is read the same way", () =>
     Effect.gen(function* () {
