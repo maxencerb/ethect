@@ -28,9 +28,10 @@ const signIn = (nonce: string) =>
 
 // On the server. Built once, for its whole life: the nonces are kept in it.
 const server = ManagedRuntime.make(
-  Layer.merge(Siwe.Nonces.memory(), Transport.layer(mainnet)).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  ),
+  Layer.merge(
+    Siwe.Nonces.memory(),
+    Transport.layer(mainnet.pipe(Transport.publicNode)),
+  ).pipe(Layer.provide(FetchHttpClient.layer)),
 );
 // Before the user signs, and after.
 const giveNonce = () => server.runPromise(Siwe.nonce);

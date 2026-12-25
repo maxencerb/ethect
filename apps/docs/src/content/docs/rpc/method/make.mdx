@@ -32,7 +32,9 @@ const program = Effect.gen(function* () {
 });
 
 const balance = await program.pipe(
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  ),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

@@ -271,9 +271,10 @@ it.** None of those is mined until something takes it. `gap` says what happens w
 take it, and it has no default: `"fill"` costs gas.
 
 ```ts
+import { Config } from "effect";
 import { Signer } from "@ethect/core";
 
-const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
+const Fast = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
   nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
 });
 ```
@@ -439,7 +440,7 @@ export const oneCounter: Signer.Nonces = {
 Two processes need the lock and the number in a place they share: a row of a database.
 
 ```ts
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { Signer } from "@ethect/core";
 
 /**
@@ -457,7 +458,9 @@ const shared: Signer.Nonces = {
     withRow(`${chainId}:${account}`, count, send),
 };
 
-const Worker = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: shared });
+const Worker = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
+  nonces: shared,
+});
 ```
 
 ### A transaction you send yourself

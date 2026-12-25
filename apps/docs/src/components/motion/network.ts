@@ -2464,8 +2464,59 @@ export const network = {
           ["Service", "Reject the request with `RpcError` code `-32601`.", "RpcError: -32601"],
           [
             "Program",
-            "Receive `MethodNotFound` without falling back to Base’s public URL.",
+            "Receive `MethodNotFound` without asking the public node of Base.",
             "MethodNotFound",
+          ],
+        ],
+      },
+    ],
+  },
+  "reference/transport/http": {
+    question: "Which node does `Transport.publicNode` ask?",
+    paths: [
+      {
+        label: "Public node",
+        summary: "Read the height of Ethereum from the first URL of its `rpc.http`.",
+        demo: {
+          api: "Transport.publicNode",
+          moves: [
+            ["select", "rpc.http[0]", "Node", "reth.rs"],
+            ["Mainnet", "blockNumber + chainId", "Replies", "0x1977d6c · 0x1"],
+            ["decode", "0x1977d6c", "Height", "26705260n"],
+          ],
+        },
+        names: ["Build", "Read", "Height"],
+        steps: [
+          [
+            "Program",
+            "Build the layer. The URL is the first public one of the chain, and nothing is sent.",
+            "mainnet.rpc.http[0]",
+          ],
+          [
+            "Node",
+            "Answer the read, and `eth_chainId` beside it. Somebody else runs this node.",
+            "ethereum.reth.rs",
+          ],
+          ["Program", "Receive the height, now that the chain is the right one.", "26705260n"],
+        ],
+      },
+      {
+        label: "None",
+        summary: "Build the layer of a chain whose `rpc.http` is empty.",
+        demo: {
+          api: "Transport.publicNode",
+          moves: [
+            ["select", "rpc.http[0]", "Node", "None", true],
+            ["test", ["node", "none"], "Layer", "Fails", true],
+          ],
+        },
+        names: ["Look", "Fail"],
+        steps: [
+          ["Program", "Look for the first URL of `rpc.http`, and find none.", "rpc.http: []"],
+          [
+            "Program",
+            "Fail the layer with `TransportUnknownChain`, which says to give a node. Nothing is sent.",
+            "TransportUnknownChain",
           ],
         ],
       },
@@ -2478,7 +2529,7 @@ export const network = {
         label: "Matching ID",
         summary: "Read Base’s height, given once its chain ID is verified.",
         demo: {
-          api: "Transport.layer(base)",
+          api: "Transport.layer(chain)",
           moves: [
             ["store", "Base", "Expected", "8453"],
             ["Node", "blockNumber + chainId", "Height", "0x69"],
@@ -2491,7 +2542,7 @@ export const network = {
           [
             "Program",
             "Build the layer with Base’s ID, block time and Multicall3 address. Nothing is sent.",
-            "Transport.layer(base)",
+            "Transport.layer(chain)",
           ],
           [
             "Node",
@@ -2510,7 +2561,7 @@ export const network = {
         label: "Wrong ID",
         summary: "Reject the endpoint when it reports Ethereum instead of Base.",
         demo: {
-          api: "Transport.layer(base)",
+          api: "Transport.layer(chain)",
           moves: [
             ["store", "Base", "Expected", "8453"],
             ["Node", "blockNumber + chainId", "Replies", "0x69 · 0x1"],
@@ -2519,7 +2570,7 @@ export const network = {
         },
         names: ["Build", "Read", "Reject"],
         steps: [
-          ["Program", "Build the layer for Base. Nothing is sent.", "Transport.layer(base)"],
+          ["Program", "Build the layer for Base. Nothing is sent.", "Transport.layer(chain)"],
           [
             "Node",
             "Answer the read, and `0x1` to `eth_chainId`: this is Ethereum mainnet.",
@@ -2536,7 +2587,7 @@ export const network = {
         label: "No answer",
         summary: "Read from a node that is away for a second: the read is asked again.",
         demo: {
-          api: "Transport.layer(base)",
+          api: "Transport.layer(chain)",
           moves: [
             ["Node", "blockNumber + chainId", "Replies", "None", true],
             ["wait", "250 ms", "Tries left", "2"],

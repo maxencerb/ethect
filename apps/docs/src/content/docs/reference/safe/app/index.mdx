@@ -21,7 +21,7 @@ const App = Connection.page({
   wallets: Wallets.all([SafeApp.wallets, Wallets.browser]),
 }).pipe(
   Layer.provideMerge(SafeApp.layer()),
-  Layer.provideMerge(Transport.layer(base)),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

@@ -14,8 +14,10 @@ import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-// Base, at its first public URL
-const Public = Transport.layer(base).pipe(Layer.provide(FetchHttpClient.layer));
+// Base, at its public node
+const Public = Transport.layer(base.pipe(Transport.publicNode)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // Base, at your node
 const Mine = Transport.layer(
@@ -126,7 +128,9 @@ const mine = Chain.make({
   rpc: { http: ["https://rpc.my-chain.example"] },
 });
 
-const Mine = Transport.layer(mine).pipe(Layer.provide(FetchHttpClient.layer));
+const Mine = Transport.layer(mine.pipe(Transport.publicNode)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 ### Change a field
@@ -147,8 +151,9 @@ const mine = Chain.make({
 ## What is public
 
 The URLs of `rpc` are public endpoints that need no key. They are what a wallet is offered when
-it is asked to add the chain, and a chain given without a transport is asked at the first one.
-Use them to try something. For an application, give the chain your own node:
+it is asked to add the chain, and the first one is the node of
+[`Transport.publicNode`](/reference/transport/http/#publicnode). Use them to try something. For an
+application, give the chain your own node:
 [`base.pipe(Transport.http(url))`](/reference/transport/http/).
 
 These nodes limit how many requests you send, and some keep little history:

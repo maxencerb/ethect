@@ -84,9 +84,9 @@ const explorer = (chain: Chain.Any, hash: string) =>
   chain.explorers?.[0] && `${chain.explorers[0].url}/tx/${hash}`;
 ```
 
-A chain with its transport is no `Chain.Chain`. That is what lets a list of both,
-`[mainnet, base.pipe(Transport.http(url))]`, say what
-[each of its transports needs](/reference/transport/chains/#a-list-in-a-variable).
+A chain with its transport is no `Chain.Chain`. That is how a list of chains says what
+[each of its transports needs](/reference/transport/chains/#a-list-in-a-variable), and why
+`Transport.layer(mainnet)`, which names no node, does not compile.
 
 ## Fields
 
@@ -109,7 +109,7 @@ What reads each field:
 | Field | Read by | For |
 | --- | --- | --- |
 | `id` | [`Transport.layer`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/) | the node is asked `eth_chainId` once, and one on another chain fails every request |
-| `rpc.http` | `Transport.layer`, `Transport.chains` | a chain given without a transport is asked over HTTP at the first URL |
+| `rpc.http` | [`Transport.publicNode`](/reference/transport/http/#publicnode) | its first URL is the public node of the chain |
 | `rpc.http`, `explorers`, `name`, `nativeCurrency` | [`Connection.switchChain`](/reference/connection/switch-chain/) | what a wallet that does not know the chain is offered |
 | `blockTime` | [`Block.watch`](/reference/block/) | how often a transport that cannot push is asked, before two blocks were seen |
 | `contracts.multicall3` | [`Call.all`](/reference/call/all/) and every merged read | where reads are merged, and from which block |

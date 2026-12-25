@@ -73,7 +73,7 @@ npm install @ethect/core@alpha effect
 PRIVATE_KEY=0x$(openssl rand -hex 32) node try-key.ts
 ```
 ```ts title="try-key.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -87,7 +87,7 @@ const local = base.pipe(Transport.http("http://127.0.0.1:8545"));
 
 const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
   Layer.provide([
-    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+    Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
     TestPaymaster.layer(),
     TestBundler.layer(),
   ]),

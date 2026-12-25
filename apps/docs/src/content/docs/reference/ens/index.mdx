@@ -54,7 +54,7 @@ import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -78,7 +78,7 @@ names the only ones to ask.
 A record is changed by a transaction on Ethereum, signed by an account that manages the name.
 
 ```ts
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -86,9 +86,9 @@ import { Ens } from "@ethect/core/ens";
 
 const App = Layer.merge(
   Ens.layer(),
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(
-  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -249,7 +249,7 @@ import { Ens } from "@ethect/core/ens";
 
 // the gateway of *.base.eth, and no other
 const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

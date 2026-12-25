@@ -47,7 +47,7 @@ const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 const program = Erc721(NFT).ownerOf(1n);
 
 const owner = await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

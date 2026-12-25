@@ -9,15 +9,15 @@ A bundler is a server that takes the operations of smart accounts and puts them 
 give one as you give a node, with its own URL.
 
 ```ts
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler } from "@ethect/core/erc4337";
 
-const App = Bundler.layer(base.pipe(Transport.httpFromEnv("BUNDLER_URL"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const App = Bundler.layer(
+  base.pipe(Transport.httpConfig(Config.Redacted("BUNDLER_URL"))),
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 Take a bundler that serves your chain and the entry point of your account: 0.6 for Coinbase, 0.8
