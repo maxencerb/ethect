@@ -15,7 +15,7 @@ import {
 } from "../internal/client.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
-import { type Connector, located } from "./connector.ts";
+import { called, type Connector, located, nowhere } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
@@ -225,9 +225,7 @@ const connector = located({
   verb: "Transport.http",
   schemes,
   instead: (chain) =>
-    chain.rpc.http.length === 0
-      ? undefined
-      : "leave Transport.http out: a chain with no transport is read at its public URL",
+    chain.rpc.http.length === 0 ? undefined : "use Transport.publicNode, which somebody else runs",
 });
 
 /**
@@ -249,6 +247,20 @@ const connector = located({
 export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
   connector(url, over(url, options, batched), options.timeout);
 
-/** The transport of a public URL, where a chain was given no transport: {@link http}, with no options. */
-export const publicly = (url: string): Connector<HttpClient.HttpClient> =>
-  connector(url, over(url, {}, undefined));
+/**
+ * Transport: the public node of the chain it is piped into, the first of its `rpc.http`:
+ * `mainnet.pipe(Transport.publicNode)`, or `[mainnet, base].map(Transport.publicNode)`.
+ *
+ * Somebody else runs it, takes few requests and sees all of them: it is for trying something, or the
+ * last member of a `Transport.fallback`. It asks with an `HttpClient`, as {@link http} does. The layer
+ * of a chain that has no public node fails with `TransportUnknownChain`.
+ */
+export const publicNode: Connector<HttpClient.HttpClient> = (chain) => {
+  const [url] = chain.rpc.http;
+  return url === undefined
+    ? nowhere(
+        chain,
+        `${called(chain)} has no public node. Give it one of yours, chain.pipe(Transport.http(url))`,
+      )
+    : connector(url, over(url, {}, undefined))(chain);
+};

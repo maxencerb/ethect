@@ -3,7 +3,7 @@
  * `@ethect/core/chains` are made with {@link make}, and so is one of your own.
  *
  * ```text
- * a transport     reads the chain it is given for: Transport.layer(chain), Transport.chains([chain])
+ * a transport     is told the chain it is for: chain.pipe(Transport.http(url))
  * a wallet        is offered it: Connection.switchChain(chain)
  * ```
  */
@@ -38,8 +38,8 @@ export interface Fields {
     readonly decimals: number;
   };
   /**
-   * Public URLs that need no key. The first HTTP one is where a chain with no transport of
-   * its own is reached, and all of them are what a wallet is offered.
+   * Public URLs that need no key. The first HTTP one is the node of `Transport.publicNode`, and
+   * all of them are what a wallet is offered.
    */
   readonly rpc: {
     readonly http: ReadonlyArray<string>;
@@ -87,8 +87,8 @@ export interface Any extends Fields, Pipeable.Pipeable {
  */
 export interface Chain extends Any {
   /**
-   * A chain alone has no transport. So a list of chains tells those that were given one from
-   * those that were not, and remembers what each transport needs.
+   * A chain alone has no transport: `Transport.layer` and `Transport.chains` do not take one,
+   * and the chain a connector gives is a `Transport.Connected`.
    */
   readonly transport?: never;
 }

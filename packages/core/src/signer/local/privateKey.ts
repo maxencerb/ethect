@@ -1,21 +1,29 @@
-import { Effect, type Layer, Predicate, Redacted, Result } from "effect";
+import { type Config, Effect, type Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
-import { variable } from "../../internal/variable.ts";
+import { configured, last, missed, placed, type Unread } from "../../internal/configured.ts";
 import { SignerError } from "../errors.ts";
 import type { Authorizer, Digests, Sender, Signer } from "../service.ts";
 import { type OfDigests, ofDigests, sending } from "./digests.ts";
 import type { LocalOptions } from "./nonces.ts";
 
-/** What a value that is no key fails with. Its message is always the same: it quotes nothing. */
-const invalid = () =>
-  new SignerError({ reason: { _tag: "InvalidKey" }, message: new Secp256k1.InvalidKey().message });
-
-/** A key that is nowhere to be found. */
-const missing = (variable: string, wrong: string) =>
-  new SignerError({
-    reason: { _tag: "MissingKey", variable },
-    message: `There is no private key: the variable ${variable} ${wrong}`,
+/** What a value that is no key fails with. It quotes nothing: it says where the value was read. */
+const invalid = (names?: ReadonlyArray<string>) => {
+  const { message } = new Secp256k1.InvalidKey();
+  return new SignerError({
+    reason: { _tag: "InvalidKey" },
+    message:
+      names === undefined ? message : `There is no private key in ${placed(names)}: ${message}`,
   });
+};
+
+/** A `Config` that gave no key. One that refused what is there may have found a key that is none. */
+const unread = (config: Unread) =>
+  config.wrong === "refused"
+    ? invalid(config.names)
+    : new SignerError({
+        reason: { _tag: "MissingKey", variable: last(config.names) },
+        message: `There is no private key: ${missed(config)}`,
+      });
 
 /**
  * The one place the key is read. Its bytes are made from the `Redacted` for
@@ -25,7 +33,7 @@ const withKey = <A>(
   key: Redacted.Redacted<string>,
   use: (bytes: Uint8Array) => Result.Result<A, unknown>,
 ): Result.Result<A, SignerError> =>
-  Result.try({ try: () => Redacted.value(key), catch: invalid }).pipe(
+  Result.try({ try: () => Redacted.value(key), catch: () => invalid() }).pipe(
     // What is no text is no key, whatever its type says: reading it as one could throw.
     Result.flatMap((text): Result.Result<Uint8Array, unknown> =>
       Predicate.isString(text) ? Secp256k1.privateKey(text) : Result.fail(invalid()),
@@ -35,7 +43,7 @@ const withKey = <A>(
       bytes.fill(0);
       return used;
     }),
-    Result.mapError(invalid),
+    Result.mapError(() => invalid()),
   );
 
 /**
@@ -58,23 +66,15 @@ export const signatures = (key: Redacted.Redacted<string>): Effect.Effect<OfDige
   );
 
 /**
- * {@link signatures} of the key in a variable of the environment. What it fails with names the
- * variable, and never what is in it.
+ * {@link signatures} of the key that a `Config` says. What it fails with names the variable, and
+ * never what is in it.
  */
-export const signaturesFromEnv = (name: string): Effect.Effect<OfDigests, SignerError> =>
-  Effect.matchEffect(variable(name), {
-    onFailure: () => Effect.fail(missing(name, "cannot be read")),
-    onSuccess: (key) =>
-      key === undefined
-        ? Effect.fail(missing(name, "is not set, or is empty"))
-        : Effect.mapError(
-            signatures(key),
-            ({ message, reason }) =>
-              new SignerError({
-                reason,
-                message: `The variable ${name} holds no private key: ${message}`,
-              }),
-          ),
+export const signaturesConfig = (
+  config: Config.Config<Redacted.Redacted<string>>,
+): Effect.Effect<OfDigests, SignerError> =>
+  Effect.matchEffect(configured(config), {
+    onFailure: (config) => Effect.fail(unread(config)),
+    onSuccess: ({ names, value }) => Effect.mapError(signatures(value), () => invalid(names)),
   });
 
 /**
@@ -92,15 +92,15 @@ export const privateKey = (
   sending(signatures(key), options);
 
 /**
- * Layer: {@link privateKey}, with the key in a variable of the environment:
- * `Signer.privateKeyFromEnv("PRIVATE_KEY")`.
+ * Layer: {@link privateKey}, with a key that a `Config` says:
+ * `Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"))`.
  *
- * The variable is read through Effect's `Config` when the layer is built, so a `ConfigProvider` of
- * the program answers too. One that is not set fails the layer with `SignerError` `MissingKey`, and
- * one that holds no key with `InvalidKey`. Both name the variable, and never what is in it.
+ * It is read when the layer is built, from the environment or from the `ConfigProvider` of the
+ * program. A variable that is not set fails the layer with `SignerError` `MissingKey`, and one that
+ * holds no key with `InvalidKey`. The message names the variable, and never what is in it.
  */
-export const privateKeyFromEnv = (
-  name: string,
+export const privateKeyConfig = (
+  config: Config.Config<Redacted.Redacted<string>>,
   options?: LocalOptions,
 ): Layer.Layer<Signer | Sender | Authorizer | Digests, SignerError> =>
-  sending(signaturesFromEnv(name), options);
+  sending(signaturesConfig(config), options);

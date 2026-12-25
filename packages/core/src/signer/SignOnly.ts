@@ -5,7 +5,7 @@
  * only signs ships no nonce, gas, fee or submission with one. A program that sends does not
  * compile with one: it still needs `Signer.Sender`.
  */
-import { type Duration, Effect, Layer, type Redacted } from "effect";
+import { type Config, type Duration, Effect, Layer, type Redacted } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
@@ -18,7 +18,7 @@ import type { SignerError, SignerRejected } from "./errors.ts";
 import { authorizations, authorizes, messages } from "./local/account.ts";
 import { signing as ofDigests } from "./local/digests.ts";
 import { signatures as ofSign } from "./local/fromSign.ts";
-import { signatures as ofKey, signaturesFromEnv } from "./local/privateKey.ts";
+import { signatures as ofKey, signaturesConfig } from "./local/privateKey.ts";
 import * as Local from "./local/signs.ts";
 import { type Authorizer, type Digests, Signer } from "./service.ts";
 import type { AuthorizingAccount, DigestAccount, TypedData } from "./Signer.ts";
@@ -44,16 +44,16 @@ export const privateKey = (
 ): Layer.Layer<Signer | Authorizer | Digests, SignerError> => ofDigests(ofKey(key));
 
 /**
- * Layer: {@link privateKey}, with the key in a variable of the environment:
- * `SignOnly.privateKeyFromEnv("PRIVATE_KEY")`.
+ * Layer: {@link privateKey}, with a key that a `Config` says:
+ * `SignOnly.privateKeyConfig(Config.Redacted("PRIVATE_KEY"))`.
  *
- * The variable is read as `Signer.privateKeyFromEnv` reads it. One that is not set fails the layer
- * with `SignerError` `MissingKey`, and one that holds no key with `InvalidKey`. Both name the
+ * It is read as `Signer.privateKeyConfig` reads it. A variable that is not set fails the layer with
+ * `SignerError` `MissingKey`, and one that holds no key with `InvalidKey`. The message names the
  * variable, and never what is in it.
  */
-export const privateKeyFromEnv = (
-  name: string,
-): Layer.Layer<Signer | Authorizer | Digests, SignerError> => ofDigests(signaturesFromEnv(name));
+export const privateKeyConfig = (
+  config: Config.Config<Redacted.Redacted<string>>,
+): Layer.Layer<Signer | Authorizer | Digests, SignerError> => ofDigests(signaturesConfig(config));
 
 /**
  * Anything that signs a digest, a KMS or an HSM, as a signer that sends nothing. Every

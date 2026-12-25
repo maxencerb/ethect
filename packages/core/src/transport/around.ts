@@ -1,7 +1,6 @@
 /**
  * What `Transport.wrap` and `Transport.wrapSubscriptions` share. Each is made as a merged
- * transport is, of one transport: the one the chain was given, or the one of its public URL.
- * A wrap asks nothing by itself: whoever holds it, the layer of the chain or a merged
+ * transport is, of one transport: the one the chain was given. A wrap asks nothing by itself: whoever holds it, the layer of the chain or a merged
  * transport, checks the chain of the node through it.
  *
  * ```text
@@ -11,8 +10,7 @@
  */
 import { Context, Effect, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
-import { publicly } from "./chains.ts";
-import { type Connected, isConnected, nodeOf } from "./connector.ts";
+import { type Connected, given, nodeOf } from "./connector.ts";
 import { checking, hereOf } from "./here.ts";
 import { type Assembled, assembled } from "./merged.ts";
 import type { Subscriptions, Transport } from "./service.ts";
@@ -30,19 +28,18 @@ export interface Place {
  * with where it is.
  */
 export const around = <R>(
-  chain: Chain.Chain | Connected<any, any>,
+  chain: Connected<any, any>,
   assemble: (
     inner: Transport["Service"],
     pusher: Subscriptions["Service"] | undefined,
     where: Place,
   ) => Effect.Effect<Assembled, never, R>,
 ): Connected<any, any> => {
-  const wrapped: Connected<any, any> = isConnected(chain) ? chain : publicly(chain);
+  const wrapped = given(chain);
   // It is the same transport to whoever names it: a member of a fallback, another wrap.
   const node = nodeOf(wrapped);
-  const transport = node.name;
   return assembled(chain, [wrapped], node, ([inner], [pusher]) =>
-    Effect.map(assemble(inner!, pusher, { chain, transport }), (made) => {
+    Effect.map(assemble(inner!, pusher, { chain, transport: node.name }), (made) => {
       const pushed = hereOf(inner!) && pusher && hereOf(pusher);
       return {
         ...made,

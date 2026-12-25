@@ -31,10 +31,6 @@ const custom: Node = { name: "custom" };
 /** The node of the transport of a chain. One of your own does not say its name: it is `custom`. */
 export const nodeOf = (chain: Connected<any, any>): Node => nodes.get(chain.transport) ?? custom;
 
-/** Whether a chain was given a transport. One that was not is reached at its public URL. */
-export const isConnected = (chain: Chain.Any): chain is Connected<unknown, Transport> =>
-  chain.transport !== undefined;
-
 /** The same chain, with `transport` in place of any it had. */
 export const connect = <R, Provided>(
   chain: Chain.Any,
@@ -60,6 +56,18 @@ export const nowhere = <R, Provided>(chain: Chain.Any, message: string): Connect
   );
   return connect(chain, none as Layer.Layer<Provided>);
 };
+
+/**
+ * The chain as it was given. The types ask for one that has a transport, and a program whose types
+ * nobody checks may give a chain alone: it has no node, and its failure says what to write.
+ */
+export const given = (chain: Chain.Any): Connected<any, any> =>
+  chain.transport === undefined
+    ? nowhere(
+        chain,
+        `${called(chain)} has no transport. Give it your node, chain.pipe(Transport.http(url)), or its public one, chain.pipe(Transport.publicNode)`,
+      )
+    : (chain as Connected<any, any>);
 
 /** What to write in place of what `verb` was given for a URL, for a chain. */
 const refusal = (

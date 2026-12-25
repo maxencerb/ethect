@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Polygon PoS.
  *
- * Given no transport, it is read at a public node: `polygon.drpc.org`.
+ * Its `Transport.publicNode` is `polygon.drpc.org`.
  */
 export const polygon: Chain.Chain = Chain.make({
   id: 137,

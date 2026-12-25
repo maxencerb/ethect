@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Sonic. Its pace follows the traffic: the block time is the mean of a month.
  *
- * Given no transport, it is read at a public node: `rpc.soniclabs.com`.
+ * Its `Transport.publicNode` is `rpc.soniclabs.com`.
  */
 export const sonic: Chain.Chain = Chain.make({
   id: 146,

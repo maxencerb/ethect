@@ -102,8 +102,13 @@ export const merged =
   (chain) => {
     const connected = members.map((member) => member(chain));
     const nodes = connected.map(nodeOf);
-    const name = `${kind}(${nodes.map((node) => node.name).join(", ")})`;
-    return assembled(chain, connected, { name }, (built, pushers) =>
+    const node: Node = {
+      // read where it is used: the URL of a `Config` names its node once the member is built
+      get name() {
+        return `${kind}(${nodes.map((node) => node.name).join(", ")})`;
+      },
+    };
+    return assembled(chain, connected, node, (built, pushers) =>
       Effect.gen(function* () {
         // Each member is checked against the chain, the first time it is used.
         const checks = yield* Effect.forEach(built, (transport, index) => {

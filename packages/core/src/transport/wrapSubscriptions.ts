@@ -57,7 +57,7 @@ export const wrapSubscriptions =
       self: Self<Model>,
     ) => Stream.Stream<Opened, Error, R>;
   }): Wrap<R | Exclude<RInit, Scope.Scope>> =>
-  <C extends Chain.Chain | Connected<any, any>>(chain: C) =>
+  <C extends Connected<any, any>>(chain: C) =>
     around(chain, (inner, pusher, where) => {
       const request = ({ method, params }: Request) => inner.request(method, params);
       // A transport that does not push has nothing to wrap: it is left as it is.

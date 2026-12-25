@@ -5,7 +5,7 @@ import { ensUniversalResolver, multicall3 } from "./deployments.ts";
 /**
  * Ethereum.
  *
- * Given no transport, it is read at a public node: `ethereum.reth.rs`.
+ * Its `Transport.publicNode` is `ethereum.reth.rs`.
  */
 export const mainnet: Chain.Chain = Chain.make({
   id: 1,
