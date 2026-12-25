@@ -1,17 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Redacted, Result } from "effect";
+import { Deferred, Effect, Layer, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Transaction from "../../src/crypto/Transaction.ts";
-import { Eip1193, Hex, Signer, type Transport, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Address, Eip1193, Hex, Signer, type Transport, Tx } from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import type * as TransactionRequest from "../../src/rpc/shapes/execution/TransactionRequest.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
 import { AnvilNode, MockProvider, TestSigner } from "../../src/testing.ts";
 import * as Leased from "../harness/leased.ts";
 
 const [alice, bob, carol] = TestSigner.accounts;
-/** The key of the first account of the test mnemonic, which is public. */
-const secret = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
-const Key = Layer.orDie(Signer.privateKey(Redacted.make(secret)));
+const secret = Redacted.value(TestSigner.keys[0]);
+const Key = Layer.orDie(Signer.privateKey(TestSigner.keys[0]));
 const GWEI = 10n ** 9n;
 
 const nodes = {
@@ -46,6 +46,10 @@ const signed = (fields: Partial<Transaction.Unsigned>): Hex.Hex => {
 };
 const legacy = { type: "legacy", maxFeePerGas: undefined, maxPriorityFeePerGas: undefined };
 
+const SIX_THOUSAND = 6_000n * 10n ** 18n;
+const creation = (bytes: number) =>
+  ({ to: undefined, value: 0n, gas: 5_000_000n, data: `0x${"00".repeat(bytes)}` }) as const;
+
 /** Raw transactions sent one after the other, and what the node says of the last. */
 const cases: Record<string, ReadonlyArray<Partial<Transaction.Unsigned>>> = {
   "a transfer": [{}],
@@ -76,6 +80,27 @@ const cases: Record<string, ReadonlyArray<Partial<Transaction.Unsigned>>> = {
   "all of its ether, and none for the gas": [{ value: 10_000n * 10n ** 18n }],
   "a fee below the base fee": [{ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }],
   "another chain": [{ chainId: 1 }],
+  "two that it cannot both pay": [{ value: SIX_THOUSAND }, { value: SIX_THOUSAND, nonce: 1 }],
+  "two that it cannot both pay, the second first": [
+    { value: SIX_THOUSAND, nonce: 1 },
+    { value: SIX_THOUSAND },
+  ],
+  "more gas than a block has": [{ gas: 30_000_001n }],
+  "the longest code that creates a contract": [creation(49_152)],
+  "a byte more than that": [creation(49_153)],
+};
+
+/** Requests that say something wrong, or nearly: an estimate, and a send by the node. */
+const requests: Record<string, Partial<TransactionRequest.TransactionRequest>> = {
+  "less gas than it costs": { gas: 20_999n },
+  "the gas it costs": { gas: 21_000n },
+  "a fee below the base fee": { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n },
+  "a price below the base fee": { gasPrice: 1n },
+  "both styles of fee": { gasPrice: 3n * GWEI, maxFeePerGas: 3n * GWEI },
+  "a price and a tip": { gasPrice: 3n * GWEI, maxPriorityFeePerGas: 1n },
+  "an input that is not its data": { input: "0x01", data: "0x02" },
+  "its data twice": { input: "0x01", data: "0x01" },
+  "code that is too long": { data: `0x${"00".repeat(49_153)}` },
 };
 
 describe("MockProvider.node, beside anvil", () => {
@@ -109,6 +134,86 @@ describe("MockProvider.node, beside anvil", () => {
       }),
     );
   }
+
+  for (const [name, fields] of Object.entries(requests)) {
+    it.live(`says of a request with ${name} what anvil says`, () =>
+      Effect.gen(function* () {
+        const isCreation = name === "code that is too long";
+        const request = { from: alice, ...(!isCreation && { to: bob }), ...fields };
+        const said = <A, E extends { readonly message: string }, R>(
+          asked: Effect.Effect<A, E, R>,
+        ) =>
+          Effect.match(asked, {
+            onSuccess: (value) => ({ value }),
+            onFailure: (error) => ({
+              code: (error as { code?: number }).code,
+              says: error.message,
+            }),
+          });
+        const [anvil, mock] = yield* both(
+          Effect.all([
+            said(Eth.estimateGas(request)),
+            // its hash is one of the node
+            said(Effect.as(Eth.sendTransaction(request), "sent")),
+          ]),
+        );
+        assert.deepStrictEqual(mock[0], anvil[0]);
+        // anvil fills in the gas before it looks at the rest of a send, and has other words for it
+        assert.strictEqual("value" in mock[1], "value" in anvil[1]);
+      }),
+    );
+  }
+
+  it.live("refuses the second of two payments that wait, when the account cannot pay both", () =>
+    Effect.gen(function* () {
+      const twice = (mines: Effect.Effect<unknown, unknown, Transport.Transport>) =>
+        Effect.gen(function* () {
+          yield* Tx.submit({ to: bob, value: SIX_THOUSAND });
+          const second = yield* Effect.flip(Tx.submit({ to: bob, value: SIX_THOUSAND }));
+          yield* mines;
+          yield* Effect.sleep("30 millis");
+          return {
+            second: second._tag === "SignerError" ? second.reason._tag : second._tag,
+            nonce: yield* Eth.getTransactionCount(alice, "latest"),
+            alice: yield* Eth.getBalance(alice, "latest"),
+            bob: yield* Eth.getBalance(bob, "latest"),
+          };
+        }).pipe(Effect.provide(Key));
+      const go = yield* Deferred.make<MockProvider.Outcome>();
+      const mock = MockProvider.make(MockProvider.node({ outcome: () => Deferred.await(go) }));
+      const [onAnvil, onMock] = yield* Effect.all([
+        Effect.andThen(Anvil.setAutomine(false), twice(Anvil.mine())).pipe(
+          Effect.provide(nodes.anvil),
+        ),
+        twice(Deferred.succeed(go, {})).pipe(Effect.provide(Eip1193.layer(mock))),
+      ]);
+      assert.strictEqual(onMock.second, "InsufficientFunds");
+      assert.deepStrictEqual(onMock, onAnvil);
+    }),
+  );
+
+  it.live("writes the bloom of the events as anvil does", () =>
+    Effect.gen(function* () {
+      const topics = [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(32)}`] as const;
+      const address = yield* Address.fromCreate({ from: alice, nonce: 0 });
+      // PUSH32 PUSH32 PUSH0 PUSH0 LOG2: a contract that emits an event as it is created
+      const data = `0x7f${topics[1].slice(2)}7f${topics[0].slice(2)}5f5fa200` as const;
+      const mock = MockProvider.make(
+        MockProvider.node({
+          outcome: () => Effect.succeed({ logs: [{ address, topics, data: "0x" }] }),
+        }),
+      );
+      const created = Effect.gen(function* () {
+        const hash = yield* Eth.sendTransaction({ from: alice, data, gas: 200_000n });
+        yield* Effect.sleep("30 millis");
+        const receipt = (yield* Eth.getTransactionReceipt(hash))!;
+        const block = (yield* Eth.getBlockByNumber("latest", false))!;
+        return [receipt.logsBloom, block.logsBloom, receipt.logs[0]!.topics];
+      });
+      const onMock = yield* created.pipe(Effect.provide(Eip1193.layer(mock)));
+      assert.deepStrictEqual(onMock, yield* created.pipe(Effect.provide(nodes.anvil)));
+    }),
+  );
 
   it.live("gives the transaction, the receipt and the balances of anvil", () =>
     Effect.gen(function* () {

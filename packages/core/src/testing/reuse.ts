@@ -15,9 +15,20 @@
  * ```
  *
  * A node logs each request it is asked, whatever the transport. One that was asked for something
- * that is not known to be put back is stopped.
+ * that is not known to be put back is stopped. So is one whose test ended with a request that had no
+ * answer: it is not in the log yet, and would be of the next test.
  */
-import { Clock, Context, Effect, Exit, type FileSystem, Schedule, Scope } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  type FileSystem,
+  Option,
+  Schedule,
+  Scope,
+} from "effect";
 import { Fetch } from "effect/http/FetchHttpClient";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { anvil } from "../chains/anvil.ts";
@@ -28,7 +39,9 @@ import { setTime } from "../rpc/namespaces/anvil/time.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import * as Txpool from "../rpc/namespaces/Txpool.ts";
 import { sha3 } from "../rpc/namespaces/Web3.ts";
+import { isRead } from "../transport/methods.ts";
 import * as Transport from "../transport/Transport.ts";
+import { wrap } from "../transport/wrap.ts";
 import type { AnvilError } from "./anvilError.ts";
 import type { AnvilNode, Options } from "./AnvilNode.ts";
 
@@ -105,6 +118,26 @@ interface Kept {
 
 /** The nodes no scope has, by their options: for as long as this module is loaded. */
 const idle = new Map<string, Array<Kept>>();
+
+/**
+ * The nodes whose test left a request without an answer: it may still be read after the reset, and
+ * the next test would get it. A read changes nothing, so it is not counted.
+ */
+const unanswered = new WeakSet<Node>();
+
+/** Notes what a transport asks `node` for and gets no answer to: given up, or lost. */
+export const noting = (node: Node) =>
+  wrap({
+    request: (request, next) =>
+      isRead(request.method)
+        ? next(request)
+        : Effect.onExit(next(request), (exit) =>
+            Exit.isSuccess(exit) ||
+            Option.exists(Exit.findErrorOption(exit), ({ _tag }) => _tag === "RpcError")
+              ? Effect.void
+              : Effect.sync(() => void unanswered.add(node)),
+          ),
+  });
 
 /** A method, alone on its line, as a node logs it. */
 const METHOD = /^[a-z]+\d*_\w+$/;
@@ -183,8 +216,10 @@ export const reused = (
   ) => Effect.Effect<Node, AnvilError, Platform | Scope.Scope>,
 ): Effect.Effect<Node, AnvilError, Platform | Scope.Scope> =>
   Effect.suspend(() => {
-    const { args = [] } = options;
-    const key = JSON.stringify(options);
+    const { args = [], binary, startTimeout } = options;
+    // a time can be a bigint, which JSON does not write
+    const time = startTimeout && Duration.toMillis(startTimeout);
+    const key = JSON.stringify([binary, args, time]);
     const nodes = idle.get(key) ?? [];
     idle.set(key, nodes);
 
@@ -217,7 +252,12 @@ export const reused = (
     const isKept = args.every((arg) => !arg.startsWith("-") || KEPT_ARGUMENTS.has(arg));
     return Effect.acquireRelease(
       lease,
-      (kept) => (isKept ? Effect.sync(() => void nodes.push(kept)) : stop(kept)),
+      (kept) =>
+        Effect.suspend(() =>
+          isKept && !unanswered.has(kept.node)
+            ? Effect.sync(() => void nodes.push(kept))
+            : stop(kept),
+        ),
       { interruptible: true },
     ).pipe(Effect.map(({ node }) => node));
   });

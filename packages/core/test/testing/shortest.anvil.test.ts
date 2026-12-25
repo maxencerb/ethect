@@ -1,7 +1,7 @@
 // The three tests of `shortest.test.ts`, on a node.
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { Call, Signer, Tx } from "../../src/index.ts";
 import { AnvilNode, TestSigner, TestWallet } from "../../src/testing.ts";
 
@@ -11,10 +11,7 @@ const Node = AnvilNode.http().pipe(
   Layer.provideMerge(AnvilNode.layer({ reuse: true })),
   Layer.provide(NodeServices.layer),
 );
-// the first key of anvil: everybody knows it
-const Key = Signer.privateKey(
-  Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"),
-);
+const Key = Signer.privateKey(TestSigner.keys[0]);
 
 layer(Node, { buildPerTest: true, excludeTestServices: true })("an app, on anvil", (it) => {
   it.effect("reads", () =>
