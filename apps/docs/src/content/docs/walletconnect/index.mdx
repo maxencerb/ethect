@@ -94,10 +94,10 @@ WalletConnect on Reown's relay. Existing wallets are all on that one.
 
 It needs two services:
 
-| Service | In a browser | On Node |
-| --- | --- | --- |
-| `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | [`KeyValueStore.layerFileSystem(directory)`](#on-node) |
-| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal` | the same |
+| Service | What gives it |
+| --- | --- |
+| `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage) in a browser, [`KeyValueStore.layerFileSystem(directory)`](#on-node) on Node |
+| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, in both |
 
 It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
 [`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire.

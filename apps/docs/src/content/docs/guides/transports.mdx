@@ -80,12 +80,12 @@ key may reach both: it is paid once.
 
 ## Another way to reach it
 
-| You have | Write | Provide | Take it for |
-| --- | --- | --- | --- |
-| an `https://` URL | `Transport.http(url)` | `FetchHttpClient.layer` | almost everything |
-| a `wss://` URL | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | `Socket.layerWebSocketConstructorGlobal` | events and blocks, pushed as they come |
-| a node on this machine | [`Transport.ipc()`](/reference/transport/ipc/) | `NodeSocket.layerNet({ path })` | an indexer beside its node |
-| the wallet of a user | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | nothing | reads with no node of yours |
+| You have | Write, then provide | Take it for |
+| --- | --- | --- |
+| an `https://` URL | `Transport.http(url)`<br />`FetchHttpClient.layer` | almost everything |
+| a `wss://` URL | [`Transport.webSocket(url)`](/reference/transport/web-socket/)<br />`Socket.layerWebSocketConstructorGlobal` | events and blocks, pushed as they come |
+| a node on this machine | [`Transport.ipc()`](/reference/transport/ipc/)<br />`NodeSocket.layerNet({ path })` | an indexer beside its node |
+| the wallet of a user | [`Transport.eip1193(provider)`](/reference/transport/eip1193/)<br />nothing | reads with no node of yours |
 
 `Socket` is in `effect/socket`, `NodeSocket` in `@effect/platform-node`.
 [The compiler names](/guides/effect-essentials/#the-compiler-names-what-is-missing) the one you forget.

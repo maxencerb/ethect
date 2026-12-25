@@ -29,15 +29,15 @@ const chainId = await Eth.chainId().pipe(
 Each one is the way to reach a node, for a chain to come: a chain is piped into it. Alone it
 is no layer.
 
-| Constructor | Provides | Needs from the platform | Connects to |
-| --- | --- | --- | --- |
-| [`Transport.http(url, options?)`](/reference/transport/http/) | `Transport` | an `HttpClient` | a node over HTTP |
-| [`Transport.httpFromEnv(name, options?)`](/reference/transport/http/#httpfromenv) | `Transport` | an `HttpClient` | the same, at the URL in a variable of the environment |
-| [`Transport.webSocket(url, options?)`](/reference/transport/web-socket/) | `Transport`, `Subscriptions` | a `WebSocketConstructor` | a node over WebSocket |
-| [`Transport.webSocketFromEnv(name, options?)`](/reference/transport/web-socket/#websocketfromenv) | `Transport`, `Subscriptions` | a `WebSocketConstructor` | the same, at the URL in a variable of the environment |
-| [`Transport.ipc(options?)`](/reference/transport/ipc/) | `Transport`, `Subscriptions` | a `Socket` | a node on the same machine |
-| [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | `Transport`, `Subscriptions` | nothing | a wallet, through its EIP-1193 provider |
-| [`Transport.fromLayer(layer)`](/reference/transport/from-layer/) | what the layer provides | what the layer needs | a transport of your own, or the mock of a test |
+| Constructor | Provides | Connects to |
+| --- | --- | --- |
+| [`Transport.http(url)`](/reference/transport/http/) | `Transport` | a node over HTTP, with an `HttpClient` |
+| [`Transport.httpFromEnv(name)`](/reference/transport/http/#httpfromenv) | `Transport` | the same, at the URL in a variable of the environment |
+| [`Transport.webSocket(url)`](/reference/transport/web-socket/) | `Transport`, `Subscriptions` | a node over WebSocket, with a `WebSocketConstructor` |
+| [`Transport.webSocketFromEnv(name)`](/reference/transport/web-socket/#websocketfromenv) | `Transport`, `Subscriptions` | the same, at the URL in a variable of the environment |
+| [`Transport.ipc()`](/reference/transport/ipc/) | `Transport`, `Subscriptions` | a node on the same machine, with a `Socket` |
+| [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | `Transport`, `Subscriptions` | a wallet, through its EIP-1193 provider. It needs nothing |
+| [`Transport.fromLayer(layer)`](/reference/transport/from-layer/) | what the layer provides | a transport of your own, or the mock of a test. It needs what the layer needs |
 
 Several of them make one:
 
@@ -60,10 +60,10 @@ One goes around another:
 
 What they need is a service of Effect, and you choose its layer:
 
-| Service | On the globals of the platform | On Node, from `@effect/platform-node` |
-| --- | --- | --- |
-| `HttpClient`, of `effect/http` | `FetchHttpClient.layer` | [`NodeHttpClient.layerUndici`](/reference/transport/http/#another-client) |
-| `WebSocketConstructor`, of `effect/socket` | `Socket.layerWebSocketConstructorGlobal` | [`NodeWS.layerWebSocketConstructor`](/reference/transport/web-socket/#on-node-with-the-ws-package) |
+| Service | What gives it |
+| --- | --- |
+| `HttpClient`, of `effect/http` | `FetchHttpClient.layer`. On Node, also [`NodeHttpClient.layerUndici`](/reference/transport/http/#another-client), of `@effect/platform-node` |
+| `WebSocketConstructor`, of `effect/socket` | `Socket.layerWebSocketConstructorGlobal`. On Node, also [`NodeWS.layerWebSocketConstructor`](/reference/transport/web-socket/#on-node-with-the-ws-package), of `@effect/platform-node` |
 
 The [Transports guide](/guides/transports/) explains how to choose one.
 
