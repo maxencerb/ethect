@@ -473,6 +473,48 @@ describe("an answer", () => {
   );
 });
 
+describe("an answer that waits for another tab", () => {
+  /** A request whose lock another tab has. */
+  const held = Effect.gen(function* () {
+    const { app, session, store, wallet } = yield* Phone.reached();
+    const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }], { expiry: 60 });
+    const request = yield* Phone.next(wallet.requests);
+    const [name] = (yield* store.keys).filter((key) => key.includes("/request/"));
+    const there = yield* Effect.scope.pipe(Effect.flatMap(Scope.fork));
+    yield* Scope.provide(alone(name!), there);
+    return { asking, name: name!, release: Scope.close(there, Exit.void), request, session, store };
+  });
+
+  it.effect("and is given up after its time closes the question", () =>
+    Effect.gen(function* () {
+      const { release, request } = yield* held;
+      const answering = yield* Effect.forkChild(request.answerWith(Effect.succeed("0x01")));
+      yield* settled;
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.interrupt(answering);
+      yield* release;
+      const over = yield* Effect.forkChild(request.over);
+      yield* settled;
+      assert.isDefined(over.pollUnsafe());
+    }),
+  );
+
+  it.effect("and finds that it was closed in the middle tells the app so, and does nothing", () =>
+    Effect.gen(function* () {
+      const { asking, name, release, request, store } = yield* held;
+      const { times, work } = counted();
+      const answering = yield* Effect.forkChild(request.answerWith(work));
+      yield* settled;
+      const begun = { ...JSON.parse((yield* store.get(name))!), state: "begun" };
+      yield* store.set(name, JSON.stringify(begun));
+      yield* release;
+      assert.isFalse(yield* Fiber.join(answering));
+      assert.strictEqual(times(), 0);
+      assert.include((yield* Effect.flip(asking)).message, "It may have signed and sent it");
+    }),
+  );
+});
+
 describe("a yes that comes late", () => {
   it.effect("does nothing once the time is over: the app may have asked again", () =>
     Effect.gen(function* () {

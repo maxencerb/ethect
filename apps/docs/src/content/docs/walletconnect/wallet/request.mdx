@@ -119,7 +119,8 @@ gives `null`.
   sending goes on after that.
 
 If the work crashes or is interrupted, the app is told that it may have been done. A crash is logged, and your
-program goes on.
+program goes on. If the tab that does the work is closed, the app is told so at the next start, or once the user
+answers the same question in another tab.
 
 ### True or false
 
