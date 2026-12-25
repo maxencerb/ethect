@@ -9,8 +9,8 @@ import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 
-// The transports of `guides/custom-transports`, run as the page has them. Only the nodes
-// differ: the anvil of the harness, and a port where nothing listens.
+// The transports a program can bring, as the pages of `reference/transport` have them. Only the
+// nodes differ: the anvil of the harness, and a port where nothing listens.
 
 // --- the page ---------------------------------------------------------------------------------
 
@@ -74,7 +74,7 @@ const logs = () => {
   return { lines, provide: Effect.provide(Logger.layer([logger])) };
 };
 
-it.effect("guides/custom-transports: a layer of your own is given to a chain", () =>
+it.effect("custom transports: a layer of your own is given to a chain", () =>
   Effect.gen(function* () {
     // on the chain it says it is on: checked with the first request, and known from then on
     const chainId = yield* Eth.chainId().pipe(
@@ -91,7 +91,7 @@ it.effect("guides/custom-transports: a layer of your own is given to a chain", (
   }),
 );
 
-anvil("guides/custom-transports", (it) => {
+anvil("custom transports", (it) => {
   it.effect("a wrap logs every call, and is the transport of its chain", () =>
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;

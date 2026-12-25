@@ -7,7 +7,7 @@ import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import { quickly } from "../tx/kit.ts";
 
-// The programs of `guides/seed-phrases`, run as the page has them. Only the node and the phrase
+// The programs of `guides/keys`, run as the page has them. Only the node and the phrase
 // differ: the node is the anvil of the test, and the phrase is the one its accounts are of.
 
 const environment = (MNEMONIC: string) =>
@@ -32,7 +32,7 @@ const read = (field: string) =>
     }),
   );
 
-anvil("guides/seed-phrases", (it) => {
+anvil("guides/keys", (it) => {
   it.effect("the first account funds the second, which sends back", () =>
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();

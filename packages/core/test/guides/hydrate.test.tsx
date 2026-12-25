@@ -25,7 +25,7 @@ import * as FakeNode from "../call/fakeNode.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { eventually } from "./ethect.ts";
 
-// The React files of `guides/hydrate`, as the page has them, rendered by React: the server's HTML
+// The cache of a server given to its browser, as `reference/call/dehydrate` has it, rendered by React: the server's HTML
 // goes into a page of happy-dom, which `browser.tsx`, or `Card.tsx` of a framework, takes over. Two
 // things differ. Each side has a fake node behind its HTTP client, and memories of its own, as two
 // processes have. And what a file does as it loads is a function here, so that a test loads it again.
