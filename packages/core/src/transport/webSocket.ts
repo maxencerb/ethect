@@ -87,7 +87,12 @@ export const layer = (
   url: Url,
   options?: SocketTransport.Options,
 ): Layer.Layer<Transport | Subscriptions> =>
-  SocketTransport.layer(Framing.messages, named(url), { keepAlive: "30 seconds", ...options }).pipe(
+  SocketTransport.layer(
+    Framing.messages,
+    named(url),
+    { keepAlive: "30 seconds", ...options },
+    sealing(url),
+  ).pipe(
     // asked for at each connection: a secret URL is unwrapped there, and nowhere else
     Layer.provide(constructing(Socket.layerWebSocket(Effect.sync(() => reveal(url))))),
     sealed(url),
