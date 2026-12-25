@@ -16,6 +16,8 @@ import { keyOf } from "../relay/token.ts";
 
 export interface Refusal {
   readonly status: number;
+  /** What a socket is closed with. Default 3000: another try ends the same. */
+  readonly code?: number;
   readonly message: string;
 }
 

@@ -1,9 +1,16 @@
 /** What a relay keeps, for whom, and for how long: with no socket and no clock. */
 import { assert, describe, it } from "@effect/vitest";
+import { cases } from "../../../core/test/harness/night.ts";
 import * as Exchange from "../../src/server/exchange.ts";
 
 const HOUR = 3_600_000;
-const limits = { keptFor: 24 * HOUR, messagesPerTopic: 100, size: 1e9, topicsPerSocket: 1000 };
+const limits = {
+  keptFor: 24 * HOUR,
+  messagesPerTopic: 100,
+  size: 1e9,
+  topics: 500_000,
+  topicsPerSocket: 1000,
+};
 const T = "0a".repeat(32);
 const U = "0b".repeat(32);
 
@@ -348,8 +355,22 @@ describe("what a relay keeps", () => {
     assert.isUndefined(wallet.follow("0c".repeat(32)));
   });
 
+  it("has so many topics, and goes on with those it has", () => {
+    const { join } = start({ topics: 3 });
+    const [app, wallet] = [join("app"), join("wallet")];
+    app.follow(T, U);
+    assert.strictEqual(wallet.follow(nameOf(1), nameOf(2))?.data, "RelayFull");
+    assert.isUndefined(wallet.follow(T, U, nameOf(1), nameOf(1)));
+    assert.strictEqual(app.publish("a", { topic: nameOf(2) }), "RelayFull");
+    assert.strictEqual(app.publish("a"), "done");
+    assert.deepStrictEqual(wallet.heard, ["a"]);
+    wallet.leave(nameOf(1));
+    assert.isUndefined(app.follow(nameOf(2)));
+  });
+
+  // a fifth of all the topics there may be is remembered: a hundred here
   it("forgets a topic nobody uses when it is left, once there are many", () => {
-    const { join } = start();
+    const { join } = start({ topics: 500 });
     const [app, wallet, third] = [join("app"), join("wallet"), join("third")];
     // T is of two, and the first of the others has a message
     for (const one of [app, wallet]) {
@@ -357,7 +378,7 @@ describe("what a relay keeps", () => {
       one.leave(T);
     }
     app.publish("kept", { topic: nameOf(0) });
-    for (let index = 1; index < 100_010; index++) {
+    for (let index = 1; index < 110; index++) {
       app.follow(nameOf(index));
       app.leave(nameOf(index));
     }
@@ -368,13 +389,13 @@ describe("what a relay keeps", () => {
     assert.deepStrictEqual(wallet.heard, ["kept"]);
     // of the many, the last ones are anybody's again
     for (const id of ["one", "two"])
-      assert.strictEqual(join(id).publish("x", { topic: nameOf(100_009) }), "done");
+      assert.strictEqual(join(id).publish("x", { topic: nameOf(109) }), "done");
     assert.strictEqual(join("one").publish("x", { topic: nameOf(3) }), "done");
     assert.include(join("two").publish("x", { topic: nameOf(3) }), "NotParticipant");
   });
 
   it("forgets the topics nobody uses at each round, those used longest ago first", () => {
-    const { clock, join, sweep } = start({ size: 1e12 });
+    const { clock, join, sweep } = start({ topics: 500 });
     const [app, wallet, third] = [join("app"), join("wallet"), join("third")];
     for (const one of [app, wallet]) {
       one.follow(T);
@@ -382,7 +403,7 @@ describe("what a relay keeps", () => {
     }
     app.follow(U);
     wallet.follow(U);
-    for (let index = 0; index < 100_001; index++) {
+    for (let index = 0; index < 101; index++) {
       const [text, ttl] = index === 1 ? ["kept", 300] : ["over soon", 30];
       app.publish(text, { topic: nameOf(index), ttl });
     }
@@ -575,13 +596,14 @@ describe("two clients that come and go", () => {
     return ((next ^ (next >>> 14)) >>> 0) / 2 ** 32;
   };
 
+  /** By day, enough of them for each fault that was put in. */
+  const ROUNDS = cases({ day: 300, night: 10_000 });
   const seed = Number(process.env["SEED"] ?? Math.floor(Math.random() * 2 ** 31));
 
   it(`read each message once and in order, whatever they do (SEED=${seed})`, () => {
     const random = randomOf(seed);
     const pick = <A>(list: ReadonlyArray<A>) => list[Math.floor(random() * list.length)]!;
-    const until = Date.now() + 1500;
-    for (let round = 0; round < 20_000 && Date.now() < until; round++) {
+    for (let round = 0; round < ROUNDS; round++) {
       const { exchange, clock, join } = start();
       const [app, topics] = [join("app"), [T, U]];
       /** The sockets of the wallet, and those that read: the others are dead, and not closed yet. */
@@ -593,7 +615,7 @@ describe("two clients that come and go", () => {
         const [first] = socket.peer.given;
         if (first === undefined) return false;
         const [number, message] = first;
-        read.get(message.topic)!.push(Number(message.message.trim()));
+        read.get(message.topic)!.push(Number.parseInt(message.message, 10));
         return exchange.read(socket.peer, number, clock.now);
       };
       for (let turn = 0; turn < 30; turn++) {
@@ -625,5 +647,5 @@ describe("two clients that come and go", () => {
         assert.deepStrictEqual(read.get(topic), all, `round ${round}`);
       }
     }
-  });
+  }, 60_000);
 });

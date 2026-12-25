@@ -14,19 +14,26 @@
  *                      closed tab was waiting for is still there for the next one
  * ```
  *
- * A phone stops a tab that is not in front, and its lock with it: a first tab that does not say
- * within 3 seconds that it heard a question has its lock taken by the tab that asked.
+ * A browser stops a tab that nobody looks at, or keeps it whole for when somebody goes back to it.
+ * It tells the tab first, which gives its place up at once. When it is back it asks again for what
+ * it wants, as when there is a new first tab. One that was not told is found out: a first tab that
+ * does not say within 3 seconds that it heard a question has its lock taken by the tab that asked.
+ * What a tab was asked before it was stopped, it does not do when it wakes: whoever asked still
+ * asks, or was told since that nothing was sent.
  *
  * A first tab that was closed may have sent what it was asked to publish. What the next one says of
  * it is not certain then: it is asked again, for as long as the message is good.
  *
  * What goes between tabs is what goes through the relay: sealed messages, and no key.
  */
-import { Deferred, Effect, Exit, Latch, Queue, Scope } from "effect";
+import { Clock, Deferred, Effect, Exit, Latch, Queue, Scope, Stream } from "effect";
 import { RelayError } from "./errors.ts";
 import * as Locks from "./locks.ts";
 import { pauses } from "./pauses.ts";
-import type { Incoming, Outgoing, Relay } from "./service.ts";
+import * as Inbox from "./inbox.ts";
+import type { Incoming, Outgoing, Relay, State } from "./service.ts";
+import * as States from "./states.ts";
+import * as Waking from "./waking.ts";
 
 type Question =
   | { readonly _tag: "Publish"; readonly message: Outgoing }
@@ -34,14 +41,39 @@ type Question =
   | { readonly _tag: "Refresh"; readonly topic: string }
   | { readonly _tag: "Ping" };
 
+/** An error loses its class on its way between two tabs. */
 type Problem = { readonly reason: RelayError["reason"]; readonly message: string };
+
+type Standing =
+  | Exclude<State, { readonly _tag: "Away" }>
+  | { readonly _tag: "Away"; readonly since: number; readonly error: Problem };
+
+const standing = (state: State): Standing =>
+  state._tag === "Away"
+    ? { ...state, error: { reason: state.error.reason, message: state.error.message } }
+    : state;
 
 /**
  * What the tabs say to each other. `from` and `to` are tabs, and `call` counts a tab's questions.
  */
 type Said =
-  | { readonly _tag: "Ask"; readonly from: string; readonly call: number; readonly ask: Question }
-  | { readonly _tag: "Heard"; readonly to: string; readonly call: number }
+  | {
+      readonly _tag: "Ask";
+      readonly from: string;
+      readonly call: number;
+      readonly ask: Question;
+      /** When it was asked, in milliseconds since 1970: it is asked again for as long as it holds. */
+      readonly at: number;
+    }
+  | {
+      readonly _tag: "Heard";
+      readonly to: string;
+      readonly call: number;
+      readonly by: string;
+      readonly state: Standing;
+    }
+  /** Where the connection of the first tab stands. */
+  | { readonly _tag: "State"; readonly state: Standing }
   | { readonly _tag: "Done"; readonly to: string; readonly call: number; readonly why?: Problem }
   | { readonly _tag: "Leave"; readonly from: string; readonly topic: string }
   /** `id` is of a message to be read: one that a tab published has none. */
@@ -54,8 +86,8 @@ interface Asked {
   readonly done: Deferred.Deferred<void, RelayError>;
   /** Whether the first tab said lately that it is on it. */
   heard: boolean;
-  /** The time in office of the first tab that was on it, and whether there was another since. */
-  term: number | undefined;
+  /** The tab that was on it, and whether there was another one: the word of one may come late. */
+  by: string | undefined;
   passed: boolean;
 }
 
@@ -78,8 +110,8 @@ interface First {
   readonly topics: Map<string, Followed>;
 }
 
-/** How long the first tab has to say that it heard. */
-const HEARING = "3 seconds";
+/** How long the first tab has to say that it heard, in milliseconds. */
+const HEARING = 3000;
 /** How often a tab that listens, and asks nothing, makes sure that there is a first tab. */
 const ROUNDS = "20 seconds";
 
@@ -92,7 +124,7 @@ const over = new RelayError({
 const unconfirmed = (why: string) =>
   new RelayError({
     reason: { _tag: "Unconfirmed" },
-    message: `No tab says that the relay has this message: ${why}. It went out, and the other side may have it`,
+    message: `No tab says that the relay has this message: ${why}. It may have gone out, and the other side may have it`,
   });
 
 export const make = (
@@ -106,10 +138,14 @@ export const make = (
   Effect.gen(function* () {
     const { channel, locks, name } = platform;
     const scope = yield* Effect.scope;
+    const clock = yield* Clock.clockWith(Effect.succeed);
     const me = crypto.randomUUID();
     const said = yield* Queue.unbounded<Said>();
+    const states = yield* States.make;
+    const stand = (state: Standing) =>
+      states.set(state._tag === "Away" ? { ...state, error: new RelayError(state.error) } : state);
     const asked = new Map<number, Asked>();
-    const inboxes = new Map<string, Set<Queue.Queue<Extract<Said, { _tag: "Message" }>>>>();
+    const inboxes = new Map<string, Set<Inbox.Inbox<Extract<Said, { _tag: "Message" }>>>>();
     let calls = 0;
     let messages = 0;
     /** A channel that is closed throws at whoever writes to it. */
@@ -127,6 +163,8 @@ export const make = (
       channel.postMessage(what);
       Queue.offerUnsafe(said, what);
     };
+    const askFor = (call: number, ask: Question) =>
+      say({ _tag: "Ask", from: me, call, ask, at: clock.currentTimeMillisUnsafe() });
 
     // --- the first tab --------------------------------------------------------------------------
 
@@ -202,7 +240,7 @@ export const make = (
     /** The questions being answered: a tab asks again while it waits. */
     const running = new Set<string>();
     const answer = ({ ask, call, from }: Extract<Said, { _tag: "Ask" }>, { scope }: First) => {
-      say({ _tag: "Heard", to: from, call });
+      say({ _tag: "Heard", to: from, call, by: me, state: standing(states.now()) });
       const name = `${from}:${call}`;
       if (running.has(name)) return Effect.void;
       running.add(name);
@@ -228,7 +266,9 @@ export const make = (
     const hear = (what: Said): Effect.Effect<unknown> => {
       switch (what._tag) {
         case "Ask":
-          return first === undefined ? Effect.void : answer(what, first);
+          return first === undefined || clock.currentTimeMillisUnsafe() - what.at > HEARING
+            ? Effect.void
+            : answer(what, first);
         case "Leave":
           return leave(what.from, what.topic);
         case "Read": {
@@ -239,8 +279,9 @@ export const make = (
           const call = what.to === me ? asked.get(what.call) : undefined;
           if (call === undefined) return Effect.void;
           call.heard = true;
-          call.passed ||= call.term !== undefined && call.term !== terms;
-          call.term = terms;
+          call.by ??= what.by;
+          call.passed ||= call.by !== what.by;
+          stand(what.state);
           return Effect.void;
         }
         case "Done": {
@@ -251,11 +292,13 @@ export const make = (
           if (!call.passed || call.ask._tag !== "Publish" || error.reason._tag === "Unconfirmed") {
             return Deferred.fail(call.done, error);
           }
-          // the tab that was the first before this one may have sent it: it is asked again
+          // another tab that was the first may have sent it: it is asked again
           return error.reason._tag === "Unreachable"
             ? Effect.void
             : Deferred.fail(call.done, unconfirmed(error.message));
         }
+        case "State":
+          return Effect.sync(() => stand(what.state));
         case "Message":
           return Effect.sync(() => {
             for (const inbox of inboxes.get(what.message.topic) ?? []) {
@@ -265,7 +308,7 @@ export const make = (
         case "First":
           // it knows nothing of what the one before was asked
           terms++;
-          for (const [call, { ask }] of asked) say({ _tag: "Ask", from: me, call, ask });
+          for (const [call, { ask }] of asked) askFor(call, ask);
           return renewed.release;
         default:
           return Effect.void;
@@ -280,13 +323,13 @@ export const make = (
           ask,
           done: Deferred.makeUnsafe(),
           heard: false,
-          term: undefined,
+          by: undefined,
           passed: false,
         };
         const again = Effect.gen(function* () {
           while (true) {
             entry.heard = false;
-            say({ _tag: "Ask", from: me, call: number, ask });
+            askFor(number, ask);
             yield* Effect.sleep(HEARING);
             if (!entry.heard) yield* silence.open;
           }
@@ -306,9 +349,10 @@ export const make = (
         Effect.sync(() => {
           closed = true;
           channel.close();
-          for (const { ask, done, term } of asked.values()) {
-            const sent = ask._tag === "Publish" && term !== undefined;
-            const why = sent ? unconfirmed("this tab was closed first") : over;
+          for (const { ask, done } of asked.values()) {
+            // a tab may be on it that did not say so yet
+            const isSent = ask._tag === "Publish";
+            const why = isSent ? unconfirmed("this tab was closed first") : over;
             Deferred.doneUnsafe(done, Exit.fail(why));
           }
         }),
@@ -328,11 +372,37 @@ export const make = (
     // --- who is first
     // -----------------------------------------------------------------------------
 
+    /** Open while the browser lets this tab run. */
+    const awake = Latch.makeUnsafe(true);
+    /** Gives up the lock, or the wait for it. */
+    let release = () => {};
+    yield* Waking.listen({
+      asleep: () => {
+        awake.closeUnsafe();
+        first = undefined;
+        release();
+      },
+      awake: () => {
+        if (awake.isOpen()) return;
+        awake.openUnsafe();
+        // what was said meanwhile may never come: the first tab may be another one
+        Queue.offerUnsafe(said, { _tag: "First" });
+        if (inboxes.size === 0) states.set({ _tag: "Idle" });
+      },
+    });
+
     /** Waits for the lock, or takes it, and is the first tab until it is taken in turn. */
     const lead = (steal: boolean) =>
       Effect.gen(function* () {
-        const { got, lost } = yield* Locks.request(locks, name, steal);
-        yield* got;
+        const lock = yield* Locks.request(locks, name, steal);
+        release = lock.release;
+        const isRefused = yield* Effect.raceFirst(
+          Effect.as(lock.got, false),
+          Effect.as(lock.lost, true),
+        );
+        if (isRefused && !awake.isOpen()) return;
+        // a page that may have no locks is alone: it shares its store with nobody either
+        const lost = isRefused ? Effect.never : lock.lost;
         const own = yield* Effect.scope;
         yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -342,11 +412,15 @@ export const make = (
           }),
           () => Effect.sync(() => (first = undefined)),
         );
+        yield* Stream.runForEach(relay.state, (state) =>
+          Effect.sync(() => say({ _tag: "State", state: standing(state) })),
+        ).pipe(Effect.forkScoped);
         yield* lost;
       }).pipe(Effect.scoped);
 
     yield* Effect.gen(function* () {
       while (true) {
+        yield* awake.await;
         silence.closeUnsafe();
         const silent = yield* Effect.raceFirst(
           Effect.as(lead(false), false),
@@ -365,22 +439,28 @@ export const make = (
     yield* Effect.sleep(ROUNDS).pipe(Effect.andThen(ping), Effect.forever, Effect.forkScoped);
 
     return {
+      state: states.stream,
       id: relay.id,
       publish: (message) =>
         Effect.timeoutOrElse(call({ _tag: "Publish", message }), {
           duration: message.ttl * 1000,
           orElse: () => Effect.fail(unconfirmed("the message is no longer good")),
         }),
-      refresh: (topic) => call({ _tag: "Refresh", topic }),
+      // the first tab is done once one of the tabs read what came, and this one may be another
+      refresh: (topic) =>
+        Effect.flatMap(call({ _tag: "Refresh", topic }), () =>
+          Inbox.allRead(inboxes.get(topic) ?? []),
+        ),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
-          const inbox = yield* Queue.unbounded<Extract<Said, { _tag: "Message" }>>();
+          const inbox = yield* Inbox.make<Extract<Said, { _tag: "Message" }>>();
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               inboxes.set(topic, (inboxes.get(topic) ?? new Set()).add(inbox));
             }),
             () =>
               Effect.sync(() => {
+                Queue.shutdownUnsafe(inbox);
                 const others = inboxes.get(topic);
                 others?.delete(inbox);
                 if (others === undefined || others.size > 0) return;
@@ -388,14 +468,13 @@ export const make = (
                 say({ _tag: "Leave", from: me, topic });
               }),
           );
-          yield* Queue.take(inbox).pipe(
-            Effect.flatMap(({ id, message }) =>
-              Effect.map(receive(message), () => {
+          yield* Inbox.reading(
+            inbox,
+            ({ message }) => receive(message),
+            ({ id }) =>
+              Effect.sync(() => {
                 if (id !== undefined) say({ _tag: "Read", topic, id });
               }),
-            ),
-            Effect.forever,
-            Effect.forkScoped,
           );
           const follow = call({ _tag: "Follow", topic });
           let term = terms;
