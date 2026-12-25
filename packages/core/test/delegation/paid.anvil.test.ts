@@ -168,22 +168,27 @@ anvil("a batch after a change that is mined, on a node one block behind", (it) =
   const after = Effect.fnUntraced(function* (
     delegate: Address.Address,
     then: Effect.Effect<any, any, any>,
+    how: "answers" | "never answers" = "answers",
   ) {
     yield* deployed;
-    let isBehind = false;
+    let [isBehind, isSilent] = [false, false];
     return yield* Effect.gen(function* () {
       yield* send(0);
-      yield* Delegation.set(delegate);
+      isSilent = how === "never answers";
+      yield* Effect.timeoutOption(Delegation.set(delegate), isSilent ? "1 second" : "1 minute");
+      isSilent = false;
       isBehind = true;
       return yield* then;
     }).pipe(
       answering(
         (ask) => (method, params) =>
-          isBehind && method === "eth_getCode" && params[0].toLowerCase() === alice.address
-            ? Effect.flatMap(ask("eth_blockNumber", []), (head) =>
-                ask(method, [params[0], `0x${(Number(head) - 1).toString(16)}`] as never),
-              )
-            : ask(method as never, params as never),
+          isSilent && method === "eth_sendRawTransaction"
+            ? Effect.andThen(ask(method, params), Effect.never)
+            : isBehind && method === "eth_getCode" && params[0].toLowerCase() === alice.address
+              ? Effect.flatMap(ask("eth_blockNumber", []), (head) =>
+                  ask(method, [params[0], `0x${(Number(head) - 1).toString(16)}`] as never),
+                )
+              : ask(method as never, params as never),
       ),
     );
   });
@@ -193,6 +198,13 @@ anvil("a batch after a change that is mined, on a node one block behind", (it) =
       yield* after(Address.zero, send(1));
       assert.deepStrictEqual(yield* held(1), [1n, 1n]);
       assert.strictEqual(yield* delegateOf(alice.address), Delegation.simple7702.address);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("a revoke that was given up before its answer: it delegates again", () =>
+    Effect.gen(function* () {
+      yield* after(Address.zero, send(1), "never answers");
+      assert.deepStrictEqual(yield* held(1), [1n, 1n]);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -220,6 +232,23 @@ anvil("a batch with authorizations in its fields", (it) => {
       assert(refused._tag === "TxUnsupported" && refused.reason._tag === "Atomic");
       assert.include(refused.message, `the account is asked to delegate to ${delegate}`);
       assert.deepStrictEqual(yield* held(1), [0n, 0n]);
+      assert.strictEqual(yield* Eth.getTransactionCount(alice.address, "latest"), nonce);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
+  it.effect("is refused with Tx.delegate to another contract, which counts after the list", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const nonce = yield* Eth.getTransactionCount(alice.address, "latest");
+      const own = yield* Signer.signAuthorization(Delegation.simple7702.address, {
+        nonce: nonce + 1,
+      });
+      const fields = { nonce, authorizationList: [own] };
+      const refused = yield* Tx.send(calls(1), { batch: "atomic", fields }).pipe(
+        Tx.delegate(Basic.address),
+        Effect.flip,
+      );
+      assert.include(refused.message, `the account is asked to delegate to ${Basic.address}`);
       assert.strictEqual(yield* Eth.getTransactionCount(alice.address, "latest"), nonce);
     }).pipe(Effect.provide(Batching), quickly),
   );
@@ -285,6 +314,7 @@ anvil("a batch that is refused", (it) => {
     Effect.gen(function* () {
       yield* deployed;
       const nonce = yield* Eth.getTransactionCount(alice.address, "latest");
+      let looks = 0;
       const exit = yield* Effect.exit(Tx.send(calls(1))).pipe(
         answering(
           (ask) => (method, params) =>
@@ -295,7 +325,10 @@ anvil("a batch that is refused", (it) => {
                     RpcError.fromWire({ code: -32603, message: "transaction type not supported" }),
                   ),
                 )
-              : ask(method as never, params as never),
+              : // nor is it there at once
+                method === "eth_getTransactionByHash" && looks++ === 0
+                ? Effect.succeed(null)
+                : ask(method as never, params as never),
         ),
       );
       assert.isTrue(Exit.isSuccess(exit));

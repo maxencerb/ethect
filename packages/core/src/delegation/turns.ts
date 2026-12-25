@@ -41,7 +41,7 @@ interface Turn {
   readonly room: Semaphore.Semaphore;
   /** The last change of the code, by its nonce. */
   last: Placed | undefined;
-  /** The batches that went out, by nonce, until something else is there. */
+  /** The batches that went out and may wait, by nonce. */
   readonly batches: Map<number, Placed>;
 }
 
@@ -68,15 +68,6 @@ export const last = (counter: Counter.Counter): Address.Address | undefined => {
   return last !== undefined && (last.nonce < counter.floor || isThere(counter, last))
     ? last.delegate
     : undefined;
-};
-
-/** The batches that are not known to be mined, and that run another contract than `delegate`. */
-const others = (counter: Counter.Counter, delegate: Address.Address): ReadonlyArray<Placed> => {
-  const { batches } = of(counter);
-  for (const [nonce, batch] of batches) if (!isThere(counter, batch)) batches.delete(nonce);
-  return [...batches.values()].filter(
-    (batch) => batch.nonce >= counter.floor && batch.delegate !== delegate,
-  );
 };
 
 type Sending<E, R> = Effect.Effect<Tx.Pending, E, R>;
@@ -107,8 +98,8 @@ const watched = <E, R>(
           sent?._tag === "Transactions" ? [sent.nonces?.[index], sent.contents?.[index]] : [];
         if (nonce !== undefined && id !== undefined) return went({ nonce, id, delegate });
         // an authorization of the account takes a nonce of its own
-        const left = counter.cut.find((each) => !cut.includes(each) && each.count > 1 === takes);
-        if (left !== undefined) went({ nonce: left.nonce, id: left.hash, delegate });
+        const left = counter.cut.filter((each) => !cut.includes(each) && each.count > 1 === takes);
+        for (const { nonce, hash } of left) went({ nonce, id: hash, delegate });
       }),
     );
   });
@@ -134,7 +125,9 @@ const allowed = (
   const behind =
     nonce === undefined
       ? undefined
-      : others(counter, delegate).find((batch) => batch.nonce > nonce);
+      : [...of(counter).batches.values()].find(
+          (batch) => batch.nonce > nonce && batch.delegate !== delegate && isThere(counter, batch),
+        );
   return behind === undefined
     ? Effect.void
     : Effect.fail(
@@ -185,6 +178,9 @@ export const batched = <E, R>(
   sending: Sending<E, R>,
 ): Sending<E, R> =>
   watched(counter, { ...sent, index: 0 }, sending, (placed) => {
-    of(counter).batches.set(placed.nonce, placed);
+    const { batches } = of(counter);
+    // a program that never stops keeps no batch that is mined
+    for (const nonce of batches.keys()) if (nonce < counter.floor) batches.delete(nonce);
+    batches.set(placed.nonce, placed);
     if (sent.takes) changed(counter, placed);
   });

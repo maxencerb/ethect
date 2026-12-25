@@ -140,16 +140,13 @@ const through = (
     // it is taken again while the account may lose it: a call to an account without code succeeds
     const changes = yield* Counter.delegates(counter);
     const last = Turns.last(counter);
-    const isRevoked = last === Address.zero;
     // of its own changes this signer knows more than a node, which may be behind. Once mined, one
-    // that agrees with the batch is asked about all the same: another device may have the key
-    const isKnown = last !== undefined && (changes || !(isRevoked || last === delegate.address));
+    // to the delegate is asked about all the same: another device may have the key
+    const isKnown = last !== undefined && (changes || last !== delegate.address);
     const code = isKnown ? toCode(last) : yield* ask(getCode(from, "latest"));
     const runs = code.toLowerCase() === toCode(delegate.address);
     if (!runs && code !== "0x") return yield* taken(from, code, delegate);
-    return runs && !changes && !isRevoked
-      ? undefined
-      : delegating(authorizer, delegate.address)(from, chainId);
+    return runs && !changes ? undefined : delegating(authorizer, delegate.address)(from, chainId);
   });
 
   /** Sends one call of the account to itself, in which it takes the code of the delegate if asked. */
@@ -247,7 +244,7 @@ const through = (
         (error) =>
           error instanceof TxUnsupported
             ? error.reason._tag === "Gas"
-            : asked !== undefined && Refusals.isWithoutDelegation(error),
+            : Refusals.isWithoutDelegation(error),
         ({ message }) => Effect.fail(refused(message)),
       ),
     );

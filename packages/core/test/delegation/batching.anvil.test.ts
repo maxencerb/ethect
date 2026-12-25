@@ -564,6 +564,9 @@ anvil("what a signer that batches refuses", (it) => {
         ([address]) => (address as string).toLowerCase() === simple7702.address,
       );
       assert.lengthOf(asked, 1);
+      // what the account runs is said first: the owner can do something about it
+      yield* Anvil.setCode(kit.alice, Delegation.toCode(basic.address));
+      assert.include((yield* refusal([pay, pay])).message, `delegates to ${basic.address} already`);
     }).pipe(Effect.provide(Batching), quickly),
   );
 

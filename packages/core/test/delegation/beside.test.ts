@@ -23,6 +23,10 @@ import { alice, ANVIL, bob, keyOf } from "../signer/local/kit.ts";
 
 interface Options {
   readonly mines?: boolean;
+  /** Answers a transaction in the place of the node, or gives nothing: the node takes it. */
+  readonly answers?: (
+    sent: Transaction.Unsigned,
+  ) => Effect.Effect<never, RpcError.RpcError> | undefined;
   readonly measures?: Duration.Input;
 }
 
@@ -30,7 +34,7 @@ interface Options {
  * A node where alice runs the delegate. It measures gas slowly, so that a send can overtake one. One
  * that does not mine takes what it is sent, and says that nothing changed.
  */
-const node = ({ mines = true, measures = "1 second" }: Options = {}) => {
+const node = ({ mines = true, measures = "1 second", answers }: Options = {}) => {
   let [code, nonce] = [Delegation.toCode(simple7702.address), 0];
   const included: Array<{ readonly batch: boolean; readonly on: Hex.Hex }> = [];
   const include = (raw: Hex.Hex) => {
@@ -67,10 +71,17 @@ const node = ({ mines = true, measures = "1 second" }: Options = {}) => {
             ),
             measures,
           );
+        // it has what was given up
+        case "eth_getTransactionByHash":
+          return Effect.succeed({ hash: first });
         case "eth_getBlockByNumber":
           return Effect.succeed(null);
         case "eth_sendRawTransaction":
-          return Effect.sync(() => include(first!));
+          return Effect.suspend(
+            () =>
+              answers?.(ok(Transaction.parseResult(first!)).transaction) ??
+              Effect.sync(() => include(first!)),
+          );
         default:
           return Effect.fail(RpcError.fromWire({ code: -32601, message: `no method ${method}` }));
       }
@@ -83,25 +94,29 @@ const fees = { maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
 const Pipelined = Signer.privateKey(keyOf(alice), {
   nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
 }).pipe(Delegation.batching(Delegation.simple7702));
+const one = {
+  _tag: "Calls",
+  calls: [
+    { to: bob.address, value: 1n },
+    { to: bob.address, value: 2n },
+  ],
+  atomic: true,
+  from: alice.address,
+  chainId: ANVIL,
+} as const;
 /** Two payments as one transaction, whose gas is measured. */
-const batch = Tx.submit(
-  {
-    _tag: "Calls",
-    calls: [
-      { to: bob.address, value: 1n },
-      { to: bob.address, value: 2n },
-    ],
-    atomic: true,
-    from: alice.address,
-    chainId: ANVIL,
-  },
-  { fields: fees },
-);
+const batch = Tx.submit(one, { fields: fees });
 /** A transaction with nothing to measure, in which the account takes other code. */
-const takes = (delegate: Address.Address) =>
-  Tx.submit({ to: Address.zero }, { fields: { ...fees, gas: 100_000n } }).pipe(
-    Tx.delegate(delegate),
-  );
+const takes = (delegate: Address.Address, nonce?: number) =>
+  Tx.submit(
+    { to: Address.zero },
+    { fields: { ...fees, gas: 100_000n, ...(nonce !== undefined && { nonce }) } },
+  ).pipe(Tx.delegate(delegate));
+/** A payment with nothing to measure. */
+const pays = Tx.submit({ to: bob.address, value: 5n }, { fields: { ...fees, gas: 21_000n } });
+/** Given up while the node says nothing: it may have it. */
+const cut = <E, R>(sending: Effect.Effect<Tx.Pending, E, R>) =>
+  Effect.timeoutOption(sending, "5 seconds");
 
 const code = Delegation.toCode(simple7702.address);
 
@@ -173,6 +188,137 @@ describe("a batch behind a delegation that is not mined", () => {
       const again = batch.pipe(Tx.delegate(simple7702.address));
       const outcome = yield* behind(takes(basic.address), again);
       assert.strictEqual(outcome._tag, "Success");
+    }).pipe(Effect.provide(Pipelined)),
+  );
+});
+
+describe("where the account stands, as its signer knows it", () => {
+  const refusal = RpcError.fromWire({ code: -32000, message: "transaction underpriced" });
+  const isPayment = ({ value }: Transaction.Unsigned) => value === 5n;
+  const isChange = ({ to, authorizationList }: Transaction.Unsigned) =>
+    to !== alice.address && authorizationList !== undefined;
+  /** What a program gets on a node, with a clock that runs. */
+  const on = Effect.fnUntraced(function* <A>(
+    options: Options,
+    program: Effect.Effect<A, any, any>,
+  ) {
+    const running = yield* program.pipe(node(options).provide, Effect.forkChild);
+    yield* TestClock.adjust("2 minutes");
+    return yield* Fiber.join(running);
+  });
+  const stays = `delegates to ${basic.address} already`;
+  const says = (outcome: Effect.Effect<Tx.Pending, any, any>) =>
+    Effect.match(outcome, {
+      onFailure: ({ message }: Error) => message,
+      onSuccess: () => "Success",
+    });
+
+  it.effect("a change below another is not the last one", () =>
+    Effect.gen(function* () {
+      const said = yield* on(
+        { mines: false },
+        Effect.gen(function* () {
+          yield* pays;
+          yield* pays;
+          yield* takes(basic.address);
+          yield* takes(simple7702.address, 0);
+          return yield* says(batch);
+        }),
+      );
+      assert.include(said, stays);
+    }).pipe(Effect.provide(Pipelined)),
+  );
+
+  it.effect("a change that went out before another transaction failed counts", () =>
+    Effect.gen(function* () {
+      let sent = 0;
+      const said = yield* on(
+        { mines: false, answers: () => (sent++ === 1 ? Effect.fail(refusal) : undefined) },
+        Effect.gen(function* () {
+          const fields = [
+            { ...fees, gas: 100_000n },
+            { ...fees, gas: 100_000n },
+          ];
+          const step: Tx.Step<never, never> = { ...one, atomic: false };
+          const partial = yield* Tx.submit(step, { fields }).pipe(
+            Tx.delegate(basic.address),
+            Effect.flip,
+          );
+          assert.strictEqual(partial._tag, "TxPartial");
+          return yield* says(batch);
+        }),
+      );
+      assert.include(said, stays);
+    }).pipe(Effect.provide(Pipelined)),
+  );
+
+  it.effect("a change that was given up counts, and one that was refused does not", () =>
+    Effect.gen(function* () {
+      const answers =
+        (answer: Effect.Effect<never, RpcError.RpcError>) => (sent: Transaction.Unsigned) =>
+          isChange(sent) ? answer : undefined;
+      const after = Effect.andThen(cut(Effect.ignore(takes(basic.address)) as never), says(batch));
+      const given = yield* on({ mines: false, answers: answers(Effect.never) }, after);
+      assert.include(given, stays);
+      const refused = yield* on({ mines: false, answers: answers(Effect.fail(refusal)) }, after);
+      assert.strictEqual(refused, "Success");
+    }).pipe(Effect.provide(Pipelined)),
+  );
+
+  it.effect("what else was given up is not taken for a change that was refused", () =>
+    Effect.gen(function* () {
+      let isRevoking = true;
+      const said = yield* on(
+        {
+          mines: false,
+          // the revoke before it, and a payment beside it
+          answers: (sent) => {
+            if (isPayment(sent) || (isChange(sent) && isRevoking)) return Effect.never;
+            return isChange(sent) ? Effect.delay(Effect.fail(refusal), "10 seconds") : undefined;
+          },
+        },
+        Effect.gen(function* () {
+          yield* cut(takes(Address.zero));
+          isRevoking = false;
+          yield* Effect.all([Effect.exit(takes(basic.address)), cut(pays)], {
+            concurrency: "unbounded",
+          });
+          return yield* says(batch);
+        }),
+      );
+      assert.strictEqual(said, "Success");
+    }).pipe(Effect.provide(Pipelined)),
+  );
+
+  it.effect(
+    "a batch that was given up is not revoked below its nonce, and to its own it is not refused",
+    () =>
+      Effect.gen(function* () {
+        const isBatch = ({ to }: Transaction.Unsigned) => to === alice.address;
+        const [revoked, same] = yield* on(
+          { mines: false, answers: (sent) => (isBatch(sent) ? Effect.never : undefined) },
+          Effect.gen(function* () {
+            yield* pays;
+            yield* cut(batch);
+            return [yield* says(takes(Address.zero, 0)), yield* says(takes(simple7702.address, 0))];
+          }),
+        );
+        assert.include(revoked, "below a batch that waits at the nonce 1");
+        assert.strictEqual(same, "Success");
+      }).pipe(Effect.provide(Pipelined)),
+  );
+
+  it.effect("nothing is known once the chain was taken back", () =>
+    Effect.gen(function* () {
+      const said = yield* on(
+        { mines: false },
+        Effect.gen(function* () {
+          yield* takes(basic.address);
+          yield* Signer.Nonces.reset(alice.address);
+          return yield* says(batch);
+        }),
+      );
+      assert.strictEqual(said, "Success");
     }).pipe(Effect.provide(Pipelined)),
   );
 });
