@@ -6,13 +6,15 @@
  *
  * An error is not always a refusal. A gateway answers for a node that said nothing in time, and a
  * node may give up on a request it still runs. {@link isRefusal} and {@link isUnknown} say which.
+ * {@link isUnasked} says it of a question.
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
 import { REVERT } from "../internal/revertWord.ts";
 import { codes } from "../internal/rpcCodes.ts";
+import { unserved } from "../internal/unserved.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { isUntaken } from "../transport/failures.ts";
+import { isTransient, isUntaken } from "../transport/failures.ts";
 import type { Error } from "../transport/service.ts";
 
 /**
@@ -381,6 +383,27 @@ export const isUnknown = (error: Error): boolean =>
   refusals.has(error.code) &&
   !isRefusal(error, "") &&
   !says(error, LOST);
+
+/** What is said, under any code, of a method that a server does not have or does not pass on. */
+const NOT_SERVED = new RegExp(
+  [
+    "\\bmethod(?: \\S+)? (?:is not|not|does not|doesn't) (?:exist|found|supported|available|allowed|enabled|served)\\b",
+    "\\b(?:unsupported|unknown|invalid) method\\b",
+    "\\bnot served\\b",
+  ].join("|"),
+  "i",
+);
+
+/**
+ * Whether a server does not take the question that `method` asks, and would not the next time: by
+ * its code, in words, or by its HTTP status alone. After any other failure nobody knows what it
+ * would have said.
+ */
+export const isUnasked = (error: Error, method: string): boolean => {
+  if (isTransient(error)) return false;
+  if (error._tag === "TransportError") return error.reason._tag === "HttpStatus";
+  return unserved(error) || isRefusal(error, method) || says(error, NOT_SERVED);
+};
 
 /**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction

@@ -366,6 +366,67 @@ describe("signed bytes over several members", () => {
       }).pipe(over(Transport.fallback([a.connector, b.connector])));
     }),
   );
+
+  const without = rpcError(-32601, "the method does not exist/is not available");
+  const misread = rpcError(-32602, "invalid params");
+  for (const [name, errors, expected] of [
+    ["the failure of one, and not that the next has no such method", [busy, without], busy],
+    ["the same, the other way round", [without, busy], busy],
+    ["the first failure of two", [busy, broken, without], busy],
+    ["the failure of one, and not a refusal of the next", [busy, misread], busy],
+    ["a refusal, when nobody failed", [without, misread], misread],
+    ["that nobody has the method", [without, without], without],
+  ] as const) {
+    it.effect(`where Alto has an operation, over several bundlers: ${name}`, () =>
+      Effect.gen(function* () {
+        const method = "pimlico_getUserOperationStatus";
+        const outcome = yield* sent(errors, Transport.fallback, undefined, method);
+        assert.strictEqual(outcome._tag === "Failure" && outcome.failure, expected);
+      }),
+    );
+  }
+
+  it.effect("the same: what one of them says, after others that do not take the question", () =>
+    Effect.gen(function* () {
+      const method = "pimlico_getUserOperationStatus";
+      const others = [
+        without,
+        misread,
+        noRight,
+        rpcError(-32600, "Unsupported method"),
+        rpcError(-32000, `the method ${method} does not exist/is not available`),
+      ];
+      const outcome = yield* sent([...others, undefined], Transport.fallback, undefined, method);
+      assert.strictEqual(outcome._tag === "Success" && outcome.success, "0x6");
+    }),
+  );
+
+  it.effect("the same: a member that does not take it is asked first for the rest", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        a.fails = rpcError(-32600, "Unsupported method");
+        assert.strictEqual(yield* request("pimlico_getUserOperationStatus", [raw]), "0x2");
+        a.fails = undefined;
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([a.connector, b.connector])));
+    }),
+  );
+
+  it.effect(
+    "any other read: that the next has no such method, so the program asks another way",
+    () =>
+      Effect.gen(function* () {
+        const outcome = yield* sent(
+          [busy, without],
+          Transport.fallback,
+          undefined,
+          "eth_simulateV1",
+        );
+        assert.strictEqual(outcome._tag === "Failure" && outcome.failure, without);
+      }),
+  );
 });
 
 describe("the cooldown of a member that failed", () => {

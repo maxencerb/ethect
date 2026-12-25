@@ -20,7 +20,10 @@ export class Gas extends Context.Service<
 >()("gasless/Gas") {}
 
 /** What the app does not pay for, in words. */
-class Refused extends Data.TaggedError("Refused")<{ readonly message: string }> {}
+class Refused extends Data.TaggedError("Refused")<{
+  readonly message: string;
+  readonly code?: number;
+}> {}
 
 const Asked = Schema.Struct({
   id: Schema.Union([Schema.Number, Schema.String]),
@@ -89,7 +92,9 @@ export const gas = Effect.gen(function* () {
 
   const params = Effect.gen(function* () {
     if (questions.has(method)) return asked;
-    if (!operations.has(method)) return yield* new Refused({ message: `Not served: ${method}` });
+    if (!operations.has(method)) {
+      return yield* new Refused({ code: -32601, message: `Not served: ${method}` });
+    }
     const operation = yield* Schema.decodeUnknownEffect(Operation)(asked[0]);
     const { sender, nonce, callData } = operation;
     if (!(yield* store.isAccount(sender))) {
@@ -138,8 +143,8 @@ export const gas = Effect.gen(function* () {
       ),
     ),
     // -32501: "rejected by the paymaster", as bundlers say it (ERC-7769).
-    Effect.catchTag("Refused", ({ message }) =>
-      HttpServerResponse.json({ jsonrpc: "2.0", id, error: { code: -32501, message } }),
+    Effect.catchTag("Refused", ({ code = -32501, message }) =>
+      HttpServerResponse.json({ jsonrpc: "2.0", id, error: { code, message } }),
     ),
   );
 }).pipe(Effect.catchTag("SchemaError", () => HttpServerResponse.json({}, { status: 400 })));

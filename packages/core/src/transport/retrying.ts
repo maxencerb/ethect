@@ -28,6 +28,11 @@
  * not known to be a refusal is no answer: the next one is asked, unless a `when` of the program
  * says otherwise. A transaction that was not mined in the time `eth_sendRawTransactionSync` was
  * given is in the pool: nobody else is asked.
+ *
+ * And one for `pimlico_getUserOperationStatus`, which asks Alto where an operation is: it waits at
+ * the one member that took it. After a member that does not take the question, however it says so,
+ * the next one is asked, and nobody cools down. Any other failure stays the result, unless a member
+ * after it answers: the operation may wait there.
  */
 import { Clock, Duration, Effect, Option } from "effect";
 import { isTaken, isUntaken } from "./failures.ts";
@@ -37,7 +42,7 @@ import { isForAny } from "./methods.ts";
 import { isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import { unserved } from "../internal/unserved.ts";
-import { isRefusal, isUnknown } from "../signer/refusals.ts";
+import { isRefusal, isUnasked, isUnknown } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
 import type { Member, Request, Retrying } from "./Transport.ts";
 
@@ -50,6 +55,9 @@ const sends: ReadonlySet<string> = new Set([
   "eth_sendRawTransactionSync",
   "eth_sendUserOperation",
 ]);
+
+/** What only the bundler that took an operation can say: the operation waits there. */
+const ofOne: ReadonlySet<string> = new Set(["pimlico_getUserOperationStatus"]);
 
 const defaultCooldown = Duration.seconds(30);
 
@@ -87,16 +95,21 @@ export const retrying = (
         // It may have what was signed. Words that nobody knows may be a refusal: they say less.
         const isSend = sends.has(request.method);
         const isLost = given && isSend && !isRefusal(error, request.method);
-        const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
-        const last = isLost && !isUnknown(error) ? error : (kept ?? silent);
-        const isNext = options?.when?.(error) ?? (isLost || isNodeFailure(error));
+        const isOfOne = ofOne.has(request.method);
+        const isPassed = isOfOne && isUnasked(error, request.method);
+        const isSilent = isOfOne
+          ? !isPassed
+          : isLost || (!isSend && error.reason._tag === "Timeout");
+        const last = isLost && !isUnknown(error) ? error : (kept ?? (isSilent ? error : undefined));
+        const isNext = options?.when?.(error) ?? (isLost || isPassed || isNodeFailure(error));
         // A member on another chain is a mistake in the list, and no failure of a node.
         if (isMismatch(error) || !isNext) {
-          return Effect.fail((isSend ? last : undefined) ?? error);
+          return Effect.fail((isSend || isOfOne ? last : undefined) ?? error);
         }
         return Effect.flatMap(Clock.currentTimeMillis, (now) => {
           // a node that refuses in its own words, or lacks the method, answers all the same
-          if (cooldown > 0 && !(isLost && isUnknown(error)) && !unserved(error)) {
+          const isAnswer = (isLost && isUnknown(error)) || isPassed || unserved(error);
+          if (cooldown > 0 && !isAnswer) {
             until.set(member.index, now + cooldown);
           }
           if (taken) return Effect.fail(error);

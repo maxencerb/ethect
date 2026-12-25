@@ -98,7 +98,11 @@ layer(App, { excludeTestServices: true, timeout: "60 seconds" })("the server", (
       const other = { passkey: { ...passkey, publicKey }, name: "Eve", joins: false };
       assert.strictEqual((yield* post("devices", other)).status, 409);
       const { json } = yield* post("gas", { id: 1, method: "eth_sendTransaction", params: [] });
-      assert.strictEqual(json.error.message, "Not served: eth_sendTransaction");
+      // the code of a method that is not there: a wait reads it so
+      assert.deepStrictEqual(json.error, {
+        code: -32601,
+        message: "Not served: eth_sendTransaction",
+      });
     }).pipe(Effect.scoped),
   );
 });

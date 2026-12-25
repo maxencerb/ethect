@@ -132,9 +132,10 @@ const sentIn = (hash: Hash.Hash) =>
 | `queued` | waits for the one before it, by its nonce |
 | `not_submitted` | waits for a bundle |
 | `submitted` | is in a transaction that no block has yet |
-| `included`, `reverted` | is in a block |
-| `rejected`, `failed` | was given up |
-| `not_found` | is unknown: it was refused at once, or an hour has passed |
+| `included` | is in a block |
+| `reverted`, `failed` | its transaction is in a block and reverted, or could not be read |
+| `rejected` | was given up |
+| `not_found` | is unknown: it was refused at once, an hour has passed, Alto was started again, or another bundler has it |
 
 [`Tx.wait`](/reference/tx/wait/) asks it before it says that an operation is lost.
 

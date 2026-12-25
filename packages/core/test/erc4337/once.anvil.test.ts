@@ -483,8 +483,8 @@ anvil("A payment is made once", (it) => {
           isThere = true;
           looks.push(yield* look);
           [isThere, isBusy] = [false, false];
-          looks.push(...(yield* twice), yield* look);
-          assert.deepStrictEqual(looks, [...Array(6).fill("pending"), "UnknownBatch"]);
+          looks.push(...(yield* twice), yield* look, yield* look, yield* look);
+          assert.deepStrictEqual(looks, [...Array(8).fill("pending"), "UnknownBatch"]);
         }).pipe(Effect.provide(Mine()), forgetting);
       }).pipe(Effect.provide(Manual)),
   );
@@ -538,7 +538,12 @@ anvil("A payment is made once", (it) => {
     ["has too many requests: HTTP 429", httpStatus(429)],
     ["is restarted: HTTP 503", httpStatus(503)],
     ["does not answer", silence],
+    ["is slow: HTTP 408", httpStatus(408)],
     ["fails at it", answered(-32603, "Internal error")],
+    [
+      "fails at it, in many words",
+      answered(-32603, "The method failed: its store is not available"),
+    ],
     ["passes on what its database said", answered(-32000, "request timed out")],
     ["says what nobody can read", Effect.succeed(null)],
     ["has a word for it that nobody knows", standing("resting")],
@@ -564,6 +569,18 @@ anvil("A payment is made once", (it) => {
     ["is that of Candide", answered(-32600, "Unsupported method")],
     ["is behind a server that lets nobody ask: HTTP 401", httpStatus(401)],
     ["is behind a server that does not pass that on: HTTP 403", httpStatus(403)],
+    ["is behind one that has nothing there: HTTP 404", httpStatus(404)],
+    ["is behind one that never will: HTTP 501", httpStatus(501)],
+    ["is behind one that says so as a wallet does", answered(4200, "Not by me")],
+    ["says so in words", answered(-32603, "Method not found")],
+    [
+      "says so in the words of Geth",
+      answered(-32000, "the method pimlico_getUserOperationStatus does not exist/is not available"),
+    ],
+    [
+      "is behind a server that says so in its own words",
+      answered(-32501, "Not served: pimlico_getUserOperationStatus"),
+    ],
   ] as const) {
     it.effect(`but it is lost after two minutes, as before, when the bundler ${what}`, () =>
       Effect.gen(function* () {
@@ -571,11 +588,11 @@ anvil("A payment is made once", (it) => {
         yield* Effect.gen(function* () {
           const { clock, look } = yield* waiting(token);
           const looks = [yield* look];
-          for (const _ of [1, 2, 3]) {
-            yield* clock.skip(TWO_MINUTES / 3);
+          for (const _ of [1, 2, 3, 4]) {
+            yield* clock.skip(TWO_MINUTES / 4);
             looks.push(yield* look);
           }
-          assert.deepStrictEqual(looks, ["pending", "pending", "pending", "UnknownBatch"]);
+          assert.deepStrictEqual(looks, [...Array(4).fill("pending"), "UnknownBatch"]);
         }).pipe(
           Effect.provide(Mine()),
           inAlto(() => refusal),
@@ -583,6 +600,60 @@ anvil("A payment is made once", (it) => {
       }).pipe(Effect.provide(Manual)),
     );
   }
+
+  it.effect("and not by one answer, when the machine slept since the last one", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const { clock, look } = yield* waiting(token);
+        const looks = [yield* look, yield* look, yield* look];
+        yield* clock.skip(5 * TWO_MINUTES);
+        looks.push(yield* look, yield* look, yield* look);
+        assert.deepStrictEqual(looks, [...Array(5).fill("pending"), "UnknownBatch"]);
+      }).pipe(
+        Effect.provide(Mine()),
+        inAlto(() => standing("not_found")),
+      );
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect(
+    "and not when Alto names the transaction it is in, though it has no receipt of it",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const paid = yield* Effect.gen(function* () {
+          const { pending } = yield* waiting(token);
+          yield* bundled;
+          const [receipt] = yield* Tx.wait(pending);
+          return { pending, transactionHash: receipt!.transactionHash };
+        }).pipe(Effect.provide(Mine()));
+        // the page is opened again: Alto looks for a receipt in the last blocks alone
+        let transactionHash: Hash.Hash = paid.transactionHash;
+        const alto = between((request) => (method, params) => {
+          if (method === "pimlico_getUserOperationStatus") {
+            return Effect.succeed({ status: "included", transactionHash });
+          }
+          return method === "eth_getUserOperationByHash" || method === "eth_getUserOperationReceipt"
+            ? Effect.succeed(null)
+            : request(method, params);
+        });
+        yield* Effect.gen(function* () {
+          const clock = aheadOfTime();
+          const look = clock.provide(statusOf(paid.pending));
+          assert.strictEqual(yield* look, "pending");
+          yield* clock.skip(TWO_MINUTES);
+          // one that the node does not have yet
+          transactionHash = `0x${"ab".repeat(32)}` as Hash.Hash;
+          assert.strictEqual(yield* look, "pending");
+          ({ transactionHash } = paid);
+          yield* clock.skip(TWO_MINUTES);
+          assert.deepStrictEqual([yield* look, yield* look], ["pending", "pending"]);
+          yield* clock.skip(TWO_MINUTES);
+          assert.strictEqual(yield* look, "included");
+        }).pipe(Effect.provide(Mine()), alto);
+      }).pipe(Effect.provide(Manual)),
+  );
 
   it.effect("and not when one of two bundlers behind one address does not have it", () =>
     Effect.gen(function* () {
