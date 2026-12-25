@@ -75,7 +75,7 @@ A test of the name gives the fields: after `transaction.type === "eip1559"`, the
 | `bigint \| null` | `null` in a known case: a pending block has no `number` | `=== null` |
 | `bigint \| undefined` | not on every chain or fork: an old block has no `baseFeePerGas` | `=== undefined` |
 
-A field that a node sends as `null` where it is only optional is absent. So there is one test for each.
+When a node sends `null` for a field that is only optional, the field is absent in your code. So each has one test.
 
 ## What is checked
 

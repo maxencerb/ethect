@@ -195,7 +195,8 @@ export const fire = (
   calls: Calls,
   gas: ReadonlyArray<bigint>,
   fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
-) => Tx.submit(calls, { fields: gas.map((gas) => ({ ...fees, gas })) });
+) =>
+  Tx.submit(calls, { fields: gas.map((limit) => ({ ...fees, gas: limit })) });
 ```
 
 **Through a relay.** The signed bytes go to the relay alone, and all the rest is asked of your node. Provide `ViaRelay`

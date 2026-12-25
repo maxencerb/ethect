@@ -409,8 +409,11 @@ next visit sends the same operation again, and the chain runs it once.
 import { Effect, Option } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
-import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
-import { UserOperation } from "@ethect/core/erc4337";
+import {
+  type Passkey,
+  SmartAccount,
+  UserOperation,
+} from "@ethect/core/erc4337";
 import { forget, keep, keptBy, settle } from "./kept";
 
 /** Ends the payment of the last visit. Run it when the page opens. */
@@ -421,8 +424,7 @@ export const resume = (passkey: Passkey.Credential, pending: Tx.Pending) =>
     Effect.andThen(settle(passkey, pending)),
   );
 
-/** In place of `Tx.send`, one at a time. Gives the receipts of what is kept,
- * when something is. */
+/** In place of `Tx.send`. When a payment is kept, it ends that one instead. */
 export const send = (
   passkey: Passkey.Credential,
   call: Call.Call<unknown, unknown>,

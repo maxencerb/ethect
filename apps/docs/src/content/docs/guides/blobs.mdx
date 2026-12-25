@@ -159,9 +159,8 @@ import { Eth } from "@ethect/core/rpc";
 /** In wei, for the blobs alone. */
 const priceNow = (data: Uint8Array) =>
   Effect.gen(function* () {
+    // `null` on a chain without blobs
     const price = (yield* Eth.blobBaseFee()) ?? 0n;
-    // null: a chain without blobs
-
     return BigInt(Blob.fromBytes(data).length) * Blob.gasPerBlob * price;
   });
 ```
