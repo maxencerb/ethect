@@ -15,7 +15,6 @@ import { isHeld, isRead } from "./methods.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
 import { pause, spread } from "./together.ts";
-import type { When } from "./Transport.ts";
 
 /**
  * How the layer of a chain sends a failed request again, in the words of `Effect.retry`: see the
@@ -26,7 +25,7 @@ export interface Retries {
    * Which failures. By default {@link isTransient}: the node is over its rate, was not
    * reached, or its server is in trouble. Only what reads is ever sent again.
    */
-  readonly while?: When;
+  readonly while?: (error: Error) => boolean;
   /**
    * The pauses, and how many. It is given the failure. By default 3 pauses: 250 ms, 500 ms
    * and 1 s, each up to a fifth shorter or longer.

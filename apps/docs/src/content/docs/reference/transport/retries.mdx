@@ -80,7 +80,7 @@ A reference of Effect: a service with a default, so no program has to provide it
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `while` | `Transport.When`: `(error: Transport.Error) => boolean` | Whether a failure is worth another try. By default, [`Transport.isTransient`](#istransient). |
+| `while` | `(error: Transport.Error) => boolean` | Whether a failure is worth another try. By default, [`Transport.isTransient`](#istransient). |
 | `schedule` | `Schedule<unknown, Transport.Error>` | The pauses, and how many. It is given the failure. By default, 250 ms, 500 ms, 1 s. |
 
 A field that is left out keeps its default. Each default pause is up to a fifth shorter or
@@ -105,7 +105,7 @@ the next one is given.
 
 ## isTransient
 
-- **Type:** `Transport.When`
+- **Type:** `(error: Transport.Error) => boolean`
 
 Whether the same request may be answered in a moment, by the same node.
 
