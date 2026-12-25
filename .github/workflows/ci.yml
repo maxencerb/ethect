@@ -18,3 +18,18 @@ jobs:
     uses: ./.github/workflows/checks.yml
     with:
       replay: true
+
+  # The one check that a merge into `main` waits for, by a rule of the repository. The jobs above can
+  # be renamed, added or split, and the rule stays as it is.
+  passed:
+    name: All checks passed
+    needs: checks
+    # Also when one failed: GitHub counts a job that was skipped as one that passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: test "$CHECKS" = success
+        env:
+          CHECKS: ${{ needs.checks.result }}
