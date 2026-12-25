@@ -1,5 +1,5 @@
 /**
- * The weekly drift check of `TestWallet.profiles` (`.github/workflows/wallet-drift.yml`).
+ * The nightly drift check of `TestWallet.profiles`: the job `drift` of `.github/workflows/night.yml`.
  *
  *   node packages/core/scripts/wallet-drift.ts
  *

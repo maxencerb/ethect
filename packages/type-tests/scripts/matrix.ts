@@ -69,7 +69,7 @@ interface Checker {
   /** The command that checks `project` and writes nothing, or why this checker cannot run here. */
   readonly command: (project: string) => Command;
   /** The command that writes the declarations of `project`. A checker that only checks has none. */
-  readonly emit?: (project: string) => Command;
+  readonly emit?: (...projects: ReadonlyArray<string>) => Command;
 }
 
 /** `bun check` exists since Bun 1.4.3. */
@@ -86,10 +86,20 @@ const bunCheck: Checker["command"] = (project) => {
   return ["bun", "check", "--no-script", "--no-pretty", "-p", project];
 };
 
-/** A compiler with the command line of `tsc`: it checks with `--noEmit`, and emits without. */
+/**
+ * A compiler with the command line of `tsc`: it checks with `--noEmit`, and emits without. Several
+ * projects are given to one process (`--build`), which reads what they share once: each is still a
+ * program of its own.
+ */
 const compiler = (...bin: ReadonlyArray<string>): Pick<Checker, "command" | "emit"> => ({
   command: (project) => [...bin, "--noEmit", "--pretty", "false", "-p", project],
-  emit: (project) => [...bin, "--pretty", "false", "-p", project],
+  emit: (...projects) => [
+    ...bin,
+    ...(projects.length === 1 ? ["-p"] : ["--build", "--force"]),
+    ...projects,
+    "--pretty",
+    "false",
+  ],
 });
 
 const CHECKERS: ReadonlyArray<Checker> = [
@@ -180,7 +190,11 @@ const wrongIn = (directory: string): ReadonlyArray<string> => [
 const aloneProject = (file: string): string => {
   mkdirSync(aloneProjects, { recursive: true });
   const project = join(aloneProjects, `${basename(file, ".ts")}.json`);
-  const options = { rootDir: join(packageDir, "src"), outDir: emittedDir };
+  const options = {
+    rootDir: join(packageDir, "src"),
+    outDir: emittedDir,
+    tsBuildInfoFile: `${project}.tsbuildinfo`,
+  };
   writeFileSync(
     project,
     JSON.stringify({
@@ -300,7 +314,7 @@ const main = (): number => {
     const emitted = run(checker, DECLARATIONS, [emit(join(repoRoot, DECLARATIONS))], () =>
       wrongIn(emittedDir),
     );
-    const emittedAlone = run(checker, each, alone.map(emit), () => wrongIn(emittedDir));
+    const emittedAlone = run(checker, each, [emit(...alone)], () => wrongIn(emittedDir));
     if (emitted && emittedAlone) run(checker, EMITTED, [checker.command(join(repoRoot, EMITTED))]);
   }
   if (skipped > 0) console.log(`\n${skipped} check(s) skipped: not every checker is installed.`);
