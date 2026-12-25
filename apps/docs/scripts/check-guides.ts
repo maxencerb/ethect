@@ -61,7 +61,6 @@ const NOT_YET = new Set([
   "concepts/how-it-works",
   "getting-started/bundle-size",
   "getting-started/coming-from-viem",
-  "getting-started/installation",
   "getting-started/why-ethect",
   "guides/amounts",
   "guides/batch-from-a-key",
