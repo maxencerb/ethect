@@ -20,7 +20,7 @@ export const signedWithin =
         new SignerError({
           reason: { _tag: "TimedOut" },
           message:
-            "Nobody signed before the time limit was over. The wallet may still show its prompt: a signature given there now reaches nobody",
+            "Nobody signed before the time limit was over. The wallet may still show its prompt, if it was asked: a signature given there now reaches nobody",
         }),
       ),
     )(signing);

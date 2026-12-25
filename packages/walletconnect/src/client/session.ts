@@ -98,6 +98,8 @@ const refused =
  * question for the shortest time it takes.
  */
 const READS = new Set(["wallet_getCallsStatus", "wallet_getCapabilities"]);
+/** What gives a signature and sends nothing: whoever gives up on one has nothing to look for. */
+const SIGNATURES = new Set(["personal_sign", "eth_signTypedData_v4"]);
 /** The shortest time a relay keeps a message, in seconds. */
 const READ_TTL = 5 * 60;
 /** How many answers of each of them are kept: those asked for last. */
@@ -151,6 +153,8 @@ export const make = Effect.fnUntraced(function* (
     const until = Math.min(longest, deadline ?? longest);
     const expiryTimestamp = Math.floor(until / 1000);
     if (expiryTimestamp * 1000 <= now) {
+      // less than a second is left: who waits for a signature reads that its own limit was over
+      if (SIGNATURES.has(method)) yield* Effect.sleep("1 second");
       return yield* Effect.fail({
         code: codes.internal,
         message: `The time limit was over before ${method} was sent to the wallet: nothing was sent`,

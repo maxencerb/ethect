@@ -47,7 +47,7 @@ describe.each([
       assert.deepInclude(error, { _tag: "SignerError", reason: { _tag: "TimedOut" } });
       assert.strictEqual(
         error.message,
-        "Nobody signed before the time limit was over. The wallet may still show its prompt: a signature given there now reaches nobody",
+        "Nobody signed before the time limit was over. The wallet may still show its prompt, if it was asked: a signature given there now reaches nobody",
       );
     }).pipe(Effect.provide(node)),
   );

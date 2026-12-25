@@ -2,12 +2,21 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Queue, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Deadline } from "@ethect/core/Eip1193";
+import * as Signer from "@ethect/core/Signer";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
 import { connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import { tap } from "../harness/tap.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
+
+const mail = {
+  types: { Mail: [{ name: "contents", type: "string" }] },
+  primaryType: "Mail",
+  domain: {},
+  message: { contents: "Hello" },
+} as const;
 
 const switching = (chainId: number) => ({
   method: "wallet_switchEthereumChain",
@@ -217,6 +226,30 @@ describe("a session as a provider", () => {
           "The time limit was over before eth_sendTransaction was sent to the wallet: nothing was sent",
         );
         assert.deepStrictEqual(error.data, { sent: false });
+        assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+      }),
+    );
+
+    it.effect("leaves a signature to its own limit, when less than a second is left", () =>
+      Effect.gen(function* () {
+        const { session, wallet } = yield* connected();
+        const timeout = "400 millis";
+        for (const signature of [
+          Signer.signMessage("Hello", { timeout }),
+          Signer.signTypedData(mail, { timeout }),
+        ]) {
+          const signing = yield* signature.pipe(
+            Effect.provide(session.signer),
+            Effect.flip,
+            Effect.forkChild,
+          );
+          yield* settled;
+          yield* TestClock.adjust(timeout);
+          const error = yield* Fiber.join(signing);
+          assert.deepPropertyVal(error, "reason", { _tag: "TimedOut" });
+          // nothing is shown there, and nobody was asked
+          assert.include(error.message, "The wallet may still show its prompt, if it was asked");
+        }
         assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
       }),
     );
