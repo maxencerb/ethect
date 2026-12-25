@@ -107,7 +107,8 @@ export const environment = Effect.fnUntraced(function* (
 /** The key the pages give in their commands: the first of anvil. */
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 
-const local = (url: string) => `
+/** The chains a page imports, all of them the anvil at `url`. */
+export const local = (url: string) => `
   import { Chain } from "../../../src/index.ts";
   export const anvil = Chain.make({
     id: 31337,

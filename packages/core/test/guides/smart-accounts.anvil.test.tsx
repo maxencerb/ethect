@@ -1,24 +1,15 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ConfigProvider,
-  Deferred,
-  Effect,
-  Layer,
-  ManagedRuntime,
-  type Option,
-  Redacted,
-} from "effect";
+import { ConfigProvider, Deferred, Effect, Layer, ManagedRuntime, Redacted } from "effect";
 import type { FunctionComponent } from "react";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
 import { Bundler, EntryPoint, Passkey, Paymaster, SmartAccount } from "../../src/erc4337.ts";
-import { Address, type Call, Erc20, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
-import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
-import { AnvilNode } from "../../src/testing.ts";
+import { Address, Erc20, Signer, Transport, Tx } from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
 import { Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { page } from "../harness/browser.ts";
-import { bob, hurried, key } from "../erc4337/kit.ts";
+import { bob, key } from "../erc4337/kit.ts";
 import { browser } from "./browser.ts";
 import {
   type Asked,
@@ -39,8 +30,7 @@ import {
 // anvil with its chain id, where a token is at the address of USDC.
 
 const GUIDE = "guides/smart-accounts";
-const PAGE = ["usdc.ts", "smart-account.ts", "people.ts", "passkey.ts", "pay.ts"];
-const VIEW = [...PAGE, "Home.tsx", "Welcome.tsx"];
+const PAGE = ["smart-account.ts", "pay.ts"];
 
 /** What a page of the guide runs with. */
 type Visit =
@@ -54,23 +44,9 @@ type Visit =
 /** What the files of the page export. */
 interface Guide {
   readonly POST: Post;
-  readonly Welcome: FunctionComponent;
-  readonly pay: (
-    to: Address.Address,
-    typed: string,
-  ) => Effect.Effect<Hex.Hex, unknown, Signer.Signer | Signer.Sender | Transport.Transport>;
-  readonly accountOf: (passkey: Passkey.Credential) => Layer.Layer<Visit, unknown>;
-  readonly signUp: (name: string) => Effect.Effect<Passkey.Credential, unknown, Passkey.Passkey>;
-  readonly send: (
-    passkey: Passkey.Credential,
-    call: Call.Call<any, any>,
-  ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, unknown, Visit>;
-  readonly resume: (
-    passkey: Passkey.Credential,
-    pending: Tx.Pending,
-  ) => Effect.Effect<ReadonlyArray<Receipt.Receipt>, unknown, Visit>;
-  readonly keptBy: (passkey: Passkey.Credential) => Option.Option<Tx.Pending>;
-  readonly forget: (passkey: Passkey.Credential, pending: Tx.Pending) => void;
+  readonly Shop: FunctionComponent;
+  readonly passkeyAccount: (passkey: Passkey.Credential) => Layer.Layer<Visit, unknown>;
+  readonly signUp: Effect.Effect<Passkey.Credential, unknown>;
   readonly Treasury: Layer.Layer<Signer.Signer | Signer.Sender | Transport.Transport, unknown>;
 }
 
@@ -92,52 +68,31 @@ const storage = () => {
   return kept;
 };
 
-/** The server of the app: its route, which reads the cookie that `people.ts` writes in the browser. */
+/** The server of the app, with the route of the page. */
 const app = Effect.gen(function* () {
   yield* usdc;
   yield* cleared;
   const server = yield* served;
   const { dialogs } = yield* page(server.origin);
-  vi.stubGlobal("document", { cookie: "" });
   vi.stubEnv("SERVICE_URL", `${server.origin}/service`);
-  const { httpUrl } = yield* AnvilNode.AnvilNode;
-  const Node = Transport.layer(base.pipe(Transport.http(httpUrl)));
-  const addressOf = (passkey: Passkey.Credential) =>
-    SmartAccount.coinbasePasskey(passkey).pipe(
-      Effect.map(({ address }) => address),
-      Effect.provide([Node, Passkey.browser]),
-    );
-  const own = yield* guide<Guide>(GUIDE, "gas.ts", "policy.ts", "people.ts");
-  // a browser sends the cookies of the page, and the `fetch` of Node none
-  const POST: Post = (request) => {
-    const headers = new Headers(request.headers);
-    headers.set("cookie", document.cookie);
-    return own.POST(new Request(request, { headers }));
-  };
+  const { POST } = yield* guide<Guide>(GUIDE, "gas.ts");
   server.routes["/api/gas"] = POST;
   const sends = () =>
     server.asked.filter(({ method }) => method === "eth_sendUserOperation").length;
-  return { ...server, dialogs, addressOf, POST, sends };
+  return { ...server, dialogs, POST, sends };
 });
 
-/** What "1.5" is, in the units of the token. */
-const typed = (amount: number) =>
-  Effect.map(
-    Erc20(USDC).decimals(),
-    (decimals) => BigInt(amount * 10) * 10n ** BigInt(decimals - 1),
-  );
+const PRICE = 1_500_000n;
 
 it.live("the page: a person with a passkey and no ether pays, and comes back", () =>
   Effect.gen(function* () {
-    const { origin, asked, dialogs, sends } = yield* app;
-    const price = yield* typed(1.5);
-    const kept = storage();
+    const { origin, asked, dialogs, routes, sends } = yield* app;
+    storage();
     const { createElement } = yield* Effect.promise(() => import("react"));
-    let cookie = "";
     const visit = Effect.gen(function* () {
-      const seen = yield* browser({ url: origin, localStorage, cookie });
-      const { Welcome } = yield* guide<Guide>(GUIDE, ...VIEW);
-      yield* seen.render(createElement(Welcome));
+      const seen = yield* browser({ url: origin, localStorage });
+      const { Shop } = yield* guide<Guide>(GUIDE, ...PAGE, "Shop.tsx");
+      yield* seen.render(createElement(Shop));
       return seen;
     });
 
@@ -149,163 +104,97 @@ it.live("the page: a person with a passkey and no ether pays, and comes back", (
         Promise.reject(new DOMException("Closed", "NotAllowedError"));
       yield* seen.click("Create my account");
       yield* seen.shows("passkey");
-      assert.strictEqual(document.cookie, "");
       navigator.credentials.create = create;
       yield* seen.click("Create my account");
       yield* seen.shows("Send USDC on Base to 0x");
-      yield* seen.shows("Pay 1.5 USDC");
       const ada = Address.makeUnsafe(/0x[0-9a-f]{40}/.exec(seen.text())![0]);
-      cookie = document.cookie;
       // the address is known, and nobody was asked for it
       assert.deepStrictEqual(asked, []);
       assert.strictEqual(yield* Eth.getCode(ada), "0x");
 
-      yield* paid(ada, 2n * price);
+      yield* paid(ada, 2n * PRICE);
       yield* seen.click("Pay 1.5 USDC");
       yield* seen.shows("Paid: 0x");
-      assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), price);
+      assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), PRICE);
       assert.deepStrictEqual(dialogs, ["create", "get"]);
       assert.strictEqual(yield* Eth.getBalance(ada), 0n);
       return ada;
     }).pipe(Effect.scoped);
 
-    // the same browser knows them, and asks for nothing until they pay
-    yield* Effect.gen(function* () {
-      const seen = yield* visit;
-      yield* seen.shows(`Send USDC on Base to ${ada}`);
-      assert.lengthOf(dialogs, 2);
-      yield* seen.click("Pay 1.5 USDC");
-      yield* seen.shows("Paid: 0x");
-      assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 2n * price);
-      // there is nothing left: they read why, and no operation leaves
-      yield* seen.click("Pay 1.5 USDC");
-      yield* seen.shows("reverted");
-      assert.strictEqual(sends(), 2);
-    }).pipe(Effect.scoped);
+    // the route of a real app does the same, for who is signed in
+    vi.stubGlobal("accountOfSession", async () => ada);
+    routes["/api/gas"] = (yield* route<Guide>()).POST;
 
-    // another browser: they pick their passkey
-    kept.clear();
+    // the same browser knows them, and asks for nothing until they pay
     const seen = yield* visit;
-    yield* seen.click("I have one");
     yield* seen.shows(`Send USDC on Base to ${ada}`);
-    assert.deepStrictEqual(dialogs, ["create", "get", "get", "get"]);
+    assert.lengthOf(dialogs, 2);
+    yield* seen.click("Pay 1.5 USDC");
+    yield* seen.shows("Paid: 0x");
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 2n * PRICE);
+    // there is nothing left: they read why, and no operation leaves
+    yield* seen.click("Pay 1.5 USDC");
+    yield* seen.shows("reverted");
+    assert.strictEqual(sends(), 2);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );
 
-it.live("a page that is closed between the finger and the block pays once", () =>
+it.live("a page that is reloaded pays once, with a key for the payment", () =>
   Effect.gen(function* () {
-    const { routes, dialogs, addressOf, POST, sends } = yield* app;
-    const kept = storage();
-    const files = [...PAGE, "kept.ts", "send.ts"];
-    const { accountOf, signUp, send, resume, keptBy, forget } = yield* guide<Guide>(
-      GUIDE,
-      ...files,
-    );
-    const passkey = yield* signUp("ada@example.com").pipe(Effect.provide(Passkey.browser));
-    const ada = yield* addressOf(passkey);
-    yield* paid(ada, 100n);
-    const giving = (amount: bigint) => Token(USDC).transfer(bob, amount);
-    const place = `payment:${passkey.id}`;
+    const { routes, dialogs, POST, sends } = yield* app;
+    storage();
+    const { passkeyAccount, signUp } = yield* guide<Guide>(GUIDE, ...PAGE);
+    const passkey = yield* signUp;
     const visit = Effect.acquireRelease(
-      Effect.sync(() => ManagedRuntime.make(accountOf(passkey))),
+      Effect.sync(() =>
+        ManagedRuntime.make(Layer.merge(passkeyAccount(passkey), Layer.fresh(Tx.Once.page))),
+      ),
       (page) => Effect.promise(() => page.dispose()),
     );
-    /** What a page does, on a visit of its own. */
-    const on = <A, E>(effect: Effect.Effect<A, E, Visit>) =>
-      Effect.scoped(
-        Effect.flatMap(visit, (page) => Effect.promise(() => page.runPromise(Effect.exit(effect)))),
-      ).pipe(Effect.flatten);
-    const kepts = () => {
-      const found = keptBy(passkey);
-      assert.strictEqual(found._tag, "Some");
-      return (found as { readonly value: Tx.Pending }).value;
-    };
+    // one tab at a time, whose locks go with it
+    const request = (_name: string, _options: unknown, held: () => Promise<unknown>) => held();
+    vi.stubGlobal("navigator", { credentials: navigator.credentials, locks: { request } });
+    const first = yield* visit;
+    const ada = yield* Effect.promise(() => first.runPromise(Signer.address));
+    yield* paid(ada, 100n);
+    const order = (key: string) => Tx.sendOnce(Token(USDC).transfer(bob, 3n), { key });
 
-    /** Pays, and closes the page once the operation left: with or without the service having it. */
-    const closed = Effect.fnUntraced(function* (isTaken: boolean, amount: bigint) {
+    /** Clicks, and closes the page once the method left: the page never hears of the answer. */
+    const closed = Effect.fnUntraced(function* (key: string, method: string) {
       const page = yield* visit;
       const left = Deferred.makeUnsafe<void>();
       routes["/api/gas"] = async (request) => {
-        const { method } = (await request.clone().json()) as Asked;
-        if (method !== "eth_sendUserOperation") return POST(request);
-        if (isTaken) await POST(request);
+        const asked = (await request.clone().json()) as Asked;
+        const answer = await POST(request);
+        if (asked.method !== method) return answer;
         Deferred.doneUnsafe(left, Effect.void);
-        return new Promise<never>(() => {}); // the page never hears of it
+        return new Promise<never>(() => {});
       };
-      page.runFork(send(passkey, giving(amount)));
+      page.runFork(order(key));
       yield* Deferred.await(left);
       yield* Effect.promise(() => page.dispose());
       routes["/api/gas"] = POST;
     }, Effect.scoped);
+    const again = (key: string) =>
+      Effect.scoped(
+        Effect.flatMap(visit, (page) =>
+          Effect.promise(() => page.runPromise(Effect.result(order(key)))),
+        ),
+      );
 
-    let given = 0n;
-    for (const isTaken of [false, true]) {
-      const [before, asked] = [sends(), dialogs.length];
-      yield* closed(isTaken, 3n);
-      assert.strictEqual(sends(), before + (isTaken ? 1 : 0));
-      assert.isTrue(kept.has(place));
-      const [receipt] = yield* on(resume(passkey, kepts()));
-      assert.strictEqual(receipt?.status, "success");
-      // it went through once, and the passkey was asked once
-      given += 3n;
-      assert.strictEqual(yield* Token(USDC).balanceOf(bob), given);
-      assert.strictEqual(dialogs.length, asked + 1);
-      assert.isFalse(kept.has(place));
-    }
+    // the service has it: the next visit waits for that one
+    yield* closed("order-1", "eth_getUserOperationReceipt");
+    const paidOnce = yield* again("order-1");
+    assert.strictEqual(paidOnce._tag, "Success");
+    // the page closed before the service answered: nothing is signed, and somebody has to look
+    yield* closed("order-2", "eth_sendUserOperation");
+    const unsure = yield* again("order-2");
+    assert(unsure._tag === "Failure");
+    assert.strictEqual(unsure.failure._tag, "TxLost");
 
-    // a click while one is kept ends that one, and signs nothing new
-    yield* closed(false, 5n);
-    const asked = dialogs.length;
-    yield* on(send(passkey, giving(50n)));
-    given += 5n;
-    assert.strictEqual(yield* Token(USDC).balanceOf(bob), given);
-    assert.strictEqual(dialogs.length, asked);
-
-    // the service refuses: nothing was sent, nothing is kept
-    routes["/api/gas"] = async (request) => {
-      const { id, method } = (await request.clone().json()) as Asked & { readonly id: number };
-      return method === "eth_sendUserOperation"
-        ? Response.json({ jsonrpc: "2.0", id, error: { code: -32501, message: "No" } })
-        : POST(request);
-    };
-    const no = yield* Effect.flip(on(send(passkey, giving(1n))));
-    assert.strictEqual((no as { readonly _tag: string })._tag, "UserOperationRefused");
-    assert.isFalse(kept.has(place));
-
-    // the service takes one, forgets it, and nobody can say what became of it
-    let first: string | undefined;
-    routes["/api/gas"] = async (request) => {
-      const text = await request.clone().text();
-      const { id, method } = JSON.parse(text) as Asked & { readonly id: number };
-      if (method === "eth_sendUserOperation") {
-        first = text;
-        const hash = (kepts() as Tx.Handle).id;
-        return Response.json({ jsonrpc: "2.0", id, result: hash });
-      }
-      if (/ByHash|Receipt/.test(method)) return Response.json({ jsonrpc: "2.0", id, result: null });
-      return POST(request);
-    };
-    const lost = yield* Effect.flip(on(hurried(send(passkey, giving(7n)))));
-    assert.strictEqual((lost as { readonly _tag: string })._tag, "TxLost");
-    assert.isTrue(kept.has(place));
-    routes["/api/gas"] = POST;
-    // the person gives it up and pays something else: that one goes, and the first never can
-    const old = kepts();
-    forget(passkey, old);
-    yield* on(send(passkey, giving(11n)));
-    given += 11n;
-    assert.strictEqual(yield* Token(USDC).balanceOf(bob), given);
-    const late = yield* Effect.promise(() =>
-      POST(new Request("http://localhost/api/gas", { method: "POST", body: first! })).then(
-        (answer) => answer.json() as Promise<{ readonly error?: { readonly message: string } }>,
-      ),
-    );
-    assert.include(late.error?.message, "AA25");
-    // it is said once no reorganization can bring the first one back
-    yield* Anvil.mine(100);
-    const over = yield* Effect.flip(on(resume(passkey, old)));
-    assert.strictEqual((over as { readonly _tag: string })._tag, "TxDropped");
-    assert.strictEqual(yield* Token(USDC).balanceOf(bob), given);
+    assert.strictEqual(yield* Token(USDC).balanceOf(bob), 6n);
+    assert.strictEqual(sends(), 2);
+    assert.deepStrictEqual(dialogs, ["create", "get", "get"]);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );
 
@@ -431,19 +320,17 @@ it.live("the server: the account of a key pays, and nobody there has ether", () 
   Effect.gen(function* () {
     yield* usdc;
     const { origin } = yield* served;
-    const { pay } = yield* guide<Guide>(GUIDE, "usdc.ts", "pay.ts");
     const { Treasury } = yield* guide<Guide>("reference/erc4337/index", "treasury.ts");
     const Environment = ConfigProvider.layer(
       ConfigProvider.fromEnv({
         env: { SERVICE_URL: `${origin}/service`, OWNER_KEY: Redacted.value(key(0)) },
       }),
     );
-    const price = yield* typed(1.5);
     yield* Effect.gen(function* () {
       const me = yield* Signer.address;
-      yield* paid(me, price);
-      yield* pay(SHOP, "1.5");
-      assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), price);
+      yield* paid(me, PRICE);
+      yield* Tx.send(Erc20(USDC).transfer(SHOP, PRICE));
+      assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), PRICE);
       assert.strictEqual(yield* Eth.getBalance(me), 0n);
     }).pipe(Effect.provide(Treasury.pipe(Layer.provide(Environment))));
   }).pipe(Effect.scoped, Effect.provide(World)),

@@ -1,0 +1,205 @@
+---
+title: A key for a bot
+description: A bot spends from your account, up to a limit for each day. It has a key of its own, and you can stop it at any time (EIP-7702).
+---
+
+import { AccountCallers, Files, Trace } from '~/components/docs';
+
+A bot pays from your account, and never has your key. It has one of its own, which spends 12 USDC a day. Whoever steals
+that key gets 12 USDC a day too, until you [stop it](#variations).
+
+You need the project of [Write your own smart account](/guides/your-own-account/): this contract adds two functions to
+the one you have there.
+
+<AccountCallers />
+
+## 1. Define
+
+`limit` is for the account itself. `spend` is for the key of the bot.
+
+```solidity title="BotAccount.sol"
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.29;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from
+    "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {MyAccount} from "./MyAccount.sol";
+
+/// A second key spends up to a limit each day. The slot is that of
+/// `cast index-erc7201 my-app.BotAccount`: no other contract writes there.
+contract BotAccount is MyAccount layout at
+    0xe4a133299be63ee2ba186442b5f595b53ba9c4cc9105b812ace2c82e646a8f00
+{
+    error OnlyTheAccount();
+    error OverTheLimit(uint256 left);
+
+    /// By key and token, and what was spent by day too.
+    mapping(address => mapping(IERC20 => uint256)) public perDay;
+    mapping(address => mapping(IERC20 => mapping(uint256 => uint256))) spent;
+
+    /// The account itself gives a limit. Zero takes it back.
+    function limit(address key, IERC20 token, uint256 amount) external {
+        if (msg.sender != address(this)) revert OnlyTheAccount();
+        perDay[key][token] = amount;
+    }
+
+    /// The key that calls spends from the account.
+    function spend(IERC20 token, address to, uint256 amount) external {
+        uint256 most = perDay[msg.sender][token];
+        uint256 day = block.timestamp / 1 days;
+        uint256 used = spent[msg.sender][token][day];
+        uint256 left = most > used ? most - used : 0;
+        if (most == 0 || amount > left) revert OverTheLimit(left);
+        spent[msg.sender][token][day] = used + amount;
+        SafeERC20.safeTransfer(token, to, amount);
+    }
+}
+```
+
+Your programs find it in `app.ts`. There, import it in the place of `MyAccount`:
+
+```ts
+import artifact from "../out/BotAccount.sol/BotAccount.json" with { type: "json" };
+```
+
+## 2. Write the program
+
+An account that runs one contract keeps it until its owner says otherwise. `move.ts` says it:
+
+<Files>
+```ts title="move.ts" uses="guides/your-own-account/app.ts"
+import { Effect } from "effect";
+import { Delegation, Deploy } from "@ethect/core";
+import { contract, Key } from "./app.ts";
+
+const move = Effect.flatMap(Deploy.address(contract), Delegation.set);
+
+await move.pipe(Effect.provide(Key), Effect.runPromise);
+```
+```ts title="bot.ts"
+import { Effect } from "effect";
+import { Abi, type Address, Amount, Erc20, Ev, Signer, Tx } from "@ethect/core";
+
+const BotAccount = Abi.parse([
+  "function limit(address key, address token, uint256 amount)",
+  "function spend(address token, address to, uint256 amount)",
+  "error OverTheLimit(uint256 left)",
+]);
+type Token = Address.Address;
+
+/** Your key: a limit for the bot, and 0.01 ether for its gas. */
+export const allow = (bot: Address.Address, token: Token, perDay: bigint) =>
+  Effect.gen(function* () {
+    // your account is the contract: its functions are at your address
+    const mine = BotAccount(yield* Signer.address);
+    return yield* Tx.send(
+      [mine.limit(bot, token, perDay), { to: bot, value: Amount.ether / 100n }],
+      { batch: "atomic" },
+    );
+  });
+
+/** The key of the bot: pays from the account of `owner`. */
+export const pay = (
+  owner: Address.Address,
+  token: Token,
+  to: Address.Address,
+) =>
+  Effect.gen(function* () {
+    const spend = BotAccount(owner).spend(token, to, 5_000_000n); // 5 USDC
+    const { logs } = yield* Tx.send(spend);
+    // an account that runs another contract takes the call and does nothing
+    const paid = Ev.decode(Erc20.Transfer, logs);
+    return paid.some((event) => event.to === to) ? "Paid" : "Not paid";
+  }).pipe(
+    Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
+      Effect.succeed(`Not sent: ${left} left for today`),
+    ),
+  );
+```
+</Files>
+
+## 3. Wire it
+
+`App` is you, and `Bot` is the bot:
+
+```ts title="try-bot.ts" uses="guides/your-own-account/app.ts"
+import { Effect, Layer } from "effect";
+import { Address, Signer, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { App } from "./app.ts";
+import { allow, pay } from "./bot.ts";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+// who the bot pays: the third account of anvil
+const SHOP = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
+const Bot = Layer.merge(
+  Signer.privateKeyFromEnv("BOT_KEY"),
+  Transport.layer(anvil),
+);
+
+const program = Effect.gen(function* () {
+  const owner = yield* Signer.address.pipe(Effect.provide(App));
+  const bot = yield* Signer.address.pipe(Effect.provide(Bot));
+
+  yield* allow(bot, USDC, 12_000_000n).pipe(Effect.provide(App)); // 12 a day
+  const paying = pay(owner, USDC, SHOP).pipe(Effect.provide(Bot));
+  return [yield* paying, yield* paying, yield* paying];
+});
+
+console.log(await Effect.runPromise(program));
+```
+
+## Run it
+
+Stop `anvil`, and start it as a copy of Ethereum, which has USDC:
+
+```sh
+anvil --fork-url https://ethereum.reth.rs/rpc --chain-id 31337
+```
+
+In the other terminal, give yourself 100 USDC. `PRIVATE_KEY` is still the first key of anvil:
+
+```sh
+export BOT_KEY=0x$(openssl rand -hex 32)
+cast rpc anvil_dealERC20 $(cast wallet address $PRIVATE_KEY) \
+  0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 0x5f5e100
+
+forge build
+node script/deploy.ts
+node script/move.ts
+node script/try-bot.ts
+```
+
+```text
+0xeaa1c71ca07c6d389c4978cc64ad83eade57f08d
+[ 'Paid', 'Paid', 'Not sent: 2000000 left for today' ]
+```
+
+## Variations
+
+**Stop the bot.** Send `limit` again, with zero.
+
+**Change the contract later.** A new version goes the same way: build it, deploy it, then `move.ts`. What the old one
+stored is still there.
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TxUnsupported`, from `allow` | your account runs another contract. Nothing was sent | `move.ts` |
+| `TxReverted`, `OverTheLimit` | the bot has spent its limit of today. Nothing was sent | wait for tomorrow (UTC), or raise the limit |
+| `TxNoContract`, from the bot | your account runs no contract. Nothing was sent | `move.ts` |
+| "Not paid" | your account runs a contract that takes any call and does nothing | `move.ts` |
+
+## Under the hood
+
+<Trace />
+
+[`Delegation.set`](/reference/delegation/set/#set) has each request of the move.
+
+## Next
+
+- [Before it holds money](/guides/your-own-account/#before-it-holds-money): what to check in the contract
+- [Send many transactions](/guides/nonces/): a bot that pays a whole list
+- [Give a script its key](/guides/keys/): where `BOT_KEY` comes from

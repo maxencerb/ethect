@@ -97,6 +97,7 @@ export const parts = [
           { label: "Passkey accounts", slug: "guides/smart-accounts" },
           { label: "Batch calls", slug: "guides/batch-from-a-key" },
           { label: "Your own account", slug: "guides/your-own-account" },
+          { label: "Bot key", slug: "guides/bot-key" },
           { label: "Safe: send", slug: "guides/send-from-a-safe" },
           { label: "Safe: embedded app", slug: "guides/inside-a-safe" },
         ],
