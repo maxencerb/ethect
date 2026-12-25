@@ -42,7 +42,7 @@ const blockHash = Effect.gen(function* () {
 - **JSON-RPC:** `debug_getRawHeader`
 - **Parameters:** `block` ([`BlockId.BlockId`](/rpc/types/block-id/)).
 - **Returns:** [`Hex.Hex`](/reference/primitives/hex/).
-- For a block it does not have, anvil 1.9 fails the call with an `RpcError` of reason
+- For a block it does not have, anvil 1.11 fails the call with an `RpcError` of reason
   `ResourceNotFound`.
 
 ## getRawBlock
@@ -65,7 +65,7 @@ const sizes = Effect.gen(function* () {
 - **Parameters:** `block` ([`BlockId.BlockId`](/rpc/types/block-id/)).
 - **Returns:** [`Hex.Hex`](/reference/primitives/hex/). It is what
   [`Debug.traceBlock`](/rpc/debug/trace-block/#traceblock) takes.
-- For a block it does not have, anvil 1.9 fails the call with an `RpcError` of reason
+- For a block it does not have, anvil 1.11 fails the call with an `RpcError` of reason
   `ResourceNotFound`.
 
 ## getRawTransaction
@@ -107,7 +107,7 @@ const count = Debug.getRawTransactions("latest").pipe(
 - **Returns:** `ReadonlyArray<Hex>`, in the order of the block. Empty for a block without
   transactions.
 - Not served by every client.
-- anvil 1.9 also answers an empty array for a block it does not have.
+- anvil 1.11 also answers an empty array for a block it does not have.
 
 ## getRawReceipts
 
@@ -127,7 +127,7 @@ const types = Effect.gen(function* () {
 - **JSON-RPC:** `debug_getRawReceipts`
 - **Parameters:** `block` ([`BlockId.BlockId`](/rpc/types/block-id/)).
 - **Returns:** `ReadonlyArray<Hex>`, one per transaction of the block.
-- For a block number above the head, anvil 1.9 fails the call with an `RpcError` of reason
+- For a block number above the head, anvil 1.11 fails the call with an `RpcError` of reason
   `InvalidParams`.
 
 ## getRawBlockAccessList
@@ -147,7 +147,7 @@ const accessList = Debug.getRawBlockAccessList("latest").pipe(
 - **JSON-RPC:** `debug_getRawBlockAccessList`
 - **Parameters:** `block` ([`BlockId.BlockId`](/rpc/types/block-id/)).
 - **Returns:** [`Hex.Hex`](/reference/primitives/hex/).
-- anvil 1.9 does not serve it: it answers `Method not found`. The method was checked against a
+- anvil 1.11 does not serve it: it answers `Method not found`. The method was checked against a
   [mock](/reference/testing/mock-provider/), not against a node.
 
 ## getBadBlocks
@@ -166,7 +166,7 @@ const hashes = Debug.getBadBlocks().pipe(
 - **JSON-RPC:** `debug_getBadBlocks`
 - **Parameters:** none.
 - **Returns:** an array of objects with three fields, described below.
-- anvil 1.9 does not serve it: it answers `Method not found`. The method was checked against a
+- anvil 1.11 does not serve it: it answers `Method not found`. The method was checked against a
   [mock](/reference/testing/mock-provider/), not against a node.
 
 | Field | Type | Description |
@@ -181,7 +181,7 @@ const hashes = Debug.getBadBlocks().pipe(
   leave the block to the node. Pass `"latest"` for the head.
 - **By hash too.** A block can be named as `{ blockHash }`. The header and the block anvil
   returns are then the ones the number gives.
-- **A missing block is not reported the same way everywhere.** On anvil 1.9, `getRawHeader`
+- **A missing block is not reported the same way everywhere.** On anvil 1.11, `getRawHeader`
   and `getRawBlock` fail with `ResourceNotFound`, `getRawReceipts` fails with `InvalidParams`,
   and `getRawTransactions` succeeds with an empty array.
 - **A method the node does not serve** fails with an `RpcError` of reason `MethodNotFound`.

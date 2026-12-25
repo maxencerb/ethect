@@ -50,7 +50,7 @@ import { Anvil } from "@ethect/core/rpc";
 const identity = Effect.gen(function* () {
   const metadata = yield* Anvil.metadata();
   return {
-    client: metadata.clientVersion, // "anvil/v1.9.0"
+    client: metadata.clientVersion, // "anvil/v1.11.0"
     chainId: metadata.chainId, // 31337
     head: metadata.latestBlockNumber, // 0n
     forked: metadata.forkedNetwork !== null, // false

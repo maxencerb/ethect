@@ -162,7 +162,7 @@ const accounts = Effect.all([
 
 ## Behavior
 
-- **An unused address is an empty account on anvil.** anvil 1.9 answers a nonce of `0`, a
+- **An unused address is an empty account on anvil.** anvil 1.11 answers a nonce of `0`, a
   balance of `0n`, and the hashes of empty storage and empty code. The result type also allows
   `null`: handle it.
 - **The same values as a proof.** `nonce`, `balance` and `codeHash` are the ones
@@ -174,7 +174,7 @@ const accounts = Effect.all([
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

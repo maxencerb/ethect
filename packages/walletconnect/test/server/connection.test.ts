@@ -168,7 +168,8 @@ describe("a client on its socket", () => {
   it.effect("is let go when it does not read what it asks for", () =>
     Effect.gen(function* () {
       const { closed, hungUp, send, sent, serving, state } = yield* connect;
-      state.behind = 8_000_000;
+      // the answer that is on its way counts too
+      state.behind = 7_999_000;
       yield* send(follow());
       assert.lengthOf(closed, 0);
       state.behind = 8_000_001;

@@ -216,8 +216,6 @@ const funded = Debug.traceCall(
 - **A revert is a result, not a failure.** Where `Eth.call` fails with `ExecutionReverted`,
   `Debug.traceCall` succeeds: the struct logger reports `failed: true` with the revert data in
   `returnValue`, and `callTracer` puts `error: "execution reverted"` and the data in `output`.
-- **Struct logs without a flag.** anvil traces a call as it runs it, so `structLogs` is filled
-  on a default node. The `--steps-tracing` flag only matters for mined transactions.
 - **Override names are plural here.** The fields are `stateOverrides` and `blockOverrides`,
   inside the options. [`Eth.call`](/rpc/eth/call/) takes its overrides as params of
   their own.
@@ -225,7 +223,7 @@ const funded = Debug.traceCall(
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

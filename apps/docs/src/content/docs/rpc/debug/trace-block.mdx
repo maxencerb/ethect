@@ -116,11 +116,12 @@ const frames = Effect.gen(function* () {
 - **The same traces as one by one.** The `result` of an entry is what
   [`Debug.traceTransaction`](/rpc/debug/trace-transaction/) returns for that transaction
   with the same options.
-- **An empty block gives an empty array.**
-- **Struct logs need a flag on anvil.** Without options the tracer is the struct logger, and
-  anvil has the struct logs of a mined transaction only when started with
+- **An empty block gives an empty array.** The genesis block is refused, by geth and by anvil:
+  `genesis is not traceable`.
+- **Struct logs need a flag on an anvil before 1.11.** Without options the tracer is the struct
+  logger, and such an anvil has the struct logs of a mined transaction only when started with
   `anvil --steps-tracing`. Without the flag, `structLogs` is empty in every entry.
 - **A block the node does not have** fails with an `RpcError` of reason `ResourceNotFound` on
-  anvil 1.9, by number and by hash.
+  anvil 1.11, by number and by hash.
 - **The `error` form** was not seen from anvil. Its decoding was checked against a
   [mock](/reference/testing/mock-provider/).

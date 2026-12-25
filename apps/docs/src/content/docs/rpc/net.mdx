@@ -90,7 +90,7 @@ const peers = Net.peerCount().pipe(
 - **JSON-RPC:** `net_peerCount`
 - **Parameters:** none.
 - **Returns:** `number`.
-- anvil 1.9 does not serve it: it answers `Method not found`, which fails the effect with an
+- anvil 1.11 does not serve it: it answers `Method not found`, which fails the effect with an
   `RpcError` of reason `MethodNotFound`. The decoding of the answer was not checked against a
   node.
 

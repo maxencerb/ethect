@@ -114,7 +114,7 @@ for them.
   ignored, and the effect succeeds with `void`.
 - **Drafts.** `connect`, `disconnect`, `addSubAccount`, `grantPermissions` and `getAssets`
   follow ERCs that are still drafts. Their shapes can change, and a wallet may not serve them.
-- **A node is not a wallet.** anvil 1.9 serves `requestAccounts`, `personalSign` and
+- **A node is not a wallet.** anvil 1.11 serves `requestAccounts`, `personalSign` and
   `sendTransaction`, and answers every `wallet_` method with the reason `MethodNotFound`.
 - **Events are streams.** The accounts and the chain of a wallet change without a call. Follow
   them with `Eip1193.accountsChanged` and `Eip1193.chainChanged`: see

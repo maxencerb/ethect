@@ -20,7 +20,7 @@ const schedule = Effect.gen(function* () {
     scheduled: config.next !== null,
   };
 });
-// { target: 10, max: 15, scheduled: false } on anvil 1.9
+// { target: 10, max: 15, scheduled: false } on anvil 1.11
 ```
 
 ## Schemas
@@ -54,7 +54,7 @@ const schedule = Effect.gen(function* () {
 | `precompiles` | `Record<string, Address>` | the address of each precompile, by name |
 | `systemContracts` | `Record<string, Address>` | the address of each system contract, by name |
 
-`precompiles` and `systemContracts` are keyed by the names the node uses. On anvil 1.9:
+`precompiles` and `systemContracts` are keyed by the names the node uses. On anvil 1.11:
 
 ```ts
 import { Effect } from "effect";
@@ -73,7 +73,7 @@ const addresses = Effect.gen(function* () {
 
 ## Behavior
 
-- **`null` means no such fork.** anvil 1.9 answers `next` and `last` with `null`: it knows no
+- **`null` means no such fork.** anvil 1.11 answers `next` and `last` with `null`: it knows no
   fork after the one it runs. Polygon bor 2.11 answers `current` with `null`.
 - **A fork starts at a time or at a block.** Ethereum forks carry `activationTime`. Polygon
   bor's go by height and carry `activationBlock`. Each is absent where the node does not send

@@ -23,8 +23,9 @@ export interface configSchema extends Schema.Struct<typeof configFields> {
 
 /**
  * What each log captures: the stack and the storage unless disabled, the
- * memory and the return data only when enabled. `limit` caps the number of
- * logs, and `debug` has the node print them as it runs.
+ * memory and the return data only when enabled. `limit` caps the size of the
+ * logs, in bytes for geth and in logs for reth, and `debug` has the node print
+ * them as it runs.
  */
 export const configSchema: configSchema = Schema.Struct(configFields);
 export interface Config extends Schema.Struct.Type<typeof configFields> {}

@@ -86,7 +86,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 - **Optional means absent.** A field marked optional is left out of the object when the node
   omits it or sends `null`. Test it with `block.baseFeePerGas !== undefined`.
 - **`null` means pending.** `hash`, `miner`, `number` and `logsBloom` can be `null` only for a
-  block that is not mined yet, and which of them are depends on the node: anvil 1.9 gives its
+  block that is not mined yet, and which of them are depends on the node: anvil 1.11 gives its
   pending block a hash, a miner and a number. They are always present, so they are typed
   `| null`, not optional.
 - **A pending block may have no `nonce`.** The field is optional, and absent when the node
