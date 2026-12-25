@@ -13,11 +13,13 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Wire from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
+import type { EvReplaced } from "../events/errors.ts";
 import { type Asked, Source as source } from "../events/Source.ts";
 import { encode as emittedOf, type Emitted as Encoded } from "./internal/emitted.ts";
 import * as Internal from "./internal/event.ts";
 import { named } from "./internal/fields.ts";
 
+export { EvReplaced as Replaced } from "../events/errors.ts";
 export { logs } from "../events/logs.ts";
 export { pages } from "../events/pages.ts";
 export { filter, polling, subscription } from "../events/sources.ts";
@@ -139,7 +141,9 @@ export interface PagesOptions<E extends Events> extends WatchOptions<E> {
 
 /** How logs arrive. The default picks from what the transport can do. */
 export interface Source {
-  readonly logs: (filter: Asked) => Stream.Stream<Wire.Log, Transport.Error, Transport.Transport>;
+  readonly logs: (
+    filter: Asked,
+  ) => Stream.Stream<Wire.Log, Transport.Error | EvReplaced, Transport.Transport>;
 }
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.

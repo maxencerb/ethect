@@ -6,6 +6,7 @@
 import { Predicate, Schema } from "effect";
 import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
+import { EvReplaced } from "../../events/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { CodecError } from "../../errors/CodecError.ts";
@@ -39,6 +40,7 @@ import { written } from "./written.ts";
 export type Schemable =
   | Err.Declared<any>
   | typeof AbiError
+  | typeof EvReplaced
   | typeof Revert.Reason
   | typeof Revert.Panic
   | typeof Revert.Unknown
@@ -69,6 +71,7 @@ export type Schemable =
 const knownOf = (): Map<Function, () => Schema.Top> =>
   new Map<Function, () => Schema.Top>([
     [AbiError, Known.abiError],
+    [EvReplaced, Known.evReplaced],
     [Revert.Reason, Known.revertReason],
     [Revert.Panic, Known.revertPanic],
     [Revert.Unknown, Known.revertUnknown],

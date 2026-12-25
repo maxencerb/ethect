@@ -75,7 +75,7 @@ Save where each page ends, and give it back as `after`. The pages go on after th
 saved. If a reorg replaced it, they go back to the last one still on the chain. `fromBlock` is
 only for the first run.
 
-```ts {14-22}
+```ts
 import { Effect, Schedule, Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
@@ -86,6 +86,8 @@ declare const store: {
   readonly save: (page: Ev.Page<typeof Transfer>) => Effect.Effect<void>;
   /** Where the last pages end, 64 at most: none on the first run. */
   readonly ends: Effect.Effect<ReadonlyArray<Ev.Cursor>>;
+  /** Forgets the events and the ends. */
+  readonly empty: Effect.Effect<void>;
 };
 
 const index = (address: Address.Address) =>
@@ -95,14 +97,25 @@ const index = (address: Address.Address) =>
       Ev.pages(Transfer, { address, fromBlock: 19_000_000n, after }),
     ),
   ).pipe(
-    Stream.retry(Schedule.spaced("10 seconds")),
     Stream.runForEach(store.save),
+    // another chain: nothing that was saved holds
+    Effect.tapErrorTag("EvReplaced", () => store.empty),
+    Effect.retry(Schedule.spaced("10 seconds")),
   );
 ```
 
 `after` is read when the stream is made. `Stream.unwrap` makes it again at each retry, from what
 is saved by then. What happens when a reorg came meanwhile is in
 [`after`](#optionsafter-optional).
+
+### Replaced
+
+`Ev.Replaced`, with the tag `EvReplaced`, says that none of the pages that are remembered is on the
+chain any more. It is another chain, such as a node of development that started again, or a reorg
+deeper than the pages follow.
+
+Events saved before those pages may be wrong too, and no retry changes it: forget all that was saved,
+and start again. Its `message` says so.
 
 ### A page that starts earlier
 
@@ -178,7 +191,7 @@ const backfill = (token: Address.Address) =>
 
 ## Returns
 
-`Stream<Ev.Page<E>, Transport.Error | AbiError | Ev.FilterError<E>, Transport>`
+`Stream<Ev.Page<E>, Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>, Transport>`
 
 A stream of [pages](#a-page). Without `toBlock` it does not end by itself.
 
@@ -229,7 +242,7 @@ chain.
 | went on | starts at the block after the last page |
 | replaced the last pages | starts at the block after the last page that is still there. [The rule](#a-page-that-starts-earlier) replaces the others |
 | replaced all of them, and `fromBlock` is less than 64 blocks before the oldest | starts at `fromBlock`: everything is read again |
-| replaced all of them, over 16 blocks or more | none: the stream fails. What was saved before them may be of another chain too |
+| replaced all of them, over 16 blocks or more | none: the stream fails with [`Ev.Replaced`](#replaced). What was saved before them may be of another chain too |
 | replaced all of them, over fewer blocks | starts 64 blocks before the oldest one |
 | is behind the last page | none until the node has caught up. After 60 seconds the stream fails |
 
@@ -323,7 +336,7 @@ How often a transport that cannot push is asked for its latest block. It sets
 | [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after 60 seconds. At once when it does not have the method, or is over its rate |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
 | `TransportError` | the node still does not have the end of the last page after 60 seconds. The message says where both are: the node is behind, or it is another chain |
-| `TransportError` | none of the pages in `after` is on the chain any more, and what was saved before them may be wrong too. Start again from an empty store |
+| [`Ev.Replaced`](#replaced) | none of the pages that are remembered is on the chain any more, and what was saved before them may be wrong too. Start again from an empty store |
 | `TransportError` | the node does not have a block it was asked for by number |
 | `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 

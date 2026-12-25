@@ -58,7 +58,7 @@ read again while the block of that event stands.
 
 The logs given in the last 256 blocks are remembered, and up to 320. When a new connection, a new
 filter or a head finds that a reorg went further down, the stream fails: what was given there
-cannot be taken back.
+cannot be taken back. It is an [`Ev.Replaced`](/reference/ev/pages/#replaced).
 
 Forcing a source chooses where that chain starts. `Ev.filter` never subscribes, and
 `Ev.polling` neither subscribes nor installs a filter.
@@ -85,7 +85,7 @@ const withFilters = Effect.provideService(Ev.Source, Ev.filter);
 
 | Member | Type | Gives |
 | --- | --- | --- |
-| `logs` | `(filter) => Stream<Log.Log, Transport.Error, Transport>` | every log that matches, from a block on |
+| `logs` | `(filter) => Stream<Log.Log, Transport.Error \| Ev.Replaced, Transport>` | every log that matches, from a block on |
 
 | `filter` | Type | Holds |
 | --- | --- | --- |

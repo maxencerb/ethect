@@ -613,7 +613,7 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
         { after: deep, confirmations: "finalized" },
       ] as const) {
         const error = yield* pages(options).pipe(Stream.runCollect, Effect.flip, over(node));
-        assert.strictEqual((error as Error).message, replaced);
+        assert.deepStrictEqual([error._tag, error.message], ["EvReplaced", replaced]);
       }
       assert.deepStrictEqual(node.called("eth_getLogs"), []);
     }),
@@ -627,7 +627,7 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
       node.reorg(150);
       // no time passes: the node has no block 317, and another one at 100
       const error = yield* pages({ after }).pipe(Stream.runCollect, Effect.flip, over(node));
-      assert.strictEqual((error as Error).message, replaced);
+      assert.deepStrictEqual([error._tag, error.message], ["EvReplaced", replaced]);
     }),
   );
 

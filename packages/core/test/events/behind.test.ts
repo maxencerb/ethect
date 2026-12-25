@@ -249,7 +249,10 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
         assert.deepStrictEqual([wrong, ended], [[], undefined]);
         // the first events of these are forgotten: none can be taken back
         const long = yield* restarted(400, source);
-        assert.match(String(long.ended), /None of the last blocks read is on this chain any more/);
+        assert.match(
+          String(long.ended),
+          /EvReplaced: None of the last blocks read is on this chain/,
+        );
       }),
   );
 

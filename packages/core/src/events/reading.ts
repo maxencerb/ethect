@@ -27,6 +27,7 @@ import {
   wellBefore,
 } from "./blocks.ts";
 import { type Criteria, logsIn } from "./criteria.ts";
+import { EvReplaced } from "./errors.ts";
 import * as Pace from "./range.ts";
 
 /**
@@ -77,6 +78,9 @@ const taggedBy = (
       block === null || block.number === null ? none() : Effect.succeed(block.number),
   });
 };
+
+/** What a reading fails with. */
+export type Failure = Error | EvReplaced;
 
 /** Where to start, and how to read. */
 export interface Options {
@@ -153,7 +157,7 @@ interface Read {
 export const reading = (
   criteria: Criteria | undefined,
   { fromBlock, toBlock, confirmations = 0, most, after, whole = identity, floor, names }: Options,
-): Stream.Stream<Range, Error, Transport> =>
+): Stream.Stream<Range, Failure, Transport> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const tag = typeof confirmations === "string" ? confirmations : undefined;
@@ -161,11 +165,7 @@ export const reading = (
       let pace = Pace.starting(most);
 
       /** None of the ends is on the chain, and nothing says how far back it is another one. */
-      const allReplaced = () =>
-        new TransportError({
-          reason: { _tag: "MalformedResponse", body: null },
-          message: names.all,
-        });
+      const allReplaced = () => new EvReplaced({ message: names.all });
 
       /** The latest blocks, as `Block.watch` gives them: each one follows the one before it. */
       let chain: ReadonlyArray<Block.Head> = [];

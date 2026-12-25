@@ -15,7 +15,7 @@ export const watch: <const E extends Ev.Events>(
   options?: Ev.WatchOptions<E>,
 ) => Stream.Stream<
   Ev.Of<E>,
-  Transport.Error | AbiError | Ev.FilterError<E>,
+  Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>,
   Transport.Transport
 > = (events, options = {}) => {
   // Events that are deep enough are the pages, one event after the other.

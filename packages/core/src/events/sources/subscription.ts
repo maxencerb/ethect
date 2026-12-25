@@ -1,9 +1,10 @@
 import { Effect, Option, Stream } from "effect";
 import * as Pushed from "../../internal/pushed.ts";
 import { logs } from "../../rpc/namespaces/eth/subscribe.ts";
-import type { Error, Subscriptions, Transport } from "../../transport/service.ts";
+import type { Subscriptions, Transport } from "../../transport/service.ts";
 import type { Asked, Source } from "../Source.ts";
 import { installed } from "./filter.ts";
+import type { Failure } from "../reading.ts";
 import * as Given from "./given.ts";
 
 /**
@@ -17,7 +18,10 @@ import * as Given from "./given.ts";
  * - A transport that cannot push, or a node that refuses the subscription, is
  *   asked through a filter instead.
  */
-const pushed = (asked: Asked, given: Given.Given): Stream.Stream<Given.Told, Error, Transport> => {
+const pushed = (
+  asked: Asked,
+  given: Given.Given,
+): Stream.Stream<Given.Told, Failure, Transport> => {
   const { fromBlock: _, ...criteria } = asked;
   const filtered = Stream.suspend(() => installed(asked, given));
 

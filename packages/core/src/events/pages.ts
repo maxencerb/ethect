@@ -19,7 +19,7 @@ export const pages: <const E extends Ev.Events>(
   options?: Ev.PagesOptions<E>,
 ) => Stream.Stream<
   Ev.Page<E>,
-  Transport.Error | AbiError | Ev.FilterError<E>,
+  Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>,
   Transport.Transport
 > = (events, options = {}) => {
   const { interval, maxRange, after = [] } = options;

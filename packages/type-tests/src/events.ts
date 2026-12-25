@@ -20,6 +20,8 @@ declare const nameHash: Hash.Hash;
 
 /** What every function of the events fails with: the transport's failures, or a filter value its field refuses. */
 type Failure = Transport.Error | AbiError.AbiError;
+/** What a stream of events fails with beside: the chain is another one, or a very deep reorg came. */
+type Followed = Failure | Ev.Replaced;
 
 class Deposit extends Ev.make("Deposit", {
   sender: Abi.indexed(Abi.address),
@@ -71,7 +73,7 @@ expectType<Same<Effect.Error<typeof caught>, Transport.Error>>();
 
 // --- live events ------------------------------------------------------------------------------
 const live = Ev.watch([Transfer, Deposit], { address: VAULT });
-expectType<Same<typeof live, Stream.Stream<Transfer | Deposit, Failure, Transport.Transport>>>();
+expectType<Same<typeof live, Stream.Stream<Transfer | Deposit, Followed, Transport.Transport>>>();
 
 const settled = Ev.watch(Deposit, {
   address: VAULT,
@@ -79,7 +81,7 @@ const settled = Ev.watch(Deposit, {
   confirmations: 5,
   interval: "2 seconds",
 });
-expectType<Same<typeof settled, Stream.Stream<Deposit, Failure, Transport.Transport>>>();
+expectType<Same<typeof settled, Stream.Stream<Deposit, Followed, Transport.Transport>>>();
 // @ts-expect-error a watch has no last block
 Ev.watch(Deposit, { toBlock: 1n });
 
@@ -90,7 +92,7 @@ expectType<Same<Stream.Success<typeof removed>, Transfer | Deposit>>();
 // --- pages --------------------------------------------------------------------------------------
 const pages = Ev.pages(Deposit, { address: VAULT, fromBlock: 0n, confirmations: 12 });
 expectType<
-  Same<typeof pages, Stream.Stream<Ev.Page<typeof Deposit>, Failure, Transport.Transport>>
+  Same<typeof pages, Stream.Stream<Ev.Page<typeof Deposit>, Followed, Transport.Transport>>
 >();
 expectType<Same<Ev.Page<typeof Deposit>["events"], ReadonlyArray<Deposit>>>();
 expectType<Same<Ev.Page<typeof Deposit>["hash"], Hash.Hash>>();
@@ -107,6 +109,10 @@ const cursor = pages.pipe(
   ),
 );
 expectType<Same<Effect.Success<typeof cursor>, bigint>>();
+
+// the chain was replaced: a failure of its own, which a program answers with an empty store
+const startedOver = pages.pipe(Stream.catchTag("EvReplaced", () => Stream.empty));
+expectType<Same<Stream.Error<typeof startedOver>, Failure>>();
 
 // --- how logs arrive ----------------------------------------------------------------------------
 expectType<Same<typeof Ev.Source, Context.Reference<Ev.Source>>>();
@@ -129,7 +135,10 @@ const own: Ev.Source = {
   },
 };
 expectType<
-  Same<ReturnType<typeof own.logs>, Stream.Stream<Log.Log, Transport.Error, Transport.Transport>>
+  Same<
+    ReturnType<typeof own.logs>,
+    Stream.Stream<Log.Log, Transport.Error | Ev.Replaced, Transport.Transport>
+  >
 >();
 live.pipe(Stream.provideService(Ev.Source, own));
 
@@ -140,5 +149,5 @@ expectType<Same<typeof paced, typeof pages>>();
 // on one of several chains, a stream of events says its chain as any stream does
 const onBase = Ev.watch(Deposit, { address: VAULT }).pipe(Transport.on(8453));
 expectType<
-  Same<typeof onBase, Stream.Stream<Deposit, Failure | Transport.UnknownChain, Transport.Chains>>
+  Same<typeof onBase, Stream.Stream<Deposit, Followed | Transport.UnknownChain, Transport.Chains>>
 >();

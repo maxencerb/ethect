@@ -51,6 +51,7 @@ const transfers = (receipt: Tx.Receipt) =>
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations` and `interval`. |
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `head`, `events`. |
 | [`Ev.Cursor`](/reference/ev/pages/#stop-and-start-again) | type | Where a page ends: `toBlock`, `hash`. A page is one. |
+| [`Ev.Replaced`](/reference/ev/pages/#replaced) | class | The failure of a watch and of pages when the chain is another one. Its tag is `EvReplaced`. |
 | [`Ev.PagesOptions<E>`](/reference/ev/pages/#parameters) | type | The options of a watch, with `toBlock` and `after`. |
 
 ## Under the hood

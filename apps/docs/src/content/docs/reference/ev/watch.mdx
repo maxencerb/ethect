@@ -132,7 +132,7 @@ const activity = (vault: Address.Address) =>
 
 ## Returns
 
-`Stream<Ev.Of<E>, Transport.Error | AbiError | Ev.FilterError<E>, Transport>`
+`Stream<Ev.Of<E>, Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>, Transport>`
 
 A stream of events. It does not end by itself: it stops when you stop reading it, with
 `Stream.take`, `Stream.runHead` or by interrupting its fiber.
@@ -238,7 +238,7 @@ How often a transport that cannot push is asked. It sets
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
 | `TransportError` | the node still does not have a block that was read before after 60 seconds, or no longer gives the logs of one |
-| `TransportError` | the blocks that were read are not on the chain any more, further back than the 256 blocks whose events are remembered. A node of development that started again does that. The events given before may be wrong: start again |
+| [`Ev.Replaced`](/reference/ev/pages/#replaced) | the chain is another one, or a reorg went further back than the 256 blocks whose events are remembered. The events given before may be wrong: forget them, and start again |
 | `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 
 A socket transport that is reconnecting does not fail a stream of pushed events: the stream

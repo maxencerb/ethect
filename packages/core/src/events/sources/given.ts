@@ -19,7 +19,15 @@ import {
 } from "../blocks.ts";
 import { keyOf } from "../criteria.ts";
 import * as Pace from "../range.ts";
-import { type Logs, near, type Options, type Range, reading, recent } from "../reading.ts";
+import {
+  type Failure,
+  type Logs,
+  near,
+  type Options,
+  type Range,
+  reading,
+  recent,
+} from "../reading.ts";
 import type { Asked } from "../Source.ts";
 
 /** Blocks that were read once more: with it, the reading that went on from these ends is over. */
@@ -162,14 +170,14 @@ export const from = (fromBlock: bigint): Given => {
 /** The words a failure of a watcher has for the blocks it read. */
 const names = {
   last: "the last block read is",
-  all: "None of the last blocks read is on this chain any more: it is another chain, or a reorg deeper than is followed. The events given before them may be wrong too",
+  all: "None of the last blocks read is on this chain any more: it is another chain, or a reorg deeper than is followed. The events given before them may be wrong too: forget them, and start again",
 };
 
 /** Reads the logs a source is asked for, in ranges. */
 const ranges = (
   { fromBlock, ...criteria }: Asked,
   options: Partial<Options> = {},
-): Stream.Stream<Range, Error, Transport> =>
+): Stream.Stream<Range, Failure, Transport> =>
   Stream.unwrap(
     Effect.map(Pace.Most, (most) =>
       reading(criteria, { fromBlock, after: [], most, names, ...options }),
@@ -200,7 +208,7 @@ const whole =
     );
 
 /** The ranges after what was given, past then live. */
-export const read = (asked: Asked, given: Given): Stream.Stream<Told, Error, Transport> =>
+export const read = (asked: Asked, given: Given): Stream.Stream<Told, Failure, Transport> =>
   Stream.suspend(() =>
     ranges(asked, { after: given.ends(), whole: whole(given), floor: given.floor }),
   );
@@ -217,7 +225,7 @@ export const readThen = <E, R>(
   asked: Asked,
   given: Given,
   node: Stream.Stream<Log.Log, E, R>,
-): Stream.Stream<Told, E | Error, R | Transport> =>
+): Stream.Stream<Told, E | Failure, R | Transport> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const { fromBlock: first, ...criteria } = asked;

@@ -69,10 +69,14 @@ const pauses = Schedule.min([Schedule.exponential("250 millis"), Schedule.spaced
  * pushed, as with an HTTP transport beside a socket: the socket then stands, and no connection
  * comes to replace it.
  */
-export const untilItGoes = <A, R>(
-  onOneConnection: Stream.Stream<A, Error, R>,
-): Stream.Stream<A, Error, R> =>
+export const untilItGoes = <A, E extends { readonly _tag: string }, R>(
+  onOneConnection: Stream.Stream<A, E, R>,
+): Stream.Stream<A, E, R> =>
   Stream.retry(
     onOneConnection,
-    Schedule.while(pauses, ({ input }) => isGone(input as Error)),
+    // a failure that is none of the transport's is never one of a connection
+    Schedule.while(
+      Schedule.setInputType<E>()(pauses),
+      ({ input }) => input._tag === "TransportError" && isGone(input as unknown as Error),
+    ),
   );
