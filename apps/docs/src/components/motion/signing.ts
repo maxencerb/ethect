@@ -4379,7 +4379,7 @@ export const signing = {
         label: "A call reverts",
         summary: "Read which call failed out of what the account gives.",
         demo: {
-          api: "Tx.send → Tx.Reverted",
+          api: "Tx.send → TxReverted",
           moves: [
             ["Node", "eth_estimateGas", "Data", "0x5a154675…", true],
             ["decode", "ExecuteError", "Call", "1"],
@@ -4390,7 +4390,7 @@ export const signing = {
         steps: [
           ["Node", "Refuse the estimate with what the account reverts with.", "ExecutionReverted"],
           ["Program", "Take the index and the data of the call out of it.", "Call 1"],
-          ["Program", "Read the data with the errors the calls declare.", "Tx.Reverted"],
+          ["Program", "Read the data with the errors the calls declare.", "TxReverted"],
         ],
       },
     ],
