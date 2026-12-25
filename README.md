@@ -255,6 +255,7 @@ This is a [Vite+](https://viteplus.dev) monorepo on bun workspaces. The tests st
 vp install                            # install dependencies
 vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
+vp run test:night                     # the core's again, with all the generated cases that run at night
 vp run -r build                       # build every package, then the documentation site
 vp run ready                          # all of the above, then the type checkers and the documentation's gates
 vp run examples                       # the example apps, on local chains and in a browser
