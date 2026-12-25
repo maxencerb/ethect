@@ -123,7 +123,7 @@ const agreeAndPay = (transaction: Safe.Transaction) =>
 | `SafeError` | `Nonce` | the nonce is used, or a transaction before this one has to run first |
 | `SafeError` | `Mismatch` | the hash, or the calls, are not those of the fields |
 | `TxReverted` | | a call inside reverts, now |
-| `SignerError` | `InsufficientFunds` | the Safe has less ether than its calls send. The message says how much it holds |
+| `SignerError` | `InsufficientFunds` | the Safe has less ether than its calls send to others. The message says how much it holds |
 | `TxUnsupported` | `Gas` | the calls run out of gas: with the limit that was set, with the most a transaction may ask for, or from a contract, whose gas is not set here. Nothing was sent |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
 | `TxLost` | `Unanswered` | the wallet of who pays did not say whether it sent it. `Safe.status(transaction)` says whether the Safe ran it |
