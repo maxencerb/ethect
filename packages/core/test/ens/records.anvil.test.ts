@@ -203,7 +203,7 @@ anvil("the records of a name", (it) => {
       const before = yield* Eth.blockNumber();
       assert.isTrue(yield* may("Alice.eth", alice));
       assert.isFalse(yield* may("alice.eth", bob));
-      // it has the resolver of its parent, and nobody registered it
+      // nobody registered it, and the resolver of its parent does not answer for it
       assert.isFalse(yield* may("sub.alice.eth", alice));
       // no resolver, and no name
       assert.isFalse(yield* may("bare.eth", alice));
@@ -396,31 +396,25 @@ anvil("a name of ENSv1, seen through ENSv2", (it) => {
 });
 
 anvil("Ens.resolver", (it) => {
-  it.effect("is the resolver viem finds: the name's own, its parent's, or none", () =>
+  it.effect("is the resolver viem finds for the name's own, and none where none answers", () =>
     Effect.gen(function* () {
       const { alice, names, publicResolver, universal, viem, give } = yield* setup;
       yield* give("eth", "bare", alice).pipe(Effect.provide(TestSigner.layer()));
       const found = yield* Effect.forEach(
-        ["Alice.eth", "sub.alice.eth", "bare.eth", "no.eth"],
+        ["Alice.eth", "bare.eth", "no.eth", "sub.alice.eth"],
         (name) => Ens.resolver(name).pipe(Effect.provide(names)),
       );
       assert.deepStrictEqual(found, [
         Option.some({ address: publicResolver, takes: "node", multicall: true } as const),
-        Option.some({ address: publicResolver, takes: "node", multicall: true } as const),
         Option.none(),
+        Option.none(),
+        // its parent's does not answer for it: what is written there is read by nobody
         Option.none(),
       ]);
       const theirs = yield* Effect.promise(() =>
-        Promise.all(
-          ["alice.eth", "sub.alice.eth"].map((name) =>
-            viem.getEnsResolver({ name, universalResolverAddress: universal }),
-          ),
-        ),
+        viem.getEnsResolver({ name: "alice.eth", universalResolverAddress: universal }),
       );
-      assert.deepStrictEqual(
-        theirs.map((address) => address.toLowerCase()),
-        [publicResolver, publicResolver],
-      );
+      assert.strictEqual(theirs.toLowerCase(), publicResolver);
     }),
   );
 
@@ -433,11 +427,14 @@ anvil("Ens.resolver", (it) => {
     }),
   );
 
-  it.effect("a name under another, never registered, has its parent's resolver, and no owner", () =>
+  it.effect("a name under another, never registered, has no resolver: nothing is sent", () =>
     Effect.gen(function* () {
       const { alice, names } = yield* setup;
       const error = yield* update("sub.alice.eth", "x").pipe(signed(alice, names), Effect.flip);
-      assert.strictEqual(error._tag, "TxReverted");
+      assert.strictEqual(
+        error.message,
+        "sub.alice.eth has no resolver: it has to be given one first",
+      );
     }),
   );
 });

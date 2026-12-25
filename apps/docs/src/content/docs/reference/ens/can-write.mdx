@@ -56,6 +56,7 @@ const profile = Effect.gen(function* () {
 | `true` | the account may write every text record of the name, and its address on Ethereum |
 | `false` | the resolver refuses the account |
 | `false` | the name has no resolver, or one that [`Ens.records`](/reference/ens/records/) cannot write to |
+| `false` | nobody made the name, and the resolver of its parent does not answer for the names under it |
 
 ## Parameters
 
@@ -76,6 +77,9 @@ The account that would send the transaction. For a Safe or another smart account
 
 - **The resolver itself answers.** No list of owners is read: an account the owner approved is `true`,
   and so is the owner of a wrapped name.
+- **A resolver from before 2020 can refuse the owner.** It asks the registry that ENS left in that year,
+  where the name may have another owner. `firefly.eth` is such a name: it is `false` for its owner, who has
+  to give it another resolver in the ENS app.
 - **On ENSv2, an account can be let write some records only.** It is `false` here. Ask with
   [`Tx.simulate`](/reference/tx/simulate/) and the call you mean to send.
 - **It is true now.** A name can change hands before the transaction is mined: handle `TxReverted`
