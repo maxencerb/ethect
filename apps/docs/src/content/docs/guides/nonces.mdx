@@ -95,8 +95,11 @@ RPC_URL=https://… PRIVATE_KEY=0x… node main.ts
 
 ## A payment that hangs
 
-When its fee is too low, a payment waits, and the later ones wait behind it. After five minutes each has a line with
-`TxLost`. **Do not run the list again: they may still be paid.** This raises each one, at its nonce:
+A fee that is too low holds a payment, and all the later ones behind it. After five minutes each has a line with
+`TxLost`. **Do not run the list again: they may still be paid.**
+
+To raise them, add `Effect.catchTag("TxLost", raise)` in front of `Effect.match` before you pay. The `pending` it needs
+is gone when the program ends:
 
 ```ts title="raise.ts"
 import { Effect } from "effect";
@@ -113,9 +116,6 @@ export const raise = (lost: Tx.Lost) => {
   );
 };
 ```
-
-Add it to `payAll.ts` before you pay, in front of `Effect.match`: `Effect.catchTag("TxLost", raise)`. Once the program
-has ended, the `pending` it needs is gone.
 
 ## One key, one sender
 
@@ -189,7 +189,7 @@ left, `gap` says who pays for it:
 | `SignerError`, reason `InsufficientFunds` | this one was not sent. The next one takes its nonce | add ether, and pay this one again |
 | `SignerError`, reason `MissingNonce` | not sent. A nonce below it is empty, often of another program with this key | [send something there](/reference/signer/nonces/#a-missing-nonce) |
 | `TxReverted` | this one was not paid: a contract refused the ether | look at who you pay |
-| `TxLost`: "The time limit was over" | in no block after five minutes, and **it may still be paid** | do not run the list again. [Raise it](#a-payment-that-hangs), or send at its nonce |
+| `TxLost`: "The time limit was over" | in no block after five minutes, and **it may still be paid** | do not run the list again. [Raise it](#a-payment-that-hangs), or [send it at the nonce](/reference/tx/failures/#sent-again-at-its-nonce) of the hash in its line |
 | any other `TxLost` | **it may still be paid** | do not pay it anew: [its reason](/reference/tx/failures/#txlost) says what to do |
 
 ## Under the hood
