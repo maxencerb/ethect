@@ -4,7 +4,7 @@
  * nothing but what is asked.
  */
 import { Clock, Deferred, Effect, Ref, Result, Semaphore, Stream } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClient from "effect/http/HttpClient";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 import { attributesOf } from "../transport/url.ts";
 import { type Ask, askingInSpan, requestOf, type Told } from "./client.ts";
@@ -23,6 +23,9 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 /** How many requests a lookup makes, whatever it is told to ask. */
 const MAX_REQUESTS = 256;
+
+/** How many redirects are followed, one after the other. */
+const MAX_REDIRECTS = 5;
 
 /** How many requests a layer has on their way, those of all its lookups together. */
 const MAX_AT_ONCE = 16;
@@ -77,7 +80,7 @@ const places = (): InPlace => {
 /** What the lookups of a layer ask servers with. */
 export interface Servers {
   readonly ask: Asking;
-  /** The same, for a server that may send to another one. */
+  /** The same, where `fetch` follows a redirect by itself: only for a page, which cannot. */
   readonly following: Asking;
   /** Does this once it has a place, which it holds while it is on its way. */
   readonly inPlace: InPlace;
@@ -106,8 +109,7 @@ export const servers = (
     Effect.all({
       inPlace: Effect.sync(places),
       ask: askingInSpan(bare("manual")),
-      // a client that is not `fetch` is made to follow
-      following: askingInSpan(bare("follow"), HttpClient.followRedirects()),
+      following: askingInSpan(bare("follow")),
     }),
     (servers) => ({ ...servers, hosts }),
   );
@@ -211,29 +213,49 @@ const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
     : `${host} is not a domain name, and is asked only when the program names it in its hosts`;
 };
 
-/** The request itself, and its answer read to the end. */
+/** Takes a request for a URL, or fails with why it is not asked. */
+const allowed = ({ budget, hosts }: Http, url: string): Effect.Effect<void, string> => {
+  const reason = refused(url, hosts);
+  return reason === undefined ? spend(budget.requests) : Effect.fail(reason);
+};
+
+/**
+ * The request itself, and its answer read to the end. At most `redirects` are followed, each with
+ * a GET, to a URL that is checked as the first one was.
+ */
 const exchange = (
-  { ask, budget, following }: Http,
+  http: Http,
   url: string,
   body: unknown,
-  follows: boolean,
+  redirects: number,
+  ask = http.ask,
 ): Effect.Effect<Answer, string> =>
-  (follows ? following : ask)(attributesOf(url))(
+  ask(attributesOf(url))(
     requestOf(url, {}, body === undefined ? undefined : JSON.stringify(body)),
-    (response) => textOf(response, budget.bytes),
+    (response) => textOf(response, http.budget.bytes),
   ).pipe(
     Effect.mapError((why) => (typeof why === "string" ? why : "it cannot be reached")),
-    Effect.flatMap(({ elsewhere, headers, status, text }) =>
-      elsewhere === undefined
-        ? Effect.succeed({
-            status,
-            json: (headers["content-type"] ?? "").startsWith("application/json"),
-            body: text,
-          })
-        : Effect.fail(
-            `it redirects${elsewhere === "" ? "" : ` to ${elsewhere}`}, and is not followed`,
-          ),
-    ),
+    Effect.flatMap(({ elsewhere, headers, status, text }) => {
+      if (elsewhere === undefined) {
+        const json = (headers["content-type"] ?? "").startsWith("application/json");
+        return Effect.succeed({ status, json, body: text });
+      }
+      // A page is not told where it leads: the browser follows it, and reaches what any page does.
+      // No server makes this up: `fetch` takes no answer with the status 0.
+      if (redirects > 0 && status === 0) {
+        return Effect.andThen(
+          spend(http.budget.requests),
+          exchange(http, url, undefined, 0, http.following),
+        );
+      }
+      if (redirects > 0 && elsewhere !== "") {
+        const to = new URL(headers["location"]!, url).href;
+        return Effect.andThen(allowed(http, to), exchange(http, to, undefined, redirects - 1));
+      }
+      return Effect.fail(
+        `it redirects${elsewhere === "" ? "" : ` to ${elsewhere}`}, and is not followed`,
+      );
+    }),
   );
 
 /**
@@ -249,8 +271,8 @@ const exchange = (
  * Nothing is added to the request. A trace header would tell the server about
  * the program, and a browser would refuse the request over it. No cookie goes
  * with it: a contract could name the origin of the page. A redirect is a
- * failure, since it leads to a host that was not checked, unless `redirect`
- * says to follow it.
+ * failure, unless `redirect` says to follow it: up to five then, each to a URL
+ * that is checked too, all in the time of one request.
  */
 export const send: (
   http: Http,
@@ -258,10 +280,8 @@ export const send: (
   options?: { readonly body?: unknown; readonly redirect?: "follow" },
 ) => Effect.Effect<Answer, string> = Effect.fnUntraced(function* (http, url, options) {
   const { body, redirect } = options ?? {};
-  const reason = refused(url, http.hosts);
-  if (reason !== undefined) return yield* Effect.fail(reason);
-  yield* spend(http.budget.requests);
-  const asked = exchange(http, url, body, redirect === "follow").pipe(
+  yield* allowed(http, url);
+  const asked = exchange(http, url, body, redirect === "follow" ? MAX_REDIRECTS : 0).pipe(
     Effect.timeoutOrElse({
       duration: TIMEOUT * 1_000,
       orElse: () => Effect.fail(`it did not answer within ${TIMEOUT} seconds`),

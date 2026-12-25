@@ -105,8 +105,11 @@ The URI of a token is chosen by its contract: like a gateway of an
 one `GET`, with no cookie and no trace header. It is bounded the same way: `https`, a domain name,
 ten seconds, 10 MiB.
 
-A redirect is followed, since Arweave's gateway answers with one. With
-[`hosts`](/reference/ens/layer/#optionshosts-optional) on the layer, only those are asked, and no
+Up to five redirects are followed, since Arweave's gateway answers with one. Each address is checked
+as the first was, and all of them share its ten seconds. In a page, the browser does not say where a
+redirect leads: a second `GET` lets it follow.
+
+With [`hosts`](/reference/ens/layer/#optionshosts-optional) on the layer, only those are asked, and no
 redirect is followed.
 
 ## Errors

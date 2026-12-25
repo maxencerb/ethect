@@ -170,15 +170,12 @@ const letGo = (response: HttpClientResponse) =>
  * off, since it holds the URL, and so are the trace headers that go with it.
  *
  * `told` is for a client that is the `fetch` of the platform. Any other gives a redirect as it
- * came, and has no `RequestInit` to read: `wrap` is where it is made to follow one.
+ * came, and has no `RequestInit` to read.
  */
-export const asking = (
-  told: Told,
-  wrap: (client: HttpClient.HttpClient) => HttpClient.HttpClient = (client) => client,
-): Effect.Effect<Ask, never, HttpClient.HttpClient> =>
+export const asking = (told: Told): Effect.Effect<Ask, never, HttpClient.HttpClient> =>
   Effect.contextWith((built: Context.Context<HttpClient.HttpClient>) => {
     const client = HttpClient.mapRequestEffect(
-      wrap(answering(Context.get(built, HttpClient.HttpClient))),
+      answering(Context.get(built, HttpClient.HttpClient)),
       (request) =>
         // Here, and not around the call: what is around it hides what the program gave to the layer
         // of its client. What is set lasts for this request: `provideService` below takes it back.
@@ -213,14 +210,14 @@ export const asking = (
  * is not in the span: it holds the URL.
  */
 export const askingInSpan = (
-  ...how: Parameters<typeof asking>
+  told: Told,
 ): Effect.Effect<
   (attributes: Record<string, string | number>) => Ask,
   never,
   HttpClient.HttpClient
 > =>
   Effect.map(
-    asking(...how),
+    asking(told),
     (ask) =>
       (attributes): Ask =>
       (request, read, sent) =>
