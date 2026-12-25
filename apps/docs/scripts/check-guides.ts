@@ -69,7 +69,6 @@ const NOT_YET = new Set([
   "guides/blobs",
   "guides/bridge",
   "guides/caching",
-  "guides/coinbase-wallet",
   "guides/deploy",
   "guides/effect-essentials",
   "guides/errors",

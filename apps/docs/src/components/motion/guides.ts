@@ -651,56 +651,83 @@ export const guides = {
     ],
   },
   "guides/coinbase-wallet": {
-    question: "What happens between the click and the wallet's answer?",
+    question: "What happens between a click on Pay and the answer of the wallet?",
     paths: [
       {
-        label: "Connect",
-        summary: "Open the popup in the click, agree on a key, and get the account.",
+        label: "Pay",
+        summary: "Write the order down, open the window, and pay with a passkey.",
         demo: {
-          api: "Connection.connect → popup",
+          api: "Tx.sendOnce → window",
           moves: [
-            ["test", ["window.open", "in the click"], "Popup", "Open"],
-            ["Wallet", "public key", "Key", "shared"],
-            ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
-            ["Store", "keys + account", "Key", "kept"],
+            ["store", "order-7", "Kept", "asked"],
+            ["test", ["window.open", "in the click"], "Window", "Open"],
+            ["Wallet", "0.001 ETH", "Payment", "0xa1…7e"],
+            ["store", "0xa1…7e", "Kept", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Payment", "Paid"],
           ],
         },
-        names: ["Open", "Agree", "Approve", "Keep"],
+        names: ["Keep", "Open", "Approve", "Keep it", "Receipt"],
         steps: [
+          ["Program", "Write under the order that the wallet is about to be asked.", "order-7"],
           [
             "Program",
-            "Call `window.open` in the click, before anything is waited for.",
+            "Open the window of the wallet, while the click still counts.",
             "window.open",
           ],
-          ["Wallet", "Say `PopupLoaded`, then exchange public keys with the page.", "handshake"],
-          ["Wallet", "The user approves `wallet_connect` with their passkey.", "wallet_connect"],
-          ["Service", "Keep the keys and the account in the `KeyValueStore`.", "Store session"],
+          ["Wallet", "The person approves with their passkey.", "eth_sendTransaction"],
+          ["Program", "Keep the hash under the order.", "Tx.toJson"],
+          ["Node", "Wait until it is in a block.", "Tx.wait"],
         ],
       },
       {
         label: "Blocked",
-        summary: "Wait for a click when the browser refuses the popup, then go on.",
+        summary:
+          "The browser refuses the window. One more click opens it, and the payment goes on.",
         demo: {
           api: "CoinbaseWallet.blocked → open",
           moves: [
-            ["test", ["window.open", "a click"], "Popup", "Blocked", true],
-            ["wait", "blocked.open", "Popup", "Open"],
-            ["Wallet", "eth_sendTransaction", "Tx", "0xa1…7e"],
+            ["test", ["window.open", "a click"], "Window", "Blocked", true],
+            ["wait", "PopupButton", "Window", "Open"],
+            ["Wallet", "0.001 ETH", "Payment", "0xa1…7e"],
           ],
         },
-        names: ["Refused", "Click", "Send"],
+        names: ["Refused", "Click", "Approve"],
         steps: [
+          ["Program", "The last click was too long ago for the browser.", "Popup blocked"],
           [
             "Program",
-            "The browser refuses a popup that comes too long after the click.",
-            "Popup blocked",
-          ],
-          [
-            "Program",
-            "`blocked` gives the request. The user clicks, and `open` runs.",
+            "`PopupButton` shows the request. The click on it runs `open`.",
             "blocked.open",
           ],
-          ["Wallet", "The user approves the same request in the popup.", "eth_sendTransaction"],
+          ["Wallet", "The person approves the same payment.", "eth_sendTransaction"],
+        ],
+      },
+      {
+        label: "Reloaded",
+        summary: "The page is reloaded while the window asks. It looks before it asks again.",
+        demo: {
+          api: "Tx.sendOnce, once more",
+          moves: [
+            ["Wallet", "0.001 ETH", "Answer", "none", true],
+            ["decode", "order-7", "Kept", "asked"],
+            ["test", ["asked", "a hash"], "This click", "Tx.Lost", true],
+            ["store", "forget", "Kept", "nothing"],
+          ],
+        },
+        names: ["Reload", "Read", "Stop", "Look"],
+        steps: [
+          [
+            "Wallet",
+            "The window stays, and the person can still approve. The page that asked is gone.",
+            "eth_sendTransaction",
+          ],
+          ["Program", "The next click finds that the wallet was asked for this order.", "order-7"],
+          ["Program", "It opens no window: the payment may be sent.", "Tx.Lost"],
+          [
+            "Program",
+            "The person looked, and it is not there: `forget` frees the order.",
+            "forget(order)",
+          ],
         ],
       },
     ],

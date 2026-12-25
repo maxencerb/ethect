@@ -1,306 +1,241 @@
 ---
-title: Coinbase Wallet with a passkey
-description: A wallet with nothing to install. A click opens it in a popup, the user signs there with a passkey, and your app holds no key.
+title: Pay with a passkey in Coinbase Wallet
+description: Coinbase Wallet with nothing to install. A click opens it in a window, the person approves with a passkey, and a reload in the middle never makes them pay twice.
 ---
 
-import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, Trace } from '~/components/docs';
 
-This is the wallet at `keys.coinbase.com`: not Coinbase's extension, and not its phone app. The user
-installs nothing: a click opens a popup, and they approve there with a passkey, such as a
-fingerprint. Your app holds no key. Add it to the wallets of your app:
+People pay with a fingerprint, and install nothing. Coinbase Wallet opens in a window of its own, at
+`keys.coinbase.com`, and your app holds no key. You need the files of
+[Connect a wallet](/guides/wallet-selection/).
 
-<Files>
-```ts title="wallets.ts"
+:::caution[Not tried with a real account yet]
+In our tests, a stand-in answers in that window. Connect, sign and pay with an account of your own before
+you ship.
+:::
+
+## 1. Define
+
+The passkey wallet comes after the wallets of the browser, in the same list:
+
+```ts title="app.ts"
 import { Layer } from "effect";
-import { Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
 const Coinbase = CoinbaseWallet.layer({
-  // the popup shows both
-  metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
+  // the window of the wallet shows both
+  metadata: { name: "Example", icons: ["https://example.com/icon.png"] },
   chains: [base], // the account starts on the first one
+});
+
+export const App = Connection.page({
+  wallets: Wallets.all([Wallets.browser, CoinbaseWallet.wallets]),
 }).pipe(
-  // a reload keeps the account
-  Layer.provide(Wallets.storage),
-);
-
-export const Sources = Wallets.all([
-  Wallets.browser,
-  CoinbaseWallet.wallets,
-]).pipe(Layer.provideMerge(Coinbase));
-```
-```tsx title="ethect.tsx" {5,15}
-import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import { Sources } from "./wallets";
-
-const cookies = typeof document === "undefined" ? undefined : document.cookie;
-
-const App = Signer.connected().pipe(
-  Layer.provideMerge(
-    Connection.layer({ initial: Connection.fromCookie(cookies) }),
-  ),
-  // the wallets of the browser, then Coinbase Wallet
-  Layer.provideMerge(Sources),
+  Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base)),
+  // keeps the account and the payments through a reload
+  Layer.provideMerge(Wallets.storage),
 );
-type Services = Layer.Success<typeof App>;
-
-export const runtime = ManagedRuntime.make(App);
-
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-  runtime.runPromiseExit(effect);
-
-export function useStream<A>(
-  stream: Stream.Stream<A, never, Services>,
-  initial: A,
-): A {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const fiber = runtime.runFork(
-      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
-    );
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
-  }, [stream]);
-  return value;
-}
-
-export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) =>
-  useStream(Connection.changes, initial);
-
-const persist = Connection.changes.pipe(
-  Stream.runForEach((state) =>
-    Effect.sync(() => {
-      document.cookie = Connection.toCookie(state);
-    }),
-  ),
-);
-
-if (typeof document !== "undefined") {
-  runtime.runFork(persist);
-  runtime.runFork(Connection.reconnect); // no popup: the store has the account
-}
 ```
-</Files>
 
-`ethect.tsx` is the file of [Render on the server](/guides/ssr/#the-setup), with `Sources` in place
-of `Wallets.browser`. The [picker](/guides/wallet-selection/) then lists Coinbase Wallet after the
-wallets of the browser. Nothing else changes: connecting, signing and sending are the same lines
-as for any wallet.
+The picker lists it as "Coinbase Wallet (passkey)". Connecting and signing are the same lines as for any wallet.
 
-| Coinbase's wallet | Comes from |
-| --- | --- |
-| the passkey wallet, in a popup | `CoinbaseWallet.wallets`: this page |
-| the browser extension | `Wallets.browser`, as any extension |
-| the phone app, once Base App, with your page open in its browser | `Wallets.browser`: see [the wallet a page runs in](/reference/wallets/#the-wallet-a-page-runs-in) |
+## 2. Write the program
 
-You may know the first one by another name. The documentation of
-[Smart Wallet and of the Base Account SDK](https://docs.base.org/sdks/migrated-products) is now that
-of the Coinbase Wallet SDK.
+Someone can reload your page while the window is open, and still approve there. So the page writes the order down
+before it asks, and asks once for each order:
 
-:::caution[Not tried against the real wallet yet]
-The messages of the page are compared with those of Coinbase's SDK. The popup in our tests is our
-own: no test opens `keys.coinbase.com`. Try connecting, signing and sending with a real account
-before you ship.
-:::
+```ts title="pay.ts"
+import { Effect } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { type Address, Tx } from "@ethect/core";
 
-**A server has no wallet.** `ethect.tsx` builds nothing there. A program that reads on one has
-[layers of its own](/guides/ssr/#reading-on-the-server), with no wallet in them.
+export interface Order {
+  readonly id: string;
+  readonly shop: Address.Address;
+  readonly price: bigint; // in wei
+}
 
-## When the popup does not work
+export const LOOK =
+  "This may be paid. Close the window of the wallet, then look at the activity of your account.";
 
-| What happens | Why | Do |
-| --- | --- | --- |
-| no popup opens | the browser blocked it | [show a button](#the-browser-blocks-it) |
-| it closes at once, or never answers | a header of your page | [change the header](#the-page-cuts-it-off) |
-| the user closes it while they pay | they said no, or had just approved | [ask them to look](#the-user-closes-it) |
-| no popup opens, and the message asks for https | the page is not served over https | serve it over https. `localhost` works too. An old browser, such as Safari 15.3, fails the same way |
+/** Gives the sentence to show. */
+export const pay = ({ id, shop, price }: Order) =>
+  Tx.sendOnce({ to: shop, value: price }, { key: id }).pipe(
+    Effect.as("Paid"),
+    Effect.catchTags({
+      SignerRejected: () => Effect.succeed("Not paid"),
+      TxLost: () => Effect.succeed(LOOK),
+    }),
+    Effect.catch((error) => Effect.succeed(error.message)),
+  );
 
-### The browser blocks it
+/** They looked, and it is not there: the next click asks again. */
+export const forget = ({ id }: Order) =>
+  KeyValueStore.KeyValueStore.use((store) => store.remove(id));
+```
 
-A browser lets a page open a popup in a click, or just after it. A send that reads the chain first
-can take too long, and the popup is then refused.
+## 3. Wire it
 
-[`CoinbaseWallet.blocked`](/reference/coinbase/#blocked) gives the request that waits. Show a
-button: a click on it opens the popup, and the request goes on.
+A browser opens a window in a click, or just after one. When it refuses, `PopupButton` asks for another
+click, and the request goes on:
 
-```tsx title="PopupButton.tsx"
+<Files>
+```tsx title="PopupButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { Option } from "effect";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { run, useStream } from "./ethect";
 
+/** Keep it on the page: it has one second to answer. */
 export function PopupButton() {
   const blocked = useStream(CoinbaseWallet.blocked, Option.none());
 
   if (Option.isNone(blocked)) return null;
+  const { message, open, cancel } = blocked.value;
   return (
-    <p>
-      {blocked.value.message}
-      <button onClick={() => void run(blocked.value.open)}>
-        Continue in Coinbase Wallet
-      </button>
-      <button onClick={() => void run(blocked.value.cancel)}>Cancel</button>
-    </p>
+    <>
+      <p>{message}</p>
+      <button onClick={() => run(open)}>Continue in Coinbase Wallet</button>
+      <button onClick={() => run(cancel)}>Cancel</button>
+    </>
   );
 }
 ```
+```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
+import { useState } from "react";
+import { Exit } from "effect";
+import { run } from "./ethect";
+import { forget, LOOK, type Order, pay } from "./pay";
 
-Mount it near the root of the page, or in what you show while a wallet is asked. It has one second
-to come up: a blocked request then waits for one of the two buttons. Without it, the request fails
-after that second, with a message that says the popup was blocked.
+export function PayButton({ order }: { order: Order }) {
+  const [text, setText] = useState("");
 
-### The page cuts it off
+  const click = async () => {
+    setText("Approve in your wallet…");
+    const exit = await run(pay(order));
+    setText(Exit.isSuccess(exit) ? exit.value : "");
+  };
+  const again = async () => {
+    await run(forget(order));
+    setText("");
+  };
 
-Look at the `Cross-Origin-Opener-Policy` header of your page. `same-origin` cuts the page off from
-the popups it opens. The request fails with a message that names the header, as one thing to look at:
-the user may have closed the popup too. Serve this line instead:
+  return (
+    <>
+      <p>{text}</p>
+      {text === LOOK ? (
+        <button onClick={again}>It is not there</button>
+      ) : (
+        <button onClick={click}>Pay</button>
+      )}
+    </>
+  );
+}
+```
+```tsx title="Checkout.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
+import { Address, Amount } from "@ethect/core";
+import { PayButton } from "./PayButton";
+import type { Order } from "./pay";
+import { PopupButton } from "./PopupButton";
+import { WalletPicker } from "./WalletPicker";
+
+const order: Order = {
+  id: "order-7", // the payment, and not the click
+  // the address of the shop
+  shop: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"),
+  price: Amount.ether / 1000n,
+};
+
+export function Checkout() {
+  return (
+    <>
+      <WalletPicker />
+      <PayButton order={order} />
+      <PopupButton />
+    </>
+  );
+}
+```
+</Files>
+
+## Run it
+
+Put these files in `src/`, beside those of the picker, and render `<Checkout />` in `App.tsx`:
+
+```sh
+npm run dev
+```
+
+Pick Coinbase Wallet, click on Pay, and reload the page while the window asks. Then click on Pay again. No second
+window opens, and the page says:
+
+```text
+This may be paid. Close the window of the wallet, then look at the activity of your account.
+```
+
+Without the reload it says `Paid`. It says so again after each later click, and nothing more is signed.
+
+## Variations
+
+**The app pays the gas.** The account takes a [paymaster](https://eips.ethereum.org/EIPS/eip-7677), a service you
+choose. With `optional`, any other wallet still sends, and the person pays:
+
+```ts
+import { Tx } from "@ethect/core";
+import type { Order } from "./pay";
+
+export const sponsored = ({ id, shop, price }: Order, paymaster: string) =>
+  Tx.sendOnce(
+    { to: shop, value: price },
+    {
+      key: id,
+      capabilities: { paymasterService: { url: paymaster, optional: true } },
+    },
+  );
+```
+
+**An icon in the picker.** This wallet comes without one. Give the list yours:
+
+```ts
+import { Wallets } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+const Passkey = CoinbaseWallet.wallets.pipe(
+  Wallets.map((wallet) => ({ ...wallet, icon: "/passkey.svg" })),
+);
+```
+
+**Your server sets a `Cross-Origin-Opener-Policy`.** `same-origin` cuts the window off from the page. This value
+lets it answer:
 
 ```http
 Cross-Origin-Opener-Policy: same-origin-allow-popups
 ```
 
-A page without this header has nothing to change.
+## When it fails
 
-### The user closes it
-
-A popup closed on a connection or a signature is a no: `SignerRejected`. A payment is different. The
-user may have approved it just before, and nothing tells the page. Your program gets
-[`TxLost`](/reference/tx/failures/#txlost): show no "Try again" until the user has looked.
-
-```tsx title="PayButton.tsx"
-import { useState } from "react";
-import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { run } from "./ethect";
-
-export function PayButton({
-  shop,
-  amount,
-}: {
-  shop: Address.Address;
-  amount: bigint;
-}) {
-  const [text, setText] = useState("");
-  const [unsure, setUnsure] = useState(false);
-
-  const pay = Effect.gen(function* () {
-    setText("Approve in Coinbase Wallet");
-    yield* Tx.send({ to: shop, value: amount });
-    setText("Paid");
-  }).pipe(
-    // a no in the popup: nothing was sent
-    Effect.catchTag("SignerRejected", () => Effect.sync(() => setText(""))),
-    Effect.catchTag("TxLost", () =>
-      Effect.sync(() => {
-        setUnsure(true);
-        setText(
-          "This may be paid already. Look at the activity of your account",
-        );
-      }),
-    ),
-    Effect.catch((error) => Effect.sync(() => setText(error.message))),
-  );
-
-  return (
-    <p>
-      {unsure ? (
-        <button onClick={() => setUnsure(false)}>
-          I looked, and it is not there
-        </button>
-      ) : (
-        <button onClick={() => void run(pay)}>Pay</button>
-      )}
-      {text}
-    </p>
-  );
-}
-```
-
-For several calls, `error.pending` is the batch: [`Tx.wait(error.pending)`](/reference/tx/wait/) asks
-the node of the wallet what became of it.
-
-## Its name and its icon
-
-It is listed as "Coinbase Wallet (passkey)", since Coinbase's extension is called Coinbase Wallet too. It
-comes with no icon. [`Wallets.map`](/guides/wallet-selection/#variations) gives it
-yours, or another name.
-
-## Pay the gas of your users
-
-The account is a smart contract. It takes several calls as one, and a
-[paymaster](https://eips.ethereum.org/EIPS/eip-7677), a service you choose, can pay their gas.
-
-```ts
-import { Address, Erc20, Tx } from "@ethect/core";
-
-const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
-
-const pay = (shop: Address.Address, amount: bigint, paymaster: string) =>
-  Tx.send(Erc20(USDC).transfer(shop, amount), {
-    // `optional`: a wallet that takes no paymaster
-    // still sends, and the user pays
-    capabilities: { paymasterService: { url: paymaster, optional: true } },
-  });
-```
-
-The wallet can also say which app sent the calls:
-[`Call.suffix`](/reference/call/suffix/#for-all-an-app-sends).
-
-## Check a signature
-
-The account is a contract, so its signature is not the one of a key. Check it with
-[`Signature.verifyMessage`](/reference/signature/verify-message/), which takes both, on the chain of
-the account.
-
-## What the page keeps
-
-The store keeps the account, its chain, and the keys that encrypt what the page and the wallet say
-to each other. So a reload opens no popup. `Connection.disconnect` deletes them.
-
-Whoever can read the store can read what the page and the wallet say to each other. They cannot
-sign: each signature takes the user, their passkey and the popup.
-
-## What this wallet does not do
-
-| Your program | Ends with | Do |
+| Failure | What happened | What to do |
 | --- | --- | --- |
-| creates a contract: a call without `to` | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Creation` | [`Deploy.deterministic`](/reference/deploy/#deterministic) goes through a factory, or use another signer |
-| sets a nonce, a gas limit or fees | `Tx.Unsupported` `Signing` | leave those fields out |
-
-Neither opens a popup.
-
-## Test it
-
-[`TestCoinbase`](/reference/testing/test-coinbase/) plays the wallet in a test, over a local node. It
-speaks the wallet's protocol, and needs no browser.
+| `TxLost` | the window was closed, or the page reloaded, while it asked for the payment. It may be sent | they look at their account before they pay again |
+| `SignerRejected` | they said no, or closed the window of a connection or a signature. Nothing was sent | let them click again |
+| `SignerError`, "The browser blocked the popup" | the click was too long ago, and no `PopupButton` was there for a second. Nothing was sent | keep `PopupButton` on the page |
+| `SignerError`, "gone before it loaded" | it was closed, or [your header](#variations) cut it off. Nothing was sent | send `same-origin-allow-popups` |
+| `SignerError`, "gives no cryptography" | the page is on `http`, and not on `localhost`. Nothing opened | serve it over https |
+| `TxUnsupported` | the call sets a nonce, gas or fees, or creates a contract. Nothing opened | leave those fields out. For a contract, [`Deploy.deterministic`](/reference/deploy/#deterministic) |
 
 ## Under the hood
 
+The window and the page speak through sealed messages. [Each of them](/reference/coinbase/#under-the-hood) is in the
+reference.
+
 <Trace />
 
-<Requests>
-  <Phase when="a click on the wallet, or a request the user has to approve">
-    <Request to="program" method="window.open">before anything is waited for</Request>
-    <Case when="the browser refuses">
-      <Case when="`CoinbaseWallet.blocked` is listened to">waits for `open` or `cancel`</Case>
-      <Case when="it is not" fails="`SignerError`">after one second</Case>
-    </Case>
-    <Request to="wallet" label="popup">who the page is: its name, its icon, its address, its chains</Request>
-    <Request to="wallet" label="popup" method="handshake">the first time: each side gives its public key</Request>
-    <Request to="wallet" label="popup" method="wallet_connect, eth_sendTransaction, wallet_sendCalls…">sealed with the key the two share</Request>
-    <Case when="the user refuses, or closes the popup" fails="`SignerRejected`" />
-    <Case when="the popup closes once it was asked to pay" fails="`TxLost`">it may be sent</Case>
-  </Phase>
-  <Phase when="the page opens again">
-    <Request to="program">the account and the chain are read from the store. No popup</Request>
-  </Phase>
-  <Phase when="a batch is waited for">
-    <Request to="node" label="fetch" method="wallet_getCallsStatus(id)">the node the wallet named for the chain</Request>
-  </Phase>
-</Requests>
+## Next
 
-The wallet runs at `keys.coinbase.com`. The page loads no script from it, and sends no telemetry.
+- [Send once, never twice](/guides/send-once/): the same care for every wallet
+- [Pay for their gas](/guides/no-eth/): paymasters, and the other ways
+- [Sign in](/guides/sign-in/): the connection and the signature in one window
+- [`TestCoinbase`](/reference/testing/test-coinbase/): this wallet in a test, with no browser
+- [`Signature.verifyMessage`](/reference/signature/verify-message/): its account is a contract, and so is its signature
