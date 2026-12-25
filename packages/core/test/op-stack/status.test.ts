@@ -341,6 +341,37 @@ describe("the proofs", () => {
     }),
   );
 
+  it.effect("are not said to be none by a node that is behind the one that counted them", () =>
+    Effect.gen(function* () {
+      // two nodes behind one address: the one that answers second has not seen the block yet
+      const first = { by: account(1), game: 0, at: NOW - HOUR };
+      const second = { by: account(2), game: 0, at: NOW };
+      const behind = (at: number, before: L1.State["proofs"], after: L1.State["proofs"]) => {
+        const l1: ReturnType<typeof L1.make> = L1.make({
+          type: SUPER,
+          games: [{}],
+          get proofs() {
+            return l1.requests() === at ? before : after;
+          },
+        });
+        return l1;
+      };
+      for (const options of [undefined, { submitter: account(1) }]) {
+        const status = behind(2, [], [first]).status(withdrawal, options);
+        const failure = yield* Effect.flip(status);
+        assert(failure._tag === "TransportError", failure._tag);
+        assert.strictEqual(failure.reason._tag, "MalformedResponse");
+        assert.include(failure.message, "behind");
+      }
+      // and for the proofs that are read after the first one
+      const other = yield* Effect.flip(behind(3, [first], [first, second]).status(withdrawal));
+      assert.strictEqual(other._tag, "TransportError");
+      // one made between the two reads is no such thing
+      const ahead = yield* behind(1, [], [first]).status(withdrawal, { submitter: account(1) });
+      assert.strictEqual(ahead._tag, "ChallengePeriod");
+    }),
+  );
+
   it.effect("that were deleted are none, and their game is asked nothing", () =>
     Effect.gen(function* () {
       const deleted = { by: account(1), game: 0, at: NOW - 8n * DAY, deleted: true };

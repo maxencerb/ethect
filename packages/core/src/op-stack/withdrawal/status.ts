@@ -9,6 +9,7 @@
  * the proofs made for it           of one account when it is named, else of all that made one.
  *                                  Most have one, whose account is read with the portal
  *   deleted since                  not looked at: it is all zeros
+ *   not seen yet by this node      a failure: it is behind the one that counted them
  *                                  OptimismPortal.checkWithdrawal, read with each
  *   used since the first read      → Finalized
  *   one the portal takes now       → ReadyToFinalize
@@ -26,6 +27,7 @@ import type * as Call from "../../call/Call.ts";
 import { timestamp } from "../../call/state.ts";
 import * as Fn from "../../contract/Fn.ts";
 import * as Bytes from "../../crypto/bytes.ts";
+import { TransportError } from "../../errors/TransportError.ts";
 import { onChain } from "../../internal/onChain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
@@ -78,23 +80,33 @@ const submittersAfter = Effect.fnUntraced(function* (
 
 /**
  * The proof of an account, and whether the portal takes it now. None when it made none, or when it
- * was deleted: anyone can delete one whose game was lost or blacklisted.
+ * was deleted: anyone can delete one whose game was lost or blacklisted. `counted` is how many
+ * proofs were listed already. A list only grows: a node that has fewer is behind, and one that has
+ * not seen a proof must not say that there is none, or the withdrawal is proved again.
  */
 const proofOf = Effect.fnUntraced(function* (
   { portal, hash }: Withdrawal,
   submitter: Address.Address,
+  counted: bigint,
 ) {
   // A check that reverts says no, whatever its reason: only a failure of the node is one here. It
   // reverts too once the withdrawal is finalised, which a block since the first read may have
-  // done: the three are of one block.
-  const [made, checked, finalized] = yield* all(
+  // done: the four are of one block.
+  const [listed, made, checked, finalized] = yield* all(
     [
+      Definitions.numProofSubmitters(hash).at(portal),
       Definitions.provenWithdrawals(hash, submitter).at(portal),
       Definitions.checkWithdrawal(hash, submitter).at(portal),
       Definitions.finalizedWithdrawals(hash).at(portal),
     ],
     { mode: "result" },
   );
+  if ((yield* Effect.fromResult(listed)) < counted) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node is behind the one that answered before it: it has not seen every proof of the withdrawal ${hash}. Ask again`,
+    });
+  }
   const { timestamp: provenAt, disputeGameProxy: game } = yield* Effect.fromResult(made);
   if (provenAt === 0n) return [];
   return [
@@ -156,7 +168,9 @@ export const status: (
   const submitter = options?.submitter;
   const known = submitter === undefined ? Option.toArray(read.first) : [submitter];
   const proofsOf = (accounts: ReadonlyArray<Address.Address>) =>
-    Effect.forEach(accounts, (account) => proofOf(withdrawal, account), { concurrency: PAGE });
+    Effect.forEach(accounts, (account) => proofOf(withdrawal, account, said.value.proofs), {
+      concurrency: PAGE,
+    });
   const [games, ofKnown, after] = yield* Effect.all(
     [
       all({
