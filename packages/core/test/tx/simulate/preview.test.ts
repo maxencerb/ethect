@@ -6,6 +6,7 @@ import {
   Erc1155,
   Erc20,
   Erc721,
+  Ev,
   type Hex,
   RpcError,
   Transport,
@@ -240,13 +241,18 @@ describe("Tx.preview: what a node answers", () => {
     }),
   );
 
-  it.effect("the logs of ether that a chain writes name no token", () =>
+  it.effect("ether is counted once where the chain writes its logs and the node does too", () =>
     Effect.gen(function* () {
-      const written = `0x${"f".repeat(39)}e` as Address.Address;
-      const logs = () => [log(written, [known.Transfer, word(alice), word(bob)])];
-      const sepolia = node({ logs, finds: still });
-      const { changes, unread } = yield* sepolia.provide(Tx.preview(pay, { from: alice }));
-      assert.deepStrictEqual([changes, unread, sepolia.traced], [[], [], [false]]);
+      const traced = `0x${"e".repeat(40)}` as Address.Address;
+      const pays = (written: Address.Address) =>
+        log(written, [known.Transfer, word(alice), word(bob)], word(1n));
+      // geth and reth give the first, anvil gives the two
+      for (const written of [[Ev.ether], [traced, Ev.ether]]) {
+        const forked = node({ credits: 1n, finds: () => word(5n), logs: () => written.map(pays) });
+        const { changes } = yield* forked.provide(Tx.preview(pay, { from: alice }));
+        assert.deepStrictEqual(forked.traced, [false, true]);
+        assert.deepStrictEqual(changes, [{ _tag: "Ether", before: 5n, after: 4n, diff: -1n }]);
+      }
     }),
   );
 
@@ -488,6 +494,16 @@ describe("Tx.preview: what a node answers", () => {
       });
       const { approvals, unread } = yield* none.provide(Tx.preview(pay, { from: alice }));
       assert.deepStrictEqual([approvals, unread, none.requests.length], [[], [], 1]);
+    }),
+  );
+
+  it.effect("the logs of ether are no token, and cost no second request", () =>
+    Effect.gen(function* () {
+      const sent = node({ logs: () => [received(Ev.ether)], finds: still });
+      const { changes, unread } = yield* sent.provide(
+        Tx.preview(pay, { from: alice, metadata: true }),
+      );
+      assert.deepStrictEqual([changes, unread, sent.requests.length], [[], [], 1]);
     }),
   );
 

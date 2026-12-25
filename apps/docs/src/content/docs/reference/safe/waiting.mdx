@@ -151,7 +151,8 @@ refuses a transaction that has one, unless you say `{ refund: true }`.
 | `to` | `Address.Address`, optional | who gets it. Absent for whoever executes the transaction |
 
 `atMost` is `(safeTxGas + baseGas + 250,000) * gasPrice`. The calls have `safeTxGas` and no more when
-there is a refund, and the 250,000 are for making them. That is more than any call takes.
+there is a refund, and the 250,000 are for making them. That is more than the most expensive call takes:
+ether to an account that is not there yet, since the Glamsterdam fork.
 
 ## Behavior
 

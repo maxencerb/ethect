@@ -120,13 +120,19 @@ const outcomeOf = async (chain: Chain, url: string, name: Name): Promise<string>
   return `${error._tag} ${error.reason?._tag ?? ""} ${error.message}`.replaceAll(/\s+/g, " ");
 };
 
-const named = process.argv.slice(2);
+const named = process.argv.slice(2).map((name) => name.toLowerCase());
 const asked = Object.values(chains).filter(
   ({ id, name, contracts }) =>
     id !== chains.anvil.id &&
     contracts?.multicall3 !== undefined &&
-    (named.length === 0 || named.includes(name) || named.includes(String(id))),
+    (named.length === 0 || named.includes(name.toLowerCase()) || named.includes(String(id))),
 );
+// a name that is no chain would leave nothing to check, and nothing at fault
+if (named.length > 0 && asked.length !== new Set(named).size) {
+  throw new Error(
+    `Asked for ${named.join(", ")}: found ${asked.map(({ name }) => name).join(", ") || "none"}`,
+  );
+}
 
 /** The programs of a chain one after the other: a public node has little patience. */
 const reports = await Promise.all(

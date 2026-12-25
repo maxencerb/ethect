@@ -29,6 +29,7 @@ import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
 import { known } from "../../../src/tx/simulate/assets.ts";
+import { glamsterdam } from "../../harness/glamsterdam.ts";
 import { alice, bob, holding, made, send } from "./kit.ts";
 
 const Wrapped = Contract.make(
@@ -417,3 +418,33 @@ anvil("Tx.preview", (it) => {
     }),
   );
 });
+
+anvil(
+  "Tx.preview, since Glamsterdam",
+  (it) => {
+    it.effect("looks for the gas limits once, after the calls are read for the last time", () =>
+      Effect.gen(function* () {
+        const { asset, vault } = yield* deposit;
+        yield* send(alice, { to: asset, data: Token.approve(vault, 100n) });
+        const call = { to: vault, data: Vault.deposit(100n, alice) };
+        const counting = Counting.make();
+        // the token is in its events alone: it is read by a second request
+        const preview = yield* counting.provide(Tx.preview(call, { from: alice }));
+        assert.sameDeepMembers(
+          [...preview.changes],
+          [token(asset, 1_000n, 900n), token(vault, 0n, 100n)],
+        );
+        const sizes = counting.requests
+          .filter(({ method }) => method === "eth_simulateV1")
+          .map(({ params }) => (params as any)[0].blockStateCalls[0].calls.length);
+        // a read before and a read after, twice. Then the call alone, with a limit
+        assert.deepStrictEqual(sizes.slice(0, 2), [3, 3]);
+        assert.isAbove(sizes.length, 2);
+        assert.deepStrictEqual(new Set(sizes.slice(2)), new Set([1]));
+        const { gas } = yield* Tx.simulate([call], { from: alice, method: "simulateV1" });
+        assert.deepStrictEqual(preview.gas, gas);
+      }),
+    );
+  },
+  glamsterdam,
+);

@@ -22,6 +22,7 @@ import { fromCode, toCode } from "../../delegation/code.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
+import { larger } from "../../internal/bigint.ts";
 import type { Calls } from "../../internal/calls.ts";
 import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
@@ -118,13 +119,17 @@ const delegated = Effect.fnUntraced(function* (
 
 const none: Gas = { callGasLimit: 0n, verificationGasLimit: 0n, preVerificationGas: 0n };
 
-/** The larger of an estimate and what the account says an estimate misses. */
-const atLeast = (estimate: Gas, minimum: Partial<Gas> = {}): Gas => ({
+/** An estimate with what the account says it misses, and no less than the least it says. */
+const completed = (estimate: Gas, { minimumGas = {}, missedGas = {} }: SmartAccount): Gas => ({
   ...estimate,
   ...Object.fromEntries(
-    Object.entries(minimum).filter(
-      ([name, least]) => least !== undefined && least > (estimate[name as keyof Gas] ?? 0n),
-    ),
+    Object.entries({ ...minimumGas, ...missedGas }).map(([key]) => {
+      const name = key as keyof Gas;
+      return [
+        name,
+        larger((estimate[name] ?? 0n) + (missedGas[name] ?? 0n), minimumGas[name] ?? 0n),
+      ];
+    }),
   ),
 });
 
@@ -186,7 +191,7 @@ const estimate = Effect.fnUntraced(function* (
   const wire = yield* signed({ ...operation, signature }, entryPoint);
   const gasOf = (override?: StateOverride) =>
     Effect.map(estimateUserOperationGas(wire, entryPoint.address, override), (gas) =>
-      atLeast(gas, account.minimumGas),
+      completed(gas, account),
     );
   const limited = Effect.match(toBundler(ask(gasOf({ [sender]: { balance: RICH } }))), {
     onFailure: () => draft,

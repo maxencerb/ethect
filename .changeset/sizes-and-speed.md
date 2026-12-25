@@ -2,18 +2,18 @@
 "@ethect/core": minor
 ---
 
-**Most programs are 1 to 8 kB larger, gzipped: that is what keeps a payment from being made twice, and says what went wrong.** A sign-in is 7 kB smaller, and a name lookup and a page that sends with its wallet 5 kB each.
+**Most programs are 1 to 10 kB larger, gzipped: that is what keeps a payment from being made twice, and says what went wrong.** A sign-in is 7 kB smaller, and a name lookup and a page that sends with its wallet 5 kB each.
 
 | A whole program, Effect included, gzipped | alpha.8 | Now |
 | --- | ---: | ---: |
 | Reads a balance | 79.6 kB | 81.0 kB |
 | Reads a contract | 85.8 kB | 87.2 kB |
 | Looks a name up | 115.1 kB | 110.3 kB |
-| Sends with the wallet of a page | 111.6 kB | 106.3 kB |
-| Sends from a key | 136.5 kB | 141.5 kB |
+| Sends with the wallet of a page | 111.6 kB | 106.4 kB |
+| Sends from a key | 136.5 kB | 142.6 kB |
 | Signs in with a wallet | 60.9 kB | 53.5 kB |
-| A smart account whose gas is paid | 149.8 kB | 158.3 kB |
-| Proposes to a Safe | 128.7 kB | 134.1 kB |
+| A smart account whose gas is paid | 149.8 kB | 159.4 kB |
+| Proposes to a Safe | 128.7 kB | 135.0 kB |
 
 | Time of the processor, the trip to the node left out | alpha.8 | Now |
 | --- | ---: | ---: |

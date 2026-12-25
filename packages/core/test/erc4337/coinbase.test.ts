@@ -2,8 +2,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { p256 } from "@noble/curves/nist.js";
 import { Effect, Layer } from "effect";
-import { Passkey, SmartAccount } from "../../src/erc4337.ts";
-import { type Hash, Hex, Signer } from "../../src/index.ts";
+import { anvil } from "../../src/chains.ts";
+import { Bundler, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { type Eip1193, type Hash, Hex, Signer, Transport } from "../../src/index.ts";
 import { isPoint } from "../../src/erc4337/passkey/webauthn.ts";
 import { TestPasskey } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -133,6 +134,43 @@ describe("What a passkey answers", () => {
         assert.include(error.message, why);
       }
       yield* signing(real.sign);
+    }).pipe(Effect.provide(TestPasskey.layer())),
+  );
+});
+
+describe("The gas of an account owned by a passkey", () => {
+  it.effect("has room for the check of the passkey, which no estimate has", () =>
+    Effect.gen(function* () {
+      const limitFor = Effect.fnUntraced(function* (estimated: bigint) {
+        const answers: Record<string, unknown> = {
+          eth_chainId: "0x7a69",
+          eth_getCode: "0x",
+          eth_call: `0x${"00".repeat(32)}`,
+          eth_estimateUserOperationGas: {
+            preVerificationGas: "0x1",
+            verificationGasLimit: `0x${estimated.toString(16)}`,
+            callGasLimit: "0x1",
+          },
+        };
+        const provider: Eip1193.Provider = {
+          request: async ({ method }) => answers[method],
+          on: () => {},
+          removeListener: () => {},
+        };
+        const chain = anvil.pipe(Transport.eip1193(provider));
+        const account = yield* SmartAccount.coinbasePasskey(yield* Passkey.create({ name: "Ada" }));
+        const fees = { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n };
+        const { verificationGasLimit } = yield* UserOperation.prepare(
+          account,
+          [{ to: bob, value: 1n }],
+          { fees },
+        ).pipe(Effect.provide([Bundler.layer(chain), Transport.layer(chain)]));
+        return verificationGasLimit;
+      });
+      // the deployment, then the check without a precompile: 573,000 are needed
+      assert.strictEqual(yield* limitFor(273_437n), 800_000n);
+      // the deployment since Glamsterdam, then the check with the precompile: 953,825 are needed
+      assert.strictEqual(yield* limitFor(944_823n), 959_823n);
     }).pipe(Effect.provide(TestPasskey.layer())),
   );
 });

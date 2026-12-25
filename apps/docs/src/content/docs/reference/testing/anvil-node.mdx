@@ -58,6 +58,23 @@ const Node = AnvilNode.layer({ args: ["--block-time", "1"] }).pipe(
 - **Parameters:** `options` ([`AnvilNode.Options`](#options), optional).
 - **Returns:** `Layer<AnvilNode, AnvilNode.Error, ChildProcessSpawner | FileSystem>`.
 
+### The Glamsterdam fork
+
+anvil 1.11 has the rules of the fork, for a test of your program before mainnet has them on 26 January 2027:
+
+```ts
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { AnvilNode } from "@ethect/core/testing";
+
+const Fork = AnvilNode.layer({
+  args: ["--hardfork", "amsterdam", "--gas-limit", "200000000"],
+}).pipe(Layer.provide(NodeServices.layer));
+```
+
+A large contract takes up to 38 million gas to deploy there, and a block of anvil has 30 million. The blocks of Sepolia have
+200 million.
+
 ## make
 
 Starts a node in the current scope and returns where it listens. Use it to start several nodes
@@ -273,7 +290,7 @@ Two tests that deploy on a fresh node get the same address: the same deployer, t
 - **Type:** a tagged error, `_tag: "AnvilError"`
 
 Anvil could not be started, or [`placeSafe`](/reference/testing/place-safe/) was given code that is not
-Safe's.
+Safe's, or could not publish it.
 
 | Field | Type | Holds |
 | --- | --- | --- |

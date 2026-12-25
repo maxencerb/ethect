@@ -29,6 +29,9 @@ export type Asked = Omit<Simulate.Payload["blockStateCalls"][number], "calls"> &
     readonly calls: ReadonlyArray<TransactionRequest.TransactionRequest>;
   };
 
+/** The block the calls made, and how to name the one of the chain that they ran on. */
+export type Made = Simulate.Simulate[number] & { readonly on: BlockId.BlockId };
+
 /**
  * The most gas that one transaction can have on Ethereum (EIP-7825). Where a chain allows more, a
  * call that had this much and needed more is said to have failed: a node gives the calls of a
@@ -58,7 +61,7 @@ const isWithoutGas = (error: Error): boolean =>
 export const run = (
   { calls, traceTransfers, ...pretended }: Asked,
   block: BlockId.BlockId = "latest",
-): Effect.Effect<Simulate.Simulate[number] | undefined, Error, Transport> => {
+): Effect.Effect<Made | undefined, Error, Transport> => {
   const first = (count: number) =>
     Effect.map(
       ask(
@@ -71,7 +74,12 @@ export const run = (
         ),
       ),
       // the last: a node fills the blocks up to a `number` that is pretended with empty ones
-      (blocks) => blocks.at(-1),
+      (blocks): Made | undefined => {
+        const made = blocks.at(-1);
+        if (made === undefined) return undefined;
+        // no node finds the pending block by a hash
+        return { ...made, on: block === "pending" ? block : { blockHash: blocks[0]!.parentHash } };
+      },
     );
   const search = Effect.fnUntraced(function* (refusal: Error) {
     // that many calls run together, and that many are refused

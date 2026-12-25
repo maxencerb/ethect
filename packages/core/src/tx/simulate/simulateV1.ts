@@ -9,9 +9,9 @@ import * as OneBlock from "../../internal/oneBlock.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
-import { GasMargin, ofUsed } from "../../signer/local/gasMargin.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Answer, NotServed, type Outcome, type Simulated, transaction } from "./outcome.ts";
+import { room } from "./room.ts";
 
 /**
  * What a simulated call did. One that failed says why in its `error`: some
@@ -29,10 +29,20 @@ export const outcome = ({ status, returnData, error, logs }: Simulate.Call): Out
 };
 
 /** What the calls did, and what was run around them. */
-export interface Between extends Answer {
+interface Between extends Pick<Answer, "outcomes"> {
   readonly before: Outcome | undefined;
   /** Nothing when a call burnt the gas of the block. */
   readonly after: Outcome | undefined;
+  /**
+   * The gas limit of each call, and what each did with it. More requests since Glamsterdam, and the
+   * failure of the node when it does not answer them: the last thing to ask, once nothing else is
+   * wanted of the calls.
+   */
+  readonly limits: Effect.Effect<
+    Pick<Answer, "outcomes"> & { readonly gas: ReadonlyArray<bigint> },
+    Error,
+    Transport
+  >;
 }
 
 /**
@@ -40,7 +50,7 @@ export interface Between extends Answer {
  * that left no gas to the next. `around`, which changes nothing, is run before them and again after
  * them.
  */
-export const run: (
+export const between: (
   simulated: Simulated,
   around?: TransactionRequest.TransactionRequest,
 ) => Effect.Effect<Between, NotServed | Error, Transport> = Effect.fnUntraced(function* (
@@ -51,10 +61,13 @@ export const run: (
     transaction(from, encoded, index === 0 ? authorizationList : undefined),
   );
   const beside = around ? [around] : [];
-  const asked = {
+  const on = {
     ...(blockOverride && { blockOverrides: blockOverride }),
     ...(stateOverride && { stateOverrides: stateOverride }),
     ...(traceTransfers && { traceTransfers }),
+  };
+  const asked = {
+    ...on,
     calls: [...beside, ...requests, ...beside],
   };
   const simulated = yield* OneBlock.run(asked, block).pipe(
@@ -79,12 +92,17 @@ export const run: (
   }
   const [before, after] = around ? [done[0], done[calls.length + 1]] : [];
   const own = done.slice(beside.length, beside.length + calls.length);
-  const margin = yield* GasMargin;
   return {
     before: before && outcome(before),
     outcomes: own.map(outcome),
     after: after && outcome(after),
-    // as a signer with a key sends several: each from what it used, which is less than it needs
-    gas: own.map((call) => ofUsed(call, margin, simulated.gasLimit)),
+    // as a signer with a key sends several
+    limits: room({ ...on, calls: requests }, { ...simulated, calls: own }).pipe(
+      Effect.map(({ calls, limits }) => ({ outcomes: calls.map(outcome), gas: limits })),
+    ),
   };
 });
+
+/** Runs the calls with nothing around them: what each did, and its gas limit. */
+export const run = (simulated: Simulated): Effect.Effect<Answer, NotServed | Error, Transport> =>
+  Effect.flatMap(between(simulated), ({ limits }) => limits);

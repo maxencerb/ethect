@@ -317,7 +317,11 @@ export const settle = <E>(
  * service   Transport, and Sender when no `from` is given
  * RPC       one call: eth_call from the sender. Several: eth_getCode of the sender beside
  *           the executor's eth_call, or eth_simulateV1. Then eth_getCode of an ERC-20 whose
- *           transfer, approve or transferFrom returned nothing, as USDT's do
+ *           transfer, approve or transferFrom returned nothing, as USDT's do.
+ *           eth_simulateV1 is asked again since Glamsterdam, with the gas limits found, until each
+ *           call has room for the gas that comes back to it: once for most calls. On a block of
+ *           200,000,000 gas, 12 times at most for one call, and twice more for each call after it.
+ *           A refusal then is the failure of the whole
  * ```
  */
 export const simulate: <

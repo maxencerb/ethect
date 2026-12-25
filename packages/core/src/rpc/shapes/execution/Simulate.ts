@@ -35,7 +35,8 @@ export interface payloadSchema extends Schema.Struct<typeof payloadFields> {
  * What to simulate: blocks, each with its overrides and its calls, where every
  * call sees the state the ones before it left.
  *
- * - `traceTransfers`: report ETH transfers as ERC-20 `Transfer` logs.
+ * - `traceTransfers`: report ETH transfers as ERC-20 `Transfer` logs. Since Glamsterdam they are
+ *   there without it, from `Ev.ether`.
  * - `validation`: check nonces, balances and fees as a real block would.
  */
 export const payloadSchema: payloadSchema = Schema.Struct(payloadFields);

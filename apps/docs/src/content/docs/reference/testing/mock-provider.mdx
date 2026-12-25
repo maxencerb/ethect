@@ -310,7 +310,7 @@ more sends with it: `Tx.send(call, { fields: { gas: 60_000n } })`.
 | knows the code of every address | knows that accounts have none, and refuses to say for any other address |
 | keeps logs and the state of older blocks, takes blobs and delegations | refuses each of these |
 | signs, and sets the code of an account | does neither: a signature, or a batch of a [`TestWallet`](/reference/testing/test-wallet/), needs anvil |
-| on mainnet, takes at most 16,777,216 gas for a transaction (EIP-7825) | takes the 30,000,000 of a block, as anvil does |
+| on mainnet, takes at most 16,777,216 gas for a transaction (EIP-7825), until the Glamsterdam fork | takes the 30,000,000 of a block, as anvil does |
 | takes no transaction without a chain id, unless it is told to | takes a legacy one, as anvil does |
 | has blocks at the time of its chain | has them at the time of the machine, under a `TestClock` too |
 

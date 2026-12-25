@@ -136,7 +136,7 @@ export const signOffline = (call: Call.Call<unknown>, nonce: number) =>
     return yield* Signer.signTransaction(encoded, {
       fields: {
         nonce,
-        gas: 80_000n,
+        gas: 200_000n,
         maxFeePerGas: 30n * 10n ** 9n,
         maxPriorityFeePerGas: 10n ** 9n,
       },
@@ -309,7 +309,10 @@ For a signer that signs here. Each line is skipped when `fields` sets what it is
 </Requests>
 
 With `Tx.delegate`, the nonce comes first, since the authorization is signed for the one after it.
-Then the gas is asked twice, with the authorization and without it. The authorization is signed
-next, and the transaction last.
+Then the gas is asked twice, with the authorization and without it, and
+[twice more](/reference/delegation/batching/#under-the-hood) for a call with much data. On a chain
+that runs the Glamsterdam fork, the limit has
+[35,190 more](/reference/tx/gas-margin/#the-limit) for the code that the account takes. The
+authorization is signed next, and the transaction last.
 
 A wallet is asked `eth_signTransaction`.

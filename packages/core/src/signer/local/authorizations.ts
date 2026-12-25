@@ -17,7 +17,7 @@
  */
 import { Result } from "effect";
 import * as Signed from "../../crypto/authorization.ts";
-import type * as Address from "../../primitives/Address.ts";
+import { type Address, zero } from "../../primitives/Address.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -40,7 +40,7 @@ const refused = (index: number, why: string) =>
  * that go out before it in the same send, and gains those of this one.
  */
 export const ownOf = (
-  account: Address.Address,
+  account: Address,
   chainId: number,
   { authorizationList = [], nonce }: Tx.Fields,
   seen: Set<string> = new Set(),
@@ -90,18 +90,39 @@ export const ownOf = (
   return Result.succeed(own);
 };
 
-/** An authorization no one signed yet: with it, what else a transaction holds is checked first. */
-export const unsigned = (
-  address: Address.Address,
-  chainId: number,
-): Authorization.Authorization => ({
+/** The signature of {@link unsigned}. */
+const NOBODY = { yParity: 0, r: "0x1", s: "0x1" } as const;
+
+/**
+ * An authorization no one signed yet: with it, the rest of a transaction is checked and its gas is
+ * measured first. A chain passes over one at that nonce before it reads an account (EIP-7702), so
+ * it costs the same whatever anybody did. A node charges it for being there, and not for the code
+ * that the signed one gives: that is {@link codeGas}.
+ */
+export const unsigned = (address: Address, chainId: number): Authorization.Authorization => ({
   chainId: BigInt(chainId),
   address,
-  nonce: 0n,
-  yParity: 0,
-  r: "0x1",
-  s: "0x1",
+  nonce: LAST,
+  ...NOBODY,
 });
+
+/** Whether it is the one of {@link unsigned}. */
+const isUnsigned = ({ nonce, r, s }: Authorization.Authorization): boolean =>
+  nonce === LAST && r === NOBODY.r && s === NOBODY.s;
+
+/** What the code of an account that delegates costs since Glamsterdam: 23 bytes, at 1,530 each. */
+const CODE = 35_190n;
+
+/**
+ * The gas that an account pays for the code it takes, beside what was measured with
+ * {@link unsigned}, on a chain that runs Glamsterdam (EIP-8037). Nothing for the zero address, which
+ * takes the code away.
+ *
+ * An account that delegates already pays none of it, and its limit has it all the same: a revoke
+ * that the node has not seen may be mined first. What is left of a limit is not paid.
+ */
+export const codeGas = (list: Authorization.List = []): bigint =>
+  list.some((one) => isUnsigned(one) && one.address !== zero) ? CODE : 0n;
 
 /** The fields with one more authorization, read after those they have. */
 export const carrying = (

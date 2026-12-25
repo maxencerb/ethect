@@ -117,7 +117,7 @@ Which logs to match. Every field is optional.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `address` | `Address` or `ReadonlyArray<Address>` | the contract or contracts that emitted the log |
+| `address` | `Address` or `ReadonlyArray<Address>` | the contract or contracts that emitted the log. For ether, since the Glamsterdam fork, [`Ev.ether`](/reference/ev/ether/) |
 | `topics` | `Filter.Topics` | the topics to match, by position |
 | `fromBlock` | `bigint` or a tag | the first block of the range |
 | `toBlock` | `bigint` or a tag | the last block of the range |

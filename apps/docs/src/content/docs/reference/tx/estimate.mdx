@@ -317,6 +317,13 @@ counted with that limit, and one that is too low is found in its block.
     <Case when="several calls">
       <Request to="node" method="eth_simulateV1">each call sees the ones before it</Request>
       <Request to="node" method="the same, with fewer calls">only to find a call that took all the gas</Request>
+      <Request to="node" method="eth_simulateV1">again with the limits found, on a chain that runs the Glamsterdam fork. Once for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more than it uses</Request>
+    </Case>
+    <Case when="`Tx.delegate`">
+      <Request to="node" method="the same">without the authorization: a node that ignores it gives the same gas. Twice more, for a call that does nothing, when the data or other authorizations hide what one costs</Request>
+    </Case>
+    <Case when="`Tx.delegate`, on a chain that runs the Glamsterdam fork">
+      <Request to="node" method='eth_getCode(account, "latest")'>an account with no code pays 35,190 for the one it takes: they are in `fee`. A call with so much data that its bytes set the price pays less of them, or none, and `fee` is that much too high. `maxFee` always has them</Request>
     </Case>
     <Case when="the node refuses, or a call reverts and says nothing">
       <Request to="node" method="the same">once more, with a balance that pays anything. So is any revert of an account that runs code</Request>

@@ -16,19 +16,19 @@ client and the actions one by one. "viem" is the client its documentation starts
 | read twenty tokens          |    85.3 |     \*35.4 |    90.7 |   92.6 |        |                              |
 | resolve a name              |   110.3 |     \*61.3 |   116.3 |   91.8 |        |                              |
 | watch events                |    97.1 |     \*24.8 |    90.4 |   92.5 |        |                              |
-| send from a key             |   141.5 |     \*43.6 |   100.2 |  123.0 |        |                              |
-| deploy a contract           |   147.7 |     \*46.8 |   100.3 |  123.4 |        |                              |
-| send with `window.ethereum` |   106.3 |     \*35.3 |    96.5 |   92.4 |        |                              |
-| list wallets, connect, send |   129.9 |            |         |        |        |          \*63.8, @wagmi/core |
+| send from a key             |   142.6 |     \*43.6 |   100.2 |  123.0 |        |                              |
+| deploy a contract           |   148.8 |     \*46.8 |   100.3 |  123.4 |        |                              |
+| send with `window.ethereum` |   106.4 |     \*35.3 |    96.5 |   92.4 |        |                              |
+| list wallets, connect, send |   130.0 |            |         |        |        |          \*63.8, @wagmi/core |
 | sign in (SIWE)              |    53.5 |     \*10.3 |    66.5 |        |        |          286.1, siwe, ethers |
-| a sponsored smart account   |   158.3 |            | \*105.0 |        |        |  107.6, permissionless, viem |
-| a passkey account           |   130.1 |            | \*109.4 |        |        |                              |
-| propose to a Safe           | \*134.1 |            |         |        |        | 332.8, protocol-kit, api-kit |
+| a sponsored smart account   |   159.4 |            | \*105.0 |        |        |  107.6, permissionless, viem |
+| a passkey account           |   130.2 |            | \*109.4 |        |        |                              |
+| propose to a Safe           | \*135.0 |            |         |        |        | 332.8, protocol-kit, api-kit |
 | a WalletConnect session     | \*115.5 |            |         |        |        |           131.2, sign-client |
 | recover who signed          |    25.0 |            |    17.6 | \*16.7 |   22.9 |                              |
 | decode logs                 |    15.1 |            |  \*12.8 |   17.7 |   18.2 |                              |
 
-Effect is 64% of "read a balance" and 43% of "send from a key", before compression. A page that uses
+Effect is 64% of "read a balance" and 42% of "send from a key", before compression. A page that uses
 Effect has part of it already.
 
 ## Speed

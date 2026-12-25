@@ -329,7 +329,7 @@ export const receive = (withdrawal: Withdrawal.Withdrawal) =>
 | Field | Type | Is |
 | --- | --- | --- |
 | `call` | [`Call.Call`](/reference/call/) | the message, for the messenger of Ethereum |
-| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the withdrawal asked for, and 16,777,216 at most. Ethereum takes no transaction with more |
+| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the withdrawal asked for, and 16,777,216 at most. No transaction on Ethereum runs with more |
 
 Send it with its `fields`. With too little gas the messenger succeeds and hands nothing
 over, so a wallet or a node that estimates the gas finds too little.

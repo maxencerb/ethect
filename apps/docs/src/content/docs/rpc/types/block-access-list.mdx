@@ -49,9 +49,10 @@ withdrawals.
 
 ## Behavior
 
-- **A block from before the Amsterdam fork has none.** anvil answers `null` for it, as for every
-  block when it is started without `--hardfork amsterdam`. Other nodes fail: see
-  [`Eth.getBlockAccessList`](/rpc/eth/block-details/#getblockaccesslist).
+- **A block from before the Glamsterdam fork has none.** anvil answers `null` for it, and other
+  nodes fail: see [`Eth.getBlockAccessList`](/rpc/eth/block-details/#getblockaccesslist).
+- **The names are those of the specification.** geth has others for the same fields, such as
+  `slotChanges` and `postValue`. They are read as the names above.
 - **`index` starts at `1` for transactions.** The changes of the first transaction of a block
   have the index `1`. The index `0` holds what the system calls changed before it.
 - **Slots and values are 32 bytes.** A node may send them short (`"0x7"`): they are read as

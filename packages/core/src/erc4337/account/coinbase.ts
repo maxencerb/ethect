@@ -95,6 +95,7 @@ interface Owner {
   /** A signature that is wrong, and as long as a right one. */
   readonly stub: Result.Result<Hex.Hex, { readonly message: string }>;
   readonly minimumGas?: Partial<Gas>;
+  readonly missedGas?: Partial<Gas>;
 }
 
 const encoded = (types: Parameters<typeof encodeParameters>[0], values: ReadonlyArray<unknown>) =>
@@ -210,6 +211,7 @@ const ownedBy = Effect.fnUntraced(function* (
     signTypedData: (data, chainId) => signMessage(TypedData.digest(data), chainId),
     nonceKey: (lane) => (lane < EVERY_CHAIN ? lane : lane + 1n),
     ...(owner.minimumGas && { minimumGas: owner.minimumGas }),
+    ...(owner.missedGas && { missedGas: owner.missedGas }),
   };
   return account;
 });
@@ -249,6 +251,12 @@ export const coinbase = (
  * about 350,000, and the deployment of the account 200,000 more.
  */
 const PASSKEY_GAS: Partial<Gas> = { verificationGasLimit: 800_000n };
+
+/**
+ * The same check with the precompile, where it takes about 9,000. Every chain that runs Glamsterdam
+ * has it (EIP-7951), and the deployment alone takes 945,000 there: more than the least above.
+ */
+const PRECOMPILE_GAS: Partial<Gas> = { verificationGasLimit: 15_000n };
 
 /**
  * What the account calls a `WebAuthnAuth`: with where the type and the challenge are in the JSON.
@@ -303,6 +311,7 @@ export const coinbasePasskey = (
           ),
         stub: webAuthn(STUB_ASSERTION, `0x${"0".repeat(64)}`),
         minimumGas: PASSKEY_GAS,
+        missedGas: PRECOMPILE_GAS,
       },
       credential,
       options,

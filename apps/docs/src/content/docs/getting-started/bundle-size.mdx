@@ -23,9 +23,9 @@ This page lists the wallets, connects one, follows a balance at each block and w
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, with no framework | 380.1 kB | 133.2 kB |
+| the page, with no framework | 380.2 kB | 133.3 kB |
 | React and `react-dom` alone: a button that counts | 217.7 kB | 67.0 kB |
-| the page in React | 598.4 kB | 199.8 kB |
+| the page in React | 598.6 kB | 199.8 kB |
 
 Vite warns when a file is over 500 kB, minified and not gzipped. The page in React is, and nothing is wrong with it:
 raise `build.chunkSizeWarningLimit`, or [load a part later](#load-it-later).
@@ -71,7 +71,7 @@ export const login = (message: string, key: Redacted.Redacted<string>) =>
 | One message signed with a key | Minified | Gzipped |
 | --- | --- | --- |
 | `SignOnly.privateKey(key)` | 104.9 kB | 36.6 kB |
-| `Signer.privateKey(key)` | 248.0 kB | 86.6 kB |
+| `Signer.privateKey(key)` | 250.7 kB | 87.6 kB |
 
 ### Load it later
 
@@ -110,7 +110,7 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
 
-[A wallet](/walletconnect/guides/wallet/) that sends with a key is 141.5 kB gzipped, and 197.2 kB once apps can
+[A wallet](/walletconnect/guides/wallet/) that sends with a key is 142.6 kB gzipped, and 198.3 kB once apps can
 connect to it: 55.7 kB more.
 
 ### Import each module, with esbuild
@@ -130,8 +130,8 @@ export const hasEther = (account: Address.Address) =>
 | The programs of the first table, with esbuild 0.28.2 | Minified |
 | --- | --- |
 | Effect alone, from its entry points | 416.8 kB |
-| ethect on `Transport.bare`, from the entry points | 344.3 kB |
-| ethect on `Transport.bare`, each module from its own path | 188.8 kB, 66.3 kB gzipped |
+| ethect on `Transport.bare`, from the entry points | 344.7 kB |
+| ethect on `Transport.bare`, each module from its own path | 189.1 kB, 66.4 kB gzipped |
 
 The options are `--bundle --minify --format=esm --platform=browser`.
 

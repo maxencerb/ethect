@@ -22,11 +22,15 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import { nonceAt } from "../nonceAt.ts";
 import type { Transactions } from "../Tx.ts";
 
-/** What a transaction that runs nothing uses, for its data (EIP-7623): 10 per zero, 40 per other. */
-const costOf = (data: Hex.Hex): bigint => {
+/**
+ * Whether that is what a transaction to oneself that runs nothing uses, for its data. Before
+ * Glamsterdam 21,000, and 10 per zero and 40 per other byte (EIP-7623). Since then 12,000, and 64
+ * per byte (EIP-2780, EIP-7976).
+ */
+const isIdle = (gasUsed: bigint, data: Hex.Hex): boolean => {
   let cost = 21_000n;
   for (let at = 2; at < data.length; at += 2) cost += data.startsWith("00", at) ? 10n : 40n;
-  return cost;
+  return gasUsed === cost || gasUsed === 12_000n + 32n * BigInt(data.length - 2);
 };
 
 /** Why none of the calls of a batch ran, once it is sure. It never fails. */
@@ -38,7 +42,7 @@ export const idle = Effect.fnUntraced(function* (
   const nonce = nonceAt(pending, 0);
   if (receipt === undefined || nonce === undefined || batch === undefined) return undefined;
   if (batch.to?.toLowerCase() !== from.toLowerCase()) return undefined;
-  if (!isBatch(batch.data) || receipt.gasUsed !== costOf(batch.data)) return undefined;
+  if (!isBatch(batch.data) || !isIdle(receipt.gasUsed, batch.data)) return undefined;
   const [code, next] = yield* Effect.all(
     [getCode(from, receipt.blockNumber), getTransactionCount(from, receipt.blockNumber)],
     { concurrency: "unbounded" },

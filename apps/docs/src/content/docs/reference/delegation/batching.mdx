@@ -325,7 +325,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
     <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
     <Case when="the delegate">a transaction to itself, with every request a [local signer](/reference/signer/private-key/#under-the-hood) makes</Case>
     <Case when="nothing">
-      <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have</Request>
+      <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have. Twice more, for a call that does nothing, when the price of the data hides that of the authorization</Request>
       <Request to="program">the authorization is signed for the nonce after the transaction's</Request>
       <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
     </Case>
@@ -348,7 +348,8 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 </Requests>
 
 The gas is asked twice to notice a node that ignores the authorization: it gives the same answer
-twice. On a test chain, an approval and a deposit used this much gas:
+twice. What an authorization costs also says whether a chain runs the Glamsterdam fork, when its last
+block does not. On a test chain, an approval and a deposit used this much gas:
 
 | Sent as | Gas used |
 | --- | --- |

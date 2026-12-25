@@ -95,6 +95,8 @@ export interface SmartAccount {
    * Gas an estimate misses: a check that is skipped once the stub signature is seen to be wrong.
    */
   readonly minimumGas?: Partial<UserOperation.Gas>;
+  /** Gas that is added to each estimate, for the same reason. `minimumGas` is compared after it. */
+  readonly missedGas?: Partial<UserOperation.Gas>;
   /**
    * What one of its calls reverted with, out of what the account did, and which call it was. For
    * an account that wraps it. `undefined` for data that is not of that form.
