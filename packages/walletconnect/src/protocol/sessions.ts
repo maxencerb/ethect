@@ -163,6 +163,8 @@ export const make = <A extends Kept>(options: {
   /** Where the records of this side are: `walletconnect/app/`. */
   readonly folder: string;
   readonly schema: Schema.Codec<A, unknown>;
+  /** What the other side is told of an end that has no other reason, now or at the next start. */
+  readonly farewell?: Why;
   /** What the other side asks, beside what every session answers. */
   readonly receive: (session: Session<A>, request: Messages.Request) => Effect.Effect<void>;
   /** Called with what `wc_sessionDelete` says, before the session is forgotten. */
@@ -209,7 +211,7 @@ export const make = <A extends Kept>(options: {
     }, Effect.uninterruptible);
 
     /** Tells the other side that a session is over, and forgets that it had to be told. */
-    const farewell = (room: Room, { code, message }: Why = disconnected) =>
+    const farewell = (room: Room, { code, message }: Why = options.farewell ?? disconnected) =>
       channel.tell(room, "wc_sessionDelete", { code, message }).pipe(
         Effect.andThen(leaving.remove(room.topic)),
         Effect.catch((error) => Effect.logDebug(`Not told yet: ${error.message}`)),
