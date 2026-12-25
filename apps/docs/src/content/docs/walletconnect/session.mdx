@@ -69,6 +69,10 @@ chain.
 
 The two that only read ask for no notification, and wait for 5 minutes at most.
 
+A request is for the chain your app is on when it asks. If the wallet moved to another one while your page
+was closed or offline, that is for the next request. If it no longer approves the first one, nothing is
+sent.
+
 A read such as `eth_call` is not among them: it goes to your node, through a
 [transport](/reference/transport/).
 

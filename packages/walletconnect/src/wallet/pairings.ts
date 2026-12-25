@@ -506,7 +506,7 @@ export const make = ({
       if (!isGood || open.has(topic)) {
         if (!isGood && made !== undefined) yield* takeBack(made);
         yield* Scope.close(holding, Exit.void);
-        return isGood ? undefined : yield* codes.remove(topic);
+        return isGood || read === undefined ? undefined : yield* codes.remove(topic);
       }
       const room = { topic, key: read.key };
       const { proposal } = read;

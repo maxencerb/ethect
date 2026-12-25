@@ -536,6 +536,8 @@ export const make = ({
         yield* alone(lockOf(name));
         const there = yield* records.get(name);
         if (there !== undefined) return there.state === "waiting";
+        // a newer version of this wallet has it, and may have done it
+        if (yield* records.isForeign(name)) return false;
         return yield* records.set(name, record).pipe(
           Effect.as(true),
           Effect.catch((error) =>

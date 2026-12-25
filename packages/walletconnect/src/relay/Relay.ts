@@ -32,6 +32,11 @@ export interface Outgoing {
   readonly tag: number;
   /** How long the relay keeps it for a side that is away, in seconds. */
   readonly ttl: number;
+  /**
+   * When it is of no use any more, in milliseconds since 1970: it is not sent after that. Default:
+   * once its `ttl` is over.
+   */
+  readonly until?: number;
   /** Whether the person should be told: the push notification of a wallet. */
   readonly prompt?: boolean;
 }

@@ -116,7 +116,7 @@ Where the connection stands now, and then each time it changes. What is sent whi
 that calls it done is wrong: say that it goes out later.
 
 ```ts
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -132,7 +132,8 @@ const showConnection = Relay.state.pipe(
   ),
 );
 
-const AppLive = WalletConnect.onRelay({
+const AppLive = WalletConnect.layer({
+  projectId: "abc",
   metadata: {
     name: "Example",
     description: "",
@@ -140,12 +141,11 @@ const AppLive = WalletConnect.onRelay({
     icons: [],
   },
   chains: [mainnet],
-}).pipe(
-  Layer.provideMerge(Relay.acrossTabs(Relay.reown({ projectId: "abc" }))),
-);
+});
 ```
 
-`Layer.provideMerge` gives the relay to the program too. `WalletConnect.layer` keeps its own to itself.
+`WalletConnect.layer` gives the relay it connects through. With `WalletConnect.onRelay`, give the relay to
+the program too, with `Layer.provideMerge`.
 
 | `_tag` | Means |
 | --- | --- |
@@ -179,6 +179,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `message` | `string` | What is sealed. |
 | `tag` | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
 | `ttl` | `number` | On `Relay.Outgoing` alone. How long the relay keeps it, in seconds. |
+| `until` | `number`, optional | On `Relay.Outgoing` alone. When the message is of no use any more, in milliseconds since 1970: do not send it after that. By default, once its `ttl` is over. |
 | `prompt` | `boolean`, optional | On `Relay.Outgoing` alone. Whether to ask for a notification on the phone. |
 | `publishedAt` | `number` | On `Relay.Incoming` alone. When it was published, in seconds since 1970. |
 
