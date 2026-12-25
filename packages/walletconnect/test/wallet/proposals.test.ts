@@ -8,6 +8,7 @@ import * as Messages from "../../src/protocol/messages.ts";
 import { RelayError } from "../../src/relay/errors.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
+import { drowsy } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { tap } from "../harness/tap.ts";
@@ -463,6 +464,24 @@ describe("a yes", () => {
       yield* Fiber.join(settling);
       assert.lengthOf(yield* wallet.sessions, 1);
     }),
+  );
+
+  it.effect("makes no session after a sleep, though no timer said that the time is over", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const { published, relay, wallet } = yield* setUp;
+        const { uri } = yield* Dapp.show(relay);
+        yield* wallet.pair(uri);
+        const { approve, over } = yield* Phone.next(wallet.proposals);
+        const before = published.length;
+        sleep(6 * 60 * 1000);
+        const error = yield* Effect.flip(approve({ chains: App.chains, accounts: [alice] }));
+        assert.strictEqual(error.reason._tag, "Ended");
+        yield* over;
+        assert.strictEqual(published.length, before);
+        assert.deepStrictEqual(yield* wallet.sessions, []);
+      }),
+    ),
   );
 
   it.effect("that the app refuses is over, and it is told nothing it does not know", () =>

@@ -292,6 +292,11 @@ export const make = ({
       asked: Namespaces.Asked,
       offer: Offer,
     ) {
+      // a machine that slept had no timer say so
+      if (kept.expiry <= (yield* seconds)) {
+        yield* close(code);
+        return yield* ended;
+      }
       const grant = Namespaces.agreed(asked, {
         chains: offer.chains.map(({ id }) => id),
         accounts: offer.accounts,
