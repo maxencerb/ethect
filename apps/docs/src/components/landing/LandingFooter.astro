@@ -1,18 +1,18 @@
 ---
 // The landing page's footer: the wordmark, where to go, the license and who built it.
-import { AUTHOR_URL, NPM_URL, REPO_URL } from '../../../site.mjs';
-import Mark from '../Mark.astro';
-import PeakIcon from '../PeakIcon.astro';
+import { AUTHOR_URL, NPM_URL, REPO_URL } from "../../../site.mjs";
+import Mark from "../Mark.astro";
+import PeakIcon from "../PeakIcon.astro";
 
 const links = [
-  { label: 'Quick start', href: '/getting-started/quick-start/' },
-  { label: 'Guides', href: '/guides/contracts/' },
-  { label: 'Reference', href: '/reference/contract/' },
-  { label: 'JSON-RPC', href: '/rpc/' },
-  { label: 'Coming from viem', href: '/getting-started/coming-from-viem/' },
-  { label: 'GitHub', href: REPO_URL },
-  { label: 'npm', href: NPM_URL },
-  { label: 'llms.txt', href: '/llms.txt' },
+  { label: "Quick start", href: "/getting-started/quick-start/" },
+  { label: "Guides", href: "/guides/contracts/" },
+  { label: "Reference", href: "/reference/contract/" },
+  { label: "JSON-RPC", href: "/rpc/" },
+  { label: "Coming from viem", href: "/getting-started/coming-from-viem/" },
+  { label: "GitHub", href: REPO_URL },
+  { label: "npm", href: NPM_URL },
+  { label: "llms.txt", href: "/llms.txt" },
 ];
 ---
 
@@ -22,9 +22,16 @@ const links = [
     <span translate="no">ethect</span>
   </a>
   <nav aria-label="Footer">
-    {links.map(({ label, href }) => <a {href}>{label}</a>)}
+    {links.map(({ label, href }) => (
+      <a {href}>{label}</a>
+    ))}
   </nav>
-  <small>MIT license · Built by <a href={AUTHOR_URL}>Maxence <PeakIcon name="external" size={12} /></a></small>
+  <small>
+    MIT license · Built by{" "}
+    <a href={AUTHOR_URL}>
+      Maxence <PeakIcon name="external" size={12} />
+    </a>
+  </small>
 </footer>
 
 <style>

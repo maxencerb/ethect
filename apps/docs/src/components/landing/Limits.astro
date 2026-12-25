@@ -1,15 +1,23 @@
 ---
-import { inlineHtml, limits } from './content.ts';
+import { inlineHtml, limits } from "./content.ts";
 ---
 
 {/* The box `tables.mjs` puts around each table of a page. */}
 <div class="table-scroll">
-<table>
-  <thead><tr><th>Not there</th><th>So</th></tr></thead>
-  <tbody>
-    {limits.map(({ what, so }) => (
-      <tr><td>{what}</td><td set:html={inlineHtml(so)} /></tr>
-    ))}
-  </tbody>
-</table>
+  <table>
+    <thead>
+      <tr>
+        <th>Not there</th>
+        <th>So</th>
+      </tr>
+    </thead>
+    <tbody>
+      {limits.map(({ what, so }) => (
+        <tr>
+          <td>{what}</td>
+          <td set:html={inlineHtml(so)} />
+        </tr>
+      ))}
+    </tbody>
+  </table>
 </div>

@@ -1,18 +1,18 @@
 ---
-import { SITE_URL } from '../../site.mjs';
-import Mark from './Mark.astro';
-import PeakIcon from './PeakIcon.astro';
-import Install from './landing/Install.astro';
-import Landscape from './landing/Landscape.astro';
-import Transfer from './landing/Transfer.astro';
-import { agentPrompt, release } from './landing/content.ts';
-import './landing/landing.css';
+import { SITE_URL } from "../../site.mjs";
+import Mark from "./Mark.astro";
+import PeakIcon from "./PeakIcon.astro";
+import Install from "./landing/Install.astro";
+import Landscape from "./landing/Landscape.astro";
+import Transfer from "./landing/Transfer.astro";
+import { agentPrompt, release } from "./landing/content.ts";
+import "./landing/landing.css";
 
 const { data, id } = Astro.locals.starlightRoute.entry;
-const isLanding = id !== '404';
+const isLanding = id !== "404";
 const { title = data.title, tagline, actions = [] } = data.hero || {};
 const [headline, accent] = title.split(/(?<=,) /);
-const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
+const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, "") ?? SITE_URL);
 ---
 
 <section class="peak-hero" aria-labelledby="_top">
@@ -20,42 +20,71 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
   <div class="landing-wrap stage">
     <div class="intro">
       {isLanding && (
-        <a class="landing-release" href={release.href} aria-label={`View ${release.version} releases on GitHub`}>
+        <a
+          class="landing-release"
+          href={release.href}
+          aria-label={`View ${release.version} releases on GitHub`}
+        >
           {release.version} <PeakIcon name="external" size={13} />
         </a>
       )}
-      <h1 id="_top" data-page-title>{headline}{accent && <> <br /><span>{accent}</span></>}</h1>
+      <h1 id="_top" data-page-title>
+        {headline}
+        {accent && (
+          <>
+            {" "}
+            <br />
+            <span>{accent}</span>
+          </>
+        )}
+      </h1>
       {tagline && <p>{tagline}</p>}
       <div class="actions">
-        {actions.filter(({ variant }) => variant !== 'minimal').map(({ link, text }) => (
-          <a class="landing-primary" href={link}>{text} <PeakIcon name="arrow" size={19} /></a>
-        ))}
+        {actions
+          .filter(({ variant }) => variant !== "minimal")
+          .map(({ link, text }) => (
+            <a class="landing-primary" href={link}>
+              {text} <PeakIcon name="arrow" size={19} />
+            </a>
+          ))}
         {isLanding && <Install />}
       </div>
       <div class="utilities" data-pagefind-ignore>
-        {actions.filter(({ variant }) => variant === 'minimal').map(({ link, text }) => (
-          <a href={link}>{text} <PeakIcon name={link.startsWith('https:') ? 'external' : 'arrow'} size={15} /></a>
-        ))}
+        {actions
+          .filter(({ variant }) => variant === "minimal")
+          .map(({ link, text }) => (
+            <a href={link}>
+              {text} <PeakIcon name={link.startsWith("https:") ? "external" : "arrow"} size={15} />
+            </a>
+          ))}
         {isLanding && (
           <button type="button" data-copy-prompt data-prompt={prompt} hidden>
             <PeakIcon name="copy" size={15} />
-            <span class="copy-label" aria-live="polite">Copy agent prompt</span>
+            <span class="copy-label" aria-live="polite">
+              Copy agent prompt
+            </span>
           </button>
         )}
       </div>
     </div>
-    {isLanding ? <Transfer /> : <div class="lost"><Mark size={144} /></div>}
+    {isLanding ? (
+      <Transfer />
+    ) : (
+      <div class="lost">
+        <Mark size={144} />
+      </div>
+    )}
   </div>
 </section>
 
 <script>
-  import { copy } from './landing/copy.ts';
+  import { copy } from "./landing/copy.ts";
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-prompt]')) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-prompt]")) {
     button.hidden = false;
-    button.addEventListener('click', () => {
-      const install = document.querySelector('[data-install-cmd]')?.textContent;
-      const prompt = button.dataset.prompt ?? '';
+    button.addEventListener("click", () => {
+      const install = document.querySelector("[data-install-cmd]")?.textContent;
+      const prompt = button.dataset.prompt ?? "";
       void copy(install ? prompt.replace(/^Install: .*$/m, `Install: ${install}`) : prompt, button);
     });
   }
@@ -116,7 +145,7 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
   .utilities {
     margin-top: 1rem;
     margin-left: -0.5rem;
-    gap: .25rem;
+    gap: 0.25rem;
   }
 
   .utilities :is(a, button):not([hidden]) {
@@ -144,11 +173,23 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .utilities :is(a, button) { transition: color .18s, background-color .18s; }
-    .utilities :global(svg) { transition: transform .18s ease-out; }
-    .utilities a:hover :global(svg) { transform: translateX(2px); }
-    .utilities a[href^='https']:hover :global(svg) { transform: translate(1px, -1px); }
-    .utilities button:active :global(svg) { transform: scale(.85); }
+    .utilities :is(a, button) {
+      transition:
+        color 0.18s,
+        background-color 0.18s;
+    }
+    .utilities :global(svg) {
+      transition: transform 0.18s ease-out;
+    }
+    .utilities a:hover :global(svg) {
+      transform: translateX(2px);
+    }
+    .utilities a[href^="https"]:hover :global(svg) {
+      transform: translate(1px, -1px);
+    }
+    .utilities button:active :global(svg) {
+      transform: scale(0.85);
+    }
   }
 
   @media (max-width: 1260px) {
@@ -190,20 +231,24 @@ const prompt = agentPrompt(Astro.site?.href.replace(/\/$/, '') ?? SITE_URL);
       align-items: flex-start;
       flex-direction: column;
       margin-top: 1.5rem;
-      gap: .75rem;
+      gap: 0.75rem;
     }
 
     .utilities {
-      margin: .75rem -.25rem 0;
-      gap: .125rem;
+      margin: 0.75rem -0.25rem 0;
+      gap: 0.125rem;
     }
     .utilities :is(a, button):not([hidden]) {
-      padding-inline: .25rem;
+      padding-inline: 0.25rem;
       font-size: 0.8125rem;
     }
   }
   @media (max-width: 365px) {
-    .utilities a :global(svg) { display: none; }
-    .utilities :is(a, button):not([hidden]) { font-size: .75rem; }
+    .utilities a :global(svg) {
+      display: none;
+    }
+    .utilities :is(a, button):not([hidden]) {
+      font-size: 0.75rem;
+    }
   }
 </style>

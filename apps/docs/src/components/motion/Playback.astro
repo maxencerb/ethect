@@ -1,14 +1,14 @@
 ---
-import Icon from '../PeakIcon.astro';
-import { inline } from '../docs/inline';
-import { timestamp } from './playback';
+import Icon from "../PeakIcon.astro";
+import { inline } from "../docs/inline";
+import { timestamp } from "./playback";
 
 interface Props {
   /** Plays once in view, and its captions speak only after the reader uses the player. */
   autoplay?: boolean;
   /** The label of the text version below the player. */
   transcriptLabel?: string;
-  host: 'ethect-cache' | 'ethect-portfolio' | 'execution-trace';
+  host: "ethect-cache" | "ethect-portfolio" | "execution-trace";
   scene: string;
   label: string;
   choiceLabel: string;
@@ -30,7 +30,7 @@ const {
   cases,
   initial = 0,
   autoplay = false,
-  transcriptLabel = 'Read the full trace',
+  transcriptLabel = "Read the full trace",
 } = Astro.props;
 const { duration } = cases[initial];
 ---
@@ -41,10 +41,20 @@ const { duration } = cases[initial];
     <div class="inline-player">
       <div class="player" role="group" aria-label={label}>
         {cases.length > 1 && (
-          <div class:list={['choices', 'interactive', { sizes: cases[initial].tokens }]} role="group" aria-label={choiceLabel}>
+          <div
+            class:list={["choices", "interactive", { sizes: cases[initial].tokens }]}
+            role="group"
+            aria-label={choiceLabel}
+          >
             <strong>{choiceLabel}</strong>
             {cases.map(({ label, tokens, summary }, index) => (
-              <button type="button" data-case={index} data-tokens={tokens} aria-description={summary?.replaceAll('`', '')} aria-pressed={index === initial}>
+              <button
+                type="button"
+                data-case={index}
+                data-tokens={tokens}
+                aria-description={summary?.replaceAll("`", "")}
+                aria-pressed={index === initial}
+              >
                 {label}
               </button>
             ))}
@@ -64,11 +74,20 @@ const { duration } = cases[initial];
             <div class="rail" aria-hidden="true">
               {cases.map(({ stages, duration }, index) => (
                 <span hidden={index !== initial}>
-                  {stages.slice(1).map(({ start }) => <i style={`left:${start / duration * 100}%`}></i>)}
+                  {stages.slice(1).map(({ start }) => (
+                    <i style={`left:${(start / duration) * 100}%`}></i>
+                  ))}
                 </span>
               ))}
             </div>
-            <input type="range" min="0" max={duration} step="0.1" value="0" aria-label="Playback position" />
+            <input
+              type="range"
+              min="0"
+              max={duration}
+              step="0.1"
+              value="0"
+              aria-label="Playback position"
+            />
           </div>
           <div class="keys">
             <button type="button" data-play="Play" aria-label="Play" title="Play">
@@ -76,22 +95,48 @@ const { duration } = cases[initial];
               <Icon name="pause" class="pause" size={18} />
               <Icon name="retry" class="retry" size={18} />
             </button>
-            <button type="button" data-previous aria-label="Previous stage" title="Previous stage" aria-disabled="true">
+            <button
+              type="button"
+              data-previous
+              aria-label="Previous stage"
+              title="Previous stage"
+              aria-disabled="true"
+            >
               <Icon name="prev" size={18} />
             </button>
             <button type="button" data-next aria-label="Next stage" title="Next stage">
               <Icon name="next" size={18} />
             </button>
-            <span class="time"><span data-time>0:00</span> / <span data-duration>{timestamp(duration)}</span></span>
+            <span class="time">
+              <span data-time>0:00</span> / <span data-duration>{timestamp(duration)}</span>
+            </span>
             <div class="actions">
-              <button type="button" data-repeat aria-label="Replay current stage" title="Replay current stage">
-                <Icon name="retry" size={16} />Replay stage
+              <button
+                type="button"
+                data-repeat
+                aria-label="Replay current stage"
+                title="Replay current stage"
+              >
+                <Icon name="retry" size={16} />
+                Replay stage
               </button>
-              <button type="button" data-restart title="Restart from the beginning">Restart</button>
+              <button type="button" data-restart title="Restart from the beginning">
+                Restart
+              </button>
               <select aria-label="Playback speed" title="Playback speed">
-                {[0.5, 1, 1.5, 2].map((rate) => <option value={rate} selected={rate === 1}>{rate}×</option>)}
+                {[0.5, 1, 1.5, 2].map((rate) => (
+                  <option value={rate} selected={rate === 1}>
+                    {rate}×
+                  </option>
+                ))}
               </select>
-              <button type="button" data-expand aria-label="Expand player" title="Expand player" aria-haspopup="dialog">
+              <button
+                type="button"
+                data-expand
+                aria-label="Expand player"
+                title="Expand player"
+                aria-haspopup="dialog"
+              >
                 <Icon name="expand" class="expand" size={18} />
                 <Icon name="close" class="close" size={18} />
               </button>
@@ -101,24 +146,38 @@ const { duration } = cases[initial];
 
         <div class="tracks interactive">
           {cases.map(({ stages, duration }, path) => (
-            <div class="steps" role="group" aria-label="Playback stages" data-length={duration} aria-hidden={path !== initial}>
+            <div
+              class="steps"
+              role="group"
+              aria-label="Playback stages"
+              data-length={duration}
+              aria-hidden={path !== initial}
+            >
               {stages.map(({ start, name, title }, index) => (
-                <button type="button" data-start={start} aria-pressed={path === initial && index === 0}
-                  aria-label={`Stage ${index + 1}, ${name}: ${title}`} title={title}>
-                  <small aria-hidden="true">{String(index + 1).padStart(2, '0')}</small> <span>{name}</span>
+                <button
+                  type="button"
+                  data-start={start}
+                  aria-pressed={path === initial && index === 0}
+                  aria-label={`Stage ${index + 1}, ${name}: ${title}`}
+                  title={title}
+                >
+                  <small aria-hidden="true">{String(index + 1).padStart(2, "0")}</small>{" "}
+                  <span>{name}</span>
                 </button>
               ))}
             </div>
           ))}
         </div>
-        <div class="caption" aria-live={autoplay ? 'off' : 'polite'} aria-atomic="true">
-          {cases.map(({ stages }, path) => stages.map((stage, index) => (
-            <div data-path={path} aria-hidden={path !== initial || index !== 0}>
-              <strong>{stage.title}</strong>
-              <p set:html={inline(stage.caption)} />
-              {stage.trace && <code tabindex="0">{stage.trace}</code>}
-            </div>
-          )))}
+        <div class="caption" aria-live={autoplay ? "off" : "polite"} aria-atomic="true">
+          {cases.map(({ stages }, path) =>
+            stages.map((stage, index) => (
+              <div data-path={path} aria-hidden={path !== initial || index !== 0}>
+                <strong>{stage.title}</strong>
+                <p set:html={inline(stage.caption)} />
+                {stage.trace && <code tabindex="0">{stage.trace}</code>}
+              </div>
+            )),
+          )}
         </div>
       </div>
     </div>
@@ -165,11 +224,11 @@ const { duration } = cases[initial];
   .player select {
     padding-inline: 0.16rem;
   }
-  .player button[aria-disabled='true'] {
+  .player button[aria-disabled="true"] {
     opacity: 0.4;
     cursor: default;
   }
-  .player :is(button, select):not([aria-disabled='true']):hover {
+  .player :is(button, select):not([aria-disabled="true"]):hover {
     color: var(--peak-action);
     background-color: var(--peak-mist);
   }
@@ -188,9 +247,9 @@ const { duration } = cases[initial];
     background: var(--peak-action);
     color: var(--peak-button-ink);
   }
-  [data-play]:not([data-play='Play']) :global(.play),
-  [data-play]:not([data-play='Pause']) :global(.pause),
-  [data-play]:not([data-play='Replay']) :global(.retry),
+  [data-play]:not([data-play="Play"]) :global(.play),
+  [data-play]:not([data-play="Pause"]) :global(.pause),
+  [data-play]:not([data-play="Replay"]) :global(.retry),
   .inline-player :global(.close),
   dialog :global(.expand) {
     display: none;
@@ -204,37 +263,62 @@ const { duration } = cases[initial];
     color: var(--peak-text);
     font-size: 0.8125rem;
   }
-  .choices strong, .time {
+  .choices strong,
+  .time {
     margin-inline-end: auto;
   }
   .choices button {
     padding-inline: 0.625rem;
     border-radius: var(--peak-radius);
   }
-  .choices button[aria-pressed='true'] {
+  .choices button[aria-pressed="true"] {
     color: var(--peak-action);
     background: var(--peak-mist);
   }
-  .choices:has(+ .summaries) { padding-bottom: .35rem; gap: .25rem; }
+  .choices:has(+ .summaries) {
+    padding-bottom: 0.35rem;
+    gap: 0.25rem;
+  }
   .summaries {
     display: grid;
-    padding: .2rem 1.125rem .875rem;
+    padding: 0.2rem 1.125rem 0.875rem;
     color: var(--peak-text);
-    font-size: .9rem;
+    font-size: 0.9rem;
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
-  .summaries p { grid-area: 1 / 1; margin: 0; align-self: center; }
-  .summaries [aria-hidden='true'] { visibility: hidden; }
-  .summaries :global(code) { color: var(--peak-ink); font: .9em var(--peak-mono); }
+  .summaries p {
+    grid-area: 1 / 1;
+    margin: 0;
+    align-self: center;
+  }
+  .summaries [aria-hidden="true"] {
+    visibility: hidden;
+  }
+  .summaries :global(code) {
+    color: var(--peak-ink);
+    font: 0.9em var(--peak-mono);
+  }
   @media (prefers-reduced-motion: no-preference) {
-    .choices button { transition: color .18s, background-color .18s; }
-    .choices button:active { transform: scale(.97); }
-    .summaries [aria-hidden='false'], .caption [aria-hidden='false'] {
-      animation: reveal .22s ease-out;
+    .choices button {
+      transition:
+        color 0.18s,
+        background-color 0.18s;
+    }
+    .choices button:active {
+      transform: scale(0.97);
+    }
+    .summaries [aria-hidden="false"],
+    .caption [aria-hidden="false"] {
+      animation: reveal 0.22s ease-out;
     }
   }
-  @keyframes reveal { from { opacity: .4; transform: translateY(3px); } }
+  @keyframes reveal {
+    from {
+      opacity: 0.4;
+      transform: translateY(3px);
+    }
+  }
   .controls {
     padding: 0 1rem 0.625rem;
   }
@@ -249,7 +333,11 @@ const { duration } = cases[initial];
     position: relative;
     height: 5px;
     border-radius: 3px;
-    background: linear-gradient(to right, var(--peak-action) var(--progress, 0%), var(--peak-line) var(--progress, 0%));
+    background: linear-gradient(
+      to right,
+      var(--peak-action) var(--progress, 0%),
+      var(--peak-line) var(--progress, 0%)
+    );
   }
   .rail i {
     position: absolute;
@@ -283,7 +371,8 @@ const { duration } = cases[initial];
     background: var(--peak-action);
     border: 2px solid var(--peak-paper);
   }
-  .keys, .actions {
+  .keys,
+  .actions {
     display: flex;
     gap: 0.375rem;
     align-items: center;
@@ -293,14 +382,17 @@ const { duration } = cases[initial];
     white-space: nowrap;
     font: 0.75rem var(--peak-mono);
   }
-  .tracks, .caption {
+  .tracks,
+  .caption {
     display: grid;
   }
-  .steps, .caption > div {
+  .steps,
+  .caption > div {
     grid-area: 1/1;
     min-width: 0;
   }
-  .steps[aria-hidden='true'], .caption > [aria-hidden='true'] {
+  .steps[aria-hidden="true"],
+  .caption > [aria-hidden="true"] {
     visibility: hidden;
   }
   .steps {
@@ -320,7 +412,7 @@ const { duration } = cases[initial];
     color: var(--peak-text);
     font: 0.75rem var(--peak-mono);
   }
-  .steps [aria-pressed='true'] {
+  .steps [aria-pressed="true"] {
     background: var(--peak-paper);
     color: var(--peak-action);
     border-color: currentColor;
@@ -402,7 +494,8 @@ const { duration } = cases[initial];
       flex-direction: column;
       gap: 0.0625rem;
     }
-    .steps button, .keys button {
+    .steps button,
+    .keys button {
       padding-inline: 0.25rem;
     }
     .caption {
@@ -410,7 +503,10 @@ const { duration } = cases[initial];
     }
   }
   @container player (max-width: 28rem) {
-    .summaries { font-size: .84rem; padding-inline: .875rem; }
+    .summaries {
+      font-size: 0.84rem;
+      padding-inline: 0.875rem;
+    }
     .choices:not(.sizes) strong {
       display: none;
     }
@@ -422,7 +518,8 @@ const { duration } = cases[initial];
     .choices strong {
       display: none;
     }
-    .choices button, .steps button {
+    .choices button,
+    .steps button {
       font-size: 0.75rem;
       padding-inline: 0.25rem;
     }
@@ -472,7 +569,7 @@ const { duration } = cases[initial];
     .player input {
       appearance: auto;
     }
-    .player [aria-pressed='true'] {
+    .player [aria-pressed="true"] {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }

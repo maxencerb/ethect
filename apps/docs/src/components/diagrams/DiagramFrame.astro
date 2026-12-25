@@ -17,7 +17,7 @@
 // of the prose rules of the article and is the size container the diagrams query to reflow.
 //
 // Who is asked has one colour everywhere, here and in `<Requests>`: your node, the wallet.
-import { captions, type DiagramName } from './captions.ts';
+import { captions, type DiagramName } from "./captions.ts";
 
 interface Props {
   name: DiagramName;
@@ -28,7 +28,9 @@ const { name } = Astro.props;
 
 <figure class="ethect-diagram" data-diagram={name}>
   <div class="ethect-diagram__stage" aria-hidden="true">
-    <div class="ethect-dg not-content"><slot /></div>
+    <div class="ethect-dg not-content">
+      <slot />
+    </div>
   </div>
   <figcaption class="ethect-diagram__caption">{captions[name]}</figcaption>
 </figure>
@@ -133,7 +135,7 @@ const { name } = Astro.props;
   }
 
   .ethect-dg-wire::after {
-    content: '';
+    content: "";
     position: absolute;
     top: 50%;
     right: 1px;

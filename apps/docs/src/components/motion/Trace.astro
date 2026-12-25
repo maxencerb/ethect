@@ -1,15 +1,16 @@
 ---
-import { inline } from '../docs/inline';
-import Playback from './Playback.astro';
-import { traceFor } from './trace';
-import { describeMove } from './demo';
-import TraceStage from './TraceStage.astro';
+import { inline } from "../docs/inline";
+import Playback from "./Playback.astro";
+import { traceFor } from "./trace";
+import { describeMove } from "./demo";
+import TraceStage from "./TraceStage.astro";
 
 const slug = Astro.locals.starlightRoute.entry.id;
 const { question, paths, family } = traceFor(slug);
 const stepTime = 3;
 const cases = paths.map(({ label, steps, names, summary }) => ({
-  label, summary,
+  label,
+  summary,
   duration: steps.length * stepTime,
   stages: steps.map(([actor, caption, title], index) => ({
     start: index * stepTime,
@@ -20,20 +21,37 @@ const cases = paths.map(({ label, steps, names, summary }) => ({
 }));
 ---
 
-<Playback host="execution-trace" scene={slug.replaceAll('/', '-')} label="Simulated execution trace"
-  choiceLabel="Execution path" {cases}>
-  <p slot="intro"><strong set:html={inline(question)} /></p>
+<Playback
+  host="execution-trace"
+  scene={slug.replaceAll("/", "-")}
+  label="Simulated execution trace"
+  choiceLabel="Execution path"
+  {cases}
+>
+  <p slot="intro">
+    <strong set:html={inline(question)} />
+  </p>
   <TraceStage {paths} {family} />
   <Fragment slot="transcript">
     {paths.map(({ label, steps, summary, demo }) => (
       <div class="path">
-        <p><strong>{label}.</strong> <span set:html={inline(summary)} /></p>
-        {demo && <p>Example with <code>{demo.api}</code></p>}
+        <p>
+          <strong>{label}.</strong> <span set:html={inline(summary)} />
+        </p>
+        {demo && (
+          <p>
+            Example with <code>{demo.api}</code>
+          </p>
+        )}
         <ol aria-label={label}>
           {steps.map(([actor, text], i) => (
             <li>
               <strong>{actor}:</strong> <span set:html={inline(text)} />
-              {demo && <div><code>{describeMove(demo.moves[i])}</code></div>}
+              {demo && (
+                <div>
+                  <code>{describeMove(demo.moves[i])}</code>
+                </div>
+              )}
             </li>
           ))}
         </ol>
@@ -43,8 +61,8 @@ const cases = paths.map(({ label, steps, names, summary }) => ({
 </Playback>
 
 <script>
-  import { registerPlayer } from './playback';
-  import { traceScene } from './trace-scene';
+  import { registerPlayer } from "./playback";
+  import { traceScene } from "./trace-scene";
 
-  registerPlayer('execution-trace', traceScene);
+  registerPlayer("execution-trace", traceScene);
 </script>

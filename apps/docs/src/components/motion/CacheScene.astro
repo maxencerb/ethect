@@ -1,22 +1,33 @@
 ---
-import Mark from '../Mark.astro';
-import { inline } from '../docs/inline';
-import Playback from './Playback.astro';
-import { example, reads, seconds, stages } from './cache';
+import Mark from "../Mark.astro";
+import { inline } from "../docs/inline";
+import Playback from "./Playback.astro";
+import { example, reads, seconds, stages } from "./cache";
 
-const label = 'Four reads with the batching reader at latest';
+const label = "Four reads with the batching reader at latest";
 const duration = stages.length * seconds;
 ---
 
-<Playback host="ethect-cache" scene="cache" autoplay {label} choiceLabel="Run"
-  transcriptLabel="Read the stages as text" cases={[{ label, duration, stages }]}>
+<Playback
+  host="ethect-cache"
+  scene="cache"
+  autoplay
+  {label}
+  choiceLabel="Run"
+  transcriptLabel="Read the stages as text"
+  cases={[{ label, duration, stages }]}
+>
   <div class="cache" aria-hidden="true">
     <div class="program">
       <div class="batch">Call.all([</div>
-      {reads.map(read => (
+      {reads.map((read) => (
         <div class="read">
-          <span>{read}<span class="batch">,</span></span>
-          <b></b><span class="answer"></span>
+          <span>
+            {read}
+            <span class="batch">,</span>
+          </span>
+          <b></b>
+          <span class="answer"></span>
         </div>
       ))}
       <div class="batch">])</div>
@@ -31,36 +42,44 @@ const duration = stages.length * seconds;
     </div>
     <div class="memory">
       <strong>Memory</strong>
-      {['decimals', 'symbol', 'price'].map((name, i) => (
+      {["decimals", "symbol", "price"].map((name, i) => (
         <div class="slot">
           <span>{name}</span>
           <b>·</b>
-          {i < 2 ? <span>for good</span> : <span class="ttl">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="10" cy="10" r="8" />
-              <path d="M10 10V4" />
-            </svg>
-            <span>1:00</span>
-          </span>}
+          {i < 2 ? (
+            <span>for good</span>
+          ) : (
+            <span class="ttl">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="10" cy="10" r="8" />
+                <path d="M10 10V4" />
+              </svg>
+              <span>1:00</span>
+            </span>
+          )}
         </div>
       ))}
     </div>
   </div>
   <Fragment slot="transcript">
-    <p>With the batching reader at <code>latest</code>, run these four reads together.</p>
+    <p>
+      With the batching reader at <code>latest</code>, run these four reads together.
+    </p>
     <pre><code>{example}</code></pre>
     <ol>
       {stages.map(({ name, title, caption }) => (
-        <li><strong>{name}</strong> ({title}). <span set:html={inline(caption)} /></li>
+        <li>
+          <strong>{name}</strong> ({title}). <span set:html={inline(caption)} />
+        </li>
       ))}
     </ol>
   </Fragment>
 </Playback>
 
 <script>
-  import { registerPlayer } from './playback';
-  import { cacheScene } from './cache-scene';
-  registerPlayer('ethect-cache', cacheScene);
+  import { registerPlayer } from "./playback";
+  import { cacheScene } from "./cache-scene";
+  registerPlayer("ethect-cache", cacheScene);
 </script>
 
 <style>
@@ -72,18 +91,23 @@ const duration = stages.length * seconds;
     --paper: #fffdf9;
     background: var(--sky);
     color: var(--edge);
-    font: 400 clamp(.75rem, 2.15cqw, 1.125rem)/1.5 var(--peak-mono);
+    font: 400 clamp(0.75rem, 2.15cqw, 1.125rem)/1.5 var(--peak-mono);
     padding: 3cqw;
   }
-  :global([data-theme='light']) .cache { --sky: #e6eaff; }
-  .program, .node, .memory, .packet {
+  :global([data-theme="light"]) .cache {
+    --sky: #e6eaff;
+  }
+  .program,
+  .node,
+  .memory,
+  .packet {
     border: 2px solid var(--edge);
-    border-radius: .5em;
+    border-radius: 0.5em;
     box-shadow: 0 3px var(--edge);
     background: var(--paper);
   }
   .program {
-    padding: .6em;
+    padding: 0.6em;
     background: var(--edge);
     color: var(--paper);
     min-height: calc(12.2em + 4px);
@@ -94,55 +118,116 @@ const duration = stages.length * seconds;
     display: grid;
     align-items: center;
     grid-template-columns: 1fr 7ch 10ch;
-    padding: .25em .6em;
-    border-radius: .25em;
+    padding: 0.25em 0.6em;
+    border-radius: 0.25em;
   }
-  .batch, .fresh { color: #cec1ff; }
-  .read .batch { color: inherit; }
-  .fresh { padding-left: 2em; color: var(--gold); }
+  .batch,
+  .fresh {
+    color: #cec1ff;
+  }
+  .read .batch {
+    color: inherit;
+  }
+  .fresh {
+    padding-left: 2em;
+    color: var(--gold);
+  }
   .cache:not([data-fresh]) .fresh,
-  [data-fresh] :is(.batch, .read:has(~ .read)) { display: none; }
-  .read[data-source] { color: var(--edge); background: var(--gold); }
-  .read[data-source="Memory"] { background: var(--mint); }
-  .answer { text-align: right; }
-  .route { display: flex; align-items: center; height: 4.5em; }
-  .wire { flex: 1; position: relative; border-top: 2px dashed #9583e6; }
+  [data-fresh] :is(.batch, .read:has(~ .read)) {
+    display: none;
+  }
+  .read[data-source] {
+    color: var(--edge);
+    background: var(--gold);
+  }
+  .read[data-source="Memory"] {
+    background: var(--mint);
+  }
+  .answer {
+    text-align: right;
+  }
+  .route {
+    display: flex;
+    align-items: center;
+    height: 4.5em;
+  }
+  .wire {
+    flex: 1;
+    position: relative;
+    border-top: 2px dashed #9583e6;
+  }
   .packet {
     background: var(--gold);
     position: absolute;
     top: 0;
     transform: translate(-50%, -50%);
-    padding: .1em .45em;
+    padding: 0.1em 0.45em;
     white-space: nowrap;
   }
-  .node { background: var(--gold); }
-  .node, .memory strong { padding: .35em .6em; font-weight: bold; }
+  .node {
+    background: var(--gold);
+  }
+  .node,
+  .memory strong {
+    padding: 0.35em 0.6em;
+    font-weight: bold;
+  }
   .memory {
     display: grid;
     grid-template-columns: auto repeat(3, 1fr);
-    gap: .5em;
+    gap: 0.5em;
     align-items: center;
-    padding: .5em;
+    padding: 0.5em;
   }
   .slot {
     text-align: center;
     background: var(--mint);
-    border-radius: .3em;
-    padding: .25em;
+    border-radius: 0.3em;
+    padding: 0.25em;
     display: grid;
     justify-items: center;
   }
-  .slot:not([data-kept]) { background: transparent; outline: 1px dashed #9583e6; }
-  .slot:not([data-kept]) > :last-child { visibility: hidden; }
-  .ttl { display: flex; align-items: center; gap: .3em; }
-  .ttl svg { width: 1.2em; }
-  @container player (max-width: 27rem) {
-    .read { grid-template-columns: 1fr auto; padding-inline: .3em; }
-    .read > :first-child { grid-column: 1 / -1; overflow-wrap: anywhere; }
-    .answer { min-height: 1.5em; }
-    .program { min-height: calc(18.2em + 4px); }
-    .memory { grid-template-columns: repeat(3, 1fr); }
-    .memory strong { grid-column: 1 / -1; padding: 0; }
+  .slot:not([data-kept]) {
+    background: transparent;
+    outline: 1px dashed #9583e6;
   }
-  @media print { .cache { display: none; } }
+  .slot:not([data-kept]) > :last-child {
+    visibility: hidden;
+  }
+  .ttl {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+  }
+  .ttl svg {
+    width: 1.2em;
+  }
+  @container player (max-width: 27rem) {
+    .read {
+      grid-template-columns: 1fr auto;
+      padding-inline: 0.3em;
+    }
+    .read > :first-child {
+      grid-column: 1 / -1;
+      overflow-wrap: anywhere;
+    }
+    .answer {
+      min-height: 1.5em;
+    }
+    .program {
+      min-height: calc(18.2em + 4px);
+    }
+    .memory {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .memory strong {
+      grid-column: 1 / -1;
+      padding: 0;
+    }
+  }
+  @media print {
+    .cache {
+      display: none;
+    }
+  }
 </style>

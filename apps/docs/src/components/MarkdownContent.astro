@@ -1,8 +1,10 @@
 ---
-import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
 ---
 
-<Default><slot /></Default>
+<Default>
+  <slot />
+</Default>
 
 <script>
   // A table wider than its column scrolls inside its box. The box takes a place in the tab order
@@ -12,17 +14,17 @@ import Default from '@astrojs/starlight/components/MarkdownContent.astro';
       const box = target instanceof HTMLTableElement ? target.parentElement : target;
       if (!box) continue;
       if (box.scrollWidth > box.clientWidth) {
-        box.setAttribute('tabindex', '0');
-        box.setAttribute('role', 'group');
-        box.setAttribute('aria-label', 'Table that scrolls sideways');
+        box.setAttribute("tabindex", "0");
+        box.setAttribute("role", "group");
+        box.setAttribute("aria-label", "Table that scrolls sideways");
       } else {
-        for (const name of ['tabindex', 'role', 'aria-label']) box.removeAttribute(name);
+        for (const name of ["tabindex", "role", "aria-label"]) box.removeAttribute(name);
       }
     }
   });
 
   // A table in a closed tab has no size yet: it is measured again when its tab opens.
-  for (const box of document.querySelectorAll('.table-scroll')) {
+  for (const box of document.querySelectorAll(".table-scroll")) {
     observer.observe(box);
     if (box.firstElementChild) observer.observe(box.firstElementChild);
   }

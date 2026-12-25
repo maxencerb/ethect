@@ -1,12 +1,14 @@
 {
   "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
-    // TypeScript 6 no longer auto-includes every @types/* package (`types` defaults to []);
+    // TypeScript does not include every @types/* package (`types` defaults to []);
     // the build scripts under scripts/ run on Node (type stripping) and use its globals.
     "types": ["node"],
     // `~/components/…` from any content page, whatever its depth under src/content/docs.
     "paths": { "~/*": ["./src/*"] }
   },
+  // TypeScript reads `.astro` files through Astro's content mapper, which `typecheck` lets it run.
+  "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }],
   "include": [".astro/types.d.ts", "**/*"],
   "exclude": ["dist", ".snippets", "node_modules", "public"]
 }

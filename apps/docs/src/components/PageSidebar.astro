@@ -1,20 +1,18 @@
 ---
-import MobileTableOfContents from '@astrojs/starlight/components/MobileTableOfContents.astro';
-import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro';
+import MobileTableOfContents from "@astrojs/starlight/components/MobileTableOfContents.astro";
+import TableOfContents from "@astrojs/starlight/components/TableOfContents.astro";
 ---
 
-{
-  Astro.locals.starlightRoute.toc && (
-    <>
-      <div class="lg:sl-hidden">
-        <MobileTableOfContents />
-      </div>
-      <div class="column sl-hidden lg:sl-block">
-        <TableOfContents />
-      </div>
-    </>
-  )
-}
+{Astro.locals.starlightRoute.toc && (
+  <>
+    <div class="lg:sl-hidden">
+      <MobileTableOfContents />
+    </div>
+    <div class="column sl-hidden lg:sl-block">
+      <TableOfContents />
+    </div>
+  </>
+)}
 
 <script>
   function revealHeading(scrollArea: HTMLElement) {
@@ -27,16 +25,16 @@ import TableOfContents from '@astrojs/starlight/components/TableOfContents.astro
     }
   }
 
-  const outline = document.querySelector<HTMLElement>('.right-sidebar');
-  const toc = outline?.querySelector('starlight-toc');
+  const outline = document.querySelector<HTMLElement>(".right-sidebar");
+  const toc = outline?.querySelector("starlight-toc");
   if (outline && toc) {
     new MutationObserver(() => revealHeading(outline)).observe(toc, {
       subtree: true,
-      attributeFilter: ['aria-current'],
+      attributeFilter: ["aria-current"],
     });
   }
-  const dropdown = document.querySelector<HTMLElement>('mobile-starlight-toc .dropdown');
-  dropdown?.closest('details')?.addEventListener('toggle', () => revealHeading(dropdown));
+  const dropdown = document.querySelector<HTMLElement>("mobile-starlight-toc .dropdown");
+  dropdown?.closest("details")?.addEventListener("toggle", () => revealHeading(dropdown));
 </script>
 
 <style>

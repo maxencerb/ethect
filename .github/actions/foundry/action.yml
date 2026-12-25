@@ -7,7 +7,7 @@ description: >
 inputs:
   version:
     description: The tag of the Foundry release. The tests are written for this anvil.
-    default: v1.9.0
+    default: v1.11.0
 
 runs:
   using: composite

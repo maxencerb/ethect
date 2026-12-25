@@ -2,69 +2,69 @@
 // "Copy page" and "View as Markdown": both act on the page's Markdown rendition
 // (`<page>.md`, see src/pages/[...slug].md.ts). Renders nothing for a page without a rendition. The
 // block sits inside <main>, hence `data-pagefind-ignore`: its labels are not page content.
-import { hasMarkdown, markdownPath } from '../lib/page-markdown.ts';
-import PeakIcon from './PeakIcon.astro';
+import { hasMarkdown, markdownPath } from "../lib/page-markdown.ts";
+import PeakIcon from "./PeakIcon.astro";
 
 const { id } = Astro.locals.starlightRoute.entry;
 const href = markdownPath(id);
 ---
 
-{
-  hasMarkdown(id) && (
-    <div class="actions print:hidden" data-pagefind-ignore>
-      <button type="button" data-copy-page={href}>
-        <PeakIcon class="icon--idle" name="copy" size={16} />
-        <svg class="icon icon--done" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m5 12.5 4.5 4.5L19 7.5" />
-        </svg>
-        <span data-copy-label aria-live="polite">Copy page</span>
-      </button>
-      <a {href}>
-        <PeakIcon name="code" size={16} />
-        View as Markdown
-      </a>
-    </div>
-  )
-}
+{hasMarkdown(id) && (
+  <div class="actions print:hidden" data-pagefind-ignore>
+    <button type="button" data-copy-page={href}>
+      <PeakIcon class="icon--idle" name="copy" size={16} />
+      <svg class="icon icon--done" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m5 12.5 4.5 4.5L19 7.5" />
+      </svg>
+      <span data-copy-label aria-live="polite">
+        Copy page
+      </span>
+    </button>
+    <a {href}>
+      <PeakIcon name="code" size={16} />
+      View as Markdown
+    </a>
+  </div>
+)}
 
 <script>
   const RESET_AFTER_MS = 1600;
 
   function flash(button: HTMLButtonElement, text: string, ok: boolean) {
-    const label = button.querySelector<HTMLElement>('[data-copy-label]');
+    const label = button.querySelector<HTMLElement>("[data-copy-label]");
     if (!label) return;
-    const original = label.dataset.original ?? label.textContent ?? '';
+    const original = label.dataset.original ?? label.textContent ?? "";
     label.dataset.original = original;
     label.textContent = text;
-    button.toggleAttribute('data-copied', ok);
+    button.toggleAttribute("data-copied", ok);
     window.setTimeout(() => {
       label.textContent = original;
-      button.removeAttribute('data-copied');
+      button.removeAttribute("data-copied");
     }, RESET_AFTER_MS);
   }
 
   async function copyPage(button: HTMLButtonElement) {
-    const markdown = fetch(button.dataset.copyPage ?? '').then((response) => {
+    const markdown = fetch(button.dataset.copyPage ?? "").then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.text();
     });
     try {
       // Safari only allows a clipboard write inside the click's own task, which the fetch
       // would outlive: a ClipboardItem takes the pending text and keeps the gesture valid.
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        const blob = markdown.then((text) => new Blob([text], { type: 'text/plain' }));
-        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        const blob = markdown.then((text) => new Blob([text], { type: "text/plain" }));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
       } else {
         await navigator.clipboard.writeText(await markdown);
       }
-      flash(button, 'Copied', true);
+      flash(button, "Copied", true);
     } catch {
-      flash(button, 'Copy failed', false);
+      flash(button, "Copy failed", false);
     }
   }
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-page]')) {
-    button.addEventListener('click', () => void copyPage(button));
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-page]")) {
+    button.addEventListener("click", () => void copyPage(button));
   }
 </script>
 

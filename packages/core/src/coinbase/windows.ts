@@ -366,7 +366,9 @@ export const make = Effect.fnUntraced(function* (options: {
     }),
     blocked: Stream.unwrap(
       Effect.acquireRelease(
-        Effect.sync(() => void listeners++),
+        Effect.sync(() => {
+          listeners++;
+        }),
         () =>
           Effect.suspend(() => {
             listeners--;

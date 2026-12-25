@@ -52,7 +52,7 @@ bun run check:snippets                   # typechecks every ts and tsx fence, an
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
-bun run typecheck                        # astro check, on the components and scripts
+bun run typecheck                        # tsc, on the components and scripts
 ```
 
 The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:snippets`.
@@ -325,9 +325,9 @@ tag on a line of its own, `<SendPlan />`.
 
 ## Stack notes
 
-- **TypeScript.** `astro check` does not support TypeScript 7.0, so this app's `typescript` is
-  version 6. The snippet gate runs TypeScript 7 through the `typescript-7` alias, the compiler
-  the library itself is checked with.
+- **TypeScript.** One compiler, the 7.1 of the whole repository. `tsc` reads `.astro` files
+  through `@astrojs/ts-content-mapper`, which `tsconfig.json` names and `--runExternalCode` allows.
+  The scripts read the pages and the declarations through its API, `typescript/sync`.
 - **`satteri`** is a direct dependency on purpose: see the comment in `astro.config.mjs`.
 - **`viem`** is a dev dependency so that the pages comparing the two libraries are typechecked.
 - **`react`** and `@types/react` are dev dependencies so that the `tsx` fences of the browser
