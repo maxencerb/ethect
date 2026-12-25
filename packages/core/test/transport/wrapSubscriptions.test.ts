@@ -164,7 +164,7 @@ describe("Transport.wrapSubscriptions", () => {
         assert.strictEqual(yield* Eth.blockNumber(), 7n);
       }).pipe(over(chain(1).pipe(node.connector, watched)));
       assert.deepStrictEqual(node.calls, ["eth_chainId", "eth_blockNumber"]);
-      // HTTP, said or as the public URL of a chain that was given no transport
+      // HTTP, at a URL or at the public node of a chain
       const web = MockHttp.make((body) =>
         Effect.succeed(
           MockHttp.json(MockHttp.result(body, body.method === "eth_chainId" ? "0x1" : "0x9")),

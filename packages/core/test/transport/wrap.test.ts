@@ -242,7 +242,7 @@ describe("Transport.wrap", () => {
     }),
   );
 
-  it.effect("wraps the public URL of a chain that was given no transport", () =>
+  it.effect("wraps the public node of a chain, as any other", () =>
     Effect.gen(function* () {
       const nodes = web(() => "0x9");
       const wheres: Array<string> = [];
