@@ -110,6 +110,12 @@ const isTheirs = ({ sent }: Counter.Counter, nonce: number): boolean => {
   return kept !== undefined && kept.hash === undefined && isBelowOurs();
 };
 
+/**
+ * How many nonces with nothing at them a look finds before it stops: nothing above the first is
+ * mined. A payment sent at a nonce that is far off, a time taken for one, has a billion below it.
+ */
+const FOUND = 256;
+
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
 ): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
@@ -119,7 +125,7 @@ const search = Effect.fnUntraced(function* (
   const end = counter.next;
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
-  for (let nonce = count; nonce < end; nonce++) {
+  for (let nonce = count; nonce < end && gaps.length < FOUND; nonce++) {
     if (Counter.isAwaited(counter, nonce) || Counter.isCut(counter, nonce)) continue;
     const author = Counter.authorOf(counter, nonce);
     if (author !== undefined) {

@@ -932,6 +932,45 @@ describe("a counter", () => {
   });
 });
 
+describe("a look at many nonces", () => {
+  it.effect("goes through what waits once, and not again for each nonce", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      const keep = (nonce: number, count: number) =>
+        Counter.at(
+          counter,
+          nonce,
+          () => Effect.succeed({ hash: keccak256(`0x${nonce}`), raw: "0x", at: 0 } as const),
+          count,
+        );
+      // one that delegates takes two nonces: from then on, a nonce may be that of an authorization
+      yield* keep(10, 2);
+      for (let nonce = 12; nonce < 62; nonce++) yield* keep(nonce, 1);
+      let walks = 0;
+      const entries = counter.sent[Symbol.iterator].bind(counter.sent);
+      counter.sent[Symbol.iterator] = () => {
+        walks++;
+        return entries();
+      };
+      node.state.count = 10;
+      yield* Look.look(counter);
+      assert.isBelow(walks, 5);
+    }).pipe(node.provide);
+  });
+
+  it.effect("ends when a payment was sent at a nonce that is far off", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      // a time in milliseconds
+      yield* send({ ...set, nonce: 1_798_000_000_000 });
+      const { reason } = yield* missing(send(open));
+      assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 1 });
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+});
+
 describe("a look that gets no answer", () => {
   it.effect("is over after ten seconds: the send leaves, and the next one looks anew", () => {
     const node = pool();

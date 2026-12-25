@@ -133,6 +133,8 @@ export interface Counter {
   holes: ReadonlyArray<number>;
   /** The last transaction accepted at each nonce, until it is over. */
   readonly sent: Map<number, Kept>;
+  /** The most nonces one of them ever took: what authorizes at a nonce is fewer than that below it. */
+  widest: number;
   /** What was cut, until it is over, or the node does not have it, or something else is sent there. */
   cut: ReadonlyArray<Cut>;
   /**
@@ -189,6 +191,7 @@ export const of = (
         next: 0,
         holes: [],
         sent: new Map(),
+        widest: 1,
         cut: [],
         handed: new Map(),
         taken: new Map(),
@@ -235,13 +238,25 @@ const nonceWhere = (
   return undefined;
 };
 
-/** The nonce at which a transaction is kept. */
-const nonceOf = (counter: Counter, hash: Hash.Hash): number | undefined =>
-  nonceWhere(counter, (kept) => kept.hash === hash);
+/** The nonce at which a transaction is kept. The one it was sent with, most of the time. */
+const nonceOf = (
+  counter: Counter,
+  { hash, nonce }: { readonly hash: Hash.Hash; readonly nonce?: number | undefined },
+): number | undefined =>
+  nonce !== undefined && keptAt(counter, nonce)?.hash === hash
+    ? nonce
+    : nonceWhere(counter, (kept) => kept.hash === hash);
 
-/** The nonce of the transaction that authorizes at a nonce, whatever else was sent there. */
-export const authorOf = (counter: Counter, nonce: number): number | undefined =>
-  nonceWhere(counter, ({ count }, at) => at < nonce && nonce < at + count);
+/**
+ * The nonce of the transaction that authorizes at a nonce, whatever else was sent there. A look asks
+ * it of every nonce that waits, so only those near enough are looked at.
+ */
+export const authorOf = (counter: Counter, nonce: number): number | undefined => {
+  for (let at = nonce - counter.widest + 1; at < nonce; at++) {
+    if (nonce < at + (keptAt(counter, at)?.count ?? 0)) return at;
+  }
+  return undefined;
+};
 
 /** The first nonce above what was accepted or cut, and is not over. */
 const top = ({ sent, taken, cut }: Counter): number => {
@@ -576,7 +591,7 @@ export const word = (
   now: number,
 ): Word | undefined => {
   const { missing } = counter;
-  const at = nonceOf(counter, hash) ?? nonce;
+  const at = nonceOf(counter, { hash, nonce }) ?? nonce;
   if (at === undefined) return undefined;
   if (isAwaited(counter, at)) return "here";
   if (missing?.nonce === at && missing.refused !== undefined) return missing.refused.error;
@@ -601,7 +616,7 @@ export const over = (counter: Counter, { hash, nonce, became, by }: Over): numbe
   // raise on its way is to replace is kept too: it would be back when that one is refused.
   const there = nonce === undefined ? undefined : keptAt(counter, nonce);
   const isLost = became === "lost" && there !== undefined;
-  const kept = nonceOf(counter, hash) ?? (isLost ? nonce : undefined);
+  const kept = nonceOf(counter, { hash, nonce }) ?? (isLost ? nonce : undefined);
   const at = nonce ?? kept;
   if (at === undefined) return undefined;
   if (became !== "lost") {
@@ -858,6 +873,7 @@ const keep = (
   const had = counter.sent.get(nonce)?.count ?? 1;
   const all = once([...over, ...lateAt(counter, nonce), ...before]);
   counter.sent.set(nonce, { ...sent, count, before: all });
+  counter.widest = Math.max(counter.widest, count);
   for (const at of span(nonce, count)) pass(counter, at);
   // it takes the place of one that authorized more: nothing uses the nonces after its own
   unauthorized(counter, nonce + count, nonce + had);
