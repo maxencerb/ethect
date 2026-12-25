@@ -150,11 +150,13 @@ const chains = [
 ];
 
 const Chains = Transport.chains(chains);
-// Layer<Transport.Chains | Call.Reader, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains | Call.Reader, never,
+//   HttpClient | WebSocketConstructor>
 
 // every chain measured
 const Measured = Transport.chains(chains.map(Transport.measured));
-// Layer<Transport.Chains | Call.Reader, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains | Call.Reader, never,
+//   HttpClient | WebSocketConstructor>
 
 // nothing is left to give
 const Live = Chains.pipe(

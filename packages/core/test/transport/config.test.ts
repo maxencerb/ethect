@@ -117,6 +117,16 @@ describe("Transport.httpConfig", () => {
     }),
   );
 
+  it.effect("with no provider of its own, a program reads the environment it runs in", () =>
+    Effect.gen(function* () {
+      // set wherever a test runs, and no URL
+      const Path = mainnet.pipe(Transport.httpConfig(Config.String("PATH")));
+      const Live = Transport.layer(Path).pipe(Layer.provide(node().layer));
+      const { message } = yield* Layer.build(Live).pipe(Effect.scoped, Effect.flip);
+      assert.include(message, "in the variable PATH: one starts with https://");
+    }),
+  );
+
   it.effect("among several chains, it is found out where the chain is first used", () =>
     Effect.gen(function* () {
       const { layer } = node();

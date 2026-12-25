@@ -105,10 +105,14 @@ export const environment = Effect.fnUntraced(function* (
   variables: Readonly<Record<string, string>>,
 ) {
   const provider = yield* ConfigProvider.ConfigProvider;
-  const { load } = ConfigProvider.fromUnknown(variables);
+  const { load, mapInput } = ConfigProvider.fromUnknown(variables);
   yield* Effect.acquireRelease(
-    Effect.sync(() => vi.spyOn(provider, "load").mockImplementation(load)),
-    (given) => Effect.sync(() => given.mockRestore()),
+    Effect.sync(() => [
+      vi.spyOn(provider, "load").mockImplementation(load),
+      // one made of it, as `ConfigProvider.nested` makes, reads the same
+      vi.spyOn(provider, "mapInput").mockImplementation(mapInput),
+    ]),
+    (given) => Effect.sync(() => given.forEach((spy) => spy.mockRestore())),
   );
 });
 
