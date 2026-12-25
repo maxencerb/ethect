@@ -96,7 +96,7 @@ const signers: Readonly<Record<string, readonly [Any, Address.Address, Tx.Step["
     alice.address,
     two,
   ],
-  "a key among several": [Signer.all(Alice, Signer.privateKey(keyOf(bob))), alice.address],
+  "a key among several": [Signer.all([Alice, Signer.privateKey(keyOf(bob))]), alice.address],
   "a Safe": [Safe.signer(safe).pipe(Layer.provide([Alice, SafeQueue.memory])), safe],
   "a smart account": [Smart, alice.address],
   "a signer of the tests": [TestSigner.layer(), alice.address],
@@ -123,10 +123,10 @@ describe("a time limit, with the signers of the library", () => {
   it.effect("one of a program among several: what it was given is not taken back", () =>
     Effect.gen(function* () {
       const program = over(Alice, () => () => Effect.never);
-      const all = Signer.all(
+      const all = Signer.all([
         Signer.privateKey(keyOf(bob)),
         Layer.merge(program, Layer.effect(Signer.Signer)(Signer.Signer).pipe(Layer.provide(Alice))),
-      );
+      ]);
       const { provide } = falling();
       const sending = yield* Tx.submit(one, { timeout, from: alice.address }).pipe(
         Effect.provide(all),

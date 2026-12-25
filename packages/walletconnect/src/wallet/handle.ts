@@ -169,7 +169,7 @@ export const handle = (
  * and nothing was done.
  *
  * `true` while the relay is away too, after 5 seconds: the answer is kept, and goes out once the relay
- * is back, for as long as the app waits. `Relay.state` says where the connection stands.
+ * is back, for as long as the app waits. `Relay.changes` says where the connection stands.
  */
 export const answer = (request: Request): Effect.Effect<boolean, never, Needs> =>
   request.answerWith(handle(request));

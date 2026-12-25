@@ -50,7 +50,7 @@ layer(Chain, { excludeTestServices: true })("a sponsor", (it) => {
         Effect.flip,
       );
       assert(error._tag === "SignerError");
-      const refused = Option.getOrThrow(UserOperation.refused(error));
+      const refused = Option.getOrThrow(UserOperation.reasonOf(error));
       assert.strictEqual(refused.reason._tag, "Paymaster");
     }).pipe(Effect.provide(Refuses)),
   );
@@ -74,7 +74,7 @@ It needs a `Transport` to anvil, with an entry point: on a fork it is there.
 - **Default:** yes to everything
 
 Whether it pays for an operation. It is asked once for each, before the gas is known. A `false` is a
-[`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) with the reason `Paymaster`, as when
+[`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/) with the reason `Paymaster`, as when
 a service refuses: nobody signs, and nothing is sent.
 
 ## Behavior

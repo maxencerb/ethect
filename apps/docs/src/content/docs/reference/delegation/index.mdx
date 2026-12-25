@@ -35,14 +35,13 @@ With a browser wallet you need none of this: `Tx.send` batches through the walle
 | [`Delegation.Simple7702`](/reference/testing/place-delegate/#delegate) | type | `Delegation.simple7702` and no other delegate: the one a test can place on a local chain. |
 | [`Delegation.set(delegate)`](/reference/delegation/set/#set) | function | The account delegates, and does nothing else. |
 | [`Delegation.revoke`](/reference/delegation/set/#revoke) | effect | The account delegates to nothing. |
-| [`Delegation.of(account)`](/reference/delegation/of/) | function | The contract an account delegates to, if it does. |
-| [`Delegation.fromCode(code)`](/reference/delegation/of/#fromcode) | function | The same, from the code of the account. |
-| [`Delegation.toCode(delegate)`](/reference/delegation/of/#tocode) | function | The code of an account that delegates. |
+| [`Delegation.get(account)`](/reference/delegation/get/) | function | The contract an account delegates to, if it does. |
+| [`Delegation.fromCode(code)`](/reference/delegation/get/#fromcode) | function | The same, from the code of the account. |
+| [`Delegation.toCode(delegate)`](/reference/delegation/get/#tocode) | function | The code of an account that delegates. |
 | [`Delegation.check(authorization, { delegate })`](/reference/delegation/check/) | function | Whether the chain would apply a signed authorization, and whether it is for that contract. |
 | [`Delegation.digest(authorization)`](/reference/delegation/check/#digest) | function | The hash an account signs. |
 | [`Delegation.digestResult`](/reference/delegation/check/#digestresult) | function | The same, as a `Result`. |
 | [`Delegation.Skipped`](/reference/delegation/check/#skipped) | error | The chain would pass over an authorization. Its `_tag` is `"DelegationSkipped"`. |
-| [`Delegation.Error`](/reference/delegation/check/#digest) | error | A field that no authorization holds. It is [`Transaction.Error`](/reference/transaction/#failures). |
 
 Two functions of other modules go with them:
 

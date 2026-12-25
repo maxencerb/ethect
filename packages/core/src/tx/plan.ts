@@ -7,7 +7,7 @@
  * from          the option, else the sender's first account      Sender.accounts
  * capabilities  for several calls that may go together           Sender.capabilities(from, chainId)
  *               a wallet: wallet_getCapabilities, kept per account and chain. One that does
- *               not answer within capabilitiesRequestTimeout (3 s) has none: one per call
+ *               not answer within capabilitiesTimeout (3 s) has none: one per call
  * the first call is looked at, beside the capabilities: is its contract there, contract.ts
  *
  *                                  "auto"          "atomic"         "never"

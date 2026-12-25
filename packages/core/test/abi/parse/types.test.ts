@@ -3,7 +3,6 @@ import type { Cause, Effect } from "effect";
 import type { Checked } from "../../../src/abi/parse/types.ts";
 import {
   Abi,
-  type AbiError,
   Address,
   Call,
   type Contract,
@@ -44,7 +43,7 @@ type Order = {
   readonly legs: ReadonlyArray<{ readonly kind: number; readonly data: Hex.Hex }>;
 };
 type VaultError = InstanceType<typeof Vault.InsufficientBalance> | InstanceType<typeof Vault.Bare>;
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 
 /** A read as the effect it is: what it gives, fails with and needs. */
 type Run<T> = Effect.Effect<Effect.Success<T>, Effect.Error<T>, Effect.Services<T>>;
@@ -108,8 +107,8 @@ describe("the types of Abi.parse", () => {
       readonly reserve1: bigint;
       readonly at: number;
     }>();
-    expectTypeOf(Fn.decode(Vault.pair, data)).toEqualTypeOf<
-      Effect.Effect<readonly [bigint, boolean], AbiError.AbiError>
+    expectTypeOf(Fn.decodeOutput(Vault.pair, data)).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, boolean], Abi.Error>
     >();
   });
 
@@ -306,13 +305,13 @@ describe("the types of Abi.parse", () => {
     void (() => Nft["ownerOf(uint256)"]);
   });
 
-  it("signatures that are only known when the program runs give a loose contract: Fn.is, Ev.is and Err.is tell its definitions apart", () => {
+  it("signatures that are only known when the program runs give a loose contract: Fn.isFn, Ev.isEv and Err.isErr tell its definitions apart", () => {
     const signatures: Array<string> = ["function anything()"];
     const loose = Abi.parse(signatures);
     type Loose = LooseFn | Contract.Overloaded<string, LooseFn> | Ev.Any | Err.Any;
     expectTypeOf(loose).toEqualTypeOf<Contract.At<Readonly<Record<string, Loose>>>>();
     const one = loose["anything"];
-    if (Fn.is(one)) {
+    if (Fn.isFn(one)) {
       expectTypeOf(one).toEqualTypeOf<LooseFn>();
       expectTypeOf(one.name).toEqualTypeOf<string>();
       expectTypeOf(one).toBeCallableWith(1n, "anything");
@@ -321,9 +320,9 @@ describe("the types of Abi.parse", () => {
       >();
       expectTypeOf(one.selector).toEqualTypeOf<Hex.Hex>();
       expectTypeOf(one.mutability).toEqualTypeOf<Fn.Mutability>();
-    } else if (Ev.is(one)) {
+    } else if (Ev.isEv(one)) {
       expectTypeOf(one).toEqualTypeOf<Ev.Any>();
-    } else if (Err.is(one)) {
+    } else if (Err.isErr(one)) {
       expectTypeOf(one).toEqualTypeOf<Err.Any>();
     } else {
       // what is left is a name that several functions share, or nothing
@@ -404,9 +403,7 @@ describe("the types of Fn.parse", () => {
     expectTypeOf<Run<typeof read>>().toEqualTypeOf<
       Effect.Effect<bigint, ReadError, Transport.Transport | Call.Reader>
     >();
-    expectTypeOf(Fn.encode(balanceOf(user))).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, AbiError.AbiError>
-    >();
+    expectTypeOf(Fn.encodeCall(balanceOf(user))).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
   });
 
   it("takes the structs its signature uses", () => {

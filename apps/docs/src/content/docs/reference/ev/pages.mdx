@@ -334,7 +334,7 @@ not. A range that a node had no time for is asked for in halves.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
+| [`AbiError`](/reference/abi/error/) | a value of `args` is not one its field takes: nothing was sent |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after 60 seconds. At once when it does not have the method, or is over its rate |
 | [`TransportError`](/reference/errors/transport-error/) | a request failed. Over a socket too: a request made while it reconnects fails |

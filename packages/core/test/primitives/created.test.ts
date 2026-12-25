@@ -74,7 +74,7 @@ describe("Address.fromPublicKey", () => {
         ["0xzz", "got 0xzz"],
         // a KMS asked for the wrong curve
         [Hex.fromBytes(Uint8Array.from(p256.generateKeys())), "of another curve"],
-        [Hex.concat(Hex.slice(publicKey, 0, 64), "0x00"), "it was changed"],
+        [Hex.concat([Hex.slice(publicKey, 0, 64), "0x00"]), "it was changed"],
         [`0x04${"ff".repeat(64)}`, "no point of secp256k1"],
       ];
       for (const [given, says] of cases)

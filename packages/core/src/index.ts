@@ -41,7 +41,6 @@ export * as Block from "./chain/Block.ts";
 export * as Chain from "./chain/Chain.ts";
 export * as Eip1193 from "./transport/Eip1193.ts";
 export * as Transport from "./transport/Transport.ts";
-export * as AbiError from "./errors/AbiError.ts";
 export * as CodecError from "./errors/CodecError.ts";
 export * as RpcError from "./errors/RpcError.ts";
 export * as TransportError from "./errors/TransportError.ts";

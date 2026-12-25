@@ -40,7 +40,7 @@ export const Desk = Layer.unwrap(
           kms.sign({ keyId, digest: bytes }),
         );
         // 64 bytes, r then s: the signer finds which of the two points signed
-        return Hex.concat(Hex.fromBytes(r), Hex.fromBytes(s));
+        return Hex.concat([Hex.fromBytes(r), Hex.fromBytes(s)]);
       }).pipe(
         Effect.mapError(
           () =>

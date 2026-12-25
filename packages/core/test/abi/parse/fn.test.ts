@@ -73,7 +73,7 @@ describe("Fn.parse", () => {
         for (const [signature, name] of notFunctions) {
           const fn = Fn.parse(signature as string);
           assert.strictEqual(fn.name, name);
-          const failure = yield* Effect.flip(Fn.encode(fn()));
+          const failure = yield* Effect.flip(Fn.encodeCall(fn()));
           assert.strictEqual(
             failure.message,
             `${name}: ${JSON.stringify(signature)} is not the signature of a function`,
@@ -86,7 +86,10 @@ describe("Fn.parse", () => {
           assert.include(failure.message, 'Cannot parse "": A signature starts with function');
         }
         const unknown = Fn.parse("function fill(Order order)" as string, { structs: 7 as never });
-        assert.include((yield* Effect.flip(Fn.encode(unknown()))).message, "Order is not a type");
+        assert.include(
+          (yield* Effect.flip(Fn.encodeCall(unknown()))).message,
+          "Order is not a type",
+        );
       }),
   );
 });

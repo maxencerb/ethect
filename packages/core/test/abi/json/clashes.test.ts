@@ -72,9 +72,9 @@ describe("a name that a function, an event or an error share", () => {
     it("is none of theirs: each is under its kind and its signature, and nothing throws", () => {
       assert.sameMembers(Object.keys(Forge), ["f", "event Moved(uint256)", "error Moved()"]);
       assert.isFalse(Object.hasOwn(Forge, "Moved"));
-      assert.isTrue(Ev.is(Forge["event Moved(uint256)"]));
-      assert.isTrue(Err.is(Forge["error Moved()"]));
-      assert.isFalse(Ev.is(Forge["error Moved()"]));
+      assert.isTrue(Ev.isEv(Forge["event Moved(uint256)"]));
+      assert.isTrue(Err.isErr(Forge["error Moved()"]));
+      assert.isFalse(Ev.isEv(Forge["error Moved()"]));
       assert.strictEqual(Forge["event Moved(uint256)"].signature, "Moved(uint256)");
       assert.strictEqual(Forge["error Moved()"].selector, toFunctionSelector("Moved()"));
     });
@@ -93,7 +93,7 @@ describe("a name that a function, an event or an error share", () => {
         assert.isFalse(Object.hasOwn(Merged, key), key);
       }
       const moved = Merged["function Moved(uint256)"];
-      assert.isTrue(Fn.is(moved));
+      assert.isTrue(Fn.isFn(moved));
       assert.strictEqual(moved.signature, "Moved(uint256)");
       const data = moved(1n);
       assert.strictEqual(data.fn, moved);
@@ -107,9 +107,9 @@ describe("a name that a function, an event or an error share", () => {
         Effect.gen(function* () {
           assert.strictEqual(Merged.set(1n).fn, Merged["set(uint256)"]);
           assert.strictEqual(Merged.set(alice).fn, Merged["set(address)"]);
-          assert.isFalse(Fn.is(Merged.set));
+          assert.isFalse(Fn.isFn(Merged.set));
           assert.strictEqual(
-            yield* Fn.encode(Merged.set(alice)),
+            yield* Fn.encodeCall(Merged.set(alice)),
             encodeFunctionData({ abi: parseAbi(merged), functionName: "set", args: [alice] }),
           );
         }),
@@ -229,7 +229,7 @@ describe("a definition named then", () => {
         assert.strictEqual(then(1n).fn, then);
         assert.deepStrictEqual(then(1n).args, [1n]);
         assert.strictEqual(
-          yield* Fn.encode(then(1n)),
+          yield* Fn.encodeCall(then(1n)),
           encodeFunctionData({
             abi: parseAbi(thenables.function),
             functionName: "then",

@@ -96,10 +96,10 @@ holds the subscriptions.
 
 ### url
 
-- **Type:** `Transport.Url`
+- **Type:** `Transport.Url | URL`
 
-The WebSocket endpoint, `ws://` or `wss://`: a `string`, or a `Redacted<string>` for a URL
-that is a secret.
+The WebSocket endpoint, `ws://` or `wss://`: a `string`, a `URL`, or a
+`Redacted<string>` for a URL that is a secret.
 
 ```ts {5}
 import { Transport } from "@ethect/core";

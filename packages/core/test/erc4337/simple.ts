@@ -62,10 +62,10 @@ export const simple = Effect.fnUntraced(function* (
     entryPoint,
     deployment: {
       factory,
-      factoryData: yield* Fn.encode(Factory.createAccount(owner, salt)),
+      factoryData: yield* Fn.encodeCall(Factory.createAccount(owner, salt)),
     },
     encodeCalls: (calls) =>
-      Fn.encode(
+      Fn.encodeCall(
         old
           ? Columns(
               calls.map(({ to }) => to),

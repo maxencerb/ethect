@@ -157,6 +157,6 @@ export const signer = (
       );
       const local = nonces === undefined ? {} : { nonces };
       // A key that was derived is a key: its signer cannot refuse it.
-      return Signer.all(...keys.map((key) => Layer.orDie(Signer.privateKey(key, local))));
+      return Signer.all(keys.map((key) => Layer.orDie(Signer.privateKey(key, local))));
     }),
   );

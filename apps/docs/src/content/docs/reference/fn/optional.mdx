@@ -123,7 +123,7 @@ In a [store](/reference/call/caching/#the-store), a `None` is kept as no bytes, 
 - **`fn` is not changed.** It keeps its rules and its memory.
 - **Past the cache as through it.** Under `Call.caching(false)` or
   [`Call.uncached`](/reference/call/options/#uncached), a revert with no data is a `None` too.
-- **[`Fn.decode`](/reference/fn/decode/)** of it reads `0x` as a `None`.
+- **[`Fn.decodeOutput`](/reference/fn/decode-output/)** of it reads `0x` as a `None`.
 - **Around a `Fn.firstOf`, "the first that answers, else `None`".**
   `Fn.optional(Fn.firstOf([…]))` gives `None` where none of the functions answers bytes. A
   `Fn.optional` among the functions of a `Fn.firstOf` always answers, its `None` too: see

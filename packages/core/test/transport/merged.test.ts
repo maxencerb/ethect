@@ -864,11 +864,11 @@ describe("Transport.weighted", () => {
   );
 });
 
-describe("Transport.custom", () => {
+describe("Transport.routed", () => {
   it.effect("sends each request where the function says", () =>
     Effect.gen(function* () {
       const [main, protect] = [node(1), node(2)];
-      const routed = Transport.custom([main.connector, protect.connector], (request, [a, b]) =>
+      const routed = Transport.routed([main.connector, protect.connector], (request, [a, b]) =>
         request.method === "eth_gasPrice" ? b.request(request) : a.request(request),
       );
       yield* Effect.gen(function* () {
@@ -891,7 +891,7 @@ describe("Transport.custom", () => {
         assert.deepStrictEqual(asked(a, b), [1, 0]);
       }).pipe(
         over(
-          Transport.custom([a.connector, b.connector], (request, [first]) =>
+          Transport.routed([a.connector, b.connector], (request, [first]) =>
             first.request(request),
           ),
         ),
@@ -902,7 +902,7 @@ describe("Transport.custom", () => {
   it.effect("is what a strategy of your own is written with: the first to answer", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1), node(2)];
-      const race = Transport.custom([a.connector, b.connector], (request, members) =>
+      const race = Transport.routed([a.connector, b.connector], (request, members) =>
         Effect.raceAll(members.map((member) => member.request(request))),
       );
       yield* Effect.gen(function* () {
@@ -921,7 +921,7 @@ describe("Transport.custom", () => {
           MockHttp.json(MockHttp.result(body, body.method === "eth_chainId" ? "0x1" : "0x7")),
         ),
       );
-      const listed = Transport.custom(
+      const listed = Transport.routed(
         [
           Transport.http("https://node.example/v1/path"),
           Transport.http(Redacted.make(`https://${key}.provider.example/${key}`)),

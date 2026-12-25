@@ -125,6 +125,6 @@ export const serverVerifiesSiwe = (signature: Hex.Hex, body: Siwe.Signed) =>
   Siwe.nonce.pipe(
     Effect.andThen(verified(signature)),
     Effect.andThen(Siwe.verify(body, { domain: options.domain })),
-    Effect.provide(Layer.merge(Siwe.noncesInMemory(), node())),
+    Effect.provide(Layer.merge(Siwe.Nonces.memory(), node())),
     Effect.runPromise,
   );

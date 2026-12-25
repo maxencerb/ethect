@@ -109,7 +109,7 @@ const atOnce = Tx.send(calls);
 | `Tx.Partial` | `"TxPartial"` | built from `failedAt` and the `cause` |
 
 Sending also fails with [`Signer.Rejected`](/reference/signer/),
-[`Signer.Error`](/reference/signer/), [`AbiError`](/reference/errors/abi-error/) and
+[`Signer.Error`](/reference/signer/), [`AbiError`](/reference/abi/error/) and
 [`Transport.Error`](/reference/transport/#types). `Tx.receipt` fails with `Tx.Reverted` and
 `Transport.Error` only. `Tx.wait` alone fails with
 [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain), for what was submitted on another chain. Each is on the page of the

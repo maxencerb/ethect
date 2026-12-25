@@ -148,4 +148,4 @@ export const filling = Exchange(NFT)
 
 // what a loose contract gives, and how its definitions are told apart
 export const anything = Loose["anything"];
-export const anyData = Fn.is(anything) ? anything(1n) : undefined;
+export const anyData = Fn.isFn(anything) ? anything(1n) : undefined;

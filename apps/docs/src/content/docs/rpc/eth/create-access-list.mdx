@@ -22,7 +22,7 @@ const RECIPIENT = Address.makeUnsafe(
 
 const program = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument
-  const data = yield* Fn.encode(Erc20.transfer(RECIPIENT, 10n ** 18n));
+  const data = yield* Fn.encodeCall(Erc20.transfer(RECIPIENT, 10n ** 18n));
   return yield* Eth.createAccessList({ from: FROM, to: TOKEN, data }, "latest");
 });
 

@@ -41,7 +41,7 @@ const as = (from: Address.Address, call: Call.Call<unknown, unknown>) =>
 
 const word = (value: bigint | number) => `0x${value.toString(16).padStart(64, "0")}` as Hex.Hex;
 const keccak = (...parts: ReadonlyArray<Hex.Hex>) =>
-  Effect.map(Hex.toBytes(Hex.concat(...parts)), Hash.keccak256);
+  Effect.map(Hex.toBytes(Hex.concat(parts)), Hash.keccak256);
 
 /** Starts the life of the rollup, on the two chains of the transport in context. */
 export const make = Effect.gen(function* () {
@@ -53,7 +53,7 @@ export const make = Effect.gen(function* () {
     const args = yield* Abi.encode([Abi.uint32, Abi.address], [type, registry]);
     const { contractAddress } = yield* Eth.sendTransactionSync({
       from: Address.zero, // the owner of the factory: its slot was not recorded
-      data: Hex.concat(DisputeGame.creation, args),
+      data: Hex.concat([DisputeGame.creation, args]),
       gas: 5_000_000n,
     });
     yield* as(Address.zero, Factory(factory).setImplementation(type, contractAddress!, "0x"));

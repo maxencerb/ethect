@@ -94,7 +94,7 @@ export const placeSafe = Effect.fnUntraced(function* (
   yield* ask(setCode(PUBLISHER, yield* ask(getCode(DEPLOYER, "latest"))));
   for (const { at, code } of creations) {
     if ((yield* ask(getCode(at, "latest"))) !== "0x") continue;
-    yield* ask(sendTransactionSync({ from, to: PUBLISHER, data: Hex.concat(SALT, code) }));
+    yield* ask(sendTransactionSync({ from, to: PUBLISHER, data: Hex.concat([SALT, code]) }));
   }
 }) as (
   read: (contract: string) => string,

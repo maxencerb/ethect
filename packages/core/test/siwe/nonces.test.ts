@@ -7,13 +7,13 @@ import { keptIn } from "../../src/siwe/nonces.ts";
 
 const take = (nonce: string) => Siwe.Nonces.use((nonces) => nonces.take(nonce));
 
-describe("Siwe.noncesInMemory", () => {
+describe("Siwe.Nonces.memory", () => {
   it.effect("gives a nonce of 32 characters that EIP-4361 allows, a new one each time", () =>
     Effect.gen(function* () {
       const nonces = yield* Effect.all(Array.from({ length: 100 }, () => Siwe.nonce));
       assert.strictEqual(new Set(nonces).size, 100);
       for (const nonce of nonces) assert.match(nonce, /^[0-9a-f]{32}$/);
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect(
@@ -35,7 +35,7 @@ describe("Siwe.noncesInMemory", () => {
         assert.deepStrictEqual(asked, [16]);
         // and it is the one that was kept
         assert.isTrue(yield* take(nonce));
-      }).pipe(Effect.provide(Siwe.noncesInMemory())),
+      }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("takes a nonce once", () =>
@@ -45,7 +45,7 @@ describe("Siwe.noncesInMemory", () => {
       assert.isFalse(yield* take(first));
       assert.isTrue(yield* take(second));
       assert.isFalse(yield* take("never0given"));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("takes it once when a hundred ask at the same time", () =>
@@ -57,7 +57,7 @@ describe("Siwe.noncesInMemory", () => {
       );
       assert.strictEqual(taken.filter(Boolean).length, 1);
       assert.isFalse(yield* take(nonce));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("keeps it ten minutes, to the millisecond", () =>
@@ -67,7 +67,7 @@ describe("Siwe.noncesInMemory", () => {
       assert.isTrue(yield* take(early));
       yield* TestClock.adjust("1 millis");
       assert.isFalse(yield* take(late));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("keeps it for as long as it is told", () =>
@@ -75,7 +75,7 @@ describe("Siwe.noncesInMemory", () => {
       const nonce = yield* Siwe.nonce;
       yield* TestClock.adjust("1 minute");
       assert.isFalse(yield* take(nonce));
-    }).pipe(Effect.provide(Siwe.noncesInMemory({ lifetime: "1 minute" }))),
+    }).pipe(Effect.provide(Siwe.Nonces.memory({ timeToLive: "1 minute" }))),
   );
 
   it.effect("forgets the nonces nobody used, as others are given", () => {

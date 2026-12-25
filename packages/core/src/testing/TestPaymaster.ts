@@ -86,7 +86,7 @@ export const layer = ({ approve = () => true }: Options = {}): Layer.Layer<
           // it holds no ether of its own: this is what it has left there
           const left = yield* heldBy(ADDRESS, entryPoint);
           if (left !== undefined && left >= LOW) return;
-          const data = yield* Fn.encode(Contract.depositTo(ADDRESS));
+          const data = yield* Fn.encodeCall(Contract.depositTo(ADDRESS));
           yield* ask(setCode(ADDRESS, CODE));
           const from = (yield* ask(accounts())).at(-1)!;
           yield* ask(sendTransactionSync({ from, to: entryPoint.address, data, value: DEPOSIT }));

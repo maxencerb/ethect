@@ -24,7 +24,7 @@ anvil("Call.suffix", (it) => {
         .pipe(yield* suffix, Tx.send);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 10n);
       const transaction = yield* Eth.getTransactionByHash(receipt.transactionHash);
-      const data = yield* Fn.encode(Token.transfer(bob, 10n));
+      const data = yield* Fn.encodeCall(Token.transfer(bob, 10n));
       assert.strictEqual(transaction?.input, `${data}${(yield* codes).slice(2)}`);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
   );

@@ -684,7 +684,7 @@ anvil("batching, over other signers", (it) => {
       }
     }).pipe(
       Effect.provide(
-        Signer.all(Signer.privateKey(keyOf(alice)), Signer.privateKey(keyOf(bob))).pipe(
+        Signer.all([Signer.privateKey(keyOf(alice)), Signer.privateKey(keyOf(bob))]).pipe(
           Delegation.batching(Delegation.simple7702),
         ),
       ),
@@ -744,10 +744,10 @@ anvil("a wallet beside a key", (it) => {
       assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
     }).pipe(
       Effect.provide(
-        Signer.all(
+        Signer.all([
           Signer.privateKey(keyOf(alice)),
           TestSigner.layer({ accounts: [bob.address], atomic: "supported" }),
-        ).pipe(Delegation.batching(Delegation.simple7702)),
+        ]).pipe(Delegation.batching(Delegation.simple7702)),
       ),
       quickly,
     ),

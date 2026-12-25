@@ -74,7 +74,7 @@ describe("Tx.submit: what the signer is asked", () => {
         { data: bytecode },
       ]).pipe(signer.provide, onChain(1));
       assert.deepStrictEqual(signer.asked.submits[0]?.calls, [
-        { to: TOKEN, data: yield* Fn.encode(transfer.data), value: 0n },
+        { to: TOKEN, data: yield* Fn.encodeCall(transfer.data), value: 0n },
         { to: PROBE, data: Probe.pay.selector, value: 5n },
         { to: PROBE, data: "0xd0e30db0", value: 3n },
         { to: bob, data: "0x", value: 1n },

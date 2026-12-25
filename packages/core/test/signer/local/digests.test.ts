@@ -60,11 +60,11 @@ describe("Signer.Digests", () => {
         signMessage: () => Effect.die("not asked"),
         signTypedData: () => Effect.die("not asked"),
       });
-      const together = Signer.all(
+      const together = Signer.all([
         asked,
         Signer.privateKey(keyOf(first)),
         Signer.fromSign(kms(byViem)),
-      );
+      ]);
       const held = yield* Effect.provide(
         Signer.Digests.use(({ accounts }) => accounts),
         together,

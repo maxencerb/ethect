@@ -2,7 +2,6 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Cause, Effect, Schema } from "effect";
 import {
   Abi,
-  type AbiError,
   Address,
   Call,
   Contract,
@@ -63,7 +62,7 @@ const wrap = Fn.payable("deposit");
 const version = Fn.pure("version", { outputs: Abi.string });
 
 /** What a read can fail with, beyond the errors of its function. */
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 
 /** What a read needs: a transport, and the reader its layer gives. */
 type Needs = Transport.Transport | Call.Reader;
@@ -234,48 +233,48 @@ describe("the types of Fn", () => {
   });
 
   it("encoding takes the data of a function, and decoding gives what it returns", () => {
-    expectTypeOf(Fn.encode(deposit(100n, user))).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, AbiError.AbiError, never>
+    expectTypeOf(Fn.encodeCall(deposit(100n, user))).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Abi.Error, never>
     >();
-    expectTypeOf(Fn.decode(deposit, data)).toEqualTypeOf<
-      Effect.Effect<bigint, AbiError.AbiError, never>
+    expectTypeOf(Fn.decodeOutput(deposit, data)).toEqualTypeOf<
+      Effect.Effect<bigint, Abi.Error, never>
     >();
-    expectTypeOf(Fn.decode(position, data)).toEqualTypeOf<
-      Effect.Effect<Position, AbiError.AbiError>
+    expectTypeOf(Fn.decodeOutput(position, data)).toEqualTypeOf<
+      Effect.Effect<Position, Abi.Error>
     >();
-    expectTypeOf(Fn.decode(wrap, data)).toEqualTypeOf<Effect.Effect<void, AbiError.AbiError>>();
-    expectTypeOf(Fn.decode(Erc20.balanceOf, data)).toEqualTypeOf<
-      Effect.Effect<bigint, AbiError.AbiError>
+    expectTypeOf(Fn.decodeOutput(wrap, data)).toEqualTypeOf<Effect.Effect<void, Abi.Error>>();
+    expectTypeOf(Fn.decodeOutput(Erc20.balanceOf, data)).toEqualTypeOf<
+      Effect.Effect<bigint, Abi.Error>
     >();
     // neither needs a service
-    expectTypeOf<Effect.Services<ReturnType<typeof Fn.encode>>>().toBeNever();
-    expectTypeOf<Effect.Services<ReturnType<typeof Fn.decode>>>().toBeNever();
+    expectTypeOf<Effect.Services<ReturnType<typeof Fn.encodeCall>>>().toBeNever();
+    expectTypeOf<Effect.Services<ReturnType<typeof Fn.decodeOutput>>>().toBeNever();
     // @ts-expect-error the arguments are those of the function
-    void (() => Fn.encode(deposit(100n)));
+    void (() => Fn.encodeCall(deposit(100n)));
     // @ts-expect-error a payment is not an argument
-    void (() => Fn.encode(wrap({ value: 1n })));
+    void (() => Fn.encodeCall(wrap({ value: 1n })));
     // @ts-expect-error a call is not data: its address is no part of the calldata
-    void (() => Fn.encode({ to: VAULT, data: deposit(100n, user) }));
+    void (() => Fn.encodeCall({ to: VAULT, data: deposit(100n, user) }));
     // @ts-expect-error a name that several functions share is no function: it returns nothing of its own
-    void (() => Fn.decode(Erc721.safeTransferFrom, data));
+    void (() => Fn.decodeOutput(Erc721.safeTransferFrom, data));
   });
 });
 
-describe("the types of Fn.is, Ev.is and Err.is", () => {
+describe("the types of Fn.isFn, Ev.isEv and Err.isErr", () => {
   it("each narrows a definition of a contract to its kind", () => {
     const sorted = (definition: Contract.Definition) => {
-      if (Fn.is(definition)) expectTypeOf(definition).toEqualTypeOf<Fn.Any>();
-      if (Ev.is(definition)) expectTypeOf(definition).toEqualTypeOf<Ev.Any>();
-      if (Err.is(definition)) {
+      if (Fn.isFn(definition)) expectTypeOf(definition).toEqualTypeOf<Fn.Any>();
+      if (Ev.isEv(definition)) expectTypeOf(definition).toEqualTypeOf<Ev.Any>();
+      if (Err.isErr(definition)) {
         expectTypeOf(definition).toExtend<Err.Any>();
         expectTypeOf(definition).not.toExtend<Fn.Any>();
       }
       // to the types, the class of an event is one of an error too: told first, what is left is one
-      if (!Ev.is(definition) && Err.is(definition)) {
+      if (!Ev.isEv(definition) && Err.isErr(definition)) {
         expectTypeOf(definition).toEqualTypeOf<Err.Any>();
       }
       // and what is none of them is a name that several functions share
-      if (!Fn.is(definition) && !Ev.is(definition) && !Err.is(definition)) {
+      if (!Fn.isFn(definition) && !Ev.isEv(definition) && !Err.isErr(definition)) {
         expectTypeOf(definition).toEqualTypeOf<Contract.Overloaded<string, Fn.Any>>();
       }
     };
@@ -286,18 +285,18 @@ describe("the types of Fn.is, Ev.is and Err.is", () => {
     const loose = Abi.fromJson([] as ReadonlyArray<unknown>);
     const poke = loose["poke"];
     expectTypeOf(poke).toExtend<Contract.Definition | undefined>();
-    if (Fn.is(poke)) {
+    if (Fn.isFn(poke)) {
       expectTypeOf(poke).toExtend<Fn.Any>();
       expectTypeOf(poke.signature).toEqualTypeOf<string>();
       expectTypeOf(poke).parameters.toEqualTypeOf<Array<unknown>>();
       expectTypeOf<Returned<ReturnType<typeof poke>>>().toBeUnknown();
     }
-    if (Ev.is(poke)) expectTypeOf(poke.indexed).toEqualTypeOf<object>();
-    if (Err.is(poke)) expectTypeOf(poke).toExtend<Err.Any>();
+    if (Ev.isEv(poke)) expectTypeOf(poke.indexed).toEqualTypeOf<object>();
+    if (Err.isErr(poke)) expectTypeOf(poke).toExtend<Err.Any>();
     // they take anything
-    expectTypeOf(Fn.is).parameter(0).toBeUnknown();
-    expectTypeOf(Ev.is).parameter(0).toBeUnknown();
-    expectTypeOf(Err.is).parameter(0).toBeUnknown();
+    expectTypeOf(Fn.isFn).parameter(0).toBeUnknown();
+    expectTypeOf(Ev.isEv).parameter(0).toBeUnknown();
+    expectTypeOf(Err.isErr).parameter(0).toBeUnknown();
   });
 });
 
@@ -900,7 +899,7 @@ describe("the types of Call", () => {
 
   it("any call is encoded and named, and neither needs a node", () => {
     expectTypeOf(Call.encode({ to: VAULT, data: deposit(1n, user) })).toEqualTypeOf<
-      Effect.Effect<Call.Encoded, AbiError.AbiError>
+      Effect.Effect<Call.Encoded, Abi.Error>
     >();
     expectTypeOf(Call.key({ to: VAULT, data: maxWithdraw(user) })).toEqualTypeOf<string>();
     expectTypeOf(Call.key({})).toEqualTypeOf<string>();

@@ -16,7 +16,7 @@ export interface Deployed {
  */
 export const deploy = (creation: Hex.Hex, args: Hex.Hex = "0x", at?: Address.Address) =>
   Effect.gen(function* () {
-    const receipt = yield* Tx.send({ data: Hex.concat(creation, args) });
+    const receipt = yield* Tx.send({ data: Hex.concat([creation, args]) });
     const [address, fromBlock] = [receipt.contractAddress!, receipt.blockNumber];
     if (at === undefined) return { address, fromBlock } satisfies Deployed;
     yield* Anvil.setCode(at, yield* Eth.getCode(address));

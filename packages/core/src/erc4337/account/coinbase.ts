@@ -167,7 +167,7 @@ const ownedBy = Effect.fnUntraced(function* (
     ? undefined
     : {
         factory,
-        factoryData: yield* Effect.mapError(Fn.encode(createAccount(all, nonce)), (error) =>
+        factoryData: yield* Effect.mapError(Fn.encodeCall(createAccount(all, nonce)), (error) =>
           failed({ _tag: "Unknown" }, error.message),
         ),
       };
@@ -199,7 +199,7 @@ const ownedBy = Effect.fnUntraced(function* (
     entryPoint: v06,
     ...(deployment && { deployment }),
     encodeCalls: (calls) =>
-      Fn.encode(
+      Fn.encodeCall(
         calls.length === 1 && calls[0]
           ? execute(calls[0].to, calls[0].value, calls[0].data)
           : executeBatch(calls.map(({ to, value, data }) => [to, value, data] as const)),

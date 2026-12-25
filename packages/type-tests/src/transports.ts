@@ -20,6 +20,13 @@ type Pushing = Transport.Transport | Transport.Subscriptions;
 const http = Transport.http("http://localhost:8545");
 const batched = Transport.http("http://localhost:8545", { batch: { maxSize: 10 } });
 const webSocket = Transport.webSocket("ws://localhost:8545");
+expectType<
+  Same<
+    ReturnType<typeof Transport.webSocket>,
+    Transport.Connector<never, Transport.Transport | Transport.Subscriptions>
+  >
+>();
+Transport.webSocket(new URL("wss://node.example/ws"));
 const ipc = Transport.ipc();
 const client = Transport.httpClient("http://localhost:8545", { batch: {} });
 const httpFromEnv = Transport.httpFromEnv("RPC_URL", { headers: { "x-api-key": "key" } });
@@ -137,7 +144,7 @@ expectType<Same<typeof shared, Transport.Connector<"Mine">>>();
 // @ts-expect-error each member comes with its weight
 Transport.weighted([http, own]);
 
-const routed = Transport.custom([http, webSocket, wallet], (request, members) => {
+const routed = Transport.routed([http, webSocket, wallet], (request, members) => {
   // the request as it goes, and one member for each transport of the list
   expectType<Same<typeof request, Transport.Request>>();
   expectType<
@@ -289,7 +296,7 @@ Transport.fallback([http, logged]);
 // @ts-expect-error nor a wrap of subscriptions
 Transport.fallback([http, streamed]);
 // @ts-expect-error nor one of the library
-Transport.custom([http, Transport.measured], (request, members) => members[0].request(request));
+Transport.routed([http, Transport.measured], (request, members) => members[0].request(request));
 Transport.weighted([
   [http, 3],
   // @ts-expect-error nor with a weight

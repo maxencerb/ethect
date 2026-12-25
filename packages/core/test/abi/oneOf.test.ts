@@ -1,7 +1,7 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Exit, Result, Schema } from "effect";
 import { encodeAbiParameters } from "viem";
-import { Abi, AbiError, type Address, Fn, type Hex } from "../../src/index.ts";
+import { Abi, type Address, Fn, type Hex } from "../../src/index.ts";
 import { layoutOf } from "../../src/abi/Type.ts";
 
 /** Text in 32 bytes, as DSToken answers `symbol`: the bytes before the first zero. */
@@ -19,7 +19,7 @@ const MKR = "0x4d4b520000000000000000000000000000000000000000000000000000000000"
 const USDC =
   "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553444300000000000000000000000000000000000000000000000000000000";
 
-const text = Abi.oneOf(Abi.string, text32);
+const text = Abi.oneOf([Abi.string, text32]);
 
 describe("Abi.oneOf", () => {
   it.effect("decodes with the first of its types the bytes fit", () =>
@@ -34,7 +34,7 @@ describe("Abi.oneOf", () => {
 
   it.effect("tries its types in order: the first that fits wins", () =>
     Effect.gen(function* () {
-      const three = Abi.oneOf(Abi.string, Abi.bytes, Abi.bytes32);
+      const three = Abi.oneOf([Abi.string, Abi.bytes, Abi.bytes32]);
       // a string reads as one
       const string = encodeAbiParameters([{ type: "string" }], ["MKR"]);
       assert.strictEqual(yield* Abi.decode(three, string), "MKR");
@@ -44,7 +44,7 @@ describe("Abi.oneOf", () => {
       // one word is no string and no bytes: it reads as 32 bytes
       assert.strictEqual(yield* Abi.decode(three, MKR), MKR);
       // a word of 32 bytes inside: what is no text reads as the bytes, which is how they differ
-      const words = Abi.oneOf(Abi.array(Abi.bytes32), Abi.string);
+      const words = Abi.oneOf([Abi.array(Abi.bytes32), Abi.string]);
       const pairs = encodeAbiParameters([{ type: "bytes32[]" }], [[MKR]]);
       assert.deepStrictEqual(yield* Abi.decode(words, pairs), [MKR]);
     }),
@@ -52,8 +52,8 @@ describe("Abi.oneOf", () => {
 
   it.effect("fails as the last of its types does, when none fits", () =>
     Effect.gen(function* () {
-      const failed = yield* Effect.flip(Abi.decode(Abi.oneOf(Abi.string, Abi.bool), MKR));
-      assert.instanceOf(failed, AbiError.AbiError);
+      const failed = yield* Effect.flip(Abi.decode(Abi.oneOf([Abi.string, Abi.bool]), MKR));
+      assert.instanceOf(failed, Abi.Error);
       assert.include(failed.message, "is not bool");
       // what the last says, as the type of the last alone says it
       const alone = yield* Effect.flip(Abi.decode(Abi.bool, MKR));
@@ -74,9 +74,9 @@ describe("Abi.oneOf", () => {
       );
       // the first refuses what it cannot write: the next is not tried
       const refused = yield* Effect.flip(
-        Abi.encode(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes32), MKR as never),
+        Abi.encode(Abi.oneOf([Abi.array(Abi.uint8), Abi.bytes32]), MKR as never),
       );
-      assert.instanceOf(refused, AbiError.AbiError);
+      assert.instanceOf(refused, Abi.Error);
     }),
   );
 
@@ -109,14 +109,14 @@ describe("Abi.oneOf", () => {
       const string = encodeAbiParameters([{ type: "string" }], ["MKR"]);
       // each of these would read the offset of a string as their value: 0x…20, 32n, 0x…0020
       for (const hiding of [
-        Abi.oneOf(Abi.bytes32, Abi.string),
-        Abi.oneOf(Abi.uint256, Abi.string),
-        Abi.oneOf(Abi.address, Abi.string),
-        Abi.oneOf(Abi.string, Abi.bytes32, Abi.uint256),
+        Abi.oneOf([Abi.bytes32, Abi.string]),
+        Abi.oneOf([Abi.uint256, Abi.string]),
+        Abi.oneOf([Abi.address, Abi.string]),
+        Abi.oneOf([Abi.string, Abi.bytes32, Abi.uint256]),
         // two static types, though a bool refuses most words
-        Abi.oneOf(Abi.bool, Abi.uint256),
+        Abi.oneOf([Abi.bool, Abi.uint256]),
         // an Abi.oneOf with a static type of its own counts as static
-        Abi.oneOf(Abi.oneOf(Abi.string, Abi.bytes32), Abi.bytes),
+        Abi.oneOf([Abi.oneOf([Abi.string, Abi.bytes32]), Abi.bytes]),
       ]) {
         assert.strictEqual(layoutOf(hiding as Abi.Type<unknown>).kind, "invalid");
         const failed = yield* Effect.flip(Abi.decode(hiding as Abi.Type<unknown>, string));
@@ -124,12 +124,12 @@ describe("Abi.oneOf", () => {
         assert.include(failed.message, "Put the dynamic types first");
       }
       // the dynamic types first: what viem reads
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.bytes32), string), "MKR");
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf([Abi.string, Abi.bytes32]), string), "MKR");
       // a nested Abi.oneOf whose types are all dynamic is dynamic, and one last may be static
-      const nested = Abi.oneOf(
-        Abi.oneOf(Abi.string, Abi.bytes),
-        Abi.oneOf(Abi.string, Abi.bytes32),
-      );
+      const nested = Abi.oneOf([
+        Abi.oneOf([Abi.string, Abi.bytes]),
+        Abi.oneOf([Abi.string, Abi.bytes32]),
+      ]);
       assert.strictEqual(yield* Abi.decode(nested, string), "MKR");
       assert.strictEqual(yield* Abi.decode(nested, MKR), MKR);
     }),
@@ -151,7 +151,7 @@ describe("Abi.oneOf", () => {
         ...Array.from({ length: length - 1 }, () => word(1)),
         word(256),
       ].join("")}` as Hex.Hex;
-      const hostile = Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes32));
+      const hostile = Abi.array(Abi.oneOf([Abi.array(Abi.uint8), Abi.bytes32]));
       const failed = yield* Effect.flip(Abi.decode(hostile, data));
       assert.include(failed.message, "read again and again");
       // 1,000 texts in 32 bytes, each tried as a string first, still decode
@@ -167,12 +167,12 @@ describe("Abi.oneOf", () => {
       // the doc's example: 64 points at "hello", so it reads as a string
       const data = encodeAbiParameters([{ type: "uint256" }, { type: "string" }], [64n, "hello"]);
       assert.deepStrictEqual(
-        yield* Abi.decode([Abi.oneOf(Abi.string, Abi.uint256), Abi.string], data),
+        yield* Abi.decode([Abi.oneOf([Abi.string, Abi.uint256]), Abi.string], data),
         ["hello", "hello"],
       );
       // alone, the word is no offset that fits: it reads as the second
       const alone = encodeAbiParameters([{ type: "uint256" }], [64n]);
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.uint256), alone), 64n);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf([Abi.string, Abi.uint256]), alone), 64n);
     }),
   );
 
@@ -188,7 +188,7 @@ describe("Abi.oneOf", () => {
       );
       const long = encodeAbiParameters([{ type: "string" }], ["USDC"]);
       // the string reads "USDC", its own refusal follows: the bytes are not tried
-      const failed = yield* Effect.flip(Abi.decode(Abi.oneOf(short, Abi.bytes), long));
+      const failed = yield* Effect.flip(Abi.decode(Abi.oneOf([short, Abi.bytes]), long));
       assert.instanceOf(failed, Over);
     }),
   );
@@ -196,7 +196,7 @@ describe("Abi.oneOf", () => {
   it.effect("in a struct, a tuple or an array of fixed length, is laid out as its first", () =>
     Effect.gen(function* () {
       // dynamic shapes read in their places
-      const Pair = Abi.struct({ ticker: Abi.oneOf(Abi.string, Abi.bytes), amount: Abi.uint256 });
+      const Pair = Abi.struct({ ticker: Abi.oneOf([Abi.string, Abi.bytes]), amount: Abi.uint256 });
       const pair = encodeAbiParameters(
         [{ type: "tuple", components: [{ type: "string" }, { type: "uint256" }] }],
         [["USDC", 9n]],
@@ -214,7 +214,7 @@ describe("Abi.oneOf", () => {
       // the same in an array of fixed length
       const pair32 = encodeAbiParameters([{ type: "bytes32[2]" }], [[MKR, MKR]]);
       const fixed = yield* Effect.flip(Abi.decode(Abi.array(text, 2), pair32));
-      assert.instanceOf(fixed, AbiError.AbiError);
+      assert.instanceOf(fixed, Abi.Error);
       assert.deepStrictEqual(yield* Abi.decode(Ticker, pair), { ticker: "USDC", amount: 9n });
     }),
   );
@@ -222,28 +222,28 @@ describe("Abi.oneOf", () => {
   it.effect("a lone word reads as its last, static type: an offset must lead past its head", () =>
     Effect.gen(function* () {
       const zero = `0x${"00".repeat(32)}` as Hex.Hex;
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.uint256), zero), 0n);
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.bytes32), zero), zero);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf([Abi.string, Abi.uint256]), zero), 0n);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf([Abi.string, Abi.bytes32]), zero), zero);
       const address = `0x${"00".repeat(20)}` as Address.Address;
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.bytes, Abi.address), zero), address);
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf([Abi.bytes, Abi.address]), zero), address);
       assert.strictEqual(
-        yield* Abi.decode(Abi.oneOf(Abi.array(Abi.uint256), Abi.address), zero),
+        yield* Abi.decode(Abi.oneOf([Abi.array(Abi.uint256), Abi.address]), zero),
         address,
       );
       // a real empty string leads past its head: still a string
       const empty = encodeAbiParameters([{ type: "string" }], [""]);
-      assert.strictEqual(yield* Abi.decode(Abi.oneOf(Abi.string, Abi.uint256), empty), "");
+      assert.strictEqual(yield* Abi.decode(Abi.oneOf([Abi.string, Abi.uint256]), empty), "");
       // two words of zeros as two items of a fixed array: the array's offset is 0, and each
       // item's word is then read as its own zero offset, so each reads as 32 bytes
       const two = `0x${"00".repeat(64)}` as Hex.Hex;
       assert.deepStrictEqual(
-        yield* Abi.decode(Abi.array(Abi.oneOf(Abi.string, Abi.bytes32), 2), two),
+        yield* Abi.decode(Abi.array(Abi.oneOf([Abi.string, Abi.bytes32]), 2), two),
         [zero, zero],
       );
       // a struct of (0, 9): its offset 0 makes the struct start at the word of zeros, whose
       // field reads as 32 bytes, and 9 as the amount
       const Ticker = Abi.struct({
-        ticker: Abi.oneOf(Abi.string, Abi.bytes32),
+        ticker: Abi.oneOf([Abi.string, Abi.bytes32]),
         amount: Abi.uint256,
       });
       const nine = encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [zero, 9n]);
@@ -258,7 +258,7 @@ describe("Abi.oneOf", () => {
       // item's length, 32, and bytes, 1, and so on into the items after
       const item = `0x${"00".repeat(31)}01` as Hex.Hex;
       const data = encodeAbiParameters([{ type: "bytes[]" }], [Array(20).fill(item)]);
-      const read = yield* Abi.decode(Abi.array(Abi.oneOf(Abi.array(Abi.uint8), Abi.bytes)), data);
+      const read = yield* Abi.decode(Abi.array(Abi.oneOf([Abi.array(Abi.uint8), Abi.bytes])), data);
       assert.strictEqual(read.length, 20);
       assert.deepStrictEqual(
         read[0],
@@ -274,11 +274,11 @@ describe("Abi.oneOf", () => {
       const big = 2n ** 200n;
       const items = Array.from({ length: 1000 }, () => [big, big, big]);
       const data = encodeAbiParameters([{ type: "uint256[][]" }], [items]);
-      const three = Abi.oneOf(
+      const three = Abi.oneOf([
         Abi.array(Abi.bool),
         Abi.tuple([Abi.uint8, Abi.string]),
         Abi.array(Abi.uint256),
-      );
+      ]);
       const read = yield* Abi.decode(Abi.array(three), data);
       assert.strictEqual(read.length, 1000);
       assert.deepStrictEqual(read[999], [big, big, big]);
@@ -287,12 +287,12 @@ describe("Abi.oneOf", () => {
 
   it.effect("refuses types that take different room among the values around them", () =>
     Effect.gen(function* () {
-      const wide = Abi.oneOf(Abi.uint256, Abi.tuple([Abi.uint256, Abi.uint256]));
+      const wide = Abi.oneOf([Abi.uint256, Abi.tuple([Abi.uint256, Abi.uint256])]);
       assert.strictEqual(layoutOf(wide).kind, "invalid");
       const failed = yield* Effect.flip(Abi.encode(wide, 1n));
       assert.include(failed.message, "take the same room");
       // a type that is none is refused as everywhere
-      const none = Abi.oneOf(Abi.uint256, {} as never);
+      const none = Abi.oneOf([Abi.uint256, {} as never]);
       assert.strictEqual(layoutOf(none).kind, "invalid");
     }),
   );
@@ -302,7 +302,7 @@ describe("Abi.oneOf", () => {
     assert.isTrue(Schema.is(schema)("MKR"));
     assert.isFalse(Schema.is(schema)(1));
     // two types whose Schemas differ: the first's is the one
-    const either = Abi.schema(Abi.oneOf(Abi.string, Abi.uint256));
+    const either = Abi.schema(Abi.oneOf([Abi.string, Abi.uint256]));
     assert.isTrue(Schema.is(either)("text"));
     assert.isFalse(Schema.is(either)(1n));
     assert.isTrue(Schema.is(Abi.schema(Abi.uint256))(1n));
@@ -310,7 +310,7 @@ describe("Abi.oneOf", () => {
 
   it("is typed by the union of its types", () => {
     expectTypeOf(text).toEqualTypeOf<Abi.Type<string, never>>();
-    const either = Abi.oneOf(Abi.string, Abi.uint256);
+    const either = Abi.oneOf([Abi.string, Abi.uint256]);
     expectTypeOf(either).toEqualTypeOf<Abi.Type<string | bigint, never>>();
     class Over extends Error {}
     const failing = Abi.uint8.pipe(
@@ -319,7 +319,7 @@ describe("Abi.oneOf", () => {
         encode: (value: number) => Result.succeed(value),
       }),
     );
-    expectTypeOf(Abi.oneOf(Abi.array(Abi.uint8), failing)).toEqualTypeOf<
+    expectTypeOf(Abi.oneOf([Abi.array(Abi.uint8), failing])).toEqualTypeOf<
       Abi.Type<number | ReadonlyArray<number>, Over>
     >();
   });

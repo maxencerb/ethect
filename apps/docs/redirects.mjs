@@ -22,6 +22,14 @@ export const redirects = {
   "guides/walletconnect-wallet": "walletconnect/guides/wallet",
   "guides/wallets": "rpc/guides/wallets",
   "guides/write-contract": "guides/transactions",
+  "reference/delegation/of": "reference/delegation/get",
+  "reference/erc4337/user-operation/refused": "reference/erc4337/user-operation/reason-of",
+  "reference/err/is": "reference/err/is-err",
+  "reference/errors/abi-error": "reference/abi/error",
+  "reference/ev/is": "reference/ev/is-ev",
+  "reference/fn/decode": "reference/fn/decode-output",
+  "reference/fn/encode": "reference/fn/encode-call",
+  "reference/fn/is": "reference/fn/is-fn",
 };
 
 /** @param {URL} file */

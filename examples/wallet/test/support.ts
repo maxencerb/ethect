@@ -145,7 +145,7 @@ export const test = pageTest(WALLET)
         };
         const program = ManagedRuntime.make(
           WalletConnect.onRelay({ metadata: { ...metadata, ...of }, chains }).pipe(
-            Layer.provide(Relay.webSocket({ url: RELAY })),
+            Layer.provide(Relay.webSocket(RELAY)),
             Layer.provide(KeyValueStore.layerMemory),
             Layer.provide(
               Layer.succeed(Transport.WebSocketConstructor)(

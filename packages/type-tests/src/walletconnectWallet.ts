@@ -1,13 +1,5 @@
 /** A wallet on WalletConnect as an application writes it: its layers, a proposal, a request. */
-import {
-  type AbiError,
-  type Address,
-  type Call,
-  type Hex,
-  Signer,
-  Transport,
-  type Tx,
-} from "@ethect/core";
+import { Abi, type Address, type Call, type Hex, Signer, Transport, type Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -115,7 +107,7 @@ expectType<
       | Tx.Reverted<never>
       | Tx.Unsupported
       | Signer.Error
-      | AbiError.AbiError
+      | Abi.Error
       | Transport.Error
       | Transport.UnknownChain,
       Transport.Chains

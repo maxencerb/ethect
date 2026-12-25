@@ -69,8 +69,13 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
         yield* Anvil.setCode(PAYER, "0x");
         yield* Anvil.mine();
         assert.strictEqual(yield* run.ended, 1, run.output());
-        // The transaction succeeded: only its effects tell.
-        assert.include(run.output(), "? 0.5 ETH to bob.eth");
+        // The transaction succeeded, and ran nothing: the wait says so.
+        assert.include(run.output(), "None of the calls ran");
+        yield* paidNobody(before);
+        // The same command finds its receipt: only what it did tells.
+        const second = yield* payroll.start();
+        assert.strictEqual(yield* second.ended, 1, second.output());
+        assert.include(second.output(), "? 0.5 ETH to bob.eth");
         assert.deepStrictEqual(payroll.record().paid.doubts, [2, 3, 4]);
         yield* paidNobody(before);
       }),

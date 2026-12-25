@@ -15,7 +15,7 @@ const account = Stream.fromEffect(Signer.address).pipe(
 );
 
 /** Without the relay an answer is kept, and "Done" does not mean that the app knows. */
-const away = Stream.map(Relay.state, ({ _tag }) => _tag === "Away");
+const away = Stream.map(Relay.changes, ({ _tag }) => _tag === "Away");
 
 export function Home({ run }: { readonly run: Run }) {
   const address = useStream<Address.Address | undefined>(run, account, undefined);

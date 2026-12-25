@@ -218,7 +218,7 @@ const Mainnet = Transport.layer(
   have signed and sent it: see
   [what is given to a second node](/reference/transport/fallback/#what-is-given-to-a-second-node).
 - **Two more ways.** `Transport.weighted` shares the requests between the nodes, and
-  `Transport.custom` sends each request where a function says.
+  `Transport.routed` sends each request where a function says.
 
 An app on several chains gives them all at once, with
 [`Transport.chains`](/reference/transport/chains/): see [Several chains](/guides/multi-chain/).

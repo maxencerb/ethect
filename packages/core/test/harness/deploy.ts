@@ -17,6 +17,6 @@ export const deploy = (
 ) =>
   Effect.gen(function* () {
     const [from] = yield* Eth.accounts();
-    const data = Hex.concat(contract.creation, ...args.map(word));
+    const data = Hex.concat([contract.creation, ...args.map(word)]);
     return (yield* Eth.sendTransactionSync({ from: from!, data })).contractAddress!;
   });

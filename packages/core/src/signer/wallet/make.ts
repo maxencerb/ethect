@@ -73,7 +73,7 @@ export const make = (
     const capabilities = yield* Capabilities.make(
       provider,
       wallet,
-      options.capabilitiesRequestTimeout ?? "3 seconds",
+      options.capabilitiesTimeout ?? "3 seconds",
     );
     return {
       signer: { accounts, ...Signing.messages(wallet, prompt) },

@@ -262,7 +262,7 @@ describe("Fn.optional", () => {
         Option.none(),
       );
       // and as bytes a program has
-      assert.deepStrictEqual(yield* Fn.decode(optional, "0x"), Option.none());
+      assert.deepStrictEqual(yield* Fn.decodeOutput(optional, "0x"), Option.none());
     }),
   );
 

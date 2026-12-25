@@ -1,6 +1,6 @@
 import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schedule, Stream } from "effect";
-import { type AbiError, Block, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
+import { Abi, Block, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { cases } from "../harness/night.ts";
 import * as Gateway from "./gateway.ts";
@@ -172,11 +172,7 @@ describe("retry, over a node that goes away and comes back while blocks and reor
 });
 
 describe("retry", () => {
-  type Any = Stream.Stream<
-    unknown,
-    Transport.Error | Ev.Replaced | AbiError.AbiError,
-    Transport.Transport
-  >;
+  type Any = Stream.Stream<unknown, Transport.Error | Ev.Replaced | Abi.Error, Transport.Transport>;
   const streams: ReadonlyArray<{ readonly name: string; readonly stream: Any }> = [
     { name: "Block.watch", stream: Block.watch },
     { name: "Ev.pages", stream: Ev.pages(Transfer, { fromBlock: 0n }) },

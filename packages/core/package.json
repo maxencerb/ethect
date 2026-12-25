@@ -63,7 +63,6 @@
     "./Chain": "./dist/chain/Chain.mjs",
     "./Eip1193": "./dist/transport/Eip1193.mjs",
     "./Transport": "./dist/transport/Transport.mjs",
-    "./AbiError": "./dist/errors/AbiError.mjs",
     "./CodecError": "./dist/errors/CodecError.mjs",
     "./RpcError": "./dist/errors/RpcError.mjs",
     "./TransportError": "./dist/errors/TransportError.mjs",

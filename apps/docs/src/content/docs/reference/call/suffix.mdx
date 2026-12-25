@@ -75,7 +75,7 @@ alone.
 ## attribution
 
 `Call.attribution(codes)` writes the suffix of one or several codes:
-`Effect<Hex.Hex, AbiError.AbiError>`.
+`Effect<Hex.Hex, Abi.Error>`.
 
 ```ts
 import { Call } from "@ethect/core";
@@ -91,7 +91,7 @@ const suffix = Call.attribution(["my-app", "my-platform"]);
 | the schema, always `0` | 1 | `00` |
 | the marker | 16 | `80218021802180218021802180218021` |
 
-It fails with an [`AbiError`](/reference/errors/abi-error/) when there is no code, when a code
+It fails with an [`AbiError`](/reference/abi/error/) when there is no code, when a code
 is empty or holds a comma or a character that is not printable ASCII, and when the codes take
 more than 255 characters.
 

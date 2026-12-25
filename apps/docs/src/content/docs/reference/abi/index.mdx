@@ -50,7 +50,7 @@ const program = Effect.gen(function* () {
 | [`Abi.tuple(items)`](/reference/abi/tuple/) | function | Unnamed components, as a readonly tuple. |
 | [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
 | [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
-| [`Abi.oneOf(first, ...more)`](/reference/abi/one-of/) | function | One value, several encodings: decodes with the first of its types the bytes fit, encodes with the first. |
+| [`Abi.oneOf([first, ...more])`](/reference/abi/one-of/) | function | One value, several encodings: decodes with the first of its types the bytes fit, encodes with the first. |
 | [`Abi.indexed(type, stored?)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. A reference type is stored as its hash. |
 | [`Abi.map({ decode, encode })`](#abimap) | function | A type of your own, stored as another type is, by two plain functions. |
 | [`Abi.mapOrFail({ decode, encode })`](#abimaporfail) | function | The same, for a conversion that can refuse a value: each function gives a `Result`, and the type fails with its error. |
@@ -71,7 +71,7 @@ const program = Effect.gen(function* () {
 | [`Abi.Value`](#a-type-is-a-codec) | type | The plain value the ABI stores, which every type encodes to: a `bigint`, a `boolean`, a `string`, or a list or an object of them. |
 | [`Abi.Fields`](/reference/abi/struct/#fields) | type | Types by name: the fields of a struct, an event or an error. |
 
-Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value, and
+Encoding and decoding fail with an [`AbiError`](/reference/abi/error/), as a value, and
 a type of your own made with `Abi.mapOrFail` with its own error beside it. Nothing here asks a
 node, and nothing here throws, except a function of your own that throws inside one of the three
 that give a `Result`, as [`Abi.encodeResult`](/reference/abi/encode/#encoderesult) does.
@@ -149,7 +149,7 @@ const program = Effect.gen(function* () {
 ```
 
 - **The stored type still checks.** An amount of `-1` fails to encode with an
-  [`AbiError`](/reference/errors/abi-error/): `-1000000` is not a `uint256`.
+  [`AbiError`](/reference/abi/error/): `-1000000` is not a `uint256`.
 - **A function that throws is a defect.** As everywhere in Effect, the effect that encodes or
   decodes dies with what was thrown: it does not fail with an `AbiError`. A conversion that
   can refuse a value is `Abi.mapOrFail`.
@@ -210,7 +210,7 @@ const quote = Fn.view<[fee: _]>()("quote", {
   outputs: Abi.uint256,
 });
 
-const data = Fn.encode(quote(120)); // Effect<Hex, AbiError | OverHundred>
+const data = Fn.encodeCall(quote(120)); // Effect<Hex, AbiError | OverHundred>
 
 const read = (pool: Address.Address) =>
   quote(120)

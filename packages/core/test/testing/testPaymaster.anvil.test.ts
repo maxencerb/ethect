@@ -76,7 +76,7 @@ anvil("TestPaymaster", (it) => {
         const pay = giving(token, yield* Signer.address);
         const error = yield* Effect.flip(Tx.send(pay));
         assert(error._tag === "SignerError");
-        const { reason, message } = Option.getOrThrow(UserOperation.refused(error));
+        const { reason, message } = Option.getOrThrow(UserOperation.reasonOf(error));
         assert.strictEqual(reason._tag, "Paymaster");
         assert.strictEqual(
           message,

@@ -27,7 +27,7 @@ const signIn = (nonce: string) =>
 
 // On the server. Built once, for its whole life: the nonces are kept in it.
 const server = ManagedRuntime.make(
-  Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)),
+  Layer.merge(Siwe.Nonces.memory(), Transport.layer(mainnet)),
 );
 // Before the user signs, and after.
 const giveNonce = () => server.runPromise(Siwe.nonce);
@@ -74,7 +74,7 @@ yourself.
 | [`Siwe.connect(wallet, fields)`](/reference/siwe/connect/) | function | The same, in the prompt that connects the wallet. |
 | [`Siwe.nonce`](/reference/siwe/nonces/) | effect | A nonce for one sign-in. |
 | [`Siwe.verify(signed, expected)`](/reference/siwe/verify/) | function | Checks a sign-in, and gives its message. |
-| [`Siwe.noncesInMemory(options?)`](/reference/siwe/nonces/#noncesinmemory) | layer | Nonces in the memory of the process. |
+| [`Siwe.Nonces.memory(options?)`](/reference/siwe/nonces/#noncesmemory) | layer | Nonces in the memory of the process. |
 | [`Siwe.Nonces`](/reference/siwe/nonces/#nonces) | service | Where a server keeps its nonces. |
 | [`Siwe.make(fields)`](/reference/siwe/make/) | function | Fields to a message. |
 | [`Siwe.parse(text)`](/reference/siwe/parse/) | function | A text to its fields. |

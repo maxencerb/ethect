@@ -17,7 +17,6 @@ import {
 } from "viem";
 import {
   Abi,
-  AbiError,
   type Address,
   Call,
   Contract,
@@ -55,14 +54,14 @@ const standards: ReadonlyArray<
 const functionsOf = (contract: Contract.Any): ReadonlyMap<string, Fn.Any> =>
   new Map(
     Object.values(contract)
-      .filter(Fn.is)
+      .filter(Fn.isFn)
       .map((one) => [one.signature, one]),
   );
 
 const eventsOf = (contract: Contract.Any) =>
   new Map(
     Object.values(contract)
-      .filter(Ev.is)
+      .filter(Ev.isEv)
       .map((event) => [eventOf(event)!.signature, eventOf(event)!]),
   );
 
@@ -92,12 +91,12 @@ describe.each(standards)("%s", (_, standard, viem, signatures) => {
       assert.isFalse(key in standard, key);
     }
     for (const [key, one] of Object.entries(standard)) {
-      assert.isTrue(Fn.is(one) || isOverloaded(one) || Ev.is(one) || Err.is(one), key);
+      assert.isTrue(Fn.isFn(one) || isOverloaded(one) || Ev.isEv(one) || Err.isErr(one), key);
     }
   });
 
   it("declares no error", () => {
-    assert.deepStrictEqual(Object.values(standard).filter(Err.is), []);
+    assert.deepStrictEqual(Object.values(standard).filter(Err.isErr), []);
     for (const fn of functions.values()) assert.deepStrictEqual(fn["~@ethect/core/Fn"].errors, []);
   });
 
@@ -123,14 +122,14 @@ describe.each(standards)("%s", (_, standard, viem, signatures) => {
         assert.strictEqual(data.fn, fn);
         assert.deepStrictEqual(data.args, args);
         assert.strictEqual(
-          yield* Fn.encode(data),
+          yield* Fn.encodeCall(data),
           encodeFunctionData({ abi: [item], args } as never),
           fn.signature,
         );
         const [result] = item.outputs.map((output) => sample(output.type));
         assert.isBelow(item.outputs.length, 2);
         const returned = encodeFunctionResult({ abi: [item], result } as never);
-        assert.deepStrictEqual(yield* Fn.decode(fn, returned), result, fn.signature);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(fn, returned), result, fn.signature);
       }
     }),
   );
@@ -150,7 +149,7 @@ describe.each(standards)("%s", (_, standard, viem, signatures) => {
   it("decodes each event from the log viem encodes", () => {
     for (const item of only(viem, "event")) {
       const event = Object.values(standard)
-        .filter(Ev.is)
+        .filter(Ev.isEv)
         .find((one) => eventOf(one)!.signature === toEventSignature(item))!;
       const args = Object.fromEntries(
         item.inputs.map((input) => [input.name!, sample(input.type)]),
@@ -187,11 +186,11 @@ describe.each(standards)("%s", (_, standard, viem, signatures) => {
     // under each key, the same kind on either side: a name that several functions share is no function
     for (const [key, one] of Object.entries(standard)) {
       const other = Parsed[key];
-      assert.strictEqual(Fn.is(one), Fn.is(other), key);
+      assert.strictEqual(Fn.isFn(one), Fn.isFn(other), key);
       assert.strictEqual(isOverloaded(one), isOverloaded(other), key);
-      assert.strictEqual(Ev.is(one), Ev.is(other), key);
+      assert.strictEqual(Ev.isEv(one), Ev.isEv(other), key);
     }
-    for (const [name, event] of Object.entries(standard).filter(([, one]) => Ev.is(one))) {
+    for (const [name, event] of Object.entries(standard).filter(([, one]) => Ev.isEv(one))) {
       const [mine, other] = [eventOf(event)!, eventOf(Parsed[name])!];
       assert.strictEqual(mine.signature, other.signature);
       assert.strictEqual(mine.topic, other.topic);
@@ -199,13 +198,13 @@ describe.each(standards)("%s", (_, standard, viem, signatures) => {
       assert.deepStrictEqual(mine.indexed.names, other.indexed.names, name);
       assert.deepStrictEqual(mine.data.names, other.data.names, name);
     }
-    assert.deepStrictEqual(Object.values(Parsed).filter(Err.is), []);
+    assert.deepStrictEqual(Object.values(Parsed).filter(Err.isErr), []);
   });
 
   it("has each definition under its name, and a function also under its signature", () => {
     for (const [key, one] of Object.entries(standard)) {
-      if (Fn.is(one)) assert.include([one.name, one.signature], key);
-      else if (Ev.is(one)) assert.strictEqual(eventOf(one)!.name, key);
+      if (Fn.isFn(one)) assert.include([one.name, one.signature], key);
+      else if (Ev.isEv(one)) assert.strictEqual(eventOf(one)!.name, key);
       else assert.strictEqual(one.name, key);
     }
   });
@@ -267,7 +266,7 @@ describe("where the EIPs and viem's ABIs differ", () => {
         "ERC1155MissingApprovalForAll",
       ],
     );
-    assert.deepStrictEqual(Object.values(Erc1155).filter(Err.is), []);
+    assert.deepStrictEqual(Object.values(Erc1155).filter(Err.isErr), []);
   });
 
   it("ERC-4626: `Deposit` names the owner of the shares", () => {
@@ -293,7 +292,7 @@ describe("Erc4626", () => {
     assert.instanceOf(moved, Erc20.Transfer);
     assert.lengthOf([...functionsOf(Erc4626).keys()], 9 + 16);
     assert.sameMembers(
-      Object.keys(Erc4626).filter((key) => Ev.is(Erc4626[key as keyof typeof Erc4626])),
+      Object.keys(Erc4626).filter((key) => Ev.isEv(Erc4626[key as keyof typeof Erc4626])),
       ["Transfer", "Approval", "Deposit", "Withdraw"],
     );
     assert.lengthOf(Object.keys(Erc4626), 9 + 16 + 4);
@@ -337,14 +336,14 @@ describe("Erc721", () => {
   it("has `safeTransferFrom` as one name for two functions, each under its signature", () => {
     assert.strictEqual(Erc721.safeTransferFrom.name, "safeTransferFrom");
     assert.isUndefined(Erc721.safeTransferFrom.signature);
-    assert.isFalse(Fn.is(Erc721.safeTransferFrom));
+    assert.isFalse(Fn.isFn(Erc721.safeTransferFrom));
     // nothing of its own is enumerable: it reads as the function it is
     assert.deepStrictEqual(Object.keys(Erc721.safeTransferFrom), []);
     assert.strictEqual(Erc721[three].signature, three);
     assert.strictEqual(Erc721[four].signature, four);
     assert.strictEqual(Erc721[three].length, 3);
     assert.strictEqual(Erc721[four].length, 4);
-    assert.isTrue(Fn.is(Erc721[three]) && Fn.is(Erc721[four]));
+    assert.isTrue(Fn.isFn(Erc721[three]) && Fn.isFn(Erc721[four]));
   });
 
   it.effect("picks the one of `safeTransferFrom` that its arguments say", () =>
@@ -365,8 +364,8 @@ describe("Erc721", () => {
         );
         return encodeFunctionData({ abi: [item!], args } as never);
       };
-      assert.strictEqual(yield* Fn.encode(withoutData), theirs(withoutData.args));
-      assert.strictEqual(yield* Fn.encode(withData), theirs(withData.args));
+      assert.strictEqual(yield* Fn.encodeCall(withoutData), theirs(withoutData.args));
+      assert.strictEqual(yield* Fn.encodeCall(withData), theirs(withData.args));
     }),
   );
 
@@ -416,11 +415,11 @@ describe("Erc1155", () => {
     Effect.gen(function* () {
       const answers = new Map([
         [
-          (yield* Fn.encode(Erc1155.balanceOf(alice, 1n))) as string,
+          (yield* Fn.encodeCall(Erc1155.balanceOf(alice, 1n))) as string,
           encodeFunctionResult({ abi: erc1155Abi, functionName: "balanceOf", result: 3n }),
         ],
         [
-          yield* Fn.encode(Erc1155.balanceOfBatch([alice, bob], [1n, 2n])),
+          yield* Fn.encodeCall(Erc1155.balanceOfBatch([alice, bob], [1n, 2n])),
           encodeFunctionResult({
             abi: erc1155Abi,
             functionName: "balanceOfBatch",
@@ -428,7 +427,7 @@ describe("Erc1155", () => {
           }),
         ],
         [
-          yield* Fn.encode(Erc1155.uri(1n)),
+          yield* Fn.encodeCall(Erc1155.uri(1n)),
           encodeFunctionResult({ abi: erc1155Abi, functionName: "uri", result: "ipfs://1" }),
         ],
       ]);
@@ -476,7 +475,7 @@ describe("Contract.extend, of a standard", () => {
       Parsed.ERC20InsufficientBalance,
     ]);
     // the standard is left as it is
-    assert.deepStrictEqual(Object.values(Erc20).filter(Err.is), []);
+    assert.deepStrictEqual(Object.values(Erc20).filter(Err.isErr), []);
     assert.deepStrictEqual(Erc20.balanceOf["~@ethect/core/Fn"].errors, []);
     assert.isFalse("permit" in Erc20);
   });
@@ -495,7 +494,7 @@ describe("Contract.extend, of a standard", () => {
     // what it gives is a contract, extended as any other
     const More = Contract.extend(Market, Abi.parse(["error Paused()"]));
     assert.deepStrictEqual(
-      Object.keys(More).filter((key) => Err.is(More[key as keyof typeof More])),
+      Object.keys(More).filter((key) => Err.isErr(More[key as keyof typeof More])),
       ["Paused"],
     );
     assert.notStrictEqual(More.deposit, Erc4626.deposit);
@@ -550,15 +549,15 @@ describe("Contract.extend, of a standard", () => {
         Abi.parse(["function transfer(address to, uint256 value)"]),
       );
       assert.strictEqual(Usdt.transfer.signature, Erc20.transfer.signature);
-      assert.isUndefined(yield* Fn.decode(Usdt.transfer, "0x"));
+      assert.isUndefined(yield* Fn.decodeOutput(Usdt.transfer, "0x"));
       // which the standard's cannot read: it waits for a `bool`, and an address with no code
       // answers the same. Only `Tx.simulate`, which asks for the code, gives `true`
       for (const fn of [Erc20.transfer, Erc20.approve, Erc20.transferFrom]) {
-        const unread = yield* Effect.flip(Fn.decode(fn, "0x"));
-        assert.instanceOf(unread, AbiError.AbiError);
+        const unread = yield* Effect.flip(Fn.decodeOutput(fn, "0x"));
+        assert.instanceOf(unread, Abi.Error);
       }
       const { data } = yield* Call.encode({ to: TOKEN, data: Usdt.transfer(bob, 1n) });
-      assert.strictEqual(data, yield* Fn.encode(Erc20.transfer(bob, 1n)));
+      assert.strictEqual(data, yield* Fn.encodeCall(Erc20.transfer(bob, 1n)));
     }),
   );
 
@@ -587,9 +586,9 @@ describe("Contract.extend, of a standard", () => {
       const Broken = Contract.extend(Erc20, Abi.parse(signatures));
       assert.lengthOf(Object.keys(Broken), Object.keys(Erc20).length + 1);
       const broken = Broken["broken"];
-      assert.isTrue(Fn.is(broken));
-      const failure = yield* Effect.flip(Fn.encode((broken as Fn.Any)(alice)));
-      assert.instanceOf(failure, AbiError.AbiError);
+      assert.isTrue(Fn.isFn(broken));
+      const failure = yield* Effect.flip(Fn.encodeCall((broken as Fn.Any)(alice)));
+      assert.instanceOf(failure, Abi.Error);
       assert.include(failure.message, "adress");
       // the functions of the standard are not touched
       const balanceOf = Broken["balanceOf"] as Fn.Any;

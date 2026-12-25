@@ -45,7 +45,7 @@ export const aggregate = (
       Uint8Array,
       AbiError
     >,
-    (encoded) => Hex.concat(aggregate3, Hex.fromBytes(encoded)),
+    (encoded) => Hex.concat([aggregate3, Hex.fromBytes(encoded)]),
   );
 
 /**

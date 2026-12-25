@@ -30,7 +30,18 @@
  *
  * What goes between tabs is what goes through the relay: sealed messages, and no key.
  */
-import { Clock, Deferred, Effect, Exit, Fiber, Latch, Queue, Scope, Stream } from "effect";
+import {
+  Clock,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import { endOf } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Locks from "./locks.ts";
@@ -53,7 +64,7 @@ type Question =
   | { readonly _tag: "Refresh"; readonly topic: string }
   | { readonly _tag: "Ping" };
 
-/** An error loses its class on its way between two tabs. */
+/** An error loses its class on its way between two tabs, and so does a time. */
 type Problem = { readonly reason: RelayError["reason"]; readonly message: string };
 
 type Standing =
@@ -62,7 +73,11 @@ type Standing =
 
 const standing = (state: State): Standing =>
   state._tag === "Away"
-    ? { ...state, error: { reason: state.error.reason, message: state.error.message } }
+    ? {
+        ...state,
+        since: DateTime.toEpochMillis(state.since),
+        error: { reason: state.error.reason, message: state.error.message },
+      }
     : state;
 
 /**
@@ -178,7 +193,15 @@ export const make = (
     const said = yield* Queue.unbounded<Said>();
     const states = yield* States.make;
     const stand = (state: Standing) =>
-      states.set(state._tag === "Away" ? { ...state, error: new RelayError(state.error) } : state);
+      states.set(
+        state._tag === "Away"
+          ? {
+              ...state,
+              since: DateTime.makeUnsafe(state.since),
+              error: new RelayError(state.error),
+            }
+          : state,
+      );
     const asked = new Map<number, Asked>();
     const inboxes = new Map<string, Set<Inbox.Inbox<Extract<Said, { _tag: "Message" }>>>>();
     let calls = 0;
@@ -531,7 +554,7 @@ export const make = (
           }),
           () => Effect.sync(() => (first = undefined)),
         );
-        yield* Stream.runForEach(relay.state, (state) =>
+        yield* Stream.runForEach(relay.changes, (state) =>
           Effect.sync(() => {
             mine.state = standing(state);
             say({ _tag: "State", state: mine.state });
@@ -561,7 +584,7 @@ export const make = (
     yield* Effect.sleep(ROUNDS).pipe(Effect.andThen(ping), Effect.forever, Effect.forkScoped);
 
     return {
-      state: states.stream,
+      changes: states.stream,
       id: relay.id,
       publish: (message) =>
         Effect.suspend(() => {

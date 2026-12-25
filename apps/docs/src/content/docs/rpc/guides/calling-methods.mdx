@@ -188,18 +188,18 @@ const balanceOf = (token: Address.Address, owner: Address.Address) =>
   Effect.gen(function* () {
     // balanceOf(address): the selector, then the address padded to 32 bytes
     const selector = Hash.keccak256Utf8("balanceOf(address)").slice(0, 10);
-    const data = Hex.concat(
+    const data = Hex.concat([
       selector as Hex.Hex,
       `0x${owner.slice(2).padStart(64, "0")}`,
-    );
+    ]);
     const returned = yield* Eth.call({ to: token, data }, "latest");
     return BigInt(returned); // a uint256
   });
 ```
 
 This works for a function with fixed-size arguments and one number as its result. For
-anything else, let the library encode: [`Fn.encode`](/reference/fn/encode/) builds the
-calldata, and [`Fn.decode`](/reference/fn/decode/) reads the answer.
+anything else, let the library encode: [`Fn.encodeCall`](/reference/fn/encode-call/) builds the
+calldata, and [`Fn.decodeOutput`](/reference/fn/decode-output/) reads the answer.
 
 A [read](/reference/call/read/) of a contract, `yield* Erc20(usdc).balanceOf(me)`, does both,
 merges with the reads beside it, and types a revert: see

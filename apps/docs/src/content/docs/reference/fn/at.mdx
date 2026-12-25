@@ -77,14 +77,14 @@ const pay = (usdc: Address.Address, to: Address.Address, amount: bigint) =>
 ### Without an address
 
 Without `at`, the data stays what it is: the function and its arguments. That is what
-[`Fn.encode`](/reference/fn/encode/) takes.
+[`Fn.encodeCall`](/reference/fn/encode-call/) takes.
 
 ```ts
 import { Fn } from "@ethect/core";
 import { balanceOf } from "@ethect/core/Erc20";
 
 const calldata = (owner: Parameters<typeof balanceOf>[0]) =>
-  Fn.encode(balanceOf(owner));
+  Fn.encodeCall(balanceOf(owner));
 ```
 
 ## Returns

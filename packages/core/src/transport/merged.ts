@@ -1,5 +1,5 @@
 /**
- * A transport made of others, for one chain: what `Transport.custom`, `Transport.fallback`,
+ * A transport made of others, for one chain: what `Transport.routed`, `Transport.fallback`,
  * `Transport.weighted`, `Transport.wrap` and `Transport.wrapSubscriptions` are all written
  * with.
  *
