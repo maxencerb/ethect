@@ -181,6 +181,22 @@
         "vite-plus": "catalog:",
       },
     },
+    "examples/pay": {
+      "name": "@ethect/example-pay",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "examples/portfolio": {
       "name": "@ethect/example-portfolio",
       "version": "0.0.0",
@@ -739,6 +755,8 @@
     "@ethect/example-keeper": ["@ethect/example-keeper@workspace:examples/keeper"],
 
     "@ethect/example-morpho-deposit": ["@ethect/example-morpho-deposit@workspace:examples/morpho-deposit"],
+
+    "@ethect/example-pay": ["@ethect/example-pay@workspace:examples/pay"],
 
     "@ethect/example-portfolio": ["@ethect/example-portfolio@workspace:examples/portfolio"],
 
