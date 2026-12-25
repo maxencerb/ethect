@@ -2,6 +2,7 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { type Address, Eip1193, Hash, Hex, Transport } from "../../src/index.ts";
 import {
+  Anvil,
   type CallFrame,
   Debug,
   Eth,
@@ -283,13 +284,13 @@ anvil("debug: calls and blocks", (it) => {
         enableReturnData: true,
         disableStack: true,
         disableStorage: true,
-        limit: 12,
       });
-      assert.strictEqual(bare.structLogs.length, 12);
+      assert.strictEqual(bare.structLogs.length, storing.length);
       assert.isUndefined(bare.structLogs[8]!.stack);
       assert.isUndefined(bare.structLogs[8]!.storage);
       assert.deepStrictEqual(bare.structLogs[11]!.memory, [Contract.word(7)]);
-      assert.strictEqual(bare.structLogs[11]!.returnData, "0x");
+      // nothing was called, so there is no return data to add
+      assert.isUndefined(bare.structLogs[11]!.returnData);
 
       const frame = yield* Debug.traceCall(request, 1n, {
         tracer: "callTracer",
@@ -379,62 +380,58 @@ anvil("debug: calls and blocks", (it) => {
       assert.deepStrictEqual(yield* Debug.traceBlockByNumber("latest", { tracer: opcodes }), [
         { txHash: hash, result: storing },
       ]);
-      // without `--steps-tracing`, anvil keeps no struct logs of what it mined
       assert.deepStrictEqual(yield* Debug.traceBlockByNumber("latest"), [
         { txHash: hash, result: yield* Debug.traceTransaction(hash) },
       ]);
-      assert.deepStrictEqual((yield* Debug.traceTransaction(hash)).structLogs, []);
-      assert.deepStrictEqual(yield* Debug.traceBlockByNumber("earliest"), []);
+      const genesis = yield* Effect.flip(Debug.traceBlockByNumber("earliest"));
+      assert.strictEqual(genesis.message, "genesis is not traceable");
+      yield* Anvil.mine();
+      assert.deepStrictEqual(yield* Debug.traceBlockByNumber("latest"), []);
     }),
   );
 });
 
-// anvil records the struct logs of the transactions it mines only when asked to.
-anvil(
-  "debug: struct logs",
-  (it) => {
-    it.effect("traces the opcodes of a mined transaction, alone and in its block", () =>
-      Effect.gen(function* () {
-        const { receipt, hash } = yield* stored;
-        const trace = yield* Debug.traceTransaction(hash);
-        assert.isFalse(trace.failed);
-        assert.strictEqual(BigInt(trace.gas), receipt.gasUsed);
-        assert.strictEqual(trace.returnValue, Contract.word(7));
-        assert.deepStrictEqual(
-          trace.structLogs.map((log) => log.op),
-          storing,
-        );
-        assert.deepStrictEqual(trace.structLogs[8]!.stack, [7n, 7n, 0n]);
-        assert.deepStrictEqual(trace.structLogs[8]!.storage, { [slot]: Contract.word(7) });
-        assert.strictEqual(trace.structLogs[17]!.gas, 0);
+anvil("debug: struct logs", (it) => {
+  it.effect("traces the opcodes of a mined transaction, alone and in its block", () =>
+    Effect.gen(function* () {
+      const { receipt, hash } = yield* stored;
+      const trace = yield* Debug.traceTransaction(hash);
+      assert.isFalse(trace.failed);
+      assert.strictEqual(BigInt(trace.gas), receipt.gasUsed);
+      assert.strictEqual(trace.returnValue, Contract.word(7));
+      assert.deepStrictEqual(
+        trace.structLogs.map((log) => log.op),
+        storing,
+      );
+      assert.deepStrictEqual(trace.structLogs[8]!.stack, [7n, 7n, 0n]);
+      assert.deepStrictEqual(trace.structLogs[8]!.storage, { [slot]: Contract.word(7) });
+      assert.strictEqual(trace.structLogs[17]!.gas, 0);
 
-        const withMemory = yield* Debug.traceTransaction(hash, {
-          enableMemory: true,
-          enableReturnData: true,
-          debug: false,
-        });
-        assert.deepStrictEqual(withMemory.structLogs[17]!.memory, [Contract.word(7)]);
-        const limited = yield* Debug.traceTransaction(hash, { limit: 3, disableStack: true });
-        assert.deepStrictEqual(
+      const withMemory = yield* Debug.traceTransaction(hash, {
+        enableMemory: true,
+        enableReturnData: true,
+        debug: false,
+      });
+      assert.deepStrictEqual(withMemory.structLogs[17]!.memory, [Contract.word(7)]);
+      // the limit is a number of bytes, and the log that goes past it is the last
+      const upTo = (limit: number) =>
+        Effect.map(Debug.traceTransaction(hash, { limit, disableStack: true }), (limited) =>
           limited.structLogs.map((log) => [log.pc, log.op, log.stack]),
-          [
-            [0, "CALLDATASIZE", undefined],
-            [1, "PUSH1", undefined],
-            [3, "JUMPI", undefined],
-          ],
         );
+      assert.deepStrictEqual(yield* upTo(1), [[0, "CALLDATASIZE", undefined]]);
+      assert.deepStrictEqual(yield* upTo(100), [
+        [0, "CALLDATASIZE", undefined],
+        [1, "PUSH1", undefined],
+      ]);
+      assert.lengthOf(yield* upTo(0), storing.length);
 
-        const entry = { txHash: hash, result: trace };
-        assert.deepStrictEqual(yield* Debug.traceBlockByNumber("latest"), [entry]);
-        assert.deepStrictEqual(yield* Debug.traceBlockByHash(receipt.blockHash), [entry]);
-        assert.deepStrictEqual(yield* Debug.traceBlock(yield* Debug.getRawBlock("latest")), [
-          entry,
-        ]);
-      }),
-    );
-  },
-  { args: ["--steps-tracing"] },
-);
+      const entry = { txHash: hash, result: trace };
+      assert.deepStrictEqual(yield* Debug.traceBlockByNumber("latest"), [entry]);
+      assert.deepStrictEqual(yield* Debug.traceBlockByHash(receipt.blockHash), [entry]);
+      assert.deepStrictEqual(yield* Debug.traceBlock(yield* Debug.getRawBlock("latest")), [entry]);
+    }),
+  );
+});
 
 describe("debug: types", () => {
   type Traced<Result> = Effect.Effect<Result, Method.Error, Transport.Transport>;
