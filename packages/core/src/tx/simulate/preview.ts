@@ -22,8 +22,16 @@ import * as Hex from "../../primitives/Hex.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import type { Sender } from "../../signer/service.ts";
 import type * as Transport from "../../transport/service.ts";
-import { type TxReverted, TxUnsupported } from "../errors.ts";
-import type { Fails, Given, Preview, PreviewOptions, Reverts, Simulatable } from "../Tx.ts";
+import { TxUnsupported } from "../errors.ts";
+import type {
+  Reverted,
+  Fails,
+  Given,
+  Preview,
+  PreviewOptions,
+  Reverts,
+  Simulatable,
+} from "../Tx.ts";
 import * as Assets from "./assets.ts";
 import { NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import { pack, unpackAll } from "./pack.ts";
@@ -173,7 +181,7 @@ export const preview: <
         ? boolean
         : false
   >,
-  | TxReverted<Reverts<I>>
+  | Reverted<Reverts<I>>
   // what a type of your own in the calls fails with
   | Fails<I>
   | TxUnsupported

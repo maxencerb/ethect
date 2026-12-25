@@ -33,17 +33,19 @@ something does not compile.
 
 ## A program names no node and no key
 
-They come from outside, where it runs. Here `pay` runs on a copy of Ethereum, on your machine:
+They come from outside, where it runs. Here `pay` runs on a copy of Ethereum, on your machine. To try it, make
+[a project](/getting-started/quick-start/#1-make-a-project) for the two files:
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
 import { Address, Signer, Transport } from "@ethect/core";
-import { anvil, mainnet } from "@ethect/core/chains";
+import { anvil } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
 
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
-export const Real = Layer.merge(Key, Transport.layer(mainnet));
-const Copy = Layer.merge(Key, Transport.layer(anvil));
+const Copy = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(anvil),
+);
 
 const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const receipt = await pay(friend, 1_000_000n).pipe(
@@ -53,7 +55,8 @@ const receipt = await pay(friend, 1_000_000n).pipe(
 console.log(receipt.status);
 ```
 
-[Foundry](https://getfoundry.sh) makes the copy. Leave it open in one terminal:
+[Foundry](https://getfoundry.sh) makes the copy. It takes the chain id of `anvil`, 31337, so that nothing can take it for
+Ethereum. Leave it open in one terminal:
 
 ```sh
 anvil --fork-url https://ethereum.reth.rs/rpc --chain-id 31337
@@ -72,8 +75,8 @@ PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 n
 success
 ```
 
-Provide `Real` in place of `Copy`, with a key of yours, and the same line pays 1 USDC on Ethereum. In a page, the wallet of the user takes the
-place of the key.
+On Ethereum itself, `pay.ts` stays as it is. In `main.ts`, write `mainnet` for `anvil`, and the address of somebody you
+know for `friend`: everybody has the key of this one. In a page, the wallet of the user takes the place of the key.
 
 ## Reads leave together
 
@@ -128,4 +131,4 @@ connect, sign and send in a real browser: [here is how they differ](/guides/what
 - [Quick start](/getting-started/quick-start/): a balance on your screen in two minutes
 - [From viem](/getting-started/coming-from-viem/): the name of each function you know
 - [How it works](/concepts/how-it-works/): who is asked what
-- [Examples](/getting-started/examples/): whole apps to run and to copy
+- [Example apps](/getting-started/examples/): whole apps to run and to copy

@@ -1,8 +1,8 @@
 /**
- * The table of "Effect essentials" that says what to provide for each service the compiler
- * names, held to what the compilers say. Each name of a row is read from the page and written as
- * two programs: one without what the row gives, whose error has to end with a line that names it,
- * and one with it, which has to compile.
+ * The part of "Effect basics" that says what to provide for each service the compiler names, held to
+ * what the compilers say. Each name of a row is read from the page and written as two programs: one
+ * without what the row gives, whose error has to end with a line that names it, and one with it,
+ * which has to compile. An item of the list under the table that starts with a name is a row too.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -10,9 +10,10 @@ import { join, resolve } from "node:path";
 const PAGE = "apps/docs/src/content/docs/guides/effect-essentials.mdx";
 /** The section of the page that holds the table. */
 const HEADING = "### The compiler names what is missing";
+/** The page that says what a write that nobody sends fails with. */
+const WRITES = "apps/docs/src/content/docs/reference/fn/view.mdx";
 
 const BEFORE = `import { Effect, ManagedRuntime, type Redacted, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Connection, Erc20, Signer, Transport, Tx, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -20,19 +21,18 @@ import { Eth } from "@ethect/core/rpc";
 
 declare const key: Redacted.Redacted<string>;
 declare const url: string;
+declare const name: string;
 const chain = mainnet;
 const token = Erc20(Address.zero);
 const node = Transport.layer(chain);
-const client = Transport.layer(chain.pipe(Transport.httpClient(url)));
 const runtime = ManagedRuntime.make(node);
-export const unused = [runtime, Stream, Effect, FetchHttpClient, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, token, node, client];
+export const unused = [runtime, Stream, Effect, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, url, name, token, node];
 `;
 
 /** A program that lacks one thing, by what the compiler calls it, and the same with what the page gives. */
 const PROGRAMS: { readonly [name: string]: (given: string | undefined) => string } = {
   Reader: (layer) => run("token.balanceOf(Address.zero)", layer),
   Transport: (layer) => run("Eth.blockNumber()", layer),
-  HttpClient: (layer) => run("token.balanceOf(Address.zero)", "client", layer),
   Subscriptions: (transport) =>
     run(HEADS, transport === undefined ? "node" : `Transport.layer(chain.pipe(${transport}))`),
   Chains: (layer) => run("token.balanceOf(Address.zero).pipe(Transport.on(base))", layer),
@@ -67,31 +67,33 @@ export interface Row {
 }
 
 /** The line the page shows, for this name. */
-const SHOWN = "Transport";
+const SHOWN = "Sender";
 
 const sectionOf = (repoRoot: string): string => {
   const text = readFileSync(join(repoRoot, PAGE), "utf8");
   return text.split(`${HEADING}\n`)[1]?.split(/^#{2,3} /m)[0] ?? "";
 };
 
-/** The line the page shows in a fence of its own, whatever follows `txt` there. */
-const shownIn = (section: string): string => /^```txt.*\n(.*)\n```$/m.exec(section)?.[1] ?? "";
+/** The line the page shows in a fence of its own, whatever follows `text` there. */
+const shownIn = (section: string): string => /^```text.*\n(.*)\n```$/m.exec(section)?.[1] ?? "";
 
-/** The names of the table of the page: a row gives one thing for each name of its first cell. */
+/** `| \`Sender\`, \`Signer\` | \`layer\``, and `- **\`unknown\`** … \`verb\``: names, then the first code after them. */
+const ROW = /^(?:\| |- \*\*)(`\w+`(?:, `\w+`)*)(?: \||\*\*) .*?`([^`]+)`/gm;
+
+/** The names of the page: a row gives one thing for each name of its first cell. */
 export const rows = (repoRoot: string): ReadonlyArray<Row> => {
   const section = sectionOf(repoRoot);
   const line = shownIn(section);
-  return [...section.matchAll(/^\| (`\w+`(?:, `\w+`)*) \| .*?`([^`]+)`/gm)].flatMap(
-    ([, names = "", give = ""]) =>
-      [...names.matchAll(/\w+/g)].map(([name]) => ({
-        name,
-        says: line.replace(SHOWN, name),
-        give,
-      })),
+  return [...section.matchAll(ROW)].flatMap(([, names = "", give = ""]) =>
+    [...names.matchAll(/\w+/g)].map(([name]) => ({
+      name,
+      says: line.replace(SHOWN, name),
+      give,
+    })),
   );
 };
 
-/** What the page says beside its table: a program that has the error, and words that are in it. */
+/** What the pages say beside the table: a program that has the error, and words that are in it. */
 const BESIDE: ReadonlyArray<Row & { readonly program: string }> = [
   {
     name: "OnRuntime",
@@ -101,7 +103,7 @@ const BESIDE: ReadonlyArray<Row & { readonly program: string }> = [
   },
   {
     name: "Unsent",
-    says: "Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator",
+    says: "Type 'Write<…>' must have a '[Symbol.iterator]()' method",
     give: "",
     program: PROGRAMS["unknown"]!(undefined),
   },
@@ -109,9 +111,9 @@ const BESIDE: ReadonlyArray<Row & { readonly program: string }> = [
 
 /** What is wrong with the table itself: a row with no program, a program with no row. */
 export const unmatched = (repoRoot: string, table: ReadonlyArray<Row>): ReadonlyArray<string> => [
-  ...(sectionOf(repoRoot).includes(BESIDE[1]!.says)
+  ...(readFileSync(join(repoRoot, WRITES), "utf8").includes(BESIDE[1]!.says)
     ? []
-    : [`${PAGE} does not say what a write that is not sent fails with`]),
+    : [`${WRITES} does not say what a write that is not sent fails with`]),
   ...(shownIn(sectionOf(repoRoot)).includes(SHOWN)
     ? []
     : [`${PAGE} does not show the line of an error that names ${SHOWN}`]),

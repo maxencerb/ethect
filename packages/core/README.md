@@ -64,7 +64,7 @@ import { mainnet } from "@ethect/core/chains";
 
 // The token at its address.
 const usdc = Erc20(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // whom you pay
 
 const program = Effect.gen(function* () {
   // A read is an effect: `yield*` runs it.

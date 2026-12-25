@@ -4,8 +4,6 @@
  * that the suite has in `programs/` are read from there.
  */
 import { Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import {
   Address,
   Connection,

@@ -8,17 +8,15 @@ import { Files, Trace } from '~/components/docs';
 Pay from a Safe, an account that several people own. A script proposes a payment, the owners sign it, and somebody
 executes it. Days can pass between the three, and no program has to wait.
 
-You need a Safe, the key of one of its owners and a node. The other owners sign in Safe\{Wallet}, or with the same
-script.
+You need [the packages](/getting-started/installation/), a Safe, the key of one of its owners and a node. The other
+owners sign in Safe\{Wallet}, or with the same script.
 
 ## 1. Define
 
 ```ts title="treasury.ts"
 import { Address, Erc20 } from "@ethect/core";
 
-export const TREASURY = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
+export const TREASURY = Address.makeUnsafe("0x…"); // your Safe
 
 export const USDC = {
   address: Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
@@ -158,34 +156,90 @@ console.log(await program.pipe(Effect.provide(Owner), Effect.runPromise));
 
 ## Run it
 
-One owner proposes:
+:::danger[A fork is not enough for a try]
+A fork of Ethereum is still chain 1: `SafeQueue.hosted()` then writes in the real queue, and the owners can execute for
+real what you propose there.
+:::
+
+To try with nothing real, start a fork, keep the queue in a folder, and make a Safe of your own.
 
 ```sh
-export RPC_URL=https://… PRIVATE_KEY=0x…
-node main.ts propose invoice-1207 0x90F79bf6EB2c4f870365E785982E1f101E93b906 1500.5
+npm install @effect/platform-node
+anvil --fork-url https://… # in a terminal of its own. It prints the keys
+export RPC_URL=http://127.0.0.1:8545 PRIVATE_KEY=0x…
+```
+
+<Files>
+```ts title="folder.ts"
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { SafeQueue } from "@ethect/core/safe";
+
+/** For `main.ts`, in the place of `SafeQueue.hosted()`. */
+export const Folder = SafeQueue.stored.pipe(
+  Layer.provide(KeyValueStore.layerFileSystem("./queue")),
+  Layer.provide(NodeServices.layer),
+);
+```
+```ts title="new-safe.ts"
+import { Effect, Layer } from "effect";
+import { Address, Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { Safe } from "@ethect/core/safe";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const program = Effect.gen(function* () {
+  const owners = (yield* Eth.accounts()).slice(0, 3); // the first of anvil
+  const setup = { owners, threshold: 2, salt: BigInt(Date.now()) };
+  const safe = yield* Safe.predict(setup);
+  // first: a node that is no anvil refuses it, and nothing is sent
+  yield* Anvil.dealERC20(safe, USDC, 2_000_000_000n);
+  yield* Tx.send(yield* Safe.deploy(setup));
+  return safe;
+});
+
+const Node = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
+console.log(await program.pipe(Effect.provide(Node), Effect.runPromise));
+```
+</Files>
+
+`node new-safe.ts` prints an address: write it in `TREASURY`. In `main.ts`, put `Folder` in the place of
+`SafeQueue.hosted()`. For a Safe with real money, change neither, and give your own node and key.
+
+Now one owner proposes:
+
+```sh
+node main.ts propose invoice-1207 0x… 1500.5
 ```
 
 ```text
 Tell the owners that invoice-1207 waits
-0x16d348e0a3918d69fe2f12b9f0d5f121d5b6f568b44603efce50d730e34190bd
+0x74dcfb5ae9b2d10ddf4f14d28e32bd2dc6844cfc556c6c32803092c2296b4fba
 ```
 
 Another one reads what waits, with their own key:
 
 ```sh
+export PRIVATE_KEY=0x… # of the second owner
 node main.ts waiting
 ```
 
 ```text wrap
-#0 0x16d348e0a3918d69fe2f12b9f0d5f121d5b6f568b44603efce50d730e34190bd
-  transfer(0x90F79bf6EB2c4f870365E785982E1f101E93b906, 1500500000 = 1500.5 USDC) on 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
+#0 0x74dcfb5ae9b2d10ddf4f14d28e32bd2dc6844cfc556c6c32803092c2296b4fba
+  transfer(0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed, 1500500000 = 1500.5 USDC) on 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
 ```
 
 They sign it, and somebody executes it:
 
 ```sh
-node main.ts sign 0x16d348e0a3918d69fe2f12b9f0d5f121d5b6f568b44603efce50d730e34190bd
-node main.ts execute 0x16d348e0a3918d69fe2f12b9f0d5f121d5b6f568b44603efce50d730e34190bd
+node main.ts sign 0x74dcfb5ae9b2d10ddf4f14d28e32bd2dc6844cfc556c6c32803092c2296b4fba
+node main.ts execute 0x74dcfb5ae9b2d10ddf4f14d28e32bd2dc6844cfc556c6c32803092c2296b4fba
 ```
 
 ```text
@@ -193,12 +247,14 @@ node main.ts execute 0x16d348e0a3918d69fe2f12b9f0d5f121d5b6f568b44603efce50d730e
 Executed
 ```
 
-Try it with a small amount first: these programs ran on the contracts of Safe, with a stand-in for its service.
+Begin with a small amount: we ran this on a fork, never on Safe's service.
 
 ## Variations
 
-**The code you have.** `Safe.signer` makes the Safe the signer. `Tx.submit` then proposes, and `Tx.wait` gives the
-receipt whoever executes it. In a page, the owner is [the connected wallet](/reference/safe/signer/#in-a-page).
+**Several people.** Give `Safe.prepare` a transfer for each, in one list. All of them are paid, or none.
+
+**The code you have.** `Safe.signer` makes the Safe the signer: `Tx.submit` proposes, and `Tx.wait` gives the receipt. In
+a page, the owner is [the connected wallet](/reference/safe/signer/#in-a-page).
 
 ```ts title="pay.ts"
 import { Effect, Layer } from "effect";
@@ -245,12 +301,16 @@ import { Safe } from "@ethect/core/safe";
 import { TREASURY } from "./treasury.ts";
 
 export const cancel = (hash: Hash.Hash) =>
-  Safe.get(TREASURY, hash).pipe(
-    Effect.flatMap(Safe.rejection),
-    Effect.flatMap(Safe.sign),
-    Effect.flatMap(Safe.propose),
-  );
+  Effect.gen(function* () {
+    const payment = yield* Safe.get(TREASURY, hash);
+    const empty = yield* Safe.sign(yield* Safe.rejection(payment));
+    yield* Safe.propose(empty);
+    return empty.safeTxHash; // for `sign`, then `execute`
+  });
 ```
+
+Add it to `main.ts` as `sign` is there. `node main.ts cancel 0x…` then takes the hash of the payment, and prints the one
+that another owner signs.
 
 ## When it fails
 
@@ -261,7 +321,8 @@ export const cancel = (hash: Hash.Hash) =>
 | `SafeError` with `Mismatch` | the service names a payment that is not the one of its hash. Nothing was signed | do not sign it. Tell the other owners |
 | `SafeQueueError` | the service did not take it, or did not answer | [see the reason](/reference/safe/queue/#failures), and run it again |
 | `TxReverted`, from `execute` | the payment would revert. Its number is still free | give the Safe the tokens it lacks, then execute it again |
-| it prints `Replaced` | the owners executed another payment with this number | delete the file, and propose it again |
+| it prints `Confirming` | a signature is missing | another owner signs it |
+| it prints `NonceUsed`, then `Replaced` | something else took the number. `Replaced` comes some blocks later, when that is for good | after `Replaced`, delete the file and propose it again |
 
 ## Under the hood
 

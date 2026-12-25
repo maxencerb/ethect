@@ -42,9 +42,10 @@ import * as Gas from "../signer/local/gas.ts";
 import type { Sender } from "../signer/service.ts";
 import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
-import type { TxReverted, TxUnsupported } from "./errors.ts";
+import type { TxUnsupported } from "./errors.ts";
 import { Delegating, Options } from "./options.ts";
 import type {
+  Reverted,
   Cost,
   EstimatedFields,
   EstimateOptions,
@@ -239,7 +240,7 @@ export const estimate: <
   // one call has one set of fields: `const { fields: [{ gas }] } = yield* Tx.estimate(call)`
   Cost<I extends ReadonlyArray<any> ? ReadonlyArray<EstimatedFields> : readonly [EstimatedFields]>,
   // the errors the calls declare
-  | TxReverted<Reverts<I>>
+  | Reverted<Reverts<I>>
   // what a type of your own in the calls fails with
   | Fails<I>
   | TxUnsupported

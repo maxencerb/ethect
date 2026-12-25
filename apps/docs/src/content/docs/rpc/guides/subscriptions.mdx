@@ -7,7 +7,7 @@ Hear what a node pushes: new blocks, logs, pending transactions. You need the UR
 `wss://`.
 
 For the events of a contract, take [Watch events](/guides/events/). For new blocks with none missed, take
-[`Block.watch`](/reference/block/). This page is what they are made of.
+[`Block.watch`](/reference/block/). Both use what this page shows.
 
 ## Write the program
 
@@ -43,7 +43,12 @@ WS_URL=wss://ethereum-rpc.publicnode.com node main.ts
 [06:08:36.772] INFO (#1): block 26705198
 ```
 
-A wrong `WS_URL` does not fail: the transport tries for good, and no block comes.
+A wrong `WS_URL` does not fail: the transport tries for good, and says it [once in the log](/reference/transport/reconnecting/#in-the-log):
+
+```text
+[07:06:52.201] WARN (#5): rpc.example.com cannot be reached, and the platform does not say why: the node is down, the URL is wrong, or the server refuses it (HTTP 401, 429). It is tried again, and subscriptions wait
+```
+
 [When it fails](#when-it-fails) shows how to give up.
 
 ## What a node pushes

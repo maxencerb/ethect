@@ -136,6 +136,8 @@ interface First {
   /** What it goes by, this time: a tab that is the first once more has another name. */
   readonly name: string;
   readonly scope: Scope.Scope;
+  /** Where its connection stands, as it said last: an answer says the same, never an older one. */
+  state: Standing;
   readonly topics: Map<string, Followed>;
   /** The questions being answered: a tab asks again while it waits. */
   readonly running: Map<string, Fiber.Fiber<void>>;
@@ -296,9 +298,9 @@ export const make = (
 
     const answer = (
       { ask, call, from }: Extract<Said, { _tag: "Ask" }>,
-      { answers, name, running, scope }: First,
+      { answers, name, running, scope, state }: First,
     ) => {
-      say({ _tag: "Heard", to: from, call, by: name, state: standing(states.now()) });
+      say({ _tag: "Heard", to: from, call, by: name, state });
       const isMessage = ask._tag === "Publish";
       if (isMessage && ask.to !== undefined && ask.to !== name) return Effect.void;
       const key = `${from}:${call}`;
@@ -514,22 +516,26 @@ export const make = (
         // a page that may have no locks is alone: it shares its store with nobody either
         const lost = isRefused ? Effect.never : lock.lost;
         const own = yield* Effect.scope;
-        yield* Effect.acquireRelease(
+        const mine = yield* Effect.acquireRelease(
           Effect.sync(() => {
-            const by = crypto.randomUUID();
             first = {
-              name: by,
+              name: crypto.randomUUID(),
               scope: own,
+              state: { _tag: "Idle" },
               topics: new Map(),
               running: new Map(),
               answers: new Map(),
             };
-            say({ _tag: "First", by });
+            say({ _tag: "First", by: first.name });
+            return first;
           }),
           () => Effect.sync(() => (first = undefined)),
         );
         yield* Stream.runForEach(relay.state, (state) =>
-          Effect.sync(() => say({ _tag: "State", state: standing(state) })),
+          Effect.sync(() => {
+            mine.state = standing(state);
+            say({ _tag: "State", state: mine.state });
+          }),
         ).pipe(Effect.forkScoped);
         yield* lost;
       }).pipe(Effect.scoped);

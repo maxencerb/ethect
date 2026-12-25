@@ -78,7 +78,6 @@ export const parts = [
           { label: "Failed sends", slug: "guides/send-errors" },
           { label: "Never pay twice", slug: "guides/send-once" },
           { label: "Button with steps", slug: "guides/transaction-button" },
-          { label: "Pay the gas", slug: "guides/no-eth" },
         ],
       },
       {
@@ -94,6 +93,7 @@ export const parts = [
       {
         label: "Smart accounts",
         items: [
+          { label: "Pay the gas", slug: "guides/no-eth" },
           { label: "Passkey accounts", slug: "guides/smart-accounts" },
           { label: "Batch calls", slug: "guides/batch-from-a-key" },
           { label: "Your own account", slug: "guides/your-own-account" },

@@ -1,8 +1,6 @@
 import { assert } from "@effect/vitest";
-import { Cause, DateTime, Effect, Exit, Fiber, Layer, Logger } from "effect";
+import { Cause, Console, DateTime, Effect, Exit, Fiber, Layer, Logger } from "effect";
 import { TestClock } from "effect/testing";
-import { parseTransaction } from "viem";
-import { afterAll, beforeAll, vi } from "vite-plus/test";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
@@ -12,7 +10,6 @@ import {
   Ev,
   Signer,
   type Hash,
-  type Hex,
   Transport,
   TransportError,
   Tx,
@@ -27,10 +24,8 @@ import {
   CBETH,
   local,
   paired,
-  proven,
   recorded,
   settled,
-  started,
   statusOf,
 } from "../op-stack/kit.ts";
 import { type Request, through } from "../op-stack/requests.ts";
@@ -45,58 +40,44 @@ type Program<A, E = { readonly _tag: string }> = Effect.Effect<
   Layer.Success<ReturnType<typeof Transport.chains>> | Signer.Signer | Signer.Sender
 >;
 interface Guide {
-  readonly deposit: (to: Address.Address, value: bigint) => Program<Hash.Hash | undefined>;
+  readonly deposit: (to: Address.Address, value: bigint) => Program<void>;
   readonly depositToken: (
     to: Address.Address,
     amount: bigint,
   ) => Program<ReadonlyArray<Tx.Receipt>>;
   readonly start: (value: bigint) => Program<void>;
-  readonly stored: Program<Withdrawal.Withdrawal>;
-  readonly next: (withdrawal: Withdrawal.Withdrawal) => Program<Withdrawal.Status>;
-  readonly finish: Program<Withdrawal.Status | void>;
+  readonly started: (hash: Hash.Hash) => Program<Withdrawal.Withdrawal>;
+  readonly next: (hash: Hash.Hash) => Program<Withdrawal.Status>;
+  readonly back: (what: string) => Program<void>;
   readonly sentence: (status: Withdrawal.Status) => string;
-  readonly show: (withdrawal: Withdrawal.Withdrawal) => Program<string>;
+  readonly show: (hash: Hash.Hash) => Program<string>;
 }
-const { deposit, depositToken, start, stored, next, finish, sentence, show } =
-  await Effect.runPromise(
-    Effect.scoped(
-      programs<Guide>("guides/bridge", [
-        "deposit.ts",
-        "deposit-token.ts",
-        "withdraw.ts",
-        "due.ts",
-        "step.ts",
-        "next.ts",
-        "server.ts",
-        "show.ts",
-      ]),
-    ),
-  );
+
+/** `back.ts` is given what is typed after its name, and is run by the test. */
+const edited = (code: string) =>
+  code
+    .replace("const program = Effect.gen", "export const back = (what: string) => Effect.gen")
+    .replace(/^.*process\.argv.*\n/m, "")
+    .replace(/^await program[^]*/m, "");
+
+const files = ["deposit.ts", "deposit-token.ts", "app.ts", "withdraw.ts", "back.ts", "show.ts"];
+const guide = (edit: (code: string) => string) =>
+  Effect.runPromise(Effect.scoped(programs<Guide>("guides/bridge", files, undefined, {}, edit)));
+const { deposit, depositToken, start, started, next, back, sentence, show } = await guide(edited);
 
 const DAY = 86_400n;
-
-const rows = new Map<string, string>();
-beforeAll(() => {
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => rows.get(key) ?? null,
-    setItem: (key: string, value: string) => void rows.set(key, value),
-    removeItem: (key: string) => void rows.delete(key),
-  });
-});
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
 
 /** A withdrawal of Base that was recorded, by the transaction that started it. */
 const ON_BASE = "0x71bf47148e05d48cc94e9ee70f3f382193390d469da86c4ec68a41ec96d74bdf" as Hash.Hash;
 
-/** What `start` keeps, for that one alone. */
-const keepFirst = Effect.sync(() => {
-  rows.clear();
-  const { address: from } = alice;
-  const sent: Tx.Pending = { _tag: "Transactions", hashes: [ON_BASE], from, chainId: base.id };
-  rows.set("withdrawal", Tx.toJson(sent));
-});
+/** Runs a program and keeps what it prints in `lines`. */
+const printing =
+  (lines: Array<string>) =>
+  <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    Effect.provideService(program, Console.Console, {
+      ...console,
+      log: (line: string) => void lines.push(line),
+    });
 
 /** What a proved withdrawal waits for. */
 const waitOf = (status: Withdrawal.Status) => {
@@ -121,10 +102,6 @@ const onChain = Effect.gen(function* () {
     finalized: Ev.decode(OptimismPortal.WithdrawalFinalized, logs).length,
   };
 }).pipe(Transport.on(mainnet));
-
-/** The nonce of a transaction that was signed. */
-const nonceOf = ({ params }: Request) =>
-  parseTransaction((params as readonly [Hex.Hex])[0]).nonce ?? 0;
 
 /** What a node that is away answers. */
 const away = new TransportError.TransportError({
@@ -195,10 +172,14 @@ const carried = <A, E, R>(program: Effect.Effect<A, E, R>) =>
 const friend = `0x${"d1".repeat(20)}` as Address.Address;
 
 local(
-  "the deposit: sent on Ethereum, and there once Base has it",
+  "the deposit: said once Ethereum has it, and once Base has it",
   Effect.gen(function* () {
-    const { given, hashes } = yield* carried(deposit(friend, 10n ** 16n));
-    assert.deepStrictEqual(hashes, [given]);
+    const lines: Array<string> = [];
+    const { hashes } = yield* carried(deposit(friend, 10n ** 16n).pipe(printing(lines)));
+    assert.lengthOf(hashes, 1);
+    assert.lengthOf(lines, 2);
+    assert.match(lines[0]!, /^Ethereum has it: 0x[0-9a-f]{64}$/);
+    assert.strictEqual(lines[1], `Base has it: ${hashes[0]}`);
     assert.strictEqual(yield* Eth.getBalance(friend).pipe(Transport.on(base)), 10n ** 16n);
   }),
 );
@@ -218,35 +199,36 @@ local(
 );
 
 local(
-  "the start of a withdrawal: what is stored gives it back, and nothing stored is a failure",
+  "the start of a withdrawal: its hash is said before it leaves, and gives it back",
   Effect.gen(function* () {
-    rows.clear();
-    assert.strictEqual((yield* Effect.flip(stored))._tag, "NotStarted");
-    yield* start(5n);
-    const withdrawal = yield* stored;
+    const lines: Array<string> = [];
+    // the node takes it, and the program dies before it hears so
+    const dies = ({ method, ask }: Request) =>
+      method === "eth_sendRawTransaction" ? Effect.andThen(ask, Effect.interrupt) : ask;
+    const exit = yield* start(5n).pipe(through(dies), printing(lines), Effect.exit);
+    assert.isTrue(Exit.isFailure(exit));
+    assert.lengthOf(lines, 1);
+    const [, hash] = /^Go on with: node back\.ts (0x[0-9a-f]{64})$/.exec(lines[0]!)!;
+    const withdrawal = yield* started(hash as Hash.Hash);
     assert.strictEqual(withdrawal.value, 5n);
     assert.strictEqual(withdrawal.target, alice.address);
-    // a transaction that started none
-    const other = yield* Tx.submit({ to: bob.address, value: 1n }).pipe(Transport.on(base));
-    rows.set("withdrawal", Tx.toJson(other));
-    assert.strictEqual((yield* Effect.flip(stored))._tag, "NotStarted");
+    // a transaction that started none ends the program
+    const other = yield* Tx.send({ to: bob.address, value: 1n }).pipe(Transport.on(base));
+    const failure = yield* Effect.flip(back(other.transactionHash));
+    assert.strictEqual(failure._tag, "NotStarted");
   }),
 );
 
 recorded(
   "a withdrawal, one visit after the other: proved, waited for, finalised",
   Effect.gen(function* () {
-    yield* keepFirst;
-    const withdrawal = yield* stored;
-    assert.deepStrictEqual(withdrawal, yield* started(base, ON_BASE));
-    const status = yield* statusOf(withdrawal);
-    assert(status._tag === "ReadyToProve");
-    assert.strictEqual(yield* show(withdrawal), "Prove your withdrawal");
-    const { until, proof } = waitOf(yield* next(withdrawal));
-    assert.strictEqual(yield* show(withdrawal), sentence(yield* statusOf(withdrawal)));
-    assert.match(yield* show(withdrawal), /^Ready to finish on /);
-    // a click too early: nothing is sent, and the wait is the same
-    assert.strictEqual(waitOf(yield* next(withdrawal)).until, until);
+    const withdrawal = yield* started(ON_BASE);
+    assert.strictEqual(yield* show(ON_BASE), "Prove your withdrawal");
+    const { until, proof } = waitOf(yield* next(ON_BASE));
+    assert.strictEqual(yield* show(ON_BASE), sentence(yield* statusOf(withdrawal)));
+    assert.match(yield* show(ON_BASE), /^Ready to finish on /);
+    // a turn too early: nothing is sent, and the wait is the same
+    assert.strictEqual(waitOf(yield* next(ON_BASE)).until, until);
 
     // what the page says of Base: five days after the claim, which was made hours ago at most
     const now = yield* Call.timestamp.pipe(Transport.on(mainnet));
@@ -255,158 +237,146 @@ recorded(
     assert.strictEqual(proof.submitter, alice.address);
 
     yield* daysLater(withdrawal);
-    assert.strictEqual(yield* show(withdrawal), "Finish your withdrawal");
-    yield* next(withdrawal);
-    assert.strictEqual(yield* show(withdrawal), "Finished");
+    const ready = yield* statusOf(withdrawal);
+    assert.strictEqual(yield* show(ON_BASE), "Finish your withdrawal");
+    yield* next(ON_BASE);
+    assert.strictEqual(yield* show(ON_BASE), "Finished");
     // once more: nothing is sent
-    yield* next(withdrawal);
+    yield* next(ON_BASE);
     assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 1 });
-    assert.deepStrictEqual([...rows.keys()], ["withdrawal"]);
+    // another run that saw the same status is refused before it signs
+    assert(ready._tag === "ReadyToFinalize");
+    const second = yield* Tx.send(Withdrawal.finalize(withdrawal, ready.proof)).pipe(
+      Transport.on(mainnet),
+      Effect.flip,
+    );
+    assert(second._tag === "TxReverted");
+    assert.lengthOf(second.receipts, 0);
   }),
 );
 
+/**
+ * Runs of `next` that die one request later each, until one ends. A program that starts again has a
+ * signer that remembers nothing.
+ */
+const dying = Effect.gen(function* () {
+  let sent = 0;
+  for (let last = 1; ; last++) {
+    let asked = 0;
+    const visit = next(ON_BASE).pipe(
+      through(({ method, ask }) => {
+        asked += 1;
+        if (asked === last) return Effect.interrupt;
+        if (method === "eth_sendRawTransaction") sent += 1;
+        return ask;
+      }),
+      Effect.provide(Layer.fresh(as(alice))),
+    );
+    const exit = yield* Effect.exit(visit);
+    if (Exit.isSuccess(exit)) return { status: exit.value, deaths: last - 1, sent };
+    assert(Cause.hasInterruptsOnly(exit.cause), String(exit.cause));
+  }
+});
+
 recorded(
-  "a program that dies at any of its requests goes on at the next visit, and sends each step once",
+  "a program that dies at any of its requests goes on from the hash, and sends each step once",
   Effect.gen(function* () {
-    yield* keepFirst;
-    const withdrawal = yield* started(base, ON_BASE);
-    const { setAutomine, mine } = Anvil;
-    // what is sent waits for a block, as it does on Ethereum
-    yield* setAutomine(false).pipe(Transport.on(mainnet));
-    /** Visits that die one request later each, until one ends. A block comes long after the send. */
-    const visits = Effect.gen(function* () {
-      let sent = 0;
-      let since = 0;
-      for (let last = 1; ; last++) {
-        let asked = 0;
-        const visit = Effect.flatMap(stored, next).pipe(
-          through(({ method, ask }) => {
-            asked += 1;
-            if (asked === last) return Effect.interrupt;
-            if (method === "eth_sendRawTransaction") sent += 1;
-            return ask;
-          }),
-          // a program that starts again has a signer that remembers nothing
-          Effect.provide(Layer.fresh(as(alice))),
-        );
-        const exit = yield* Effect.exit(visit);
-        if (Exit.isSuccess(exit)) return { status: exit.value, deaths: last - 1, sent };
-        assert(Cause.hasInterruptsOnly(exit.cause), String(exit.cause));
-        if (sent > 0 && ++since === 8) yield* mine().pipe(Transport.on(mainnet));
-      }
-    });
-    const proved = yield* visits;
+    const proved = yield* dying;
     assert.strictEqual(proved.status._tag, "ChallengePeriod");
-    assert.isAbove(proved.deaths, 15);
+    assert.isAbove(proved.deaths, 10);
     assert.strictEqual(proved.sent, 1);
-    assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 0 });
-    yield* daysLater(withdrawal);
-    const finished = yield* visits;
+    yield* daysLater(yield* started(ON_BASE));
+    const finished = yield* dying;
     assert.strictEqual(finished.status._tag, "Finalized");
-    assert.isAbove(finished.deaths, 10);
+    assert.isAbove(finished.deaths, 5);
     assert.strictEqual(finished.sent, 1);
     assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 1 });
   }),
 );
 
 recorded(
-  "the server signs a step once, though its node is away as soon as it is sent",
+  "stopped before its proof is in a block, it proves twice: the wait starts over, and it is paid once",
   Effect.gen(function* () {
-    yield* keepFirst;
-    const withdrawal = yield* started(base, ON_BASE);
-    yield* Anvil.setAutomine(false).pipe(Transport.on(mainnet));
-    const signed: Array<number> = [];
-    let silent = 0;
-    let held = 0;
-    const hand = (request: Request) => {
+    const withdrawal = yield* started(ON_BASE);
+    const on = Transport.on(mainnet);
+    yield* Anvil.setAutomine(false).pipe(on);
+    const dies = ({ method, ask }: Request) =>
+      method === "eth_sendRawTransaction" ? Effect.andThen(ask, Effect.interrupt) : ask;
+    const visit = next(ON_BASE).pipe(Effect.provide(Layer.fresh(as(alice))));
+    for (const _ of [1, 2])
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(visit.pipe(through(dies)))));
+    yield* Anvil.mine().pipe(on);
+    yield* Anvil.setAutomine(true).pipe(on);
+    assert.strictEqual((yield* visit)._tag, "ChallengePeriod");
+    yield* daysLater(withdrawal);
+    assert.strictEqual((yield* visit)._tag, "Finalized");
+    assert.deepStrictEqual(yield* onChain, { proven: 2, finalized: 1 });
+  }),
+);
+
+/** The lines of `back.ts`, without the warnings of its log. */
+const quiet = Effect.provide(Logger.layer([]));
+
+recorded(
+  "back.ts asks again when a node is away, says what changed, and ends once it is paid",
+  Effect.gen(function* () {
+    const withdrawal = yield* started(ON_BASE);
+    const lines: Array<string> = [];
+    // no node answers during the first turn, nor right after each send
+    let silent = 30;
+    const hand = ({ method, ask }: Request) => {
       if (silent > 0) {
         silent -= 1;
         return Effect.fail(away);
       }
-      if (request.method !== "eth_sendRawTransaction") return request.ask;
-      signed.push(nonceOf(request));
-      // no answer to what is asked next, and no block for an hour: six turns of the server
-      silent = 2;
-      held = 300;
-      return request.ask;
+      if (method === "eth_sendRawTransaction") silent = 3;
+      return ask;
     };
-    const server = hurried(finish, hand, () => held-- > 0).pipe(Effect.provide(Logger.layer([])));
-    const fiber = yield* Effect.forkChild(server);
-    // the days go by once it is proved, while the server goes on
-    while ((yield* onChain).proven === 0) yield* Effect.sleep("20 millis");
+    const fiber = yield* Effect.forkChild(
+      hurried(back(ON_BASE), hand).pipe(printing(lines), quiet),
+    );
+    // the days go by once it is proved, while the program goes on
+    while (!lines.some((line) => line.startsWith("ChallengePeriod until 2")))
+      yield* Effect.sleep("20 millis");
     yield* daysLater(withdrawal);
-    assert.strictEqual((yield* Fiber.join(fiber))?._tag, "Finalized");
-    assert.lengthOf(new Set(signed), 2);
-    assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 1 });
-  }),
-);
-
-/** A proof that was sent and kept, and that no node has any more. */
-const forgotten = Effect.gen(function* () {
-  yield* keepFirst;
-  const on = Transport.on(mainnet);
-  yield* Anvil.setAutomine(false).pipe(on);
-  let sent: number | undefined;
-  const visit = Effect.flatMap(stored, next).pipe(
-    through((request) => {
-      if (sent !== undefined) return Effect.interrupt;
-      if (request.method === "eth_sendRawTransaction") sent = nonceOf(request);
-      return request.ask;
-    }),
-    Effect.provide(Layer.fresh(as(alice))),
-  );
-  assert.isTrue(Exit.isFailure(yield* Effect.exit(visit)));
-  assert.lengthOf([...rows.keys()], 2);
-  yield* Anvil.dropAllTransactions().pipe(on);
-  yield* Anvil.setAutomine(true).pipe(on);
-  return sent!;
-});
-
-/** A visit days later, by a program that remembers nothing. Gives the nonces it signed at. */
-const visitAgain = Effect.gen(function* () {
-  const signed: Array<number> = [];
-  const status = yield* hurried(Effect.flatMap(stored, next), (request) => {
-    if (request.method === "eth_sendRawTransaction") signed.push(nonceOf(request));
-    return request.ask;
-  }).pipe(Effect.provide(Layer.fresh(as(alice))));
-  return { status, signed };
-});
-
-recorded(
-  "a kept step that no node has any more is sent again at its nonce",
-  Effect.gen(function* () {
-    const nonce = yield* forgotten;
-    const { status, signed } = yield* visitAgain;
-    assert.strictEqual(status._tag, "ChallengePeriod");
-    assert.deepStrictEqual(signed, [nonce]);
-    assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 0 });
-    assert.deepStrictEqual([...rows.keys()], ["withdrawal"]);
-  }),
-);
-
-recorded(
-  "a kept step that no node has any more is not waited for, once somebody else took it",
-  Effect.gen(function* () {
-    yield* forgotten;
-    const withdrawal = yield* started(base, ON_BASE);
-    const status = yield* statusOf(withdrawal);
-    assert(status._tag === "ReadyToProve");
-    yield* proven(withdrawal, status.games).pipe(Effect.provide(as(bob)));
-    const again = yield* visitAgain;
-    assert.strictEqual(waitOf(again.status).proof.submitter, bob.address);
-    assert.deepStrictEqual(again.signed, []);
-    // and the last step is sent as if nothing had been
-    yield* daysLater(withdrawal);
-    assert.strictEqual((yield* visitAgain).status._tag, "Finalized");
+    yield* Fiber.join(fiber);
+    assert.strictEqual(lines[0], away.message);
+    assert.strictEqual(lines.at(-1), "Finalized");
+    assert.isTrue(
+      lines.every((line, index) => line !== lines[index - 1]),
+      lines.join("\n"),
+    );
     assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 1 });
   }),
 );
 
 recorded(
-  "the server ends with a failure when nothing was kept",
+  "a claim that fell: it is proved again with another one",
   Effect.gen(function* () {
-    rows.clear();
-    const failure = yield* Effect.flip(hurried(finish).pipe(Effect.provide(Logger.layer([]))));
-    assert.strictEqual(failure._tag, "NotStarted");
+    const withdrawal = yield* started(ON_BASE);
+    const first = waitOf(yield* next(ON_BASE)).proof;
+    yield* settled(first.game, 1, yield* Call.timestamp.pipe(Transport.on(mainnet)));
+    assert.strictEqual(yield* show(ON_BASE), "Prove your withdrawal again");
+    const second = waitOf(yield* next(ON_BASE)).proof;
+    assert.notStrictEqual(second.game, first.game);
+    yield* daysLater(withdrawal);
+    assert.strictEqual((yield* next(ON_BASE))._tag, "Finalized");
+    assert.deepStrictEqual(yield* onChain, { proven: 2, finalized: 1 });
+  }),
+);
+
+recorded(
+  "back.ts ends when Base took the withdrawal back",
+  Effect.gen(function* () {
+    const undone = yield* Effect.promise(() =>
+      guide((code) =>
+        edited(code).replace(
+          "Withdrawal.prove(withdrawal, status.games)",
+          `Effect.fail(new Withdrawal.Undone({ withdrawal: hash, transaction: hash, without: 1n }))`,
+        ),
+      ),
+    );
+    const failure = yield* Effect.flip(undone.back(ON_BASE));
+    assert.strictEqual(failure._tag, "WithdrawalUndone");
   }),
 );

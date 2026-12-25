@@ -52,11 +52,19 @@ import { Sender } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
-import { changed, TxDropped, TxLost, type TxReverted, type TxUnsupported } from "./errors.ts";
+import { changed, TxDropped, TxLost, type TxUnsupported } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
-import type { Handle, Pending, Reverts, Sendable, Transactions, WaitOptions } from "./Tx.ts";
+import type {
+  Reverted,
+  Handle,
+  Pending,
+  Reverts,
+  Sendable,
+  Transactions,
+  WaitOptions,
+} from "./Tx.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { idle } from "./wait/idle.ts";
@@ -445,7 +453,7 @@ export const settled = (
   { confirmations }: Pick<Options, "confirmations">,
 ): Effect.Effect<
   ReadonlyArray<Receipt.Receipt>,
-  TxReverted<unknown> | TxDropped | TxLost | SignerError | Transport.Error,
+  Reverted<unknown> | TxDropped | TxLost | SignerError | Transport.Error,
   Sender | Transport.Transport
 > => {
   const ended: ReturnType<typeof settled> =
@@ -496,7 +504,7 @@ export const wait: {
     options?: WaitOptions<Errors, Calls>,
   ): Effect.Effect<
     Receipt.Receipt,
-    | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
+    | Reverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
     | TxUnsupported
@@ -511,7 +519,7 @@ export const wait: {
     options?: WaitOptions<Errors, Calls>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
+    | Reverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
     | TxUnsupported
@@ -527,7 +535,7 @@ export const wait: {
     options?: WaitOptions<Errors, Calls>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
+    | Reverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
     | TxUnsupported
@@ -541,7 +549,7 @@ export const wait: {
     pending: Pending,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    | TxReverted<never>
+    | Reverted<never>
     | TxDropped
     | TxLost
     | TxUnsupported

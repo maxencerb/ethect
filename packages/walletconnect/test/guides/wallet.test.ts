@@ -3,28 +3,28 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Signer from "@ethect/core/Signer";
-import { mainnet } from "@ethect/core/chains";
+import { mainnet, optimism } from "@ethect/core/chains";
 import { WalletConnect } from "../../src/index.ts";
 import { reown } from "../harness/reown.ts";
 import { terminal } from "./terminal.ts";
 
 // The files of `walletconnect/guides/wallet`.
 
-const App = WalletConnect.layer({
-  projectId: "0".repeat(32),
-  metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
-  chains: [mainnet],
-}).pipe(Layer.provide(KeyValueStore.layerMemory));
+const appOn = (chain: typeof mainnet | typeof optimism) =>
+  WalletConnect.layer({
+    projectId: "0".repeat(32),
+    metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
+    chains: [chain],
+  }).pipe(Layer.provide(KeyValueStore.layerMemory));
+
+const PAGE = "walletconnect/guides/wallet";
+const FILES = ["wallet.ts", "confirm.ts", "answers.ts"];
 
 describe("walletconnect/guides/wallet", () => {
   it.live("connects, refuses, and asks again what it left open", () =>
     Effect.gen(function* () {
       yield* reown;
-      const { asked, folder, opened, type } = yield* terminal("walletconnect/guides/wallet", [
-        "wallet.ts",
-        "confirm.ts",
-        "answers.ts",
-      ]);
+      const { asked, folder, opened, type } = yield* terminal(PAGE, FILES);
       yield* Effect.gen(function* () {
         const { approval, uri } = yield* WalletConnect.connect();
         const sign = Effect.fnUntraced(function* (text: string) {
@@ -60,7 +60,21 @@ describe("walletconnect/guides/wallet", () => {
           yield* type("y");
           assert.isTrue(Exit.isSuccess(yield* Fiber.await(second)));
         }).pipe(Effect.scoped);
-      }).pipe(Effect.provide(App));
+      }).pipe(Effect.provide(appOn(mainnet)));
+    }),
+  );
+
+  it.live("asks nothing about an app that needs a chain it does not have", () =>
+    Effect.gen(function* () {
+      yield* reown;
+      const { opened, said } = yield* terminal(PAGE, FILES);
+      const wallet = yield* opened;
+      yield* Effect.gen(function* () {
+        const { approval, uri } = yield* WalletConnect.connect();
+        yield* wallet.pair(uri);
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(approval)));
+        assert.notInclude(yield* said("chain"), "Yes?");
+      }).pipe(Effect.provide(appOn(optimism)));
     }),
   );
 });

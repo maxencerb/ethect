@@ -135,10 +135,8 @@ const received = (to: Address.Address, amount: bigint) =>
   });
 ```
 
-**One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, or to store
-what was sent before the wait:
-
-<SendPlan />
+**One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, to store what
+was sent, or to limit how long you wait:
 
 ```ts title="submit.ts"
 import { Effect } from "effect";
@@ -153,9 +151,11 @@ export const quick = (to: Address.Address, amount: bigint) =>
   });
 ```
 
-:::caution[Limit a send with its `timeout`]
-`Tx.send(call, { timeout: "2 minutes" })` fails with what may have been sent. An `Effect.timeout` around it cannot say
-that, and the money may still go.
+<SendPlan />
+
+:::caution[Give the limit as an option]
+`Tx.send` takes `{ timeout: "2 minutes" }` too, and says [`TxLost`](/reference/tx/failures/#txlost) when something may
+have left. An `Effect.timeout` around it says only that the time is over, and the money may still go.
 :::
 
 ## When it fails
@@ -164,10 +164,10 @@ that, and the money may still go.
 | --- | --- | --- |
 | `SignerRejected` | the user said no. Nothing was sent | let them click again |
 | `TxReverted` | the contract refused. With a key it is found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
-| `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has the sentences |
+| `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has a sentence for each |
 | `RpcError`, `TransportError` | the node did not answer. Nothing was sent | send again |
 | `TxDropped` | another transaction took its place | it is over: send again if it is still wanted |
-| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-errors/#when-it-fails) |
+| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-once/) |
 
 [Every failure](/reference/tx/failures/) has its fields in the reference.
 

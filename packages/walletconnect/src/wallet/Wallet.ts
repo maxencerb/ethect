@@ -76,7 +76,7 @@ export interface Proposal {
    * fails with `Unsupported`, and the app is told. After a `RelayError` it can be called again.
    */
   readonly approve: (offer: Offer) => Effect.Effect<Session, WalletConnectError | RelayError>;
-  /** The person said no. */
+  /** The person said no. When the last `preview` failed, the app is told why instead. */
   readonly reject: Effect.Effect<void>;
   /** Done once nobody waits for an answer: it was given, the app is gone, or the time is over. */
   readonly over: Effect.Effect<void>;

@@ -20,7 +20,18 @@ import { accounts } from "../crypto/keys.ts";
 import { page } from "../harness/browser.ts";
 import { bob, hurried, key } from "../erc4337/kit.ts";
 import { browser } from "./browser.ts";
-import { type Asked, guide, paid, type Post, served, SHOP, USDC, usdc, World } from "./gasless.ts";
+import {
+  type Asked,
+  guide,
+  paid,
+  route,
+  type Post,
+  served,
+  SHOP,
+  USDC,
+  usdc,
+  World,
+} from "./gasless.ts";
 
 // The files of `guides/smart-accounts`, taken from the page. What surrounds them is what a person has:
 // a browser with a passkey, the server of the app with the route of the page, a service behind it that
@@ -28,8 +39,8 @@ import { type Asked, guide, paid, type Post, served, SHOP, USDC, usdc, World } f
 // anvil with its chain id, where a token is at the address of USDC.
 
 const GUIDE = "guides/smart-accounts";
-const ROUTE = ["gas.ts", "policy.ts"];
-const PAGE = ["usdc.ts", "account.ts", "passkey.ts", "pay.ts", "Home.tsx", "App.tsx"];
+const PAGE = ["usdc.ts", "smart-account.ts", "people.ts", "passkey.ts", "pay.ts"];
+const VIEW = [...PAGE, "Home.tsx", "Welcome.tsx"];
 
 /** What a page of the guide runs with. */
 type Visit =
@@ -43,7 +54,7 @@ type Visit =
 /** What the files of the page export. */
 interface Guide {
   readonly POST: Post;
-  readonly App: FunctionComponent;
+  readonly Welcome: FunctionComponent;
   readonly pay: (
     to: Address.Address,
     typed: string,
@@ -81,20 +92,14 @@ const storage = () => {
   return kept;
 };
 
-/** The server of the app: its route, its table of passkeys, and who is signed in. */
+/** The server of the app: its route, which reads the cookie that `people.ts` writes in the browser. */
 const app = Effect.gen(function* () {
   yield* usdc;
   yield* cleared;
   const server = yield* served;
   const { dialogs } = yield* page(server.origin);
+  vi.stubGlobal("document", { cookie: "" });
   vi.stubEnv("SERVICE_URL", `${server.origin}/service`);
-  const saved: Array<Passkey.Credential> = [];
-  vi.stubGlobal("save", (passkey: Passkey.Credential) =>
-    Effect.sync(() => void saved.push(passkey)),
-  );
-  vi.stubGlobal("find", (id: string) =>
-    Effect.sync(() => saved.find((passkey) => passkey.id === id)!),
-  );
   const { httpUrl } = yield* AnvilNode.AnvilNode;
   const Node = Transport.layer(base.pipe(Transport.http(httpUrl)));
   const addressOf = (passkey: Passkey.Credential) =>
@@ -102,12 +107,17 @@ const app = Effect.gen(function* () {
       Effect.map(({ address }) => address),
       Effect.provide([Node, Passkey.browser]),
     );
-  vi.stubGlobal("accountOfSession", async () => saved[0] && Effect.runPromise(addressOf(saved[0])));
-  const { POST } = yield* guide<Guide>(GUIDE, ...ROUTE);
+  const own = yield* guide<Guide>(GUIDE, "gas.ts", "policy.ts", "people.ts");
+  // a browser sends the cookies of the page, and the `fetch` of Node none
+  const POST: Post = (request) => {
+    const headers = new Headers(request.headers);
+    headers.set("cookie", document.cookie);
+    return own.POST(new Request(request, { headers }));
+  };
   server.routes["/api/gas"] = POST;
   const sends = () =>
     server.asked.filter(({ method }) => method === "eth_sendUserOperation").length;
-  return { ...server, dialogs, saved, addressOf, POST, sends };
+  return { ...server, dialogs, addressOf, POST, sends };
 });
 
 /** What "1.5" is, in the units of the token. */
@@ -119,14 +129,15 @@ const typed = (amount: number) =>
 
 it.live("the page: a person with a passkey and no ether pays, and comes back", () =>
   Effect.gen(function* () {
-    const { origin, asked, dialogs, saved, addressOf, sends } = yield* app;
+    const { origin, asked, dialogs, sends } = yield* app;
     const price = yield* typed(1.5);
     const kept = storage();
     const { createElement } = yield* Effect.promise(() => import("react"));
+    let cookie = "";
     const visit = Effect.gen(function* () {
-      const seen = yield* browser({ url: origin, localStorage });
-      const { App } = yield* guide<Guide>(GUIDE, ...PAGE);
-      yield* seen.render(createElement(App));
+      const seen = yield* browser({ url: origin, localStorage, cookie });
+      const { Welcome } = yield* guide<Guide>(GUIDE, ...VIEW);
+      yield* seen.render(createElement(Welcome));
       return seen;
     });
 
@@ -138,13 +149,13 @@ it.live("the page: a person with a passkey and no ether pays, and comes back", (
         Promise.reject(new DOMException("Closed", "NotAllowedError"));
       yield* seen.click("Create my account");
       yield* seen.shows("passkey");
-      assert.lengthOf(saved, 0);
+      assert.strictEqual(document.cookie, "");
       navigator.credentials.create = create;
       yield* seen.click("Create my account");
       yield* seen.shows("Send USDC on Base to 0x");
-      const [passkey] = saved;
-      const ada = yield* addressOf(passkey!);
-      yield* seen.shows(`Send USDC on Base to ${ada}`);
+      yield* seen.shows("Pay 1.5 USDC");
+      const ada = Address.makeUnsafe(/0x[0-9a-f]{40}/.exec(seen.text())![0]);
+      cookie = document.cookie;
       // the address is known, and nobody was asked for it
       assert.deepStrictEqual(asked, []);
       assert.strictEqual(yield* Eth.getCode(ada), "0x");
@@ -177,7 +188,7 @@ it.live("the page: a person with a passkey and no ether pays, and comes back", (
     const seen = yield* visit;
     yield* seen.click("I have one");
     yield* seen.shows(`Send USDC on Base to ${ada}`);
-    assert.lengthOf(saved, 1);
+    assert.deepStrictEqual(dialogs, ["create", "get", "get", "get"]);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );
 
@@ -185,7 +196,7 @@ it.live("a page that is closed between the finger and the block pays once", () =
   Effect.gen(function* () {
     const { routes, dialogs, addressOf, POST, sends } = yield* app;
     const kept = storage();
-    const files = ["usdc.ts", "account.ts", "passkey.ts", "kept.ts", "send.ts"];
+    const files = [...PAGE, "kept.ts", "send.ts"];
     const { accountOf, signUp, send, resume, keptBy, forget } = yield* guide<Guide>(
       GUIDE,
       ...files,
@@ -320,17 +331,17 @@ it.live("the route: a thief gets nothing paid, signed in or not", () =>
       request.headers.get("authorization") === "ada" ? ada : undefined,
     );
     yield* cleared;
-    const { POST } = yield* guide<Guide>(GUIDE, "gas.ts", "policy.ts");
+    const { POST } = yield* route<Guide>();
     routes["/api/gas"] = POST;
     const signedIn = { authorization: "ada" };
 
     // a stranger, with a key, an account, calls and a policy of their own
-    const route = base.pipe(Transport.http(`${origin}/api/gas`));
+    const ours = base.pipe(Transport.http(`${origin}/api/gas`));
     const Stranger = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
       Layer.provide([
         Signer.privateKey(key(3)),
-        Paymaster.layer(route, { context: { sponsorshipPolicyId: "sp_the_big_one" } }),
-        Bundler.layer(route),
+        Paymaster.layer(ours, { context: { sponsorshipPolicyId: "sp_the_big_one" } }),
+        Bundler.layer(ours),
       ]),
     );
     yield* Effect.gen(function* () {

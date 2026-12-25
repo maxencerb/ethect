@@ -54,7 +54,7 @@ console.log(message);
 ```
 
 Write an address in `friend`, and run it on a copy of Ethereum first, where the money is not real.
-[Foundry](https://getfoundry.sh) makes one: leave it open in a terminal.
+[Foundry](https://getfoundry.sh) makes one, which answers as `mainnet` does. Leave it open in a terminal.
 
 ```sh
 anvil --fork-url https://ethereum.reth.rs/rpc
@@ -87,7 +87,7 @@ The five ideas, beside what you write today:
 | a `client` you pass around | `Effect.provide(…)`, once |
 | the call itself | `Effect.runPromise(program)`, once |
 | `Promise.all([a, b])` | `Effect.all([a, b], { concurrency: "unbounded" })` |
-| `new Promise((resolve) => …)`, around a callback | `Effect.callback((resume) => …)` |
+| `Promise.all(list.map(f))` | `Effect.forEach(list, f, { concurrency: "unbounded" })` |
 | `await fetch(url)`, a promise of another library | `yield* Effect.tryPromise(() => fetch(url))` |
 
 ## A program is a description

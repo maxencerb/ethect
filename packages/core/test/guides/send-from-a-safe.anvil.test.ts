@@ -15,6 +15,8 @@ import {
   Tx,
   Wallets,
 } from "../../src/index.ts";
+import { base } from "../../src/chains.ts";
+import { Deposit, OptimismPortal } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -22,7 +24,7 @@ import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { programs } from "../harness/page.ts";
+import { printed, programs } from "../harness/page.ts";
 import * as Safes from "../harness/safes.ts";
 import * as Service from "../harness/safeService.ts";
 import { alice, as, bob, carol, nobody } from "../safe/owners.ts";
@@ -44,7 +46,7 @@ interface Guide {
   readonly waiting: Program<ReadonlyArray<string>>;
   readonly sign: (hash: Hash.Hash) => Program<string>;
   readonly execute: (hash: Hash.Hash) => Program<string, Signer.Sender>;
-  readonly cancel: (hash: Hash.Hash) => Program<Safe.Proposed>;
+  readonly cancel: (hash: Hash.Hash) => Program<Hash.Hash>;
   readonly pay: (
     safe: Address.Address,
     call: Call.Call<unknown, unknown>,
@@ -58,6 +60,12 @@ interface Guide {
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address.Address;
 
+/** Where the signed payments of a test are kept. */
+const temporary = Effect.acquireRelease(
+  Effect.sync(() => mkdtempSync(join(tmpdir(), "treasury-"))),
+  (folder) => Effect.sync(() => rmSync(folder, { recursive: true })),
+);
+
 /** A Safe of alice, bob and carol that holds 2,000 USDC, and the files of the page for it. */
 const opened = Effect.gen(function* () {
   const [from] = (yield* Eth.accounts()) as [Address.Address];
@@ -69,20 +77,16 @@ const opened = Effect.gen(function* () {
     ["treasury.ts", "propose.ts", "sign.ts", "execute.ts", "cancel.ts", "pay.ts"],
     undefined,
     {},
-    (code) => code.replace("0x5FbDB2315678afecb367f032d93F642f64180aa3", safe),
+    (code) => code.replace("0x…", safe),
   );
-  // the folder where the signed payments are kept
-  const folder = yield* Effect.acquireRelease(
-    Effect.sync(() => mkdtempSync(join(tmpdir(), "treasury-"))),
-    (folder) => Effect.sync(() => rmSync(folder, { recursive: true })),
-  );
+  const folder = yield* temporary;
   const service = Service.make(ABC);
   const Queue = SafeQueue.hosted().pipe(Layer.provide(service.layer));
   return { safe, service, Queue, invoice: join(folder, "1207"), ...guide };
 });
 
 /** What a program prints, its log aside. */
-const printed = Effect.fnUntraced(function* <A, E, R>(program: Effect.Effect<A, E, R>) {
+const printing = Effect.fnUntraced(function* <A, E, R>(program: Effect.Effect<A, E, R>) {
   const lines: Array<string> = [];
   const log = (line: string) => void lines.push(line);
   yield* program.pipe(Effect.provideService(Console.Console, { ...console, log }));
@@ -151,7 +155,7 @@ anvil("guides/send-from-a-safe", (it) => {
     Effect.gen(function* () {
       const { Queue, invoice, propose } = yield* opened;
       const told = [`Tell the owners that ${invoice} waits`];
-      const run = printed(propose(invoice, nobody, "20").pipe(as(alice)));
+      const run = printing(propose(invoice, nobody, "20").pipe(as(alice)));
       // the service keeps the payment, and its answer is lost
       const Deaf = SafeQueue.SafeQueue.pipe(
         Effect.map((queue) => ({
@@ -173,7 +177,7 @@ anvil("guides/send-from-a-safe", (it) => {
       );
       assert.deepStrictEqual(yield* Effect.provide(run, Deaf), told);
       assert.deepStrictEqual(yield* Effect.provide(run, Queue), []);
-      const other = printed(propose(`${invoice}-b`, nobody, "20").pipe(as(alice)));
+      const other = printing(propose(`${invoice}-b`, nobody, "20").pipe(as(alice)));
       assert.deepStrictEqual(yield* Effect.provide(other, Queue), [
         `Tell the owners that ${invoice}-b waits`,
       ]);
@@ -186,19 +190,59 @@ anvil("guides/send-from-a-safe", (it) => {
       const { Queue, invoice, propose, sign, execute, cancel } = yield* opened;
       yield* Effect.gen(function* () {
         const hash = yield* propose(invoice, carol.address, "20").pipe(as(alice));
-        const { safeTxHash } = yield* Effect.map(cancel(hash).pipe(as(alice)), (proposed) => {
-          const submitted = Safe.submitted(proposed);
-          assert(submitted._tag === "Some");
-          return submitted.value;
-        });
-        yield* sign(safeTxHash).pipe(as(bob));
-        assert.strictEqual(yield* execute(safeTxHash).pipe(as(bob)), "Executed");
-        // what the page tells to look for, once no reorg can undo it
+        const empty = yield* cancel(hash).pipe(as(alice));
+        yield* sign(empty).pipe(as(bob));
+        assert.strictEqual(yield* execute(empty).pipe(as(bob)), "Executed");
+        // what the page tells to look for: at once, then when no reorg can undo it
+        assert.strictEqual(yield* execute(hash).pipe(as(bob)), "NonceUsed");
         yield* Anvil.mine(10);
         assert.strictEqual(yield* execute(hash).pipe(as(bob)), "Replaced");
         assert.strictEqual(yield* balanceOf(carol.address), 0n);
       }).pipe(Effect.provide(Queue));
     }).pipe(quickly),
+  );
+
+  it.effect("a try with nothing real: a Safe of one's own with USDC, and a queue in a folder", () =>
+    Effect.gen(function* () {
+      yield* Safes.published("1.4.1");
+      yield* Anvil.setCode(USDC, yield* Eth.getCode(yield* deploy(TokenCode), "latest"));
+      const page = "guides/send-from-a-safe";
+      const lines = yield* printed(page, ["new-safe.ts"]);
+      const safe = lines
+        .map(String)
+        .find((line) => /^0x[0-9a-f]{40}$/.test(line)) as Address.Address;
+      const { owners, threshold } = yield* Safe.info(safe);
+      assert.deepStrictEqual([owners, threshold], [ABC, 2]);
+
+      const folder = yield* temporary;
+      const { Folder, propose, sign, execute } = yield* programs<
+        Guide & { readonly Folder: Layer.Layer<SafeQueue.SafeQueue> }
+      >(
+        page,
+        ["treasury.ts", "propose.ts", "sign.ts", "execute.ts", "folder.ts"],
+        undefined,
+        {},
+        (code) => code.replace("0x…", safe).replace("./queue", join(folder, "queue")),
+      );
+      // each program is a process of its own, and the folder is all they share
+      const alone = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+        Effect.provide(program, Layer.fresh(Folder));
+      const hash = yield* propose(join(folder, "1207"), nobody, "1500.5").pipe(as(alice), alone);
+      assert.strictEqual(yield* sign(hash).pipe(as(bob), alone), "2 of 2 signed");
+      assert.strictEqual(yield* execute(hash).pipe(as(bob), alone), "Executed");
+      assert.strictEqual(yield* balanceOf(safe), 499_500_000n);
+    }).pipe(quickly),
+  );
+
+  it.effect("the owners read a deposit to an L2 as one", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* opened;
+      const call = Deposit.ether(base, { to: carol.address, value: 10n ** 16n });
+      const transaction = yield* Safe.prepare(safe, [call]);
+      const [read] = Safe.describe(transaction, [OptimismPortal(base.opStack.portal)]);
+      assert.match(read!.text, /^depositTransaction\(0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, /);
+      assert.match(Safe.describe(transaction)[0]!.text, /^UNKNOWN/);
+    }),
   );
 
   it.effect("the code you have proposes, and gets the receipt whoever executes it", () =>

@@ -36,7 +36,7 @@ export const App = Connection.page({
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base)),
   // the account and the payments are there after a reload
-  Layer.provideMerge(Wallets.storage),
+  Layer.provide(Wallets.storage),
   Layer.merge(Tx.Once.page),
 );
 ```
@@ -234,7 +234,7 @@ reference.
 
 ## Next
 
-- [Send once, never twice](/guides/send-once/): the same care for every wallet
+- [Never pay twice](/guides/send-once/): the same care for every wallet
 - [Pay for their gas](/guides/no-eth/): paymasters, and the other ways
 - [Sign in](/guides/sign-in/): the connection and the signature in one window
 - [`TestCoinbase`](/reference/testing/test-coinbase/): this wallet in a test, with no browser

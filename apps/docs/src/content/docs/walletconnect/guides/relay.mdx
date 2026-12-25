@@ -3,6 +3,8 @@ title: Run your own relay
 description: Try an app and a wallet with no phone, no project id and no network. A relay in memory for a test, one on your machine for two programs, then one on the internet.
 ---
 
+import { Files } from '~/components/docs';
+
 For who builds an app, a wallet, or both. A relay is the server that carries their messages. With your own, you try the
 two sides together: no phone, no project id, no network.
 
@@ -17,7 +19,7 @@ npm install @ethect/walletconnect@alpha @ethect/core@alpha effect @effect/platfo
 
 ## 1. Define
 
-The two sides. `onRelay` takes the place of `layer`: it asks for a relay, and for no project id.
+The two sides, on the chain of `anvil`. `onRelay` takes the place of `layer`: it asks for a relay, and for no project id.
 
 ```ts title="sides.ts"
 import { anvil } from "@ethect/core/chains";
@@ -107,15 +109,60 @@ import { AppSide, WalletSide } from "./sides.ts";
 
 const Mine = Relay.webSocket({ url: "ws://localhost:8787" });
 
-/** For a page: its tabs share one socket. */
-export const App = AppSide.pipe(Layer.provide(Relay.acrossTabs(Mine)));
+/** For a page: its tabs share one socket, and know when the relay is away. */
+export const App = AppSide.pipe(Layer.provideMerge(Relay.acrossTabs(Mine)));
 /** For the program of the wallet. */
-export const Phone = WalletSide.pipe(Layer.provide(Mine));
+export const Answering = WalletSide.pipe(Layer.provide(Mine));
 ```
 
-Provide `App` where [Show a QR code](/walletconnect/guides/connect/) has `WalletConnect.layer`, and `Phone` where
-[Answer an app](/walletconnect/guides/wallet/) has `Wallet.layer`. Their stores stay, and both sides have to name the same
-chains.
+The page of [Show a QR code](/walletconnect/guides/connect/) takes `App`. Its other files stay:
+
+<Files>
+```ts title="walletconnect.ts"
+import { Layer } from "effect";
+import { Wallets } from "@ethect/core";
+import { App } from "./mine.ts";
+
+export const Phone = App.pipe(Layer.provide(Wallets.storage));
+```
+```ts title="page.ts"
+import { Layer, ManagedRuntime } from "effect";
+import { Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { Phone } from "./walletconnect.ts";
+
+export const runtime = ManagedRuntime.make(
+  Layer.merge(Phone, Transport.layer(anvil)),
+);
+```
+</Files>
+
+The wallet of [Answer an app](/walletconnect/guides/wallet/) takes `Answering`, and the same chain. The marked lines are
+new:
+
+```ts title="wallet.ts" {5-6,8,15}
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Signer, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { Answering } from "./mine.ts";
+
+export const chains = [anvil] as const;
+
+const Folder = KeyValueStore.layerFileSystem("./sessions").pipe(
+  Layer.orDie,
+  Layer.provide(NodeServices.layer),
+);
+
+const Apps = Answering.pipe(Layer.provide(Folder));
+
+export const WalletLive = Layer.mergeAll(
+  Apps,
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.chains(chains),
+);
+```
 
 ## Run it
 
@@ -126,14 +173,21 @@ PRIVATE_KEY=0x… node hello.ts
 # 0x1883da2b42577b7689a37c4babbeee275ff5fae5…
 ```
 
-For two programs, start the relay first. Then open your page, and give its code to your wallet:
+For two programs, start the relay first. Then open your page, click, copy the code, and give it to your wallet:
 
 ```sh
 node relay.ts
 # Listening on http://127.0.0.1:8787
+
+PRIVATE_KEY=0x… node main.ts "wc:…"
 ```
 
+A text needs no node. For a payment, start `anvil`, and take the key of one of its accounts.
+
 ## Variations
+
+**With the wallet picker.** [Its page](/walletconnect/guides/picker/) takes the same `walletconnect.ts`. In its other
+files, write `anvil` for `mainnet`.
 
 **On a free port.** A test of two programs, or of the official SDK, lets the machine choose the port:
 
@@ -179,7 +233,7 @@ will do.
 | --- | --- |
 | nobody answers the code | the wallet is on another relay, as every wallet people have |
 | `Unreachable` | the relay is not started, or is on another port |
-| `Refused` | a side comes by another address than the `url` of the relay |
+| `Refused` | one side connects to an address that is not the `url` of the relay |
 | the two sides do not hear each other | they are in one program and share a store: [give each its own](/walletconnect/wallet/#onrelay) |
 | a request is lost after a restart | the relay forgot what waited. The sessions go on |
 

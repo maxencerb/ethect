@@ -152,7 +152,7 @@ export const guides = {
           ],
           [
             "Program",
-            "`Amount.parse` fails with `TooManyDecimals`. Nothing is rounded or sent.",
+            "`Amount.parse` fails with an `AmountError` whose reason is `TooManyDecimals`. Nothing is rounded or sent.",
             "Amount rejected",
           ],
         ],
@@ -166,7 +166,7 @@ export const guides = {
         label: "Success",
         summary: "Run the payment with a signer and a node to get the block number and balance.",
         demo: {
-          api: "pay(1_000_000n) → Effect.runPromise",
+          api: "pay(friend, 1_000_000n) → Effect.runPromise",
           moves: [
             ["pack", ["pay(1 USDC)", "Script"], "Effect", "Ready"],
             ["store", "runPromise", "Effect", "Running"],
@@ -179,8 +179,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "`pay(1_000_000n)` and `Effect.provide(Script)` describe work only.",
-            "pay(1_000_000n)",
+            "`pay(friend, 1_000_000n)` and `Effect.provide(Script)` describe work only.",
+            "pay(friend, 1_000_000n)",
           ],
           [
             "Program",
@@ -701,7 +701,7 @@ export const guides = {
           moves: [
             ["Wallet", "0.001 ETH", "Answer", "none", true],
             ["decode", "order-7", "Kept", "asked"],
-            ["test", ["asked", "a hash"], "This click", "Tx.Lost", true],
+            ["test", ["asked", "a hash"], "This click", "TxLost", true],
             ["store", "forget", "Kept", "nothing"],
           ],
         },
@@ -713,7 +713,7 @@ export const guides = {
             "eth_sendTransaction",
           ],
           ["Program", "The next click finds that the wallet was asked for this order.", "order-7"],
-          ["Program", "It opens no window: the payment may be sent.", "Tx.Lost"],
+          ["Program", "It opens no window: the payment may be sent.", "TxLost"],
           [
             "Program",
             "The person looked, and it is not there: `forget` frees the order.",
@@ -2047,7 +2047,7 @@ export const guides = {
           ["Node", "Say that the account runs another contract.", "eth_getCode"],
           [
             "Program",
-            'Leave it in place. With `batch: "atomic"`, fail here with `Tx.Unsupported`.',
+            'Leave it in place. With `batch: "atomic"`, fail here with `TxUnsupported`.',
             "Not replaced",
           ],
           ["Node", "Take the approval as a transaction of its own.", "1 of 2"],
@@ -2069,7 +2069,7 @@ export const guides = {
             ["pack", ["approve", "deposit"], "Batch", "execute"],
             ["Node", "run both calls", "Batch", "Both pass"],
             ["sign", ["MyAccount", "nonce 8"], "Batch", "Authorized"],
-            ["Node", "0x04…, nonce 7", "Account", "0xef010015b5…"],
+            ["Node", "0x04…, nonce 7", "Account", "0xef0100c18d…"],
           ],
         },
         names: ["Code", "Encode", "Estimate", "Sign", "Send"],
@@ -2120,9 +2120,9 @@ export const guides = {
           api: "BotAccount(owner).spend(USDC, shop, 5 USDC)",
           moves: [
             ["Node", "code of owner", "Owner", "0xef0100…"],
-            ["Node", "spend, as the bot", "Limit", "5 ≤ 100"],
+            ["Node", "spend, as the bot", "Limit", "5 ≤ 12"],
             ["sign", ["bot’s key", "nonce 0"], "Payment", "Signed"],
-            ["Node", "0x02…", "Limit", "95 left"],
+            ["Node", "0x02…", "Limit", "7 left"],
           ],
         },
         names: ["Code", "Check", "Sign", "Pay"],

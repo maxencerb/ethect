@@ -392,8 +392,9 @@ say the rest:
 | the first transaction | [`Tx.submit`](/reference/tx/submit/) gave it | [`Tx.wait`](/reference/tx/wait/) gives its receipt, and `Withdrawal.of` the withdrawal |
 | the step on its way on Ethereum | the same | if the status still asks for that step, wait for the one you kept before you sign another |
 
-[`Tx.toJson`](/reference/tx/storing/#txtojson) writes both. The guide has
-[the whole program](/guides/bridge/#withdraw), for a button and for a server.
+[`Tx.toJson`](/reference/tx/storing/#txtojson) writes both. [The guide](/guides/bridge/#withdraw) keeps
+the hash of the first one alone. That is enough for one program at a time: stopped while its proof is
+on the way, it may prove a second time, and the wait starts over once.
 
 :::caution[Never prove twice]
 The portal takes a second proof of the same account, and its wait starts over: on OP Mainnet, 7 more

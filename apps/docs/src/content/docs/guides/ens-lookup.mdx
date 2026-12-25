@@ -42,7 +42,8 @@ export const profile = (typed: string) =>
   });
 ```
 
-Anybody can claim `vitalik.eth` for their address. The name you get for an address is one that points back to it.
+Anybody can write `vitalik.eth` as the name of their own address. So `Ens.lookup` also asks what the name leads to, and
+gives it only when that is the same address.
 
 ## 3. Wire it
 
@@ -115,8 +116,7 @@ const links = (name: string) =>
   );
 ```
 
-**A page where few people type a name.** Names add about 27 kB, compressed. Load them when they are needed, with
-`await import("@ethect/core/ens")`.
+**A page where few people type a name.** Names add about 27 kB, compressed. [Load them](/getting-started/bundle-size/#load-it-later) when somebody types the first one.
 
 ## When it fails
 
@@ -124,7 +124,7 @@ A name that points nowhere is an answer, `Option.none()`. These are failures:
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `EnsError`, reason `InvalidName` | it is no name and no address: a letter is missing, or a space is in it. Or it is an address with `.eth` after it, which leads to a stranger | show `message` |
+| `EnsError`, reason `InvalidName` | it is no name and no address: a letter is missing, or a space is in it. Or it is an address with `.eth` after it: a name that a stranger can own | show `message` |
 | `EnsError`, reason `Gateway` | the server that keeps this name did not answer | show "try again", never "no address" |
 | `EnsError`, reason `Resolver` | the contract of the name gave no address | show `message` |
 | `RpcError`, `TransportError` | your node did not answer | show "try again" |

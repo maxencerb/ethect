@@ -7,7 +7,14 @@ import { TabItem, Tabs } from '@astrojs/starlight/components';
 import { Files, SealedRelay, Trace } from '~/components/docs';
 
 Your page shows a code, the user scans it with the wallet on their phone, and your page signs and sends with that
-wallet. You need three things:
+wallet. A server carries the messages between the two: the relay.
+
+Your page has a list of wallets, or will have one? Take [Wallet picker](/walletconnect/guides/picker/) in place of this
+page.
+
+No phone and no project id yet? Try it with [your own relay](/walletconnect/guides/relay/).
+
+You need three things:
 
 - **The package**, below.
 - **A project id**, free on [dashboard.reown.com](https://dashboard.reown.com). Allow the address of your site there.
@@ -100,19 +107,19 @@ export const signIn = (session: WalletConnect.Session, nonce: string) =>
 
 /** Sends 0.01 ether, and waits until it is in a block. */
 export const tip = (session: WalletConnect.Session, to: Address.Address) =>
-  Tx.send({ to, value: Amount.ether / 100n }).pipe(
+  Tx.send({ to, value: Amount.ether / 100n }, { timeout: "2 minutes" }).pipe(
     Effect.provide(session.signer),
   );
 ```
 
-:::caution[Tell the phone when you give up]
-A request waits 15 minutes. For less, use `Tx.send(call, { timeout: "2 minutes" })`: the time goes with the request.
-With `Effect.timeout`, your page gives up and the phone does not, and the user may pay twice.
+:::caution[Give up with `timeout` alone]
+The phone is told of these two minutes. Without `timeout` it has 15. With `Effect.timeout`, your page gives up and the
+phone does not, and the user may pay twice.
 :::
 
 ## 3. Wire it
 
-A session works while its layer is open, so a page has one runtime:
+A session works while its layer is open, so the page keeps one runtime. `Login` shows the code, or why the login failed:
 
 <Files>
 ```ts title="page.ts"
@@ -125,40 +132,64 @@ export const runtime = ManagedRuntime.make(
   Layer.merge(Phone, Transport.layer(mainnet)),
 );
 ```
+```tsx title="ShowCode.tsx"
+import { QRCodeSVG } from "qrcode.react";
+
+/** The code to scan, and its text for a wallet that takes a paste. */
+export function ShowCode({ code }: { code: string }) {
+  const copy = () => void navigator.clipboard.writeText(code);
+  return (
+    <>
+      <QRCodeSVG value={code} />
+      <p>{code}</p>
+      <button onClick={copy}>Copy the code</button>
+    </>
+  );
+}
+```
 ```tsx title="Login.tsx"
 import { useState } from "react";
 import { Effect } from "effect";
-import { QRCodeSVG } from "qrcode.react";
 import type { Siwe } from "@ethect/core/siwe";
 import { connect } from "./connect";
 import { runtime } from "./page";
 import { signIn } from "./session";
+import { ShowCode } from "./ShowCode";
 
 export function Login(props: {
   nonce: string; // from your server
   onSigned: (signed: Siwe.Signed) => void; // for your server
 }) {
   const [code, setCode] = useState<string>();
-  if (code !== undefined) return <QRCodeSVG value={code} />;
+  const [problem, setProblem] = useState("");
+  if (code !== undefined) return <ShowCode code={code} />;
 
   const logIn = Effect.gen(function* () {
+    setProblem("");
     const session = yield* connect(setCode);
     props.onSigned(yield* signIn(session, props.nonce));
-  });
+  }).pipe(
+    // a no on the phone, a wrong project id, a code nobody scanned
+    Effect.catch(({ message }) => Effect.sync(() => setProblem(message))),
+  );
   return (
-    <button onClick={() => void runtime.runPromiseExit(logIn)}>
-      Log in with your phone
-    </button>
+    <>
+      <button onClick={() => void runtime.runPromiseExit(logIn)}>
+        Log in with your phone
+      </button>
+      <p>{problem}</p>
+    </>
   );
 }
 ```
 </Files>
 
-Your server gives the nonce and checks what was signed: [Sign in](/guides/sign-in/) has both.
+Your server gives the nonce and checks the signature: [Sign in](/guides/sign-in/) has both.
 
 ## Run it
 
-Open the page, click, and scan the code with a wallet. The phone asks to connect, then to sign.
+Open the page, click, and scan the code. The phone asks to connect, then to sign. From then on, `connect` gives that
+session with no code.
 
 ## Variations
 
@@ -191,7 +222,7 @@ const useAnotherPhone = Effect.gen(function* () {
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `SignerRejected` | the user said no on the phone | let them click again |
+| `SignerRejected` | the user said no on the phone | show `message`, and let them click again |
 | `WalletConnectError`, reason `NoAnswer` | nobody scanned the code in five minutes | show a new code |
 | `WalletConnectError`, reason `Unsupported` | the wallet has none of your chains | show `message` |
 | `RelayError`, reason `Unreachable` | the user is offline. Nothing was sent | show "try again" |
@@ -208,6 +239,7 @@ The code holds a key that only the phone reads. The relay carries sealed message
 
 ## Next
 
+- [Your own relay](/walletconnect/guides/relay/): try all of it on your machine
 - [Sessions](/walletconnect/guides/sessions/): the next visit, several tabs, other chains
 - [Sign in](/guides/sign-in/): the server's side
 - [Never pay twice](/guides/send-once/): what to show when no answer came

@@ -35,9 +35,8 @@ Then sign, pay, pick another wallet, and reload the page.
 | [`src/localKey.ts`](src/localKey.ts) | a wallet of your own, from a function that answers requests                          |
 
 The page has one line for each of these: what a browser may refuse to store (`Wallets.storage`), the
-wallet of the last visit (`Connection.remembered`), a way back (`Connection.cancel`), the account to
-go on showing (`replaces`), and the name of the wallet on the phone. A first version did it by hand,
-in 21 more lines.
+wallet of the last visit (`Connection.page`), a way back (`Connection.cancel`), the account to go on
+showing (`replaces`), and the name of the wallet on the phone.
 
 ## What it weighs
 

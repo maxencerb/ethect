@@ -62,22 +62,33 @@ const balances = (owner: Address.Address) =>
   );
 ```
 
-**`Effect.forEach`** runs one program for each item of a list. Use it when the list comes from somewhere else.
+**`Effect.forEach`** runs a small program for each item of a list. Here a second read needs the answer of the first:
 
-```ts
+```ts title="vaults.ts"
 import { Effect } from "effect";
-import { Erc20, type Address } from "@ethect/core";
+import { Erc4626, type Address } from "@ethect/core";
 
-const balances = (
+/** What each vault would give back, in units of its token. */
+export const redeemable = (
   owner: Address.Address,
-  tokens: ReadonlyArray<Address.Address>,
+  vaults: ReadonlyArray<Address.Address>,
 ) =>
-  Effect.forEach(tokens, (token) => Erc20(token).balanceOf(owner), {
-    concurrency: "unbounded",
-  });
+  Effect.forEach(
+    vaults,
+    (vault) =>
+      Effect.gen(function* () {
+        const shares = yield* Erc4626(vault).balanceOf(owner);
+        if (shares === 0n) return 0n;
+        return yield* Erc4626(vault).convertToAssets(shares);
+      }),
+    { concurrency: "unbounded" },
+  );
 ```
 
-Each of the three sends one request. Without `concurrency`, the last two send one per read.
+When each item is one read, take `Call.all(list.map(…))`.
+
+Reads that leave together are one request. `redeemable` sends two, for any number of vaults: the shares, then the
+amounts. Without `concurrency`, each read is a request of its own.
 
 | | `Call.all` | `Effect.all`, `Effect.forEach` |
 | --- | --- | --- |
@@ -152,21 +163,19 @@ const rows = (owner: Address.Address, tokens: ReadonlyArray<Address.Address>) =>
   );
 ```
 
-**A list anyone can add to.** One address may be no token. `Effect.option` gives that read an answer of its own,
-and the others stay:
+**A list anyone can add to.** One address may be no token. With `mode: "result"` each balance is a `Result`: the value, or
+why that token gave none. When the node does not answer, the whole read fails: nobody takes that for an empty account.
 
-```ts
-import { Effect } from "effect";
-import { Erc20, type Address } from "@ethect/core";
+```ts title="known.ts"
+import { Call, Erc20, type Address } from "@ethect/core";
 
-const known = (
+export const known = (
   owner: Address.Address,
   tokens: ReadonlyArray<Address.Address>,
 ) =>
-  Effect.forEach(
-    tokens,
-    (token) => Effect.option(Erc20(token).balanceOf(owner)),
-    { concurrency: "unbounded" },
+  Call.all(
+    tokens.map((token) => Erc20(token).balanceOf(owner)),
+    { mode: "result" },
   );
 ```
 

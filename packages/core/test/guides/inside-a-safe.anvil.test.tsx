@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Context, Effect, Layer, type ManagedRuntime, Schedule, Semaphore } from "effect";
 import { Window } from "happy-dom";
-import type { FunctionComponent } from "react";
+import type { Root } from "react-dom/client";
 import { anvil as local } from "../../src/chains.ts";
 import {
   Address,
@@ -28,12 +28,12 @@ import { eventually } from "./ethect.ts";
 // happy-dom. The page around is a `TestSafe` over the anvil of the harness, and Safe's service is its
 // `queue`.
 //
-// What differs is in `edited`: the three layers that reach the outside are those of the test, and what
-// is asked every minute, or every 5 seconds, is asked every 10 ms.
+// What differs is in `edited`: the three layers that reach the outside are those of the test, who is
+// paid is said by the test, and what is asked every minute, or every 5 seconds, is asked every 10 ms.
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 interface Guide {
-  readonly App: FunctionComponent<{ readonly salaries: Calls }>;
+  readonly root: Root;
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
 }
 
@@ -43,6 +43,9 @@ const edited = (code: string) =>
     .replace("SafeQueue.hosted()", "globalThis.outside.queue")
     .replace("Transport.layer(mainnet)", "globalThis.outside.node")
     .replace("const runtime =", "export const runtime =")
+    .replace("const root =", "export const root =")
+    .replace("<App salaries={salaries} />", "<App salaries={globalThis.outside.salaries} />")
+    .replaceAll("0x…", `0x${"5a".repeat(20)}`)
     .replaceAll(`"1 minute"`, `"10 millis"`)
     .replace("SafeApp.changes(pending)", `SafeApp.changes(pending, { interval: "10 millis" })`);
 
@@ -65,7 +68,7 @@ const visit = Effect.fnUntraced(function* ({ safe, queue }: Outside, salaries: C
   const { document, location } = window;
   document.body.innerHTML = `<div id="root"></div>`;
   const node = Transport.layer(local.pipe(Transport.http(httpUrl)));
-  const globals = { window, document, location, outside: { safe, queue, node } };
+  const globals = { window, document, location, outside: { safe, queue, node, salaries } };
   yield* Effect.acquireRelease(
     Effect.sync(() => Object.assign(globalThis, globals)),
     () =>
@@ -73,29 +76,29 @@ const visit = Effect.fnUntraced(function* ({ safe, queue }: Outside, salaries: C
         for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name);
       }),
   );
-  const { App, runtime } = yield* programs<Guide>(
+  const { root, runtime } = yield* programs<Guide>(
     "guides/inside-a-safe",
-    ["sentence.ts", "payments.ts", "ethect.tsx", "Progress.tsx", "Payroll.tsx", "App.tsx"],
+    [
+      "sentence.ts",
+      "payments.ts",
+      "ethect.tsx",
+      "Progress.tsx",
+      "Payroll.tsx",
+      "App.tsx",
+      "main.tsx",
+    ],
     undefined,
     {},
     edited,
   );
   yield* Effect.addFinalizer(() => runtime.disposeEffect);
-  // React reads what the page is as it loads
-  const { createRoot } = yield* Effect.promise(() => import("react-dom/client"));
-  const element = document.getElementById("root")! as unknown as HTMLElement;
-  yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const root = createRoot(element);
-      root.render(<App salaries={salaries} />);
-      return root;
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(async () => {
+      root.unmount();
+      for (let turn = 0; turn < 3; turn++) await new Promise((next) => setImmediate(next));
     }),
-    (root) =>
-      Effect.promise(async () => {
-        root.unmount();
-        for (let turn = 0; turn < 3; turn++) await new Promise((next) => setImmediate(next));
-      }),
   );
+  const element = document.getElementById("root")! as unknown as HTMLElement;
   const text = () => element.textContent;
   return {
     text,

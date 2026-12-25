@@ -82,7 +82,7 @@ const nodes = (
         ),
       );
     };
-    yield* environment(options.variables ?? { MAINNET_RPC_URL: SECRET });
+    yield* environment(options.variables ?? { RPC_URL: SECRET });
     yield* Effect.acquireRelease(
       Effect.sync(() =>
         vi.stubGlobal("fetch", (url: URL | string, init: { readonly body: BodyInit }) =>
@@ -261,14 +261,14 @@ describe("guides/ssr", () => {
     }),
   );
 
-  it.live("a server with no MAINNET_RPC_URL says so", () =>
+  it.live("a server with no RPC_URL says so", () =>
     Effect.gen(function* () {
       yield* nodes({ variables: {} });
       const { load } = yield* started<{ readonly load: (cookies: string) => Promise<Props> }>([
         "load.ts",
       ]);
       const why = yield* Effect.promise(() => load(cookieOf(alice)).then(() => "", String));
-      assert.include(why, "MAINNET_RPC_URL is not set");
+      assert.include(why, "RPC_URL is not set");
     }),
   );
 });

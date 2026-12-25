@@ -3,6 +3,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { leadsTo } from "../internal/fetch.ts";
 import { type Connector, located } from "./connector.ts";
+import { batched } from "./batched.ts";
 import { over, type Post, type Posting, publicInstead, schemes } from "./http.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import type { Url } from "./url.ts";
@@ -53,4 +54,5 @@ const connector = located({
 export const httpClient = (
   url: Url | URL,
   options: Options = {},
-): Connector<HttpClient.HttpClient> => connector(url, over(url, options, posting), options.timeout);
+): Connector<HttpClient.HttpClient> =>
+  connector(url, over(url, options, posting, batched), options.timeout);

@@ -33,6 +33,7 @@ import * as Revert from "../Revert.ts";
 import { definitionOf } from "./error.ts";
 import * as Known from "./known.ts";
 import { written } from "./written.ts";
+import type { Reverted } from "../../tx/Tx.ts";
 
 /**
  * An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's.
@@ -51,7 +52,7 @@ export type Schemable =
   | typeof RpcError
   | typeof TransportError
   | typeof CodecError
-  | typeof TxReverted
+  | typeof Reverted
   | typeof TxUnexplained
   | typeof TxDropped
   | typeof TxLost

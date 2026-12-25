@@ -92,8 +92,6 @@ node main.ts
 
 The answers are the same, and the node was asked for less each time. The price has 8 decimals: it is $0.99983.
 
-<CacheScene />
-
 ## Variations
 
 **After a write of your own.** A kept answer is from before it. `Call.forget` drops it, and the next read asks:
@@ -132,8 +130,8 @@ export const App = Layer.merge(
 **Turn it off.** `Call.caching(false)` for the program, `Call.rule(Erc20.symbol, false)` for a function,
 `.pipe(Call.uncached)` for one read.
 
-**On Cloudflare Workers.** Build the transport in each request. The memory of the Worker stays from one to the
-next.
+**On Cloudflare Workers.** Provide `Transport.layer` in each request. The Worker keeps what was cached for the
+next one.
 
 **A store that your servers share.** It is asked before the node, when the memory has no answer. Here, a table of
 your database:
@@ -143,6 +141,8 @@ import { Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Call } from "@ethect/core";
 
+// `layerSql` needs the SqlClient of your database,
+// such as the one of @effect/sql-pg
 export const Shared = Call.caching({ store: KeyValueStore.KeyValueStore }).pipe(
   Layer.provide(KeyValueStore.layerSql()),
 );
@@ -158,8 +158,14 @@ A failure of the node is never kept: the next read asks again.
 | --- | --- | --- |
 | an old balance after a transfer | a rule kept the one from before | `Call.forget`, or read it with `Call.fresh` |
 | a fork answers as the real chain does | both have one chain id, and so one memory | [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives) beside the transport of the fork |
-| a wallet is asked for the decimals each time | it was given for no chain, and may move to another | [give it its chain](/reference/eip1193/#what-it-keeps) |
+| a wallet is asked for the decimals each time | you gave the wallet no chain. Its user can change chain, so nothing is kept | [give it its chain](/reference/eip1193/#what-it-keeps) |
 | the store is down, or slow | the node is asked, after a second at most | nothing: the reads go on |
+
+## Under the hood
+
+The same four reads, run three times, then the price alone:
+
+<CacheScene />
 
 ## Next
 

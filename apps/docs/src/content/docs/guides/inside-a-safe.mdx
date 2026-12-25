@@ -13,6 +13,14 @@ the owners share. You need a page that is served over `https`, or on `localhost`
 
 ## 1. Define
 
+This is a React app, such as the one that `npm create vite@latest payroll -- --template react-ts` makes. In another one,
+`tsconfig.json` needs `"jsx": "react-jsx"`.
+
+```sh
+npm install @ethect/core@alpha effect react react-dom
+npm install --save-dev typescript @types/react @types/react-dom
+```
+
 Safe\{Wallet} shows your page in a frame. It reads this file next to the page, which your server sends with
 `Access-Control-Allow-Origin: *`:
 
@@ -110,7 +118,7 @@ owner has signed. `Tx.send` would wait for the others.
 <Files>
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp, SafeQueue } from "@ethect/core/safe";
@@ -136,11 +144,9 @@ export function useStream<A>(
 ): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
-    const show = Stream.runForEach(stream, (next) =>
-      Effect.sync(() => setValue(next)),
-    );
-    const fiber = runtime.runFork(show);
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
+    const show = (next: A) => Effect.sync(() => setValue(next));
+    // gives what stops it
+    return runtime.runCallback(Stream.runForEach(stream, show));
   }, [stream]);
   return value;
 }
@@ -224,6 +230,24 @@ export function App({ salaries }: Props) {
     return <p>Open this page in Safe</p>;
   return <Payroll safe={connection.accounts[0]} salaries={salaries} />;
 }
+```
+```tsx title="main.tsx"
+import { createRoot } from "react-dom/client";
+import { Address, Erc20 } from "@ethect/core";
+import { App } from "./App";
+
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
+
+// one for each person you pay. Yours come from a file, or from your server
+const salaries = [
+  usdc.transfer(Address.makeUnsafe("0x…"), 2_500_000_000n), // 2,500 USDC
+  usdc.transfer(Address.makeUnsafe("0x…"), 1_800_000_000n),
+];
+
+const root = createRoot(document.getElementById("root")!);
+root.render(<App salaries={salaries} />);
 ```
 </Files>
 

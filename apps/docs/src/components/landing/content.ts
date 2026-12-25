@@ -89,8 +89,8 @@ export const starts = [
   },
   {
     title: "Send a transaction",
-    detail: "Write the button: it signs, sends, waits, and says what went wrong.",
-    href: "/guides/transaction-button/",
+    detail: "Send a token from a script or from a button, and know when it has arrived.",
+    href: "/guides/transactions/",
   },
   {
     title: "Send from a Safe",
@@ -256,8 +256,8 @@ export const status = {
 } as const;
 
 export const closing = {
-  title: "Read your first block.",
-  text: "Start a local Anvil node, read a balance and send your first transaction.",
+  title: "Read your first balance.",
+  text: "Read it from Ethereum in two minutes, then send a transaction on a node of your own.",
 };
 
 export const agentPrompt = (
