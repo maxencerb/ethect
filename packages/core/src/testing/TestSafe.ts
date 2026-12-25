@@ -61,6 +61,7 @@ export interface TestSafe {
   readonly fail: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
   /**
    * The owners execute an empty transaction in the place of this one, and it is in a block by then.
+   * It is `"Replaced"` ten blocks later, which `Anvil.mine(10)` makes.
    */
   readonly reject: (id: Hash.Hash) => Effect.Effect<void, TestSafeError>;
   /** The user closes the next prompt. */
