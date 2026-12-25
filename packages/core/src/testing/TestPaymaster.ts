@@ -1,6 +1,9 @@
 /**
  * A paymaster for tests: a contract on the node of the test that pays for any operation, and a
  * test that says which ones. No service, no key of one, and nothing to compile.
+ *
+ * The contract checks nothing. That of a service refuses an operation that was changed after it was
+ * sponsored, or that comes too late: this one pays.
  */
 import { Effect, Layer, Semaphore } from "effect";
 import * as Fn from "../contract/Fn.ts";

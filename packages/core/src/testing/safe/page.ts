@@ -22,7 +22,8 @@
  *                   yes   that one hears "Transaction was rejected", then has its own window, whose
  *                         answer it is not told
  *                   no    the window stays, and what it asks for is signed with no answer
- * getTxBySafeTxHash where it stands, and who signed
+ * getTxBySafeTxHash where it stands, and who signed. "CANCELLED" for what was executed while the
+ *                   service was late
  * getOffChainSignature   the signature. No answer while an owner is missing
  * what it does not know, or a node that fails   "Request failed"
  * a method it does not have                     no answer
@@ -208,7 +209,15 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   const start = yield* onNode(Account.place(address, owners, threshold));
 
   const proposals = new Map<string, Proposal>();
+  /** What the owners executed in the place of another one. */
+  const rejections = new Map<string, Proposal>();
   const signings = new Map<string, Signed>();
+  /** Whether Safe's service sees nothing run, and what it has not seen. */
+  let isLate = false;
+  const unseen = new Set<string>();
+  const ranNow = (...ids: ReadonlyArray<string>) => {
+    if (isLate) ids.forEach((id) => unseen.add(id));
+  };
 
   // --- where a transaction stands -------------------------------------------------
 
@@ -277,6 +286,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     const hash = yield* onNode(Account.execute(address, owner, id, ran, keep));
     if (digest !== undefined) yield* onNode(Account.sign(address, digest, "0x"));
     proposals.set(id, { ...proposal, hash });
+    ranNow(id);
     return hash;
   });
 
@@ -324,9 +334,12 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
    */
   const reject = Effect.fnUntraced(function* (id: Hash.Hash) {
     const proposal = yield* inTurn(id);
-    const { calls, safeTxHash } = yield* onNode(rejection(proposal.transaction));
-    yield* onNode(Account.execute(address, first, safeTxHash, calls, false));
+    const transaction = yield* onNode(rejection(proposal.transaction));
+    const { calls, safeTxHash } = transaction;
+    const hash = yield* onNode(Account.execute(address, first, safeTxHash, calls, false));
+    rejections.set(safeTxHash, { transaction, confirmedBy: [first], hash });
     proposals.set(id, { ...proposal, replaced: true });
+    ranNow(id, safeTxHash);
   });
 
   // --- what the page in the frame asks ------------------------------------------------
@@ -382,20 +395,24 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     Confirming: "AWAITING_CONFIRMATIONS",
     Confirmed: "AWAITING_EXECUTION",
     // Safe's service calls it so until it has seen the execution
-    NonceUsed: "AWAITING_EXECUTION",
+    NonceUsed: "CANCELLED",
     Executed: "SUCCESS",
     Failed: "FAILED",
     Replaced: "CANCELLED",
   };
   /** A transaction as Safe's service tells of it. */
   const details = Effect.fnUntraced(function* (id: Hash.Hash) {
-    const status = yield* Effect.flatMap(proposalOf(id), statusOf);
+    const rejected = rejections.get(id);
+    const status = yield* rejected ? statusOf(rejected) : Effect.flatMap(proposalOf(id), statusOf);
+    const isWaiting = status._tag === "Confirming" || status._tag === "Confirmed";
+    // it sees that the nonce is used, and not by what
+    const isCancelled = unseen.has(id) && !isWaiting;
     const named = (account: Address.Address) => ({ value: Address.checksum(account) });
     return {
       safeAddress: Address.checksum(address),
       txId: `multisig_${Address.checksum(address)}_${id}`,
-      txStatus: statuses[status._tag],
-      txHash: "hash" in status ? status.hash : null,
+      txStatus: statuses[isCancelled ? "NonceUsed" : status._tag],
+      txHash: "hash" in status && !isCancelled ? status.hash : null,
       detailedExecutionInfo: {
         type: "MULTISIG",
         nonce: status.nonce,
@@ -557,6 +574,13 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     execute: (id: Hash.Hash) => run(id, false),
     fail: (id: Hash.Hash) => run(id, true),
     reject,
+    lag: Effect.sync(() => {
+      isLate = true;
+    }),
+    catchUp: Effect.sync(() => {
+      isLate = false;
+      unseen.clear();
+    }),
   };
 
   const answering = yield* FiberSet.makeRuntime();
@@ -657,9 +681,23 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
         });
       });
 
+    /** The page of another Safe, when the user went there with the app open. */
+    let elsewhere: Frame | undefined;
+    let leave = () => {};
+    const goTo = (other: Frame) =>
+      Effect.sync(() => {
+        leave();
+        elsewhere = other === frame ? undefined : other;
+        const stop = elsewhere?.listen((message) =>
+          listeners.forEach((listener) => listener(message)),
+        );
+        leave = () => stop?.();
+      });
+
     const frame: Frame = {
       parent: ORIGIN,
       post: (message, origin) => {
+        if (elsewhere !== undefined) return elsewhere.post(message, origin);
         const copy = structuredClone(message) as Request;
         if (origin === ORIGIN) answering(Effect.andThen(Effect.yieldNow, receive(copy)));
       },
@@ -692,6 +730,7 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
     return {
       frame,
       hands,
+      goTo,
       /** Asked whether to discard what is in the window, the user says no, once. */
       keepNext: Effect.sync(() => {
         keeps = true;

@@ -535,12 +535,12 @@ Three things to know before the contract holds money: a stranger gets nothing, t
 the next day it is full again. On a node of your machine, with the contract really deployed:
 
 <Files>
-```ts title="account.test.ts" collapse={1-19} {41,57-60,87-90,92-93}
+```ts title="account.test.ts" collapse={1-15} {37,53-56,83-86,88-89}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
 import { Call, Delegation, Deploy, Erc20 } from "@ethect/core";
-import { Signer, Transport, Tx } from "@ethect/core";
+import { Signer, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
@@ -549,11 +549,7 @@ import { BotAccount, deployment, Mine } from "./bot-account";
 
 // A fresh anvil for each test, and a transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 
 const [owner, bot, stranger, shop] = TestSigner.accounts;

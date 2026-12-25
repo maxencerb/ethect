@@ -173,20 +173,13 @@ const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 
 ### Test against anvil
 
-A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1: it keeps
-its answers apart from those of mainnet.
+A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1, and what is
+read of it is kept apart from mainnet.
 
 ```ts
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Layer.merge(
-      Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
-      Call.caching({ shared: false }),
-    ),
-  ),
-).pipe(
+const Fork = AnvilNode.http(mainnet).pipe(
   Layer.provideMerge(
     AnvilNode.layer({ args: ["--fork-url", "https://ethereum-rpc.publicnode.com"] }),
   ),

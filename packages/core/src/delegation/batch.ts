@@ -137,6 +137,10 @@ const bytesAt = (data: Hex.Hex, index: number): Hex.Hex | undefined => {
   return digits.length === length * 2 ? `0x${digits}` : undefined;
 };
 
+/** Whether an account is called with a batch, by the function that is named. */
+export const isBatch = (data: Hex.Hex): boolean =>
+  [EXECUTE_BATCH, EXECUTE, EXECUTE_CALIBUR].some((name) => data.startsWith(name));
+
 /** What is known of the call that reverted: its index when the account says it, and its data. */
 export interface Opened {
   readonly call?: number;

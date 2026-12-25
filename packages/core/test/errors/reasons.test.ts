@@ -157,6 +157,7 @@ failure<SafeQueue.Error>(
     Unauthorized: bare,
     RateLimited: [[{}], [{ retryAt: DateTime.makeUnsafe(at) }, { retryAt: at }]],
     NotFound: bare,
+    LogsMissing: [[{ executions: 2 }]],
     Refused: bare,
     Unavailable: bare,
     Unreadable: bare,

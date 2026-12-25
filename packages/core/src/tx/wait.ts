@@ -30,6 +30,7 @@
  *   one reverted        → TxReverted. For a handle, of the call the signer names, if it names
  *                       one, and with the reason it gives. None given → wait/reason.ts
  *   one was dropped     → TxDropped
+ *   a batch the account sent itself ran nothing: its code was gone → TxReverted   wait/idle.ts
  *   otherwise           → the receipts, in the order of the hashes
  *
  * each failure holds the receipts of all that is in a block
@@ -56,6 +57,7 @@ import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
+import { idle } from "./wait/idle.ts";
 import { isLongPast, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
@@ -96,7 +98,15 @@ const ofHashes = (
   return Effect.flatMap(follow(transactions, confirmations), (ended) =>
     // of calls run as one, what the account gave says which reverted
     atomic === true
-      ? judged(ended, source, () => ({}), true)
+      ? Effect.tap(
+          judged(ended, source, () => ({}), true),
+          (receipts) =>
+            Effect.flatMap(idle(pending, receipts[0]), (undone) =>
+              undone === undefined
+                ? Effect.void
+                : Effect.fail(reverted({ data: "0x", undone }, source, receipts)),
+            ),
+        )
       : judged(ended, source, (call) => ({ call, alone: hashes.length === 1 })),
   );
 };

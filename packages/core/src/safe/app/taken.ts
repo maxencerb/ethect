@@ -16,6 +16,11 @@
  *                           many each time. Each execution takes one nonce and leaves one log, so the
  *                           one that took this nonce is found by counting
  * ```
+ *
+ * Its own log is looked for first, in all that is read: it ran, wherever counting leads. Counting alone
+ * proves nothing. One transaction can run several of the Safe, one inside another, and the inner one
+ * leaves its log first. A node can be behind with its logs, and say nothing of it. So what is found by
+ * counting is a hint, of all that ran in one transaction, and `status.ts` has it proven.
  */
 import { Effect } from "effect";
 import { execute } from "../../call/direct.ts";
@@ -43,15 +48,19 @@ interface Of {
   readonly nonce: number;
 }
 
-/** What took the nonce: the transaction itself, or another one. */
-export type Taken =
-  | { readonly _tag: "Executed" | "Failed"; readonly hash: Hash.Hash }
-  | { readonly _tag: "Replaced" };
+/** What became of a transaction that ran, and the transaction that ran it. */
+interface Ran {
+  readonly _tag: "Executed" | "Failed";
+  readonly hash: Hash.Hash;
+}
+
+/** What took the nonce: the transaction itself, or it seems another one, which is one of these. */
+export type Taken = Ran | { readonly _tag: "Other"; readonly by: ReadonlyArray<string> };
 
 /** An execution of the Safe: of which of its transactions, and what became of that one. */
 interface Execution {
   readonly of: string;
-  readonly became: Taken;
+  readonly became: Ran;
 }
 
 /** The executions of a Safe in these blocks, in order. */
@@ -68,25 +77,38 @@ const executions = (safe: Address.Address, fromBlock: bigint, toBlock: bigint) =
       }),
   );
 
-/** The execution that is so many from the end of those before a block, that block included. */
+/** What became of a transaction, when it is among these. */
+const own = (found: ReadonlyArray<Execution>, safeTxHash: Hash.Hash) =>
+  found.find(({ of }) => of === safeTxHash)?.became;
+
+/**
+ * The transaction itself, or what ran with the execution that is so many from the end of those before a
+ * block, that block included.
+ */
 const back = (
-  safe: Address.Address,
+  of: Of,
   count: number,
   toBlock: bigint,
   width: bigint,
-): Effect.Effect<Execution | undefined, Error, Transport> => {
+): Effect.Effect<Taken | undefined, Error, Transport> => {
   const from = toBlock >= width ? toBlock - width + 1n : 0n;
-  return Effect.flatMap(executions(safe, from, toBlock), (found) =>
-    found.length >= count || from === 0n
-      ? Effect.succeed(found.at(-count))
-      : back(safe, count - found.length, from - 1n, width * 8n),
-  );
+  return Effect.flatMap(executions(of.safe, from, toBlock), (found) => {
+    const itself = own(found, of.safeTxHash);
+    if (itself !== undefined) return Effect.succeed(itself);
+    if (found.length < count && from > 0n) {
+      return back(of, count - found.length, from - 1n, width * 8n);
+    }
+    const hash = found.at(-count)?.became.hash;
+    const by = found.filter(({ became }) => became.hash === hash).map((one) => one.of);
+    return Effect.succeed(by.length === 0 ? undefined : { _tag: "Other", by });
+  });
 };
 
-/** What took the nonce of a transaction. Nothing while the node does not prove it, or fails. */
+/** What took the nonce of a transaction. Nothing while the node does not say it, or fails. */
 export const taken: (of: Of) => Effect.Effect<Taken | undefined, never, Transport> =
   Effect.fnUntraced(
-    function* ({ nonce, safe, safeTxHash }) {
+    function* (of) {
+      const { nonce, safe, safeTxHash } = of;
       const latest = yield* ask(blockNumber());
       const settled = latest - SETTLED;
       // the nonce the Safe had once that block was over: how many it has used by then
@@ -94,13 +116,8 @@ export const taken: (of: Of) => Effect.Effect<Taken | undefined, never, Transpor
         settled < 0n
           ? 0
           : Number(yield* execute({ to: safe, data: NONCE, block: settled, batch: false }));
-      if (used > nonce) {
-        const taker = yield* back(safe, used - nonce, settled, 1_000n);
-        if (taker === undefined) return undefined;
-        return taker.of === safeTxHash ? taker.became : ({ _tag: "Replaced" } as const);
-      }
-      const recent = yield* executions(safe, settled < 0n ? 0n : settled + 1n, latest);
-      return recent.find(({ of }) => of === safeTxHash)?.became;
+      if (used > nonce) return yield* back(of, used - nonce, settled, 1_000n);
+      return own(yield* executions(safe, settled < 0n ? 0n : settled + 1n, latest), safeTxHash);
     },
     Effect.orElseSucceed(() => undefined),
   );
