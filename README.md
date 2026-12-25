@@ -147,11 +147,7 @@ user picks. The program is the same.
 ```ts
 const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum));
 
-const Browser = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.browser),
-  Layer.provideMerge(Mainnet),
-);
+const Browser = Layer.merge(Connection.page({ wallets: Wallets.browser }), Mainnet);
 const runtime = ManagedRuntime.make(Browser);
 
 runtime.runFork(

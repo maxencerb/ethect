@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { BrowserHost } from "effect/ui/html";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Pay } from "./Pay.ts";
 
@@ -12,12 +12,14 @@ const chain = url ? network.pipe(Transport.http(url, { timeout: "10 seconds" }))
 
 const Network = Transport.layer(chain);
 
-/** The wallets that are installed, and the one that is connected, also at the next visit. */
-const Wallet = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
+/**
+ * The wallets that are installed, and the signer of the one that is connected. A cookie remembers it
+ * for the next visit.
+ */
+const Wallet = Connection.page({ wallets: Wallets.browser });
 
 // The page is a layer too. What it needs of a chain and of a wallet are the layers below it.
 BrowserHost.mount(Pay, {}, document.getElementById("app")!).pipe(
-  Layer.provide(Signer.connected()),
   Layer.provide(Wallet),
   Layer.provide(Network),
   Layer.launch,
