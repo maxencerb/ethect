@@ -14,7 +14,7 @@
  *                 no such block: a reorg changes what the node says
  * ```
  */
-import { Cache, Cause, Context, Duration, Effect, Exit, type Fiber } from "effect";
+import { Cache, Cause, Clock, Context, Duration, Effect, Exit, Fiber } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { asked, decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
@@ -27,7 +27,7 @@ import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { Transport } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import { patienceOf } from "../patience.ts";
-import { Caching } from "./configuration.ts";
+import { Caching, ends } from "./configuration.ts";
 import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
 
 type Node = Transport;
@@ -244,20 +244,34 @@ const make = (
       });
     });
 
+  const lasting = (exit: Exit.Exit<unknown, unknown>, key: string): Duration.Input =>
+    never || ofNode(exit) || unanswered(exit)
+      ? zero
+      : // a revert, or what the function keeps by no duration, gives `zero` itself
+        !blockless && atSettled(key) && ruled(atHash, exit) !== zero
+        ? Duration.infinity
+        : ruled(
+            timeToLive,
+            typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
+          );
+
   const made = Cache.makeWith(lookup, {
     // what is on its way counts against the capacity: with none kept, room for it
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
-    timeToLive: (exit, key) =>
-      never || ofNode(exit) || unanswered(exit)
-        ? zero
-        : // a revert, or what the function keeps by no duration, gives `zero` itself
-          !blockless && atSettled(key) && ruled(atHash, exit) !== zero
-          ? Duration.infinity
-          : ruled(
-              timeToLive,
-              typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
-            ),
+    // asked in the fiber of the lookup, or of `Cache.set`
+    timeToLive: (exit, key) => {
+      const fiber = Fiber.getCurrent()!;
+      const until = ends.get(fiber);
+      const time = lasting(exit, key);
+      // an answer that was older than the lookup ends no later than it says
+      return until === undefined
+        ? time
+        : Duration.min(
+            Duration.fromInputUnsafe(time),
+            Duration.millis(until - fiber.getRef(Clock.Clock).currentTimeMillisUnsafe()),
+          );
+    },
   });
   // in a fiber of its own with no context: `Cache.makeWith` keeps the context it is made in,
   // and gives it to every lookup (`Effect.runSync` would add its scheduler of one step)

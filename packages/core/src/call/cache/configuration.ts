@@ -169,6 +169,13 @@ export interface Hydrated {
   readonly take: Take;
 }
 
+/**
+ * When the answer a lookup gives ends at the latest, in the clock's milliseconds, by the fiber of
+ * the lookup: said by who serves an answer older than the lookup, `Call.hydrate`. The memory
+ * keeps it as the rule says, and never past it.
+ */
+export const ends = new WeakMap<Fiber.Fiber<unknown, unknown>, number>();
+
 /** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {
   /** The memories shared by chain, by the rules object of their function. */
