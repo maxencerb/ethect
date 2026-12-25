@@ -1,6 +1,5 @@
 // A person makes a passkey: the smart account it owns sends, and the gas service pays.
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Bundler, Passkey, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -13,7 +12,7 @@ const Page = Layer.mergeAll(
   Paymaster.layer(service),
   Bundler.layer(service),
   Transport.layer(mainnet.pipe(Transport.http(URL))),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 void Effect.gen(function* () {
   const passkey = yield* Passkey.create({ name: "alice@example.com" });
