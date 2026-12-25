@@ -24,11 +24,13 @@ import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
-import type { Transport as Node } from "../../transport/service.ts";
+import { Transport } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import { patienceOf } from "../patience.ts";
 import { Caching } from "./configuration.ts";
 import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
+
+type Node = Transport;
 
 export type { Sink } from "./configuration.ts";
 /** The read a lookup serves. */
@@ -80,8 +82,20 @@ export const isOfNode = (error: unknown): boolean => {
   return tag === "RpcError" || tag === "TransportError";
 };
 
-/** The patience of the reader whose lookup a failure came from: others may have waited for it. */
-export const under = new WeakMap<object, ReturnType<typeof patienceOf>>();
+/** Who asks a node: which one, through its transport, and how long it is waited for. */
+export interface Asker {
+  readonly transport: Node["Service"];
+  readonly patience: ReturnType<typeof patienceOf>;
+}
+
+/** Who a fiber asks. */
+export const askerOf = (fiber: Fiber.Fiber<unknown, unknown>): Asker => ({
+  transport: Context.getUnsafe(fiber.context as Context.Context<Node>, Transport),
+  patience: patienceOf(fiber.context),
+});
+
+/** Who asked the node a failure came from: others may have waited for it. */
+export const under = new WeakMap<object, Asker>();
 
 /** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
 const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
@@ -225,7 +239,7 @@ const make = (
           ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
           : serve(pending, keep, fiber);
       return Effect.mapError(served, (error) => {
-        under.set(error as object, patienceOf(fiber.context));
+        under.set(error as object, askerOf(fiber));
         return error;
       });
     });

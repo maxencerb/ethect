@@ -72,8 +72,9 @@ joins the same read on its way, and a read at a block hash is asked too. For one
 [`Call.rule(fn, false)`](#rule).
 
 Reads that join the same read keep their own [`Timeout`](/reference/transport/retries/#timeout) and
-[`Retries`](/reference/transport/retries/). When the read on its way fails for its node under the time limit of another reader, the
-others ask again under their own.
+[`Retries`](/reference/transport/retries/). When the read on its way fails for the node of another
+transport, or under the time limit of another reader, the others ask again: their own node, under
+their own.
 
 To keep nothing for a function and still let a read join the same read on its way, give it a
 capacity of 0: [`Call.rule(fn, { capacity: 0 })`](#rule). `Call.caching({ capacity: 0 })` does

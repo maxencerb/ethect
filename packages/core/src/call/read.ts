@@ -15,6 +15,8 @@ import { moving } from "../internal/chain.ts";
 import { merge } from "../internal/merge.ts";
 import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
 import {
+  type Asker,
+  askerOf,
   cached,
   isOfNode,
   isSettled,
@@ -24,7 +26,6 @@ import {
   type Sink,
   under,
 } from "./cache/memory.ts";
-import { patienceOf } from "./patience.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -245,10 +246,14 @@ export const plan = (
   };
 };
 
+/** Whether two reads ask the same node, and wait for it alike. */
+const sameAsker = (one: Asker | undefined, other: Asker): boolean =>
+  one?.transport === other.transport && Equal.equals(one.patience, other.patience);
+
 /**
  * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
  * revert is kept as the node gave it, and decoded here with the reader's own call. A read that
- * failed under the time limit of another reader is asked again under this one's.
+ * failed for the node of another reader, or under its time limit, is asked again of this one's.
  */
 export const run = (
   pending: Pending,
@@ -265,10 +270,9 @@ export const run = (
             return Effect.fail(failureOf(call, error as Revert.Unknown));
           }
           // The failure of a node is not kept, so the next read of the key is a new one. Readers
-          // with the same patience share it: each asking in its turn would make the last one wait
-          // as many times as there are readers.
-          return isOfNode(error) &&
-            !Equal.equals(under.get(error as object), patienceOf(fiber.context))
+          // of the same node with the same patience share it: each asking in its turn would make
+          // the last one wait as many times as there are readers.
+          return isOfNode(error) && !sameAsker(under.get(error as object), askerOf(fiber))
             ? run(pending, call)
             : Effect.fail(ofCall(error, call));
         }),
