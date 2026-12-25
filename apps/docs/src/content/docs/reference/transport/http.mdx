@@ -148,6 +148,10 @@ nothing tells the signer that the first one was its own. A key may then pay twic
 the same bytes again by itself.
 :::
 
+A browser may send a request again by itself, when the connection closes before the answer. An
+`eth_sendTransaction` to a node that holds the account can then pay twice: in a page, sign with a
+wallet or a key.
+
 ## Returns
 
 `Transport.Connector`
