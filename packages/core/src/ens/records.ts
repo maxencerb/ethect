@@ -158,6 +158,39 @@ export const resolverOf = (
   });
 };
 
+/**
+ * Whether an account may write every text record of a name, and its address: the calls that would
+ * are run as the account, and nothing is sent. A name whose records cannot be written has nobody
+ * who may.
+ */
+export const writableBy = (
+  ens: Resolving,
+): ((
+  name: string,
+  account: Address.Address,
+) => Effect.Effect<boolean, EnsError | Transport.Error>) => {
+  const resolving = resolverOf(ens);
+  return Effect.fnUntraced(function* (name, account) {
+    const found = yield* resolving(name);
+    if (Option.isNone(found) || found.value.takes === "nothing") return false;
+    const records = yield* recordsOf(name, found);
+    // no key: on ENSv2 an account can be let write one key alone, and that is not every record
+    const calls = records.set({ address: account, text: { "": "" } });
+    return yield* Effect.forEach(calls, (call) => ens.attempt(call, account), {
+      concurrency: "unbounded",
+    }).pipe(
+      Effect.as(true),
+      Effect.catchTags({
+        EACUnauthorizedAccountRoles: () => Effect.succeed(false),
+        RevertReason: () => Effect.succeed(false),
+        RevertPanic: () => Effect.succeed(false),
+        RevertUnknown: () => Effect.succeed(false),
+        AbiError: ({ message }) => Effect.fail(failed(message)),
+      }),
+    );
+  });
+};
+
 /** The calls that write the records of a name, on the resolver it has. */
 export const recordsOf = Effect.fnUntraced(function* (
   typed: string,

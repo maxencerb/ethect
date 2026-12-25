@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { decodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
-import type { Address, Call } from "../../src/index.ts";
+import { type Address, Call, type Hex, TransportError } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import * as Names from "./names.ts";
 
@@ -12,6 +12,8 @@ const abi = parseAbi([
   "function getResolver(bytes name) view returns (address resolver, bool offchain)",
   "function supportsInterface(bytes4 id) view returns (bool)",
   "function multicall(bytes[] data) returns (bytes[])",
+  "function setText(bytes32 node, string key, string value)",
+  "function setAddr(bytes32 node, address owner)",
 ]);
 
 const at = (place: number) => `0x${place.toString(16).padStart(40, "0")}` as Address.Address;
@@ -26,6 +28,8 @@ interface Contract {
   readonly has: ReadonlyArray<string>;
   /** Whether it has the function: it does not say so by ERC-165. */
   readonly multicall?: boolean;
+  /** What it answers to a record written, which a test of `Ens.canWrite` runs. */
+  readonly written?: ReturnType<typeof Names.reverting> | Hex.Hex;
 }
 
 /** The names over a Universal Resolver that gives `at(1)`, and the contracts there are. */
@@ -39,7 +43,9 @@ const over = (contract: (address: Address.Address) => Contract) =>
           functionName,
           result: [at(1), `0x${"00".repeat(32)}`, 0n],
         });
-      const { behind, has, multicall } = contract(to!);
+      const { behind, has, multicall, written = "0x" } = contract(to!);
+      if (functionName === "setText" || functionName === "setAddr") return written;
+      if (functionName === "multicall" && multicall && args[0].length > 0) return written;
       if (functionName === "multicall" && multicall)
         return encodeFunctionResult({ abi, functionName, result: [] });
       if (functionName === "supportsInterface")
@@ -132,5 +138,69 @@ describe("Ens.resolver", () => {
           [at(1), "setText", 3],
         ]);
       }),
+  );
+});
+
+describe("Ens.canWrite", () => {
+  const account = at(9);
+  const may = (names: ReturnType<typeof over>) =>
+    Effect.provide(Ens.canWrite("alice.eth", account), names.layer);
+
+  it.effect("runs the calls as the account, alone and at the latest block, whatever is piped", () =>
+    Effect.gen(function* () {
+      const empty = encodeFunctionResult({ abi, functionName: "multicall", result: [] });
+      for (const multicall of [true, false]) {
+        const names = over(() => ({
+          has: [BY_NODE],
+          multicall,
+          written: multicall ? empty : "0x",
+        }));
+        assert.isTrue(yield* may(names).pipe(Call.block(1n), Call.from(at(7))));
+        const tried = names.requests.filter(({ from }) => from !== undefined);
+        // one from before 2020 is asked for each record
+        assert.lengthOf(tried, multicall ? 1 : 2);
+        for (const { to, from, block, batch } of tried)
+          assert.deepStrictEqual([to, from, block, batch], [at(1), account, "latest", false]);
+      }
+    }),
+  );
+
+  it.effect("a resolver that would ask a server for a record is a no, and none is asked", () =>
+    Effect.gen(function* () {
+      const written = Names.reverting({
+        abi: Names.universal,
+        errorName: "OffchainLookup",
+        args: [at(1), ["https://gateway.example"], "0x", "0x00000000", "0x"],
+      });
+      // the servers of this test fail it when they are asked
+      assert.isFalse(yield* may(over(() => ({ has: [BY_NODE], multicall: true, written }))));
+    }),
+  );
+
+  it.effect("a node that does not answer is no no: it fails", () =>
+    Effect.gen(function* () {
+      const down = new TransportError.TransportError({
+        reason: { _tag: "Timeout" },
+        message: "No answer",
+      });
+      const names = over(() => ({
+        has: [BY_NODE],
+        multicall: true,
+        written: Effect.fail(down) as never,
+      }));
+      assert.strictEqual(yield* Effect.flip(may(names)), down);
+    }),
+  );
+
+  it.effect("a mistyped name fails, and nothing is asked", () =>
+    Effect.gen(function* () {
+      const names = over(() => ({ has: [] }));
+      const error = yield* Ens.canWrite("0x1234", account).pipe(
+        Effect.provide(names.layer),
+        Effect.flip,
+      );
+      assert.strictEqual((error as Ens.Error).reason._tag, "InvalidName");
+      assert.lengthOf(names.requests, 0);
+    }),
   );
 });

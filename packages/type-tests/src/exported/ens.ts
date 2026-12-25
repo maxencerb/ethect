@@ -21,6 +21,7 @@ export const calls = Effect.map(records, (found) => [
   found.setAddress(found.resolver),
   ...found.set({ text: { url: "x" } }),
 ]);
+export const mine = (user: Parameters<typeof Ens.canWrite>[1]) => Ens.canWrite("vitalik.eth", user);
 export const several = Effect.flatMap(records, (found) => Tx.send(found.set({ text: { a: "x" } })));
 export const denied = Ens.EACUnauthorizedAccountRoles;
 export const spelled = Ens.normalize("Vitalik.ETH");

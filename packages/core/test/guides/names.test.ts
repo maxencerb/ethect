@@ -129,6 +129,7 @@ describe("guides/names", () => {
         text: () => Effect.succeedNone,
         avatar: () => Effect.succeedNone,
         resolver: () => Effect.succeedNone,
+        canWrite: () => Effect.succeed(false),
       });
       const outcome = yield* recipient("jesse.base.eth").pipe(Effect.provide(Down));
       // it does not say the name has no address: it may well have one

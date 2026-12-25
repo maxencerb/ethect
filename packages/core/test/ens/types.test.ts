@@ -37,6 +37,9 @@ describe("the types of Ens", () => {
     expectTypeOf(Ens.records("vitalik.eth")).toEqualTypeOf<
       Effect.Effect<Ens.Records, Failure, Ens.Ens>
     >();
+    expectTypeOf(Ens.canWrite("vitalik.eth", user)).toEqualTypeOf<
+      Effect.Effect<boolean, Failure, Ens.Ens>
+    >();
   });
 
   it("the spelling and the node of a name need nothing, and fail only for the name", () => {

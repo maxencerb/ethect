@@ -21,6 +21,7 @@ allows. The import is `@ethect/core/ens`, an entry point of its own.
 
 | To | Call | Gives |
 | --- | --- | --- |
+| know whether an account may | [`Ens.canWrite(name, account)`](/reference/ens/can-write/) | `boolean` |
 | write a text record | [`records.setText(key, value)`](/reference/ens/records/) | a call, for `Tx.send` |
 | change the address it points to | [`records.setAddress(address)`](/reference/ens/records/) | a call, for `Tx.send` |
 | write several, in one transaction | [`records.set({ address, text })`](/reference/ens/records/#several-records) | calls, for `Tx.send` |
@@ -252,19 +253,20 @@ ships nothing of it. The tables of ENSIP-15 are the largest part.
 | An application that | Ships, minified, beside `effect` and `@noble` |
 | --- | --- |
 | imports nothing from `@ethect/core/ens` | none of it |
-| uses the four lookups, the layer and its transport | 111 kB, 54 kB compressed |
-| of which normalisation: the tables, 28 kB, and the algorithm | 39 kB, 27 kB compressed |
-| already reads contracts, and adds the names | 58 kB more, 34 kB compressed |
+| looks names up, with the layer and its transport | 149 kB, 59 kB compressed |
+| of which normalisation: the tables and the algorithm | 44 kB, 20 kB compressed |
+| already reads contracts, and adds the names | 63 kB more, 27 kB compressed |
 
 The rest is what any read of a contract ships: the ABI codec, and the reader that merges reads.
-The tables are read the first time a name is normalised, not when the module loads. A page can load
+The tables are read the first time a name needs them, not when the module loads: a name of plain
+letters, digits and hyphens does not. A page can load
 the module itself later, when somebody types a name, with
 `const { Ens } = await import("@ethect/core/ens")`.
 
 ## The service
 
-`Ens.Ens` is a service with the four lookups, and the resolver of a name. `Ens.layer` provides
-ENS. A test, or another naming system, provides its own.
+`Ens.Ens` is a service with the four lookups, the resolver of a name, and whether an account may write
+to it. `Ens.layer` provides ENS. A test, or another naming system, provides its own.
 
 ```ts
 import { Effect, Layer, Option } from "effect";
@@ -281,6 +283,7 @@ const Fixed = Layer.succeed(Ens.Ens)({
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedNone,
   resolver: () => Effect.succeedNone,
+  canWrite: () => Effect.succeed(false),
 });
 
 const found = Ens.address("alice.eth").pipe(Effect.provide(Fixed));

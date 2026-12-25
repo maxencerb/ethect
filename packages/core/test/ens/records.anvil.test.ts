@@ -9,7 +9,7 @@ import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import * as Offchain from "../fixtures/contracts/OffchainResolver.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { as, ens, packet, permissioned, Registry, relayTo, Wrapper } from "./deployed.ts";
+import { as, ens, packet, permissioned, Registry, relayTo, SET_TEXT, Wrapper } from "./deployed.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 
 // Records written as the "Resolve ENS names" guide writes them, on the real contracts of ENS.
@@ -139,6 +139,28 @@ anvil("the records of a name", (it) => {
     }),
   );
 
+  it.effect("Ens.canWrite says who may, as the resolver would, and sends nothing", () =>
+    Effect.gen(function* () {
+      const { alice, bob, names, node, registry, give } = yield* setup;
+      yield* give("eth", "bare", alice).pipe(Effect.provide(TestSigner.layer()));
+      const may = (name: string, account: Address.Address) =>
+        Ens.canWrite(name, account).pipe(Effect.provide(names));
+      const before = yield* Eth.blockNumber();
+      assert.isTrue(yield* may("Alice.eth", alice));
+      assert.isFalse(yield* may("alice.eth", bob));
+      // it has the resolver of its parent, and nobody registered it
+      assert.isFalse(yield* may("sub.alice.eth", alice));
+      // no resolver, and no name
+      assert.isFalse(yield* may("bare.eth", alice));
+      assert.isFalse(yield* may("no.eth", alice));
+      assert.strictEqual(yield* Eth.blockNumber(), before);
+
+      yield* as(alice)([Registry(registry).setOwner(node, bob)]);
+      assert.isFalse(yield* may("alice.eth", alice));
+      assert.isTrue(yield* may("alice.eth", bob));
+    }),
+  );
+
   it.effect("a wrapped name is written by the owner of its token, on the same resolver", () =>
     Effect.gen(function* () {
       const { alice, bob, names, registry, wrapper, publicResolver, node } = yield* setup;
@@ -202,6 +224,8 @@ anvil("the records of a name", (it) => {
           found,
           Option.some({ address: offchain, takes: "nothing", multicall: false } as const),
         );
+        const may = yield* Ens.canWrite("alice.eth", alice).pipe(Effect.provide(names));
+        assert.isFalse(may);
         const error = yield* Ens.records("alice.eth").pipe(Effect.provide(names), Effect.flip);
         assert.strictEqual(error._tag, "EnsError");
         assert.strictEqual(
@@ -253,6 +277,21 @@ anvil("the records of a name of ENSv2", (it) => {
       const { reason } = refused as Tx.Reverted;
       assert.instanceOf(reason, Ens.EACUnauthorizedAccountRoles);
       assert.strictEqual(reason.account, bob);
+    }),
+  );
+
+  it.effect("Ens.canWrite is of every record: an account that writes texts only is a no", () =>
+    Effect.gen(function* () {
+      const { alice, bob, names, node, registry } = yield* onPermissioned;
+      const may = (account: Address.Address) =>
+        Ens.canWrite("alice.eth", account).pipe(Effect.provide(names));
+      assert.isTrue(yield* may(alice));
+      assert.isFalse(yield* may(bob));
+      const texts = yield* permissioned(bob, SET_TEXT);
+      yield* as(alice)([Registry(registry).setResolver(node, texts)]);
+      assert.isFalse(yield* may(bob));
+      const records = yield* Ens.records("alice.eth").pipe(Effect.provide(names));
+      yield* as(bob)([records.setText("url", "b")]);
     }),
   );
 

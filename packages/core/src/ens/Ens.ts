@@ -18,8 +18,8 @@ import { following } from "../call/ccip/following.ts";
 import { EnsError, invalidName } from "./errors.ts";
 import * as Lookups from "./lookups.ts";
 import { namehash as nodeOf } from "./name.ts";
-import { read } from "./read.ts";
-import { type Records, recordsOf, type Resolver, resolverOf } from "./records.ts";
+import { attempt, read } from "./read.ts";
+import { type Records, recordsOf, type Resolver, resolverOf, writableBy } from "./records.ts";
 import { mainnet } from "./resolver.ts";
 import type { Resolving } from "./resolving.ts";
 
@@ -44,6 +44,10 @@ export class Ens extends Context.Service<
     readonly text: (name: string, key: string) => Lookup<string>;
     readonly avatar: (name: string) => Lookup<string>;
     readonly resolver: (name: string) => Lookup<Resolver>;
+    readonly canWrite: (
+      name: string,
+      account: Address.Address,
+    ) => Effect.Effect<boolean, EnsError | Transport.Error>;
   }
 >()("@ethect/core/Ens") {}
 
@@ -179,6 +183,29 @@ export const records = (name: string): Effect.Effect<Records, EnsError | Transpo
   Effect.flatMap(resolver(name), (found) => recordsOf(name, found));
 
 /**
+ * Whether an account may change the records of a name now: every text record, and its address on
+ * Ethereum. For a form, before its button is shown.
+ *
+ * ```ts
+ * const mine = yield* Ens.canWrite("alice.eth", account)
+ * ```
+ *
+ * The calls of `Ens.records` are run as the account, and nothing is sent. `false` when the
+ * resolver refuses, and for a name whose records `Ens.records` cannot write. An account of ENSv2
+ * that may write some of its records only is `false` too.
+ *
+ * ```text
+ * service   Ens
+ * RPC       those of Ens.resolver, then an eth_call to it from the account
+ * ```
+ */
+export const canWrite = (
+  name: string,
+  account: Address.Address,
+): Effect.Effect<boolean, EnsError | Transport.Error, Ens> =>
+  Ens.use((ens) => ens.canWrite(name, account));
+
+/**
  * The one spelling of a name (ENSIP-15): `Vitalik.ETH` is `vitalik.eth`. A name made to look
  * like another fails, with the reason. Every lookup here does it by itself: this is for a name
  * to show, to store or to compare.
@@ -244,10 +271,13 @@ export const layer = (
       const transport = yield* Service.Transport;
       const onTransport = Effect.provideService(Service.Transport, transport);
       const asked = yield* servers(options.hosts);
-      const reading = read(following(yield* Call.Reader, asked));
+      const reader = yield* Call.Reader;
+      const reading = read(following(reader, asked));
+      const attempting = attempt(reader);
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,
         read: (call) => onTransport(reading(call)),
+        attempt: (call, account) => onTransport(attempting(call, account)),
         chainId: onTransport(chainId),
         servers: asked,
         gateways: options.gateways ?? {},
@@ -258,6 +288,7 @@ export const layer = (
         text: Lookups.text(resolving),
         avatar: Avatar.avatar(resolving),
         resolver: resolverOf(resolving),
+        canWrite: writableBy(resolving),
       };
     }),
   );

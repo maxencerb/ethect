@@ -329,6 +329,47 @@ export const network = {
       },
     ],
   },
+  "reference/ens/can-write": {
+    question: "How is an account known to be allowed to change a name?",
+    paths: [
+      {
+        label: "Its own name",
+        summary: "Run the change as the account, and keep nothing of it.",
+        demo: {
+          api: 'Ens.canWrite("alice.eth", ALICE)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "node"],
+            ["pack", ["alice.eth", "from ALICE"], "Call", "multicall"],
+            ["Mainnet", "multicall", "Can write", "true"],
+          ],
+        },
+        names: ["Find", "Call", "Try"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and how it takes a record.", "Ens.resolver"],
+          ["Program", "Make the calls that write an address and a text record.", "Ens.records"],
+          ["Node", "Run them from the account with `eth_call`. No revert: `true`.", "true"],
+        ],
+      },
+      {
+        label: "Another's name",
+        summary: "Read the refusal of the resolver as an answer.",
+        demo: {
+          api: 'Ens.canWrite("alice.eth", BOB)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "node"],
+            ["pack", ["alice.eth", "from BOB"], "Call", "multicall"],
+            ["Mainnet", "multicall", "Can write", "false", true],
+          ],
+        },
+        names: ["Find", "Call", "Try"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and how it takes a record.", "Ens.resolver"],
+          ["Program", "Make the same calls. Nothing is sent.", "Ens.records"],
+          ["Node", "Run them from the other account. The resolver reverts: `false`.", "false"],
+        ],
+      },
+    ],
+  },
   "reference/ens/layer": {
     question: "Where does an ENS lookup go when the app reads another chain?",
     paths: [

@@ -42,6 +42,7 @@ expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.avatar>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.resolver>, Lookup<Ens.Resolver>>>();
 expectType<Same<ReturnType<typeof Ens.records>, Effect.Effect<Ens.Records, Failure, Ens.Ens>>>();
+expectType<Same<ReturnType<typeof Ens.canWrite>, Effect.Effect<boolean, Failure, Ens.Ens>>>();
 expectType<Same<ReturnType<typeof Ens.normalize>, Effect.Effect<string, Ens.Error>>>();
 expectType<Same<ReturnType<typeof Ens.namehash>, Effect.Effect<Hex.Hex, Ens.Error>>>();
 
@@ -85,5 +86,6 @@ export const fixed = Layer.succeed(Ens.Ens)({
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedNone,
   resolver: () => Effect.succeedNone,
+  canWrite: () => Effect.succeed(false),
 });
 expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();

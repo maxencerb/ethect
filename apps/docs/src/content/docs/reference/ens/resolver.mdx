@@ -86,8 +86,8 @@ it is hashed.
 - **A name under another can have the resolver of its parent.** `jesse.base.eth` has the one of
   `base.eth`, which answers for the names under it. On mainnet, a name whose parent
   has an ordinary resolver has none: `Option.none`.
-- **`takes` is what the resolver says of itself** (ERC-165). It does not say that your account
-  may write.
+- **`takes` is what the resolver says of itself** (ERC-165). Whether your account may write is
+  [`Ens.canWrite`](/reference/ens/can-write/).
 
 ## Errors
 

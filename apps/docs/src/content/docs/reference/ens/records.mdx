@@ -57,9 +57,8 @@ const profile = Effect.gen(function* () {
 
 ### The account may not write
 
-With a key, `Tx.send` finds out before it sends anything. In front of a wallet, run
-[`Tx.simulate`](/reference/tx/simulate/) on the calls first. A resolver of ENSv2 says why it
-refuses, one of ENSv1 does not.
+[`Ens.canWrite`](/reference/ens/can-write/) says so before a button is shown. When one is sent anyway,
+the resolver refuses: one of ENSv2 says why, one of ENSv1 does not.
 
 ```ts
 import { Effect } from "effect";
@@ -132,8 +131,9 @@ What a resolver of ENSv2 reverts with when the account may not write the record.
 - **A resolver may have the functions, and refuse to write.** The one of `jesse.base.eth` does,
   and so do some from before 2020: `Ens.records` gives the calls, and `Tx.send` fails with
   `TxReverted`.
-- **A record read right after is the new one.** `Tx.send` waits for the block, and a lookup is
-  read at the latest one.
+- **A record read right after is the new one, on the same node.** `Tx.send` waits for the block, and a
+  lookup is read at the latest one. A provider with several nodes can answer from one that is a block
+  behind: show what was written, and read it again later.
 
 ## Errors
 

@@ -595,6 +595,7 @@ export const parts = [
               { label: "Read: name", slug: "reference/ens/name" },
               { label: "Read: text", slug: "reference/ens/text" },
               { label: "Read: avatar", slug: "reference/ens/avatar" },
+              { label: "Change: canWrite", slug: "reference/ens/can-write" },
               { label: "Change: records", slug: "reference/ens/records" },
               { label: "resolver", slug: "reference/ens/resolver" },
               { label: "normalize, namehash", slug: "reference/ens/normalize" },
