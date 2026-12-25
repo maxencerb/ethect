@@ -115,7 +115,7 @@ const asking = new WeakMap<Fiber.Fiber<unknown, unknown>, Node["Service"]>();
 const doubted = new WeakSet<Fiber.Fiber<unknown, unknown>>();
 
 /** The transport a fiber reads with. */
-const transportOf = (fiber: Fiber.Fiber<unknown, unknown>): Node["Service"] =>
+export const transportOf = (fiber: Fiber.Fiber<unknown, unknown>): Node["Service"] =>
   Context.getUnsafe(fiber.context as Context.Context<Node>, Transport);
 
 /** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
@@ -366,7 +366,7 @@ const make = (
             });
       });
     });
-  const asides = new WeakMap<Node["Service"], Reads>();
+  let asides = new WeakMap<Node["Service"], Reads>();
   const aside = (transport: Node["Service"]): Reads => {
     let reads = asides.get(transport);
     if (reads === undefined) {
@@ -377,9 +377,15 @@ const make = (
     }
     return reads;
   };
+  const forget = (key: string): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      // one asked aside is joined by nobody from now on
+      asides = new WeakMap();
+      return Cache.invalidate(cache, key);
+    });
 
   const sent = store === false ? undefined : chainId;
-  const memory: Memory = { cache, aside, fn, blockless, chainId: sent, unasked: undefined };
+  const memory: Memory = { cache, aside, forget, fn, blockless, chainId: sent, unasked: undefined };
   // what `Call.dehydrate` walks and `Call.hydrate` looks in: a memory that is sent, where
   // there is a `WeakRef`. At each power of two, the refs whose memory is gone leave
   if (sent !== undefined && typeof WeakRef === "function") {

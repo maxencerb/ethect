@@ -56,9 +56,9 @@ describe("the card of the page, counted on the browser's node", () => {
         const server = machine({ contract: token });
         const [cache, html] = yield* server.run(card(USDC, MORPHO, me).pipe(Call.recorded));
         const keys = yield* Effect.all([
-          Call.keyOf(Token(USDC).symbol()),
-          Call.keyOf(Token(USDC).decimals()),
-          Call.keyOf(Token(USDC).allowance(me, MORPHO)),
+          Call.cacheKey(Token(USDC).symbol()),
+          Call.cacheKey(Token(USDC).decimals()),
+          Call.cacheKey(Token(USDC).allowance(me, MORPHO)),
         ]);
         assert.deepStrictEqual(
           Object.keys(cache).sort(byText),
@@ -222,7 +222,7 @@ describe("two visitors rendered in one process", () => {
       Token(USDC).balanceOf(visitor),
     ]);
   const allowanceOf = (visitor: Address.Address) =>
-    Effect.map(Call.keyOf(Token(USDC).allowance(visitor, MORPHO)), (key) => `10:${key}`);
+    Effect.map(Call.cacheKey(Token(USDC).allowance(visitor, MORPHO)), (key) => `10:${key}`);
 
   /**
    * The second visitor's render under `Call.recorded`, then `Call.dehydrate`, after the first
@@ -288,9 +288,9 @@ describe("two visitors rendered in one process", () => {
         yield* server.run(render(ALICE));
         const sent = yield* server.run(metadata);
         const keys = yield* Effect.all([
-          Call.keyOf(Erc20(USDC).symbol()),
-          Call.keyOf(Erc20(USDC).name()),
-          Call.keyOf(Erc20(USDC).decimals()),
+          Call.cacheKey(Erc20(USDC).symbol()),
+          Call.cacheKey(Erc20(USDC).name()),
+          Call.cacheKey(Erc20(USDC).decimals()),
         ]);
         assert.deepStrictEqual(
           Object.keys(sent).sort(byText),

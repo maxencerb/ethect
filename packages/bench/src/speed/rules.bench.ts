@@ -317,7 +317,7 @@ if (caching !== undefined && hydrate !== undefined && dehydrate !== undefined) {
   const taken = rules!(Erc20.balanceOf, {
     cache: { timeToLive: "1 minute" },
   }) as typeof Erc20.balanceOf;
-  const template = `${mainnet.id}:${await runtime.runPromise(Call.keyOf(taken(OWNER).at(USDC)))}`;
+  const template = `${mainnet.id}:${await runtime.runPromise(Call.cacheKey(taken(OWNER).at(USDC)))}`;
   const word = OWNER.slice(2).toLowerCase();
   const entryOf = (owner: Address.Address) => ({
     [template.replace(word, owner.slice(2).toLowerCase())]: { answer: Node.WORD },

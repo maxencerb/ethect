@@ -1,7 +1,7 @@
 /**
  * How long an answer holds: `cache` on a definition, `Fn.rules` and `Contract.rules`, the read
  * options `fresh` and `cache`, and the program's `Call.caching`, `Call.rule`, `Call.cacheOf`,
- * `Call.keyOf`. The tabs of the design "Calls as effects", sections rules, cases, kept and
+ * `Call.cacheKey`, `Call.forget`. The tabs of the design "Calls as effects", sections rules, cases, kept and
  * config, as written, in a program that emits its declarations; then what is refused, and
  * generic wrappers of each.
  */
@@ -265,10 +265,10 @@ export const seed = Effect.gen(function* () {
     Effect.gen(function* () {
       const token = Erc20(listed.address);
       // The key of a call: the call itself says it.
-      yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.decimals);
-      yield* Cache.set(tickers, yield* Call.keyOf(token.symbol()), listed.symbol);
+      yield* Cache.set(units, yield* Call.cacheKey(token.decimals()), listed.decimals);
+      yield* Cache.set(tickers, yield* Call.cacheKey(token.symbol()), listed.symbol);
       // @ts-expect-error the cache of `decimals` holds numbers
-      yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.symbol);
+      yield* Cache.set(units, yield* Call.cacheKey(token.decimals()), listed.symbol);
     }),
   );
 });
@@ -278,7 +278,7 @@ expectType<Same<Effect.Services<typeof seed>, Transport.Transport>>();
 // Or dropped, or counted.
 export const forget = Effect.gen(function* () {
   const allowances = yield* Call.cacheOf(Token.allowance);
-  yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(USDC).allowance(me, MORPHO)));
+  yield* Cache.invalidate(allowances, yield* Call.cacheKey(Token(USDC).allowance(me, MORPHO)));
   return yield* Cache.size(allowances);
 });
 
@@ -476,7 +476,7 @@ export const caught = Effect.flatMap(Call.cacheOf(Guarded.decimals), (units) =>
   ),
 );
 
-export const key = Call.keyOf(Erc20(USDC).decimals(), { block: 12n });
+export const key = Call.cacheKey(Erc20(USDC).decimals(), { block: 12n });
 expectType<Same<Effect.Services<typeof key>, never>>();
 
 // === generic wrappers: what a library of the program's own exports ============================
@@ -503,7 +503,10 @@ export const ruledByAnswer = <F>(fn: Fn.Fn<"count", [], bigint, never, "view", F
 export const ruleFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view" | "pure", F>) =>
   Call.rule(fn, { timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 hour" : 0) });
 export const cacheFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view", F>) => Call.cacheOf(fn);
-export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.keyOf(call, { block: "safe" });
+export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.cacheKey(call, { block: "safe" });
+export const forgetFor = <A, E, F>(call: Call.View<A, E, F>) => Call.forget(call);
+export const forgotten = Call.forget(Erc20(USDC).balanceOf(me), { block: "safe" });
+expectType<Same<typeof forgotten, Effect.Effect<void, AbiError.AbiError, Transport.Transport>>>();
 export const cachingWith = <E, R>(store: Effect.Effect<Call.Store, E, R>) =>
   Call.caching({ store, capacity: 10 });
 // A contract whose functions are not known takes no rule by name: only `{}`.

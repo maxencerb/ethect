@@ -55,6 +55,11 @@ export interface Store {
     value: string,
     timeToLive: Duration.Duration,
   ) => Effect.Effect<void, unknown>;
+  /**
+   * Deletes what is kept under `key`: `Call.forget` calls it. Without it, a store gives what it has
+   * until the rule ends. As `set`, it has a second, and is ignored when it fails.
+   */
+  readonly remove?: ((key: string) => Effect.Effect<void, unknown>) | undefined;
 }
 
 /** The program's rule for one function: what `Call.rule` takes. */
@@ -112,6 +117,11 @@ export interface Memory {
   readonly cache: Cache.Cache<string, unknown, unknown, Transport.Transport | Reader>;
   /** The reads a transport makes while the same read of another one is on its way: none is kept. */
   readonly aside: (transport: Transport.Transport["Service"]) => Memory["cache"];
+  /**
+   * Drops what is kept under a key. A read on its way is joined by no other from then on, and what it
+   * is answered is not kept.
+   */
+  readonly forget: (key: string) => Effect.Effect<void>;
   /** The function it was made for: its outputs decode every answer kept. */
   readonly fn: Fn.Any;
   /** Whether its keys have no block: the rule is the constant `"Infinity"`. */
@@ -222,6 +232,8 @@ export interface Configuration {
   readonly shared: boolean | undefined;
   /** The store, as the lookup that runs under this configuration uses it. */
   readonly keep: Keep | undefined;
+  /** The store, as `Call.forget` uses it: with a key and its chain. */
+  readonly remove: ((where: string) => Effect.Effect<unknown>) | undefined;
   /** With the errors of the function each rule was written on. */
   readonly functions: ReadonlyMap<
     object,
@@ -249,6 +261,7 @@ export const Caching: Context.Reference<Configuration> = Context.Reference<Confi
       capacity: undefined,
       shared: undefined,
       keep: undefined,
+      remove: undefined,
       functions: new Map(),
     }),
   },

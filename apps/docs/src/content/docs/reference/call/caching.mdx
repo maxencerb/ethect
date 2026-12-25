@@ -41,7 +41,7 @@ export const App = Layer.mergeAll(
 | The read | Its answer |
 | --- | --- |
 | of a function with no rule | asked now |
-| under a duration | that old at most, counted from when the node was asked. So it is when it comes from a [store](#the-store), or was [sent by a server](/reference/call/dehydrate/). After a write of your own, read with [`Call.fresh`](/reference/call/options/#fresh) |
+| under a duration | that old at most, counted from when the node was asked. So it is when it comes from a [store](#the-store), or was [sent by a server](/reference/call/dehydrate/). After a write of your own, [forget it](/reference/call/cache/#forget), or read with [`Call.fresh`](/reference/call/options/#fresh) |
 | under `"Infinity"` | as old as the process, or as what a store or a sent page holds, at any block: a proxy that changes its `decimals` is not noticed |
 | at a [block hash](#at-a-block-hash) | what the contract answers at that block, always |
 
@@ -222,8 +222,9 @@ export const Persisted = Call.caching({
 
 ### Redis, Cloudflare KV
 
-The cache calls two functions of a store, `get` and `set`: give those two for a store that is no
-`KeyValueStore`. `set` is told how long the answer holds, so the store can let the key expire.
+The cache calls three functions of a store: give those for a store that is no `KeyValueStore`. `set`
+is told how long the answer holds, so the store can let the key expire. `remove` is for
+[`Call.forget`](/reference/call/cache/#forget), and may be left out.
 
 ```ts
 import { Duration, Effect, Layer } from "effect";
@@ -237,6 +238,7 @@ interface Kv {
     value: string,
     options?: { readonly expirationTtl?: number },
   ) => Promise<void>;
+  readonly delete: (key: string) => Promise<void>;
 }
 declare const kv: Kv;
 
@@ -254,6 +256,7 @@ export const InKv: Layer.Layer<never> = Call.caching({
             : {},
         ),
       ),
+    remove: (key) => Effect.tryPromise(() => kv.delete(key)),
   }),
 });
 ```
@@ -278,6 +281,7 @@ export const InRedis: Layer.Layer<never, never, Redis> = Call.caching({
             `${Math.ceil(Duration.toMillis(timeToLive))}`,
           )
         : redis.send("SET", key, value),
+    remove: (key) => redis.send("DEL", key),
   })),
 });
 ```
@@ -304,8 +308,9 @@ page has none of it. To save those, [send the cache to the browser](/guides/hydr
 | is asked | on a miss of the memory, before the node, for a function whose rule can keep: a duration above 0, `"Infinity"`, or a function. Not for a function with no rule, a constant `0`, a read at a block hash with no rule, or a [fresh](/reference/call/options/#fresh) read |
 | is written | after the node answered, for the rule's time, when it is above 0. Never with `0` |
 | is not written | a revert, a failure, an answer kept only for being at a block hash |
-| may fail | a `get` that fails, dies or throws when called is a miss: the node is asked. A `set` is awaited, and its failure, death or throw ignored. An interruption stays one |
-| has a second | a `get` that takes longer is a miss, and such a `set` is given up. A store that hangs holds a read for two seconds at most. For less, give its functions a timeout: `Effect.timeout("50 millis")` |
+| is told to forget | by [`Call.forget`](/reference/call/cache/#forget): `remove`, when it has one |
+| may fail | a `get` that fails, dies or throws when called is a miss: the node is asked. A `set` is awaited, and its failure, death or throw ignored. So is that of a `remove`. An interruption stays one |
+| has a second | a `get` that takes longer is a miss, and such a `set` or `remove` is given up. A store that hangs holds a read for two seconds at most. For less, give its functions a timeout: `Effect.timeout("50 millis")` |
 | may hold anything | a value with no time, one of a time to come, or bytes that do not decode as the function's answer, are a miss. So two servers whose clocks are a minute apart ask once more |
 
 - **Only a memory shared by chain uses it.** With `shared: false`, on a transport given for no
@@ -421,7 +426,7 @@ that batches, at a block hash too. A
 | `Call.Caching<E, R>` | what `Call.caching` takes: `capacity`, `shared`, `store`, `functions` |
 | `Call.Rule` | the program's rule for one function: `{ fn, caching }`, what `Call.rule` gives |
 | `Call.FunctionCaching<A, E>` | what `Call.rule` takes for a function: `timeToLive`, `capacity`, `shared`, `store` |
-| `Call.Store` | what the cache calls of a store: `get(key)` and `set(key, value, timeToLive)`, each an effect. A `KeyValueStore` is one |
+| `Call.Store` | what the cache calls of a store: `get(key)`, `set(key, value, timeToLive)` and `remove(key)`, each an effect. A `KeyValueStore` is one |
 
 ```ts
 import type { Duration, Effect } from "effect";
@@ -441,6 +446,8 @@ interface Store {
     value: string,
     timeToLive: Duration.Duration,
   ) => Effect.Effect<void, unknown>;
+  /** Deletes what is kept under `key`, for `Call.forget`. */
+  readonly remove?: ((key: string) => Effect.Effect<void, unknown>) | undefined;
 }
 ```
 

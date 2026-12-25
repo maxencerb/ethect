@@ -363,7 +363,7 @@ describe("Fn.firstOf", () => {
       // a plain asset() at that address, kept for good with the store, asks the store, then the
       // node, and reverts as the contract does: nothing of the firstOf was served
       const kept = Fn.rules(asset, { cache: { timeToLive: "Infinity" } });
-      const key = `10:${yield* Call.keyOf(kept().at(C_USDC))}`;
+      const key = `10:${yield* Call.cacheKey(kept().at(C_USDC))}`;
       const failed = yield* Effect.flip(kept().at(C_USDC)).pipe(
         Effect.provide(layer),
         node.provide,

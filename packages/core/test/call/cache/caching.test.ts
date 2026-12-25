@@ -285,12 +285,12 @@ describe("the store", () => {
       const fn = echo({ timeToLive: "1 minute" });
       const layer = Call.caching({ store: Effect.succeed(kept.store) });
       const read = fn(1n).at(TOKEN);
-      const key = `10:${yield* Call.keyOf(read)}`;
+      const key = `10:${yield* Call.cacheKey(read)}`;
       assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
       assert.deepStrictEqual(kept.asked, [key]);
       assert.deepStrictEqual(kept.written, [[key, `0:${word(1n)}`, Duration.minutes(1)]]);
       // found there by a memory that does not have it: the node is not asked
-      kept.entries.set(`10:${yield* Call.keyOf(fn(2n).at(TOKEN))}`, `0:${word(7n)}`);
+      kept.entries.set(`10:${yield* Call.cacheKey(fn(2n).at(TOKEN))}`, `0:${word(7n)}`);
       assert.strictEqual(yield* fn(2n).at(TOKEN).pipe(Effect.provide(layer), node.provide), 7n);
       assert.strictEqual(ran(node), 1);
       // then kept in memory for the rule's time
@@ -416,7 +416,7 @@ describe("the store", () => {
       // under a prefix, apart
       yield* read.pipe(node.provide, Effect.provide(Call.caching({ store: fork })));
       assert.strictEqual(ran(node), 2);
-      const key = `10:${yield* Call.keyOf(read)}`;
+      const key = `10:${yield* Call.cacheKey(read)}`;
       const kept = yield* store;
       assert.deepStrictEqual((yield* kept.keys).toSorted(), [key, `fork:${key}`].toSorted());
       assert.strictEqual(yield* kept.get(key), `0:${word(1n)}`);
@@ -447,7 +447,7 @@ describe("the store", () => {
       const node = onChain();
       const kept = recording();
       const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
-      kept.entries.set(`10:${yield* Call.keyOf(read)}`, "0:0x01");
+      kept.entries.set(`10:${yield* Call.cacheKey(read)}`, "0:0x01");
       const layer = Call.caching({ store: Effect.succeed(kept.store) });
       assert.strictEqual(yield* read.pipe(Effect.provide(layer), node.provide), 1n);
       assert.strictEqual(ran(node), 1);
@@ -457,7 +457,7 @@ describe("the store", () => {
   it.effect("holding a value that does not say its time is a miss: its age is not known", () =>
     Effect.gen(function* () {
       const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
-      const key = `10:${yield* Call.keyOf(read)}`;
+      const key = `10:${yield* Call.cacheKey(read)}`;
       const texts = ["now", "1.2.3", "1.0.0", ".", "-5", " 5", "1e3", "9".repeat(400)];
       const timed = texts.map((time) => `${time}:${word(7n)}`);
       for (const held of [word(7n), ...timed, "", null]) {
@@ -473,7 +473,7 @@ describe("the store", () => {
   it.effect("holding a value of a time to come is a miss: its age is not known either", () =>
     Effect.gen(function* () {
       const read = echo({ timeToLive: "1 minute" })(1n).at(TOKEN);
-      const key = `10:${yield* Call.keyOf(read)}`;
+      const key = `10:${yield* Call.cacheKey(read)}`;
       // written by a server whose clock is a minute ahead, or by a page before its clock was set right
       for (const ahead of [1, 60_000, 365 * 86_400_000]) {
         const kept = recording();
@@ -596,11 +596,11 @@ describe("Call.cacheOf", () => {
       const fn = echo({ timeToLive: "Infinity" });
       const read = fn(1n).at(TOKEN);
       const cache = yield* Call.cacheOf(fn).pipe(node.provide);
-      yield* Cache.set(cache, yield* Call.keyOf(read), 42n);
+      yield* Cache.set(cache, yield* Call.cacheKey(read), 42n);
       assert.strictEqual(yield* read.pipe(node.provide), 42n);
       assert.strictEqual(ran(node), 0);
       assert.strictEqual(yield* Cache.size(cache), 1);
-      yield* Cache.invalidate(cache, yield* Call.keyOf(read));
+      yield* Cache.invalidate(cache, yield* Call.cacheKey(read));
       assert.strictEqual(yield* read.pipe(node.provide), 1n);
       assert.strictEqual(ran(node), 1);
     }),
@@ -611,7 +611,7 @@ describe("Call.cacheOf", () => {
       const node = FakeNode.make();
       const fn = echo({ timeToLive: "Infinity" });
       const cache = yield* Call.cacheOf(fn).pipe(node.provide);
-      const key = yield* Call.keyOf(fn(5n).at(TOKEN));
+      const key = yield* Call.cacheKey(fn(5n).at(TOKEN));
       assert.strictEqual(yield* Cache.get(cache, key).pipe(node.provide), 5n);
       assert.strictEqual(yield* fn(5n).at(TOKEN).pipe(node.provide), 5n);
       assert.strictEqual(ran(node), 1);
@@ -619,7 +619,7 @@ describe("Call.cacheOf", () => {
       const decided = echo({ timeToLive: () => "Infinity" });
       const at = yield* Call.cacheOf(decided).pipe(node.provide);
       const hash = node.chain.at(3).hash;
-      const keyed = yield* Call.keyOf(decided(6n).at(TOKEN), { block: { blockHash: hash } });
+      const keyed = yield* Call.cacheKey(decided(6n).at(TOKEN), { block: { blockHash: hash } });
       assert.strictEqual(yield* Cache.get(at, keyed).pipe(node.provide), 6n);
       assert.deepStrictEqual(
         callsOf(node).map(({ block }) => block),
@@ -634,7 +634,7 @@ describe("Call.cacheOf", () => {
       const fn = echo();
       const read = fn(1n).at(TOKEN);
       const cache = yield* Call.cacheOf(fn).pipe(node.provide);
-      yield* Cache.set(cache, yield* Call.keyOf(read), 42n);
+      yield* Cache.set(cache, yield* Call.cacheKey(read), 42n);
       assert.strictEqual(yield* read.pipe(node.provide), 1n);
     }),
   );
@@ -646,7 +646,7 @@ describe("Call.cacheOf", () => {
       const read = fn(1n).at(TOKEN);
       const shared = Call.caching({});
       const cache = yield* Call.cacheOf(fn).pipe(Effect.provide(shared), first.provide);
-      yield* Cache.set(cache, yield* Call.keyOf(read), 42n);
+      yield* Cache.set(cache, yield* Call.cacheKey(read), 42n);
       assert.strictEqual(yield* read.pipe(Effect.provide(shared), second.provide), 42n);
       assert.strictEqual(ran(second), 0);
     }),

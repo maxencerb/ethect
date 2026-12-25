@@ -100,7 +100,7 @@ export const sent: Call.Dehydrated = {
 
 | Part | Is |
 | --- | --- |
-| the key | the chain id, then the [key of the read](/reference/call/cache/#keyof): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`, and `:<from>` at the end for a read with a sender. A store has the same key |
+| the key | the chain id, then the [key of the read](/reference/call/cache/#cachekey): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`, and `:<from>` at the end for a read with a sender. A store has the same key |
 | `answer` | the answer encoded back, as hex: the bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its first. A `None` of [`Fn.optional`](/reference/fn/optional/) is `0x`, and so is the answer of a function with no outputs |
 | `at` | when the node was asked, on the same clock. The rule of the browser counts from there. Absent for an answer the program put there itself, with `Cache.set` |
 | `until` | when the answer ends, in milliseconds on the clock of the server: since 1970 on the default clock. Absent for an answer kept for good |
@@ -295,9 +295,9 @@ Nothing else is checked when it is given: an entry is looked at by the read that
   [local chain](/reference/chain/#a-local-chain) as `anvil`.
 - **It is never written to a store**, and the store is not asked for it.
 - **Run again, it merges.** The later of two entries of a key not read yet wins. Then every entry
-  whose key the program holds leaves, the older ones too. What the program already holds stays: at a navigation, the browser keeps what it has. After a write, read with
-  `Call.fresh`, or drop the key with `Cache.invalidate` on
-  [`Call.cacheOf`](/reference/call/cache/): the node answers.
+  whose key the program holds leaves, the older ones too. What the program already holds stays: at a
+  navigation, the browser keeps what it has. After a write, read with `Call.fresh`, or
+  [`Call.forget`](/reference/call/cache/#forget) the read: the node answers.
 
 ### A hydrated answer is believed
 

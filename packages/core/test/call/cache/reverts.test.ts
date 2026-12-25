@@ -136,7 +136,7 @@ describe("a lookup", () => {
         const outer = echo({ timeToLive: "Infinity" });
         const inner = echo({ timeToLive: "Infinity" });
         const cache = yield* Call.cacheOf(inner).pipe(node.provide);
-        const key = yield* Call.keyOf(inner(5n).at(TOKEN));
+        const key = yield* Call.cacheKey(inner(5n).at(TOKEN));
         let found: unknown;
         // a reader of the program's own that reads the other memory while it answers
         const how: Call.How = {

@@ -179,7 +179,8 @@ export const approve = (
 
 - **[`Call.fresh`](/reference/call/options/#fresh) asks the node even when an answer is
   kept**, and keeps the new answer in its place, for every reader. Use it after a write: the
-  answer kept is from before it.
+  answer kept is from before it. When nothing reads it now, drop it:
+  [`Call.forget`](/reference/call/cache/#forget).
 - **[`Call.uncached`](/reference/call/options/#uncached) asks and keeps nothing.** What was kept
   stays as it was.
 - **Both go on one read or on a whole program**, and both are options of `Call.all`:
@@ -222,7 +223,8 @@ over. See [Send the cache to the browser](/guides/hydrate/).
   names](/guides/cache-rules/#one-piece-of-information-from-several-functions),
   with `Fn.firstOf`;
 - [reads at each new block](/guides/cache-rules/#follow-the-head);
-- [answers seeded and dropped](/guides/cache-rules/#seed-and-drop) with `Call.cacheOf`;
+- [answers seeded and dropped](/guides/cache-rules/#seed-and-drop) with `Call.cacheOf` and
+  `Call.forget`;
 - [who decides](/guides/cache-rules/#who-decides) between a read, the program and a definition;
 - [a store](/guides/cache-rules/#a-store) behind the memory, to keep answers across restarts;
 - [a local chain](/guides/cache-rules/#on-a-local-chain), as `anvil`, whose answers stay with

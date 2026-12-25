@@ -31,7 +31,7 @@ export { all } from "./all.ts";
 export type { Answers, Calls, Failures, Outcomes } from "./all.ts";
 export { callOf, contractTags } from "./failed.ts";
 export type { Failed } from "./failed.ts";
-export { cacheOf, caching, keyOf, rule } from "./cache/caching.ts";
+export { cacheKey, cacheOf, caching, forget, rule } from "./cache/caching.ts";
 export type { Caching, Rule } from "./cache/caching.ts";
 export type { Dehydrated, FunctionCaching, Store } from "./cache/configuration.ts";
 export { dehydrate, recorded } from "./cache/dehydrate.ts";

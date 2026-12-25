@@ -400,6 +400,8 @@ export const send = (
   with `TxLost`, whose `pending` can be waited for again.
 - **An `Effect.timeout` around a send does not take it back.** Do not send it again: on most nodes both
   are paid. Put the limit [on the wait](/reference/tx/sync/#stop-waiting).
+- **It drops no answer a read kept.** After it, [`Call.forget`](/reference/call/cache/#forget) the reads
+  it changed, or read them with [`Call.fresh`](/reference/call/options/#fresh).
 - **The state of a flow is yours.** `Tx.send` keeps nothing. To show each signature as a step
   of its own, call [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/) and
   [`Tx.wait`](/reference/tx/wait/) yourself.

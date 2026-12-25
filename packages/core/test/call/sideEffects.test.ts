@@ -225,8 +225,8 @@ describe("gas, and maxGas on the batching reader", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const keys = yield* Effect.all([
-        Call.keyOf(Quoter(TOKEN).quote(1n)),
-        Call.keyOf(Quoter(TOKEN).quote(2n)),
+        Call.cacheKey(Quoter(TOKEN).quote(1n)),
+        Call.cacheKey(Quoter(TOKEN).quote(2n)),
       ]);
       const answers = yield* Effect.gen(function* () {
         const cache = yield* Call.cacheOf(Quoter.quote);

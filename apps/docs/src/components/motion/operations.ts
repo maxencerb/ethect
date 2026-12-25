@@ -644,8 +644,8 @@ export const operations = {
         steps: [
           [
             "Program",
-            '`Call.keyOf` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
-            "Call.keyOf",
+            '`Call.cacheKey` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
+            "Call.cacheKey",
           ],
           ["Program", "`Cache.set` puts the list's `6` under that key.", "Cache.set"],
           [

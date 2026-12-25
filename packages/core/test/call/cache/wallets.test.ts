@@ -87,7 +87,7 @@ describe("a wallet given for no chain keeps nothing by a rule", () => {
       // one transport for both: the memory is the transport's
       yield* Effect.gen(function* () {
         const cache = yield* Call.cacheOf(Erc20.decimals);
-        const key = yield* Call.keyOf(decimals);
+        const key = yield* Call.cacheKey(decimals);
         yield* Cache.set(cache, key, 6);
         assert.strictEqual(yield* decimals, 18);
         // nor does what the program asks of it: the rule of the definition is "Infinity"

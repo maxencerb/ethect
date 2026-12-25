@@ -306,7 +306,7 @@ sees it within a day. To say otherwise:
 | ask at each read, for one read | `Erc20(token).symbol().pipe(Call.uncached)` |
 | keep it for good, in the whole program | `Call.rule(Erc20.symbol, { timeToLive: "Infinity" })` in [`Call.caching`](/reference/call/caching/#rule) |
 | keep it an hour, for a contract of your own | `Contract.rules(Erc20, { symbol: { cache: { timeToLive: "1 hour" } } })` |
-| drop the answer of one token | `Cache.invalidate` on [`Call.cacheOf(Erc20.symbol)`](/reference/call/cache/) |
+| drop the answer of one token | [`Call.forget(Erc20(token).symbol())`](/reference/call/cache/#forget) |
 | ask at each read, for this function in the whole program | `Call.rule(Erc20.symbol, false)` in `Call.caching` |
 | ask at each read, for every function | `Call.caching(false)` |
 

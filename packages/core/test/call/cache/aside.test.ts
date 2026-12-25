@@ -138,7 +138,7 @@ describe("the same read at once, over transports of one chain", () => {
       ) =>
         crossed(({ price }) =>
           Effect.gen(function* () {
-            yield* use(yield* Call.cacheOf(price.data.fn), yield* Call.keyOf(price));
+            yield* use(yield* Call.cacheOf(price.data.fn), yield* Call.cacheKey(price));
           }),
         );
       assert.strictEqual(yield* keyed((cache, key) => Cache.invalidate(cache, key)), 9n);

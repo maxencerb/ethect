@@ -444,11 +444,12 @@ Answers kept only for being at a hash stay in memory, and leave by the capacity:
 
 The memory of a function is Effect's `Cache`. [`Call.cacheOf`](/reference/call/cache/) gives it,
 on the chain of the program, or of its transport alone on a local chain, and
-[`Call.keyOf`](/reference/call/cache/#keyof) the key of a call in it.
+[`Call.cacheKey`](/reference/call/cache/#cachekey) the key of a call in it.
+[`Call.forget`](/reference/call/cache/#forget) drops one answer, in the store too.
 
-```ts uses="guides/caching/token.ts" {13,15-16,28-32,36-39}
+```ts uses="guides/caching/token.ts" {13,15-16,30,34-37}
 import { Cache, Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
+import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 import { Token } from "./token";
 
 interface Listed {
@@ -461,24 +462,22 @@ export const seed = (list: ReadonlyArray<Listed>) =>
   Effect.gen(function* () {
     const decimals = yield* Call.cacheOf(Erc20.decimals);
     yield* Effect.forEach(list, (listed) =>
-      Effect.flatMap(Call.keyOf(Erc20(listed.address).decimals()), (key) =>
+      Effect.flatMap(Call.cacheKey(Erc20(listed.address).decimals()), (key) =>
         Cache.set(decimals, key, listed.decimals),
       ),
     );
   });
 
-// Dropped: the next read of this allowance asks the node.
-export const forget = (
+// Dropped, after a write: the next read of this allowance asks the node.
+export const approve = (
   token: Address.Address,
-  me: Address.Address,
   spender: Address.Address,
+  amount: bigint,
 ) =>
   Effect.gen(function* () {
-    const allowances = yield* Call.cacheOf(Token.allowance);
-    yield* Cache.invalidate(
-      allowances,
-      yield* Call.keyOf(Token(token).allowance(me, spender)),
-    );
+    const me = yield* Signer.address;
+    yield* Tx.send(Token(token).approve(spender, amount));
+    yield* Call.forget(Token(token).allowance(me, spender));
   });
 
 // Counted, for a metric: how many allowances are kept.
