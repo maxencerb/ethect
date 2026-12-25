@@ -46,9 +46,14 @@ const balance = (token: Address.Address, owner: Address.Address) =>
 | `Revert.Unknown` | `selector` | `Hex.Hex` | the first four bytes of the data, or `"0x"` when there are fewer |
 | `Revert.Unknown` | `data` | `Hex.Hex` | the revert data, whole |
 | `Revert.Unknown` | `cause` | `Transport.Error` (optional) | why an [offchain lookup](/reference/call/ccip-read/#errors) of the contract has no answer. Absent for any other revert |
-| `Revert.Unknown` | `message` | `string` | the read, and `reverted without data`, or the data no declared error matches. Then the message of the `cause`, when there is one |
+| `Revert.Unknown` | `message` | `string` | the read, and `reverted without data`, or the data no declared error matches, cut after 512 bytes. Then the message of the `cause`, when there is one |
 
-The message of a revert says which read it was: `symbol() at 0xa0b8…eb48 reverted without data`.
+The message of a revert says which read it was, and what to look at when the contract gave nothing:
+
+```text wrap
+symbol() at 0xa0b8…eb48 reverted without data: there may be no such function there
+```
+
 A `Revert.Reason` keeps the words of the contract alone.
 [`Call.callOf`](/reference/call/#callcallof) gives the read of any of the three as data.
 
@@ -90,9 +95,9 @@ called does not declare.
   its [`Contract`](/reference/contract/): the read then fails with the error itself.
 - Read it afterwards with [`Err.decode`](/reference/err/decode/) and the errors it may be:
   `unknown.data` is what to pass.
-- Data that is `0x` is a `revert()` with nothing, a revert the node gave no data for, or a call
-  that used all its gas. A transaction whose reason is not sure is a
-  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
+- Data that is `0x` is a function the contract does not have, a `revert()` with nothing, a revert
+  the node gave no data for, or a call that used all its gas. A transaction whose reason is not
+  sure is a [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
 
 ## Panic codes
 

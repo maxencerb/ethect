@@ -47,7 +47,10 @@ describe("a read that fails says which read it was", () => {
   it.effect("in its message, for a plain revert and for an error the contract declares", () =>
     Effect.gen(function* () {
       const plain = yield* failed(Erc20(TOKEN).symbol());
-      assert.strictEqual(plain.message, `symbol() at ${TOKEN} reverted without data`);
+      assert.strictEqual(
+        plain.message,
+        `symbol() at ${TOKEN} reverted without data: there may be no such function there`,
+      );
       const declared = yield* failed(Token(TOKEN).balanceOf(alice), insufficient);
       assert.instanceOf(declared, InsufficientBalance);
       assert.strictEqual(
@@ -64,15 +67,18 @@ describe("a read that fails says which read it was", () => {
       );
       const calls = [Erc20(TOKEN).decimals(), Erc20(OTHER).decimals()] as const;
       const first = yield* Effect.flip(reader.provide(Call.all(calls)));
-      assert.strictEqual(first.message, `decimals() at ${OTHER} reverted without data`);
+      assert.strictEqual(
+        first.message,
+        `decimals() at ${OTHER} reverted without data: there may be no such function there`,
+      );
       const both = yield* reader.provide(
         Call.all([Erc20(OTHER).decimals(), Erc20(OTHER).totalSupply()], { mode: "result" }),
       );
       assert.deepStrictEqual(
         both.map((outcome) => outcome._tag === "Failure" && outcome.failure.message),
         [
-          `decimals() at ${OTHER} reverted without data`,
-          `totalSupply() at ${OTHER} reverted without data`,
+          `decimals() at ${OTHER} reverted without data: there may be no such function there`,
+          `totalSupply() at ${OTHER} reverted without data: there may be no such function there`,
         ],
       );
     }),
@@ -88,7 +94,10 @@ describe("a read that fails says which read it was", () => {
       assert.lengthOf(reader.requests, 1);
       assert.notStrictEqual(errors[0], errors[1]);
       for (const error of errors) {
-        assert.strictEqual(error.message, `symbol() at ${TOKEN} reverted without data`);
+        assert.strictEqual(
+          error.message,
+          `symbol() at ${TOKEN} reverted without data: there may be no such function there`,
+        );
       }
     }),
   );
@@ -125,7 +134,10 @@ describe("a read that fails says which read it was", () => {
       const [title, read, called] = Exit.isFailure(exit)
         ? Cause.pretty(exit.cause).split("\n")
         : [];
-      assert.strictEqual(title, `RevertUnknown: symbol() at ${TOKEN} reverted without data`);
+      assert.strictEqual(
+        title,
+        `RevertUnknown: symbol() at ${TOKEN} reverted without data: there may be no such function there`,
+      );
       assert.strictEqual(read?.trim(), `at symbol() (${TOKEN})`);
       assert.match(called ?? "", /^\s+at symbolOf \(.*failed\.test\.ts:\d+:\d+\)$/);
     }),
@@ -145,7 +157,7 @@ describe("a read that fails says which read it was", () => {
       // a hash is whole
       assert.strictEqual(
         error.message,
-        `read(${proof.slice(0, 65)}…, ${id}) at ${TOKEN} reverted without data`,
+        `read(${proof.slice(0, 65)}…, ${id}) at ${TOKEN} reverted without data: there may be no such function there`,
       );
       assert.deepStrictEqual(Option.getOrUndefined(Call.callOf(error))?.args, [proof, id]);
     }),
@@ -162,7 +174,7 @@ describe("a read that fails says which read it was", () => {
         (read) => Effect.map(failed(read), ({ message }) => message),
       );
       assert.deepStrictEqual(messages, [
-        `0x95d89b41 at ${TOKEN} reverted without data`,
+        `0x95d89b41 at ${TOKEN} reverted without data: there may be no such function there`,
         `a call without data to ${TOKEN} reverted without data`,
         "a deployment reverted without data",
       ]);
@@ -373,7 +385,7 @@ describe("what the read adds to a failure", () => {
       const error = yield* failed(Names(TOKEN).take(frame));
       assert.strictEqual(
         error.message,
-        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data`,
+        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data: there may be no such function there`,
       );
       assert.lengthOf(Cause.pretty(Cause.fail(error)).split("\n"), 2);
       // the words of the contract stay as they are, and take one line inside a sentence

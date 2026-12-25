@@ -396,3 +396,26 @@ describe("Err.of", () => {
     assert.strictEqual(error._tag === "ERC4626ExceededMaxDeposit" && error.max, 100n);
   });
 });
+
+describe("what a contract gave, in a message", () => {
+  const LONG = `0xdeadbeef${"ab".repeat(100_000)}` as Hex.Hex;
+
+  it("is cut when it is long, and whole in the error", () => {
+    const unknown = Err.decode([], LONG);
+    assert.instanceOf(unknown, Revert.Unknown);
+    assert.strictEqual(unknown.data, LONG);
+    assert.strictEqual(
+      unknown.message,
+      `Reverted with data no declared error matches: ${LONG.slice(0, 1033)}…`,
+    );
+    const Failed = Err.make("CallFailed", { index: Abi.uint256, reason: Abi.bytes });
+    const failed = new Failed({ index: 2n, reason: LONG });
+    assert.strictEqual(failed.reason, LONG);
+    assert.strictEqual(failed.message, `CallFailed(index: 2, reason: ${LONG.slice(0, 1033)}…)`);
+  });
+
+  it("is whole up to sixteen words", () => {
+    const data = `0xdeadbeef${"ab".repeat(512)}` as Hex.Hex;
+    assert.isTrue(Err.decode([], data).message.endsWith(` ${data}`));
+  });
+});

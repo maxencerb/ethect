@@ -10,13 +10,12 @@ import type { Call } from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorFieldsOf, Solidity } from "../internal/abi.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { said } from "./internal/asked.ts";
+import { field as shown, said } from "./internal/asked.ts";
 import * as Internal from "./internal/error.ts";
 import { encode as reverted } from "./internal/reverted.ts";
 import { errorsOf } from "./internal/call.ts";
 import { errorFieldsOf } from "./internal/fields.ts";
 import { Signature } from "./internal/signature.ts";
-import { shown } from "./internal/text.ts";
 import type * as Fn from "./Fn.ts";
 import type * as Revert from "./Revert.ts";
 

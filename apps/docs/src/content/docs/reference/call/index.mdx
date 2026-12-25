@@ -256,7 +256,7 @@ const failure = Schema.decodeUnknownSync(Call.Error)({
 // "Panic 0x11: an arithmetic operation overflowed or underflowed"
 ```
 
-A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data`,
+A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data: …`,
 and on the first line of its stack. [Find the read that failed](/guides/errors/#find-the-read-that-failed)
 shows how to get the line of your program under it.
 

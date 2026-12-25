@@ -6,12 +6,13 @@
  * `"RevertUnknown"`. No class is a Schema: `Err.schema(Revert.Panic)` is the
  * Schema of one.
  *
- * The revert of a read says which read it was: `symbol() at 0x… reverted without data`.
+ * The revert of a read says which read it was, and what to look at when the contract gave nothing:
+ * `symbol() at 0x… reverted without data: there may be no such function there`.
  * `Call.callOf` gives it as data. A `Revert.Reason` keeps the contract's own words.
  */
 import { Data } from "effect";
 import type * as Hex from "../primitives/Hex.ts";
-import { said, unread } from "./internal/asked.ts";
+import { hint, said, unread } from "./internal/asked.ts";
 import type { Error } from "../transport/service.ts";
 
 /** `Error(string)`: a `require` or `revert` with a message. */
@@ -49,9 +50,11 @@ class RevertUnknown extends Data.TaggedError("RevertUnknown")<{
   readonly cause?: Error;
 }> {
   override get message(): string {
-    const how = unread(this.data);
+    const { cause, data } = this;
+    const how = unread(data);
     const reverted = said(this, `Reverted ${how}`, ` ${how}`);
-    return this.cause === undefined ? reverted : `${reverted}. ${this.cause.message}`;
+    if (cause !== undefined) return `${reverted}. ${cause.message}`;
+    return data === "0x" ? `${reverted}${hint(this)}` : reverted;
   }
 }
 
