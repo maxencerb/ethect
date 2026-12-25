@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 import {
-  type Address,
+  Address,
   Chain,
   RpcError,
   Signer,
@@ -12,6 +12,7 @@ import {
 import { mainnet } from "../../src/chains.ts";
 import { register } from "../../src/internal/chain.ts";
 import { accounts } from "../crypto/keys.ts";
+import { holding } from "./simulate/kit.ts";
 
 const poor = `0x${"9d".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
@@ -94,7 +95,7 @@ describe("Tx.estimate refuses what a send refuses, and asks no node", () => {
     it.effect(`${name}, given once for two calls`, () =>
       Effect.gen(function* () {
         const { asked, provide } = node({});
-        const error = yield* Effect.flip(provide(Tx.estimate([pay, pay], { fields })));
+        const error = yield* Effect.flip(provide(Tx.estimate([pay, pay], { from: poor, fields })));
         assert(error._tag === "TxUnsupported");
         assert.strictEqual(error.reason._tag, "Signing");
         assert.include(error.message, `${name} is of one transaction, and these calls take 2`);
@@ -237,9 +238,8 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
     }),
   );
 
-  it.effect("nobody is named: the zero address, which is the one that is given a balance", () =>
+  it.effect("the first account of the signer, or the one said, which is given the balance", () =>
     Effect.gen(function* () {
-      const zero = `0x${"00".repeat(20)}`;
       const seen: Array<unknown> = [];
       const answering = node({
         eth_estimateGas: ([{ from }, , overrides]) => {
@@ -247,11 +247,24 @@ describe("Tx.estimate on nodes that refuse an account in their own way", () => {
           return isFunded(overrides) ? Effect.succeed("0x5208") : refuses(-32000, "no");
         },
       });
-      yield* answering.provide(Tx.estimate(pay));
-      assert.deepStrictEqual(seen, [
-        [zero, []],
-        [zero, [zero]],
+      const signer = holding(poor, bob);
+      const estimating = Tx.estimate(pay).pipe(answering.provide, signer.provide);
+      yield* estimating;
+      const [first, second] = [poor, bob].map(Address.checksum);
+      assert.deepStrictEqual(seen.splice(0), [
+        [first, []],
+        [first, [first]],
       ]);
+      // said around it or in it, the signer is not asked
+      yield* estimating.pipe(Tx.from(bob));
+      yield* Tx.estimate(pay, { from: bob }).pipe(answering.provide);
+      assert.deepStrictEqual(seen, [
+        [second, []],
+        [second, [second]],
+        [second, []],
+        [second, [second]],
+      ]);
+      assert.strictEqual(signer.asked(), 1);
     }),
   );
 

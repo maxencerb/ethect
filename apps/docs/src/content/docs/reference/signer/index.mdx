@@ -127,11 +127,11 @@ The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses wh
 | Needs | Functions |
 | --- | --- |
 | `Signer.Signer` | [`Signer.accounts`](/reference/signer/accounts/), [`Signer.address`](/reference/signer/accounts/#address), [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
-| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
+| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/), [`Tx.preview`](/reference/tx/preview/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
 | `Signer.Authorizer`, and a `Transport` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) |
 | `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/#set), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
 | `Signer.Digests` | [`SmartAccount.coinbase`](/reference/erc4337/smart-account/coinbase/) |
-| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.receipt`](/reference/tx/receipt/), and every read |
+| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/) and [`Tx.preview`](/reference/tx/preview/) with `{ from }`, [`Tx.wait`](/reference/tx/wait/) of a hash, [`Tx.receipt`](/reference/tx/receipt/), and every read |
 
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.
@@ -173,23 +173,23 @@ wait asks.
 
 | Status | The wait |
 | --- | --- |
-| `{ _tag: "pending" }` | goes on, and asks again |
-| `{ _tag: "included", hashes, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
-| `{ _tag: "reverted", hashes, call?, data?, undone?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
-| `{ _tag: "dropped", replacedBy? }` | asks again for 15 seconds, then fails with `TxDropped` `Replaced`. With `replacedBy`, not before that transaction is as deep as `confirmations`, with a block on top of its own |
+| `{ _tag: "Pending" }` | goes on, and asks again |
+| `{ _tag: "Included", hashes, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
+| `{ _tag: "Reverted", hashes, call?, data?, undone?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
+| `{ _tag: "Dropped", replacedBy? }` | asks again for 15 seconds, then fails with `TxDropped` `Replaced`. With `replacedBy`, not before that transaction is as deep as `confirmations`, with a block on top of its own |
 
-- **Say `"dropped"` only when a chain proves it**: something else took the nonce of a user
+- **Say `"Dropped"` only when a chain proves it**: something else took the nonce of a user
   operation, or of a Safe transaction. The user is then told to sign again. A signer that gave up,
   or that forgot, fails with `SignerError` `UnknownBatch`: the wait ends with
   [`TxLost`](/reference/tx/failures/#txlost).
-- **Keep that answer.** The wait asks for it again. A signer that says `"dropped"` and then no longer
+- **Keep that answer.** The wait asks for it again. A signer that says `"Dropped"` and then no longer
   knows the batch ends the wait with `TxLost`. One whose answer changes at each look, or that names
   another transaction each time, keeps it going.
 - **Name the transaction that took their place, in `replacedBy`.** A reorg can take it out of its
   block, and the calls are then mined after all. So the wait goes on asking you until that transaction
-  is deep enough. With none named, it has no depth to look at: say `"dropped"` once a reorg can no
+  is deep enough. With none named, it has no depth to look at: say `"Dropped"` once a reorg can no
   longer undo your proof.
-- **Name the transactions.** With no hash, `"included"` and `"reverted"` are asked about again. After
+- **Name the transactions.** With no hash, `"Included"` and `"Reverted"` are asked about again. After
   three answers and 10 seconds the wait fails with `SignerError` `Unknown`.
 - **Give `hashes` in the handle only when the account sends the transaction itself.** A bundle can
   succeed while your calls failed. A wait does not believe the receipt of another account, and asks
@@ -301,6 +301,7 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `AlreadyKnown` | the network says it has this very transaction. A send never fails with it: a key sees a success, and with a wallet it is the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
 | `ReplacementUnderpriced` | another transaction waits at that nonce, and this one does not pay enough more to take its place |
 | `RequestPending` | the wallet is already asking its user something |
+| `TimedOut` | the [`timeout`](/reference/tx/send/#a-time-limit) of a send was over before anything left. Nothing was sent |
 | `Unsupported` | the wallet, or the network it uses, does not have the method: `4200`, `-32601`, `-32004` |
 | `Unknown` | anything else. `cause` holds the answer |
 

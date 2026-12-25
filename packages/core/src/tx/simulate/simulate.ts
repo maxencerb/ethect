@@ -23,25 +23,27 @@ import { fromCodec } from "../../abi/codec/parameters.ts";
 import { type Call, encode } from "../../call/Call.ts";
 import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
-import type * as Fn from "../../contract/Fn.ts";
 import { about } from "../../contract/internal/error.ts";
 import { noData, TypeId } from "../../contract/internal/function.ts";
 import { delegatedIn } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
-import { lone, nobody } from "../../internal/beside.ts";
+import { lone } from "../../internal/beside.ts";
 import type { Input } from "../../internal/calls.ts";
 import { uncreatable } from "../../internal/fields.ts";
-import * as Address from "../../primitives/Address.ts";
+import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
+import type { SignerError } from "../../signer/errors.ts";
 import { unsigned } from "../../signer/local/authorizations.ts";
+import type { Sender } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Delegating, Options as Sending } from "../options.ts";
-import type { SimulateOptions, Simulation } from "../Tx.ts";
+import type { Fails, Reverts, Simulatable, SimulateOptions, Simulation } from "../Tx.ts";
 import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
+import { origin } from "./origin.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import * as SimulateV1 from "./simulateV1.ts";
 import * as Single from "./single.ts";
@@ -170,18 +172,16 @@ const delegated = (address: Address.Address, simulated: Simulated): Simulated =>
 };
 
 /**
- * The calls encoded, and what they run on: the options, else what is piped around, else the zero
- * address, the latest block and its state. `Call.from` and `Call.gas` speak of reads. And whether
- * nobody said who sends.
+ * The calls encoded, and what they run on: the options, else what is piped around, else the first
+ * account of the signer, the latest block and its state. `Call.from` and `Call.gas` speak of reads.
  */
 export const simulatedOf = Effect.fnUntraced(function* (
   calls: ReadonlyArray<Call<unknown, any>>,
   options: SimulateOptions | undefined,
 ) {
   const reading = yield* Reading;
-  const from = options?.from ?? (yield* Sending).from;
   const asked: Simulated = {
-    from: from ?? Address.zero,
+    from: yield* origin(options?.from ?? (yield* Sending).from, calls),
     calls: yield* Effect.forEach(calls, encode),
     block: options?.block ?? reading.block ?? "latest",
     stateOverride: options?.stateOverride ?? reading.stateOverride,
@@ -196,7 +196,7 @@ export const simulatedOf = Effect.fnUntraced(function* (
   const [first] = simulated.calls;
   const refused = first && uncreatable(first, simulated);
   if (refused !== undefined) return yield* refused;
-  return { simulated, senderless: from === undefined };
+  return simulated;
 });
 
 /** The function of a call that returned no bytes, when that says it worked (`Erc20.approve`). */
@@ -260,7 +260,6 @@ export const settle = <E>(
   outcomes: ReadonlyArray<Outcome>,
   { calls: encoded, ...on }: Simulated,
   missing: ReadonlyMap<Address.Address, string>,
-  senderless: boolean,
 ) =>
   Effect.forEach(
     outcomes,
@@ -279,7 +278,7 @@ export const settle = <E>(
       const known = { data, ...(cause && { cause }) };
       return Effect.flatMap(why(Err.of([call, ...calls]), known, hidden), (found) => {
         const fields = { call: index, receipts: [], ...found };
-        const failure = lone(nobody(new TxReverted(fields), senderless), calls.length === 1);
+        const failure = lone(new TxReverted(fields), calls.length === 1);
         return Effect.fail(about(failure, call));
       });
     },
@@ -291,78 +290,60 @@ export const settle = <E>(
 // declare: those of a list, or of the one call given.
 
 /**
- * Runs the calls in order, each seeing the ones before it. Sends nothing, needs no signer.
+ * Runs the calls in order, each seeing the ones before it, from the account that would send them.
+ * Sends nothing. Before a wallet is asked, it is what says that a call reverts:
  *
- * What is piped around it holds, and its argument wins: the sender is the one of `Tx.from`, else
- * the zero address, for which a call may do what it does not for your user; the block and the state
- * are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the latest block
- * and the state of the chain. With `Tx.delegate`, the sender runs the code of the delegate from the
- * first call on. `Call.from`, `Call.gas` and `Call.unbatched` speak of reads: they do not reach a
- * simulation.
+ * ```ts
+ * yield* Tx.simulate(call);
+ * yield* Tx.send(call);
+ * ```
+ *
+ * The sender is `from`, else the one of `Tx.from`, else the first account of the signer. With
+ * `{ from }` no signer is needed. What is piped around holds, and the argument wins: the block and
+ * the state are those of `Call.block`, `Call.stateOverride` and `Call.blockOverride`, else the
+ * latest block and the state of the chain. With `Tx.delegate`, the sender runs the code of the
+ * delegate from the first call on. `Call.from`, `Call.gas` and `Call.unbatched` speak of reads:
+ * they do not reach a simulation.
  *
  * ```text
- * service   Transport
+ * service   Transport, and Sender when no `from` is given
  * RPC       one call: eth_call from the sender. Several: eth_getCode of the sender beside
  *           the executor's eth_call, or eth_simulateV1. Then eth_getCode of an ERC-20 whose
  *           transfer, approve or transferFrom returned nothing, as USDT's do
  * ```
  */
-export const simulate: {
-  /** With `"simulateV1"` named, the node measures every call: `gas` is always there. */
-  <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
-    calls: I,
-    options: SimulateOptions & { readonly method: "simulateV1" },
-  ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I], never>,
-    | TxReverted<
-        (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-            ? E
-            : never
-          : never
-      >
-    // what a type of your own in the calls fails with
-    | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never)
-    | TxUnsupported
-    | AbiError
-    | Transport.Error,
-    Transport.Transport
-  >;
-  <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
-    calls: I,
-    options?: SimulateOptions,
-  ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I]>,
-    | TxReverted<
-        (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-            ? E
-            : never
-          : never
-      >
-    // what a type of your own in the calls fails with
-    | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never)
-    | TxUnsupported
-    | AbiError
-    | Transport.Error,
-    Transport.Transport
-  >;
-} = Effect.fnUntraced(function* (
+export const simulate: <
+  // One signature, so that the function is read whole where it is given as a value:
+  // `call.pipe(Tx.simulate)`.
+  const I extends Simulatable | ReadonlyArray<Simulatable>,
+  From extends Address.Address | undefined = undefined,
+  Method extends SimulateOptions["method"] = undefined,
+>(
+  calls: I,
+  options?: SimulateOptions<From, Method>,
+) => Effect.Effect<
+  // with "simulateV1" named, the node measures every call: `gas` is always there
+  Simulation<
+    I extends ReadonlyArray<unknown> ? I : readonly [I],
+    Method extends "simulateV1" ? never : undefined
+  >,
+  | TxReverted<Reverts<I>>
+  // what a type of your own in the calls fails with
+  | Fails<I>
+  | TxUnsupported
+  | AbiError
+  | Transport.Error
+  // who sends is asked of the signer, unless it is given
+  | (From extends Address.Address ? never : SignerError),
+  Transport.Transport | (From extends Address.Address ? never : Sender)
+> = Effect.fnUntraced(function* (
   calls: Input,
   options?: SimulateOptions,
   // what each call returns and declares, and whether `gas` is there, is said by the signatures
 ): Effect.fn.Return<any, unknown, any> {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-  const { simulated, senderless } = yield* simulatedOf(list, options);
+  const simulated = yield* simulatedOf(list, options);
   const { outcomes, gas, senderCode } = yield* answerOf(options?.method, simulated);
   const missing = yield* withoutCode(list, outcomes, simulated, options?.method, senderCode);
-  return { results: yield* settle(list, outcomes, simulated, missing, senderless), gas };
-});
+  return { results: yield* settle(list, outcomes, simulated, missing), gas };
+}) as never;

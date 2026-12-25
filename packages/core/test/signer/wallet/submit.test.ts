@@ -843,7 +843,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       assert(lost.pending?._tag === "Handle");
       assert.deepStrictEqual([lost.pending.id], asked);
       // the wallet took it: it says so, and one period ends its words
-      assert.deepStrictEqual(yield* signer.status(lost.pending), { _tag: "pending" });
+      assert.deepStrictEqual(yield* signer.status(lost.pending), { _tag: "Pending" });
       assert.include(lost.message, `Nobody said how the batch ${asked[0]} ended`);
       assert.include(lost.message, "The popup was closed. It may be in a block");
     }).pipe(node()),

@@ -96,4 +96,24 @@ describe("typed data as a wallet takes it", () => {
       "it cannot be written as JSON",
     );
   });
+
+  it("refuses in no time an object in so many places that its text would never end", () => {
+    let shared: unknown = [];
+    for (let level = 0; level < 60; level++) shared = [shared, shared];
+    const declared = {
+      domain: {},
+      types: { Box: [{ name: "value", type: `uint8${"[]".repeat(61)}` }] },
+      primaryType: "Box",
+      message: { value: shared },
+    };
+    // a key signs it: the digest reads each array once
+    assert.isTrue(Result.isSuccess(TypedData.digest(declared)));
+    const beside = { ...fixtures.mail, message: { ...fixtures.mail.message, shared } };
+    for (const data of [declared, beside]) {
+      assert.strictEqual(
+        Result.getOrThrow(Result.flip(toJson(data))),
+        "it cannot be written as JSON",
+      );
+    }
+  });
 });

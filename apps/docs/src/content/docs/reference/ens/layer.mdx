@@ -1,15 +1,19 @@
 ---
 title: Ens.layer
-description: ENS through its Universal Resolver, on the chain of the transport it is given.
+description: ENS through its Universal Resolver, on the chain of the transport it is given. It also asks the servers a name points to.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 ENS through its Universal Resolver, on the chain of the transport it is given.
 
+**A lookup also asks the servers a name points to.** A name such as `jesse.base.eth` keeps its records
+on a server its owner chose, and an avatar can be on another. Each sees the name asked for and your IP
+address. [`hosts`](#only-the-servers-you-name) names the only ones to ask.
+
 ## Usage
 
-```ts {8}
+```ts
 import { Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -30,7 +34,7 @@ const address = await Ens.address("vitalik.eth").pipe(
 The names keep their own transport. The reads of your app go to its chain, and the lookups to
 mainnet, in one program.
 
-```ts {8-9,11,15-16}
+```ts
 import { Effect, Layer } from "effect";
 import { type Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -58,7 +62,7 @@ gives it to the names: one node, one URL, and a lookup leaves with the reads of 
 same time. Building it asks no node. It fails with `TransportUnknownChain` when mainnet is not in the
 list.
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -79,7 +83,7 @@ const App = Ens.layer().pipe(
 
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
 
-```ts {6-9}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -98,7 +102,7 @@ An [offchain name](/reference/ens/#offchain-names) is read from a server the own
 chose. `hosts` names the only ones to ask. Name them on a server that resolves what someone else
 typed: see [only some gateways](/reference/ens/#only-some-gateways).
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -114,7 +118,7 @@ const Names = Ens.layer({
 `resolver` replaces the Universal Resolver: for a chain that has one of its own, or for a test
 that deploys one.
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { type Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -130,7 +134,7 @@ const namesOn = (url: string, resolver: Address.Address) =>
 
 An avatar on IPFS or Arweave is given as the URL of a gateway. Name yours.
 
-```ts {7-9}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -171,6 +175,8 @@ The contract every lookup is read from. It has to answer `resolveWithGateways`,
 - **Default:** `https://ipfs.io` and `https://arweave.net`
 
 Where the avatars kept on IPFS and on Arweave are loaded from. A slash at the end is dropped.
+With a gateway of yours, an `https` record that names the same content on another host goes through
+it too. Without one, that record stays as it is written.
 These are not the gateways of an [offchain name](/reference/ens/#offchain-names): those are
 named by the name's resolver.
 
@@ -192,8 +198,6 @@ metadata is followed only without `hosts`: Arweave's gateway answers with one.
 - **Nothing is sent when the layer is built.** The first request is the first lookup.
 - **The transport is kept.** Every lookup reads on the transport the layer was given, wherever
   it is called from. `Transport.on` and the transport of your program do not change it.
-- **The client is kept, and it is yours.** What it adds to a request, it adds for a gateway. No
-  cookie goes with one, whatever the client says.
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
   lookups followed on top of it. A `Call.ccipRead` below would follow them first, and fail with a

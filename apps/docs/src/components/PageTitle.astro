@@ -1,23 +1,23 @@
 ---
-import { sectionFor } from "./navigation";
+import { tabFor } from "./navigation";
 import PageActions from "./PageActions.astro";
 import PeakIcon from "./PeakIcon.astro";
 
 // Same value as Starlight's `PAGE_TITLE_ID`: the skip-link and table-of-contents target.
 const PAGE_TITLE_ID = "_top";
 const { entry } = Astro.locals.starlightRoute;
-const section = sectionFor(entry.id);
+const tab = tabFor(entry.id);
 const title = entry.data.title;
 const words = /\S{16,}/.test(title) ? title.split(/(?<=\.)|(?<=[a-z0-9])(?=[A-Z])/) : [title];
 ---
 
 <div class="page-heading">
-  {section && (
+  {tab && (
     <div class="section-label print:hidden" data-pagefind-ignore>
-      <PeakIcon name={section === "Guides" ? "guide" : "reference"} size={16} />
+      <PeakIcon name={tab.icon} size={16} />
       <a href="/getting-started/quick-start/">Docs</a>
       <span aria-hidden="true">/</span>
-      {section}
+      {entry.id.split("/")[0] === "rpc" ? "JSON-RPC" : tab.label}
     </div>
   )}
   <h1 id={PAGE_TITLE_ID}>

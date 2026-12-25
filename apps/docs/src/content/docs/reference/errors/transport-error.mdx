@@ -105,7 +105,7 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 - **Sockets.** While a socket transport cannot reach its node, calls fail at once with
   `Unreachable`, and a message such as `rpc.example.com cannot be reached: HTTP status 401`. A URL
   the socket cannot use fails the same way. See
-  [Connection lifecycle](/concepts/connection-lifecycle/).
+  [Connection lifecycle](/reference/transport/reconnecting/).
 - **Why a WebSocket did not open is hidden by most platforms**, browsers and the `WebSocket` of
   Node included, and the message says that. With a constructor that tells the HTTP status, given in
   [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor), the
@@ -163,7 +163,7 @@ const head = Eth.blockNumber().pipe(
 | `TransportError.TransportError` | the error class |
 | `TransportError.Reason` | the union of the reasons above |
 
-A [custom transport](/guides/custom-transports/) builds one with `new`:
+A [transport of your own](/reference/transport/from-layer/) builds one with `new`:
 
 ```ts
 import { TransportError } from "@ethect/core";

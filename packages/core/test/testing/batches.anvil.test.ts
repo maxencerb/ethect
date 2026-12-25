@@ -41,7 +41,8 @@ const sets = (at: Address.Address, first: bigint, last: bigint) =>
 
 /** A batch that is mined and reverts. */
 const reverting = (at: Address.Address) => {
-  const calls = [Probe(at).set(1n), Probe(at).fail()];
+  // `fail` is a view: sent all the same, as the data it is
+  const calls = [Probe(at).set(1n), { to: at, data: Probe.fail() }];
   return Tx.submit(calls, { fields: { gas: 300_000n } }).pipe(
     // the gas is set for `TestSigner`, which estimates it. A wallet takes none, and estimates none
     Effect.catchTag("TxUnsupported", () => Tx.submit(calls)),

@@ -255,5 +255,5 @@ at once, and each part of the program says which chain it is on.
 - **A read that fails is asked again, and what sends is not.** The guide has the table: see
   [when a node fails](/guides/transports/#when-a-node-fails).
 
-[Custom transports](/guides/custom-transports/) shows how to write a layer that provides these
-services, and [`Transport.fromLayer`](/reference/transport/from-layer/) gives it to a chain.
+[`Transport.fromLayer`](/reference/transport/from-layer/) takes a layer of yours that provides these
+services, and [`Transport.wrap`](/reference/transport/wrap/) changes the requests of another transport.

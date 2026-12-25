@@ -37,5 +37,5 @@ export const dnsEncoded = (name: string): Hex.Hex => {
         : text;
     return [written.length, ...written];
   });
-  return Hex.fromBytes(Uint8Array.of(...bytes, 0));
+  return Hex.fromBytes(Uint8Array.from([...bytes, 0]));
 };

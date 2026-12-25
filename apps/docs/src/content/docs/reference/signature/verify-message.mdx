@@ -131,7 +131,8 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   your own in the message, and use it once.
 
 [`Signature.verify`](/reference/signature/verify/#behavior) has the rest: the block that is
-asked, what a contract account is asked, and the zero address.
+asked, what a contract account is asked, a deployed account whose signature is good only after a
+call of its own, and the zero address.
 
 ## Errors
 
@@ -146,7 +147,8 @@ asked, what a contract account is asked, and the zero address.
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="otherwise">
-    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, are asked of the account itself</Request>
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account (ERC-6492)</Request>
+    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, and a signature that says how to deploy an account that is there, are asked of the account itself</Request>
   </Case>
 </Requests>
 

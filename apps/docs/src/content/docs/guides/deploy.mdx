@@ -9,7 +9,7 @@ A contract to deploy is a function of its constructor's arguments. What it gives
 any other: `Tx.send` sends it, and `Deploy.deployed` reads the address in the receipt.
 
 <Files>
-```ts title="deploy.ts" {7-10}
+```ts title="deploy.ts"
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deploySavings, Savings } from "./savings";
@@ -26,7 +26,7 @@ export const program = Effect.gen(function* () {
   return { at, cap: yield* savings.cap() }; // cap: 2000n
 });
 ```
-```ts title="savings.ts" {12-13}
+```ts title="savings.ts"
 import { Abi, Deploy } from "@ethect/core";
 import artifact from "../out/Savings.sol/Savings.json" with { type: "json" };
 
@@ -71,7 +71,7 @@ first, with `forge build --libraries`.
 With an ABI declared `as const`, write no signature: `Deploy.fromJson` reads the constructor in
 it, and every error.
 
-```ts {17}
+```ts
 import { Abi, Deploy } from "@ethect/core";
 
 const abi = [
@@ -100,7 +100,7 @@ It reverts with the errors of the contract, as any call does. With a key of your
 before anything is signed. A wallet may sign it all the same, and it then reverts in a block: run
 [`Tx.simulate`](/reference/tx/simulate/) first.
 
-```ts {8-11}
+```ts
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -123,7 +123,7 @@ A contract over the size the chain takes fails before it is sent too, with a `Tx
 A `payable` constructor takes ether with [`Tx.value`](/reference/tx/options/#value). On any
 other it does not compile.
 
-```ts {5}
+```ts
 import { Amount, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
 
@@ -140,7 +140,7 @@ The address of a plain deployment depends on who sends it, and when.
 most chains. The address of the contract then follows from the salt, the bytecode and the
 arguments, and from nothing else: it is known before anything is sent.
 
-```ts title="everywhere.ts" {7-9,15,18-20}
+```ts title="everywhere.ts"
 import { Effect } from "effect";
 import { Deploy, Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -186,7 +186,7 @@ export const ensure = Deploy.find(deployment).pipe(
   and does not wait for a slow node. When ether goes with the deployment, run `Tx.simulate` first:
   it fails there too.
 
-```ts {14}
+```ts
 import { Effect } from "effect";
 import { type Address, Amount, Deploy, type Hash, Tx } from "@ethect/core";
 import { deploySavings } from "./savings";
@@ -211,7 +211,7 @@ const fund = Effect.fnUntraced(function* (
 A wallet that batches takes calls to contracts, and no deployment. A deterministic deployment is
 a call to the factory: it goes in the batch, before the calls that use the contract.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Deploy, type Hash, Tx } from "@ethect/core";
 import { deploySavings, Savings } from "./savings";
@@ -237,7 +237,7 @@ const open = Effect.fnUntraced(function* (salt: Hash.Hash) {
 [`Tx.simulate`](/reference/tx/simulate/) runs a deployment and sends nothing. A deterministic one
 gives its address, and the calls after it see the contract.
 
-```ts {13-17}
+```ts
 import { Effect } from "effect";
 import { type Address, Deploy, type Hash, Tx } from "@ethect/core";
 import { deploySavings, Savings } from "./savings";

@@ -711,6 +711,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
       RequestPending: { _tag: "RequestPending" },
       Unsupported: { _tag: "Unsupported" },
+      TimedOut: { _tag: "TimedOut" },
     };
     for (const reason of Object.values(reasons)) {
       const error = new Signer.Error({ reason, message: "No" });
@@ -1035,7 +1036,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.instanceOf((back as Tx.Reverted).reason, EnforcedPause);
   });
 
-  it("what a partial send sent is written as Tx.pendingSchema writes it", () => {
+  it("what a partial send sent is written as Tx.Pending writes it", () => {
     const sent: Tx.Transactions = {
       _tag: "Transactions",
       hashes: [hash],
@@ -1054,7 +1055,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
     assert.deepStrictEqual(encodedBy(Tx.Partial, partial), {
       _tag: "TxPartial",
-      sent: Schema.encodeSync(Tx.pendingSchema)(sent),
+      sent: Schema.encodeSync(Tx.Pending)(sent),
       receipts: [],
       failedAt: 1,
       cause: { _tag: "SignerRejected", message: "The user said no" },

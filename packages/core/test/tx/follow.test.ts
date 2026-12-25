@@ -2431,7 +2431,7 @@ describe(
       from: alice,
       chainId: 1,
     };
-    const included: Tx.Handle.Status = { _tag: "included", hashes: [A, X] };
+    const included: Tx.Handle.Status = { _tag: "Included", hashes: [A, X] };
     type Said = Effect.Effect<Tx.Handle.Status, Signer.Error>;
 
     /** B and X are mined, and nobody has A: how the wait ends, the signer saying `then` once it is lost. */
@@ -2461,7 +2461,7 @@ describe(
 
     it.effect("it names another one in its place: the receipts of the two", () =>
       Effect.gen(function* () {
-        const again = { _tag: "included", hashes: [B, X] } as const;
+        const again = { _tag: "Included", hashes: [B, X] } as const;
         const { paid } = yield* ending(() => Effect.succeed(again));
         assert.deepStrictEqual(paid, [B, X]);
       }),
@@ -2479,7 +2479,7 @@ describe(
       "it has proved that the calls will not be made: the receipt that was read stays",
       () =>
         Effect.gen(function* () {
-          const { failed } = yield* ending(() => Effect.succeed({ _tag: "dropped" }));
+          const { failed } = yield* ending(() => Effect.succeed({ _tag: "Dropped" }));
           assert.deepStrictEqual(failed, ["TxDropped", "Replaced", [X]]);
         }),
     );
@@ -2509,8 +2509,8 @@ describe(
       from: alice,
       chainId: 1,
     };
-    const by = (replacedBy: Hash.Hash): Tx.Handle.Status => ({ _tag: "dropped", replacedBy });
-    const ours: Tx.Handle.Status = { _tag: "included", hashes: [A] };
+    const by = (replacedBy: Hash.Hash): Tx.Handle.Status => ({ _tag: "Dropped", replacedBy });
+    const ours: Tx.Handle.Status = { _tag: "Included", hashes: [A] };
 
     const away = new Signer.Error({ reason: { _tag: "Unknown" }, message: "Try again later" });
 
@@ -2680,7 +2680,7 @@ describe(
     it.effect("the same when it names none: the node is asked nothing", () =>
       Effect.gen(function* () {
         const { node, says, after, isOver, ended } = yield* waitingFor();
-        says.status = { _tag: "dropped" };
+        says.status = { _tag: "Dropped" };
         // what it said before was of another one: the 15 seconds are of this answer
         yield* after(17);
         assert.isFalse(isOver());
@@ -2725,7 +2725,7 @@ describe(
           yield* after(seconds);
           node.chain.reorg(1);
           node.state.receipts.delete(B);
-          says.status = { _tag: "pending" };
+          says.status = { _tag: "Pending" };
           for (let block = 0; block < 5; block++) yield* mine;
           assert.isFalse(isOver());
           node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
@@ -2738,7 +2738,7 @@ describe(
 
     for (const [what, status, goOn] of [
       ["it cannot say", undefined, true],
-      ["it says that they are on their way", { _tag: "pending" }, false],
+      ["it says that they are on their way", { _tag: "Pending" }, false],
     ] as const) {
       it.effect(`${what}, in between: the 15 seconds ${goOn ? "go on" : "start over"}`, () =>
         Effect.gen(function* () {

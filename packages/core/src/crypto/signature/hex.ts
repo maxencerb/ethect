@@ -39,10 +39,10 @@ const canonical = (signature: Signature): Signature =>
     : signature;
 
 /** Whether both are in the curve's range. */
-const inRange = (r: bigint, s: bigint): boolean =>
+export const inRange = (r: bigint, s: bigint): boolean =>
   [r, s].every((scalar) => scalar > 0n && scalar < Secp256k1.order);
 
-const outOfRange = () =>
+export const outOfRange = () =>
   fail("The r and the s of a signature are above zero and below the order of the curve");
 
 /** Reads 64 or 65 bytes. `r` and `s` have to be in the curve's range. */

@@ -109,12 +109,16 @@ const Permissioned = Abi.parse([
   "function initialize(Grant[] grants, bytes[] calls)",
 ]);
 
+/** The roles of a resolver of ENSv2 that let an account write. */
+export const SET_ADDRESS = 1n << 0n;
+export const SET_TEXT = 1n << 4n;
+
 /** A resolver of ENSv2, on which an account may write text records and addresses. */
-export const permissioned = (account: Address.Address) =>
+export const permissioned = (account: Address.Address, roleBitmap = SET_ADDRESS | SET_TEXT) =>
   Effect.gen(function* () {
     const resolver = yield* deploy(deploying(runtime.PermissionedResolver));
-    // ROLE_SET_ADDRESS and ROLE_SET_TEXT, for every name it serves
-    const grant = { account, roleBitmap: (1n << 0n) | (1n << 4n) };
+    // for every name it serves
+    const grant = { account, roleBitmap };
     yield* Tx.send(Permissioned(resolver).initialize([grant], []));
     return resolver;
   }).pipe(Effect.provide(TestSigner.layer()));

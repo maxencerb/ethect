@@ -73,7 +73,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("what a person reads, at night",
     await expect(title(world)).toHaveText("This would fail");
     await say(world.wallet, "Refuse");
 
-    await world.faster(10);
+    await world.faster(5);
     world.node("silent");
     void send(world, app, Erc20(Addresses.USDC).approve(THIEF, Amount.maxUint256));
     await expect(title(world)).toHaveText("Nobody can say what this does");

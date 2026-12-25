@@ -10,7 +10,7 @@
   <a href="https://github.com/maxencerb/ethect/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/release.yml?branch=main&label=CI"></a>
   <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/walletconnect?color=794db6">
   <a href="https://github.com/maxencerb/ethect/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/walletconnect?color=794db6"></a>
-  <a href="https://ethect.dev/guides/walletconnect/"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
+  <a href="https://ethect.dev/walletconnect/guides/connect/"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
 </p>
 
 # @ethect/walletconnect
@@ -103,7 +103,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 - **A question closes when nobody waits for its answer**: the app is gone, or the time is over.
 - **An app gets only the chains and methods it asked for**, and only those your wallet has.
 
-[The guide](https://ethect.dev/guides/walletconnect-wallet/) has the whole program, and each screen.
+[The guide](https://ethect.dev/walletconnect/guides/wallet/) has the whole program, and each screen.
 
 ## What it does
 
@@ -125,7 +125,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 It does not use Verify, Reown's service that tells a wallet which site is asking. Some wallets will say
 they could not verify your site. Everything works all the same:
-[the guide](https://ethect.dev/guides/walletconnect/#what-the-wallet-says-of-your-site) says why.
+[the documentation](https://ethect.dev/walletconnect/#what-the-wallet-says-of-your-site) says why.
 
 ## What it was tried with
 
@@ -145,10 +145,10 @@ the current versions of the two. If one misbehaves,
 
 ## Documentation
 
-- [Connect with WalletConnect](https://ethect.dev/guides/walletconnect/): a code, a wallet picker, a
-  phone, the next visit, and what others can read.
-- [Make a wallet for WalletConnect apps](https://ethect.dev/guides/walletconnect-wallet/): the screens of a
-  wallet, and what can go wrong.
+- [Show a QR code](https://ethect.dev/walletconnect/guides/connect/): connect, sign in and send, with the
+  wallet of a phone.
+- [Answer an app](https://ethect.dev/walletconnect/guides/wallet/): the screens of a wallet.
+- [Run your own relay](https://ethect.dev/walletconnect/guides/relay/), in place of Reown's.
 - [The reference](https://ethect.dev/walletconnect/) of each function.
 
 ## Status

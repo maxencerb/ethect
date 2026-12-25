@@ -5,6 +5,7 @@ import {
   type Address,
   type Blob,
   Contract,
+  Erc20,
   Err,
   Fn,
   type Hash,
@@ -78,6 +79,19 @@ Tx.send({ to: VAULT, data: Vault.deposit(100n, me), value: 1n });
 // @ts-expect-error data is no call: the address is the call's
 Tx.send(Vault.deposit(100n, me));
 
+// a function that only reads: its call is an effect, and is run
+declare const token: Address.Address;
+export const balance = Erc20(token).balanceOf(me);
+// @ts-expect-error This call only reads: run it with yield*, or give it to Tx.simulate
+Tx.send(balance);
+// @ts-expect-error in a list too
+Tx.plan([deposit, balance]);
+// a function of one's own over any call that can be sent
+export const sendAny = <const C extends Tx.Sendable>(call: C) =>
+  Tx.send(call).pipe(Effect.map(({ transactionHash }) => transactionHash));
+export const sentAny = sendAny(deposit);
+expectType<Same<Effect.Error<typeof sentAny>, Tx.Failure<ExceededMaxDeposit>>>();
+
 // everything a send can fail with, each told apart by its tag
 expectType<
   Same<
@@ -125,8 +139,14 @@ export const piped = Tx.send(calls, { confirmations: 2 }).pipe(
   Tx.confirmations("finalized"),
   Tx.capabilities({ paymasterService: { url: "https://paymaster.example", optional: true } }),
   Tx.fields([{ gas: 60_000n }, { gas: 200_000n, maxFeePerGas: 1n }]),
+  Tx.timeout("2 minutes"),
 );
 expectType<Same<typeof piped, typeof options>>();
+// a limit adds no error of its own: what it fails with is a failure of a send
+export const within = Tx.send(calls, { timeout: "2 minutes" });
+expectType<Same<typeof within, typeof options>>();
+// @ts-expect-error a limit is a duration
+Tx.send(calls, { timeout: "soon" });
 // @ts-expect-error an id names one signature, and a send may take several
 Tx.send(calls, { id: "0x01" });
 // @ts-expect-error calls go together when the signer can, as one, or never
@@ -325,14 +345,14 @@ export const nowWithErrors = Tx.receipt(hash, { errors: Err.of(calls) });
 expectType<Same<Effect.Error<typeof nowWithErrors>, Tx.Reverted<Declared> | Node>>();
 // the transactions of a batch, when the wallet said them: each is a hash to wait for or to show
 expectType<Same<Tx.Handle["hashes"], ReadonlyArray<Hash.Hash> | undefined>>();
-expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
+expectType<Same<Tx.Handle.Status["_tag"], "Pending" | "Included" | "Reverted" | "Dropped">>();
 // what a signer knows of a revert, it says: a hash is enough
 export const reverted: ReadonlyArray<Tx.Handle.Status> = [
-  { _tag: "reverted", hashes: [hash] },
-  { _tag: "reverted", hashes: [hash], call: 1, data: "0x" },
+  { _tag: "Reverted", hashes: [hash] },
+  { _tag: "Reverted", hashes: [hash], call: 1, data: "0x" },
 ];
 // @ts-expect-error nothing reverted in a handle that is included
-export const included: Tx.Handle.Status = { _tag: "included", hashes: [hash], call: 1 };
+export const included: Tx.Handle.Status = { _tag: "Included", hashes: [hash], call: 1 };
 
 // @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
 Tx.wait(hash, { confirmations: "latest" });

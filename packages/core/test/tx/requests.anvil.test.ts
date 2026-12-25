@@ -171,7 +171,7 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
       const requests = Counting.make();
       const mined = yield* Chain.transfer;
       const { state, from, provide } = wallet(() => ({
-        _tag: "included",
+        _tag: "Included",
         hashes: [mined.transactionHash],
       }));
       const receipts = yield* Tx.wait(handle(from)).pipe(provide, requests.provide);
@@ -184,7 +184,7 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
   it.effect("a handle the wallet says is pending: the wallet, then the head and the wallet", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
-      const { state, from, provide } = wallet(() => ({ _tag: "pending" }));
+      const { state, from, provide } = wallet(() => ({ _tag: "Pending" }));
       const waiting = yield* Effect.forkChild(
         Tx.wait(handle(from)).pipe(provide, requests.provide),
       );
@@ -313,8 +313,8 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
         provide: signed,
       } = wallet((asked) =>
         minedAt !== undefined && asked > minedAt
-          ? { _tag: "included", hashes: [hash as Hash.Hash] }
-          : { _tag: "pending" },
+          ? { _tag: "Included", hashes: [hash as Hash.Hash] }
+          : { _tag: "Pending" },
       );
       const waiting = yield* Effect.forkChild(Tx.wait(handle(from)).pipe(signed, provide));
       // once before any head, and once at the head the chain is at
@@ -342,7 +342,7 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
         from,
         provide: signed,
       } = wallet(() => ({
-        _tag: "included",
+        _tag: "Included",
         hashes: [mined.transactionHash],
       }));
       assert.deepStrictEqual(yield* Tx.wait(handle(from)).pipe(signed, provide), [mined]);
