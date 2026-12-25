@@ -65,7 +65,7 @@ chain.
 | `wallet_switchEthereumChain` | the session, for a chain that was approved |
 | `wallet_getCapabilities` | the session, when the wallet said it there. Else the wallet, once |
 | `wallet_getCallsStatus` | the wallet, once in 5 seconds for each batch |
-| a method the wallet approved | the wallet, in 15 minutes at most |
+| a method the wallet approved | the wallet, in 15 minutes at most, or before the [deadline](#give-the-phone-less-time) |
 
 The two that only read ask for no notification, and wait for 5 minutes at most.
 
@@ -94,6 +94,48 @@ Any other error of the wallet is given as it is. In the last two rows,
 - **The app was asleep or offline:** when it is back, it reads what waits at the relay before it says that
   no answer came.
 :::
+
+### Give the phone less time
+
+Set [`Eip1193.Deadline`](/reference/eip1193/#deadline) to the time your program gives up. It travels with
+the request, and the wallet drops a request whose time is over.
+
+```ts {8,9}
+import { Clock, Effect } from "effect";
+import { Eip1193, Signer } from "@ethect/core";
+import type { WalletConnect } from "@ethect/walletconnect";
+
+const confirm = (session: WalletConnect.Session) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    return yield* Signer.signMessage("Confirm the order").pipe(
+      Effect.provideService(Eip1193.Deadline, now + 60_000),
+      Effect.provide(session.signer),
+    );
+  });
+```
+
+The phone has one minute to answer. `Effect.timeout` alone stops the wait in your program: the request
+stays on the phone, and can be signed for 15 minutes.
+
+### When the phone does not answer
+
+A phone that is off, or has its wallet closed, says nothing: a session with it looks like any other until
+it answers. Show "Open your wallet" while a request waits, and beside it a button to use another
+phone. The button ends the sessions, then shows a new code:
+
+```ts {5-7}
+import { Effect } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const useAnotherPhone = Effect.gen(function* () {
+  const sessions = yield* WalletConnect.sessions;
+  yield* Effect.forEach(sessions, ({ disconnect }) => disconnect);
+  const { uri, approval } = yield* WalletConnect.connect();
+  yield* Effect.log("draw this as a QR code", uri);
+  return yield* approval;
+});
+```
 
 ## sessions
 

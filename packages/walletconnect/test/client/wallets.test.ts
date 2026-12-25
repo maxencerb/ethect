@@ -4,7 +4,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import type * as Address from "@ethect/core/Address";
 import * as Connection from "@ethect/core/Connection";
-import type * as Eip1193 from "@ethect/core/Eip1193";
+import * as Eip1193 from "@ethect/core/Eip1193";
 import * as Signer from "@ethect/core/Signer";
 import * as Wallets from "@ethect/core/Wallets";
 import { WalletConnect } from "../../src/index.ts";
@@ -419,6 +419,27 @@ describe("WalletConnect as a wallet of the list", () => {
         assert.strictEqual(WalletConnect.reasonOf(late)?._tag, "NoAnswer");
         assert.include(late.message, "The wallet may have it: look in it first");
       }).pipe(Effect.provide(page(flaky, yield* store)));
+    }),
+  );
+
+  it.effect("tells the phone when the program that signs gives up", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        const connecting = yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1]),
+        });
+        yield* Fiber.join(connecting);
+        const [entry] = yield* Wallets.get;
+        const provider = yield* entry!.provider;
+        yield* requested(provider, { method: "personal_sign", params: ["0x00", alice] }).pipe(
+          Effect.provideService(Eip1193.Deadline, 60_000),
+          Effect.exit,
+          Effect.forkChild,
+        );
+        assert.strictEqual((yield* phone.next).expiryTimestamp, 60);
+      }).pipe(Effect.provide(page(relay, yield* store)));
     }),
   );
 
