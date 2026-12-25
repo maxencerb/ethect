@@ -293,6 +293,33 @@ anvil("Deploy.deployed", (it) => {
   );
 });
 
+anvil("Deploy: the block a contract was deployed at", (it) => {
+  /** The one the reference page of `Deploy` gives. */
+  const deployedAt = (contract: Address.Address) =>
+    Effect.gen(function* () {
+      let first = 0n;
+      let last = yield* Eth.blockNumber();
+      if ((yield* Eth.getCode(contract, last)) === "0x") return undefined;
+      while (first < last) {
+        const middle = (first + last) / 2n;
+        if ((yield* Eth.getCode(contract, middle)) === "0x") first = middle + 1n;
+        else last = middle;
+      }
+      return first;
+    });
+
+  it.effect("is found with `eth_getCode`", () =>
+    Effect.gen(function* () {
+      yield* Anvil.mine(5);
+      const receipt = yield* deployToken().pipe(Tx.send);
+      const token = yield* Deploy.deployed(receipt);
+      yield* Anvil.mine(20);
+      assert.strictEqual(yield* deployedAt(token), receipt.blockNumber);
+      assert.strictEqual(yield* deployedAt(owner), undefined);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+});
+
 anvil("Deploy: in a wallet", (it) => {
   const wallet = Effect.gen(function* () {
     const alice = yield* first;

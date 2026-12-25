@@ -210,6 +210,9 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
             stateOverride: { [Deploy.factory]: { balance: 1000n, nonce: 9 } },
           }).pipe(counting.provide, Effect.flip);
           assert.include(String(error), "CreateContractSizeLimit");
+          // the init code alone, from the account that runs it: the factory
+          const [creation] = counting.requests.at(-1)!.params as ReadonlyArray<{ from: string }>;
+          assert.strictEqual(creation!.from.toLowerCase(), Deploy.factory);
           return overridesOf(counting);
         });
       assert.deepStrictEqual(yield* balanceOf(5n), [{ balance: "0x3e8", nonce: "0x9" }]);
