@@ -19,5 +19,7 @@ What breaks:
 
 - **`SafeQueue.layer` and `SafeQueue.Options` are gone.** `SafeQueue.hosted` takes the `apiKey` and the
   `origin`, `SafeQueue.at` takes the URL, then the `headers` and the `origin`.
+- **A service that redirects is `Refused`**, and the message names the host it points to. That host was
+  given the proposal before.
 - The API key goes to `https://api.safe.global` alone. For the staging service of Safe, write
   `SafeQueue.at("https://api.5afe.dev/queue", { headers })`.

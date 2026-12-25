@@ -113,7 +113,7 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
   );
 
   for (const policy of ["same-origin", `same-origin; report-to="coop"`, "noopener-allow-popups"]) {
-    it.effect(`cut off by the page's own policy, ${policy}: it is named, with its cure`, () =>
+    it.effect(`gone before it loaded, under ${policy}: the header may be why, and has a cure`, () =>
       Effect.gen(function* () {
         const { layer, window } = played();
         const http = yield* served({ "cross-origin-opener-policy": policy });
@@ -123,6 +123,7 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
         yield* TestClock.adjust("1 seconds");
         const error = yield* Fiber.join(fiber);
         assert.strictEqual(error.code, -32603);
+        assert.include(error.message, "It was closed, or");
         assert.include(error.message, `Cross-Origin-Opener-Policy: ${policy.split(";")[0]}"`);
         assert.include(error.message, `serve it with "same-origin-allow-popups"`);
       }),

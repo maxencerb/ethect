@@ -2,7 +2,7 @@
  * A wallet whose every word a test writes: what it answers, what it tells beside its answer, and
  * when its window goes. `TestCoinbase` is the one that behaves.
  */
-import { Context, Effect, Layer } from "effect";
+import { Context, type Duration, Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { CoinbaseWallet, Popup } from "../../src/coinbase.ts";
 import * as Sealing from "../../src/coinbase/sealing.ts";
@@ -31,8 +31,12 @@ export const scripted = (script: {
   readonly answer: (heard: Heard) => Said;
   /** Runs in the turn of the answer, right after it was posted. */
   readonly after?: (window: Shown) => void;
+  /** How long a window stays once it has answered all it heard. Default: 200 ms, as documented. */
+  readonly stays?: Duration.Input;
 }) =>
   Effect.gen(function* () {
+    const { after, answer, stays = "200 millis" } = script;
+    const context = yield* Effect.context<never>();
     const keys = yield* Sealing.generate;
     const windows: Array<Shown> = [];
     const heard: Array<Heard> = [];
@@ -56,27 +60,35 @@ export const scripted = (script: {
             },
           };
           windows.push(window);
+          let waiting = 0;
+          let answers = 0;
           yield* Effect.addFinalizer(() => Effect.sync(() => void (window.closed = true)));
           if (browser.loads) {
             queueMicrotask(() => window.tell({ event: "PopupLoaded", id: "hello" }));
           }
           const reply = Effect.fnUntraced(function* (message: any) {
+            waiting++;
             const secret = yield* Sealing.secret(keys, message.sender);
             let said: Said = { result: { value: null } };
             if ("encrypted" in message.content) {
               const opened = (yield* Sealing.open(secret, message.content.encrypted)) as Heard;
               heard.push(opened);
-              said = script.answer(opened);
+              said = answer(opened);
             }
             if (said === undefined) return;
             const encrypted = yield* Sealing.seal(secret, { data: { chains: NODES }, ...said });
             window.tell({ requestId: message.id, sender: keys.public, content: { encrypted } });
-            if ("encrypted" in message.content) script.after?.(window);
+            waiting--;
+            const mine = ++answers;
+            if (!("encrypted" in message.content)) return;
+            after?.(window);
+            yield* Effect.sleep(stays);
+            if (waiting === 0 && mine === answers) window.leave();
           });
           return {
             post: (message: any) =>
               Effect.sync(() => {
-                if (message.content !== undefined) Effect.runFork(reply(message));
+                if (message.content !== undefined) Effect.runForkWith(context)(reply(message));
               }),
             focus: Effect.void,
             closed: Effect.sync(() => window.closed),

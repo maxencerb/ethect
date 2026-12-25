@@ -8,18 +8,31 @@ import { SafeQueue } from "./service.ts";
 const keyOf = ({ safe, chainId, safeTxHash }: Pick<Entry, "safe" | "chainId" | "safeTxHash">) =>
   `${chainId}:${safe}:${safeTxHash}`;
 
+type Confirmation = Entry["confirmations"][number];
+
+/**
+ * Whether what is kept says as much as what is given. The same signature may have been given as that
+ * of a contract, which is not known before a node is asked: that of a key takes its place.
+ */
+export const has = (kept: Confirmation, given: Confirmation): boolean =>
+  kept.contract !== true || given.contract === true;
+
+const isSame = (one: Confirmation, other: Confirmation) =>
+  one.owner === other.owner && one.signature === other.signature;
+
 /**
  * An entry with the signatures it did not have, and what that did to it. Two of one owner are kept:
  * nothing here says which is theirs, and whoever reads them checks each one.
  */
 const joined = (known: Entry | undefined, given: Entry): readonly [Queued, Entry] => {
   if (known === undefined) return ["Added", given];
-  const more = given.confirmations.filter(({ owner, signature }) =>
-    known.confirmations.every((one) => one.owner !== owner || one.signature !== signature),
+  const more = given.confirmations.filter(
+    (one) => !known.confirmations.some((kept) => isSame(kept, one) && has(kept, one)),
   );
+  const rest = known.confirmations.filter((kept) => !more.some((one) => isSame(kept, one)));
   return more.length === 0
     ? ["Unchanged", known]
-    : ["Signed", { ...known, confirmations: [...known.confirmations, ...more] }];
+    : ["Signed", { ...known, confirmations: [...rest, ...more] }];
 };
 
 /** A queue that lasts as long as its layer. */

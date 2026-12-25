@@ -9,7 +9,7 @@ import {
   type TransportError,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Context, Effect, Layer, type Scope, Semaphore, Stream } from "effect";
+import { Context, Effect, Layer, Schedule, type Scope, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -105,6 +105,21 @@ const calls = Transport.fallback([http, batched], { cooldown: "10 seconds" });
 expectType<Same<typeof calls, typeof http>>();
 Transport.fallback([http, own], { while: (error) => error._tag === "TransportError" });
 Transport.fallback([http, own], { while: Transport.isNodeFailure, cooldown: 0 });
+
+// `when` was the word for `while`: it is refused where a type of options lets any other field by
+const no = () => false;
+const once = { when: no, schedule: Schedule.recurs(1) };
+const early = { when: no, cooldown: 0 };
+// @ts-expect-error `Retries` has no `when`
+Layer.succeed(Transport.Retries, once);
+// @ts-expect-error nor around a program
+Effect.void.pipe(Effect.provideService(Transport.Retries, once));
+// @ts-expect-error nor as what an effect gives
+Layer.effect(Transport.Retries)(Effect.succeed(once));
+// @ts-expect-error `fallback` has none
+Transport.fallback([http, own], early);
+// @ts-expect-error nor has `weighted`
+Transport.weighted([http, own], early);
 expectType<
   Same<
     Parameters<typeof Transport.isNodeFailure>[0],

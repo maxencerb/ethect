@@ -134,9 +134,7 @@ const run = Effect.fnUntraced(function* (seed: number) {
 describe("an indexer behind a gateway whose nodes are up to five seconds apart", () => {
   it.effect("saves every log of the chain once, over reorgs, crashes and late saves", () =>
     Effect.gen(function* () {
-      // The first four lose logs when what a deep reorg replaced is read again by number.
-      const some = Array.from({ length: cases({ day: 26, night: 500 }) }, (_, index) => 1 + index);
-      for (const seed of new Set([152, 228, 416, 429, ...some])) {
+      for (let seed = 1; seed <= cases({ day: 30, night: 500 }); seed++) {
         const { saved, chain } = yield* run(seed).pipe(inMemory);
         assert.deepStrictEqual(saved, chain, `seed ${seed}`);
       }

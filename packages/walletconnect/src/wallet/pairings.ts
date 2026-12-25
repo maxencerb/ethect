@@ -17,6 +17,8 @@
  * the next start    a code whose person has not answered yet: its proposal is there again
  *                   one whose yes was cut off: the same is said to the app once more. An app that
  *                   has the session already listens to its code no more
+ *                   the same, and its code is too old by then: the session is ended, and the app
+ *                   told. It may never have had it
  * ```
  *
  * The app answers when it can: on a phone its page sleeps while the wallet is in front. So
@@ -30,6 +32,7 @@ import {
   Exit,
   Fiber,
   identity,
+  Option,
   Result,
   Schema,
   Scope,
@@ -53,7 +56,6 @@ import { RelayError } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
-import { disconnected } from "./codes.ts";
 import { methods } from "./methods.ts";
 import type { Offer, Proposal, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
@@ -281,7 +283,7 @@ export const make = ({
           // The app may have what went out, and nobody said so: it is told that there is no
           // session.
           return error._tag === "RelayError" && error.reason._tag === "Unconfirmed"
-            ? sessions.end(session, disconnected)
+            ? sessions.end(session)
             : sessions.forget(session);
         }),
       );
@@ -493,21 +495,30 @@ export const make = ({
       const now = yield* Clock.currentTimeMillis;
       const isGood =
         read !== undefined && read.expiry * 1000 > now && read.relay === (yield* relay.id);
+      const yes = read?.yes;
+      const made = yes && (yield* sessions.all).find((session) => session.topic === yes.session);
+      /** Ends the session of a yes: nobody can say that the app has it. */
+      const takeBack = (session: Kept) =>
+        Effect.suspend(() => {
+          undone(session);
+          return sessions.end(session);
+        });
       if (!isGood || open.has(topic)) {
+        if (!isGood && made !== undefined) yield* takeBack(made);
         yield* Scope.close(holding, Exit.void);
-        return isGood ? undefined : yield* codes.remove(topic);
+        return isGood || read === undefined ? undefined : yield* codes.remove(topic);
       }
       const room = { topic, key: read.key };
-      const { proposal, yes } = read;
-      const made = yes && (yield* sessions.all).find((session) => session.topic === yes.session);
+      const { proposal } = read;
       if (proposal !== undefined && yes !== undefined && made !== undefined) {
         // The person said yes, and the wallet was closed before the app had all of it. What the app
         // answers changes nothing: one that has the session already may refuse to have it twice.
-        yield* tell(room, proposal, made, yes).pipe(
+        const told = yield* tell(room, proposal, made, yes).pipe(
           Effect.retry({ while: isUnreachable, schedule: pauses }),
           Effect.timeoutOption(read.expiry * 1000 - now),
-          Effect.catch(({ message }) => Effect.logWarning(message)),
+          Effect.catch(({ message }) => Effect.as(Effect.logWarning(message), Option.none())),
         );
+        if (told._tag === "None") yield* takeBack(made);
         yield* codes.remove(topic);
         return yield* Scope.close(holding, Exit.void);
       }

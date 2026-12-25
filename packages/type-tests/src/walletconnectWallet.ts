@@ -31,7 +31,8 @@ const metadata: Wallet.Metadata = {
 // --- the layers ----------------------------------------------------------------
 
 export const Live = Wallet.layer({ projectId: "abc", metadata });
-expectType<Same<typeof Live, Layer.Layer<Wallet.Wallet, never, KeyValueStore>>>();
+// with its relay, for a page that shows whether the network is there
+expectType<Same<typeof Live, Layer.Layer<Wallet.Wallet | Relay.Relay, never, KeyValueStore>>>();
 // @ts-expect-error an app shows who answers: a wallet has to say it
 Wallet.layer({ projectId: "abc" });
 

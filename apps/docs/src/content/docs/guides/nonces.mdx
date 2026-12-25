@@ -215,6 +215,7 @@ processes that send through one still take the same nonce.
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
 | in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |
+| pending, and the same in every byte | knows it already | both sends give one hash: two equal payments are made once |
 | pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `ReplacementUnderpriced` |
 | pending, and yours pays a tenth more | takes yours in its place | the other process's transaction is gone |
 

@@ -120,7 +120,8 @@ const longEnoughForAKey = 8;
  * Every way a secret URL may be written in a text: as it was given, as a URL parser writes it,
  * and each part of it that can hold a key. A key is in the path with most providers, and in the
  * host or the query with others. A server may repeat the key alone: a long piece of the path
- * or of the query is one more spelling, as it is in the URL and decoded.
+ * or of the query is one more spelling, as it is in the URL and decoded. Its user and its password
+ * are looked for in `carriedBy`.
  */
 const spellings = (url: string): ReadonlyArray<string> =>
   [
@@ -129,8 +130,6 @@ const spellings = (url: string): ReadonlyArray<string> =>
       parts.href,
       parts.host,
       parts.hostname,
-      parts.username,
-      parts.password,
       parts.pathname + parts.search,
       parts.pathname,
       parts.search,
@@ -202,37 +201,63 @@ export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
     : (text) => text.replace(its, (_, before: string | undefined = "") => before + name);
 };
 
+// Shorter than this, a secret is looked for as a word of its own: `me` is in `method`.
+const longEnoughToStandOut = 4;
+
 /**
- * Writes a text without what a request carries: the values of its headers, and the password of
- * its URL. A server may repeat them, and `fetch` quotes a header it cannot send. A value that is
- * no secret is taken out too, but for its short words: a key is long.
+ * What a request carries that is not to be repeated, by the header it is in: the user and the
+ * password of its URL and the headers given as a `Redacted`, whatever their length, and the long
+ * words of the others.
+ */
+const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string> => {
+  const carried = new Map<string, string>();
+  // whole, and without its scheme: `Bearer a-token`
+  const secret = (name: string, value: string) => {
+    const [first = "", ...others] = value.trim().split(/\s+/);
+    for (const said of [value.trim(), ...others]) carried.set(said, name);
+    if (first.length >= longEnoughForAKey) carried.set(first, name);
+  };
+  const { authorization } = asked(url);
+  if (authorization !== undefined) {
+    secret("authorization", authorization);
+    for (const { password, username } of parsed(String(reveal(url)))) {
+      for (const said of [username, password]) {
+        carried.set(said, "authorization").set(decoded(said), "authorization");
+      }
+    }
+  }
+  for (const [given, value] of Object.entries(headers ?? {})) {
+    const name = given.toLowerCase();
+    if (Redacted.isRedacted(value)) {
+      secret(name, Redacted.value(value));
+      continue;
+    }
+    for (const word of String(value).split(/\s+/)) {
+      if (word.length >= longEnoughForAKey) carried.set(word, name);
+    }
+  }
+  carried.delete("");
+  return carried;
+};
+
+/**
+ * Writes a text without what a request carries. A server may repeat it, and `fetch` quotes a header
+ * it cannot send.
  */
 export const withoutCarried =
   (url: Url | URL, headers: Headers): ((text: string) => string) =>
   (text) => {
-    const carried: Array<readonly [name: string, said: string]> = [];
-    const add = (name: string, value: string) => {
-      for (const word of value.split(/\s+/)) {
-        if (word.length >= longEnoughForAKey) carried.push([name, word]);
-      }
-    };
-    const { authorization } = asked(url);
-    if (authorization !== undefined) {
-      add("authorization", authorization);
-      for (const { password } of parsed(String(reveal(url)))) {
-        add("authorization", password);
-        add("authorization", decoded(password));
-      }
-    }
-    for (const [given, value] of Object.entries(headers ?? {})) {
-      const name = given.toLowerCase();
-      const said = String(reveal(value));
-      if (Redacted.isRedacted(value) && said.trim().length > 1) carried.push([name, said.trim()]);
-      add(name, said);
-    }
-    return carried
-      .toSorted(([, a], [, b]) => b.length - a.length)
-      .reduce((text, [name, said]) => text.replaceAll(said, `<redacted:${name}>`), text);
+    const carried = carriedBy(url, headers);
+    if (carried.size === 0) return text;
+    const spelled = Array.from(carried.keys())
+      .toSorted((a, b) => b.length - a.length)
+      .map((said) => literally(said) + (said.length < longEnoughToStandOut ? "(?!\\w)" : ""))
+      .join("|");
+    return text.replace(new RegExp(spelled, "g"), (said, at: number) =>
+      said.length < longEnoughToStandOut && /\w/.test(text.charAt(at - 1))
+        ? said
+        : `<redacted:${carried.get(said)}>`,
+    );
   };
 
 /** The same for what a server answered, read as JSON or not: every text in it. */
@@ -348,7 +373,7 @@ const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
  *
  * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
  * its host where it is repeated, whole or by its path. A key of it said alone is left. Nothing is
- * left of the headers of the request, nor of the password in the URL.
+ * left of the user and the password in the URL, nor of a secret header.
  */
 export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => Error) => {
   const withoutIt = withoutUrl(url);

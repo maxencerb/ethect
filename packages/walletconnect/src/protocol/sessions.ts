@@ -35,6 +35,7 @@ import {
 } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { RelayError } from "../relay/errors.ts";
+import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
 import { type AskOptions, type Channel, over, type Room } from "./channel.ts";
@@ -80,7 +81,7 @@ export interface Session<A> extends Room {
   readonly record: SubscriptionRef.SubscriptionRef<A | undefined>;
   /** Done once its topic is listened to. Another takes its place after a failure. */
   heard: Deferred.Deferred<void, RelayError>;
-  /** One record is written at a time, and none after it was removed. */
+  /** One record is written at a time in this tab, and none after it was removed. */
   readonly writing: Semaphore.Semaphore;
 }
 
@@ -163,6 +164,8 @@ export const make = <A extends Kept>(options: {
   /** Where the records of this side are: `walletconnect/app/`. */
   readonly folder: string;
   readonly schema: Schema.Codec<A, unknown>;
+  /** What the other side is told of an end that has no other reason, now or at the next start. */
+  readonly farewell?: Why;
   /** What the other side asks, beside what every session answers. */
   readonly receive: (session: Session<A>, request: Messages.Request) => Effect.Effect<void>;
   /** Called with what `wc_sessionDelete` says, before the session is forgotten. */
@@ -190,6 +193,12 @@ export const make = <A extends Kept>(options: {
     const recordOf = (session: Session<A>) => SubscriptionRef.getUnsafe(session.record);
     const isClosed = () => scope.state._tag === "Closed";
 
+    /** One record is written at a time, here and in the other tabs that share the store. */
+    const writing = <B, E>(session: Session<A>, work: Effect.Effect<B, E>) =>
+      session.writing.withPermit(
+        Effect.scoped(Effect.andThen(alone(records.lockOf(session.topic)), work)),
+      );
+
     // --- the end ------------------------------------------------------------------------------
 
     /** Closed by the scope of the layer: what ends a session may run in the session itself. */
@@ -205,11 +214,11 @@ export const make = <A extends Kept>(options: {
       yield* SubscriptionRef.set(session.record, undefined);
       options.changed(session, record, undefined);
       yield* told;
-      yield* noted(session.writing.withPermit(records.remove(session.topic)));
+      yield* noted(writing(session, records.remove(session.topic)));
     }, Effect.uninterruptible);
 
     /** Tells the other side that a session is over, and forgets that it had to be told. */
-    const farewell = (room: Room, { code, message }: Why = disconnected) =>
+    const farewell = (room: Room, { code, message }: Why = options.farewell ?? disconnected) =>
       channel.tell(room, "wc_sessionDelete", { code, message }).pipe(
         Effect.andThen(leaving.remove(room.topic)),
         Effect.catch((error) => Effect.logDebug(`Not told yet: ${error.message}`)),
@@ -249,19 +258,21 @@ export const make = <A extends Kept>(options: {
       yield* become(session, before, after);
       // What is written is the record as it is by then: of two changes, the last one stays. One
       // that is no longer there was removed by another tab: written again, it would come back. What
-      // another tab heard, and this one did not, is not written over.
+      // another tab heard, and this one did not, is not written over, nor what a tab of another
+      // version wrote: this one goes on with what it knows.
       const write = Effect.gen(function* () {
         const there = yield* records.get(session.topic);
         const now = recordOf(session);
-        if (there === undefined || now === undefined) return there !== undefined;
+        if (there === undefined) return yield* records.isForeign(session.topic);
+        if (now === undefined) return true;
         const all = options.joined?.(there, now) ?? now;
         if (all !== now) yield* become(session, now, all);
         yield* records.set(session.topic, all);
         return true;
       });
-      const kept = yield* session.writing
-        .withPermit(write)
-        .pipe(Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), true)));
+      const kept = yield* Effect.catch(writing(session, write), (error) =>
+        Effect.as(Effect.logWarning(error.message, error), true),
+      );
       if (!kept) yield* forget(session);
     });
 
@@ -433,7 +444,8 @@ export const make = <A extends Kept>(options: {
           const now = yield* Clock.currentTimeMillis;
           for (const topic of yield* leaving.names) {
             const left = yield* leaving.get(topic);
-            if (left === undefined || left.until <= now) yield* leaving.remove(topic);
+            if (left === undefined) continue;
+            if (left.until <= now) yield* leaving.remove(topic);
             else yield* farewell({ topic, key: left.key });
           }
         }),

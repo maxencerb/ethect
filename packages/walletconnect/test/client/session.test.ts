@@ -167,7 +167,8 @@ describe("a session as a provider", () => {
         const sending = yield* Effect.forkChild(Effect.flip(limited(session, 60_000)));
         // the relay keeps it for longer: it takes no shorter time
         assert.strictEqual((yield* wallet.next).expiryTimestamp, 60);
-        assert.deepInclude(published.at(-1), { tag: 1108, ttl: 300 });
+        // but sends it no more once it is over: a tab may sleep before it is sent
+        assert.deepInclude(published.at(-1), { tag: 1108, ttl: 300, until: 60_000 });
         yield* TestClock.adjust("60 seconds");
         assert.isUndefined(sending.pollUnsafe());
         yield* TestClock.adjust("5 seconds");
@@ -188,6 +189,21 @@ describe("a session as a provider", () => {
         const { session, wallet } = yield* connected();
         yield* Effect.forkChild(Effect.exit(limited(session, 3_600_000)));
         assert.strictEqual((yield* wallet.next).expiryTimestamp, 900);
+      }),
+    );
+
+    it.effect("is not the limit of what only reads: others may wait for the same answer", () =>
+      Effect.gen(function* () {
+        const { session, wallet } = yield* connected({
+          namespaces: approving([1], undefined, { methods: ["wallet_getCallsStatus"] }),
+        });
+        const status = { method: "wallet_getCallsStatus", params: ["0x01"] };
+        yield* requested(session, status).pipe(
+          Effect.provideService(Deadline, 60_000),
+          Effect.exit,
+          Effect.forkChild,
+        );
+        assert.strictEqual((yield* wallet.next).expiryTimestamp, 300);
       }),
     );
 

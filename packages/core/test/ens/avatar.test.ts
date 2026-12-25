@@ -332,7 +332,7 @@ describe("an avatar record that names a token", () => {
       const asked: Array<RequestInit> = [];
       const fetch = Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
         asked.push(init);
-        if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+        if (init.redirect === "manual") return new Response(null, { status: 302 });
         return new Response(json({ image: PNG }).body);
       });
       // Arweave's own gateway answers with one
@@ -353,7 +353,7 @@ describe("an avatar record that names a token", () => {
         asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
         [
           { credentials: "omit", redirect: "follow" },
-          { credentials: "omit", redirect: "error" },
+          { credentials: "omit", redirect: "manual" },
         ],
       );
     }),

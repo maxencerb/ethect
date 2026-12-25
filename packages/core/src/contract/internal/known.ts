@@ -181,6 +181,7 @@ export const safeQueueError = once<typeof SafeQueueError>(() =>
   ofClass(SafeQueueError, "SafeQueueError", {
     reason: Schema.Union([
       Schema.TaggedStruct("RateLimited", { retryAt: absent(Schema.DateTimeUtcFromString) }),
+      Schema.TaggedStruct("LogsMissing", { executions: Schema.Number }),
       bare<SafeQueueError["reason"]["_tag"]>([
         "Unauthorized",
         "NotFound",

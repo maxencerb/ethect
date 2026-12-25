@@ -134,7 +134,7 @@ oneAnvil("Call.ccipRead, over HTTP", (it) => {
       );
       assert.strictEqual(
         error.message,
-        `The gateway ${get(gateway.url)} gave no answer: it cannot be reached, or it answered with a redirect`,
+        `The gateway ${get(gateway.url)} gave no answer: it redirects to ${elsewhere.host}, and is not followed`,
       );
       assert.strictEqual(gateway.requests.length, 1);
       assert.strictEqual(elsewhere.requests.length, 0);
