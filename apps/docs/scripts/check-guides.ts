@@ -65,7 +65,6 @@ const NOT_YET = new Set([
   "getting-started/quick-start",
   "getting-started/why-ethect",
   "guides/amounts",
-  "guides/batch-from-a-key",
   "guides/blobs",
   "guides/bridge",
   "guides/browser-wallet",

@@ -303,5 +303,11 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
   </Phase>
 </Requests>
 
-The gas is [asked twice](/guides/batch-from-a-key/#under-the-hood) to notice a node that
-ignores the authorization.
+The gas is asked twice to notice a node that ignores the authorization: it gives the same answer
+twice. On a test chain, an approval and a deposit used this much gas:
+
+| Sent as | Gas used |
+| --- | --- |
+| two transactions | 151,541 |
+| the first batch | 130,064 |
+| the next batch | 68,932 |
