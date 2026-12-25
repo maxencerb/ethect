@@ -49,7 +49,7 @@ import { Sender } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
-import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { changed, TxDropped, TxLost, type TxReverted, type TxUnsupported } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
@@ -440,6 +440,16 @@ export const settled = (
   );
 };
 
+/**
+ * Waits for what was submitted, with options that are merged already, for as long as it takes. It
+ * is on a chain, and is waited for there: one read back from storage meets any transport.
+ */
+export const waitedFor = (pending: Pending, options: Options) =>
+  Effect.andThen(
+    onChain(pending.chainId, "What was submitted", "wait for it"),
+    settled(pending, { errors: options.errors ?? [] }, options),
+  );
+
 /** Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. */
 export const wait: {
   (
@@ -447,7 +457,7 @@ export const wait: {
     options?: WaitOptions,
   ): Effect.Effect<
     Receipt.Receipt,
-    TxReverted<never> | TxDropped | TxLost | Transport.Error,
+    TxReverted<never> | TxDropped | TxLost | TxUnsupported | Transport.Error,
     Transport.Transport
   >;
   <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
@@ -458,6 +468,7 @@ export const wait: {
     | TxReverted<InstanceType<Errors[number]>>
     | TxDropped
     | TxLost
+    | TxUnsupported
     | TransportUnknownChain
     | Transport.Error,
     Transport.Transport
@@ -470,6 +481,7 @@ export const wait: {
     | TxReverted<InstanceType<Errors[number]>>
     | TxDropped
     | TxLost
+    | TxUnsupported
     | TransportUnknownChain
     | SignerError
     | Transport.Error,
@@ -479,20 +491,14 @@ export const wait: {
   // A signer is needed for a handle alone, which the signatures say.
   Effect.flatMap(Set, ({ confirmations, timeout }): Effect.Effect<any, any, any> => {
     const options: Options = merge({ confirmations, timeout }, given);
-    const errors = options.errors ?? [];
     if (typeof pending !== "string") {
-      // it is on a chain, and is waited for there: one read back from storage meets any transport
-      const waiting = Effect.andThen(
-        onChain(pending.chainId, "What was submitted", "wait for it"),
-        settled(pending, { errors }, options),
-      );
-      return limited(waiting, options.timeout, ({ receipts }) =>
+      return limited(waitedFor(pending, options), options.timeout, ({ receipts }) =>
         Effect.fail(timedOut({ left: pending, receipts })),
       );
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     const waiting = follow([{ hash: pending }], options.confirmations).pipe(
-      Effect.flatMap((ended) => judged(ended, { errors }, () => ({}))),
+      Effect.flatMap((ended) => judged(ended, { errors: options.errors ?? [] }, () => ({}))),
       Effect.map(([receipt]) => receipt),
     );
     return limited(waiting, options.timeout, ({ receipts }) =>

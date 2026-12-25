@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Data, Deferred, Effect, Fiber, type Scope } from "effect";
 import { TestClock } from "effect/testing";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { keccak256, parseTransaction } from "viem";
 import { type Call, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
 import { leaves } from "../../src/internal/limit.ts";
@@ -322,6 +323,42 @@ const walleted = <A, E>(
 const call: Call.Call<never, never> = { to: bob.address, value: 1n };
 
 class Full extends Data.TaggedError("Full")<{}> {}
+
+describe("a timeout that is no duration, from a configuration", () => {
+  const typed = (text: unknown) => text as "1 minute";
+
+  it.effect.each(["120", "2 minuts", "", Number.NaN])("%j: nobody is asked", (text) =>
+    keyed(() =>
+      Effect.gen(function* () {
+        const [timeout, call] = [typed(text), pay(bob.address)];
+        const first = yield* Tx.submit(call, { fields });
+        const key = "an order";
+        const verbs: ReadonlyArray<Effect.Effect<unknown, unknown, any>> = [
+          Tx.send(call, { timeout }),
+          Tx.send(call).pipe(Tx.timeout(timeout)),
+          Tx.submit(call, { timeout }),
+          Tx.wait(first, { timeout }),
+          Tx.wait(`0x${"ab".repeat(32)}`, { timeout }),
+          Tx.speedUp(first, { timeout }),
+          Tx.cancel(first, { timeout }),
+          Tx.sendOnce(call, { key, timeout }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+        ];
+        const nobody = { ...(yield* Transport.Transport), request: () => Effect.die("asked") };
+        for (const verb of verbs) {
+          const error = yield* Effect.flip(verb).pipe(
+            Effect.provideService(Transport.Transport, nobody),
+          );
+          assert.instanceOf(error, Tx.Unsupported);
+          assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+          assert.match(
+            error.message,
+            /^`timeout` is a duration, as "2 minutes" is, and .+ is not: /,
+          );
+        }
+      }),
+    ),
+  );
+});
 
 describe("Tx.timeout, with Tx.speedUp and Tx.cancel", () => {
   const known = ({ pending }: Tx.Lost) => pending as Tx.Transactions;
@@ -677,10 +714,10 @@ it.effect("what cannot be interrupted is waited for: it may send after its limit
     const work = Effect.uninterruptible(
       Effect.andThen(Effect.sleep("2 minutes"), leaves("unnamed")),
     );
-    const fiber = yield* Effect.forkChild(Effect.flip(limited(work, timeout, Effect.fail)));
+    const fiber = yield* Effect.forkChild(limited(work, timeout, Effect.succeed));
     yield* TestClock.adjust("1 second");
     yield* TestClock.adjust("2 minutes");
-    assert.strictEqual((yield* Fiber.join(fiber)).left, "unnamed");
+    assert.deepStrictEqual(yield* Fiber.join(fiber), { left: "unnamed", receipts: [] });
   }),
 );
 

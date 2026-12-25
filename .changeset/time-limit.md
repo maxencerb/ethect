@@ -28,4 +28,8 @@ Giving up takes nothing back. Wait for `pending` again, or replace it with `Tx.c
 
 `Tx.speedUp` and `Tx.cancel` take it too. They fail with a `Tx.Lost` `TimedOut`, whose `pending` has the payment and what may have left in its place: store it, wait for it, or press again with it.
 
-**Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it. `Tx.speedUp` and `Tx.cancel` can fail with a `Tx.Lost`.
+`Deposit.wait` of `@ethect/core/op-stack` ends at its `timeout` too, with a `Tx.Lost` `TimedOut`.
+
+A `timeout` that is no duration, such as `"120"` from a configuration, fails with `Tx.Unsupported`, reason `InvalidOption`, before anything is asked.
+
+**Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it. `Tx.speedUp`, `Tx.cancel` and `Deposit.wait` can fail with a `Tx.Lost`, and `Tx.wait` and `Deposit.wait` with a `Tx.Unsupported`.

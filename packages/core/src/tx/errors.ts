@@ -5,6 +5,7 @@ import type { AbiError } from "../errors/AbiError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
+import { shown } from "../contract/internal/text.ts";
 import { callAt, placeOf } from "../internal/place.ts";
 import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -431,6 +432,7 @@ export const isOutcome = <E>(
  * - `Creation`: a deployment, which goes in no batch and takes no capability.
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
+ * - `InvalidOption`: a `timeout` that is no duration. The message says which option, and what it is.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
  * and under `batch: "auto"` `Tx.send` tries that. Any other reason is about a call or its fields,
@@ -445,9 +447,17 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
     | { readonly _tag: "Signing" }
     | { readonly _tag: "Simulation" }
     | { readonly _tag: "Creation" }
-    | { readonly _tag: "Replacement" };
+    | { readonly _tag: "Replacement" }
+    | { readonly _tag: "InvalidOption" };
   readonly message: string;
 }> {}
+
+/** An option that is not what it should be, from a configuration for one. It `is` said what it is. */
+export const invalidOption = (option: string, is: string, given: unknown): TxUnsupported =>
+  new TxUnsupported({
+    reason: { _tag: "InvalidOption" },
+    message: `\`${option}\` is ${is}, and ${shown(given)} is not: nothing was asked of anybody`,
+  });
 
 /** What a signer says of a deployment it cannot take with other calls, or with a capability. */
 export const creation = (): TxUnsupported =>

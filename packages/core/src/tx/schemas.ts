@@ -118,6 +118,7 @@ export const txUnsupported = once<typeof TxUnsupported>(() =>
       "Simulation",
       "Creation",
       "Replacement",
+      "InvalidOption",
     ]),
     message: Schema.String,
   }),

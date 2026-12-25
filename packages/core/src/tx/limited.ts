@@ -13,12 +13,12 @@
  *                                            this library can say that nothing left, or which calls
  * ```
  */
-import { Clock, Duration, Effect } from "effect";
+import { Clock, Duration, Effect, Option } from "effect";
 import { type Left, Limit, type Listener, muted } from "../internal/limit.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Deadline } from "../transport/deadline.ts";
-import { TxLost, TxPartial } from "./errors.ts";
+import { invalidOption, TxLost, TxPartial, type TxUnsupported } from "./errors.ts";
 import type { Step } from "./Tx.ts";
 
 /** Where things stood when the time was over. */
@@ -58,16 +58,28 @@ export const timedOut = (
   });
 };
 
+/** How long a limit is. One that is no duration, from a configuration, fails before anything runs. */
+export const durationOf = (
+  limit: Duration.Input,
+): Effect.Effect<Duration.Duration, TxUnsupported> => {
+  const given = Number.isNaN(limit) ? Option.none() : Duration.fromInput(limit);
+  return Option.isSome(given)
+    ? Effect.succeed(given.value)
+    : Effect.fail(invalidOption("timeout", 'a duration, as "2 minutes" is', limit));
+};
+
 /** Runs what may send for as long as the limit says, then gives what `over` makes of it. */
 export const limited = <A, E, R, B, E2, R2>(
   work: Effect.Effect<A, E, R>,
   limit: Duration.Input | undefined,
   over: (reached: Reached) => Effect.Effect<B, E2, R2>,
-): Effect.Effect<A | B, E | E2, R | R2> =>
+): Effect.Effect<A | B, E | E2 | TxUnsupported, R | R2> =>
   limit === undefined
     ? // within a signer or a hook of a program, it is no send of whoever listens
       Effect.updateService(work, Limit, (outer) => outer && muted(outer))
-    : Effect.flatMap(Clock.currentTimeMillis, (now) => {
+    : Effect.gen(function* () {
+        const duration = yield* durationOf(limit);
+        const now = yield* Clock.currentTimeMillis;
         let isOver = false;
         let left: Left = "nothing";
         let receipts: Reached["receipts"] = [];
@@ -84,14 +96,14 @@ export const limited = <A, E, R, B, E2, R2>(
             receipts = now;
           },
         };
-        return work.pipe(
+        return yield* work.pipe(
           Effect.provideService(Limit, listener),
           // a wallet that has a place for it is told when nobody waits any more
           Effect.updateService(Deadline, (outer) =>
-            Math.min(outer ?? Number.POSITIVE_INFINITY, now + Duration.toMillis(limit)),
+            Math.min(outer ?? Number.POSITIVE_INFINITY, now + Duration.toMillis(duration)),
           ),
           Effect.timeoutOrElse({
-            duration: limit,
+            duration,
             // read once what ran was interrupted: it may have left something at the last moment
             orElse: () => {
               isOver = true;

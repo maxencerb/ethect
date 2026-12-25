@@ -218,12 +218,12 @@ const outcome = (pending: Tx.Pending) =>
 
 ## Returns
 
-`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.Error, Transport>` for a hash.
+`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.Error, Transport>` for a hash.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Transport.Error, Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Transport.Error, Transport>`
 for a `Tx.Transactions`.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
@@ -434,6 +434,7 @@ block the others do not ask again. With more than eight transactions waited for,
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | the `timeout` is no duration. Nothing was asked |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |

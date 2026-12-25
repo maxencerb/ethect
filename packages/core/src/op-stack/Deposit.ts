@@ -18,6 +18,7 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
+import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -25,9 +26,10 @@ import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
-import { value as sending } from "../tx/options.ts";
+import { limited, timedOut } from "../tx/limited.ts";
+import { Options, value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { wait as waitFor } from "../tx/wait.ts";
+import { waitedFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
 import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
@@ -200,7 +202,7 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
  * The transport is the one of the L2: `Transport.on(base)`.
  *
- * It is `Tx.wait` without `Tx.Dropped` and `Tx.Lost`. A deposit is in a block of the L1: the L2
+ * It is `Tx.wait` without `Tx.Dropped`, and with `Tx.Lost` once a `timeout` is over. A deposit is in a block of the L1: the L2
  * has to include it, however long its node says nothing of the hash. That holds as long as the
  * block does. If the L1 replaces it, the hash is another one and this waits for ever: ask for 5
  * confirmations of the deposit first. The L2 takes the blocks of the L1 later than that, so no time
@@ -232,18 +234,27 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
   | Tx.Reverted<InstanceType<Errors[number]>>
   | DepositMissing
   | DepositUndelivered
+  | Tx.Lost
+  | Tx.Unsupported
   | Transport.UnknownChain
   | Transport.Error,
   Transport.Transport
-> =>
-  deposits.hashes.length === 0
-    ? Effect.fail(new DepositMissing({ chainId: deposits.chainId }))
-    : waitFor(deposits, options).pipe(
-        Effect.tap(delivered),
-        Effect.catchTag(["TxDropped", "TxLost"], () =>
-          Effect.suspend(() => wait(deposits, options)),
-        ),
-      );
+> => {
+  if (deposits.hashes.length === 0) {
+    return Effect.fail(new DepositMissing({ chainId: deposits.chainId }));
+  }
+  return Effect.flatMap(Options, ({ confirmations, timeout }) => {
+    const asked: Tx.WaitOptions<Errors> = merge({ confirmations, timeout }, options);
+    // one limit for all of them: each starts again when nobody knows of the deposit
+    const waiting: Effect.Effect<any, any, any> = waitedFor(deposits, asked).pipe(
+      Effect.tap(delivered),
+      Effect.catchTag(["TxDropped", "TxLost"], () => Effect.suspend(() => waiting)),
+    );
+    return limited(waiting, asked.timeout, ({ receipts }) =>
+      Effect.fail(timedOut({ left: deposits, receipts })),
+    );
+  });
+};
 
 /**
  * The call that runs again the message of a deposit that failed on the L2, for the L2: the

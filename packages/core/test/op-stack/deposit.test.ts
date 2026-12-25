@@ -192,48 +192,75 @@ describe("Tx.isOutcome", () => {
 });
 
 describe("Deposit.wait", () => {
-  // `Tx.wait` gives up on a hash no node knows. A deposit is known to come
-  it.effect("goes on for as long as the node of the L2 does not know the deposit", () =>
-    Effect.gen(function* () {
-      const [{ chain, receipt }] = recorded as [(typeof recorded)[number]];
-      const deposits = Deposit.of(chain, receipt);
-      const node = MockChain.make({ chainId: chain.id, length: 10, blockTime: 2 });
-      let arrived = false;
-      const transport = Transport.Transport.of({
-        request: (method, params) =>
-          Effect.sync(() => {
-            switch (method) {
-              case "eth_getTransactionReceipt":
-                return arrived ? wire : null;
-              case "eth_getTransactionByHash":
-                return null;
-              default:
-                return node.answer(method, params as ReadonlyArray<unknown>);
-            }
-          }),
-      });
-      const [hash] = deposits.hashes;
-      const wire = {
-        ...Schema.encodeSync(Receipt.schema)(receipt),
-        transactionHash: hash,
-        blockNumber: "0x5",
-        blockHash: node.wireAt(5).hash,
-      };
-      const waiting = yield* Deposit.wait(deposits).pipe(
-        Effect.provideService(Transport.Transport, transport),
-        Effect.forkChild,
-      );
-      // ten minutes of blocks in which nobody has heard of it
-      for (let minute = 0; minute < 10; minute++) {
+  /** A deposit that the node of the L2 does not know until it `arrives`. */
+  const underway = () => {
+    const [{ chain, receipt }] = recorded as [(typeof recorded)[number]];
+    const deposits = Deposit.of(chain, receipt);
+    const node = MockChain.make({ chainId: chain.id, length: 10, blockTime: 2 });
+    let hasArrived = false;
+    const wire = {
+      ...Schema.encodeSync(Receipt.schema)(receipt),
+      transactionHash: deposits.hashes[0],
+      blockNumber: "0x5",
+      blockHash: node.wireAt(5).hash,
+    };
+    const transport = Transport.Transport.of({
+      request: (method, params) =>
+        Effect.sync(() => {
+          switch (method) {
+            case "eth_getTransactionReceipt":
+              return hasArrived ? wire : null;
+            case "eth_getTransactionByHash":
+              return null;
+            default:
+              return node.answer(method, params as ReadonlyArray<unknown>);
+          }
+        }),
+    });
+    const minutes = Effect.fnUntraced(function* (count: number) {
+      for (let minute = 0; minute < count; minute++) {
         node.mine(30);
         yield* TestClock.adjust("1 minute");
       }
-      assert.isUndefined(waiting.pollUnsafe());
-      arrived = true;
+    });
+    const arrives = () => {
+      hasArrived = true;
       node.mine();
+    };
+    return {
+      deposits,
+      minutes,
+      arrives,
+      on: Effect.provideService(Transport.Transport, transport),
+    };
+  };
+
+  // `Tx.wait` gives up on a hash no node knows. A deposit is known to come
+  it.effect("goes on for as long as the node of the L2 does not know the deposit", () =>
+    Effect.gen(function* () {
+      const { deposits, minutes, arrives, on } = underway();
+      const waiting = yield* Effect.forkChild(on(Deposit.wait(deposits)));
+      yield* minutes(10);
+      assert.isUndefined(waiting.pollUnsafe());
+      arrives();
       yield* TestClock.adjust("1 minute");
       const [first] = yield* Fiber.join(waiting);
-      assert.strictEqual(first!.transactionHash, hash);
+      assert.strictEqual(first!.transactionHash, deposits.hashes[0]);
+    }),
+  );
+
+  it.effect("ends at its time limit, however often the node was asked again", () =>
+    Effect.gen(function* () {
+      const { deposits, minutes, on } = underway();
+      const waiting = yield* Effect.forkChild(
+        Effect.flip(on(Deposit.wait(deposits).pipe(Tx.timeout("10 minutes")))),
+      );
+      yield* minutes(9);
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* minutes(1);
+      const lost = yield* Fiber.join(waiting);
+      assert.instanceOf(lost, Tx.Lost);
+      assert.deepStrictEqual([lost.reason, lost.pending], [{ _tag: "TimedOut" }, deposits]);
     }),
   );
 });

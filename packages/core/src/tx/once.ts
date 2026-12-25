@@ -43,7 +43,7 @@ import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { isOutcome, TxLost, TxReverted } from "./errors.ts";
 import { fromJson, toJson } from "./json.ts";
-import { limited, timedOut } from "./limited.ts";
+import { durationOf, limited, timedOut } from "./limited.ts";
 import { Options } from "./options.ts";
 import { isCalls } from "./plan.ts";
 import type { send } from "./send.ts";
@@ -63,7 +63,7 @@ interface Asked extends Omit<SendOnceOptions, "timeout"> {
 /** What is left of a time limit that begins here, each time it is asked. */
 const leftOf = Effect.fnUntraced(function* (timeout: Duration.Input | undefined) {
   if (timeout === undefined) return Effect.succeed(undefined);
-  const end = (yield* Now.now) + Duration.toMillis(timeout);
+  const end = (yield* Now.now) + Duration.toMillis(yield* durationOf(timeout));
   return Effect.map(Now.now, (now) => Duration.millis(Math.max(0, end - now)));
 });
 

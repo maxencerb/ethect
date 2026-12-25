@@ -366,7 +366,7 @@ describe("types of Tx.wait", () => {
   /** What a wait on what a signer answered gives: it may be for another chain than the transport's. */
   type Waited<E, More = never, R = Transport.Transport> = Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node | More,
+    Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Node | More,
     R
   >;
 
@@ -374,7 +374,7 @@ describe("types of Tx.wait", () => {
     expectTypeOf(Tx.wait(hash)).toEqualTypeOf<
       Effect.Effect<
         Receipt.Receipt,
-        Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+        Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Node,
         Transport.Transport
       >
     >();
@@ -485,7 +485,7 @@ describe("Tx.isOutcome", () => {
   class TooMuch extends Err.make("TooMuch") {}
   const waiting: Effect.Effect<
     void,
-    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Transport.Error,
+    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.Error,
     Transport.Transport
   > = Effect.never;
 
@@ -499,7 +499,9 @@ describe("Tx.isOutcome", () => {
         return Effect.void;
       }),
     );
-    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<Tx.Lost | Transport.Error>();
+    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<
+      Tx.Lost | Tx.Unsupported | Transport.Error
+    >();
   });
 
   it("narrows in an if, a value of any type included", () => {

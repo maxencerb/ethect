@@ -275,7 +275,7 @@ expectType<Same<Effect.Services<typeof byHashes>, Transport.Transport>>();
 expectType<
   Same<
     Effect.Error<typeof byHashes>,
-    Tx.Reverted<Declared> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node
+    Tx.Reverted<Declared> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Node
   >
 >();
 export const onItsChain = (pending: Tx.Pending) =>
@@ -289,7 +289,13 @@ expectType<Same<Effect.Services<typeof byHandle>, Env>>();
 expectType<
   Same<
     Effect.Error<typeof byHandle>,
-    Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Node
+    | Tx.Reverted<never>
+    | Tx.Dropped
+    | Tx.Lost
+    | Tx.Unsupported
+    | Transport.UnknownChain
+    | Signer.Error
+    | Node
   >
 >();
 // a hash says no chain: its wait has no such failure

@@ -126,6 +126,7 @@ failure<Tx.Unsupported>(
     Simulation: bare,
     Creation: bare,
     Replacement: bare,
+    InvalidOption: bare,
   },
   Err.schema(Tx.Unsupported),
 );
