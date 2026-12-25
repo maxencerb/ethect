@@ -147,7 +147,11 @@ export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
 export const layer = (
   options: {
     readonly resolver?: Address.Address;
-    /** Where `ipfs://` and `ar://` avatars are loaded from. */
+    /**
+     * Where avatars on IPFS and Arweave are loaded from: `ipfs://` and `ar://`, and an `https`
+     * record that names the same content on another host. Default: `https://ipfs.io` and
+     * `https://arweave.net`, and an `https` record stays as it is written.
+     */
     readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
     /**
      * The only hosts asked, as `Call.ccipRead` takes them: for the names kept outside the chain,

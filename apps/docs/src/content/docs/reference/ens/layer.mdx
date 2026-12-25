@@ -171,6 +171,8 @@ The contract every lookup is read from. It has to answer `resolveWithGateways`,
 - **Default:** `https://ipfs.io` and `https://arweave.net`
 
 Where the avatars kept on IPFS and on Arweave are loaded from. A slash at the end is dropped.
+With a gateway of yours, an `https` record that names the same content on another host goes through
+it too. Without one, that record stays as it is written.
 These are not the gateways of an [offchain name](/reference/ens/#offchain-names): those are
 named by the name's resolver.
 
