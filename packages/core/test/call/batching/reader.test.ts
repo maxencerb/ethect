@@ -440,14 +440,14 @@ describe("a group", () => {
       ) => Effect.map(Effect.flip(read), ({ message }) => message).pipe(node.provide);
       const which = `echo(7) at ${TOKEN} reverted without data`;
       const starved = (count: number) =>
-        `${which}, in a multicall of ${count}: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`;
+        `${which}, in a multicall of ${count}: there may be no such function there, or it has run out of gas beside the others (read it alone with \`Call.unbatched\`)`;
       const others = [echo(1n).at(TOKEN), echo(2n).at(TOKEN)];
       assert.strictEqual(yield* failed(Call.all([...others, echo(7n).at(TOKEN)])), starved(3));
       assert.strictEqual(
         yield* failed(
           Call.all([others[0]!, Call.raw({ to: TOKEN, data: `0x${"00".repeat(31)}07` })]),
         ),
-        `0x00000000 at ${TOKEN} reverted without data, in a multicall of 2: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`,
+        `0x00000000 at ${TOKEN} reverted without data, in a multicall of 2: there may be no such function there, or it has run out of gas beside the others (read it alone with \`Call.unbatched\`)`,
       );
       // alone, by itself or as the only one left, nothing else had the gas
       const alone = `${which}: there may be no such function there`;

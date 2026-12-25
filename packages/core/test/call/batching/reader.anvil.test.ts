@@ -86,7 +86,7 @@ anvil("batched reads on a node", (it) => {
       const together = yield* Effect.flip(Call.all([Token(address).totalSupply(), read]));
       assert.strictEqual(
         together.message,
-        `totalSupply() at ${burning} reverted without data, in a multicall of 2: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`,
+        `totalSupply() at ${burning} reverted without data, in a multicall of 2: there may be no such function there, or it has run out of gas beside the others (read it alone with \`Call.unbatched\`)`,
       );
       // what the message says to do gives the reason
       const alone = yield* Effect.flip(read.pipe(Call.unbatched));

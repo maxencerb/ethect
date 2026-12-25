@@ -131,8 +131,11 @@ export const hint = (error: object): string => {
     const isWrite = typeof call.data === "object" && call.data.fn.mutability.endsWith("payable");
     return `: there may be no such function there${isWrite ? ", or it refuses without saying why" : ""}`;
   }
-  const missing = isNamed ? ", or there is no such function there" : "";
-  return `, in a multicall of ${count}: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`)${missing}`;
+  const gas = "run out of gas beside the others (read it alone with `Call.unbatched`)";
+  const why = isNamed
+    ? `there may be no such function there, or it has ${gas}`
+    : `it may have ${gas}`;
+  return `, in a multicall of ${count}: ${why}`;
 };
 
 /** What a revert says of itself when the call is not known, else the call and how it reverted. */

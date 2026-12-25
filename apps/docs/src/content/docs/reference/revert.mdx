@@ -58,7 +58,7 @@ In a [multicall](/reference/call/batching/), a call that had no gas left gives n
 message says so:
 
 ```text wrap
-quote(5) at 0x61ff…a4ff reverted without data, in a multicall of 40: it may have run out of gas beside the others (read it alone with `Call.unbatched`), or there is no such function there
+quote(5) at 0x61ff…a4ff reverted without data, in a multicall of 40: there may be no such function there, or it has run out of gas beside the others (read it alone with `Call.unbatched`)
 ```
 
 A [deployment](/reference/deploy/#reverted-without-data) has a hint of its own, on its bytecode.
