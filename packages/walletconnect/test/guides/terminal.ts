@@ -7,6 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { vi } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, type Scope } from "effect";
 import type * as Chain from "@ethect/core/Chain";
 import type * as Signer from "@ethect/core/Signer";
@@ -32,12 +33,14 @@ interface Files {
 
 /**
  * The wallet of a page, with the files `names`, and what its person does. `chains` are the `mainnet`
- * and the `base` it works on. The folder it keeps its sessions in is removed when the scope closes.
+ * and the `base` it works on, and `edit` changes the code. The folder it keeps its sessions in is
+ * removed when the scope closes.
  */
 export const terminal = Effect.fnUntraced(function* (
   page: string,
   names: ReadonlyArray<string>,
   chains?: { readonly mainnet: Chain.Any; readonly base: Chain.Any },
+  edit: (code: string) => string = (code) => code,
 ) {
   const folder = yield* Effect.acquireRelease(
     Effect.promise(() => mkdtemp(join(tmpdir(), "ethect-wallet-"))),
@@ -47,6 +50,12 @@ export const terminal = Effect.fnUntraced(function* (
   const screen = new PassThrough();
   let shown = "";
   screen.on("data", (text) => (shown += String(text)));
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      vi.spyOn(console, "log").mockImplementation((line) => void (shown += `${line}\n`)),
+    ),
+    (log) => Effect.sync(() => log.mockRestore()),
+  );
   Object.assign(globalThis, { keyboard, screen, ...(chains && { chains }) });
   const { WalletLive, onProposal, onRequest } = yield* programs<Files>(
     page,
@@ -54,7 +63,7 @@ export const terminal = Effect.fnUntraced(function* (
     chains && "export const { mainnet, base } = (globalThis as any).chains;",
     undefined,
     (code) =>
-      code
+      edit(code)
         .replace("process.stdin", "(globalThis as any).keyboard")
         .replace("process.stdout", "(globalThis as any).screen")
         .replace(`"./sessions"`, JSON.stringify(folder)),
@@ -72,18 +81,21 @@ export const terminal = Effect.fnUntraced(function* (
       ConfigProvider.fromUnknown({ PRIVATE_KEY: `0x${"11".repeat(32)}` }),
     ),
   );
+  /** Waits for the screen to be so, and clears it. */
+  const screenIs = (isSo: () => boolean) =>
+    Effect.map(eventually(isSo), () => {
+      const text = shown;
+      shown = "";
+      return text;
+    });
   return {
     opened,
     folder,
     type: (line: string) => Effect.sync(() => void keyboard.write(`${line}\n`)),
     /** Waits for a question, and clears the screen. */
     asked: (question: string) =>
-      eventually(() => shown.includes(question) && shown.endsWith("Yes? [y/N] ")).pipe(
-        Effect.map(() => {
-          const text = shown;
-          shown = "";
-          return text;
-        }),
-      ),
+      screenIs(() => shown.includes(question) && shown.endsWith("Yes? [y/N] ")),
+    /** Waits for a text that asks nothing, and clears the screen. */
+    said: (text: string) => screenIs(() => shown.includes(text)),
   };
 });

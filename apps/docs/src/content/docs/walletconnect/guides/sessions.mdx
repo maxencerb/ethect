@@ -5,11 +5,14 @@ description: The same phone on the next visit, with no new code. What your page 
 
 import { Files } from '~/components/docs';
 
-For the page of an app: the user connected their phone yesterday, and opens your page again. You need the files of
-[Show a QR code](/walletconnect/guides/connect/).
+For the page of an app that takes a phone, and has no wallet picker: the user connected yesterday, and opens your page
+again. You need the files of [Show a QR code](/walletconnect/guides/connect/).
 
-With a [wallet picker](/walletconnect/guides/picker/) you have most of this: `useConnection()` finds the phone again and
-follows it. Read [what to show while the phone is off](#2-wire-it).
+No phone and no project id yet? Try it with [your own relay](/walletconnect/guides/relay/): the relay is the server that
+carries the messages between the page and the phone.
+
+A [wallet picker](/walletconnect/guides/picker/) finds the phone again by itself. There, read only
+[what to show while the phone is off](#2-wire-it).
 
 ## 1. Write the program
 
@@ -48,46 +51,57 @@ minutes. So `Connected` says what to do meanwhile, and offers another phone:
 <Files>
 ```tsx title="Connected.tsx"
 import { useState } from "react";
-import { runtime } from "./page";
-import { acceptTerms, type Phone } from "./phone";
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { runtime } from "./page.ts";
+import { acceptTerms, type Phone } from "./phone.ts";
 
 export function Connected({ phone }: { phone: Phone }) {
   const [isAsked, setAsked] = useState(false);
+  const [problem, setProblem] = useState("");
   const { disconnect, peer } = phone.session;
   const accept = async () => {
     setAsked(true);
-    await runtime.runPromiseExit(acceptTerms(phone));
+    const failed = await runtime.runPromise(
+      Effect.match(acceptTerms(phone), {
+        onFailure: ({ message }) => message,
+        onSuccess: () => "",
+      }),
+    );
+    setProblem(failed);
     setAsked(false);
   };
   return (
     <>
       <p>
-        {phone.account} with {peer.name}
+        {phone.account && Address.checksum(phone.account)} with {peer.name}
       </p>
       {isAsked ? (
-        <p>Open {peer.name} on your phone, and confirm.</p>
+        <p>Open {peer.name} on your phone, and confirm. Keep this page open.</p>
       ) : (
         <button onClick={accept}>Accept the terms</button>
       )}
       <button onClick={() => void runtime.runPromiseExit(disconnect)}>
         {isAsked ? "Use another phone" : "Disconnect"}
       </button>
+      <p>{problem}</p>
     </>
   );
 }
 ```
-```tsx title="PhoneLogin.tsx" uses="walletconnect/guides/connect/connect.ts, walletconnect/guides/connect/page.ts"
+```tsx title="PhoneLogin.tsx" uses="walletconnect/guides/connect/connect.ts, walletconnect/guides/connect/walletconnect.ts, walletconnect/guides/connect/page.ts, walletconnect/guides/connect/ShowCode.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Stream } from "effect";
-import { QRCodeSVG } from "qrcode.react";
-import { connect } from "./connect";
-import { Connected } from "./Connected";
-import { runtime } from "./page";
-import { phone, type Phone } from "./phone";
+import { connect } from "./connect.ts";
+import { Connected } from "./Connected.tsx";
+import { runtime } from "./page.ts";
+import { phone, type Phone } from "./phone.ts";
+import { ShowCode } from "./ShowCode.tsx";
 
 export function PhoneLogin() {
   const [code, setCode] = useState<string>();
   const [now, setNow] = useState<Phone>();
+  const [problem, setProblem] = useState("");
   useEffect(() => {
     const show = (next?: Phone) => Effect.sync(() => setNow(next));
     // gives what stops it
@@ -95,11 +109,18 @@ export function PhoneLogin() {
   }, []);
 
   if (now !== undefined) return <Connected phone={now} />;
-  if (code !== undefined) return <QRCodeSVG value={code} />;
+  if (code !== undefined) return <ShowCode code={code} />;
+  const start = Effect.matchEffect(connect(setCode), {
+    onFailure: ({ message }) => Effect.sync(() => setProblem(message)),
+    onSuccess: () => Effect.sync(() => setProblem("")),
+  });
   return (
-    <button onClick={() => void runtime.runPromiseExit(connect(setCode))}>
-      Connect your phone
-    </button>
+    <>
+      <button onClick={() => void runtime.runPromiseExit(start)}>
+        Connect your phone
+      </button>
+      <p>{problem}</p>
+    </>
   );
 }
 ```
@@ -143,7 +164,7 @@ const tip = (session: WalletConnect.Session, to: Address.Address) =>
 | --- | --- | --- |
 | the session ended before the request left | `SignerError`: nothing was sent | "Connect your phone" |
 | the user took another phone during a payment | `TxLost`: the first phone may have sent it | "Look in your wallet first" |
-| the page closed while the phone was asked | the answer is lost, and it may be signed | near the button: "Keep this page open" |
+| the page closed while the phone was asked | the answer is lost, and it may be signed | "Keep this page open", while it is asked |
 | the browser keeps nothing | all works, until the page closes | a code, at each visit |
 
 ## What others can read

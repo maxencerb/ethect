@@ -38,7 +38,7 @@ anvil("walletconnect/guides/show-a-request", (it) => {
       yield* AnvilRpc.setBalance(account, 10n ** 18n);
       const mainnet = chainAt(31337, "Ethereum", httpUrl);
       const base = chainAt(31338, "Base", "http://127.0.0.1:9");
-      const { asked, opened, type } = yield* terminal(
+      const { asked, opened, said, type } = yield* terminal(
         "walletconnect/guides/show-a-request",
         [
           "names.ts",
@@ -76,6 +76,7 @@ anvil("walletconnect/guides/show-a-request", (it) => {
         assert.include(approve, `It wrote:\nTo ${Address.checksum(token)}: 0x095ea7b3`);
         yield* type("y");
         yield* Fiber.join(approving);
+        yield* said("Answered");
 
         const paying = yield* Tx.send({ to: bob, value: 10n ** 16n }).pipe(
           Effect.provide(session.signer),
