@@ -319,8 +319,9 @@ export const settle = <E>(
  *           the executor's eth_call, or eth_simulateV1. Then eth_getCode of an ERC-20 whose
  *           transfer, approve or transferFrom returned nothing, as USDT's do.
  *           eth_simulateV1 is asked again since Glamsterdam, with the gas limits found, until each
- *           call has room for the gas that comes back to it: once for most calls, and 12 times
- *           at most on a block of 200,000,000 gas. A refusal then is the failure of the whole
+ *           call has room for the gas that comes back to it: once for most calls. On a block of
+ *           200,000,000 gas, 12 times at most for one call, and twice more for each call after it.
+ *           A refusal then is the failure of the whole
  * ```
  */
 export const simulate: <

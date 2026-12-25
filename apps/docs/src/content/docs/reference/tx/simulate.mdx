@@ -548,13 +548,17 @@ what each call used.
 
 On a chain that runs the Glamsterdam fork, the calls are simulated again with these limits, on the
 same block. A call that fills a slot and empties it gets that gas back, so it needs far more than it
-uses. Each limit that falls short is doubled and tried again, up to what the block has left.
+uses. Each limit that falls short is doubled and tried again, until every call does what it did at
+first. A call whose limit no longer fits in the block is tried with all the gas that is left there.
+If it fails with that, the simulation fails. If it goes through and does another thing than at first,
+no limit is known to be enough, and it gets that of a whole block.
 
 | `eth_simulateV1` on that chain | Requests |
 | --- | --- |
 | most calls: the first limits are enough | 2 |
-| a call that needs 1,000,000 gas and uses 90,000 | 5 |
-| the most, where a block has 200,000,000 gas | 13 |
+| a call that needs 1,000,000 gas and uses 90,000 | 6 |
+| the most for one call, where a block has 200,000,000 gas | 13 |
+| the most for each call after it | 2 more |
 
 A node that refuses one of them ends the simulation with what it says: no limit is known to be enough
 then. One that does not have the block yet is asked again for 1.5 seconds. Several servers may be
