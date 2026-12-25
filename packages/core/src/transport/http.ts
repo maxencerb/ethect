@@ -270,10 +270,10 @@ export const over = <R>(
         for (const element of json) {
           const message = read(element);
           if (message._tag === "Answer") {
-            byId.set(String(message.id), Exit.mapError(message.outcome, seal));
+            byId.set(JsonRpc.keyOf(message.id), Exit.mapError(message.outcome, seal));
           }
           if (message._tag === "Unreadable") {
-            byId.set(String(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
+            byId.set(JsonRpc.keyOf(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
           }
         }
         return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
