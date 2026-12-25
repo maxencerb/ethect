@@ -44,7 +44,7 @@ import {
 } from "effect";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { type Codec, decodeResult } from "../../internal/codec.ts";
-import { type Ask, askingInSpan } from "../../internal/fetch.ts";
+import { type Ask, askingInSpan, leadsTo } from "../../internal/fetch.ts";
 import { SafeQueueError } from "../../internal/safeError.ts";
 import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
@@ -183,7 +183,7 @@ const bodyOf = (
 interface Answer {
   readonly status: number;
   readonly body: unknown;
-  /** The host it points to, when it redirects. Empty when that is not said. */
+  /** Where it leads, when it redirects: see `leadsTo`. */
   readonly elsewhere: string | undefined;
   /** In how many seconds it takes more requests, when it says so. */
   readonly reset: number | undefined;
@@ -225,21 +225,6 @@ const absolute = (url: string): string | undefined => {
     return new URL(url, location?.href).href;
   } catch {
     return undefined;
-  }
-};
-
-/**
- * The host a redirect points to, and no more of its address. A page is not told that it was one but
- * by the type of the answer, nor where it leads.
- */
-const elsewhereOf = ({ headers, status, type }: Response, at: string): string | undefined => {
-  if (type !== "opaqueredirect" && (status < 300 || status >= 400)) return undefined;
-  const location = headers.get("location");
-  if (location === null) return "";
-  try {
-    return new URL(location, at).host;
-  } catch {
-    return "";
   }
 };
 
@@ -303,7 +288,11 @@ const asking = (
         return {
           status: response.status,
           body: Option.getOrElse(parsed(text), () => text),
-          elsewhere: elsewhereOf(response, `${path}${request.at}`),
+          elsewhere: leadsTo(
+            response.status,
+            response.headers.get("location"),
+            `${path}${request.at}`,
+          ),
           reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
         };
       }),

@@ -1,6 +1,7 @@
 /**
  * What a client and a relay both count on: Reown's relay has these, and the one of this package.
  */
+import type { Outgoing } from "./service.ts";
 
 /**
  * The longest message, in characters: a request (tag 1108), then any other kind, an answer
@@ -15,3 +16,7 @@ export const BATCH = 500;
  * same.
  */
 export const UNWANTED = 3000;
+
+/** When a message is of no use any more, in milliseconds since 1970. */
+export const endOf = ({ ttl, until }: Pick<Outgoing, "ttl" | "until">, now: number): number =>
+  Math.min(until ?? Infinity, now + ttl * 1000);

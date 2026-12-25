@@ -385,7 +385,7 @@ It takes a signer with a key: see [`Tx.submit`](/reference/tx/submit/#optionsons
 
 ```ts title="send.ts"
 import { Effect } from "effect";
-import { type Call, Err, Tx } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
 export const send = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
@@ -396,9 +396,9 @@ export const send = (
     const receipts: Array<Tx.Receipt> = [];
     for (const step of steps) {
       const pending = yield* Tx.submit(step, options); // one signature
-      const errors = Err.of(step.calls); // what a revert may be
+      const { calls } = step; // what a revert is read with
       // in a block
-      receipts.push(...(yield* Tx.wait(pending, { ...options, errors })));
+      receipts.push(...(yield* Tx.wait(pending, { ...options, calls })));
     }
     return receipts;
   });

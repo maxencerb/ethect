@@ -16,6 +16,7 @@ import { Effect, Exit } from "effect";
 import { numberOf } from "../../internal/blockAt.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
+import { isTransient, refusesAll } from "../../transport/failures.ts";
 import type * as Transport from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Request } from "../Reader.ts";
@@ -56,15 +57,29 @@ type Runs = "any" | "reads" | "untold";
 const lost = (requests: Requests, error: Transport.Error): Outcomes =>
   Effect.succeed(requests.map(() => Exit.fail(error)));
 
+/** Whether nothing came back, after every try. A node that refuses one method does answer. */
+const unanswered = (error: Transport.Error): boolean =>
+  unreached(error) && (!refusesAll(error) || isTransient(error));
+
 /**
- * The block as every later request reads it: the number the node gives a tag
- * whose block changes. `pending` has no number to be read at again, and a block
- * named by its number or its hash is fixed already.
+ * What `read` gives at the block as every later request reads it: the number the node gives a tag
+ * whose block changes. `pending` has no number to be read at again, and a block named by its number
+ * or its hash is fixed already.
+ *
+ * A node that does not give the number is read at the tag. One that gave no answer at all is not
+ * asked again: every call would wait for it as long as was just waited.
  */
 export const pinned = (
+  requests: Requests,
   block: BlockId.BlockId,
-): Effect.Effect<BlockId.BlockId, never, Transport.Transport> =>
-  isPinnable(block) ? Effect.orElseSucceed(numberOf(block), () => block) : Effect.succeed(block);
+  read: (at: BlockId.BlockId) => Outcomes,
+): Outcomes =>
+  isPinnable(block)
+    ? Effect.matchEffect(numberOf(block), {
+        onFailure: (error) => (unanswered(error) ? lost(requests, error) : read(block)),
+        onSuccess: read,
+      })
+    : read(block);
 
 /** The pieces of one node: its aggregator is at `address`, and `memory` is what was found of it. */
 export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece => {
@@ -76,7 +91,7 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
       Effect.exit(direct.call({ ...request, block: at }));
     // one call is read at its block as it is
     if (requests.length === 1) return Effect.map(call(block)(requests[0]!), (one) => [one]);
-    return Effect.flatMap(pinned(block), (at) =>
+    return pinned(requests, block, (at) =>
       Effect.forEach(requests, call(at), { concurrency: "unbounded" }),
     );
   };
@@ -130,7 +145,7 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
     error: Failure,
     runs: boolean,
   ): Outcomes =>
-    Effect.flatMap(pinned(block), (at) =>
+    pinned(requests, block, (at) =>
       runs
         ? halved(requests, at, true)
         : unlessRefused(requests, at, error, (found) => halved(requests, at, found !== "untold")),
@@ -142,7 +157,7 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
    * node that runs calls at this block says so: what it is known for is kept.
    */
   const untold = (requests: Requests, block: BlockId.BlockId): Outcomes =>
-    Effect.flatMap(pinned(block), (at) =>
+    pinned(requests, block, (at) =>
       Effect.matchEffect(ask([Multicall3.probeOf(address, at)], at, true), {
         onFailure: (error) =>
           unreached(error)

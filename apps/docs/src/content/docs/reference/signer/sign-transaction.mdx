@@ -66,7 +66,7 @@ script, the next run sends the same bytes, and they can be mined once.
 
 ```ts title="payroll.ts"
 import { Effect } from "effect";
-import { Call, Delegation, Err, Signer, Tx } from "@ethect/core";
+import { Call, Delegation, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
@@ -93,9 +93,7 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
       // once it is mined: the wait says which
       Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
     );
-    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), {
-      errors: Err.of(calls),
-    });
+    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { calls });
     return receipt;
   });
 ```

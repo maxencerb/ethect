@@ -313,7 +313,9 @@ describe("what fetch is told of a lookup", () => {
   const redirecting = (asked: Array<RequestInit>) =>
     Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
       asked.push(init);
-      if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+      if (init.redirect === "manual") {
+        return new Response(null, { status: 302, headers: { location: "https://b.test/?key=1" } });
+      }
       // followed: this is what the server it was sent to answers
       return FakeHttp.json({ data: text("from elsewhere") });
     });
@@ -325,12 +327,12 @@ describe("what fetch is told of a lookup", () => {
       const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
       assert.deepStrictEqual(
         asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
-        [{ credentials: "omit", redirect: "error" }],
+        [{ credentials: "omit", redirect: "manual" }],
       );
       assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached, or it answered with a redirect",
+        "The gateway https://gateway.test/{data} gave no answer: it redirects to b.test, and is not followed",
       );
     }),
   );

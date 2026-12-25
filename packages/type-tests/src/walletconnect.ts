@@ -25,7 +25,10 @@ const metadata: WalletConnect.Metadata = {
 
 const chains = [mainnet, base] as const;
 export const Live = WalletConnect.layer({ projectId: "abc", metadata, chains });
-expectType<Same<typeof Live, Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore>>>();
+// with its relay, for a page that shows whether the network is there
+expectType<
+  Same<typeof Live, Layer.Layer<WalletConnect.WalletConnect | Relay.Relay, never, KeyValueStore>>
+>();
 // @ts-expect-error a wallet shows who asks: an app has to say it
 WalletConnect.layer({ projectId: "abc", chains });
 // @ts-expect-error a wallet is asked for the chains of the app
@@ -130,6 +133,7 @@ expectType<
       | Connection.Connection
       | Wallets.Wallets
       | WalletConnect.WalletConnect
+      | Relay.Relay
       | Transport.Chains
       | Call.Reader,
       never,

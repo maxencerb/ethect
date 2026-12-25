@@ -7,6 +7,8 @@
  *                     to the signer: one with nothing to ask the node does not ask which nonce is
  *                     next either, and signs what another tab of this wallet sent, byte for byte.
  *                     The node takes the two for one, and a payment is lost
+ *                     On a chain with no base fee there is no tip. The price is what is left to the
+ *                     signer: the gas is set, and the most is that of now
  * several calls       the same for each. A signer finds the fee of each when it sends it: nothing is
  *                     set, and the most is that of now
  * anything else       nothing, and the node is not asked
@@ -22,7 +24,8 @@ import type { Request } from "./service.ts";
 /**
  * What a request costs beside the ether it sends, in wei: `fee` now, and `maxFee` at most. Show it,
  * then answer the `request` that comes with it, and not the one that was asked. In a transaction,
- * the gas and the highest fee are set, and the signer goes no higher than `maxFee`.
+ * the gas and the highest fee are set, and the signer goes no higher than `maxFee`. On a chain with no
+ * base fee only the gas is: the signer asks the price again, and may pass it.
  *
  * The fees of several calls are set when each is sent: their `maxFee` is that of now, and may be
  * passed. What signs a message, or only reads, costs nothing.
@@ -52,11 +55,17 @@ export const estimate = (
   switch (ask._tag) {
     case "Transaction":
       return Tx.estimate(ask.call, { from: ask.from, fields: ask.fields }).pipe(
-        Effect.map(({ fee, fields: [{ maxPriorityFeePerGas: _tip, ...held }], maxFee }) => ({
-          fee,
-          maxFee,
-          request: { ...request, ask: { ...ask, fields: { ...held, ...ask.fields } } },
-        })),
+        Effect.map(
+          ({
+            fee,
+            fields: [{ gasPrice: _price, maxPriorityFeePerGas: _tip, ...held }],
+            maxFee,
+          }) => ({
+            fee,
+            maxFee,
+            request: { ...request, ask: { ...ask, fields: { ...held, ...ask.fields } } },
+          }),
+        ),
         Transport.on(chainId),
       );
     case "Calls":

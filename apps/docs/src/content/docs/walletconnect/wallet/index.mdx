@@ -70,7 +70,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 ## layer
 
-- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet, never, KeyValueStore>`
+- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet | Relay, never, KeyValueStore>`
 
 | Option | Type | Description |
 | --- | --- | --- |
@@ -79,6 +79,9 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 The store it needs is the one of [an app's layer](/walletconnect/#layer), for the browser and for
 Node.
+
+It gives its relay beside `Wallet`: your page can say that the network is away with
+[`Relay.state`](/walletconnect/relay/#state).
 
 :::caution[The store holds keys, and what was asked]
 The store has the keys of the sessions as text, the requests that wait, and which ones were done. Whoever
@@ -105,7 +108,7 @@ Reads the text of a code, `wc:…`. Once it is done, what the app proposes is on
 
 | It fails with | When |
 | --- | --- |
-| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. |
+| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. On a device whose clock is five minutes ahead, every code is. |
 | `Unreachable` | The relay did not answer in 10 seconds. The code may still be good: read it again once the network is back. |
 | `NoAnswer` | The relay is there, and no proposal came in 10 seconds: the code was used, or its page is closed. |
 | `Unsupported` | The app requires an account that is not on an Ethereum chain. The app is told. |
@@ -129,6 +132,24 @@ The loop of a wallet. It runs until it is interrupted, so fork it.
 - **A handler that fails is logged**, and so is one that ends while its question still waits. The next question comes.
   Nothing is refused for the user: what was not answered waits until its time is over, and is asked again when the
   wallet next starts.
+
+An app says itself how long it waits, and that may be days. A question that nobody answers holds the next ones for
+as long, so give your handler a time limit:
+
+```ts
+import { Effect, Option } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (question: Wallet.Request) => Effect.Effect<boolean>;
+
+const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const said = yield* Effect.timeoutOption(confirm(request), "2 minutes");
+  const yes = Option.getOrElse(said, () => false);
+  yield* yes === true ? Wallet.answer(request) : request.reject;
+});
+```
+
+The limit is on the question alone. One around `Wallet.answer` would cut a payment in the middle.
 
 For another order, such as several questions at once, run the two streams below yourself. Put no question over
 another: a click meant for the one below would answer the one on top.

@@ -9,6 +9,7 @@ import { Duration, Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { numberOf } from "../internal/blockAt.ts";
+import * as Now from "../internal/now.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import { refusesAll } from "../transport/failures.ts";
@@ -47,7 +48,7 @@ export const patience = Duration.seconds(60);
 export const waiting = Schedule.min([
   Schedule.exponential("250 millis"),
   Schedule.spaced("1 second"),
-]).pipe(Schedule.upTo({ duration: patience }));
+]).pipe(Schedule.upTo({ duration: patience }), Now.counted);
 
 /**
  * The block at a height. A node that has none there yet is asked again, for {@link patience}. None

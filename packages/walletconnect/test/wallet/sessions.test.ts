@@ -1,8 +1,9 @@
 /** A session, on the side that decides what is in it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
+import { RelayError } from "../../src/relay/errors.ts";
 import type { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { requested, until } from "../harness/ask.ts";
@@ -130,12 +131,28 @@ describe("a session of a wallet", () => {
       const mine = yield* Phone.reached();
       const tab = yield* Phone.open(mine.relay, mine.store);
       assert.lengthOf(yield* tab.sessions, 1);
+      yield* settled; // it reads its store no more, and hears of the end from the relay
       yield* mine.session.disconnect;
       const { _tag, session: over } = yield* Phone.next(mine.wallet.ended);
       assert.strictEqual(_tag, "Wallet");
       assert.strictEqual(over, mine.session);
       // the message to the app comes to the other tab as well
       assert.deepStrictEqual(yield* endOf(tab), ["Wallet", "Test dapp"]);
+
+      const left = yield* Phone.reached();
+      const other = yield* Phone.open(left.relay, left.store);
+      assert.lengthOf(yield* other.sessions, 1);
+      // disconnected with no network, and told at the next start
+      const offline = new RelayError({ reason: { _tag: "Unreachable" }, message: "away" });
+      const gone = { ...left.relay, publish: () => Effect.fail(offline) };
+      const phone = yield* Scope.make();
+      const away = yield* Scope.provide(Phone.open(gone, left.store), phone);
+      const [last] = yield* away.sessions;
+      yield* settled;
+      yield* last!.disconnect;
+      yield* Scope.close(phone, Exit.void);
+      yield* Phone.open(left.relay, left.store);
+      assert.deepStrictEqual(yield* endOf(other), ["Wallet", "Test dapp"]);
 
       const old = yield* Phone.reached();
       yield* TestClock.adjust("7 days");

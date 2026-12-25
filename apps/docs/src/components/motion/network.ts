@@ -1746,7 +1746,7 @@ export const network = {
         demo: {
           api: "AnvilNode.placeSafe(read)",
           moves: [
-            ["select", "7 contracts", "Code", "Checked"],
+            ["hash", "7 contracts", "Code", "Its address"],
             ["Anvil", "setCode", "Factory", "Installed"],
             ["Anvil", "publish", "Blocks", "7 mined"],
           ],

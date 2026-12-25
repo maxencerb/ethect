@@ -9,10 +9,11 @@
  *
  * One blob is asked for at a time: an answer lists blobs in the order of the block, which may
  * have the same blob in another transaction, and does not say which is which. Each request is
- * answered in 30 seconds, or fails: a blob is 262 kB of hex.
+ * answered in 30 seconds, or fails: a blob is 262 kB of hex. A redirect is not followed: the URL
+ * may hold a key, and is for the node that was named.
  */
-import { Duration, Effect, Exit, Layer, Schema } from "effect";
-import { askingInSpan } from "../internal/fetch.ts";
+import { Duration, Effect, Exit, Layer, Redacted, Schema } from "effect";
+import { askingInSpan, leadsTo, notFollowed } from "../internal/fetch.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { asked, attributesOf, named } from "../transport/url.ts";
@@ -61,13 +62,17 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source> =>
             try: () => at(url, path, query),
             catch: () => unreachable("has no URL that can be asked"),
           });
-          const { status, body } = yield* Effect.mapError(
-            ask(to, { headers }, async (response) => ({
+          const { status, elsewhere, body } = yield* Effect.mapError(
+            ask(to, { headers, redirect: "manual" }, async (response) => ({
               status: response.status,
+              elsewhere: leadsTo(response.status, response.headers.get("location"), to),
               body: await response.text(),
             })),
             () => unreachable("did not answer"),
           );
+          if (elsewhere !== undefined) {
+            return yield* unreachable(notFollowed(elsewhere, Redacted.isRedacted(url)));
+          }
           if (status !== 200) {
             const { message } = unreachable(`answered ${path} with HTTP status ${status}`);
             // the slot is not there: missed, or older than what the node keeps

@@ -15,6 +15,9 @@ import type { Error } from "../transport/service.ts";
  * - What no pause changes ends the stream at once: a method the node does not have, a key it
  *   refuses (HTTP 401 and 403), a node on another chain, a transport whose layer was released.
  *
+ * A transport of your own that reads one way and pushes another has one case more: while the socket
+ * is open and the reads find no node, they are made again without this schedule.
+ *
  * It comes after `Transport.Retries`, which sends one request again. The option `retry` of
  * `Ev.watch` and `Ev.pages` sets it for one stream.
  */

@@ -1,5 +1,5 @@
 import { assert, describe } from "@effect/vitest";
-import { Effect, Fiber, Layer, Stream } from "effect";
+import { Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
@@ -227,6 +227,92 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
           String(long.ended),
           /EvReplaced: None of the last blocks read is on this chain/,
         );
+      }),
+  );
+
+  /**
+   * Watches a chain of so many blocks, each with an event, whose node takes another one with no word
+   * of it: the filter stays, and so does the connection. It tells of the new logs, and of no lost one.
+   */
+  const swapped = (
+    { blocks, depth, more }: { blocks: number; depth: number; more: number },
+    through: "http" | "socket",
+  ) =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 1 });
+      for (let block = 0; block < blocks; block++) node.emit();
+      const pushes = yield* Queue.unbounded<unknown>();
+      const push = Effect.sync(() =>
+        Queue.offerAllUnsafe(
+          pushes,
+          node.news().filter((log) => !(log as { readonly removed: boolean }).removed),
+        ),
+      );
+      const http = Layer.succeed(Transport.Transport)({
+        request: (method, params) =>
+          Effect.map(node.transport.request(method, params), (answer) =>
+            method === "eth_getFilterChanges"
+              ? (answer as ReadonlyArray<{ readonly removed: boolean }>).filter(
+                  (log) => !log.removed,
+                )
+              : answer,
+          ),
+      } as Transport.Transport["Service"]);
+      const socket = Layer.succeed(Transport.Subscriptions)({
+        opened: ([kind]) =>
+          kind === "logs"
+            ? Stream.concat(
+                // what was pushed to the subscription before this one is gone with it
+                Stream.fromEffect(
+                  Effect.as(Queue.clear(pushes), { id: "0x1", items: Stream.fromQueue(pushes) }),
+                ),
+                Stream.never,
+              )
+            : Stream.fail(RpcError.fromWire({ code: -32601, message: "Method not found" })),
+        subscribe: () => Stream.never,
+      });
+      return yield* Effect.gen(function* () {
+        const { seen, has, fiber } = yield* noting(
+          Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }),
+        );
+        node.news();
+        yield* has(blocks);
+        // the reading that a connection starts with is over
+        for (let block = 0; block < 40; block++) {
+          node.emit(0);
+          yield* poll;
+        }
+        node.reorg(depth + 40, 0);
+        for (let block = 0; block < more; block++) {
+          node.emit();
+          yield* push;
+          yield* poll;
+        }
+        yield* poll;
+        const ended = fiber.pollUnsafe();
+        yield* Fiber.interrupt(fiber);
+        return { wrong: wrongIn(seen, allOf(node)), ended: String(ended) };
+      }).pipe(
+        Effect.provide(through === "http" ? http : Layer.merge(http, socket)),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+    });
+
+  it.effect.each(["http", "socket"] as const)(
+    "over %s, a chain that is replaced with no word of it is found out by its events",
+    (through) =>
+      Effect.gen(function* () {
+        // all of it, as `anvil_reset` does: the new chain is shorter, then longer
+        for (const more of [3, 90]) {
+          const { wrong, ended } = yield* swapped({ blocks: 30, depth: 30, more }, through);
+          assert.deepStrictEqual([wrong, ended], [[], "undefined"]);
+        }
+        // and part of it
+        const part = yield* swapped({ blocks: 400, depth: 200, more: 250 }, through);
+        assert.deepStrictEqual([part.wrong, part.ended], [[], "undefined"]);
+        // further down than the events that are remembered: none of those can be taken back
+        const deep = yield* swapped({ blocks: 400, depth: 300, more: 350 }, through);
+        assert.include(deep.ended, "EvReplaced");
       }),
   );
 

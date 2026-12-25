@@ -61,6 +61,29 @@ export const TOPMOST: Enough = { times: 2, lasting: 60_000 };
  */
 export const SETTLED = 10n;
 
+/** As long before the head as this, in seconds, for one look to be enough. */
+export const LONG = 120n;
+
+/** How far from now the last block of a chain may be, in milliseconds. */
+const FRESH = 60_000;
+
+/** A block: how high it is, and when it was made, in seconds. */
+export interface Made {
+  readonly number: bigint;
+  readonly timestamp: bigint;
+}
+
+/**
+ * Whether a head is of this minute, on the clock of the machine. A node that stopped, or that stayed on
+ * a fork the chain left, has an older one: what is deep there may be nowhere on the chain.
+ */
+export const isFresh = (head: Made, now: number): boolean =>
+  Math.abs(now - Number(head.timestamp) * 1000) < FRESH;
+
+/** Whether a block is so long before the head that no reorganization is likely to undo it. */
+export const isLongBefore = (block: Made, head: Made): boolean =>
+  head.number - block.number >= SETTLED && head.timestamp - block.timestamp >= LONG;
+
 /** A sign that is seen once more, or for the first time. */
 export const seen = (sign: Sign | undefined, now: number): Sign =>
   sign === undefined ? { times: 1, since: now } : { ...sign, times: sign.times + 1 };

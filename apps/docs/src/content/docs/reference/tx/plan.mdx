@@ -135,8 +135,8 @@ const warm = Connection.changes.pipe(
 `Effect<ReadonlyArray<Tx.Step<E>>, Tx.Unsupported | Tx.NoContract | Signer.Error | Transport.Error, Sender | Transport>`
 
 The steps, in the order of the calls. `E` is the errors the calls declare: a step carries them
-to [`Tx.submit`](/reference/tx/submit/), and [`Err.of(step.calls)`](/reference/err/of/) gives
-them to [`Tx.wait`](/reference/tx/wait/).
+to [`Tx.submit`](/reference/tx/submit/), and its `calls` give them to
+[`Tx.wait`](/reference/tx/wait/#what-a-revert-may-be).
 
 ### Tx.Step
 
