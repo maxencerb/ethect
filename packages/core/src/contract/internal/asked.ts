@@ -21,17 +21,23 @@ export const nameOf = ({ data = "0x" }: Any): string =>
 /** The most a message shows of one argument: a hash is shown whole. */
 const LONGEST = 66;
 
-/** An argument inside a message, a long one cut, and never in the middle of a character. */
-const brief = (arg: unknown): string => {
-  const text = shown(arg, LONGEST);
-  if (text.length <= LONGEST) return text;
-  return `${text.slice(0, LONGEST - 1).replace(/[\ud800-\udbff]$/, "")}…`;
+/** The most it shows of what a contract gave: a selector and sixteen words, `0x` before them. */
+const GIVEN = 1034;
+
+/** A value inside a message, a long one cut, and never in the middle of a character. */
+const brief = (value: unknown, longest = LONGEST): string => {
+  const text = shown(value, longest);
+  if (text.length <= longest) return text;
+  return `${text.slice(0, longest - 1).replace(/[\ud800-\udbff]$/, "")}…`;
 };
+
+/** A field of an error inside its message. The contract chose its length: a long one is cut. */
+export const field = (value: unknown): string => brief(value, GIVEN);
 
 /** `transfer(0x…, 5)`: the function with its arguments, a long one cut. */
 const called = (call: Any): string =>
   typeof call.data === "object"
-    ? `${call.data.fn.name}(${call.data.args.map(brief).join(", ")})`
+    ? `${call.data.fn.name}(${call.data.args.map((arg) => brief(arg)).join(", ")})`
     : shown(nameOf(call));
 
 /** `transfer(0x…, 5) at 0x…`: a call, inside a sentence. */
@@ -73,9 +79,20 @@ export const hold = (error: object, call: Any, ownStack: boolean): void => {
   if (!ownStack) Reflect.defineProperty(error, "stack", stack);
 };
 
-/** Revert data nothing reads, as it follows "reverted" in a sentence. */
+/** Revert data nothing reads, as it follows "reverted" in a sentence. Long data is cut. */
 export const unread = (data: Hex.Hex): string =>
-  data === "0x" ? "without data" : `with data no declared error matches: ${data}`;
+  data === "0x" ? "without data" : `with data no declared error matches: ${brief(data, GIVEN)}`;
+
+/**
+ * The first thing to look at when a call of a function reverted with no data: a contract gives none
+ * for a function it does not have. Nothing for a deployment, and for a call without data.
+ */
+export const hint = (error: unknown): string => {
+  const call = callOf(error);
+  return call?.to === undefined || nameOf(call) === "0x"
+    ? ""
+    : ": there may be no such function there";
+};
 
 /** What a revert says of itself when the call is not known, else the call and how it reverted. */
 export const said = (error: unknown, alone: string, how = `: ${alone}`): string => {

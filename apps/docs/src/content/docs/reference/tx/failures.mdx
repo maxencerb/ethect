@@ -182,6 +182,12 @@ node said. A `cause` ends the `message`:
 The second call, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
 ```
 
+A function the contract does not have reverts without data, and the node says nothing more of it:
+
+```text wrap
+deposit(5, 0xf39f…2266) at 0x5fbd…0aa3 reverted without data: there may be no such function there
+```
+
 `Tx.send`, `Tx.submit` and `Tx.simulate` name the function and the contract, and
 [`Call.callOf(error)`](/reference/call/#callcallof) gives them as data. A wallet that runs several
 calls as one does not say which reverted: the message is then `A call reverted: …`. A signer of
