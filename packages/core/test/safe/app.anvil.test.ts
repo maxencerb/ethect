@@ -279,6 +279,28 @@ anvil("An app in a Safe", (it) => {
     }),
   );
 
+  it.effect("is told what became of a prompt its time limit gave up on", () =>
+    Effect.gen(function* () {
+      const page = yield* TestSafe.make();
+      const { asked, layer } = yield* noticed(page);
+      yield* opened({ ...page, layer })(
+        Effect.gen(function* () {
+          yield* page.leaveNext;
+          const submitting = yield* Effect.forkChild(
+            Effect.flip(Tx.submit({ to: bob }, { timeout: "1 second" })),
+          );
+          yield* asked;
+          const lost = yield* Fiber.join(submitting);
+          if (lost._tag !== "TxLost") return assert.fail(`${lost._tag}: ${lost.message}`);
+          // the owner takes their time
+          yield* page.sign;
+          const [receipt] = yield* Tx.wait(lost.pending!);
+          assert.strictEqual(receipt?.status, "success");
+        }),
+      );
+    }),
+  );
+
   it.effect("proposes the next one a minute after the owner chose Add to batch", () =>
     Effect.gen(function* () {
       const { alice, page } = yield* twoOfThree;
