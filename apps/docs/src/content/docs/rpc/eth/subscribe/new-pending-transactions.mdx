@@ -8,7 +8,7 @@ transactions in full when you ask for them.
 
 ## Usage
 
-```ts {6-8}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -40,7 +40,7 @@ examples below leave the transport out.
 
 Pass `true` to get each transaction as an object.
 
-```ts {4-6}
+```ts
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -59,7 +59,7 @@ Not every node serves the full form. anvil does.
 
 A stream filters like an array. Here, the pending transactions sent to one address.
 
-```ts {10-11}
+```ts
 import { Stream } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -93,7 +93,7 @@ is a `Stream<Transaction.Transaction, Method.Error, Subscriptions>` and each ite
 `true` for the transactions in full, `false` or nothing for their hashes. The type of the items
 follows the value.
 
-```ts {5,8-10}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

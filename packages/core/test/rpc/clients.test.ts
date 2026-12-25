@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { type Address, RpcError, Transaction as Bytes } from "../../src/index.ts";
-import { type Authorization, Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { type Authorization, Debug, Eth, type Method, Wallet } from "../../src/rpc.ts";
+import { word } from "../harness/contract.ts";
 import * as Fixtures from "../harness/fixtures.ts";
+import { methods } from "../harness/namespaces.ts";
 
 const exchanges = Fixtures.exchanges("eth_");
 
@@ -166,6 +168,40 @@ describe("answers of other clients", () => {
     }),
   );
 
+  it.effect("a node that syncs is not in sync, whatever it says of how far it is", () =>
+    Effect.gen(function* () {
+      // cosmos/evm, rpc/backend/node_info.go, Syncing: the highest block is not known
+      assert.deepStrictEqual(
+        yield* read(Eth.syncing, { startingBlock: "0x1", currentBlock: "0x2" }),
+        { startingBlock: 1n, currentBlock: 2n },
+      );
+      // nitro, execution/gethexec/sync_monitor.go, FullSyncProgressMap: messages, and no block
+      assert.deepStrictEqual(
+        yield* read(Eth.syncing, { consensusMaxMessageCount: 9, blockNum: 7 }),
+        {},
+      );
+    }),
+  );
+
+  it.effect("the struct logs of an older geth have hex with no 0x", () =>
+    Effect.gen(function* () {
+      // eth/tracers/logger/logger.go of 1.16.0, formatLogs: the memory and the storage are
+      // written with `%x`. Until 1.14 the return value was too
+      const slot = word(2).slice(2);
+      const log = { pc: 0, op: "SSTORE", gas: 9, gasCost: 3, depth: 1 };
+      const trace = yield* read(Debug.traceTransaction.variants[0], {
+        gas: 21_000,
+        failed: false,
+        returnValue: "",
+        structLogs: [{ ...log, memory: [slot, word(2)], storage: { [slot]: slot } }],
+      });
+      assert.strictEqual(trace.returnValue, "0x");
+      assert.deepStrictEqual(trace.structLogs, [
+        { ...log, memory: [word(2), word(2)], storage: { [word(2)]: word(2) } },
+      ]);
+    }),
+  );
+
   it.effect("addresses are read in whatever case they come, in every answer", () =>
     Effect.gen(function* () {
       // EIP-1191: an address checksummed for Rootstock fails EIP-55
@@ -213,7 +249,6 @@ describe("answers of other clients", () => {
 // once did not decode, and those that settle what a client sends.
 describe("answers recorded from the nodes themselves", () => {
   const exchanges = Fixtures.fromClients();
-  const definitions = Fixtures.definitions(Eth);
   const recordedFrom = (name: string) =>
     exchanges.find((exchange) => exchange.name === name)!.response.result;
 
@@ -229,7 +264,7 @@ describe("answers recorded from the nodes themselves", () => {
         const error = RpcError.fromWire(response.error as never);
         return assert.deepStrictEqual(error.reason, refusals[request.method]);
       }
-      const variant = Fixtures.variantFor(definitions.get(request.method)!, request.params ?? []);
+      const variant = Fixtures.variantFor(methods.get(request.method)!, request.params ?? []);
       assert.isDefined(variant, "params not accepted");
       const result = variant!.result as Schema.Codec<unknown>;
       // read, and written back as a mock node would
@@ -382,6 +417,40 @@ describe("answers recorded from the nodes themselves", () => {
     }),
   );
 
+  it.effect("Celo, before it was a rollup: a block has no uncles, and no hash of them", () =>
+    Effect.gen(function* () {
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("celo/eth_getBlockByNumber-before-rollup.io"),
+      ))!;
+      assert.notProperty(block, "sha3Uncles");
+      assert.deepStrictEqual(block.uncles, []);
+      assert.strictEqual(block.transactions.length, 1);
+    }),
+  );
+
+  it.effect("Monad: the error of a simulated call that reverted has no code, and is a revert", () =>
+    Effect.gen(function* () {
+      const [block] = yield* read(
+        Eth.simulateV1.variants[1],
+        recordedFrom("monad/eth_simulateV1-revert.io"),
+      );
+      const { status, error } = block!.calls[1]!;
+      assert.strictEqual(status, "failure");
+      assert.strictEqual(RpcError.fromWire(error!).reason._tag, "ExecutionReverted");
+    }),
+  );
+
+  it.effect("a proof that is null is an empty one", () =>
+    Effect.gen(function* () {
+      const account = yield* read(Eth.getProof, recordedFrom("bsc/eth_getProof-no-proof.io"));
+      assert.deepStrictEqual(account.accountProof, []);
+      const slot = yield* read(Eth.getProof, recordedFrom("kaia/eth_getProof.io"));
+      assert.deepStrictEqual(slot.storageProof[0]!.proof, []);
+      assert.isAbove(slot.accountProof.length, 0);
+    }),
+  );
+
   it.effect("Arbitrum: a chain without blobs has no blob base fee", () =>
     Effect.gen(function* () {
       assert.isNull(
@@ -462,5 +531,20 @@ describe("answers recorded from the nodes themselves", () => {
         );
         assert.isAbove(Number(header!.size), 0);
       }),
+  );
+
+  it.effect("geth pushes its progress under a status, and false once it is in sync", () =>
+    Effect.gen(function* () {
+      const pushed = Schema.decodeUnknownEffect(Eth.subscribe.syncing.item);
+      const status = { startingBlock: "0x1", currentBlock: "0x2", highestBlock: "0x3" };
+      const progress = { startingBlock: 1n, currentBlock: 2n, highestBlock: 3n };
+      assert.deepStrictEqual(yield* pushed({ syncing: true, status }), {
+        syncing: true,
+        status: progress,
+      });
+      // or the progress alone, as `eth_syncing` answers it
+      assert.deepStrictEqual(yield* pushed(status), progress);
+      assert.isFalse(yield* pushed(false));
+    }),
   );
 });

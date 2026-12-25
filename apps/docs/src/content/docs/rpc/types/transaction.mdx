@@ -6,7 +6,7 @@ description: A transaction as a node returns it. Signed, with its place in the c
 A transaction as a node returns it: signed, with its place in the chain. It is a union of six
 shapes, one per transaction type, told apart by `type`.
 
-```ts {4-6}
+```ts
 import type { Transaction } from "@ethect/core/rpc";
 
 const feeCap = (transaction: Transaction.Transaction): bigint | undefined =>
@@ -53,7 +53,7 @@ a `type` is read as `"legacy"`.
 
 A `switch` on `type` reaches every shape. What is left in `default` is `Transaction.Unknown`.
 
-```ts {4,12-14}
+```ts
 import type { Transaction } from "@ethect/core/rpc";
 
 const price = (transaction: Transaction.Transaction): string => {
@@ -124,7 +124,7 @@ is an `Address` and never `null`: neither type can create a contract.
 `Transaction.Unsigned` is what [`Eth.fillTransaction`](/rpc/eth/fill-transaction/)
 returns as `tx`: one of the five named types, without what signing and mining add.
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -182,7 +182,7 @@ leaves out today:
 So `nonce`, `to`, `gas`, `value` and `input` can be `undefined` until `type` is compared with a
 name. A total over a block has to say what it does with a transaction that has no value:
 
-```ts {6-7}
+```ts
 import type { Block } from "@ethect/core/rpc";
 
 const moved = (block: Block.Full): bigint =>
@@ -201,7 +201,7 @@ op-geth writes placeholders instead: `to: null` and `nonce: "0x0"` for a `0x7d`.
 
 The fields a chain adds of its own are not in the result:
 
-```ts {6,19,22}
+```ts
 import { Effect, Schema } from "effect";
 import { Transaction } from "@ethect/core/rpc";
 
@@ -232,7 +232,7 @@ const decoded = Schema.decodeUnknownEffect(Transaction.schema)(wire).pipe(
 To read the fields that chain adds, give the type a schema of its own and put it first in a
 union with `Transaction.schema`.
 
-```ts {6-10,15}
+```ts
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 import { Method, Transaction } from "@ethect/core/rpc";

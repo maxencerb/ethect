@@ -294,7 +294,9 @@ const hasAddressShape = (value: string): boolean =>
 export interface wireSchema extends Schema.decodeTo<
   Schema.brand<Schema.refine<Hex.Hex, Schema.String>, "Address">,
   Schema.String
-> {}
+> {
+  readonly Type: Address;
+}
 
 /**
  * An address on the wire, to and from a node or a wallet. Every request and
@@ -315,7 +317,7 @@ export const wireSchema: wireSchema = Schema.String.pipe(
         Plain.trusting(
           hasAddressShape,
           Plain.tested(isLowerAddress, {
-            expected: "a 0x-prefixed 20-byte hex address",
+            expected: "an address of 0x and 40 hex digits, in lowercase as Address.make gives it",
             arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
           }),
         ),

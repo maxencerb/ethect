@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
-import { nullish, optional, record } from "../../../internal/schema.ts";
+import { count, nullish, optional, record } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
 const config = {
@@ -18,15 +18,21 @@ export type Config = typeof configSchema.Type;
 export const diffConfigSchema = Schema.Struct({ diffMode: Schema.Literal(true), ...config });
 export type DiffConfig = typeof diffConfigSchema.Type;
 
-/** The state of one account. A field is absent when it is empty, or unchanged in a diff. */
-export const accountSchema = Schema.Struct({
+const accountFields = {
   balance: nullish(Quantity.schema),
-  nonce: nullish(Schema.Number),
+  nonce: nullish(count),
   code: nullish(Hex.schema),
   codeHash: nullish(Hash.schema),
   storage: nullish(record(Hash.schema, Hash.schema)),
-});
-export type Account = typeof accountSchema.Type;
+};
+/** The type of {@link accountSchema}, under a name: what is built on it stays short. */
+export interface accountSchema extends Schema.Struct<typeof accountFields> {
+  readonly Type: Account;
+}
+
+/** The state of one account. A field is absent when it is empty, or unchanged in a diff. */
+export const accountSchema: accountSchema = Schema.Struct(accountFields);
+export interface Account extends Schema.Struct.Type<typeof accountFields> {}
 
 /** The accounts touched, by address, with the storage slots that were read or written. */
 export const schema = record(Hex.sized(20), accountSchema);

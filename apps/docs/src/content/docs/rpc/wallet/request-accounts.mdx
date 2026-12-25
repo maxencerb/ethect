@@ -7,7 +7,7 @@ Asks the user to connect accounts to the app, and returns the ones they chose (E
 
 ## Usage
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -31,7 +31,7 @@ below leave the transport out.
 A wallet rejects the call when the user closes the prompt. Catch the reason to continue with no
 account.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -46,7 +46,7 @@ const accounts = Wallet.requestAccounts().pipe(
 
 The result is a list. Take the account to act with from it, and handle the empty case.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Eth, Wallet } from "@ethect/core/rpc";
 
@@ -63,7 +63,7 @@ const balance = Effect.gen(function* () {
 `Wallet.accounts` is `eth_accounts`: it reads the accounts the app can already see, and opens
 no prompt.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 

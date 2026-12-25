@@ -676,7 +676,14 @@ function signaturesOf(symbol: TsSymbol): Param[][] {
     signature.getParameters().flatMap((parameter): Param[] => {
       // The params of a definition are one rest param, a tuple whose labels are their names.
       const type = checker.getTypeOfSymbol(parameter);
-      if (!type.isTupleType()) return [{ name: undefined, optional: false }];
+      if (!type.isTupleType()) {
+        // A signature written by hand has a param for each.
+        const written = parameter.valueDeclaration?.resolve();
+        const named = written !== undefined && isParameterDeclaration(written);
+        if (!named || written.dotDotDotToken !== undefined)
+          return [{ name: undefined, optional: false }];
+        return [{ name: parameter.name, optional: written.questionToken !== undefined }];
+      }
       const { elementFlags, labeledElementDeclarations } = type.getTarget();
       return elementFlags.map((flags, index) => {
         const name = labeledElementDeclarations?.[index]?.resolve()?.name;

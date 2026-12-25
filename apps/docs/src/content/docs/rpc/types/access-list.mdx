@@ -6,7 +6,7 @@ description: An EIP-2930 access list, which names the addresses and storage slot
 An EIP-2930 access list: the addresses and storage slots a transaction declares it touches. The
 module also has the result of [`Eth.createAccessList`](/rpc/eth/create-access-list/).
 
-```ts {15-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -46,7 +46,7 @@ const sent = Effect.gen(function* () {
 
 Writing one by hand looks like this.
 
-```ts {10-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type AccessList } from "@ethect/core/rpc";

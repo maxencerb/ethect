@@ -6,7 +6,7 @@ description: The result of the callTracer. An execution as the tree of the calls
 The result of the `callTracer`: an execution as the tree of the calls it made. Each call is a
 frame, and a frame holds the frames of the calls it made itself.
 
-```ts {6-9}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -78,7 +78,7 @@ const called = (hash: Hash.Hash) =>
 | `onlyTopCall` | `boolean` (optional) | leave out the calls the top one made: the frame has no `calls` |
 | `withLog` | `boolean` (optional) | add to each frame the logs its call emitted |
 
-```ts {7}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 

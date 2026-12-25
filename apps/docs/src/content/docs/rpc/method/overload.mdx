@@ -8,7 +8,7 @@ depends on its params. A call goes to the first variant whose params accept the 
 
 ## Usage
 
-```ts {8-11}
+```ts
 import { Schema } from "effect";
 import { Block, BlockId, Method } from "@ethect/core/rpc";
 
@@ -59,7 +59,7 @@ An overloaded method has no `params` and no `result` of its own: read them on a 
 The definitions to group. They normally share a wire name and differ by a literal in their
 params.
 
-```ts {9-18}
+```ts
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 import { Method, Transaction } from "@ethect/core/rpc";

@@ -10,6 +10,9 @@ import {
 // The types of such fields are declared where they are public, in `Method`: a program names a
 // type through the module that declares it, whatever else it imports.
 import type { nullish as Nullish, optional as Optional } from "../rpc/Method.ts";
+import type * as Hex from "../primitives/Hex.ts";
+import * as Quantity from "../primitives/Quantity.ts";
+import * as Plain from "./plain.ts";
 
 // Each of these reads a key set to `undefined` as an absent key. Only a provider in the page can
 // send one: JSON drops it. What is left out is dropped on the encoded side, before `schema` runs,
@@ -24,7 +27,7 @@ export const optional = <S extends Schema.Top>(schema: S): Optional<S> =>
     Schema.decodeTo(
       Schema.optionalKey(schema),
       SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | undefined>({
-        decode: Option.filter(Predicate.isNotUndefined),
+        decode: Plain.dropping(Option.filter(Predicate.isNotUndefined), Predicate.isUndefined),
         encode: identity,
       }),
     ),
@@ -39,7 +42,7 @@ export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
     Schema.decodeTo(
       Schema.optionalKey(schema),
       SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | null | undefined>({
-        decode: Option.filter(Predicate.isNotNullish),
+        decode: Plain.dropping(Option.filter(Predicate.isNotNullish), Predicate.isNullish),
         encode: identity,
       }),
     ),
@@ -76,7 +79,11 @@ export const emptyIfAbsent = <Item extends Schema.Top>(item: Item) =>
         ReadonlyArray<Item["Encoded"]>,
         ReadonlyArray<Item["Encoded"]> | null | undefined
       >({
-        decode: (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
+        decode: Plain.dropping(
+          (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
+          Predicate.isNullish,
+          () => [],
+        ),
         encode: identity,
       }),
     ),
@@ -102,6 +109,18 @@ export const bigintFromNumber = Schema.Number.pipe(
     { decode: SchemaGetter.transform(BigInt), encode: SchemaGetter.transform(Number) },
   ),
 );
+
+/** A small number that most nodes write as a quantity, and some as a JSON number. */
+export const count = Schema.Union([Quantity.numberSchema, Schema.Number]);
+
+/** Hex as `schema` reads it, which some nodes write with no `0x` in front. */
+export const prefixed = <S extends Hex.schema>(schema: S): Schema.decodeTo<S, Schema.String> =>
+  Schema.String.pipe(
+    Schema.decodeTo(schema, {
+      decode: SchemaGetter.transform((hex) => (hex.startsWith("0x") ? hex : `0x${hex}`)),
+      encode: SchemaGetter.passthrough({ strict: false }),
+    }),
+  );
 
 // Hex quantities are compared by value: a node may pad `"0x2"` to `"0x02"`.
 const unpadded = (wire: string) => wire.replace(/^0x0+(?=[0-9a-fA-F])/, "0x");

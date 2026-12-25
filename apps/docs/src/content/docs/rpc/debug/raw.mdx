@@ -27,7 +27,7 @@ you to hash, compare or hand to another tool.
 
 Returns the header of a block, RLP-encoded. Its Keccak-256 hash is the hash of the block.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hash, Hex } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -49,14 +49,14 @@ const blockHash = Effect.gen(function* () {
 
 Returns a block, RLP-encoded: its header, its transactions and the rest of its body.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 import { Debug, Eth } from "@ethect/core/rpc";
 
 const sizes = Effect.gen(function* () {
   const raw = yield* Debug.getRawBlock("latest");
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return { bytes: Hex.size(raw), size: block?.size }; // the same number
 });
 ```
@@ -72,7 +72,7 @@ const sizes = Effect.gen(function* () {
 
 Returns a transaction in its signed, encoded form, by hash.
 
-```ts {5}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -93,7 +93,7 @@ const raw = (hash: Hash.Hash) => Debug.getRawTransaction(hash);
 
 Returns the transactions of a block, each in its signed, encoded form.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
@@ -113,7 +113,7 @@ const count = Debug.getRawTransactions("latest").pipe(
 
 Returns the receipts of a block, each in its encoded form.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
@@ -135,7 +135,7 @@ const types = Effect.gen(function* () {
 Returns what a block read and wrote, RLP-encoded (EIP-7928). The decoded form is
 [`Eth.getBlockAccessList`](/rpc/eth/block-details/#getblockaccesslist).
 
-```ts {4-6}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
@@ -154,7 +154,7 @@ const accessList = Debug.getRawBlockAccessList("latest").pipe(
 
 Returns the invalid blocks the node saw on the network lately, each decoded and RLP-encoded.
 
-```ts {4-6}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 

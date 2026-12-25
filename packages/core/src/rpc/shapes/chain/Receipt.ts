@@ -12,14 +12,7 @@ import * as Transaction from "./Transaction.ts";
 export const statusSchema = named({ "0x1": "success", "0x0": "reverted" });
 export type Status = typeof statusSchema.Type;
 
-/**
- * A receipt. `status` is absent before Byzantium, where `root` is the state
- * root instead; `contractAddress` is set when the transaction created a
- * contract. `effectiveGasPrice` is absent from nodes that predate London, and
- * from zkSync when it has none to report. The last four are of the OP Stack: what
- * publishing the transaction on the L1 cost, and what the operator's fee is made of.
- */
-export const schema = Schema.Struct({
+const fields = {
   type: nullish(Transaction.anyTypeSchema),
   status: nullish(statusSchema),
   root: nullish(Hash.schema),
@@ -41,6 +34,19 @@ export const schema = Schema.Struct({
   operatorFeeScalar: nullish(Quantity.schema),
   operatorFeeConstant: nullish(Quantity.schema),
   daFootprintGasScalar: nullish(Quantity.schema),
-});
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Receipt;
+}
+
+/**
+ * A receipt. `status` is absent before Byzantium, where `root` is the state
+ * root instead; `contractAddress` is set when the transaction created a
+ * contract. `effectiveGasPrice` is absent from nodes that predate London, and
+ * from zkSync when it has none to report. The last four are of the OP Stack: what
+ * publishing the transaction on the L1 cost, and what the operator's fee is made of.
+ */
+export const schema: schema = Schema.Struct(fields);
 /** The receipt of a transaction, decoded: what executing it did. */
-export interface Receipt extends Schema.Schema.Type<typeof schema> {}
+export interface Receipt extends Schema.Struct.Type<typeof fields> {}

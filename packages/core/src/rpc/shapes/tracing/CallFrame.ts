@@ -6,25 +6,37 @@ import * as Hex from "../../../primitives/Hex.ts";
 import { nullish, optional } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
-/** `onlyTopCall` leaves out the calls the top one made; `withLog` adds the logs each call emitted. */
-export const configSchema = Schema.Struct({
+const configFields = {
   onlyTopCall: optional(Schema.Boolean),
   withLog: optional(Schema.Boolean),
-});
-export type Config = typeof configSchema.Type;
+};
+/** The type of {@link configSchema}, under a name: what is built on it stays short. */
+export interface configSchema extends Schema.Struct<typeof configFields> {
+  readonly Type: Config;
+}
 
-/**
- * A log a call emitted. `position` is how many calls its frame had made before
- * it, and `index` its place among the logs of the transaction.
- */
-export const logSchema = Schema.Struct({
+/** `onlyTopCall` leaves out the calls the top one made; `withLog` adds the logs each call emitted. */
+export const configSchema: configSchema = Schema.Struct(configFields);
+export interface Config extends Schema.Struct.Type<typeof configFields> {}
+
+const logFields = {
   address: Address.wireSchema,
   topics: Schema.Array(Hash.schema),
   data: Hex.schema,
   position: nullish(Quantity.numberSchema),
   index: nullish(Quantity.numberSchema),
-});
-export type Log = typeof logSchema.Type;
+};
+/** The type of {@link logSchema}, under a name: what is built on it stays short. */
+export interface logSchema extends Schema.Struct<typeof logFields> {
+  readonly Type: Log;
+}
+
+/**
+ * A log a call emitted. `position` is how many calls its frame had made before
+ * it, and `index` its place among the logs of the transaction.
+ */
+export const logSchema: logSchema = Schema.Struct(logFields);
+export interface Log extends Schema.Struct.Type<typeof logFields> {}
 
 // A frame without the calls it made, which the recursion adds.
 const own = Schema.Struct({

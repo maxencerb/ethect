@@ -24,13 +24,13 @@ mine one with [`Anvil.mine`](/rpc/anvil/mining/#mine).
 
 Returns the timestamp of the genesis block, in seconds.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
 const age = Effect.gen(function* () {
   const genesis = yield* Anvil.getGenesisTime();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block === null ? 0n : block.timestamp - genesis;
 });
 ```
@@ -43,7 +43,7 @@ const age = Effect.gen(function* () {
 
 Returns the real time at which the latest block became the head, in milliseconds.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -61,11 +61,11 @@ const sinceLastBlock = Anvil.getLastBlockWallTime().pipe(
 
 Moves the clock forward by a number of seconds.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -87,11 +87,11 @@ const later = Effect.gen(function* () {
 
 Sets the clock to a timestamp.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -113,11 +113,11 @@ const moved = Effect.gen(function* () {
 
 Sets the timestamp of the next block, in seconds.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -140,11 +140,11 @@ const exact = Effect.gen(function* () {
 Makes every block's timestamp a fixed number of seconds after the one before, whatever the real
 time between them.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -164,7 +164,7 @@ const spaced = Effect.gen(function* () {
 
 Removes the interval set by [`setBlockTimestampInterval`](#setblocktimestampinterval).
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 

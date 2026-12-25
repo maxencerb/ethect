@@ -29,7 +29,7 @@ A quantity is a `bigint` when it can outgrow what a JavaScript `number` holds ex
 | sizes | `yParity`, the block count of `Eth.feeHistory` |
 | the chain id and the nonce of an [`Authorization`](/rpc/types/authorization/) | |
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -60,7 +60,7 @@ const receiptOf = (hash: `0x${string}`) =>
 An address in code is always lowercase, and it is a branded type: a plain string is not
 accepted where an address is expected.
 
-```ts {3-6}
+```ts
 import { Address } from "@ethect/core";
 
 const ADDRESS = Address.makeUnsafe(
@@ -120,7 +120,7 @@ A result is checked by its shape, unless a program asks for more.
 | an address | 42 characters, starting with `0x` | and every digit is hex |
 | other bytes | starting with `0x` | and every digit is hex |
 
-```ts {5}
+```ts
 import { Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -163,12 +163,12 @@ A field is typed in one of three ways, and the type tells you which check to wri
 | `T \| null` | always there, and `null` in a known situation: a pending transaction has no `blockNumber`, a contract creation has no `to` | `=== null` |
 | `T` (optional) | absent when the node leaves it out or sends `null`: a field a later fork added, or one only some clients send | `=== undefined` |
 
-```ts {6,8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const describe = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("pending", false);
+  const block = yield* Eth.getBlockByNumber("pending");
   if (block === null) return "no pending block";
   // number is `bigint | null`, baseFeePerGas is `bigint | undefined`
   const fee = block.baseFeePerGas ?? "no base fee";
@@ -195,7 +195,7 @@ and transactions.
 Every wire type exports its schema, so you can decode data that did not come through a method:
 a webhook payload, a file, a message from another service.
 
-```ts {5}
+```ts
 import { Effect, Schema } from "effect";
 import { Log } from "@ethect/core/rpc";
 

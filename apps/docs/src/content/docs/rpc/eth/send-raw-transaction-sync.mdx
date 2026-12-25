@@ -8,7 +8,7 @@ Sends a signed, encoded transaction, then waits for it to be mined and returns i
 
 ## Usage
 
-```ts {11-16}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -51,7 +51,7 @@ The second param is how long the node may wait, in milliseconds. When the time r
 node answers with an error whose reason is `TransactionNotMinedInTime`, and the transaction
 can still be mined later.
 
-```ts {8,10-15}
+```ts
 import { Effect } from "effect";
 import { type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -85,7 +85,7 @@ The [`Receipt`](/rpc/types/receipt/) of the mined transaction.
 The signed transaction, encoded, as for
 [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/#transaction).
 
-```ts {6}
+```ts
 import { type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -101,7 +101,7 @@ const receipt = Eth.sendRawTransactionSync(transaction);
 The longest the node may wait for the transaction to be mined, in milliseconds. It is a JSON
 number on the wire, not a hex quantity.
 
-```ts {6}
+```ts
 import { type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

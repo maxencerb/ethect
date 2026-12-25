@@ -13,9 +13,15 @@ const Executed = Transaction.schema.mapMembers(
   ),
 );
 
-/** A mined block whose transactions carry their `output` and `revertReason`. */
-export const schema = Schema.Struct({
+const fields = {
   ...Block.fullSchema.fields,
   transactions: Schema.Array(Executed),
-});
-export type MinedBlock = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: MinedBlock;
+}
+
+/** A mined block whose transactions carry their `output` and `revertReason`. */
+export const schema: schema = Schema.Struct(fields);
+export interface MinedBlock extends Schema.Struct.Type<typeof fields> {}

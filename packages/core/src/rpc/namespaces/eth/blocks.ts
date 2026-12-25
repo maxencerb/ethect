@@ -1,5 +1,5 @@
 /** `eth_` methods that read blocks, their headers and their receipts. */
-import { Schema } from "effect";
+import { type Effect, Schema } from "effect";
 import * as Block from "../../shapes/chain/Block.ts";
 import * as BlockAccessList from "../../shapes/chain/BlockAccessList.ts";
 import * as BlockId from "../../shapes/BlockId.ts";
@@ -8,6 +8,7 @@ import type { _ } from "../../../internal/names.ts";
 import * as Method from "../../Method.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as Receipt from "../../shapes/chain/Receipt.ts";
+import type { Transport } from "../../../transport/service.ts";
 
 const NullOr = Schema.NullOr;
 const hashes = Schema.Literal(false);
@@ -20,21 +21,55 @@ const either = Schema.Boolean;
 const byHash = Method.make<[blockHash: _, full: _]>();
 const byNumber = Method.make<[block: _, full: _]>();
 
-/** A block by hash, with its transactions as hashes (`false`) or in full (`true`). */
-export const getBlockByHash = Method.overload(
+/**
+ * `method`, whose flag a call may leave out. It is sent all the same, since a node refuses a call
+ * without it: the params of the method have it.
+ */
+const orHashes = <Called>(method: (...args: any) => unknown): Called =>
+  Object.assign(
+    (block: unknown, full = false, ...more: ReadonlyArray<unknown>) => method(block, full, ...more),
+    method,
+  ) as Called;
+
+const blockByHash = Method.overload(
   byHash("eth_getBlockByHash", [Hash.schema, hashes], NullOr(Block.schema)),
   byHash("eth_getBlockByHash", [Hash.schema, full], NullOr(Block.fullSchema)),
   byHash("eth_getBlockByHash", [Hash.schema, either], NullOr(Block.anySchema)),
 );
 
+/** A block by hash, with the hashes of its transactions, or with them in full when `full` is `true`. */
+export const getBlockByHash: {
+  (blockHash: Hash.Hash, full?: false): Effect.Effect<Block.Block | null, Method.Error, Transport>;
+  (blockHash: Hash.Hash, full: true): Effect.Effect<Block.Full | null, Method.Error, Transport>;
+  (blockHash: Hash.Hash, full?: boolean): Effect.Effect<Block.Any | null, Method.Error, Transport>;
+} & typeof blockByHash = orHashes(blockByHash);
+
 const numberOrTag = BlockId.numberOrTagSchema;
 
-/** A block by number or tag, with its transactions as hashes (`false`) or in full (`true`). */
-export const getBlockByNumber = Method.overload(
+const blockByNumber = Method.overload(
   byNumber("eth_getBlockByNumber", [numberOrTag, hashes], NullOr(Block.schema)),
   byNumber("eth_getBlockByNumber", [numberOrTag, full], NullOr(Block.fullSchema)),
   byNumber("eth_getBlockByNumber", [numberOrTag, either], NullOr(Block.anySchema)),
 );
+
+/**
+ * A block by number or tag, with the hashes of its transactions, or with them in full when `full`
+ * is `true`.
+ */
+export const getBlockByNumber: {
+  (
+    block: BlockId.NumberOrTag,
+    full?: false,
+  ): Effect.Effect<Block.Block | null, Method.Error, Transport>;
+  (
+    block: BlockId.NumberOrTag,
+    full: true,
+  ): Effect.Effect<Block.Full | null, Method.Error, Transport>;
+  (
+    block: BlockId.NumberOrTag,
+    full?: boolean,
+  ): Effect.Effect<Block.Any | null, Method.Error, Transport>;
+} & typeof blockByNumber = orHashes(blockByNumber);
 
 /** A block header by hash. */
 export const getHeaderByHash = Method.make<[blockHash: _]>()(

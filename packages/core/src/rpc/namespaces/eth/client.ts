@@ -1,5 +1,6 @@
 /** `eth_` methods about the node itself: its chain, its head, its accounts, what it keeps. */
 import { Schema } from "effect";
+import { count } from "../../../internal/schema.ts";
 import * as Address from "../../../primitives/Address.ts";
 import * as Capabilities from "../../shapes/node/Capabilities.ts";
 import * as ChainConfig from "../../shapes/node/ChainConfig.ts";
@@ -33,8 +34,8 @@ export const accounts = Method.make()("eth_accounts", [], Schema.Array(Address.w
 export const protocolVersion = Method.make()(
   "eth_protocolVersion",
   [],
-  // a quantity everywhere but anvil, which answers with a JSON number
-  Schema.Union([Quantity.numberSchema, Schema.Number]),
+  // anvil answers with a JSON number, and Tenderly in decimal
+  Schema.Union([count, Schema.FiniteFromString]),
 );
 
 /** The fork configuration: the fork in effect, the next and the last (EIP-7910). */

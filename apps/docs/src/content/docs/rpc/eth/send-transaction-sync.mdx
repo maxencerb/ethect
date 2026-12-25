@@ -9,7 +9,7 @@ returns its receipt. Not every client serves it.
 
 ## Usage
 
-```ts {10-13}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -47,7 +47,7 @@ The examples below leave the transport out.
 
 A transaction that reverts is mined too. The call succeeds and the receipt says `"reverted"`.
 
-```ts {10-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -72,7 +72,7 @@ const outcome = Effect.gen(function* () {
 Leave `to` out and put the creation code in `data`. The receipt has the address of the new
 contract.
 
-```ts {11-15}
+```ts
 import { Effect } from "effect";
 import { Address, type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -96,7 +96,7 @@ const deployed = Effect.gen(function* () {
 A node that does not know the method answers with the reason `MethodNotFound`. Fall back to
 sending and polling.
 
-```ts {11-20}
+```ts
 import { Effect, Schedule } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -139,7 +139,7 @@ is in, the gas it used and its logs.
 The transaction to send. The fields are those of
 [`Eth.sendTransaction`](/rpc/eth/send-transaction/#request).
 
-```ts {7-12}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

@@ -6,7 +6,7 @@ description: State a call pretends is on chain, per account. It can replace a ba
 State a call pretends is on chain, per account: a balance, a nonce, the code or storage slots,
 for the time of one call. Nothing is written to the chain.
 
-```ts {9-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type StateOverride } from "@ethect/core/rpc";
@@ -54,7 +54,7 @@ Every field of `StateOverride.Account` is optional.
 A storage override maps a slot to a value. Both are words of at most 32 bytes: written short,
 they are sent as 32 bytes.
 
-```ts {12}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

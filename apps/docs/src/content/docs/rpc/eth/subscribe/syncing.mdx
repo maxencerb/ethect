@@ -7,7 +7,7 @@ A stream of the node's sync status, pushed each time the node starts or stops sy
 
 ## Usage
 
-```ts {6-9}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -38,7 +38,7 @@ examples below leave the transport out.
 An item has one of three shapes. `false` means in sync, and the two others carry the progress,
 directly or under `status`.
 
-```ts {6-9}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -52,7 +52,7 @@ const progress = Eth.subscribe.syncing().pipe(
   Stream.map((status) =>
     status === null
       ? "in sync"
-      : `${status.currentBlock} of ${status.highestBlock}`,
+      : `at block ${status.currentBlock ?? "unknown"}`,
   ),
 );
 ```
@@ -61,7 +61,7 @@ const progress = Eth.subscribe.syncing().pipe(
 
 Take items until one says the node is done.
 
-```ts {5-8}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -86,7 +86,7 @@ Each item is one of:
 | Item | Meaning |
 | --- | --- |
 | `false` | the node is in sync |
-| a [`SyncStatus.Progress`](/rpc/types/sync-status/) | the node is syncing: `currentBlock`, `highestBlock` and, where the client reports it, `startingBlock`, as `bigint` |
+| a [`SyncStatus.Progress`](/rpc/types/sync-status/) | the node is syncing: `startingBlock`, `currentBlock` and `highestBlock` as `bigint`, each where the client reports it |
 | an object with `syncing` and `status` | the form geth pushes while it syncs: `status` is the progress |
 
 ## Parameters

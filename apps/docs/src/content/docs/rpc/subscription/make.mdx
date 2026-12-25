@@ -8,7 +8,7 @@ params and the schema of the items the node pushes.
 
 ## Usage
 
-```ts {7-10}
+```ts
 import { Effect, Schema, Stream } from "effect";
 import { Hash, Quantity, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -42,7 +42,7 @@ then with the definition. This kind has no params, so there is nothing to name.
 
 A node that serves a kind of its own is one definition away.
 
-```ts {9-13}
+```ts
 import { Schema } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Subscription } from "@ethect/core/rpc";
@@ -79,7 +79,7 @@ the function. They follow the rules of [`Method.make`](/rpc/method/make/#names):
 the tuple are not read, an optional param has an optional name, and names that are not those
 of the params do not compile.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Filter, Log, Subscription } from "@ethect/core/rpc";
 
@@ -99,7 +99,7 @@ const logs = Subscription.make<[filter?: unknown]>()(
 
 The name of the kind, sent as the first param of `eth_subscribe`.
 
-```ts {6}
+```ts
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 import { Subscription } from "@ethect/core/rpc";
@@ -119,7 +119,7 @@ One schema per param after the kind, in order. Wrap a trailing one in `Schema.op
 let the caller leave it out. A required param after an optional one does not compile, as in
 [`Method.make`](/rpc/method/make/#an-optional-param).
 
-```ts {6}
+```ts
 import { Schema } from "effect";
 import { Filter, Log, Subscription } from "@ethect/core/rpc";
 
@@ -136,7 +136,7 @@ const logs = Subscription.make<[filter?: unknown]>()(
 
 The schema of each item pushed. Its decoded type is the item type of the stream.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Block, Subscription } from "@ethect/core/rpc";
 

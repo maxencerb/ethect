@@ -1,7 +1,7 @@
 /** The `net_` namespace: the node's place in the peer-to-peer network. */
 import { Schema } from "effect";
 import * as Method from "../Method.ts";
-import * as Quantity from "../../primitives/Quantity.ts";
+import { count } from "../../internal/schema.ts";
 
 /** The network id. Usually, but not always, the chain id. */
 export const version = Method.make()("net_version", [], Schema.FiniteFromString);
@@ -10,4 +10,4 @@ export const version = Method.make()("net_version", [], Schema.FiniteFromString)
 export const listening = Method.make()("net_listening", [], Schema.Boolean);
 
 /** How many peers the node is connected to. */
-export const peerCount = Method.make()("net_peerCount", [], Quantity.numberSchema);
+export const peerCount = Method.make()("net_peerCount", [], count);

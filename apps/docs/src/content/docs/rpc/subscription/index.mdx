@@ -30,7 +30,7 @@ const open = Eth.subscribe.newHeads;
 A call takes the params of the kind and returns a `Stream`. Nothing is sent until the stream
 is run.
 
-```ts {6-10}
+```ts
 import { Stream } from "effect";
 import type { Transport } from "@ethect/core";
 import type { Block, Method } from "@ethect/core/rpc";
@@ -89,7 +89,7 @@ The schema of the params after the kind, as a tuple.
 
 The schema of each item pushed.
 
-```ts {5}
+```ts
 import { Effect, Schema } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

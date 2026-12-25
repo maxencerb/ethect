@@ -7,7 +7,7 @@ Returns the balance of an account in wei, at the latest block or at a block you 
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -33,7 +33,7 @@ transport out.
 
 Pass a block number to read the balance the account had at that block.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -51,7 +51,7 @@ A node keeps old state for a limited number of blocks unless it is an archive no
 The result is a `bigint` of wei. [`Amount.format`](/reference/primitives/amount/#format) writes
 it in ether, which has 18 decimals.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Address, Amount } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -82,7 +82,7 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -100,7 +100,7 @@ const balance = Eth.getBalance(ADDRESS, "latest");
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
