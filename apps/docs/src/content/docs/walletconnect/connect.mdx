@@ -69,6 +69,10 @@ On a phone, the browser may close your page while the user is in the wallet. The
 store for as long as it is good. The next page that builds the layer goes on with it: once the wallet
 approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#sessions).
 
+A code that the user [closed](/walletconnect/wallets/#code), or that your program stopped waiting for,
+is over: no session comes of it. The wallet is told at once, or by the next page when this one closes
+before it could.
+
 ### Tell the wallet more
 
 `sessionProperties` and `scopedProperties` are extra facts for the wallet, sent as they are.
@@ -163,7 +167,7 @@ A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` 
     <Request to="other" label="the relay" method="irn_publish" gives="the session">`true`: the wallet knows it is connected</Request>
   </Phase>
   <Phase when="`approval` is interrupted, or the code is closed">
-    <Request to="program">hides the code, and forgets it</Request>
+    <Request to="program">hides the code, and notes in the store that nobody wants it any more</Request>
     <Request to="other" label="the relay" method="irn_publish">`wc_pairingDelete`: a wallet that shows the proposal can take it off the screen</Request>
     <Case when="a wallet approves it later">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, with the reason: no session is left in the wallet</Request>

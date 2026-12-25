@@ -5,7 +5,8 @@
  * walletconnect/relay                          the identity at the relay
  * walletconnect/app/session/<topic>            a session of an app
  * walletconnect/app/leaving/<topic>            one that is over, whose wallet was not told yet
- * walletconnect/app/code/<topic>               a code that waits for a wallet, for its five minutes
+ * walletconnect/app/code/<topic>               a code that waits for a wallet, or that was given up,
+ *                                              for its five minutes
  *
  * walletconnect/wallet/relay                   the identity of a wallet at Reown's relay
  * walletconnect/wallet/session/<topic>         a session of a wallet

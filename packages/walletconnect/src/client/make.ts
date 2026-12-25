@@ -12,7 +12,8 @@
  *                 no answer before its `timeout` → `NoAnswer`
  * given up        what waited for the wallet is interrupted, or the person closed the code, which
  *                 interrupts it. The code is still listened to until its time is over: a
- *                 wallet that approves it is told that nobody is there
+ *                 wallet that approves it is told that nobody is there. It is kept as given up for
+ *                 as long, so that the next start tells the wallet when this one ends before it did
  * the next start  a code of a page that was closed goes on: on a phone, the browser closes the page
  *                 while the person is in the wallet. The session that comes is one of `sessions`
  * the wallet      wc_sessionUpdate, wc_sessionEvent: see `record.ts`
@@ -90,6 +91,8 @@ const Waiting = Schema.Struct({
   /** Seconds since 1970. */
   expiry: Schema.Int,
   chains: Schema.Array(Schema.Int),
+  /** Nobody wants its answer any more: the wallet is told so. */
+  givenUp: Schema.optionalKey(Schema.Literal(true)),
 });
 /** How long a code is good for, in seconds. The relay keeps its proposal for no longer. */
 const lasting = (timeout: Duration.Input): number =>
@@ -396,7 +399,11 @@ export const make = (
           Effect.forkIn(scope),
         );
 
-    const lockOf = (topic: string) => `walletconnect/app/code/${topic}`;
+    /** A code that is not in the store is lost to the next start, and good here all the same. */
+    const keep = (waiting: Waiting) =>
+      Effect.catch(codes.set(pairedAt(waiting).topic, waiting), ({ message }) =>
+        Effect.logWarning(message),
+      );
 
     // --- a code -------------------------------------------------------------------------------
 
@@ -445,10 +452,8 @@ export const make = (
             { id: waiting.proposal, until: expiry * 1000 },
           );
           // Before the code is shown: from then on a wallet may answer, and this page be closed.
-          yield* alone(lockOf(room.topic));
-          yield* Effect.catch(codes.set(room.topic, waiting), ({ message }) =>
-            Effect.logWarning(message),
-          );
+          yield* alone(codes.lockOf(room.topic));
+          yield* keep(waiting);
           return { answer };
         }).pipe(
           Scope.provide(code),
@@ -474,7 +479,12 @@ export const make = (
         );
         const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
         const giveUp = Effect.flatMap(Deferred.interrupt(outcome), (first) =>
-          first ? Effect.andThen(ended, close(waiting)) : Effect.void,
+          first
+            ? Effect.andThen(
+                Effect.andThen(hidden, keep({ ...waiting, givenUp: true })),
+                close(waiting),
+              )
+            : Effect.void,
         );
         const uri = Uri.write({ topic: room.topic, key, expiry });
         const current: Code = { uri, cancel: giveUp };
@@ -503,22 +513,30 @@ export const make = (
         return { uri, approval };
       });
 
-    /** A code of a page that is closed: nobody waits for it here, and the session is there. */
+    /**
+     * A code of a page that is closed. Nobody waits for it here: its session is one of `sessions`,
+     * or none when the page gave the code up.
+     */
     const resume = Effect.fnUntraced(function* (topic: string) {
       // the tab that shows the code has it for as long as it is there
-      yield* alone(lockOf(topic));
+      yield* alone(codes.lockOf(topic));
       const waiting = yield* codes.get(topic);
       if (waiting === undefined) return;
       const until = waiting.expiry * 1000;
       if (until > (yield* Clock.currentTimeMillis) && waiting.relay === (yield* relay.id)) {
+        const outcome: Outcome = yield* Deferred.make<Session, Failure>();
         yield* listen(waiting).pipe(Effect.retry(pauses));
+        if (waiting.givenUp === true) {
+          yield* Deferred.interrupt(outcome);
+          yield* close(waiting);
+        }
         const answer = channel.expect(
           pairedAt(waiting),
           waiting.proposal,
           until,
           Messages.PROPOSAL_TTL,
         );
-        yield* follow(waiting, answer, yield* Deferred.make<Session, Failure>());
+        yield* follow(waiting, answer, outcome);
       }
       yield* codes.remove(topic);
     }, Effect.scoped);

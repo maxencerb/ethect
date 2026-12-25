@@ -11,6 +11,7 @@ import {
   Predicate,
   Queue,
   Result,
+  Scope,
   Stream,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -22,9 +23,8 @@ import * as Channel from "../../src/protocol/channel.ts";
 import { keyOf } from "../../src/protocol/hex.ts";
 import * as Keys from "../../src/protocol/keys.ts";
 import { Relay } from "../../src/relay.ts";
-import { RelayError } from "../../src/relay/errors.ts";
 import { app, chains, connected, optimism, start, store } from "../harness/app.ts";
-import { memory, requested, until } from "../harness/ask.ts";
+import { breaking, memory, requested, until } from "../harness/ask.ts";
 import * as Phone from "../harness/phone.ts";
 import { tap } from "../harness/tap.ts";
 import { alice, approving, metadata, type Paired, scan } from "../harness/wallet.ts";
@@ -368,32 +368,71 @@ describe("connect", () => {
 
   it.effect("closes it once the relay is back, when it was given up offline", () =>
     Effect.gen(function* () {
-      const inner = yield* memory;
-      let away = false;
-      const flaky: Relay.Relay["Service"] = {
-        ...inner,
-        publish: (message) =>
-          Effect.suspend(() =>
-            away
-              ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
-              : inner.publish(message),
-          ),
-      };
+      const { flaky, relay, set } = yield* breaking;
       const service = yield* start(flaky, yield* store);
-      const phone = yield* Phone.open(inner, yield* store);
+      const phone = yield* Phone.open(relay, yield* store);
       const { approval, uri } = yield* service.connect();
       const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
       yield* phone.pair(uri);
       const proposal = yield* Phone.next(phone.proposals);
-      away = true;
+      yield* set(true);
       // the page does not wait for it
       yield* Fiber.interrupt(waiting);
-      away = false;
+      yield* set(false);
       const over = yield* Effect.forkChild(proposal.over);
       yield* TestClock.adjust("2 seconds");
       yield* Fiber.join(over);
     }),
   );
+
+  describe("given up by a page, or a program, that is gone before the wallet knows", () => {
+    /** A code that a phone reads, and that is given up on a page that ends at once. */
+    const gone = (isAway: boolean) =>
+      Effect.gen(function* () {
+        const { flaky, relay, set } = yield* breaking;
+        const kept = yield* store;
+        const page = yield* Scope.make();
+        const service = yield* Scope.provide(start(flaky, kept), page);
+        const { approval, uri } = yield* service.connect();
+        const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+        const phone = yield* Phone.open(relay, yield* store);
+        yield* phone.pair(uri);
+        const proposal = yield* Phone.next(phone.proposals);
+        const unaware = yield* scan(relay, uri);
+        yield* set(isAway);
+        yield* Fiber.interrupt(waiting);
+        yield* Scope.close(page, Exit.void);
+        yield* set(false);
+        return { kept, phone, proposal, relay: flaky, unaware };
+      });
+
+    for (const isAway of [true, false]) {
+      it.effect(`the next start tells it, with the network ${isAway ? "away" : "there"}`, () =>
+        Effect.gen(function* () {
+          const { kept, phone, proposal, relay } = yield* gone(isAway);
+          const next = yield* start(relay, kept);
+          yield* proposal.over;
+          const error = yield* Effect.flip(proposal.approve({ chains, accounts: [Phone.alice] }));
+          assert.strictEqual(error._tag, "WalletConnectError");
+          // nothing of the code is left once its time is over
+          yield* TestClock.adjust("6 minutes");
+          assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+          assert.deepStrictEqual([yield* next.sessions, yield* phone.sessions], [[], []]);
+        }),
+      );
+    }
+
+    it.effect("a wallet that says yes to the next page all the same has no session", () =>
+      Effect.gen(function* () {
+        const { kept, relay, unaware } = yield* gone(true);
+        const next = yield* start(relay, kept);
+        const wallet = yield* unaware.approve({ namespaces: approving([1]) });
+        yield* told(wallet, gaveUp);
+        assert.deepStrictEqual(yield* next.sessions, []);
+        assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+      }),
+    );
+  });
 
   it.effect("tells it too when the app gave up as it was starting to listen to the session", () =>
     Effect.gen(function* () {

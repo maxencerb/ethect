@@ -252,6 +252,9 @@ wallet on a real phone has been tried yet, nor the current version of the kit. I
     </Case>
     <Case when="it holds a code of a page that closed, which is still good">
       <Request to="other" label="the relay" method="irn_subscribe">listens for the wallet that approves it</Request>
+      <Case when="that page gave it up">
+        <Request to="other" label="the relay" method="irn_publish">`wc_pairingDelete`: the wallet is told now</Request>
+      </Case>
     </Case>
     <Case when="a session ended while the relay was away">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`: the wallet is told now</Request>
