@@ -453,6 +453,19 @@ describe("answers recorded from the nodes themselves", () => {
     }),
   );
 
+  it.effect("Filecoin: the nonces of a prestateTracer are in hex", () =>
+    Effect.gen(function* () {
+      const state = yield* read(
+        Debug.traceTransaction.variants[3],
+        recordedFrom("filecoin/debug_traceTransaction-prestate.io"),
+      );
+      assert.deepStrictEqual(
+        Object.values(state).map(({ nonce }) => nonce),
+        [0x57a3, 0],
+      );
+    }),
+  );
+
   it.effect("a proof that is null is an empty one", () =>
     Effect.gen(function* () {
       const account = yield* read(Eth.getProof, recordedFrom("bsc/eth_getProof-no-proof.io"));
