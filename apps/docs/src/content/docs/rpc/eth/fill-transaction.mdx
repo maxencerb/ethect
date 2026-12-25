@@ -142,7 +142,7 @@ const filled = Eth.fillTransaction({ from: FROM, to: TO, value: 1n });
 - **Nothing is sent.** Filling twice gives the same nonce twice: the nonce is read, not
   reserved.
 - **Nothing is signed.** anvil fills a request for an account it holds no key for.
-- **`tx` is not a request as it is.** It has no `from`, and anvil 1.9 fills an EIP-1559 `tx`
+- **`tx` is not a request as it is.** It has no `from`, and anvil 1.11 fills an EIP-1559 `tx`
   with a `gasPrice` that it then refuses next to the fee cap. Copy the fields you want into
   your request, as in the example above. Its calldata is `input`, which a request accepts.
 - **The gas is an estimate.** The node runs the transaction to find it, so a request that
@@ -152,7 +152,7 @@ const filled = Eth.fillTransaction({ from: FROM, to: TO, value: 1n });
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |
