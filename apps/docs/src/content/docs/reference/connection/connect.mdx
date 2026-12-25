@@ -301,6 +301,7 @@ Only the wallet is asked. The `Transport` of your program is never used.
   </Phase>
   <Phase when="the remembered wallet had no account, or the connected one has none any more">
     <Request to="program">listens to its `accountsChanged`</Request>
+    <Case when="it had none as the page opened"><Request to="wallet" method="eth_accounts">once more: it may be unlocked by now</Request></Case>
     <Case when="it has an account, and the user did nothing meanwhile">
       <Request to="wallet" method="eth_accounts" />
       <Request to="wallet" method="eth_chainId">then `Connected`</Request>

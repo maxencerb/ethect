@@ -117,7 +117,7 @@ type Wanted = (list: ReadonlyArray<Listed>) => Listed | undefined;
 
 interface Late {
   readonly wanted: Wanted;
-  /** It said that it has no account: it is asked nothing before it says something else. */
+  /** It just said that it has no account any more: it is asked nothing before it says otherwise. */
   readonly locked?: Listed | undefined;
 }
 
@@ -314,10 +314,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       return { host: confirmed === "none" || confirmed === "late" ? confirmed : "heard" };
     }
     if (from.host || confirmed === "heard" || confirmed === "failed") return { host: heard };
-    const locked = confirmed === "locked" ? Option.getOrUndefined(wallet) : undefined;
     // A host is waited for on its own.
     const wanted: Wanted = (list) => list.find(({ host, id }) => id === from.wallet && !host);
-    return { host: heard, late: { wanted, locked } };
+    return { host: heard, late: { wanted } };
   });
 
   /** With none, the page waits for nothing: the host is in the list, or it comes later. */
@@ -359,8 +358,8 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /**
    * Connects a wallet once it gives an account, however long it takes: an extension starts slowly in a
    * browser that was just opened, and is locked. It shows no prompt, and the page is shown nothing
-   * before. One that has no account, or fails, is asked again when it says that it has one. Says
-   * whether it is connected.
+   * before. One that has no account, or fails, is asked again when it says that it has one. It is
+   * listened to before it is asked: it may be unlocked in between. Says whether it is connected.
    */
   const lateWallet = (from: Disconnected, { locked, wanted }: Late) =>
     wallets.changes.pipe(

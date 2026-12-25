@@ -974,6 +974,18 @@ describe("Connection.remembered: a wallet that is locked", () => {
     }),
   );
 
+  it.effect("is connected too when it is unlocked the moment it was asked", () =>
+    Effect.gen(function* () {
+      yield* jar;
+      const { unlock, wallet } = locking(true);
+      const run = yield* build(wallet);
+      yield* run(until("Disconnected"));
+      yield* unlock;
+      yield* turn;
+      assert.deepStrictEqual(yield* run(Connection.get), connected);
+    }),
+  );
+
   it.effect("while the page is connected, is found again by an unlock, or by a reload", () =>
     Effect.gen(function* () {
       const next = yield* jar;
