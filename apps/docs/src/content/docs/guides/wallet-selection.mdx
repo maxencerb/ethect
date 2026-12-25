@@ -67,8 +67,8 @@ type Services = Layer.Success<typeof App>;
 export const runtime = ManagedRuntime.make(App);
 
 /**
- * Runs an effect from a click. The promise
- * never rejects: a failure is in the `Exit`.
+ * Runs an effect from a click. The promise never rejects:
+ * it gives an `Exit`, a success or a failure, as a value.
  */
 export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
   runtime.runPromiseExit(effect);
@@ -184,7 +184,12 @@ Disconnect
 
 ## Variations
 
-**A phone and a passkey in the same list.** Only `app.ts` changes:
+**A phone and a passkey in the same list.** WalletConnect needs one more package, and a `projectId`: make a free
+project at [dashboard.reown.com](https://dashboard.reown.com). Then only `app.ts` changes:
+
+```sh
+npm install @ethect/walletconnect@alpha
+```
 
 ```ts title="app.ts"
 import { Layer } from "effect";

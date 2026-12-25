@@ -52,7 +52,7 @@ const serverOf = (site = SITE) =>
         vi.stubGlobal("fetch", (path: string, init: Init) => {
           if (kept.away) return Promise.reject(new TypeError("Failed to fetch"));
           if (init.body !== undefined) kept.bodies.push(init.body);
-          return send(path, init);
+          return send(path, init, location.origin);
         }),
       ),
       () =>
@@ -101,7 +101,7 @@ const visit = Effect.gen(function* () {
     readonly runtime: { readonly disposeEffect: Effect.Effect<void> };
   }>("guides/sign-in", [
     "app.ts",
-    "signIn.ts",
+    "login.ts",
     "SignIn.tsx",
     "guides/wallet-selection/ethect.tsx",
     "guides/wallet-selection/wallet.ts",
@@ -174,12 +174,34 @@ describe("guides/sign-in", () => {
     }),
   );
 
+  it.live("a page that is open at another address says what the server said", () =>
+    Effect.gen(function* () {
+      const server = yield* serverOf();
+      const prompts: Array<string> = [];
+      const wallet = yield* walletOf(({ method }) =>
+        Effect.sync(() => {
+          prompts.push(method);
+          return true;
+        }),
+      );
+      const page = yield* browser({ url: "https://127.0.0.1:3000/", wallets: [wallet] });
+      yield* page.render(yield* visit);
+      yield* page.click("Test wallet");
+      yield* page.shows("Disconnect");
+      yield* page.click("Sign in");
+      yield* page.shows("Another site asks");
+      assert.notInclude(page.text(), "nonce");
+      assert.notInclude(prompts, "personal_sign");
+      assert.isNull(yield* server.who);
+    }),
+  );
+
   it.live("refuses what was used, what is not from the site, and what is no signed message", () =>
     Effect.gen(function* () {
       const server = yield* serverOf();
       const { signIn } = yield* programs<{
-        readonly signIn: Effect.Effect<unknown, never, Signer.Signer>;
-      }>("guides/sign-in", ["signIn.ts"]);
+        readonly signIn: Effect.Effect<unknown, unknown, Signer.Signer>;
+      }>("guides/sign-in", ["login.ts"]);
       yield* browser({});
       const as = (address: string) => signIn.pipe(Effect.provide(keyOf(address)));
 
@@ -264,7 +286,7 @@ describe("guides/sign-in", () => {
       yield* serverOf();
       const { ask } = yield* programs<{
         readonly ask: (method: string, path: string) => Effect.Effect<unknown>;
-      }>("guides/sign-in", ["signIn.ts"]);
+      }>("guides/sign-in", ["login.ts"]);
       let signal: AbortSignal | undefined;
       vi.stubGlobal("fetch", (_: string, init: Init) => {
         signal = init.signal;
