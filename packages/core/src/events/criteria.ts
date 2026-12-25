@@ -66,11 +66,19 @@ export interface Span {
 export type Blocks = Span | { readonly blockHash: Hash.Hash };
 
 /**
- * What a log is known by. Its transaction is a part of it: some nodes count the logs of each
- * transaction from 0, and two logs of a block have one index then.
+ * What a log is known by. Its index is not enough: some nodes count the logs of each transaction
+ * from 0, and two logs of a block have one index then. So what it holds is a part of it: two logs are
+ * one when nothing tells them apart.
  */
-export const keyOf = ({ blockHash, transactionHash, logIndex }: Log.Log): string =>
-  `${blockHash}:${transactionHash}:${logIndex}`;
+export const keyOf = ({
+  blockHash,
+  transactionHash,
+  logIndex,
+  address,
+  topics,
+  data,
+}: Log.Log): string =>
+  `${blockHash}:${transactionHash}:${logIndex}:${address}:${topics.join()}:${data}`;
 
 /** Whether each log comes after the one before it, so that none is there twice. */
 const isInOrder = (logs: ReadonlyArray<Log.Log>): boolean =>

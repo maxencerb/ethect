@@ -13,12 +13,12 @@
  * | `info`                             | `getSafeInfo`                              |
  * | `balances`                         | `getSafeBalances`                          |
  * | `status`                           | `getSafeInfo`, then `getTxBySafeTxHash`    |
- * | `changes`                          | the same, the last one every 5 seconds     |
+ * | `changes`                          | the same, the last one every 5 to 15 s     |
  * | `signedMessage`, `signedTypedData` | `getSafeInfo`, then `getOffChainSignature` |
  *
  * When Safe's service says "cancelled", `status` and `changes` ask `rpcCall` for the logs of the Safe.
  */
-import { type Duration, Effect, Layer, type Option, type Result, Schedule, Stream } from "effect";
+import { Duration, Effect, Layer, type Option, type Result, Schedule, Stream } from "effect";
 import * as Message from "../crypto/Message.ts";
 import * as TypedData from "../crypto/TypedData.ts";
 import { SafeAppError } from "../internal/safeAppError.ts";
@@ -34,7 +34,7 @@ import { around } from "./app/frame.ts";
 import { make } from "./app/messages.ts";
 import { SafeApp } from "./app/service.ts";
 import * as Status from "./app/status.ts";
-import { isOver } from "./waiting.ts";
+import { isOver, pause } from "./waiting.ts";
 import { hash as hashOf } from "./message.ts";
 import type * as Safe from "./Safe.ts";
 
@@ -119,8 +119,8 @@ export const balances = (options?: {
 /**
  * Where what was submitted stands: who signed, who has not, and the transaction once there is one.
  * It is asked once, and again when the page around fails to say, four times over 7.5 seconds.
- * `"Replaced"` is said once the node of Safe{Wallet} proves it, 10 blocks deep: Safe's service says
- * "cancelled" of a transaction that was executed a moment ago too.
+ * `Replaced` is said once the node of Safe{Wallet} proves it, 10 blocks deep: Safe's service says
+ * "cancelled" of a transaction that was executed a moment ago too. Until then it is `NonceUsed`.
  *
  * What another account sent fails with `Outside`: the visitor of a page in a Safe may have picked
  * another wallet. `Tx.wait` follows that one.
@@ -128,10 +128,15 @@ export const balances = (options?: {
 export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppError, SafeApp> =>
   Status.status(pending);
 
+/** Every 5 seconds at first, and every 15 in the end. */
+const growing = Schedule.spaced("5 seconds").pipe(
+  Schedule.modifyDelay(({ elapsed }) => Effect.succeed(Duration.millis(pause(elapsed, 5_000)))),
+);
+
 /**
  * Where what was submitted stands now, then each time it changes: an owner signs, someone
- * executes it. Asked again every 5 seconds, or as often as `interval` says. It ends with the last
- * state: executed, failed or replaced.
+ * executes it. Asked again every 5 seconds, then every 15 once it has been some minutes, or as often as
+ * `interval` says. It ends with the last state: executed, failed or replaced.
  *
  * It goes on when Safe{Wallet} cannot say, and asks less and less often, down to once a minute: an
  * outage of its service passes. It says the same of a transaction an owner deleted, which has no
@@ -145,8 +150,8 @@ export const changes = (
   Stream.fromEffect(Status.known(pending)).pipe(
     Stream.flatMap((safeTxHash) =>
       Stream.fromEffectSchedule(
-        Status.persistently(pending.from, safeTxHash),
-        Schedule.spaced(options?.interval ?? "5 seconds"),
+        Status.persistently(Status.safeOf(pending), safeTxHash),
+        options?.interval === undefined ? growing : Schedule.spaced(options.interval),
       ),
     ),
     Stream.changes,
@@ -164,7 +169,10 @@ const signature = (digest: Result.Result<Hash.Hash, { readonly message: string }
         }),
     ),
     Effect.flatMap((hash) =>
-      Effect.flatMap(Answers.identity, (safe) => Answers.signed(hashOf(safe, hash))),
+      Answers.identity.pipe(
+        Effect.flatMap(Answers.versioned),
+        Effect.flatMap((safe) => Answers.signed(hashOf(safe, hash))),
+      ),
     ),
   );
 

@@ -129,7 +129,8 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   /**
    * Set when the calls were undone and none is known to have reverted: what undid them, in a
    * sentence. The paymaster of a smart account may fail to take its due after the calls. `reason`
-   * is then what that reverted with, and `call` is absent.
+   * is then what that reverted with, and `call` is absent. Or an account without code was sent a
+   * batch: its receipt is a success, and none of the calls ran.
    */
   declare readonly undone?: string;
   /**

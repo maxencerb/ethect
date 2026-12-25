@@ -8,8 +8,9 @@
  * | `getSafeBalances { currency }`          | its tokens, with what they are worth                     |
  * | `getTxBySafeTxHash { safeTxHash }`      | the state of a transaction, and who signed it            |
  * | `getOffChainSignature`, a hash          | the signature. No answer at all while an owner is missing |
+ * | `rpcCall`, an `eth_call` of `VERSION()` | the version of the Safe, when `getSafeInfo` gave none     |
  */
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import { type Codec, decodeResult } from "../../internal/codec.ts";
 import { nullish } from "../../internal/schema.ts";
@@ -60,6 +61,28 @@ export const identity = Effect.map(
   asking("getSafeInfo", Schema.Struct(identityFields))(),
   ({ safeAddress, ...rest }): Identity => ({ address: safeAddress, ...rest }),
 );
+
+/** `VERSION()` */
+const VERSION = "0xffa1ad74";
+/** A text of 32 bytes at most: where it starts, its length, and its bytes. */
+const shortText = /^0x0{62}200{62}([0-9a-f]{2})([0-9a-f]{64})$/;
+const version = asking("rpcCall", Schema.String.check(Schema.isPattern(shortText)));
+
+/**
+ * The Safe with its version, which the hash of a message depends on: the first Safes sign without the
+ * chain. Safe{Wallet} did not always say it, and then the Safe does.
+ */
+export const versioned = (safe: Identity): Effect.Effect<Identity, SafeAppError, SafeApp> =>
+  safe.version !== undefined
+    ? Effect.succeed(safe)
+    : Effect.map(
+        version({ call: "eth_call", params: [{ to: safe.address, data: VERSION }, "latest"] }),
+        (answer) => {
+          const [, size, bytes] = shortText.exec(answer)!;
+          const text = Hex.toUtf8Result(`0x${bytes!.slice(0, 2 * Number(`0x${size}`))}`);
+          return { ...safe, version: Result.getOrElse(text, () => "") };
+        },
+      );
 
 const infoSchema = Schema.Struct({
   ...identityFields,

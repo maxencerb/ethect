@@ -261,6 +261,16 @@ The calls were undone. Either one of them reverted without data, or they all ran
 Look at the approval first: [Pay the gas in a token](/reference/erc4337/#pay-the-gas-in-a-token)
 says how much it has to be.
 
+### A batch that ran nothing
+
+An account that lost the contract it delegates to still takes the
+[batch it sends itself](/reference/delegation/batching/#a-batch-that-ran-nothing), and runs none of its
+calls. The receipt in `receipts` is a success. `undone` says it, and there is no `call`:
+
+```text wrap
+None of the calls ran: 0xf39f…2266 had no code to run the batch with when it was mined. Another program or wallet with the same key removed it before, as a revoke does. Send the calls again through `Delegation.batching`: it gives the account its code again
+```
+
 ### Tx.Reverted.schema
 
 `Tx.Reverted.schema(errors)` is the Schema of a revert whose reason is one of `errors`, a plain
