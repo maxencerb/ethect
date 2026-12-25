@@ -86,7 +86,8 @@ Any other error of the wallet is given as it is. In the last two rows,
 
 :::caution[Who may have paid]
 - **The request never went out:** the session is over, the relay was not reached, or it refused. `Tx.send`
-  fails with a `SignerError`. Nothing was sent, so the user can try again.
+  fails with a `SignerError`. Nothing was sent, so the user can try again. A session the wallet ended while
+  your page was closed always fails so: the page reads its mailbox before it asks.
 - **The request went out, and no answer came:** `Tx.send` fails with
   [`Tx.Lost`](/reference/tx/failures/), and the message says to look in the wallet first. It may have
   signed and sent. Do not send again before the user has looked.
@@ -143,6 +144,8 @@ finds another identity fails with `Ended`, and its message says what to do.
 
 <Requests>
   <Phase when="a method the wallet approved">
+    <Request to="other" label="the relay" method="irn_subscribe">reads what waits in the mailbox: an end the wallet said while your page was away</Request>
+    <Case when="the wallet ended the session" fails="4900">nothing is sent</Case>
     <Request to="other" label="the relay" method="irn_publish">`wc_sessionRequest`, sealed: the method, its params, the chain. The relay asks for a notification</Request>
     <Case when="the connection is lost before the relay says that it has it">
       <Request to="other" label="the relay" method="irn_publish">the same message, on the next connection. The wallet reads it once</Request>

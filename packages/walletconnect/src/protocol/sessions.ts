@@ -107,6 +107,11 @@ export interface Sessions<A> {
   readonly forget: (session: Session<A>) => Effect.Effect<void>;
   /** Tells the other side that nobody is there, within five seconds or at the next start. */
   readonly leave: (room: Room, why?: Why) => Effect.Effect<void>;
+  /**
+   * Reads what the relay keeps for a session, before something is sent that must not go out once
+   * the other side ended it: that may have been said while this program was away.
+   */
+  readonly catchUp: (session: Session<A>) => Effect.Effect<void, RelayError | WalletConnectError>;
   /** Asks the other side. What it gives waits for the answer. */
   readonly ask: (
     session: Session<A>,
@@ -452,6 +457,11 @@ export const make = <A extends Kept>(options: {
       forget,
       leave: (room, why) => leave(room, why),
       reply,
+      catchUp: Effect.fnUntraced(function* (session) {
+        yield* speaking(session);
+        yield* Effect.suspend(() => Deferred.await(session.heard));
+        yield* relay.refresh(session.topic);
+      }),
       ask: Effect.fnUntraced(function* (session, method, params, options) {
         yield* speaking(session);
         yield* Effect.suspend(() => Deferred.await(session.heard));

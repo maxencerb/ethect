@@ -152,6 +152,11 @@ export const make = Effect.fnUntraced(function* (
 
   const forward = (method: string, params: unknown) =>
     Effect.gen(function* () {
+      // An end the wallet said while this page was away is read first: then nothing is sent, and it
+      // is said so. Read once the request is out, it would leave a payment in doubt.
+      if (!READS.has(method)) {
+        yield* Effect.mapError(sessions.catchUp(live), (error) => failure(error));
+      }
       const { chainId, grants } = yield* current;
       if (!Namespaces.allows(grants, chainId, method)) {
         return yield* Effect.fail({
