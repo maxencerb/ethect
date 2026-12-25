@@ -114,8 +114,8 @@ const update = (name: string, url: string) =>
   });
 ```
 
-**An app on another chain.** `Tx.send` uses the chain of your app, and there the transaction would succeed and write
-nothing. Say Ethereum, with a node for each chain in the app:
+**An app on another chain.** `Tx.send` uses the chain of your app. The records are not kept there, so it fails with
+`TxNoContract` and sends nothing. Say Ethereum, with a node for each chain in the app:
 
 ```ts
 import { Transport, Tx } from "@ethect/core";

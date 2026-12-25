@@ -4,7 +4,7 @@ import { createPublicClient, http } from "viem";
 import { labelhash } from "viem/ens";
 import { Abi, Address, type Revert, Signer, type Transport, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import * as Offchain from "../fixtures/contracts/OffchainResolver.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -77,6 +77,21 @@ interface Guide {
 }
 
 anvil("the records of a name", (it) => {
+  it.effect("on a chain without the resolver, a record is refused and nothing is sent", () =>
+    Effect.gen(function* () {
+      const { alice, names } = yield* setup;
+      const records = yield* Ens.records("alice.eth").pipe(Effect.provide(names));
+      const before = yield* Eth.getTransactionCount(alice, "latest");
+      yield* Anvil.setCode(records.resolver, "0x");
+      const refused = yield* Tx.send(records.setText("url", "https://alice.example")).pipe(
+        signed(alice, names),
+        Effect.flip,
+      );
+      assert.strictEqual(refused._tag, "TxNoContract");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before);
+    }),
+  );
+
   it.effect("the guide: who may edit is known with nothing sent, and then the url is written", () =>
     Effect.gen(function* () {
       const { mayEdit, setUrl } = yield* programs<Guide>("guides/ens-update", [
