@@ -35,6 +35,7 @@ export const named = Ens.layer({ hosts: ["api.coinbase.com"] });
 Ens.layer({ hosts: "api.coinbase.com" });
 
 // --- the lookups: an option, and failures that are values ---
+expectType<Same<ReturnType<typeof Ens.lookup>, Lookup<Ens.Account>>>();
 expectType<Same<ReturnType<typeof Ens.address>, Lookup<Address.Address>>>();
 expectType<Same<ReturnType<typeof Ens.name>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();

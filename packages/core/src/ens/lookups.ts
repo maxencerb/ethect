@@ -93,7 +93,7 @@ const EVM = 0x80000000;
  * `0x80000000 + chainId` for any other EVM chain. A chain id is a whole number
  * below 2^31: what is not one is no chain, and nothing is asked about it.
  */
-const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
+export const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
   Number.isInteger(chainId) && chainId >= 0 && chainId < EVM
     ? Effect.succeed(BigInt(chainId === 1 ? ETH : EVM + chainId))
     : Effect.fail(

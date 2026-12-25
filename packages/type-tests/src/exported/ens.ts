@@ -8,6 +8,7 @@ import { Effect } from "effect";
 
 export const layer = Ens.layer();
 export const withGateways = Ens.layer({ gateways: { ipfs: "https://ipfs.example" } });
+export const account = Ens.lookup("vitalik.eth");
 export const address = Ens.address("vitalik.eth");
 export const onBase = Ens.address("vitalik.eth", { chainId: 8453 });
 export const text = Ens.text("vitalik.eth", "url");

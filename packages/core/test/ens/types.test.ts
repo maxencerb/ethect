@@ -19,6 +19,9 @@ describe("the types of Ens", () => {
     expectTypeOf(Ens.address("vitalik.eth")).toEqualTypeOf<
       Effect.Effect<Option.Option<Address.Address>, Failure, Ens.Ens>
     >();
+    expectTypeOf(Ens.lookup("vitalik.eth")).toEqualTypeOf<
+      Effect.Effect<Option.Option<Ens.Account>, Failure, Ens.Ens>
+    >();
     expectTypeOf(Ens.name(user)).toEqualTypeOf<
       Effect.Effect<Option.Option<string>, Failure, Ens.Ens>
     >();

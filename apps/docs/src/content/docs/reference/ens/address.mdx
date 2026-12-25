@@ -71,20 +71,8 @@ by ([ENSIP-11](https://docs.ens.domains/ensip/11)).
 
 ### A name or an address
 
-A form field takes either. An address is itself, and a name is looked up.
-
-```ts
-import { Effect, Option } from "effect";
-import { Address } from "@ethect/core";
-import { Ens } from "@ethect/core/ens";
-
-const recipient = (typed: string) =>
-  Effect.matchEffect(Address.make(typed), {
-    onSuccess: (address) => Effect.succeed(Option.some(address)),
-    // what is not an address may be a name
-    onFailure: () => Ens.address(typed),
-  });
-```
+A form field takes either. [`Ens.lookup`](/reference/ens/lookup/) reads both, and says what is wrong
+with a mistyped address. `Ens.address` refuses an address: it is no name.
 
 ## Returns
 

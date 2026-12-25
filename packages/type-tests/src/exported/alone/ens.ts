@@ -3,6 +3,7 @@ import { Ens } from "@ethect/core/ens";
 import { Effect } from "effect";
 
 export const layer = Ens.layer();
+export const account = Ens.lookup("vitalik.eth");
 export const address = Ens.address("vitalik.eth");
 export const node = Ens.namehash("vitalik.eth");
 export const resolver = Ens.resolver("vitalik.eth");

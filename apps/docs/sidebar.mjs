@@ -590,6 +590,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/ens" },
               { label: "layer", slug: "reference/ens/layer" },
+              { label: "Read: lookup", slug: "reference/ens/lookup" },
               { label: "Read: address", slug: "reference/ens/address" },
               { label: "Read: name", slug: "reference/ens/name" },
               { label: "Read: text", slug: "reference/ens/text" },

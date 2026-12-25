@@ -11,6 +11,7 @@ allows. The import is `@ethect/core/ens`, an entry point of its own.
 
 | To know | Call | Gives |
 | --- | --- | --- |
+| who a person typed, by a name or an address | [`Ens.lookup(typed)`](/reference/ens/lookup/) | `Option<Ens.Account>` |
 | the address a name points to | [`Ens.address(name)`](/reference/ens/address/) | `Option<Address>` |
 | the name of an address, checked to point back | [`Ens.name(address)`](/reference/ens/name/) | `Option<string>` |
 | a text record: `url`, `com.github` | [`Ens.text(name, key)`](/reference/ens/text/) | `Option<string>` |
