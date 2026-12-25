@@ -72,7 +72,7 @@ export const isGone = (error: Error): boolean =>
   (error.reason._tag === "ConnectionLost" || error.reason._tag === "Unreachable");
 
 /**
- * Tells whether the same request may be answered in a moment, by the same node: the default `when`
+ * Tells whether the same request may be answered in a moment, by the same node: the default `while`
  * of `Transport.Retries`.
  *
  * ```text
