@@ -33,6 +33,8 @@ export const browser = (options: {
   readonly url?: string;
   readonly cookie?: string;
   readonly html?: string;
+  /** What it kept on an earlier visit. */
+  readonly localStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   readonly wallets?: ReadonlyArray<TestWallet.TestWallet>;
 }): Effect.Effect<Browser, never, Scope.Scope> =>
   Effect.gen(function* () {
@@ -43,7 +45,8 @@ export const browser = (options: {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
-        const { location, localStorage, Event, CustomEvent } = window;
+        const { location, Event, CustomEvent } = window;
+        const { localStorage = window.localStorage } = options;
         const globals = { window, document, location, localStorage, Event, CustomEvent };
         for (const [name, value] of Object.entries(globals)) {
           // Node has a `localStorage` of its own, that nothing can be assigned to

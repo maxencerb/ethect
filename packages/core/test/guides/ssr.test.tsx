@@ -1,5 +1,5 @@
 import { assert, describe, it, vi } from "@effect/vitest";
-import { ConfigProvider, Effect } from "effect";
+import { Effect } from "effect";
 import type { ComponentType } from "react";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { mainnet } from "../../src/chains.ts";
@@ -7,7 +7,7 @@ import { Address, Call, Connection, Erc20, Transport } from "../../src/index.ts"
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ran, token, USDC } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
-import { programs } from "../harness/page.ts";
+import { environment, programs } from "../harness/page.ts";
 import { browser } from "./browser.ts";
 import { eventually } from "./ethect.ts";
 
@@ -82,26 +82,14 @@ const nodes = (
         ),
       );
     };
-    const environment = yield* ConfigProvider.ConfigProvider;
+    yield* environment(options.variables ?? { MAINNET_RPC_URL: SECRET });
     yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        // Effect reads `process.env` once per process, which other test files share: these variables
-        // are given in its place, and it stays unread.
-        const { load } = ConfigProvider.fromUnknown(
-          options.variables ?? { MAINNET_RPC_URL: SECRET },
-        );
-        const given = vi.spyOn(environment, "load");
-        given.mockImplementation(load);
+      Effect.sync(() =>
         vi.stubGlobal("fetch", (url: URL | string, init: { readonly body: BodyInit }) =>
           answer(String(url), init),
-        );
-        return given;
-      }),
-      (given) =>
-        Effect.sync(() => {
-          vi.unstubAllGlobals();
-          given.mockRestore();
-        }),
+        ),
+      ),
+      () => Effect.sync(() => vi.unstubAllGlobals()),
     );
     return { ofServer, ofBrowser };
   });

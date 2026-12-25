@@ -125,7 +125,7 @@ it.live("the page: a person with a passkey and no ether pays, and comes back", (
     const kept = storage();
     const { createElement } = yield* Effect.promise(() => import("react"));
     const visit = Effect.gen(function* () {
-      const seen = yield* browser({ url: origin });
+      const seen = yield* browser({ url: origin, localStorage });
       const { App } = yield* guide<Guide>(GUIDE, ...PAGE);
       yield* seen.render(createElement(App));
       return seen;
