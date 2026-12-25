@@ -624,13 +624,15 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       );
     const plain = await reads("Transport.layer(mainnet)");
     assert.include(plain, cache);
+    // how the value of a store is read
+    const store = "(0x.*)$";
     // the store's code, and the reading of a key by `Call.cacheOf`, come with what names them
-    assert.notMatch(plain, /\bkeeping = /);
+    assert.notInclude(plain, store);
     assert.notInclude(plain, "unasked ??=");
     const stored = await reads(
       "Layer.merge(Transport.layer(mainnet), Call.caching({ store: Effect.succeed({ get: () => Effect.succeed(undefined), set: () => Effect.void }) }))",
     );
-    assert.match(stored, /\bkeeping = /);
+    assert.include(stored, store);
   });
 
   it("a program ships what delegates when it names it, and only then", async () => {
@@ -950,10 +952,10 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   });
 
   it("a page that loads the test wallet in development has none of it in production", async () => {
-    // `main.tsx` and `dev/wallet.ts` of the guide `guides/browser-wallet`, without React
-    const page = `if (import.meta.env.DEV) void import("dev/wallet"); console.log("the page");`;
+    // `main.tsx` and `testWallets.ts` of the guide `guides/browser-wallet`, without React
+    const page = `if (import.meta.env.DEV) void import("testWallets"); console.log("the page");`;
     const modules = {
-      "dev/wallet": `import { Effect } from "effect";
+      testWallets: `import { Effect } from "effect";
         import { TestSigner, TestWallet } from ${entry("testing")};
         import { Transport } from ${entry("index")};
         import { anvil } from ${entry("chains")};

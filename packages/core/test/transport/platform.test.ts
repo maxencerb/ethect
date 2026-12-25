@@ -55,7 +55,7 @@ describe("the fetch of a request", () => {
         inits.push(init);
         return saying("0x1")(at, init);
       };
-      const options = { redirect: "error", method: "GET", headers: { "x-other": "1" } } as const;
+      const options = { redirect: "follow", method: "GET", headers: { "x-other": "1" } } as const;
       yield* Eth.chainId().pipe(
         Effect.provide(alone(Transport.http(url))),
         Effect.provideService(FetchHttpClient.RequestInit, options),
@@ -63,7 +63,7 @@ describe("the fetch of a request", () => {
       );
       const [{ body: _, signal: __, ...init } = {}] = inits;
       const headers = { "content-type": "application/json" };
-      assert.deepStrictEqual(init, { redirect: "error", method: "POST", headers });
+      assert.deepStrictEqual(init, { redirect: "follow", method: "POST", headers });
     }),
   );
 
@@ -168,14 +168,14 @@ describe("an answer that is none", () => {
       'node.test answered with HTTP status 403: a web page, "Just a moment..."',
     ],
     [
+      "a web page whose title is far from its start",
+      () => new Response(`<html>${" ".repeat(1024)}<title>Hello</title>`, { status: 502 }),
+      "node.test answered with HTTP status 502: <html>",
+    ],
+    [
       "what the server says of its refusal",
       () => new Response('{"error":"invalid api key"}', { status: 401 }),
       'node.test answered with HTTP status 401: {"error":"invalid api key"}',
-    ],
-    [
-      "an answer after a redirect",
-      () => Object.defineProperty(new Response("Moved"), "redirected", { value: true }),
-      "The answer is not valid JSON-RPC: Moved. The server redirected the request, and a redirect may drop its body: give the URL it leads to",
     ],
     [
       "a request that a browser says nothing of",
@@ -195,6 +195,16 @@ describe("an answer that is none", () => {
   ] as const)("%s", ([, answer, message]) =>
     Effect.gen(function* () {
       assert.strictEqual(yield* failed(answer), message);
+    }),
+  );
+
+  it.effect("holds the thread no longer than it takes to read, whatever is in it", () =>
+    Effect.gen(function* () {
+      const body = `<${"<title".repeat(660)}${"a".repeat(3_000_000)}`;
+      const before = process.threadCpuUsage().user;
+      yield* failed(() => new Response(body, { status: 502 }));
+      // more than a second and a half, when the title is looked for in all of it
+      assert.isBelow((process.threadCpuUsage().user - before) / 1000, 500);
     }),
   );
 });

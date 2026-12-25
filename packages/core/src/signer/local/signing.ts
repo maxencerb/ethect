@@ -126,12 +126,21 @@ const delegating = Effect.fnUntraced(function* (
  * ```text
  * service   Sender, and Authorizer with `Tx.delegate` around it
  * RPC       what a send asks before it signs: the fees, the gas and the nonce, unless they are set.
- *           eth_getCode where the call goes, the first time: not for ether alone, nor raw bytes
+ *           eth_getCode where the call goes, the first time: not for ether alone, nor raw bytes,
+ *           nor with `deployedLater`
  * ```
  */
 export const signTransaction: <const C extends Call.Call<any, any, any>>(
   call: C,
-  options?: { readonly from?: Address.Address; readonly fields?: Tx.Fields },
+  options?: {
+    readonly from?: Address.Address;
+    readonly fields?: Tx.Fields;
+    /**
+     * Signs for a contract that is not there yet, the one called or that of `Tx.delegate`: an
+     * earlier transaction of a bundle deploys it. Set the `gas`: the node cannot measure it.
+     */
+    readonly deployedLater?: boolean;
+  },
 ) => Effect.Effect<
   Signed,
   | SignerRejected
@@ -147,7 +156,7 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (
   call: Call.Call<any, any, any>,
-  given?: { readonly from?: Address.Address; readonly fields?: Tx.Fields },
+  { deployedLater = false, ...given }: NonNullable<Parameters<typeof signTransaction>[1]> = {},
 ) {
   const options: Tx.SendOptions = merge(yield* Options, given);
   const lacking = required(options.capabilities);
@@ -164,7 +173,8 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   if (refused !== undefined) return yield* refused;
   const fields = (Array.isArray(set) ? set[0] : set) ?? {};
   const calls = [call];
-  yield* deployed({ calls, from, chainId: yield* chainOfTransport }, fields);
+  const chainId = yield* chainOfTransport;
+  if (!deployedLater) yield* deployed({ calls, from, chainId }, fields);
   const encoded = yield* Call.encode(call);
   const to = yield* Delegating;
   const signing = Effect.flatMap(

@@ -43,18 +43,37 @@ export const poll = Effect.andThen(
   Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true }),
 );
 
+/** How many turns are taken before the event loop gets one. */
+const between = 2_000;
+let turns = 0;
+/** What waits for the turn of the event loop, in order. None when it has no turn. */
+let held: Array<() => void> | undefined;
+
 const inMicrotasks = new Scheduler.MixedScheduler("async", (run) => {
   let isLeft = false;
-  queueMicrotask(() => {
+  const turn = () => {
     if (!isLeft) run();
-  });
+  };
+  // The time limit of a test needs the event loop: without a turn, a loop that never ends would hold
+  // the whole run, and no test would be named. All wait for it, so that none goes before another.
+  if (held !== undefined) held.push(turn);
+  else if (++turns % between !== 0) queueMicrotask(turn);
+  else {
+    held = [turn];
+    setImmediate(() => {
+      const waited = held!;
+      held = undefined;
+      waited.forEach(queueMicrotask);
+    });
+  }
   return () => {
     isLeft = true;
   };
 });
 
 /**
- * Runs with a test clock of its own, and with fibers that take turns without the event loop.
+ * Runs with a test clock of its own, and with fibers that take turns without the event loop, but
+ * for one turn in {@link between}.
  * Nothing here waits for anything outside, and a turn of the loop is most of the time of a test
  * that watches a chain for a hundred blocks.
  */

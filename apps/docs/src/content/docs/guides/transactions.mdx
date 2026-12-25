@@ -9,8 +9,8 @@ Send USDC to somebody, and know when it has arrived. You need `@ethect/core` and
 that holds the token.
 
 :::caution[This sends real money]
-To try it for free, start with [Quick start](/getting-started/quick-start/): the same functions, on a copy of
-Ethereum on your machine.
+To try it for free, start with [Quick start](/getting-started/quick-start/): the same functions, on a test node on
+your machine.
 :::
 
 ## 1. Define
@@ -23,7 +23,7 @@ export const usdc = Erc20(
 );
 ```
 
-For a contract of your own, write its functions with [`Abi.parse`](/guides/contracts/#1-define).
+For a contract of your own, write its functions with [`Abi.parse`](/guides/contracts/#variations).
 
 ## 2. Write the program
 

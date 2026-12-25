@@ -1,12 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Data, Deferred, Effect, Fiber, type Scope } from "effect";
+import { Data, Deferred, Effect, Fiber, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { keccak256, parseTransaction } from "viem";
 import { type Call, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
 import { leaves } from "../../src/internal/limit.ts";
 import { limited } from "../../src/tx/limited.ts";
 import * as MockPool from "../harness/mockPool.ts";
 import { Alice, alice, bob, pay } from "../signer/local/kit.ts";
+import { inBlock } from "../signer/local/pool.ts";
 import { gives, HASH, on as walletOn, over, refuses } from "../signer/wallet/scripted.ts";
 import { scripted } from "./kit.ts";
 
@@ -28,9 +30,11 @@ const silentNode = () => {
       Effect.updateService(Transport.Transport, (transport) => ({
         ...transport,
         request: (method, params) =>
-          Effect.flatMap(Effect.exit(transport.request(method, params)), (answer) =>
-            silent.has(method) ? Effect.never : answer,
-          ),
+          method === "eth_maxPriorityFeePerGas"
+            ? Effect.succeed("0x3b9aca00")
+            : Effect.flatMap(Effect.exit(transport.request(method, params)), (answer) =>
+                silent.has(method) ? Effect.never : answer,
+              ),
       })),
       node.provide,
     );
@@ -72,6 +76,13 @@ const unsent = (error: unknown) => {
   assert.instanceOf(error, Signer.Error);
   assert.deepStrictEqual(error.reason, { _tag: "TimedOut" });
   assert.include(error.message, "nothing was sent");
+};
+
+/** What stopped a list says that the time was over, and not that nothing was sent. */
+const stopped = ({ cause, message }: Tx.Partial, out: string) => {
+  assert.instanceOf(cause, Signer.Error);
+  assert.deepStrictEqual(cause.reason, { _tag: "TimedOut" });
+  assert.strictEqual(message, `${out}: The time limit was over`);
 };
 
 const timeout = "1 minute";
@@ -158,15 +169,24 @@ describe("Tx.timeout, with a key", () => {
   it.effect("it was refused, and is about to be signed again: nothing was sent", () =>
     keyed((node, silent) =>
       Effect.gen(function* () {
+        // another program used the nonce, says a block. Then the node is asked for the count again
         node.state.fates = ["nonce too low"];
+        const elsewhere = Effect.updateService(Transport.Transport, (transport) => ({
+          ...transport,
+          request: (method: string, params: Transport.Params) => {
+            if (method === "eth_sendRawTransaction") node.state.mined = 1;
+            if (method !== "eth_getTransactionBySenderAndNonce") {
+              return transport.request(method, params);
+            }
+            silent.add("eth_getTransactionCount");
+            return Effect.succeed(inBlock(`0x${"e1".repeat(32)}`, 0));
+          },
+        }));
         const sending = yield* Effect.forkChild(
-          Effect.flip(Tx.send(pay(bob.address), { fields, timeout })),
+          Effect.flip(Tx.send(pay(bob.address), { fields, timeout })).pipe(elsewhere),
         );
-        // the node is asked for it by its hash for three seconds, then for the count again
         yield* TestClock.adjust("1 second");
-        assert.strictEqual(node.sends.length, 1);
-        silent.add("eth_getTransactionCount");
-        yield* TestClock.adjust("5 seconds");
+        assert.isTrue(silent.has("eth_getTransactionCount"));
         yield* TestClock.adjust("1 minute");
         unsent(yield* Fiber.join(sending));
         assert.strictEqual(node.sends.length, 1);
@@ -180,7 +200,7 @@ describe("Tx.timeout, with a key", () => {
         const pending = yield* Tx.submit(pay(bob.address), { fields });
         const first = lostOf(yield* after(Tx.wait(pending, { timeout })));
         assert.deepStrictEqual([first.pending, first.receipts], [pending, []]);
-        assert.include(first.message, "is in no block yet");
+        assert.include(first.message, "nobody saw the transaction");
         node.mine();
         const second = lostOf(yield* after(Tx.wait(pending, { timeout, confirmations: 5 })));
         assert.deepStrictEqual(
@@ -219,7 +239,21 @@ describe("Tx.timeout, with a key", () => {
         assert.instanceOf(error, Tx.Partial);
         assert.deepStrictEqual(error.sent.hashes, [keccak256(node.sends[0]!)]);
         assert.deepStrictEqual([error.failedAt, error.receipts], [1, []]);
-        unsent(error.cause);
+        stopped(error, "1 call may have gone out, and the second did not");
+      }),
+    ),
+  );
+
+  it.effect("a list of three, cut as the second one leaves: the first is out for sure", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const calls = [1n, 2n, 3n].map((value) => pay(bob.address, value));
+        let signed = 0;
+        const onSigned = () => Effect.sync(() => ++signed === 2 && silent.add(SEND));
+        const error = yield* after(Tx.submit(calls, { fields, timeout, onSigned }));
+        assert.lengthOf(node.sends, 2);
+        assert.instanceOf(error, Tx.Partial);
+        stopped(error, "1 call went out, the second may have, and the third did not");
       }),
     ),
   );
@@ -299,6 +333,146 @@ const walleted = <A, E>(
 const call: Call.Call<never, never> = { to: bob.address, value: 1n };
 
 class Full extends Data.TaggedError("Full")<{}> {}
+
+describe("a timeout that is no duration, from a configuration", () => {
+  const typed = (text: unknown) => text as "1 minute";
+
+  it.effect.each(["120", "2 minuts", "", Number.NaN])("%j: nobody is asked", (text) =>
+    keyed(() =>
+      Effect.gen(function* () {
+        const [timeout, call] = [typed(text), pay(bob.address)];
+        const first = yield* Tx.submit(call, { fields });
+        const key = "an order";
+        const verbs: ReadonlyArray<Effect.Effect<unknown, unknown, any>> = [
+          Tx.send(call, { timeout }),
+          Tx.send(call).pipe(Tx.timeout(timeout)),
+          Tx.submit(call, { timeout }),
+          Tx.wait(first, { timeout }),
+          Tx.wait(`0x${"ab".repeat(32)}`, { timeout }),
+          Tx.speedUp(first, { timeout }),
+          Tx.cancel(first, { timeout }),
+          Tx.sendOnce(call, { key, timeout }).pipe(
+            Effect.provide(Layer.provide(Tx.Once.stored, KeyValueStore.layerMemory)),
+          ),
+        ];
+        const nobody = { ...(yield* Transport.Transport), request: () => Effect.die("asked") };
+        for (const verb of verbs) {
+          const error = yield* Effect.flip(verb).pipe(
+            Effect.provideService(Transport.Transport, nobody),
+          );
+          assert.instanceOf(error, Tx.Unsupported);
+          assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+          assert.match(
+            error.message,
+            /^`timeout` is a duration, as "2 minutes" is, and .+ is not: /,
+          );
+        }
+      }),
+    ),
+  );
+});
+
+describe("Tx.timeout, with Tx.speedUp and Tx.cancel", () => {
+  const known = ({ pending }: Tx.Lost) => pending as Tx.Transactions;
+
+  for (const [name, press, became] of [
+    ["Tx.speedUp", Tx.speedUp, "Success"],
+    ["Tx.cancel", Tx.cancel, "Failure"],
+  ] as const) {
+    it.effect(`${name}, and a node that is silent: both are in the pending, to be waited for`, () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          const first = yield* Tx.submit(pay(bob.address), { fields });
+          silent.add(SEND);
+          const error = lostOf(yield* after(press(first, { fees: more, timeout })));
+          const sent = node.sends.map((raw) => keccak256(raw));
+          const { hashes, others, nonces } = known(error);
+          assert.sameMembers([...hashes, ...others![0]!], sent);
+          assert.lengthOf(sent, 2);
+          assert.deepStrictEqual(nonces, [0]);
+          assert.include(error.message, "nor what was sent in its place, in a block");
+          node.mine();
+          const outcome = yield* Effect.exit(Tx.wait(known(error)));
+          assert.strictEqual(outcome._tag, became);
+        }),
+      ),
+    );
+  }
+
+  it.effect("cut before the new one leaves: the pending as it was, and nothing leaves later", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const first = yield* Tx.submit(pay(bob.address), { fields });
+        silent.add("eth_getBlockByNumber");
+        const error = lostOf(yield* after(Tx.cancel(first, { timeout })));
+        assert.strictEqual(error.pending, first);
+        assert.notInclude(error.message, "in its place,");
+        yield* TestClock.adjust("5 minutes");
+        assert.lengthOf(node.sends, 1);
+      }),
+    ),
+  );
+
+  it.effect("refused, and cut before it is signed again: the refused one is in no pending", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const first = yield* Tx.submit(pay(bob.address), { fields });
+        node.state.fates = ["replacement transaction underpriced"];
+        let signed = 0;
+        const onSigned = () => Effect.suspend(() => (++signed === 2 ? Effect.never : Effect.void));
+        const error = lostOf(yield* after(Tx.speedUp(first, { timeout, onSigned })));
+        assert.deepStrictEqual([signed, error.pending], [2, first]);
+      }),
+    ),
+  );
+
+  it.effect("of a list, cut at the second one: the first one stays replaced", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const first = yield* Tx.submit([pay(bob.address), pay(bob.address)], { fields });
+        let signed = 0;
+        const onSigned = () => Effect.sync(() => ++signed === 2 && silent.add(SEND));
+        const error = lostOf(
+          yield* after(Tx.speedUp(first, { fees: more, onSigned }).pipe(Tx.timeout(timeout))),
+        );
+        assert.deepStrictEqual(
+          hashes(error.pending),
+          node.sends.slice(2).map((raw) => keccak256(raw)),
+        );
+        assert.deepStrictEqual(
+          known(error).others,
+          hashes(first)?.map((hash) => [hash]),
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "a signer of a program: what it sent through a key has its name, the rest has none",
+    () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          const key = yield* Signer.Sender;
+          const first = yield* Tx.submit([pay(bob.address), pay(bob.address)], { fields });
+          const press = (replace: typeof key.replace) =>
+            after(Tx.speedUp(first, { fees: more, timeout })).pipe(
+              Effect.provideService(Signer.Sender, { ...key, replace }),
+              Effect.map(lostOf),
+            );
+          assert.strictEqual((yield* press(() => Effect.never)).pending, first);
+          const second = hashes(first)![1]!;
+          const other = `0x${"bb".repeat(32)}` as const;
+          const half = yield* press(({ fields }) =>
+            fields.nonce === 0 ? Effect.succeed(other) : Effect.never,
+          );
+          assert.deepStrictEqual(hashes(half.pending), [other, second]);
+          silent.add(SEND);
+          const named = yield* press((request) => key.replace(request));
+          assert.deepStrictEqual(hashes(named.pending), [keccak256(node.sends[2]!), second]);
+        }),
+      ),
+  );
+});
 
 describe("Tx.timeout, with onSigned", () => {
   /** What was signed, saved as a test says. */
@@ -382,7 +556,7 @@ describe("Tx.timeout, with onSigned", () => {
         const error = yield* after(Tx.submit(calls, { fields, timeout, onSigned }));
         assert.instanceOf(error, Tx.Partial);
         assert.deepStrictEqual([error.sent.hashes, error.failedAt], [[saved[0]!.hash], 1]);
-        unsent(error.cause);
+        stopped(error, "1 call may have gone out, and the second did not");
         assert.deepStrictEqual(node.sends, [saved[0]!.raw]);
       }),
     ),
@@ -395,7 +569,7 @@ describe("Tx.timeout, with a wallet", () => {
       Effect.gen(function* () {
         const error = lostOf(yield* after(Tx.send(call, { timeout })));
         assert.deepStrictEqual([error.pending, error.receipts], [undefined, []]);
-        assert.include(error.message, "prompt may still be open");
+        assert.include(error.message, "may still show its prompt");
         const next = yield* Effect.forkChild(Tx.send(call));
         yield* TestClock.adjust("1 second");
         assert.strictEqual(prompts.length, 2, "the next send waits behind the prompt");
@@ -503,7 +677,7 @@ describe("Tx.timeout, with a signer of a program", () => {
           hashes(error.pending),
           name === "is asked" ? undefined : [hashOf(1)],
         );
-        if (name !== "is asked") assert.include(error.message, "is in no block yet");
+        if (name !== "is asked") assert.include(error.message, "nobody saw the transaction");
       }),
     );
   }
@@ -527,7 +701,7 @@ describe("Tx.timeout, with a signer of a program", () => {
       );
       assert.instanceOf(error, Tx.Partial);
       assert.deepStrictEqual([error.failedAt, error.receipts.length], [1, 1]);
-      unsent(error.cause);
+      stopped(error, "1 call went out, and the second did not");
     }),
   );
 });
@@ -552,10 +726,10 @@ it.effect("what cannot be interrupted is waited for: it may send after its limit
     const work = Effect.uninterruptible(
       Effect.andThen(Effect.sleep("2 minutes"), leaves("unnamed")),
     );
-    const fiber = yield* Effect.forkChild(Effect.flip(limited(work, timeout, Effect.fail)));
+    const fiber = yield* Effect.forkChild(limited(work, timeout, Effect.succeed));
     yield* TestClock.adjust("1 second");
     yield* TestClock.adjust("2 minutes");
-    assert.strictEqual((yield* Fiber.join(fiber)).left, "unnamed");
+    assert.deepStrictEqual(yield* Fiber.join(fiber), { left: "unnamed", receipts: [] });
   }),
 );
 

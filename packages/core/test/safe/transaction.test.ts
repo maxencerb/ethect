@@ -322,6 +322,22 @@ describe("Safe.describe", () => {
     }),
   );
 
+  it.effect("says no amount for a number of a token that is none", () =>
+    Effect.gen(function* () {
+      const Vesting = Contract.make({
+        release: Fn.nonpayable<[to: _, time: _]>()("release", {
+          inputs: [Abi.address, Abi.uint256],
+        }),
+      });
+      const { data } = yield* Call.encode(Vesting(token).release(nobody, 1_800_000_000n));
+      const tokens = [{ address: token, symbol: "USDC", decimals: 6 }];
+      const of = yield* made({ to: token, data });
+      expect(Safe.describe(of, [Vesting(token)], { tokens })[0]!.text).toBe(
+        `release(${Address.checksum(nobody)}, 1800000000) on ${Address.checksum(token)}`,
+      );
+    }),
+  );
+
   it.effect("keeps a text of somebody else between its quotes, on its line", () =>
     Effect.gen(function* () {
       const Log = Contract.make({

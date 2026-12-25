@@ -97,7 +97,7 @@ export const walletconnect = {
         steps: [
           ["Program", "Read the key in the code. Its hash names a mailbox.", "Wallet.pair"],
           ["Service", "Give the proposal the app left there.", "wc_sessionPropose"],
-          ["Program", "Show the app, and ask.", "Wallet.proposals"],
+          ["Program", "Show the app, and ask.", "Wallet.run"],
           ["Program", "Agree on a key, and write the session.", "proposal.approve"],
           ["Service", "Tell the app its accounts, chains and methods.", "wc_sessionSettle"],
         ],
@@ -359,7 +359,11 @@ export const walletconnect = {
         names: ["Read", "Listen", "Use"],
         steps: [
           ["Program", "Read the sessions kept in the store.", "KeyValueStore"],
-          ["Service", "Listen to it. What the wallet said meanwhile comes first.", "irn_subscribe"],
+          [
+            "Service",
+            "Listen to that session. What the wallet said meanwhile comes first.",
+            "irn_subscribe",
+          ],
           ["Program", "Give the sessions. The wallet was asked nothing.", "sessions"],
         ],
       },

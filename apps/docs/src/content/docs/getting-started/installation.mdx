@@ -1,138 +1,115 @@
 ---
 title: Installation
-description: Install @ethect/core together with effect, its one peer dependency, and add the platform layer each transport needs.
+description: Install @ethect/core with effect, its one peer dependency, set TypeScript up, and find which entry point holds what.
 ---
 
 import { TabItem, Tabs } from '@astrojs/starlight/components';
 
-Install `@ethect/core` together with `effect`, its one peer dependency.
+You need two packages, `@ethect/core` and [`effect`](https://effect.website). They reach a node with the `fetch` and
+the `WebSocket` of your platform.
+
+## 1. Install
 
 <Tabs syncKey="pm">
   <TabItem label="npm">
     ```sh
     npm install @ethect/core@alpha effect
+    npm install --save-dev typescript @types/node
     ```
   </TabItem>
   <TabItem label="pnpm">
     ```sh
     pnpm add @ethect/core@alpha effect
+    pnpm add --save-dev typescript @types/node
     ```
   </TabItem>
   <TabItem label="bun">
     ```sh
     bun add @ethect/core@alpha effect
+    bun add --dev typescript @types/node
     ```
   </TabItem>
   <TabItem label="yarn">
     ```sh
     yarn add @ethect/core@alpha effect
+    yarn add --dev typescript @types/node
     ```
   </TabItem>
 </Tabs>
 
-To connect wallets on a phone, or to make a wallet that apps connect to, also install
-`@ethect/walletconnect@alpha`. See [Connect with WalletConnect](/walletconnect/guides/connect/), or
-[Make a wallet for WalletConnect apps](/walletconnect/guides/wallet/).
+- **`effect`** is version 4, from 4.2.2.
+- **ES modules** only: `npm pkg set type=module` writes it in your `package.json`.
+- **It runs** in browsers, Node, Bun and Deno. Its tests run on Node.
 
-## Requirements
+## 2. Set TypeScript up
 
-| Requirement | Version | Notes |
-| --- | --- | --- |
-| `effect` | `^4.2.2` | Required peer dependency. ethect is built on Effect v4. On a version whose `Cache.makeWith` does not end at once, a read that keeps answers dies with a defect that says so: nothing throws. |
-| Dependencies | | Two, installed with the package: `@noble/curves` and `@noble/hashes`, for signatures and hashes. |
-| TypeScript | | Types resolve under `moduleResolution` `nodenext` and `bundler`. Set `"strict": true`. |
-| Type checker | | The package and consumer fixtures are checked with TypeScript 7, `bun check` and tsrs. |
-| Module format | ESM | No CommonJS build: use `import`. |
-| Runtime | | The library uses no Node API. It is tested on Node. |
+Four options for a new project, with TypeScript 7. A `tsconfig.json` you have needs `"strict": true`, and `bundler` or `nodenext` as its
+`moduleResolution`.
 
-## What each transport needs
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "preserve",
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  }
+}
+```
 
-| Transport | Provide |
-| --- | --- |
-| [`Transport.http`](/reference/transport/http/) | nothing: it uses the global `fetch` |
-| [`Transport.webSocket`](/reference/transport/web-socket/) | nothing: it uses the global `WebSocket` |
-| [`Transport.ipc`](/reference/transport/ipc/) | a `Socket`: `NodeSocket.layerNet({ path })`, from `@effect/platform-node` |
-| [`Transport.eip1193`](/reference/transport/eip1193/) | nothing |
+Node wants the whole name of a file you import: `"./usdc.ts"`. Bun and bundlers also take `"./usdc"`, as the guides for
+a page in the browser write it.
 
-Browsers, Node 22 and later, Bun and Deno have both globals. IPC needs the platform package:
+## 3. Check it
+
+This asks nothing of a network:
+
+```ts title="check.ts"
+import { Address } from "@ethect/core";
+
+const text = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
+console.log(Address.checksum(Address.makeUnsafe(text)));
+```
 
 ```sh
-npm install @effect/platform-node
+npx tsc && node check.ts
 ```
 
-`@effect/platform-node` also has an HTTP client built on undici (`NodeHttpClient.layerUndici`)
-and a WebSocket constructor built on the `ws` package (`NodeWS.layerWebSocketConstructor`).
-[`Transport.httpClient`](/reference/transport/http/#httpclient) and
-[`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) take them
-in place of the globals.
-
-## Verify the setup
-
-```ts
-import { Effect } from "effect";
-import { Abi, Address } from "@ethect/core";
-
-const ACCOUNT = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-// `abi.encode(address)`, as an effect
-console.log(await Effect.runPromise(Abi.encode(Abi.address, ACCOUNT)));
-// 0x000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa96045
+```text
+0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
 ```
 
-This runs without a network. If it typechecks and prints the address as 32 bytes, continue
-with the [quick start](/getting-started/quick-start/).
+## What to import
 
-## Entry points
+Most programs use the first two.
 
-The package has one entry point per part of the library.
+| Import from | Holds |
+| --- | --- |
+| `@ethect/core` | contracts, calls, transactions, events, signers, wallets, transports, and [the values they take](/reference/primitives/address/) |
+| `@ethect/core/chains` | [more than thirty chains](/reference/chains/): `mainnet`, `base`, `anvil` |
+| `@ethect/core/rpc` | [each JSON-RPC method](/rpc/) as a function: `Eth.getBalance` |
+| `@ethect/core/testing` | [a node, a wallet and a signer](/reference/testing/) for tests |
 
-| Import from | Holds | Documented under |
-| --- | --- | --- |
-| `@ethect/core` | contracts, calls, events, transactions and wallets, with `Transport`, `Eip1193`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity` | Reference, from [`Abi`](/reference/abi/) to [`Transport`](/reference/transport/) |
-| `@ethect/core/chains` | more than thirty chains, each a constant: `mainnet`, `base`, `anvil`… | [Chain registry](/reference/chains/) |
-| `@ethect/core/coinbase` | `CoinbaseWallet`, `Popup` | [Coinbase passkey wallet](/reference/coinbase/) |
-| `@ethect/core/ens` | `Ens` | [Ens](/reference/ens/) |
-| `@ethect/core/erc4337` | smart accounts: `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`, `UserOperation`, `EntryPoint` | [Smart accounts](/reference/erc4337/) |
-| `@ethect/core/mnemonic` | `Mnemonic`: seed phrases. Each word list is an import after it, `@ethect/core/mnemonic/english` | [Seed phrases](/reference/mnemonic/) |
-| `@ethect/core/op-stack` | `Deposit`, `Withdrawal`, `Fee`, and the contracts `OptimismPortal`, `GasPriceOracle`, `MintableErc20` | [OP Stack](/reference/op-stack/) |
-| `@ethect/core/rpc` | the low-level layer: the ten namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
-| `@ethect/core/safe` | `Safe`, `SafeQueue`, `SafeApp` | [Safe accounts](/reference/safe/) |
-| `@ethect/core/siwe` | `Siwe`, and `Recap` for what a sign-in grants | [Sign in with Ethereum](/reference/siwe/) |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, `TestPaymaster`, `TestPasskey` | [Testing](/reference/testing/) |
+Each of these is a feature of its own, and a program that does not import it does not ship it:
 
-`@ethect/walletconnect` is another package, with four:
-
-| Import from | Holds | Documented under |
-| --- | --- | --- |
-| `@ethect/walletconnect` | `WalletConnect`: an app's side | [WalletConnect](/walletconnect/) |
-| `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side | [WalletConnect in a wallet](/walletconnect/wallet/) |
-| `@ethect/walletconnect/relay` | `Relay`: what carries the messages | [The relay](/walletconnect/relay/) |
-| `@ethect/walletconnect/server` | `RelayServer`: a relay to run yourself | [A relay server](/walletconnect/server/) |
-
-```ts
-import { Address, Transport } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { type Block, Eth } from "@ethect/core/rpc";
-import { AnvilNode, MockProvider } from "@ethect/core/testing";
-```
-
-- **Each module is a namespace.** `Eth.getBalance`, `Address.make`, `Transport.http`.
-- **A chain is a constant.** `@ethect/core/chains` gathers no module: a program ships the
-  chains it imports, and no other.
-- **The root entry point holds the main APIs, and what every program uses.** The low-level
-  calls have their own, `@ethect/core/rpc`.
-- **Each module also has a [path of its own](/getting-started/bundle-size/#module-paths)**, such
-  as `@ethect/core/Address`.
+| Import from | For |
+| --- | --- |
+| `@ethect/core/ens` | [names](/guides/ens-lookup/) |
+| `@ethect/core/siwe` | [Sign in with Ethereum](/guides/sign-in/) |
+| `@ethect/core/mnemonic` | [seed phrases](/reference/mnemonic/) |
+| `@ethect/core/erc4337` | [accounts with a passkey, and gas paid by you](/guides/smart-accounts/) |
+| `@ethect/core/safe` | [Safe accounts](/guides/send-from-a-safe/) |
+| `@ethect/core/coinbase` | [the passkey wallet of Coinbase](/guides/coinbase-wallet/) |
+| `@ethect/core/op-stack` | [deposits to an L2, and withdrawals](/guides/bridge/) |
+| `@ethect/walletconnect` | [the wallet on a phone](/walletconnect/guides/connect/). A package to install |
 
 ## Bundle size
 
 A program ships what it calls: one `eth_getBalance` is 52.4 kB gzipped, four fifths of them Effect.
-With esbuild, import each module by its path: see [Bundle size](/getting-started/bundle-size/).
+[Bundle size](/getting-started/bundle-size/) has the other sizes, and what to do when esbuild builds your page.
 
-## Next steps
+## Next
 
-- [Quick start](/getting-started/quick-start/): a read and a send, from an empty folder.
-- [Effect essentials](/guides/effect-essentials/): what you need to know about Effect.
-- [Choose a transport](/guides/transports/): choosing a transport, and providing it once.
+- [Quick start](/getting-started/quick-start/): a balance on your screen, then a transaction
+- [Effect basics](/guides/effect-essentials/): what to know about Effect
+- [Choose a node](/guides/transports/): a URL of yours, and a second one behind it

@@ -8,7 +8,7 @@
  * | `SUCCESS`, with its `txHash`           | `"Executed"`   |
  * | `FAILED`, with its `txHash`            | `"Failed"`     |
  * | either of them with no `txHash`        | `"Confirmed"`: which transaction it was is not known yet |
- * | `CANCELLED`                            | `"Replaced"`, once the node of the page proves it: see `taken.ts`. Until then who signed says which of the first two it is |
+ * | `CANCELLED`                            | what `taken.ts` finds on the node of the page. `"Replaced"` once the record of the one that took its nonce has that nonce, and a transaction that ran it. Until then `"NonceUsed"` |
  *
  * The page asks Safe's service, and answers "Request failed" when that one fails, whatever the
  * reason: an outage, or a transaction an owner deleted. A question that is refused or gets no
@@ -23,14 +23,14 @@
  * What an app submitted is first compared with the Safe, by `getSafeInfo`: the page would answer
  * "Request failed" for ever to the hash of what another account sent.
  */
-import { type Duration, Effect, Schedule } from "effect";
+import { type Duration, Effect, Option, Schedule } from "effect";
+import * as Now from "../../internal/now.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import { pauses } from "../waiting.ts";
 import type * as Safe from "../Safe.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { identity, transaction, type Transaction } from "./answers.ts";
+import { type Identity, identity, transaction, type Transaction } from "./answers.ts";
 import { Transport } from "../../transport/service.ts";
-import type * as Address from "../../primitives/Address.ts";
 import { node } from "./node.ts";
 import type { SafeApp } from "./service.ts";
 import { taken } from "./taken.ts";
@@ -73,21 +73,50 @@ const again = <A>(
     while: ({ reason }) => reason._tag === "Refused" || reason._tag === "NoAnswer",
   });
 
-/** What the node of the page says of a transaction that Safe's service calls cancelled. */
-const proven = (safe: Address.Address, status: Safe.Status): Asked =>
-  Effect.flatMap(node, (transport) =>
-    taken({ safe, ...status }).pipe(
-      Effect.provideService(Transport, transport),
-      Effect.map((found): Safe.Status => {
-        if (found !== undefined) return { ...status, ...found };
-        const isSigned = status.confirmedBy.length >= status.required;
-        return { ...status, _tag: isSigned ? "Confirmed" : "Confirming" };
-      }),
+/** The Safe a transaction is of. */
+type Of = Pick<Identity, "address" | "chainId">;
+
+/** Whether the page around is in this Safe. */
+const isIn = (safe: Of) =>
+  Effect.map(identity, (now) => now.address === safe.address && now.chainId === safe.chainId);
+
+/**
+ * Whether one of these took a nonce of the Safe, by the record that Safe's service has of each. The page
+ * is asked last which Safe it is in: its user may have gone to the same address on another chain since
+ * the first question, and all of this is then of that Safe.
+ */
+const isTaken = (safe: Of, nonce: number, by: ReadonlyArray<string>) =>
+  Effect.forEach(by, (safeTxHash) => Effect.option(transaction({ safeTxHash }))).pipe(
+    Effect.flatMap((records) =>
+      records.some(
+        (record) =>
+          Option.isSome(record) &&
+          record.value.txHash !== undefined &&
+          record.value.detailedExecutionInfo.nonce === nonce,
+      )
+        ? isIn(safe)
+        : Effect.succeed(false),
     ),
+    Effect.orElseSucceed(() => false),
   );
 
+/** What the node of the page says of a transaction that Safe's service calls cancelled. */
+const proven = Effect.fnUntraced(function* (
+  safe: Of,
+  status: Safe.Status,
+): Effect.fn.Return<Safe.Status, never, SafeApp> {
+  const found = yield* Effect.provideService(
+    taken({ safe: safe.address, ...status }),
+    Transport,
+    yield* node,
+  );
+  if (found !== undefined && found._tag !== "Other") return { ...status, ...found };
+  if (found !== undefined && (yield* isTaken(safe, status.nonce, found.by))) return status;
+  return { ...status, _tag: "NonceUsed" };
+});
+
 /** Asks with this hash, the one its owners sign and no other. */
-const asked = (safe: Address.Address, safeTxHash: string): Asked =>
+const asked = (safe: Of, safeTxHash: string): Asked =>
   Effect.flatMap(Effect.map(transaction({ safeTxHash }), statusOf), (status) =>
     status._tag === "Replaced" ? proven(safe, status) : Effect.succeed(status),
   );
@@ -98,6 +127,9 @@ const asked = (safe: Address.Address, safeTxHash: string): Asked =>
  */
 const idOf = (pending: Tx.Pending) =>
   pending._tag === "Handle" ? pending.id : (pending.hashes[0] ?? "");
+
+/** The Safe that sent it. */
+export const safeOf = ({ chainId, from: address }: Tx.Pending): Of => ({ address, chainId });
 
 /** The same, once it is found to be of the Safe around the page. */
 const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeApp> =>
@@ -115,7 +147,7 @@ const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeAp
 /** Where what was submitted stands. It fails when Safe{Wallet} cannot say for 7.5 seconds. */
 export const status = (pending: Tx.Pending): Asked =>
   again(
-    Effect.flatMap(ofSafe(pending), (safeTxHash) => asked(pending.from, safeTxHash)),
+    Effect.flatMap(ofSafe(pending), (safeTxHash) => asked(safeOf(pending), safeTxHash)),
     Schedule.upTo(pauses, { times: 4 }),
   );
 
@@ -123,9 +155,12 @@ export const status = (pending: Tx.Pending): Asked =>
 export const known = (pending: Tx.Pending) => again(ofSafe(pending), pauses);
 
 /** Where a transaction stands. It fails when Safe{Wallet} cannot say for ten minutes. */
-export const patiently = (safe: Address.Address, safeTxHash: string): Asked =>
-  again(asked(safe, safeTxHash), Schedule.max([pauses, Schedule.during("10 minutes")]));
+export const patiently = (safe: Of, safeTxHash: string): Asked =>
+  again(
+    asked(safe, safeTxHash),
+    Now.counted(Schedule.max([pauses, Schedule.during("10 minutes")])),
+  );
 
 /** The same, asked until Safe{Wallet} can say. */
-export const persistently = (safe: Address.Address, safeTxHash: string): Asked =>
+export const persistently = (safe: Of, safeTxHash: string): Asked =>
   again(asked(safe, safeTxHash), pauses);

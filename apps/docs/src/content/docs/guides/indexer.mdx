@@ -1,225 +1,168 @@
 ---
-title: An indexer that survives reorgs
-description: Save every deposit of a vault into a store, stop, and start again where you stopped. Reorgs are handled by waiting for blocks to be deep, or by one rule in the function that saves.
+title: Index events
+description: Save every deposit of a vault in SQLite, from the first block on, then each new one. Stop it, start it again, and it follows reorgs.
 ---
 
-import { IndexerPages, Phase, Request, Requests, Trace } from '~/components/docs';
+import { IndexerPages, Trace } from '~/components/docs';
 
-Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
-want: it starts again where it stopped.
+Save every deposit of a vault in a database, from its first block on, then each new one. You need Node 22 or later,
+which has SQLite built in, with `@ethect/core` and `effect`.
 
-```ts title="indexer.ts" {9-10,17-20,26-31}
-import { Effect, Stream } from "effect";
-import { Address, Erc4626, Ev, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+## 1. Define
 
-// The vault whose deposits are kept.
-const VAULT = Address.makeUnsafe("0x83F20F44975D03b1b09e64809B757c47f942BEeA");
+Two tables: the deposits, and where to go on from.
 
-// The event of the standard, built in, and what one deposit is once decoded.
-export const { Deposit } = Erc4626;
-export type Deposit = Ev.Of<typeof Deposit>;
+```ts title="store.ts"
+import { DatabaseSync } from "node:sqlite";
+import { Effect } from "effect";
+import { Hash, type Erc4626, type Ev } from "@ethect/core";
 
-// The store, in memory here. Yours is a database:
-// what it keeps, and one function.
-export const store = {
-  deposits: [] as Array<Deposit>,
-  ends: [] as ReadonlyArray<Ev.Cursor>, // where the last page saved ends
-  save(page: Ev.Page<typeof Deposit>) {
-    this.deposits.push(...page.events);
-    // written with the deposits, in one transaction
-    this.ends = [{ toBlock: page.toBlock, hash: page.hash }];
-  },
-};
+// one file per chain and per vault
+const db = new DatabaseSync(process.env.DATABASE ?? "deposits.db");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS deposits (block INTEGER, logIndex INTEGER,
+    owner TEXT, assets TEXT, PRIMARY KEY (block, logIndex));
+  CREATE TABLE IF NOT EXISTS ends (toBlock INTEGER, hash TEXT);
+`);
 
-// The past from what was saved on,
-// then each new block once 64 blocks follow it.
-const indexer = Ev.pages(Deposit, {
-  address: VAULT,
-  fromBlock: 19_000_000n, // where the first run starts
-  after: store.ends, // where every other run starts
-  confirmations: 64,
-}).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
+/** Saves a page in the place of what was there from its first block on. */
+export const save = (page: Ev.Page<typeof Erc4626.Deposit>) =>
+  Effect.sync(() => {
+    db.exec("BEGIN");
+    db.prepare("DELETE FROM deposits WHERE block >= ?").run(page.fromBlock);
+    const deposit = db.prepare("INSERT INTO deposits VALUES (?, ?, ?, ?)");
+    for (const { owner, assets, log } of page.events)
+      deposit.run(log.blockNumber, log.logIndex, owner, String(assets));
+    db.exec("DELETE FROM ends"); // the ends of a page are whole each time
+    const end = db.prepare("INSERT INTO ends VALUES (?, ?)");
+    for (const { toBlock, hash } of page.ends) end.run(toBlock, hash);
+    db.exec("COMMIT");
+  });
 
-await indexer.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+/** Where to go on from. Empty on the first run. */
+export const ends = Effect.sync(() =>
+  db
+    .prepare("SELECT * FROM ends")
+    .all()
+    .map(({ toBlock, hash }) => ({
+      toBlock: BigInt(Number(toBlock)),
+      hash: Hash.makeUnsafe(String(hash)),
+    })),
+);
 ```
 
-- **`Ev.pages`** is a stream: many values over time, where an `Effect` is one. It does not end
-  by itself.
-- **`Stream.runForEach`** is a `for await` loop over it. `Effect.sync` wraps the plain
-  function that saves.
-- **`Effect.provide`** gives the program its node. No signer is needed to read.
+A page and its `ends` are one transaction. After a crash, a page is there whole or not at all.
 
-## A page
+## 2. Write the program
 
-A page is a range of blocks, the deposits in it, and where it ends.
+`Ev.pages` reads the past in ranges your node accepts, then gives a page for each new block. `after` is where it goes
+on from.
 
-| Field | Holds |
-| --- | --- |
-| `fromBlock`, `toBlock` | the first and the last block of the range |
-| `hash` | the hash of block `toBlock` |
-| `head` | the latest block of the chain when the page was read |
-| `events` | the deposits of these blocks, in the order of the chain |
+```ts title="indexer.ts"
+import { Console, Effect, Schedule, Stream } from "effect";
+import { Erc4626, Ev, type Address } from "@ethect/core";
+import { ends, save } from "./store.ts";
 
-- **The past comes in ranges as wide as your node accepts.** A node limits how many blocks or
-  logs one request may cover. The limit is found for you: you do not cut ranges by hand. When
-  you know it, `maxRange: 10_000` asks for no more from the first request on.
-- **Then the new blocks come, one page at a time.** The same loop reads the past and follows the
-  chain. A page is one block, or a few that came together.
-- **A range with no deposit is a page too**, with no events. Where to go on moves all the same.
-- **`head` says how far you are.** The indexer has caught up when `page.toBlock` is
-  `page.head`, less the confirmations.
-- **Each deposit knows where it comes from**: `deposit.log.blockNumber`,
-  `deposit.log.transactionHash`.
-
-## Stop and start again
-
-Save where each page ends, its `toBlock` and its `hash`, and give it back as `after`. The
-next run goes on with the block that follows. `fromBlock` is for the first run, when there is
-nothing in `after`.
-
-- **Save the deposits and the end of the page in one write.** In a database, that is one
-  transaction. A crash then leaves a page saved whole or not at all, and never deposits
-  without their page.
-- **Each page starts at the block after the one before it.** Only a reorg makes one start
-  earlier.
-- **One store per chain.** A node of development that starts again is another chain: start with
-  an empty store too.
-
-## When the node is away
-
-A read that fails is [asked again](/guides/transports/#when-a-node-fails) for about two
-seconds. A node that is away for longer ends the stream with a `TransportError`. To go on by
-itself, the indexer says when to ask again:
-
-```ts title="patient.ts" {11}
-import { Effect, Schedule, Stream } from "effect";
-import { type Address, Ev } from "@ethect/core";
-import { Deposit, store } from "./indexer";
-
-export const patient = (vault: Address.Address) =>
-  Ev.pages(Deposit, {
-    address: vault,
-    fromBlock: 19_000_000n,
-    after: store.ends,
-    confirmations: 64,
-    retry: Schedule.spaced("10 seconds"),
-  }).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
+export const index = (vault: Address.Address, fromBlock: bigint) =>
+  Stream.unwrap(
+    Effect.map(ends, (after) =>
+      Ev.pages(Erc4626.Deposit, { address: vault, fromBlock, after }),
+    ),
+  ).pipe(
+    Stream.runForEach((page) =>
+      Effect.andThen(
+        save(page),
+        Console.log(`block ${page.toBlock}: ${page.events.length} deposits`),
+      ),
+    ),
+    Effect.tapError((error) => Console.error(error.message)),
+    Effect.retry(Schedule.spaced("10 seconds")),
+  );
 ```
 
-With `retry`, the pages go on after the last one given, for as long as the program lives.
-
-It still ends with an [`Ev.Replaced`](/reference/ev/pages/#replaced) when the chain is another one, such
-as a node of development that started again. What was saved is then wrong: empty the store, and start
-again.
-
-## Reorgs, the simple way
-
-A reorg replaces the last blocks of the chain by others. A deposit you saved may not be in
-the new ones.
-
-With `confirmations: 64`, a page is given once 64 blocks follow its last block. Pick a number
-larger than any reorg of your chain: no block that deep is replaced, so **nothing you saved
-is ever taken back**. The code above is the whole indexer.
-
-The price is to be that many blocks behind the chain: about thirteen minutes on Ethereum.
-
-`confirmations: "finalized"` leaves the number to the node, on a chain that has final blocks.
-
-## Reorgs, the fast way
-
-Without `confirmations`, a deposit is saved as soon as its block exists. A reorg can then
-replace blocks you saved. The next page starts at the first block that changed, and one rule
-covers it:
-
-**a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
-`fromBlock` on.**
+A reorg replaces the last blocks of the chain. The next page then starts at the first block that changed, and `save`
+puts it in the place of the old ones. It works the same for a reorg that came while the program was stopped.
 
 <IndexerPages />
 
-```ts title="store.ts"
-import type { Ev } from "@ethect/core";
-import type { Deposit } from "./indexer";
+## 3. Wire it
 
-export const store = {
-  deposits: [] as ReadonlyArray<Deposit>,
-  // where the last pages end, 64 are enough
-  ends: [] as ReadonlyArray<Ev.Cursor>,
-  save({ fromBlock, toBlock, hash, events }: Ev.Page<typeof Deposit>) {
-    // The one rule: what was saved from the
-    // first block of the page on is replaced.
-    const deposits = this.deposits.filter(
-      (deposit) => deposit.log.blockNumber < fromBlock,
-    );
-    const ends = this.ends.filter((end) => end.toBlock < fromBlock);
-    this.deposits = [...deposits, ...events];
-    this.ends = [...ends, { toBlock, hash }].slice(-64);
-  },
-};
+```ts title="main.ts"
+import { Effect } from "effect";
+import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { index } from "./indexer.ts";
+
+// sUSDS, and the block it was deployed at
+const VAULT = Address.makeUnsafe("0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD");
+
+await index(VAULT, 20_677_434n).pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.runPromise,
+);
 ```
 
-For a page that follows the one before it, nothing is at or after its `fromBlock`: the filter
-drops nothing. So the same `save` takes every page. In SQL it is a
-`DELETE … WHERE block >= fromBlock` on both tables, then the inserts, in one transaction.
+For another contract, [find the block it was deployed at](/reference/deploy/#the-block-a-contract-was-deployed-at). An
+earlier one works too, and takes longer.
 
-**A reorg that happens while the indexer is stopped is found when it starts.** `after` holds
-the hash of each page. The last one that is still on the chain is where the pages go on, and
-the first page starts earlier than the last one you saved. `save` replaces what follows, as for
-any other reorg.
+## Run it
 
-The indexer is the one above without `confirmations`. With only the last page in `after`, a
-reorg while it was stopped makes it read 64 blocks again. With the last 64 pages, it reads what
-changed.
+```sh
+node main.ts
+```
 
-**Is your URL a gateway with several nodes?** They may be a few blocks apart. The last 16
-blocks are read by their hash, so a node that is behind says so, and is asked again. That covers
-how many blocks a node is behind, plus how deep a reorg goes. On a chain whose blocks come
-several times a second, 16 blocks are not much: use `confirmations`. Use it too when a node may have a block a moment before its logs, and give none for it with no error:
-such logs are not seen.
+```text
+block 20777433: 47 deposits
+block 20877433: 406 deposits
+block 20977433: 327 deposits
+…
+```
 
-## Which way to take
+Stop it with Ctrl+C and run it again: it goes on after the last page.
 
-- **The simple way, when a deposit may be a few minutes late.** `save` adds, and one end is
-  enough in `after`. Pick more `confirmations` than any reorg of your chain: this `save` only
-  adds, and would save the logs of a deeper one twice.
-- **The fast way, when a deposit must show at once.** `save` replaces from `page.fromBlock` on,
-  then adds, and `after` holds the last 64 ends. When none of the 64 is on the chain any more,
-  it stops with a failure that says so.
+## Variations
+
+**Only blocks that stay.** With more confirmations than any reorg of your chain, nothing you saved is ever replaced.
+The table is that many blocks late: 64 are 13 minutes on Ethereum.
+
+```ts
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const settled = (vault: Address.Address, fromBlock: bigint) =>
+  Ev.pages(Erc4626.Deposit, { address: vault, fromBlock, confirmations: 64 });
+```
+
+Take it too when one URL hides several nodes that are [far apart](/reference/ev/pages/#several-nodes-behind-one-url).
+
+**Several events.** Give a list, and `_tag` tells them apart:
+
+```ts
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const { Deposit, Withdraw } = Erc4626;
+
+const both = (vault: Address.Address, fromBlock: bigint) =>
+  Ev.pages([Deposit, Withdraw], { address: vault, fromBlock });
+```
+
+**Has it caught up?** `page.head` is the last block of the chain when the page was read. The table is up to date when
+`page.toBlock` is the same.
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TransportError`, `RpcError` | the node is away, or slow | the program above asks again, from what was saved |
+| none, and it reads everything again | the chain is another one, as a local node that started again | nothing: the first page takes the place of all that was saved. Keep the `fromBlock` of the first run |
 
 ## Under the hood
 
 <Trace />
 
-One service is asked: the `Transport`. The pages are driven by the blocks of
-[`Block.watch`](/reference/block/), which every watcher of a transport shares.
+[`Ev.pages`](/reference/ev/pages/#under-the-hood) has each request, and what it does in each case of a reorg.
 
-<Requests>
-  <Phase when="a start with pages in `after`">
-    <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the end of the last page: is its hash still the one saved? If not, the page before it</Request>
-  </Phase>
-  <Phase when="the past, from there to the head less the confirmations">
-    <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the hash of the page</Request>
-    <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })" repeat="one request per range the node accepts" />
-  </Phase>
-  <Phase when="the last 16 blocks, then each new one">
-    <Request to="node" method='eth_getBlockByNumber("latest", false)'>a new head, polled. Pushed over a WebSocket</Request>
-    <Request to="node" method="eth_getLogs({ address, topics, blockHash })" repeat="one request per block">by hash: one version of the block, no other</Request>
-  </Phase>
-  <Phase when="a head that does not follow the last one: a reorg">
-    <Request to="node" method="eth_getBlockByHash(parentHash, false)">back to a block that was given</Request>
-    <Request to="program">the next page starts at the first block that changed</Request>
-  </Phase>
-</Requests>
+## Next
 
-- **A slow save gets wider pages, and not more of them.** The blocks that come while a page is
-  read or saved are in the next one.
-- **Each page is checked against the one before it.** Its first block must follow the last block
-  of that page, by hash. When it does not, the pages go back to one that is still on the chain.
-- **A node that is behind is waited for**, for 60 seconds. Then the stream fails, and the message
-  says where the node is and where your last page ends.
-- **Over a WebSocket the blocks are pushed.** The code does not change: see
-  [`Transport.webSocket`](/reference/transport/web-socket/).
-
-Every option, and what a page does in each case of a reorg, are on
-[`Ev.pages`](/reference/ev/pages/). For events as they come, one by one, see
-[`Ev.watch`](/reference/ev/watch/).
+- [Watch events](/guides/events/): one event after the other, with nothing to save
+- [Choose a node](/guides/transports/): a node of your own for a long history
+- [Examples](/getting-started/examples/): an indexer of several chains, with an HTTP API

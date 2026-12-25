@@ -15,11 +15,11 @@
  * | anything else                         | nothing: 4200                                             |
  *
  * ```text
- * before a prompt        getSafeInfo. Of another Safe than the one the page was opened in: refused, or
- *                        the calls would be proposed to the owners of that one
- *                        rpcCall eth_getCode(the Safe), until there is code. With none it is refused:
+ * before a prompt        rpcCall eth_getCode(the Safe), until there is code. With none it is refused:
  *                        a Safe that is not deployed signs nothing, and Safe{Wallet} would deploy it
  *                        and never answer
+ *                        getSafeInfo, last. Of another Safe than the one the page was opened in:
+ *                        refused, or the calls would be proposed to the owners of that one
  * a prompt               waits for as long as the owner takes
  *   "Transaction was rejected"   4001. Also when the owner signed a message, and closed the window
  *                                before the others did
@@ -58,9 +58,9 @@ import { notSent } from "../../signer/refusals.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
-import { isOver } from "../waiting.ts";
+import { isOver, pause } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
-import { asking, type Identity, identity, signed } from "./answers.ts";
+import { asking, type Identity, identity, signed, versioned } from "./answers.ts";
 import { node } from "./node.ts";
 import { SafeApp } from "./service.ts";
 import { patiently, persistently } from "./status.ts";
@@ -86,8 +86,8 @@ const isRejected = ({ reason }: SafeAppError): boolean =>
 const refusalOf = (error: SafeAppError): Refusal => {
   const { message, reason } = error;
   if (isRejected(error)) return { code: codes.UserRejectedRequest, message };
-  if (reason._tag === "Outside") return { code: codes.Disconnected, message, data: notSent };
-  return { code: reason._tag === "NoAnswer" ? codes.Disconnected : codes.InternalError, message };
+  const isAway = reason._tag === "Outside" || reason._tag === "NoAnswer";
+  return { code: isAway ? codes.Disconnected : codes.InternalError, message };
 };
 
 const sendTransactions = asking("sendTransactions", Schema.Struct({ safeTxHash: Hash.schema }));
@@ -148,7 +148,8 @@ export const make: (
 
     /**
      * The user may go to another Safe with this page open: Safe{Wallet} loads the page again, but not
-     * when it still has that Safe from a moment ago. A prompt does not say which Safe it is for.
+     * when it still has that Safe from a moment ago. A prompt does not say which Safe it is for, so
+     * nothing is waited for between this and the prompt.
      */
     const here = identity.pipe(
       Effect.mapError((error): Refusal => ({ ...refusalOf(error), data: notSent })),
@@ -165,28 +166,26 @@ export const make: (
 
     let deployed = false;
     /**
-     * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself.
+     * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself. The
+     * code is of the chain of `here`, which is asked after it.
      */
-    const ready = Effect.suspend(() =>
-      deployed
-        ? Effect.void
-        : getCode(safe.address, "latest").pipe(
-            Effect.provideService(Transport, page),
-            Effect.orElseSucceed(() => undefined),
-            Effect.flatMap((code) => {
-              if (code === "0x") {
-                return Effect.fail({
-                  code: codes.TransactionRejected,
-                  message:
-                    "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
-                  data: notSent,
-                });
-              }
-              deployed = code !== undefined;
-              return Effect.void;
-            }),
-          ),
-    );
+    const ready = Effect.gen(function* () {
+      if (deployed) return yield* here;
+      const code = yield* getCode(safe.address, "latest").pipe(
+        Effect.provideService(Transport, page),
+        Effect.orElseSucceed(() => undefined),
+      );
+      yield* here;
+      if (code === "0x") {
+        return yield* Effect.fail<Refusal>({
+          code: codes.TransactionRejected,
+          message:
+            "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
+          data: notSent,
+        });
+      }
+      deployed = code !== undefined;
+    });
 
     const isSafe = (account: Address.Address | undefined) =>
       account === undefined || account === safe.address
@@ -215,7 +214,6 @@ export const make: (
     ): Effect.fn.Return<A, Refusal, SafeApp> {
       // From when it is asked for, as whoever asks counts it.
       const since = yield* now;
-      yield* here;
       yield* ready;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
@@ -268,10 +266,9 @@ export const make: (
       const asked = yield* now;
       const { since, turn } = turns.get(id) ?? { since: asked, turn: asked };
       const next = Math.max(turn, asked);
-      const pause = Math.min(Math.max((next - since) / 30, 2_000), 15_000);
-      turns.set(id, { since, turn: next + pause });
+      turns.set(id, { since, turn: next + pause(next - since, 2_000) });
       yield* Effect.sleep(next - asked);
-      return yield* patiently(safe.address, id);
+      return yield* patiently(safe, id);
     });
 
     const statusCodes = {
@@ -319,7 +316,7 @@ export const make: (
      * Safe itself says of which message. Its node may be behind Safe's service: it has a minute.
      */
     const executed = Effect.fnUntraced(function* (safeTxHash: Hash.Hash, digest: Hash.Hash) {
-      const last = yield* persistently(safe.address, safeTxHash).pipe(
+      const last = yield* persistently(safe, safeTxHash).pipe(
         Effect.repeat({ schedule: again, until: isOver }),
         Effect.mapError(refusalOf),
       );
@@ -347,9 +344,11 @@ export const make: (
       question: Effect.Effect<typeof signature.Type, SafeAppError, SafeApp>,
       digest: Hash.Hash,
     ): Effect.fn.Return<Hex.Hex, Refusal, SafeApp> {
+      // before the owner is asked: what they sign could not be checked without it
+      const own = yield* Effect.mapError(versioned(safe), refusalOf);
       const answer = yield* prompt(question);
       if ("safeTxHash" in answer) return yield* executed(answer.safeTxHash, digest);
-      if (answer.messageHash !== messageHash(safe, digest)) {
+      if (answer.messageHash !== messageHash(own, digest)) {
         return yield* refuse(
           codes.InternalError,
           "Safe{Wallet} had the owners sign another message than the one it was given",

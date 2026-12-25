@@ -32,6 +32,11 @@ export interface Outgoing {
   readonly tag: number;
   /** How long the relay keeps it for a side that is away, in seconds. */
   readonly ttl: number;
+  /**
+   * When it is of no use any more, in milliseconds since 1970: it is not sent after that. Default:
+   * once its `ttl` is over.
+   */
+  readonly until?: number;
   /** Whether the person should be told: the push notification of a wallet. */
   readonly prompt?: boolean;
 }
@@ -127,14 +132,17 @@ export const acrossTabs = <E, R>(relay: Layer.Layer<Relay, E, R>): Layer.Layer<R
           ? own
           : yield* overTabs(own, { locks, name, channel: channel.value });
       });
-      const there = yield* Deferred.make<Relay["Service"]>();
+      /** The states of the relay between the tabs, once there is one. None once this one is closed. */
+      const there = yield* Effect.acquireRelease(Deferred.make<Stream.Stream<State>>(), (there) =>
+        Deferred.succeed(there, Stream.empty),
+      );
       // At the first call: a visit that connects nothing draws no identity, and joins no tab.
       const all = yield* Effect.cached(
         Effect.uninterruptible(Effect.provideService(joined, Scope.Scope, scope)).pipe(
-          Effect.tap((relay) => Deferred.succeed(there, relay)),
+          Effect.tap(({ state }) => Deferred.succeed(there, state)),
         ),
       );
-      const later = Stream.unwrap(Effect.map(Deferred.await(there), ({ state }) => state));
+      const later = Stream.unwrap(Deferred.await(there));
       return {
         state: Stream.suspend(() =>
           Deferred.isDoneUnsafe(there)

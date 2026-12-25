@@ -22,15 +22,16 @@
  * What is submitted is prepared, signed and proposed one at a time: two transactions at once would
  * take the same nonce, and one of them would never run.
  */
-import { Clock, Context, Effect, type Layer, Option, Result, Semaphore } from "effect";
+import { Context, Effect, type Layer, Option, Result, Semaphore } from "effect";
 import * as Call from "../call/Call.ts";
 import * as Message from "../crypto/Message.ts";
 import * as TypedData from "../crypto/TypedData.ts";
+import * as Now from "../internal/now.ts";
 import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
-import { leaves, relaying } from "../internal/limit.ts";
+import { leaves, own, relaying } from "../internal/limit.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -153,7 +154,7 @@ const build = Effect.fnUntraced(function* (
   /** By the id of a handle that is open: when what it needs is asked about next. */
   const asked = new Map<string, { readonly at: number; readonly missing: number }>();
   const sureOf = (id: string) =>
-    Effect.map(Clock.currentTimeMillis, (now) => {
+    Effect.map(Now.now, (now) => {
       asked.set(id, { at: now + LATER, missing: 0 });
     });
 
@@ -165,7 +166,7 @@ const build = Effect.fnUntraced(function* (
     { first, times }: Patience,
     isThere: Effect.Effect<boolean, E, R>,
   ) {
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* Now.now;
     const before = asked.get(id) ?? { at: now + first, missing: 0 };
     asked.set(id, before);
     if (now < before.at) return false;
@@ -396,17 +397,16 @@ const build = Effect.fnUntraced(function* (
           all: {},
         } as const),
       replace: irreplaceable("its owners reject it on the page of the Safe"),
-      submit: (request) =>
+      submit: own((request) =>
         submit(request).pipe(
           Semaphore.withPermit(turn),
-          // also while it waits for its turn
-          (submitting) => Effect.andThen(leaves("nothing"), submitting),
           Effect.catchTag("AbiError", ({ message }) =>
             Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),
           ofSafe,
           Effect.provide(around),
         ),
+      ),
       status: (handle) => Effect.provide(ofSigner(status(handle)), around),
       signTransaction: () =>
         Effect.fail(

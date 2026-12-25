@@ -12,8 +12,14 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Error } from "../transport/service.ts";
 import { TxReverted, unexplained, type Unsure } from "./errors.ts";
 
-/** What a revert is read with: the calls of one signature, or the errors `Tx.wait` is given. */
-export type Source = { readonly calls: Calls } | { readonly errors: Constructors };
+/**
+ * What a revert is read with: the calls of one signature, whose places are known, and errors that
+ * any of them may revert with.
+ */
+export interface Source {
+  readonly calls?: Calls | undefined;
+  readonly errors?: Constructors | undefined;
+}
 
 /** What is known of a revert. */
 export interface Known {
@@ -43,20 +49,21 @@ export interface Why {
 }
 
 /** The place of the call that reverted, among those of its signature, when it is known. */
-export const placeOf = ({ call, undone }: Known, source: Source): number | undefined => {
+export const placeOf = ({ call, undone }: Known, { calls }: Source): number | undefined => {
   if (undone !== undefined) return undefined;
-  if ("errors" in source) {
+  if (calls === undefined) {
     return call !== undefined && Number.isInteger(call) && call >= 0 ? call : undefined;
   }
-  const at = source.calls.length === 1 ? 0 : call;
-  return at !== undefined && at in source.calls ? at : undefined;
+  const at = calls.length === 1 ? 0 : call;
+  return at !== undefined && at in calls ? at : undefined;
 };
 
 /** What the revert data is read with: the errors of the call that reverted first. */
 export const errorsOf = (known: Known, source: Source): Constructors => {
-  if ("errors" in source) return source.errors;
+  const { calls, errors = [] } = source;
+  if (calls === undefined) return errors;
   const at = placeOf(known, source);
-  return Err.of(at === undefined ? source.calls : [source.calls[at]!, ...source.calls]);
+  return [...Err.of(at === undefined ? calls : [calls[at]!, ...calls]), ...errors];
 };
 
 /** Why it reverted, by what is known of it. What is not sure is read too, and said to be likely. */
@@ -82,7 +89,7 @@ export const reverted = (
   receipts: ReadonlyArray<Receipt.Receipt>,
   { reason, cause, outOfGas }: Why = read(errorsOf(known, source), known),
 ): TxReverted<unknown> => {
-  const calls = "calls" in source ? source.calls : undefined;
+  const { calls } = source;
   const call = placeOf(known, source);
   const failure = new TxReverted({
     reason,

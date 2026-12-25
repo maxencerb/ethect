@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Clock, Effect, Fiber, Option } from "effect";
+import { Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { RpcError, Signer, Tx } from "../../../src/index.ts";
+import { dateSet } from "../../harness/dateSet.ts";
 import * as Lookout from "../../../src/internal/lookout.ts";
 import { handed, Synced } from "../../../src/internal/synced.ts";
 import type * as Receipt from "../../../src/rpc/shapes/chain/Receipt.ts";
@@ -766,7 +767,8 @@ describe("a request that is held, and refused", () => {
       const node = refusing(RpcError.fromWire({ code, message }), "insufficient funds");
       return Effect.gen(function* () {
         assert.include((yield* Effect.flip(go(held(send())))).message, "insufficient funds");
-        assert.strictEqual(node.count(HASH), 0);
+        // no answer is in doubt: it is looked for once, as after any refusal
+        assert.strictEqual(node.count(HASH), 1);
         assert.deepStrictEqual((yield* go(send())).nonces, [0]);
       }).pipe(node.provide, Effect.provide(Alice));
     });
@@ -802,31 +804,16 @@ describe("what does not wait for its block", () => {
 });
 
 describe("the clock of the machine is set back an hour, once a send was cut", () => {
-  /** Runs a test with a clock that goes back when it says so. The time that goes by stays right. */
-  const earlier = <A, E, R>(test: (setBack: () => void) => Effect.Effect<A, E, R>) =>
-    Effect.gen(function* () {
-      yield* TestClock.adjust("2 hours");
-      const clock = yield* Clock.Clock;
-      let skew = 0;
-      const date = () => clock.currentTimeMillisUnsafe() + skew;
-      const wall: Clock.Clock = Object.create(clock, {
-        currentTimeMillisUnsafe: { value: date },
-        currentTimeMillis: { value: Effect.sync(date) },
-      });
-      const setBack = () => {
-        skew = -3_600_000;
-      };
-      return yield* Effect.provideService(test(setBack), Clock.Clock, wall);
-    });
-
   it.effect(
     "the next payment leaves after three seconds, and what the node forgets goes again",
     () => {
       const node = showing(true);
-      return earlier((setBack) =>
-        Effect.gen(function* () {
+      return Effect.gen(function* () {
+        yield* TestClock.adjust("2 hours");
+        const date = yield* dateSet;
+        yield* Effect.gen(function* () {
           yield* cut(node, send(set, 1n), true);
-          setBack();
+          yield* date.by(-3_600_000);
           assert.strictEqual(
             yield* Effect.map(go(send(set, 2n), 4), ({ nonces }) => nonces?.[0]),
             0,
@@ -834,8 +821,8 @@ describe("the clock of the machine is set back an hour, once a send was cut", ()
           yield* node.forget(0);
           assert.strictEqual(yield* pays(3n), 1);
           assert.deepStrictEqual(node.paid(), [2n, 3n]);
-        }),
-      ).pipe(node.provide, Effect.provide(Alice));
+        }).pipe(date.provide);
+      }).pipe(node.provide, Effect.provide(Alice));
     },
   );
 });

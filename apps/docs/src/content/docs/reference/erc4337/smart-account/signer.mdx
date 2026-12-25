@@ -13,14 +13,12 @@ that as for any other gas, unless you use [`sponsored`](#sponsored).
 ## Usage
 
 ```ts title="account.ts"
-import { Config, Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { SignOnly, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, SmartAccount } from "@ethect/core/erc4337";
 
-const Owner = Layer.unwrap(
-  Effect.map(Config.Redacted("OWNER_KEY"), SignOnly.privateKey),
-);
+const Owner = SignOnly.privateKeyFromEnv("OWNER_KEY");
 const Service = Bundler.layer(
   base.pipe(Transport.http("https://bundler.example.com")),
 );
@@ -131,6 +129,8 @@ a slow operation does not hold the next.
 - **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing.
 - **A send that you interrupt may still run**, once the bundler was given its operation. A warning in
   the log has its hash. Look before you send the same calls again.
+- **The first operation, when you interrupt it, is not given again.** The next send takes its nonce, so
+  one of the two runs. When the bundler has the first already, the next one waits for it, and both run.
 
 ### What a wait says
 
@@ -149,8 +149,10 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
   When nobody can say who deployed the account, it comes after 10 blocks.
 - **A read that failed is no proof.** It is made again at the next block. A node that refuses it for
   good leaves the bundler to ask, and the message of `TxLost` says what was refused.
-- **A signer built again says the same**, after a reload too: the handle holds the operation. The logs
-  are read 10,000 blocks back.
+- **A signer built again says the same**, after a reload too: the handle holds the operation. So does
+  the signer of another account. The logs are read 10,000 blocks back.
+- **Give the wait a limit.** A bundler can say for ever that it has an operation, though it dropped it:
+  `Tx.wait(pending).pipe(Effect.timeout("10 minutes"))`. Then wait again, or send the same one again.
 
 ### Signatures and fields
 

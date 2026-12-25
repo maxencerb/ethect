@@ -12,6 +12,7 @@ const sessions: Record<WalletConnect.Error["reason"]["_tag"], WalletConnect.Erro
   NoAnswer: { _tag: "NoAnswer" },
   Unsupported: { _tag: "Unsupported" },
   InvalidUri: { _tag: "InvalidUri" },
+  InvalidOption: { _tag: "InvalidOption" },
   Ended: { _tag: "Ended" },
   Closed: { _tag: "Closed" },
   Storage: { _tag: "Storage" },
@@ -22,6 +23,7 @@ const relays: Record<Relay.Error["reason"]["_tag"], Relay.Error["reason"]> = {
   ProjectId: { _tag: "ProjectId" },
   Refused: { _tag: "Refused" },
   TooLong: { _tag: "TooLong" },
+  InvalidOption: { _tag: "InvalidOption" },
   Closed: { _tag: "Closed" },
   Storage: { _tag: "Storage" },
 };

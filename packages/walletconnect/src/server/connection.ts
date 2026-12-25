@@ -13,7 +13,7 @@
  * | anything else, or a field that is missing           | an error under the id 0                    |
  *
  * A client that asks too fast is read more slowly, and nobody else waits for it. One that does not
- * read what it is sent is let go.
+ * read what it is sent is let go, and so is one that never says that it did, when room is needed.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -151,22 +151,25 @@ export const serve = ({
 
     const peer = yield* Effect.acquireRelease(
       Effect.sync(() =>
-        exchange.join(client, (number, { at, attestation, message, tag, topic }: Kept) =>
-          say(
-            frame(String(number), {
-              method: "irn_subscription",
-              params: {
-                id: followed(client, topic),
-                data: {
-                  topic,
-                  message,
-                  publishedAt: Math.floor(at / 1000),
-                  ...(tag === 0 ? {} : { tag }),
-                  ...(attestation === undefined ? {} : { attestation }),
+        exchange.join(
+          client,
+          (number, { at, attestation, message, tag, topic }: Kept) =>
+            say(
+              frame(String(number), {
+                method: "irn_subscription",
+                params: {
+                  id: followed(client, topic),
+                  data: {
+                    topic,
+                    message,
+                    publishedAt: Math.floor(at / 1000),
+                    ...(tag === 0 ? {} : { tag }),
+                    ...(attestation === undefined ? {} : { attestation }),
+                  },
                 },
-              },
-            }),
-          ),
+              }),
+            ),
+          () => end(1008, "This client does not say what it read"),
         ),
       ),
       (peer) => Effect.sync(() => exchange.close(peer, now())),

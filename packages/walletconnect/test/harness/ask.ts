@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Stream } from "effect";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import type { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
+import { RelayError } from "../../src/relay/errors.ts";
 
 /** What a request is rejected with. */
 export interface Rejection {
@@ -22,6 +23,21 @@ export const requested = (
 export const memory = Effect.map(Layer.build(Relay.memory), (context) =>
   Context.get(context, Relay.Relay),
 );
+
+/** One that a side loses, and finds again: `set(true)` is no network, for what that side sends. */
+export const breaking = Effect.map(memory, (relay) => {
+  let isAway = false;
+  const flaky: Relay.Relay["Service"] = {
+    ...relay,
+    publish: (message) =>
+      Effect.suspend(() =>
+        isAway
+          ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
+          : relay.publish(message),
+      ),
+  };
+  return { relay, flaky, set: (now: boolean) => Effect.sync(() => void (isAway = now)) };
+});
 
 /** Waits for the list of the sessions to be as a test wants it. */
 export const until = (

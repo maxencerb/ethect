@@ -644,8 +644,8 @@ export const operations = {
         steps: [
           [
             "Program",
-            '`Call.keyOf` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
-            "Call.keyOf",
+            '`Call.cacheKey` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
+            "Call.cacheKey",
           ],
           ["Program", "`Cache.set` puts the list's `6` under that key.", "Cache.set"],
           [
@@ -809,7 +809,7 @@ export const operations = {
           moves: [
             ["Node", "0x95d89b41", "Reply", "0x00…20…USDC"],
             ["decode", "0x00…20…USDC", "Symbol", "Some(USDC)"],
-            ["store", "Some(USDC)", "Memory", "for good"],
+            ["store", "Some(USDC)", "Memory", "a day"],
           ],
         },
         names: ["Ask", "Decode", "Keep"],
@@ -818,8 +818,8 @@ export const operations = {
           ["Program", "Decode it as `symbol` does, then wrap it: `Some`.", "Some(USDC)"],
           [
             "Program",
-            'The rule of `symbol`, `"Infinity"`, keeps a `Some`: the next read asks nothing.',
-            "Kept for good",
+            'The rule of `symbol`, `"1 day"`, keeps a `Some`: the next read asks nothing.',
+            "Kept a day",
           ],
         ],
       },
@@ -1463,7 +1463,11 @@ export const operations = {
         },
         names: ["Mark", "Sign", "Keep"],
         steps: [
-          ["Service", "Hold nothing under the key. `asked` is written there.", "asked"],
+          [
+            "Service",
+            "Hold nothing under the key. `asked` is written there, in one step.",
+            "Tx.Once",
+          ],
           ["Wallet", "Approve and submit the payment, once. Return the hash.", "One signature"],
           [
             "Service",
@@ -1500,10 +1504,10 @@ export const operations = {
         },
         names: ["Read", "Stop"],
         steps: [
-          ["Service", "Return `asked`: no answer of the wallet was kept.", "asked"],
+          ["Service", "Return `asked`: no answer of the wallet was kept.", "Tx.Once"],
           [
             "Program",
-            "Fail with `Tx.Lost`. A person looks in the wallet, and removes the key to pay again.",
+            "Fail with `Tx.Lost`. A person looks in the wallet, and `Tx.forget` frees the key.",
             "Tx.Lost",
           ],
         ],

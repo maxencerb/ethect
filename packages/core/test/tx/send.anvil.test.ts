@@ -1,11 +1,12 @@
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Schedule } from "effect";
+import { Effect, Fiber, Result, Schedule } from "effect";
 import { Abi, type Address, Call, Err, Fn, Revert, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Probe, Token, Vault } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
+import { Batching, deployed } from "../delegation/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
@@ -245,6 +246,43 @@ anvil("Tx.send: each shape of call", (it) => {
       assert.instanceOf(raw.reason, Revert.Unknown);
       assert.strictEqual(raw.reason.selector, ExceededMaxDeposit.selector);
     }).pipe(Effect.provide(TestSigner.layer()), quickly),
+  );
+});
+
+anvil("Tx.send: `onSigned`, with several calls", (it) => {
+  const heardBy = Effect.fnUntraced(function* (signer: typeof Alice, failsAt?: number) {
+    const { bob } = yield* setup;
+    yield* deployed;
+    const pay = { to: bob, value: 1n };
+    const heard: Array<number> = [];
+    const sent = yield* Tx.send([pay, { data: ProbeCode.creation }, pay, pay], {
+      onSigned: (_, { call, kind }) => {
+        assert.strictEqual(kind, "send");
+        heard.push(call);
+        return call === failsAt ? Effect.fail("disk full") : Effect.void;
+      },
+    }).pipe(Effect.result, Effect.provide(signer));
+    return { heard, sent };
+  });
+
+  it.effect("the place of each call is that in the whole list", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual((yield* heardBy(Alice)).heard, [0, 1, 2, 3]);
+      // the last two are one transaction, which is said by the first of them
+      assert.deepStrictEqual((yield* heardBy(Batching)).heard, [0, 1, 2]);
+    }).pipe(quickly),
+  );
+
+  it.effect("what it failed with is in the cause, once others went out", () =>
+    Effect.gen(function* () {
+      const { heard, sent } = yield* heardBy(Alice, 2);
+      assert.deepStrictEqual(heard, [0, 1, 2]);
+      assert(Result.isFailure(sent) && sent.failure instanceof Tx.Partial);
+      const { failedAt, cause } = sent.failure;
+      assert.strictEqual(failedAt, 2);
+      assert(cause._tag === "SignerError" && cause.cause?._tag === "UnknownError");
+      assert.strictEqual(cause.cause.cause, "disk full");
+    }).pipe(quickly),
   );
 });
 
@@ -509,7 +547,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       const error = yield* Tx.send({ to: token, data: mint(5n) }).pipe(Effect.flip);
       assert.strictEqual(
         error.message,
-        `mint(5) at ${token} reverted without data: there may be no such function there`,
+        `mint(5) at ${token} reverted without data: there may be no such function there, or it refuses without saying why`,
       );
     }).pipe(Effect.provide(Alice), quickly),
   );

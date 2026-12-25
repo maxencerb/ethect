@@ -1,14 +1,86 @@
 ---
 title: Run your own relay
-description: Start a WalletConnect relay on your machine, and send an app and a wallet to it. For tests, for work with no network, and for an app and a wallet that are both yours.
+description: Try an app and a wallet with no phone, no project id and no network. A relay in memory for a test, one on your machine for two programs, then one on the internet.
 ---
 
-A relay carries the messages of an app and a wallet. With your own, you need no Reown account, no project
-id and no network. It needs one package more:
+For who builds an app, a wallet, or both. A relay is the server that carries their messages. With your own, you try the
+two sides together: no phone, no project id, no network.
+
+:::caution[The wallets people have cannot come to it]
+MetaMask, Rainbow and the others are on Reown's relay, and a code cannot send them to yours. An app for their users
+takes [`WalletConnect.layer`](/walletconnect/#layer).
+:::
 
 ```sh
 npm install @ethect/walletconnect@alpha @ethect/core@alpha effect @effect/platform-node
 ```
+
+## 1. Define
+
+The two sides. `onRelay` takes the place of `layer`: it asks for a relay, and for no project id.
+
+```ts title="sides.ts"
+import { anvil } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const about = (name: string) => ({
+  name,
+  description: "",
+  url: "https://example.com",
+  icons: [],
+});
+
+export const AppSide = WalletConnect.onRelay({
+  metadata: about("My app"),
+  chains: [anvil],
+});
+export const WalletSide = Wallet.onRelay({ metadata: about("My wallet") });
+```
+
+## 2. Write the program
+
+A test holds both sides, so its relay can be in memory. `Wallet.unattended` says yes to everything:
+
+```ts title="hello.ts"
+import { NodeRuntime } from "@effect/platform-node";
+import { Console, Effect, Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Signer, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { AppSide, WalletSide } from "./sides.ts";
+
+const hello = Effect.gen(function* () {
+  yield* Effect.forkScoped(Wallet.unattended({ chains: [anvil] }));
+  const { uri, approval } = yield* WalletConnect.connect();
+  yield* Wallet.pair(uri); // in place of a scan
+  const session = yield* approval;
+  return yield* Signer.signMessage("Hello").pipe(
+    Effect.provide(session.signer),
+  );
+});
+
+const Test = Layer.mergeAll(
+  AppSide,
+  WalletSide,
+  Signer.privateKeyFromEnv("PRIVATE_KEY"), // the key of the wallet
+  Transport.chains([anvil]), // asked nothing: a text needs no node
+).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
+
+hello.pipe(
+  Effect.flatMap(Console.log),
+  Effect.scoped,
+  Effect.provide(Test),
+  NodeRuntime.runMain,
+);
+```
+
+## 3. Wire it
+
+An app and a wallet in two programs need a server between them:
 
 ```ts title="relay.ts"
 import { createServer } from "node:http";
@@ -17,7 +89,6 @@ import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { RelayServer } from "@ethect/walletconnect/server";
 
-// ws://localhost:8787
 const Server = HttpRouter.serve(RelayServer.layer()).pipe(
   Layer.provide(
     NodeHttpServer.layer(createServer, { port: 8787, host: "127.0.0.1" }),
@@ -27,65 +98,44 @@ const Server = HttpRouter.serve(RelayServer.layer()).pipe(
 NodeRuntime.runMain(Layer.launch(Server));
 ```
 
-This one is for the programs of your machine. For a phone or a server, give it [the address clients use](/walletconnect/server/#layer).
+Both sides name its address:
 
-| You have | Use |
-| --- | --- |
-| an app and a wallet in one program, as in a test | [`Relay.memory`](/walletconnect/relay/#memory): there is no server to start |
-| an app and a wallet in two programs, or the official SDK in a test | this server |
-| a machine with no network | this server |
-| your own app, for your own wallet | this server, [on the internet](/walletconnect/server/#on-the-internet) |
-| **people with MetaMask, Rainbow or any other wallet** | [Reown's relay](/walletconnect/relay/#reown), and not this one |
-
-:::caution[The wallets people have cannot come to your relay]
-A wallet picks its relay itself, and those pick Reown's. A code cannot send them to another one: a wallet that scans
-the code of an app on your relay looks for it on Reown's, where no app answers.
-:::
-
-## Both sides go to it
-
-Each side names the address:
-
-```ts
+```ts title="mine.ts"
 import { Layer } from "effect";
-import { mainnet } from "@ethect/core/chains";
-import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
-import { Wallet } from "@ethect/walletconnect/wallet";
+import { AppSide, WalletSide } from "./sides.ts";
 
-const app = {
-  name: "My app",
-  description: "",
-  url: "https://example.com",
-  icons: [],
-};
-const wallet = {
-  name: "My wallet",
-  description: "",
-  url: "https://example.org",
-  icons: [],
-};
-
-// No project id: this relay does not ask for one.
 const Mine = Relay.webSocket({ url: "ws://localhost:8787" });
 
-const AppLive = WalletConnect.onRelay({
-  metadata: app,
-  chains: [mainnet],
-}).pipe(Layer.provide(Relay.acrossTabs(Mine)));
-
-const WalletLive = Wallet.onRelay({ metadata: wallet }).pipe(
-  Layer.provide(Mine),
-);
+/** For a page: its tabs share one socket. */
+export const App = AppSide.pipe(Layer.provide(Relay.acrossTabs(Mine)));
+/** For the program of the wallet. */
+export const Phone = WalletSide.pipe(Layer.provide(Mine));
 ```
 
-With the official SDK, it is the option `relayUrl: "ws://localhost:8787"`. The SDK wants a `projectId` all the same:
-32 zeros will do. `@walletconnect/universal-provider` 2.21.8 and `@reown/walletkit` 1.2.10 were tried on it, with the
-other half of this package and with each other. Later versions were not.
+Provide `App` where [Show a QR code](/walletconnect/guides/connect/) has `WalletConnect.layer`, and `Phone` where
+[Answer an app](/walletconnect/guides/wallet/) has `Wallet.layer`. Their stores stay, and both sides have to name the same
+chains.
 
-### On a free port
+## Run it
 
-In a test, let the machine choose: `port: 0`. The server says which one it got.
+The test prints the signature of the wallet. The key is any that holds nothing:
+
+```sh
+PRIVATE_KEY=0x… node hello.ts
+# 0x1883da2b42577b7689a37c4babbeee275ff5fae5…
+```
+
+For two programs, start the relay first. Then open your page, and give its code to your wallet:
+
+```sh
+node relay.ts
+# Listening on http://127.0.0.1:8787
+```
+
+## Variations
+
+**On a free port.** A test of two programs, or of the official SDK, lets the machine choose the port:
 
 ```ts
 import { createServer } from "node:http";
@@ -96,7 +146,7 @@ import { HttpRouter } from "effect/http";
 import { RelayServer } from "@ethect/walletconnect/server";
 
 /** Serves a relay until the scope closes, and gives its address. */
-const serve = Effect.gen(function* () {
+export const serve = Effect.gen(function* () {
   const server = createServer();
   yield* Layer.build(
     HttpRouter.serve(RelayServer.layer()).pipe(
@@ -109,43 +159,32 @@ const serve = Effect.gen(function* () {
 });
 ```
 
-## Test it with no network
+**With the official SDK.** Its option is `relayUrl: "ws://localhost:8787"`. It wants a `projectId` all the same: 32 zeros
+will do.
 
-Both sides run in one program over [`Relay.memory`](/walletconnect/relay/#memory).
-[`Wallet.unattended`](/walletconnect/wallet/#unattended) says yes to everything, which also gives an app a
-wallet for its tests.
+**A phone on your network.** Give the relay the address that the phone uses,
+`RelayServer.layer({ url: "ws://192.168.1.20:8787" })`, and serve it with `host: "0.0.0.0"`.
 
-```ts
-import { Effect, Layer } from "effect";
-import { KeyValueStore } from "effect/persistence";
-import { Signer } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { WalletConnect } from "@ethect/walletconnect";
-import { Relay } from "@ethect/walletconnect/relay";
-import { Wallet } from "@ethect/walletconnect/wallet";
+**On the internet.** For your own app with your own wallet:
 
-const metadata = {
-  name: "Test",
-  description: "",
-  url: "https://example.com",
-  icons: [],
-};
+1. Put a server with a certificate in front, and set `url` to `"wss://relay.example.com"`.
+2. Say who [may connect](/walletconnect/server/#who-may-connect), and how often.
+3. Run one process: what waits is in its memory.
 
-const BothSides = Layer.mergeAll(
-  WalletConnect.onRelay({ metadata, chains: [anvil] }),
-  Wallet.onRelay({ metadata }),
-).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
+[The whole program](/walletconnect/server/#on-the-internet) has two more settings.
 
-const test = Effect.gen(function* () {
-  yield* Effect.forkScoped(Wallet.unattended({ chains: [anvil] }));
-  const { uri, approval } = yield* WalletConnect.connect();
-  yield* Wallet.pair(uri);
-  const session = yield* approval;
-  return yield* Signer.signMessage("Hello").pipe(
-    Effect.provide(session.signer),
-  );
-}).pipe(Effect.scoped, Effect.provide(BothSides));
-```
+## When it fails
 
-Still to provide: `Signer.privateKey(key)`, `Transport.chains([anvil])` and `FetchHttpClient.layer`. No node is
-needed to sign a message.
+| What you see | Because |
+| --- | --- |
+| nobody answers the code | the wallet is on another relay, as every wallet people have |
+| `Unreachable` | the relay is not started, or is on another port |
+| `Refused` | a side comes by another address than the `url` of the relay |
+| the two sides do not hear each other | they are in one program and share a store: [give each its own](/walletconnect/wallet/#onrelay) |
+| a request is lost after a restart | the relay forgot what waited. The sessions go on |
+
+## Next
+
+- [The relay server](/walletconnect/server/): its limits, and what it can see
+- [Relays](/walletconnect/relay/): say on your page that the relay is away
+- [Answer an app](/walletconnect/guides/wallet/): the wallet to try your app with

@@ -2,9 +2,7 @@
  * What took the nonce of a transaction, once the count of its sender is past it.
  *
  * ```text
- * was it taken long ago?                  the 10th block below the head, or the 100th where ten are
- *                                         made in less than ten seconds: eth_getBlockByNumber, then
- *                                         eth_getTransactionCount(sender, block)
+ * was it taken for good?                  eth_getTransactionCount(sender, "finalized")
  *
  * eth_getTransactionBySenderAndNonce      the transaction itself, from a node that has the method: the
  *                                         search below is for one that has not, or finds none
@@ -31,35 +29,25 @@ import { isNodeFailure } from "../../transport/nodeFailure.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Sent, sentBy } from "./known.ts";
 import { once } from "./shared.ts";
-import { SETTLED, TAKEN } from "./signs.ts";
 
 /** Several waits of an account ask for its count at a block once. */
-const countAt = (from: Sent["from"], block: bigint, head: Block.Head) =>
+const countAt = (from: Sent["from"], block: bigint | "finalized", head: Block.Head) =>
   once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block)));
 
 /**
- * Whether a nonce was taken already so long ago that no wait is needed to know it: ten blocks below
- * the head, and as many seconds as a wait would count. A node that gave the count of a block and
- * not its receipts yet has them by then. It is asked for once, and one that cannot say proves
- * nothing.
+ * Whether a nonce was taken in a block that is final, or before it: no wait is needed to know that it
+ * stays so. A node on a fork that the chain left goes on making blocks, and cannot make them final. It
+ * is one question, so one node answers it. One that has no such block, or no longer has its state,
+ * proves nothing.
  */
-export const takenLongAgo: (
-  sent: Sent,
+export const isTakenForGood = (
+  { from, nonce }: Sent,
   head: Block.Head,
-) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
-  function* ({ from, nonce }, head) {
-    for (const back of [SETTLED, SETTLED * 10n]) {
-      const at = head.number - back;
-      if (at < 0n) return false;
-      const block = yield* once(head, `block:${at}`, ask(getBlockByNumber(at, false)));
-      if (block === null) return false;
-      const seconds = Number(head.timestamp - block.timestamp);
-      if (seconds * 1000 >= TAKEN.lasting) return (yield* countAt(from, at, head)) > nonce;
-    }
-    return false;
-  },
-  Effect.orElseSucceed(() => false),
-);
+): Effect.Effect<boolean, never, Transport> =>
+  countAt(from, "finalized", head).pipe(
+    Effect.map((count) => count > nonce),
+    Effect.orElseSucceed(() => false),
+  );
 
 /**
  * How far behind the head the first look is. A full node keeps the state of 128 blocks: the third

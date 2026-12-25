@@ -64,7 +64,7 @@ name it only to change what is around it.
 | --- | --- | --- |
 | `url` | `string \| Redacted<string>` | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
 | `projectId` | `string`, optional | Sent when the socket opens, for a relay that asks for one. |
-| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. |
+| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. With one that is no duration, or none above zero, each call fails with `InvalidOption`. |
 
 Such a relay is one file away: [`RelayServer`](/walletconnect/server/), for tests, or for an app and a wallet that are
 both yours.
@@ -77,6 +77,8 @@ both yours.
   the other side may have it.
 - **A message is never sent after its time.** A computer that slept for an hour does not send, when it wakes, what was
   asked before.
+- **A message you no longer wait for is not sent later.** Interrupt `publish` while the relay is away, and it stays
+  unsent. One that is at the relay already stays there.
 - **An identity is made once**, and kept in the `KeyValueStore`. The relay knows your app by it.
 
 ## memory
@@ -102,6 +104,9 @@ client: with a socket in each tab, the answer to one tab could go to another, an
   still want. A message no tab had read comes again.
 - **A tab that the browser stops gives its place at once,** and asks for all it listens to when it is back. If it was not
   told, it does not answer: 3 seconds later, the tab that asked takes its place.
+- **"Nothing was sent" is only said when it is certain.** When the tab that had the socket is closed or stopped with a
+  message under way, it may have sent it. The next one sends it again, the same message. If no relay answers until its
+  time is over, it fails with `Unconfirmed`, and not with `Unreachable`.
 - **Only sealed messages go between tabs**, and no key.
 
 It takes `navigator.locks` and `BroadcastChannel`, which every browser has since 2022, on a page served
@@ -116,7 +121,7 @@ Where the connection stands now, and then each time it changes. What is sent whi
 that calls it done is wrong: say that it goes out later.
 
 ```ts
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -132,7 +137,8 @@ const showConnection = Relay.state.pipe(
   ),
 );
 
-const AppLive = WalletConnect.onRelay({
+const AppLive = WalletConnect.layer({
+  projectId: "abc",
   metadata: {
     name: "Example",
     description: "",
@@ -140,12 +146,11 @@ const AppLive = WalletConnect.onRelay({
     icons: [],
   },
   chains: [mainnet],
-}).pipe(
-  Layer.provideMerge(Relay.acrossTabs(Relay.reown({ projectId: "abc" }))),
-);
+});
 ```
 
-`Layer.provideMerge` gives the relay to the program too. `WalletConnect.layer` keeps its own to itself.
+`WalletConnect.layer` and `Wallet.layer` give the relay they connect through. With `onRelay`, give the relay to
+the program too, with `Layer.provideMerge`.
 
 | `_tag` | Means |
 | --- | --- |
@@ -179,6 +184,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `message` | `string` | What is sealed. |
 | `tag` | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
 | `ttl` | `number` | On `Relay.Outgoing` alone. How long the relay keeps it, in seconds. |
+| `until` | `number`, optional | On `Relay.Outgoing` alone. When the message is of no use any more, in milliseconds since 1970: do not send it after that. By default, once its `ttl` is over. |
 | `prompt` | `boolean`, optional | On `Relay.Outgoing` alone. Whether to ask for a notification on the phone. |
 | `publishedAt` | `number` | On `Relay.Incoming` alone. When it was published, in seconds since 1970. |
 
@@ -193,6 +199,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `ProjectId` | The relay does not know the project id, or does not allow it on this site. |
 | `Refused` | The relay answered with an error, or refused the token. The message says why: often, the clock of the machine is wrong. |
 | `TooLong` | The message is longer than the relay takes. Reown's takes 399,000 characters for a request, once sealed, and 106,496 for anything else, the answer to a request included. |
+| `InvalidOption` | The `requestTimeout` is no duration, as `"120"`, or none above zero. Nothing was sent. |
 | `Closed` | The layer of the relay is closed. |
 | `Storage` | The identity of this program could not be read or kept. |
 

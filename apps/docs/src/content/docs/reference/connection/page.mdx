@@ -95,8 +95,7 @@ wallet of the list, over a node of the test.
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Connection, Transport, Tx, Wallets } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { Connection, Tx, Wallets } from "@ethect/core";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
 const [alice, bob] = TestSigner.accounts;
@@ -109,29 +108,27 @@ const onPay = Effect.gen(function* () {
 });
 
 // A fresh anvil per test, and the transport that reaches it.
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
+const Node = AnvilNode.http().pipe(
+  Layer.provideMerge(AnvilNode.layer()),
+  Layer.provide(NodeServices.layer),
 );
 
-layer(Layer.provideMerge(Http, Node), {
-  buildPerTest: true,
-  excludeTestServices: true,
-})("a page", (it) => {
-  it.effect("pays from the wallet the user picks", () =>
-    Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const Page = Connection.page({
-        wallets: Wallets.of([wallet.wallet]),
-        remember: false,
-      });
-      const receipt = yield* onPay.pipe(Effect.provide(Page));
-      assert.strictEqual(receipt.from, alice);
-    }),
-  );
-});
+layer(Node, { buildPerTest: true, excludeTestServices: true })(
+  "a page",
+  (it) => {
+    it.effect("pays from the wallet the user picks", () =>
+      Effect.gen(function* () {
+        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        const Page = Connection.page({
+          wallets: Wallets.of([wallet.wallet]),
+          remember: false,
+        });
+        const receipt = yield* onPay.pipe(Effect.provide(Page));
+        assert.strictEqual(receipt.from, alice);
+      }),
+    );
+  },
+);
 ```
 
 An error that names `Wallets`, `Connection` or `Sender` is a test that does not provide the page.

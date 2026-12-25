@@ -44,6 +44,53 @@ const Hosted = SafeApp.layer({
 Whoever is named here says which Safe your app works for, and what your page shows of it.
 :::
 
+### Say who may frame your page
+
+An app for a Safe is open to frames, and so to those of any site. Send this header with your page:
+
+```http
+Content-Security-Policy: frame-ancestors 'self' https://app.safe.global
+```
+
+:::caution[It is needed]
+A hostile site can show your page under its own, and have a click land on it. The wallets of the browser
+are listed there, and a click can open their prompt. The layer sends nothing to that site, and cannot
+prevent this.
+:::
+
+### Load it in a frame only
+
+A visitor in a tab loads the code for a Safe too, 7 kB compressed. Loaded when the page is in a
+frame, it is 2 kB in a tab, and 7 kB more in a frame.
+
+```ts title="safe.ts"
+import { Layer } from "effect";
+import { SafeApp } from "@ethect/core/safe";
+
+export const InSafe = SafeApp.wallets.pipe(Layer.provideMerge(SafeApp.layer()));
+```
+
+```ts title="ethect.ts"
+import { Effect, Layer } from "effect";
+import { Wallets } from "@ethect/core";
+
+const isFramed = typeof window !== "undefined" && window.parent !== window;
+const Host = isFramed
+  ? Layer.unwrap(
+      Effect.tryPromise(() => import("./safe")).pipe(
+        Effect.map(({ InSafe }) => InSafe),
+        // not loaded: the page has no Safe, until it is loaded again
+        Effect.orElseSucceed(() => Wallets.of([])),
+      ),
+    )
+  : Wallets.of([]);
+
+export const Sources = Wallets.all([Host, Wallets.browser]);
+```
+
+`Sources` is in the place of `Wallets.all` and `SafeApp.layer` above. The part of your app that calls
+`SafeApp.changes` or `SafeApp.info` has to be loaded the same way, or it brings the code back.
+
 ## Returns
 
 `Layer<SafeApp.SafeApp>`
@@ -86,8 +133,8 @@ Only what needs the Safe waits for it: `SafeApp.info`, and
   Where the browser names the Safe, the page around is `Asking` until it answers. Elsewhere the app
   goes on without a Safe after `timeout`, and a Safe that answers later is listed then.
 - **Another Safe is another page.** Safe\{Wallet} loads your page again when its user picks another
-  Safe. When it does not, the next prompt is refused, and says to load the page again: no other owners
-  are asked for what this Safe was shown.
+  Safe. When it does not, the next prompt fails with `SignerError` `Unauthorized`: no other owners are
+  asked for what this Safe was shown. Show a button that runs `location.reload()` then.
 
 ## Under the hood
 

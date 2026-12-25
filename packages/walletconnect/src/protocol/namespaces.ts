@@ -293,7 +293,9 @@ export const agreed = (
   }
   return Result.succeed({
     accounts: across(shared, has.accounts),
-    methods: anything ? has.methods : methods.filter((name) => has.methods.includes(name)),
+    methods: anything
+      ? [...new Set(has.methods)]
+      : methods.filter((name) => has.methods.includes(name)),
     events: anything ? ["chainChanged", "accountsChanged"] : events,
   });
 };

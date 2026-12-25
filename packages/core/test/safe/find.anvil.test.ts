@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
-import { type Address, type Hash, Tx } from "../../src/index.ts";
+import { type Address, type Hash, type Hex, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
@@ -29,8 +29,34 @@ const failing = (_tag: "NotFound" | "Unavailable" = "NotFound") => {
 };
 const empty = Effect.provide(failing());
 
+/** A node that gives an empty list for older logs, and does not say that it lost them. */
+const withoutLogsBefore = (first: bigint) =>
+  Effect.updateService(Transport.Transport, (inner) =>
+    Transport.Transport.of({
+      request: (method, params) =>
+        Effect.map(inner.request(method, params), (answer) =>
+          method === "eth_getLogs"
+            ? (answer as ReadonlyArray<{ readonly blockNumber: string }>).filter(
+                ({ blockNumber }) => BigInt(blockNumber) >= first,
+              )
+            : answer,
+        ),
+    }),
+  );
+
 const ran = (transaction: Safe.Transaction, options?: Parameters<typeof Safe.execute>[1]) =>
   Effect.flatMap(Safe.execute(transaction, options), (sent) => Tx.wait(sent));
+
+const aggregated = (
+  calls: ReadonlyArray<{ target: Address.Address; allowFailure: boolean; callData: Hex.Hex }>,
+) =>
+  encodeFunctionData({
+    abi: parseAbi([
+      "struct Call { address target; bool allowFailure; bytes callData; }",
+      "function aggregate3(Call[] calls) payable",
+    ]),
+    args: [calls],
+  });
 
 /** Runs these in one transaction of an account that owns none of the Safes. */
 const together = Effect.fnUntraced(function* (all: ReadonlyArray<Safe.Transaction>) {
@@ -41,13 +67,7 @@ const together = Effect.fnUntraced(function* (all: ReadonlyArray<Safe.Transactio
   const { status, transactionHash } = yield* Eth.sendTransactionSync({
     from: Safes.stranger.address,
     to: MULTICALL3,
-    data: encodeFunctionData({
-      abi: parseAbi([
-        "struct Call { address target; bool allowFailure; bytes callData; }",
-        "function aggregate3(Call[] calls) payable",
-      ]),
-      args: [calls],
-    }),
+    data: aggregated(calls),
   });
   expect(status).toBe("success");
   return transactionHash;
@@ -127,6 +147,24 @@ anvil("The transaction of a hash", (it) => {
     }).pipe(quickly, empty),
   );
 
+  it.effect("is found when the Safe ran it inside another one of its own", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* placeMulticall3();
+      const inner = yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)], { nonce: 1 }));
+      const data = aggregated([
+        { target: safe, allowFailure: false, callData: yield* bytesOf(inner) },
+      ]);
+      const outer = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: MULTICALL3, data }]));
+      yield* ran(outer);
+      for (const { fields, safeTxHash } of [outer, inner]) {
+        const found = yield* Safe.get(safe, safeTxHash);
+        expect(found.fields).toEqual(fields);
+        expect(yield* Safe.status(found)).toMatchObject({ _tag: "Executed" });
+      }
+    }).pipe(quickly, as(alice), empty),
+  );
+
   it.effect("has the signature of a contract, and none of who approved by sending", () =>
     Effect.gen(function* () {
       const account = yield* deploy(SmartAccountCode, carol.address);
@@ -182,6 +220,90 @@ anvil("The transaction of a hash", (it) => {
     }).pipe(quickly, as(alice), empty),
   );
 
+  it.effect("is found on each side of where one range of blocks ends", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* ran(yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)])));
+      const second = yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)]));
+      yield* ran(second);
+      // the first range ends 2,000 blocks back
+      yield* Anvil.mine(1_999);
+      for (const back of [1_999, 2_000, 2_001, 2_002]) {
+        const found = yield* Effect.result(Safe.get(safe, second.safeTxHash));
+        expect(found, `${back} blocks back`).toMatchObject({ _tag: "Success" });
+        yield* Anvil.mine(1);
+      }
+    }).pipe(quickly, as(alice), empty),
+  );
+
+  it.effect("counts its nonces from the Safe that was read, and not from what it ran since", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = (nonce: number) =>
+        Effect.flatMap(Safe.prepare(safe, [pay(BigInt(nonce))], { nonce }), (one) =>
+          Safe.sign(one),
+        );
+      const [first, second, third] = [yield* signed(0), yield* signed(1), yield* signed(2)];
+      yield* ran(first);
+      yield* ran(second);
+      const transport = yield* Transport.Transport;
+      const input = yield* bytesOf(third);
+      let isRun = false;
+      // the Safe runs one more between the read of its nonce and that of its logs
+      const meanwhile = Effect.updateService(Transport.Transport, () =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            Effect.suspend(() => {
+              if (method !== "eth_getLogs" || isRun) return transport.request(method, params);
+              isRun = true;
+              return Eth.sendTransactionSync({
+                from: Safes.stranger.address,
+                to: safe,
+                data: input,
+              }).pipe(
+                Effect.provideService(Transport.Transport, transport),
+                Effect.orDie,
+                Effect.andThen(transport.request(method, params)),
+              );
+            }),
+        }),
+      );
+      const found = yield* Safe.get(safe, second.safeTxHash).pipe(meanwhile);
+      expect(isRun).toBe(true);
+      expect(found.fields).toEqual(second.fields);
+      expect(found.since.nonce).toBe(1);
+      expect(yield* Safe.status(found)).toMatchObject({ _tag: "Executed" });
+    }).pipe(quickly, as(alice), empty),
+  );
+
+  it.effect("has each owner once, whatever follows the signatures the Safe read", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
+      const [own] = signed.confirmations;
+      const { to, value, data, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver } =
+        signed.fields;
+      // the Safe reads as many as it needs, and looks at nothing after them
+      const twice = `${own!.signature}${own!.signature.slice(2)}abcdef` as Hex.Hex;
+      yield* Tx.send(
+        Safe.Contract(safe).execTransaction(
+          to,
+          value,
+          data,
+          0,
+          safeTxGas,
+          baseGas,
+          gasPrice,
+          gasToken,
+          refundReceiver,
+          twice,
+        ),
+      );
+      const found = yield* Safe.get(safe, signed.safeTxHash);
+      expect(found.confirmations).toEqual([own]);
+    }).pipe(quickly, as(alice), empty),
+  );
+
   it.effect("is said to be nowhere, and never made up", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
@@ -210,6 +332,54 @@ anvil("The transaction of a hash", (it) => {
       const elsewhere = yield* Effect.flip(Safe.get(other, signed.safeTxHash).pipe(empty));
       expect(elsewhere).toMatchObject({ reason: { _tag: "NotFound" } });
     }).pipe(quickly, as(alice)),
+  );
+
+  it.effect("is never said to be nowhere by a node that does not have all the logs", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const all: Array<Safe.Transaction> = [];
+      for (const value of [1n, 2n, 3n]) {
+        const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(value)]));
+        yield* ran(signed);
+        yield* Anvil.mine(100);
+        all.push(signed);
+      }
+      const [first, , last] = all as [Safe.Transaction, Safe.Transaction, Safe.Transaction];
+      // the logs of the last execution only
+      const pruned = withoutLogsBefore(
+        yield* Eth.blockNumber().pipe(Effect.map((at) => at - 110n)),
+      );
+      const refused = yield* Effect.flip(Safe.get(safe, first.safeTxHash).pipe(pruned));
+      expect(refused).toMatchObject({
+        _tag: "SafeQueueError",
+        reason: { _tag: "LogsMissing", executions: 2 },
+      });
+      expect(refused.message).toContain("does not have the logs of 2 of its 3 executions");
+      expect(refused.message).toContain("Do not propose the payment again");
+      expect((yield* Safe.get(safe, last.safeTxHash).pipe(pruned)).fields).toEqual(last.fields);
+      const nowhere = Safe.get(safe, `0x${"ab".repeat(32)}` as Hash.Hash);
+      expect(yield* Effect.flip(nowhere)).toMatchObject({ reason: { _tag: "NotFound" } });
+    }).pipe(quickly, as(alice), empty),
+  );
+
+  it.effect("has the signatures of its owners alone, whatever was put in the queue", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const made = yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)])).pipe(as(alice));
+      const [own] = made.confirmations;
+      const queue = yield* SafeQueue.SafeQueue;
+      yield* queue.put(made);
+      // the signature of alice under the name of bob, and one of who owns nothing
+      yield* queue.put({ ...made, confirmations: [{ ...own!, owner: bob.address }] });
+      yield* queue.put({ ...made, confirmations: [{ ...own!, owner: dan.address }] });
+      const waits = yield* Safe.get(safe, made.safeTxHash);
+      expect(waits.confirmations).toEqual([own]);
+      const signed = yield* Safe.sign(waits).pipe(as(carol));
+      yield* Safe.propose(signed);
+      yield* ran(signed);
+      const executed = yield* Safe.get(safe, made.safeTxHash);
+      expect(executed.confirmations).toEqual(signed.confirmations);
+    }).pipe(quickly, as(Safes.stranger), Effect.provide(SafeQueue.memory)),
   );
 
   it.effect("is not known when a contract made its fields", () =>

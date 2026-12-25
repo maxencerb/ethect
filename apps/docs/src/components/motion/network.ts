@@ -1737,6 +1737,33 @@ export const network = {
       },
     ],
   },
+  "reference/testing/place-safe": {
+    question: "How can a test make a Safe on an Anvil that has no contract?",
+    paths: [
+      {
+        label: "Publish the contracts",
+        summary: "Each goes where Safe published it on public chains.",
+        demo: {
+          api: "AnvilNode.placeSafe(read)",
+          moves: [
+            ["hash", "7 contracts", "Code", "Its address"],
+            ["Anvil", "setCode", "Factory", "Installed"],
+            ["Anvil", "publish", "Blocks", "7 mined"],
+          ],
+        },
+        names: ["Code", "Factory", "Result"],
+        steps: [
+          [
+            "Program",
+            "Read each contract from the package of Safe, and check that it gives the address of Safe.",
+            "read(contract)",
+          ],
+          ["Node", "Write the code of the factory Safe publishes with.", "anvil_setCode"],
+          ["Node", "Publish each contract that is missing.", "eth_sendTransactionSync"],
+        ],
+      },
+    ],
+  },
   "reference/testing/place-delegate": {
     question: "How can a key batch on an Anvil that has no contract?",
     paths: [

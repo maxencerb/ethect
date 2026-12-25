@@ -126,7 +126,8 @@ library works with it unchanged.
 ### What is refused
 
 - **A prompt of another Safe than the one the page was opened in.** Safe\{Wallet} is asked which Safe
-  it shows before each prompt. `Tx.submit` fails with `SignerError` `Unauthorized`: nothing was sent.
+  it shows right before each prompt. `Tx.submit` fails with `SignerError` `Unauthorized`: nothing was
+  sent. Show a button that runs `location.reload()` then: to connect again gives the first Safe.
 - **A Safe that is not activated signs nothing.** Its contract is not on the chain yet. A submit is
   refused before the owner is asked, and says to activate the Safe first.
 - **A message has to be text**, and not the hex of a text: Safe\{Wallet} would sign another message
@@ -143,8 +144,8 @@ library works with it unchanged.
 <Requests>
   <Phase when="`Tx.submit(call)`">
     <Request to="node" method="eth_getCode">the account is a contract: the call goes by `wallet_sendCalls`</Request>
-    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it still the Safe of this page?</Request>
     <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getCode">is the Safe on the chain? Asked until it is</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">is it still the Safe of this page?</Request>
     <Request to="wallet" label="Safe{Wallet}" method="sendTransactions" gives="`safeTxHash`">the owner signs</Request>
     <Case when='"Transaction was rejected"' fails="`SignerRejected`" />
     <Case when="another prompt is open, for less than a minute" fails='`SignerError` `RequestPending`'>nothing is sent</Case>

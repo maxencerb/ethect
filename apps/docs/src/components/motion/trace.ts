@@ -1,6 +1,6 @@
 import { blobs } from "./blobs.ts";
 import { bridges } from "./bridges.ts";
-import { describeMove, type Demo } from "./demo.ts";
+import type { Demo } from "./demo.ts";
 import { guides } from "./guides.ts";
 import { network } from "./network.ts";
 import { operations } from "./operations.ts";
@@ -71,19 +71,19 @@ export function traceFor(slug: string): Trace {
   return traces[slug];
 }
 
+/**
+ * A scene as text: what each path shows, then what happens at each step. The labels of what moves
+ * in the picture stay in the picture, since alone they are no sentence.
+ */
 export function traceMarkdown(slug: string): string[] {
   const { question, paths } = traceFor(slug);
   return [
     `**${question}**`,
     "",
-    ...paths.flatMap(({ label, steps, summary, demo }) => [
+    ...paths.flatMap(({ label, steps, summary }) => [
       `**${label}**. ${summary}`,
       "",
-      ...(demo ? [`Example with \`${demo.api}\``, ""] : []),
-      ...steps.map(([actor, text], index) => {
-        const sample = demo ? ` \`${describeMove(demo.moves[index])}\`` : "";
-        return `${index + 1}. **${actor}:** ${text}${sample}`;
-      }),
+      ...steps.map(([actor, text], index) => `${index + 1}. **${actor}:** ${text}`),
       "",
     ]),
   ];

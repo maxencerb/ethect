@@ -8,8 +8,8 @@
  * who approved    1. the signatures the transaction has, each checked, of the owners it has now
  *                 2. hashes approved on chain: approvedHashes(owner, hash), when more are needed
  *                 3. who sends it, when it is an owner and `approve: true` says so
- * eth_call        for a transaction with a gas limit or a refund alone: such a one succeeds and uses
- *                 its nonce when its calls fail inside. It is run first, and not sent then
+ * the try         for a transaction with a gas limit or a refund alone: such a one succeeds and uses
+ *                 its nonce when its calls fail inside. It is not sent then              tried.ts
  * execTransaction the first ones that are enough, sorted by owner
  *   it would revert
  *     its calls are run as the Safe, to say which one reverts, and why
@@ -23,12 +23,11 @@ import type * as Call from "../call/Call.ts";
 import * as Calls from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import { ask } from "../internal/ask.ts";
+import { asking } from "../internal/limit.ts";
 import { SafeError } from "../internal/safeError.ts";
 import { withoutSync } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { call } from "../rpc/namespaces/eth/execution.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import * as Estimate from "../signer/Estimate.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
@@ -54,6 +53,7 @@ import type * as Safe from "./Safe.ts";
 import { agreed } from "./refund.ts";
 import { type Approval, pack } from "./signatures.ts";
 import { canRun, checked, used } from "./transaction.ts";
+import { tried } from "./tried.ts";
 
 /** The call that runs a transaction with these signatures. */
 const running = ({ safe, fields }: Safe.Transaction, signatures: Hex.Hex) =>
@@ -120,7 +120,9 @@ export const send = (
 > =>
   Effect.flatMap(Calls.encode(running(transaction, signatures) as Call.Call), (call) =>
     // the Safe says what became of its transaction, and not the receipt of who executed it
-    withoutSync(sender.submit({ calls: [call], atomic: true, from, chainId: transaction.chainId })),
+    withoutSync(
+      asking(sender, "submit", { calls: [call], atomic: true, from, chainId: transaction.chainId }),
+    ),
   ).pipe(
     Effect.catchTag("EstimateReverted", (outer) =>
       Effect.flatMap(inner(transaction), (found) => Effect.fail(found ?? outer)),
@@ -213,29 +215,6 @@ const reverted = (
     ),
   );
 
-/**
- * Fails when the calls of a transaction would fail inside one that succeeds. The contract reverts
- * for those that this library makes. With a gas limit or a refund, which others may have set, it
- * answers `false`, and the nonce and the signatures are spent for nothing.
- */
-const runs: (
-  transaction: Safe.Transaction,
-  signatures: Hex.Hex,
-  from: Address.Address,
-) => Effect.Effect<void, TxReverted<never> | AbiError | Transport.Error, Transport.Transport> =
-  Effect.fnUntraced(function* (transaction, signatures, from) {
-    const { safeTxGas, gasPrice } = transaction.fields;
-    if (safeTxGas === 0n && gasPrice === 0n) return;
-    const { to, data } = yield* Calls.encode(running(transaction, signatures) as Call.Call);
-    const answer = yield* ask(call({ from, to: to!, data }, "latest")).pipe(
-      // a revert of the whole is said where it is sent
-      Effect.catchTag("RpcError", () => Effect.succeed(undefined)),
-    );
-    if (answer !== undefined && /^0x0*$/.test(answer)) {
-      return yield* reverted(transaction, { reason: Err.decode([], "0x") });
-    }
-  });
-
 /** Runs a transaction that enough owners signed, from an account that pays for it. */
 export const execute: (
   transaction: Safe.Transaction,
@@ -258,13 +237,23 @@ export const execute: (
   const transaction = yield* checked(given);
   yield* onItsChain(transaction);
   yield* canRun(transaction);
-  const from = yield* senderOf(yield* Sender, options.from ?? (yield* Options).from);
+  const said = yield* Options;
+  const from = yield* senderOf(yield* Sender, options.from ?? said.from);
   const now = yield* standing(transaction.safe);
   yield* isNext(transaction, now);
   const signatures = yield* enough(transaction, now, from, options);
-  yield* runs(transaction, signatures, from);
-  // through `Tx.submit`: the fields and the capabilities piped around it are for this transaction
-  return yield* submit(running(transaction, signatures), { from }).pipe(
-    Effect.catchTag("TxReverted", (outer) => reverted(transaction, outer)),
-  );
+  const call = running(transaction, signatures);
+  const [fields = {}, ...others] = [said.fields ?? []].flat() as ReadonlyArray<Tx.Fields>;
+  const { safeTxGas, gasPrice } = transaction.fields;
+  return yield* Effect.gen(function* () {
+    const gas =
+      safeTxGas === 0n && gasPrice === 0n
+        ? undefined
+        : yield* tried(from, yield* Calls.encode(call as Call.Call), fields);
+    // through `Tx.submit`: the fields and the capabilities piped around it are for this transaction
+    return yield* submit(call, {
+      from,
+      ...(gas !== undefined && { fields: [{ ...fields, gas }, ...others] }),
+    });
+  }).pipe(Effect.catchTag("TxReverted", (outer) => reverted(transaction, outer)));
 });

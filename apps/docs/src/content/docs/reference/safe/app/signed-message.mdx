@@ -115,6 +115,9 @@ const signed = SafeApp.signedTypedData(order);
 
 <Requests>
   <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">the address, the chain and the version of the Safe</Request>
+  <Case when="it does not say the version">
+    <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_call">`VERSION()`, asked of the Safe</Request>
+  </Case>
   <Request to="program">hashes the message, then `SafeMessage(bytes message)` in the domain of the Safe</Request>
   <Request to="wallet" label="Safe{Wallet}" method="getOffChainSignature" gives="`Option.some`">by that hash</Request>
   <Case when="no answer in 5 s" gives="`Option.none`" />

@@ -12,6 +12,6 @@ Relay.state.pipe(
 );
 ```
 
-Give the relay to the program with `Layer.provideMerge`. All the tabs of an app have the state of the socket they share. When the browser says that the network is gone, the relay is looked for at once.
+`WalletConnect.layer` and `Wallet.layer` give their relay too, so there is nothing more to wire. With `onRelay`, give the relay to the program too, with `Layer.provideMerge`. All the tabs of an app have the state of the socket they share. When the browser says that the network is gone, the relay is looked for at once. The stream ends when the relay is closed.
 
-**Breaking:** a `Relay` of your own has a `state` too. One that is always there is `Stream.concat(Stream.succeed({ _tag: "Connected" }), Stream.never)`.
+**Breaking:** a type written by hand for one of the two layers has `Relay.Relay` in it too. A `Relay` of your own has a `state` too. One that is always there is `Stream.concat(Stream.succeed({ _tag: "Connected" }), Stream.never)`.

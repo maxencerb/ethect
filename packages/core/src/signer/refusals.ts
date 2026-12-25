@@ -6,7 +6,7 @@
  *
  * An error is not always a refusal. A gateway answers for a node that said nothing in time, and a
  * node may give up on a request it still runs. {@link isRefusal} and {@link isUnknown} say which.
- * {@link isUnasked} says it of a question.
+ * {@link isUnasked} and {@link isUnknownMethod} say it of a question.
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
@@ -432,6 +432,15 @@ export const isUnknown = (error: Error): boolean =>
   !isRefusal(error, "") &&
   !says(error, LOST);
 
+/** What a node may say of a transaction that it has, or of a nonce that is used. */
+const TWICE = /\b(?:nonce|sequence|already|duplicate)\b/i;
+
+/**
+ * Whether words that nobody knows may be those for a transaction that arrives a second time. Cosmos
+ * chains say "invalid nonce; got 4, expected 5" and "account sequence mismatch".
+ */
+export const isMaybeTwice = (error: RpcError): boolean => isUnknown(error) && says(error, TWICE);
+
 /** What is said, under any code, of a method that a server does not have or does not pass on. */
 const NOT_SERVED = new RegExp(
   [
@@ -451,6 +460,16 @@ export const isUnasked = (error: Error, method: string): boolean => {
   if (isTransient(error)) return false;
   if (error._tag === "TransportError") return error.reason._tag === "HttpStatus";
   return unserved(error) || isRefusal(error, method) || says(error, NOT_SERVED);
+};
+
+/**
+ * Whether a server says that it does not have a method: by its code, in words, or with HTTP 404 or
+ * 501. One that refuses who asks, with 401, 402 or 403, may have it, and know the answer.
+ */
+export const isUnknownMethod = (error: Error): boolean => {
+  if (error._tag === "RpcError") return unserved(error) || says(error, NOT_SERVED);
+  const { reason } = error;
+  return reason._tag === "HttpStatus" && (reason.status === 404 || reason.status === 501);
 };
 
 /**

@@ -119,7 +119,7 @@ import { Eth } from "@ethect/core/rpc";
 // or the one a wallet SDK returns.
 declare const provider: Eip1193.Provider;
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const sent = await Effect.gen(function* () {
   const [from] = yield* Eth.accounts();

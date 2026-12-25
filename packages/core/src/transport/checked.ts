@@ -17,9 +17,10 @@
  * the layer released   the question ends with it, and who waits is told
  * ```
  */
-import { Clock, Effect, Exit, Result, type Scope } from "effect";
+import { Effect, Exit, Result, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
+import * as Now from "../internal/now.ts";
 import { shared } from "../internal/shared.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
 import { Apart } from "./apart.ts";
@@ -34,13 +35,13 @@ import type { Through } from "./through.ts";
 import { type Node, within } from "./timeout.ts";
 
 /** Whether a node answered, with an error: it was reached, and spoke for itself. */
-const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
+export const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
 
 /**
  * Whether a node says that it has no `eth_chainId`: it is used unchecked, as a relay is that
  * takes transactions and nothing else. One in trouble says nothing of its chain.
  */
-const cannotSay = (error: Error): boolean =>
+export const cannotSay = (error: Error): boolean =>
   error._tag === "RpcError" &&
   (error.reason._tag === "MethodNotFound" ||
     error.reason._tag === "MethodNotSupported" ||
@@ -48,16 +49,6 @@ const cannotSay = (error: Error): boolean =>
 
 /** What the node said when it was asked. */
 type Said = Result.Result<number, Error>;
-
-/** Why nothing passes to the node given for `chain`, after what it said of its own. */
-export const refusalOf =
-  (chain: Chain.Any, node: Node) =>
-  (said: Said): Error | undefined => {
-    if (Result.isSuccess(said)) {
-      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
-    }
-    return cannotSay(said.failure) ? undefined : said.failure;
-  };
 
 /**
  * The check of the transport to `node`, given for `chain`, whose node is asked its chain with
@@ -73,7 +64,13 @@ export const checked = Effect.fnUntraced(function* (
   /** Whether the node said the right chain, or said that it cannot: it is not asked again. */
   let known = false;
 
-  const refusal = refusalOf(chain, node);
+  /** Why nothing passes, after what the node said. */
+  const refusal = (said: Said): Error | undefined => {
+    if (Result.isSuccess(said)) {
+      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
+    }
+    return cannotSay(said.failure) ? undefined : said.failure;
+  };
 
   const asked = shared(
     ask(ethChainId()).pipe(
@@ -123,7 +120,7 @@ export const checked = Effect.fnUntraced(function* (
           Effect.suspend(() => send(method, params)),
         );
       }
-      return Effect.flatMap(Clock.currentTimeMillis, (since) =>
+      return Effect.flatMap(Now.now, (since) =>
         Effect.flatMap(asked, (answer) =>
           Effect.flatMap(Effect.result(send(method, params)), (got) =>
             // One that was not answered has its failure: there is nothing to check.

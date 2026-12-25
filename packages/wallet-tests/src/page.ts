@@ -25,27 +25,27 @@ const reverted = {
 /** What an app meets, and how each wallet does it. */
 const rows: ReadonlyArray<readonly [what: string, how: (facts: Facts) => string]> = [
   [
-    "the page finds the wallet (EIP-6963)",
+    "The page finds the wallet (EIP-6963)",
     ({ discovery }) => say(yes, discovery.name && discovery.icon),
   ],
   [
-    "a reload finds it connected, with no prompt",
+    "A reload finds it connected, with no prompt",
     ({ reconnect }) => say({ connected: "yes", disconnected: "no" }, reconnect.after),
   ],
   [
-    "the page follows the account the user picks",
+    "The page follows the account the user picks",
     ({ account }) => say(yes, account.told && account.signs),
   ],
   [
-    "a chain the app offers is added",
+    "A chain the app offers is added",
     ({ chains }) => say(yes, chains.added === "switched" && chains.there),
   ],
   [
-    "messages and typed data are signed",
+    "Messages and typed data are signed",
     ({ signatures }) => say(yes, signatures.message && signatures.typedData),
   ],
   [
-    "typed data for another chain is signed, once ethect has switched the wallet to it",
+    "Typed data for another chain is signed, once ethect has switched the wallet to it",
     ({ typedElsewhere }) => say(yes, typedElsewhere.signed && typedElsewhere.there),
   ],
   [
@@ -154,20 +154,19 @@ const table = (head: string, wallets: ReadonlyArray<Results>, body: ReadonlyArra
     ...body.map(line),
   ].join("\n");
 
-const same = ([, first, ...others]: Row) => others.every((cell) => cell === first);
+/** Whether every wallet does it. */
+const everywhere = ([, ...cells]: Row) => cells.every((cell) => cell === "yes");
 
-/** Why a wallet does something its own way: each reason once, with what it is about when that is one thing. */
+/** Why a wallet does something its own way: each reason once, with the first thing it is about. */
 const reasons = (because: Results["because"]) => {
   const names = (Object.keys(scenarios) as ReadonlyArray<Name>).filter((name) => name in because);
-  return [...new Set(names.map((name) => because[name]!))]
-    .map((reason) => {
-      const [name, ...others] = names.filter((one) => because[one] === reason);
-      if (others.length > 0) return `- ${reason}`;
-      const what = about[name!];
-      if (what === undefined) throw new Error(`The page has no words for ${name}`);
-      return `- **${what}.** ${reason}`;
-    })
-    .join("\n");
+  const body = [...new Set(names.map((name) => because[name]!))].map((reason) => {
+    const name = names.find((one) => because[one] === reason)!;
+    const what = about[name];
+    if (what === undefined) throw new Error(`The page has no words for ${name}`);
+    return line([what, reason]);
+  });
+  return [line(["About", "What it does"]), line(["---", "---"]), ...body].join("\n");
 };
 
 /** The part of the page the results write. */
@@ -180,21 +179,18 @@ export const page = (wallets: ReadonlyArray<Results>): string => {
     what,
     ...wallets.map(({ facts }) => answer((facts as Facts).answers)),
   ]);
-  // What is the same everywhere is a line, and leaves the table to what is not.
-  const everywhere = did.filter((row) => same(row) && row[1] === "yes");
   return [
     "## Side by side",
-    "What each extension did when ethect ran against it in a browser. How the page finds the\nwallet, and what a lock does, is known from the extensions alone: a profile of\n[`TestWallet`](/reference/testing/test-wallet/#profiles) does neither by itself.",
-    ...(everywhere.length === 0
-      ? []
-      : ["The same in all of them:", everywhere.map(([what]) => `- ${what}`).join("\n")]),
+    "What each extension did when ethect ran against it in a browser:",
     table("", wallets, [
       ["Version tested", ...wallets.map(({ version }) => version)],
-      ...did.filter((row) => !everywhere.includes(row)),
+      ...did.filter((row) => !everywhere(row)),
+      // last, for nobody has to look at it
+      ...did.filter(everywhere),
     ]),
     ...wallets.flatMap(({ name, because }) => [`### ${name}`, reasons(because)]),
     "## Codes",
-    "`Connection`, `Signer` and `Tx` read these for you. You need them when your program\n[talks to a wallet directly](/rpc/guides/wallets/).",
+    "`Connection`, `Signer` and `Tx` read these for you. You need them when your program\n[talks to a wallet directly](/rpc/guides/wallets/):",
     table("The wallet is asked for", wallets, said),
   ].join("\n\n");
 };

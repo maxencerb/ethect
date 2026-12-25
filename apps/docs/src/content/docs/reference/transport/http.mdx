@@ -126,10 +126,16 @@ const block = await Eth.blockNumber().pipe(
 );
 ```
 
-The options of `fetch`, such as `redirect`, are in the reference beside it:
-`Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })`.
-
 A program that has an `HttpClient` of Effect set up gives it with [`httpClient`](#httpclient).
+
+### Redirects
+
+A node that redirects is not followed: the host it names would be sent your transaction and your
+headers. The call fails with `HttpStatus`, and the message names that host: give its URL. For a
+`Redacted` URL, and in a page, it says only that the node redirects.
+
+To follow it anyway, set the options of `fetch`:
+`Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" })`.
 
 ### Retries
 
@@ -138,9 +144,14 @@ The layer of the chain [asks a read again](/reference/transport/retries/).
 :::caution[Not in the fetch, nor on an HTTP client]
 Do not retry in a `fetch`, nor with `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
 `eth_sendRawTransaction`: the first answer to a payment is lost, the second says "nonce too low", and
-nothing tells the signer that the first one was its own. A key may then pay twice. The signer sends
-the same bytes again by itself.
+nothing says that the first one was taken. A key then has to
+[look for it in a block](/reference/signer/nonces/#nonce-too-low). The signer sends the same bytes
+again by itself.
 :::
+
+A browser may send a request again by itself, when the connection closes before the answer. An
+`eth_sendTransaction` to a node that holds the account can then pay twice: in a page, sign with a
+wallet or a key.
 
 ## Returns
 
@@ -208,13 +219,14 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
   `import.meta.env.VITE_RPC_URL`, fails the layer of the chain with
   [`TransportUnknownChain`](/reference/transport/chains/#unknownchain), and the message says
   what to do. An empty one does too. See
-  [a URL from the environment](/guides/transports/#a-url-from-the-environment).
+  [a URL from the environment](/guides/transports/#variations).
 - **A URL needs its `https://`, or `http://`.** Without it the layer fails in the same way,
   before anything is sent. In a page, a path such as `/rpc` is a URL of your own site.
 - **The `data` of a node's error is written without the URL too.** Bytes in hex stay as they
   are: they are those of a revert.
 - **A `fetch` of your own still sees the request.** One that logs its requests logs their URL.
-- **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`.
+- **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`. No
+  failure, log or span holds them, even of a plain URL.
 
 ### options (optional)
 
@@ -222,7 +234,7 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `headers` | a record of `string` or `Redacted<string>` | none | What every request carries beside `Content-Type`. No failure, log or span holds a value. |
+| `headers` | a record of `string` or `Redacted<string>` | none | What every request carries beside `Content-Type`. No failure, log or span holds a `Redacted`. A plain value is taken out from 8 characters on: [give a secret as a `Redacted`](#headers-and-authentication). |
 | `batch` | `{ window?, maxSize? }` | no batching | Sends the calls made within `window` of each other as one JSON-RPC batch. |
 | `batch.window` | a `Duration` input, such as `"10 millis"` | the current tick | How long calls are collected before the batch leaves. |
 | `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |
@@ -322,8 +334,8 @@ const Http = Transport.layer(
 ```
 
 It takes the same `url` and `options`, and behaves as this page says. The types ask for the
-client: without one, the program does not compile. The span of the client is off, since it holds
-the URL. The request has the one of the transport.
+client: without one, the program does not compile. The client decides whether it follows a
+redirect. Its span is off, since it holds the URL: the request has the one of the transport.
 
 ## Behavior
 
@@ -368,7 +380,7 @@ Their `reason` says which:
 | Reason | When |
 | --- | --- |
 | `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port, or a connection cut before the end of the answer |
-| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
+| `HttpStatus` | a non-2xx status whose body is not JSON-RPC, or a [redirect](#redirects). The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
 | `Timeout` | the node did not answer in [time](#less-time-or-more). The message names the node, the method and the time |
 | `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`, and the message says how it starts. |
 | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |

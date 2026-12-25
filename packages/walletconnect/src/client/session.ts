@@ -56,6 +56,18 @@ export interface Live {
   readonly emit: (event: string, payload: unknown) => void;
 }
 
+/** What asks a session on a chain it may have left: the one the app was told as it asked. */
+export interface Asked {
+  readonly chain: () => number | undefined;
+  readonly ask: (
+    method: string,
+    params: unknown,
+    chainId: number | undefined,
+  ) => Effect.Effect<unknown, Rejection>;
+}
+/** For the wallet of a list, which reads the store before it knows which session to ask. */
+export const asked = new WeakMap<Session, Asked>();
+
 const quantity = (value: number) => `0x${value.toString(16)}`;
 
 /** What the listeners of `disconnect` are given: an `Error`, as EIP-1193 has it. */
@@ -179,14 +191,17 @@ export const make = Effect.fnUntraced(function* (
     );
   });
 
-  const forward = (method: string, params: unknown) =>
+  const forward = (method: string, params: unknown, from?: number) =>
     Effect.gen(function* () {
+      // The chain the app is on as it asks. What is read next may move the session, and a payment
+      // made for one chain must not leave for another.
+      const { chainId } = from === undefined ? yield* current : { chainId: from };
       // An end the wallet said while this page was away is read first: then nothing is sent, and it
       // is said so. Read once the request is out, it would leave a payment in doubt.
       if (!READS.has(method)) {
         yield* Effect.mapError(sessions.catchUp(live), (error) => failure(error));
       }
-      const { chainId, grants } = yield* current;
+      const { grants } = yield* current;
       if (!Namespaces.allows(grants, chainId, method)) {
         return yield* Effect.fail({
           code: codes.unsupported,
@@ -249,7 +264,11 @@ export const make = Effect.fnUntraced(function* (
       : Object.fromEntries(known);
   });
 
-  const answer = (method: string, params: unknown): Effect.Effect<unknown, Rejection> => {
+  const answer = (
+    method: string,
+    params: unknown,
+    chainId?: number,
+  ): Effect.Effect<unknown, Rejection> => {
     switch (method) {
       case "eth_accounts":
       case "eth_requestAccounts":
@@ -263,26 +282,32 @@ export const make = Effect.fnUntraced(function* (
       case "wallet_getCallsStatus":
         return Cache.get(statuses, JSON.stringify(params ?? []));
       default:
-        return forward(method, params);
+        return forward(method, params, chainId);
     }
   };
 
   const { emit, provider } = provided(context, answer);
 
+  const session: Session = {
+    ...provider,
+    topic: live.topic,
+    peer,
+    get: Effect.sync(() => {
+      const record = SubscriptionRef.getUnsafe(live.record);
+      return record === undefined
+        ? { accounts: [], methods: [], events: [], expiresAt: DateTime.makeUnsafe(0) }
+        : Record.approvedOf(record);
+    }),
+    signer: Signer.wallet(provider),
+    disconnect: sessions.end(live),
+  };
+  asked.set(session, {
+    chain: () => SubscriptionRef.getUnsafe(live.record)?.chainId,
+    ask: answer,
+  });
+
   return {
-    session: {
-      ...provider,
-      topic: live.topic,
-      peer,
-      get: Effect.sync(() => {
-        const record = SubscriptionRef.getUnsafe(live.record);
-        return record === undefined
-          ? { accounts: [], methods: [], events: [], expiresAt: DateTime.makeUnsafe(0) }
-          : Record.approvedOf(record);
-      }),
-      signer: Signer.wallet(provider),
-      disconnect: sessions.end(live),
-    },
+    session,
     emit,
     changed: (before, after) => {
       // what the wallet can do goes with what it approved

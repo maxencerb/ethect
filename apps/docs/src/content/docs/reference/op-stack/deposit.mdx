@@ -217,13 +217,14 @@ export const carry = (receipt: Tx.Receipt) =>
 
 ## wait
 
-- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Deposit.Missing | Deposit.Undelivered | Transport.UnknownChain | Transport.Error, Transport>`
+- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Deposit.Missing | Deposit.Undelivered | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Transport.Error, Transport>`
 
 Waits for the deposits to be in a block of the L2, and gives their receipts. The options are
-those of [`Tx.wait`](/reference/tx/wait/#parameters): `confirmations` and `errors`.
+those of [`Tx.wait`](/reference/tx/wait/#parameters).
 
-It works as `Tx.wait`, and never fails with `TxDropped` nor `TxLost`: a deposit is in a block of
-Ethereum, so the L2 includes it, however long its node says nothing of the hash.
+It works as `Tx.wait`, and never fails with `TxDropped`: a deposit is in a block of Ethereum, so the L2
+includes it, however long its node says nothing of the hash. It fails with `TxLost` for one thing:
+the `timeout` was over.
 
 A token, or ether sent over the bridge, that the L2 did not give is a failure, though its transaction
 succeeded there. The bridge on Ethereum still holds the token, and the messenger of the L2 the ether.
@@ -319,6 +320,8 @@ that much.
 | `DepositMissing` (`Deposit.Missing`) | `Deposit.wait` | the receipt holds no deposit to the chain. It has `chainId` |
 | `DepositUndelivered` (`Deposit.Undelivered`) | `Deposit.wait` | the message of a token, or of ether sent over the bridge, failed on the L2. It has `messageHash`, what the messenger knows it by, and `receipts`. [`Deposit.retry`](#retry) takes it |
 | `TxReverted` | `Deposit.wait` | the transaction reverted on the L2. Its ether is then on the L2, at the address that sent it |
+| `TxLost` | `Deposit.wait` | its reason is `TimedOut`: the `timeout` was over. Wait again |
+| `TxUnsupported` | `Deposit.wait` | the `timeout` is no duration. Nothing was asked |
 | `TransportUnknownChain` | `Deposit.wait` | the program is not on the L2. Nothing was asked |
 | [`Transport.Error`](/reference/transport/) | `Deposit.wait`, `Deposit.retry` | the node did not answer, or answered an error |
 

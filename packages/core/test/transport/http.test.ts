@@ -433,6 +433,23 @@ describe("http batching", () => {
     }),
   );
 
+  it.effect("leaves an element alone whose id is an object, whatever is in it", () =>
+    Effect.gen(function* () {
+      const { run } = against(
+        ([asked]) =>
+          Effect.succeed(
+            MockHttp.json([
+              { id: { toString: 1, valueOf: 1 }, result: "0x1" },
+              MockHttp.result(asked, "0x7"),
+              { id: [asked.id], result: "0x2" },
+            ]),
+          ),
+        { batch: {} },
+      );
+      assert.strictEqual(yield* run(Eth.blockNumber()), 7n);
+    }),
+  );
+
   it.effect("fails only the call named by an element that is not JSON-RPC", () =>
     Effect.gen(function* () {
       const { run } = against(

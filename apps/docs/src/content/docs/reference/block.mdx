@@ -200,6 +200,34 @@ const price = (
   );
 ```
 
+### In a page
+
+With the `useStream` of [Connect a wallet](/guides/wallet-selection/#3-wire-it), a React component shows it. The next
+block is the next try, so there is no button to press again.
+
+```tsx title="SharePrice.tsx" uses="guides/wallet-selection/ethect.tsx"
+import { Option, Result, Stream } from "effect";
+import { Address, Amount, Block, Erc4626 } from "@ethect/core";
+import { useStream } from "./ethect"; // from "Connect a wallet"
+
+// A vault over USDC: its shares have 18 decimals, USDC has 6.
+const vault = Erc4626(
+  Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"),
+);
+
+// Outside of the component: one stream, and not one per render.
+const price = Block.refresh(() => vault.convertToAssets(10n ** 18n)).pipe(
+  Stream.map(Option.some),
+);
+
+export function SharePrice() {
+  const read = useStream(price, Option.none());
+  if (Option.isNone(read)) return <p>Loading…</p>;
+  if (Result.isFailure(read.value)) return <p>Price unavailable</p>;
+  return <p>{Amount.format(read.value.success, 6)} USDC</p>;
+}
+```
+
 ### Parameters
 
 `run: (head: Block.Head) => Effect<A, E, R>`
@@ -357,6 +385,8 @@ const patiently = Schedule.spaced("5 seconds").pipe(
 - **It comes after [`Transport.Retries`](/reference/transport/retries/)**, which sends one request
   again for about two seconds.
 - **[`Block.refresh`](#refresh) does not read it.** It never fails, and has pauses of its own.
+- **A transport of your own that reads one way and pushes another has one case more.** While the
+  socket is open and the reads find no node, they are made again without this schedule.
 
 ## What a reorg looks like
 

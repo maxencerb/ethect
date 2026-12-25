@@ -9,6 +9,8 @@ export class RelayError extends Data.TaggedError("RelayError")<{
    * - `ProjectId`: the relay does not know the project id, or does not allow it on this site.
    * - `Refused`: the relay answered with an error, or refused the token: see the message.
    * - `TooLong`: the message is longer than a relay takes.
+   * - `InvalidOption`: the `requestTimeout` of the relay is no duration, or none above zero. Nothing
+   *   was sent.
    * - `Closed`: the layer of the relay is closed: the program that built it is over.
    * - `Storage`: the identity this side has at the relay could not be read or kept: see `cause`.
    */
@@ -18,6 +20,7 @@ export class RelayError extends Data.TaggedError("RelayError")<{
     | { readonly _tag: "ProjectId" }
     | { readonly _tag: "Refused" }
     | { readonly _tag: "TooLong" }
+    | { readonly _tag: "InvalidOption" }
     | { readonly _tag: "Closed" }
     | { readonly _tag: "Storage" };
   readonly message: string;

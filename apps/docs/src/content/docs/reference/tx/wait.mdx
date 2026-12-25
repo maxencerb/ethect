@@ -73,8 +73,14 @@ again. Its own clocks start over:
 
 | The clock | Begun again |
 | --- | --- |
-| 10 seconds before it looks for what took a nonce, 15 before it believes that a batch was dropped | not needed when the chain shows that it is over for long: 10 blocks, and as many seconds. The first look says it |
+| 10 seconds before it looks for what took a nonce, 15 before it believes that a batch was dropped | not needed once the block that ended it is final. The first look says it |
 | 2 minutes before `TxLost`, for a transaction nobody has | starts over: no block proves that a transaction is gone |
+
+So a loop of short waits ends once that block is final: on Ethereum, some fifteen minutes after the
+nonce was taken. Give each wait 30 seconds or more, and it ends on its own clock, long before that.
+
+The node has to say what is final. One that has no final block, or no longer has the state of that
+block, proves nothing at the first look. Then only the clock of the wait ends it.
 
 A loop of waits shorter than two minutes never says `TxLost`. Give each one more than that, or
 [ask where it stands](/reference/tx/receipt/) in between.
@@ -142,12 +148,13 @@ the wait says that something is over, it checks that
 
 ### What a revert may be
 
-A receipt says that a transaction reverted, and not why. `errors` gives the custom errors to
-read the reason with: [`Err.of(calls)`](/reference/err/of/) gives those of the calls.
+A receipt says that a transaction reverted, and not why. Give the wait the `calls` that were
+submitted: the failure then says what that of `Tx.send` says, after a reload too. It names the call,
+and its reason is one of the errors that the calls declare.
 
 ```ts
 import { Effect } from "effect";
-import { type Address, Err, Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 import { Token } from "./token";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>
@@ -155,7 +162,7 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
     const call = Token(usdc).transfer(to, 1_000_000n);
     const pending = yield* Tx.submit(call, { fields: { gas: 80_000n } });
 
-    return yield* Tx.wait(pending, { errors: Err.of([call]) }).pipe(
+    return yield* Tx.wait(pending, { calls: call }).pipe(
       Effect.catchReason("TxReverted", "ERC20InsufficientBalance", (reason) =>
         Effect.succeed(reason.needed),
       ),
@@ -163,10 +170,10 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
   });
 ```
 
-Without `errors`, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or
-the data as it is.
+Without them, the reason is a plain [`Revert`](/reference/revert/): a message, a panic, or the data as
+it is. For a hash whose call is not at hand, [`errors`](#optionserrors-optional) gives the errors alone.
 
-The type of the reason comes from the type of the calls given to `Err.of`. Calls typed
+The type of the reason comes from the type of the calls. Calls typed
 `ReadonlyArray<Call.Call<unknown, unknown>>` still decode the revert, and type its reason
 `unknown`: see [Calls passed to a function](/guides/errors/#calls-passed-to-a-function).
 
@@ -218,16 +225,16 @@ const outcome = (pending: Tx.Pending) =>
 
 ## Returns
 
-`Effect<Receipt, Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Transport.Error, Transport>` for a hash.
+`Effect<Receipt, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.Error, Transport>` for a hash.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Transport.Error, Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Transport.Error, Transport>`
 for a `Tx.Transactions`.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
-given in `errors`.
+that the `calls` declare, and those given in `errors`.
 
 ## Parameters
 
@@ -246,8 +253,11 @@ How deep the transactions must be.
 
 | Value | Deep enough when |
 | --- | --- |
-| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1`, or less, is any block |
+| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
+
+A number that is no whole number of at least 1 fails with a
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anything is asked.
 
 ### options.timeout (optional)
 
@@ -258,12 +268,21 @@ How long to wait. Then it fails with [`Tx.Lost`](/reference/tx/failures/#txlost)
 `pending` can be waited for again, and `receipts` is what is in a block already. Piped:
 [`Tx.timeout`](/reference/tx/options/#timeout).
 
+### options.calls (optional)
+
+- **Type:** one [call](/reference/call/), or a list of them
+
+The calls that were submitted, in their order. When there is not one hash for each, as for one step of
+a list, their errors are read and no call is named.
+
 ### options.errors (optional)
 
 - **Type:** `ReadonlyArray<new (value: any) => unknown>`
 
 The custom errors a revert may be, as [`Err.make`](/reference/err/make/) builds them. They type
-the `reason` of a `TxReverted`. This type and the two above are `Tx.WaitOptions`.
+the `reason` of a `TxReverted`. Beside `calls`, they are for an error that the calls do not declare.
+
+This type and the ones above are `Tx.WaitOptions`.
 
 ## What is given to it
 
@@ -315,7 +334,7 @@ An id only its signer can resolve: a wallet batch, or the user operation of a
 | `id` | `string` | the id |
 | `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
-| `signed` | `string`, optional | what was signed, as its signer reads it. A smart account holds its operation there, for [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send). It is no secret: who has it can send it, and change nothing. It takes up to 4,000 characters or so, too many for a cookie |
+| `signed` | `string`, optional | what was signed, as its signer reads it. A smart account holds its operation there, for [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send). Who has it can send it, so [keep it as a signed cheque](/reference/tx/storing/#what-a-smart-account-signed) |
 | `chainId` | `number` | the chain they are on |
 
 Its signer says where it stands, as a
@@ -393,7 +412,7 @@ transport, only the node can say.
 - **A smart account or a Safe can prove that something took the place of your calls.** It is asked
   again for 15 seconds, and until the transaction it names is as deep as `confirmations`, with a
   block on top of its own: a reorg before that can still put your calls in a block. One answer is
-  enough when that transaction is [there for long already](#a-wait-that-is-begun-again). With one
+  enough when that transaction is [in a final block already](#a-wait-that-is-begun-again). With one
   confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
   with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
   once their proof is 10 blocks deep, whatever `confirmations` is.
@@ -434,6 +453,7 @@ block the others do not ask again. With more than eight transactions waited for,
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | the `timeout` is no duration. Nothing was asked |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |
@@ -494,8 +514,7 @@ For transaction hashes, only the `Transport` is asked.
         <Request to="node" method="eth_getTransactionByHash(other)">one per hash: the one that is in a block took it. Nothing else is searched</Request>
       </Case>
       <Case when="past its nonce at the first head">
-        <Request to="node" method="eth_getBlockByNumber(block)">10 blocks back, or 100 when ten take less than 10 s</Request>
-        <Request to="node" method="eth_getTransactionCount(sender, block)">past its nonce there too: what took it is looked for at once</Request>
+        <Request to="node" method='eth_getTransactionCount(sender, "finalized")'>past its nonce there too: what took it is looked for at once</Request>
       </Case>
       <Case when="past its nonce at two heads in a row, and for 10 s">
         <Request to="node" method="eth_getTransactionBySenderAndNonce(sender, nonce)">what took it, in one request. A node that has no such method, or names none in a block, is asked the two below</Request>
@@ -550,7 +569,7 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
   </Phase>
   <Phase when="the signer: first without `hashes`, beside the node with them">
     <Request to="signer" method="status(handle)">a wallet: `wallet_getCallsStatus(id)`</Request>
-    <Case when="Included">its hashes are waited for on the node, as above: their receipts first</Case>
+    <Case when="Included">its hashes are waited for on the node, as above: their receipts first, unless the signer gave them</Case>
     <Case when="Reverted" fails="`TxReverted`">the same, then the reason the signer gave, or the transaction run again</Case>
     <Case when="reverted, every receipt is a success, and the signer gives no reason" fails="`TxLost`">with the receipts</Case>
     <Case when="the signer does not know the handle, or gave up on it" fails="`TxLost`">it may still be mined</Case>
@@ -559,7 +578,7 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="Pending">the wait goes on</Case>
       <Case when="dropped, the first time it names what took their place" fails="`TxDropped`">
-        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the latest one, `eth_getBlockByNumber`: 10 blocks deep, 15 s old, and as deep as asked. If not, the signer is asked again</Request>
+        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the final one, `eth_getBlockByNumber`: at or below the final block, and as deep as asked. If not, the signer is asked again</Request>
       </Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
         <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>

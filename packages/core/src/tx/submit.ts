@@ -19,7 +19,7 @@ import * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
-import { leaves } from "../internal/limit.ts";
+import { asking, leaves } from "../internal/limit.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
@@ -27,6 +27,7 @@ import type * as Transport from "../transport/service.ts";
 import { deployed } from "./contract.ts";
 import {
   creation,
+  readAmong,
   type TxLost,
   type TxNoContract,
   type TxPartial,
@@ -112,7 +113,10 @@ export const submitting = Effect.fnUntraced(function* (
   const { calls, atomic, from, chainId } = step;
   const { id, fields } = options;
   // calls that do not go as one are a transaction each
-  const refused = miscounted(fields, calls.length) ?? shared(fields, atomic ? 1 : calls.length);
+  const refused =
+    readAmong(calls) ??
+    miscounted(fields, calls.length) ??
+    shared(fields, atomic ? 1 : calls.length);
   if (refused !== undefined) return yield* refused;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
   yield* deployed(step, options.fields);
@@ -122,21 +126,18 @@ export const submitting = Effect.fnUntraced(function* (
   );
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const delegating = yield* Delegating;
-  // a signer of a program may say nothing of what it does: from here on, it may have sent it
-  yield* leaves("unnamed");
-  const pending = yield* signer
-    .submit({
-      calls: encoded,
-      atomic,
-      from,
-      chainId,
-      ...(id !== undefined && { id }),
-      ...(Object.keys(capabilities).length > 0 && { capabilities }),
-      ...(fields !== undefined && { fields }),
-      ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
-      ...(yield* saving(options.onSigned)),
-    })
-    .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
+  const save = yield* saving(options.onSigned);
+  const pending = yield* asking(signer, "submit", {
+    calls: encoded,
+    atomic,
+    from,
+    chainId,
+    ...(id !== undefined && { id }),
+    ...(Object.keys(capabilities).length > 0 && { capabilities }),
+    ...(fields !== undefined && { fields }),
+    ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
+    ...(save && { onSigned: (signed, call) => save(signed, { call, kind: "send" }) }),
+  }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
   yield* leaves(pending);
   return pending;
 });

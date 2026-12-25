@@ -6,11 +6,11 @@ export const guides = {
     paths: [
       {
         label: "Plain",
-        summary: "Send the bytecode and two arguments, and read the address in the receipt.",
+        summary: "Send the bytecode and its argument, and read the address in the receipt.",
         demo: {
-          api: 'deploySavings("Main", 1000n)',
+          api: "deploySavings(1000n)",
           moves: [
-            ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
+            ["pack", ["bytecode", "cap 1000"], "Data", "init code"],
             ["Node", "run constructor", "Data", "accepted"],
             ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
             ["decode", "receipt", "Savings", "0x5fbd…0aa3"],
@@ -20,8 +20,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Write the arguments after the bytecode: `bytecode ‖ abi(name, cap)`.",
-            "Bytecode + arguments",
+            "Write the argument after the bytecode: `bytecode ‖ abi(cap)`.",
+            "Bytecode + argument",
           ],
           [
             "Node",
@@ -99,11 +99,11 @@ export const guides = {
         label: "1.5 USDC",
         summary: "Read 1.5 as units of USDC, send them and write the amount back.",
         demo: {
-          api: 'pay(USDC, TO, "1.5")',
+          api: 'pay(TO, "1.5")',
           moves: [
             ["Node", "USDC × 2", "Balance", "1500000n"],
             ["pack", ["1.5", "× 10⁶"], "Amount", "1500000n"],
-            ["Node", "send 1500000", "Block", "#21000000"],
+            ["Node", "send 1500000", "Transfer", "Mined"],
             ["decode", "1500000n", "Amount", "1.5 USDC"],
           ],
         },
@@ -126,7 +126,7 @@ export const guides = {
           ],
           [
             "Program",
-            "`Amount.format` writes `1.5`, beside the block number of the receipt.",
+            "`Amount.format` writes `1.5` back, once the transfer is in a block.",
             "Show 1.5 USDC",
           ],
         ],
@@ -135,7 +135,7 @@ export const guides = {
         label: "Too many digits",
         summary: "Try a nine-decimal amount and see why the transfer stops before signing.",
         demo: {
-          api: 'pay(USDC, TO, "1.123456789")',
+          api: 'pay(TO, "1.123456789")',
           moves: [
             ["Node", "USDC × 2", "Decimals", "6"],
             ["decode", "1.123456789", "Digits", "9"],
@@ -325,18 +325,18 @@ export const guides = {
   },
   "guides/events": {
     family: "guide",
-    question: "Where do the vault’s `Deposit` events come from?",
+    question: "Where do the `Transfer` events of a token come from?",
     paths: [
       {
         label: "History",
-        summary: "Search the last thousand blocks for vault deposits and decode them in order.",
+        summary: "Search the last blocks for transfers and decode them in order.",
         names: ["Head", "Range", "Fetch", "Decode"],
         steps: [
           ["Node", "`eth_blockNumber` returns the current head, block 2100.", "eth_blockNumber"],
           [
             "Program",
-            "`Ev.logs` selects the vault and `Deposit` topic from `head - 1000n`.",
-            "head − 1000",
+            "`Ev.logs` selects the token and the `Transfer` topic from `head - 9n`.",
+            "head − 9",
           ],
           [
             "Node",
@@ -345,21 +345,17 @@ export const guides = {
           ],
           [
             "Program",
-            "Decode `50n` assets at block 2097 and `100n` at 2100 into `past`, in that order.",
-            "Ordered deposits",
+            "Decode `50n` at block 2097 and `100n` at 2100 into `past`, in that order.",
+            "Ordered transfers",
           ],
         ],
       },
       {
         label: "Receipt",
-        summary: "Follow one transaction hash to what the vault did in it.",
+        summary: "Follow one transaction hash to the transfers in it.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
-          [
-            "Program",
-            "If `past` has a last deposit, pass its transaction hash to `Tx.wait`.",
-            "Last deposit hash",
-          ],
+          ["Program", "Pass the hash of a transaction to `Tx.wait`.", "Transaction hash"],
           [
             "Node",
             "`eth_getTransactionReceipt` returns the mined transaction’s logs.",
@@ -367,29 +363,29 @@ export const guides = {
           ],
           [
             "Program",
-            "`Ev.decode` reads `Deposit` and `Transfer` locally in log order.",
-            "Deposit · Transfer",
+            "`Ev.decode` finds each `Transfer` in the logs, in their order. No request.",
+            "Transfer × 3",
           ],
           [
             "Program",
-            "Leave out the transfer of the asset: its `log.address` is not the vault. The vault mints `90n` shares and records a deposit of `100n` assets.",
-            "assets or value",
+            "Read `from`, `to` and `value` of each. `log.address` says which token moved.",
+            "from · to · value",
           ],
         ],
       },
       {
         label: "HTTP poll",
-        summary: "Install a filter and ask for new deposits on each block.",
+        summary: "Install a filter and ask for new transfers on each block.",
         exchange: {
           moves: [
             [0, "send", "Head? →", "latest"],
             [1.45, "receive", "← Head", "#104"],
-            [3, "send", "New filter →", "Deposit"],
+            [3, "send", "New filter →", "Transfer"],
             [4.5, "receive", "← Filter ID", "0x7"],
             [6, "send", "Backfill →", "#105–106"],
-            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [7.5, "receive", "← Transfer", "#106 · 5n"],
             [9, "send", "Poll 0x7 →", "Changes?"],
-            [10.45, "receive", "← Deposit", "#107 · 8n"],
+            [10.45, "receive", "← Transfer", "#107 · 8n"],
           ],
           slots: [
             ["Filter", [4.5, "0x7"]],
@@ -400,7 +396,11 @@ export const guides = {
         names: ["Start", "Filter", "Backfill", "Poll"],
         steps: [
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
-          ["Node", "`eth_newFilter` installs a filter for the vault’s deposits.", "eth_newFilter"],
+          [
+            "Node",
+            "`eth_newFilter` installs a filter for the transfers of the token.",
+            "eth_newFilter",
+          ],
           [
             "Program",
             "Read the head again and use `eth_getLogs` to cover the gap.",
@@ -415,15 +415,16 @@ export const guides = {
       },
       {
         label: "Subscribe",
-        summary: "Subscribe to vault logs, fill the gap, then deliver new deposits once each.",
+        summary:
+          "Subscribe to the logs of the token, fill the gap, then deliver each new transfer once.",
         exchange: {
           moves: [
             [0, "send", "Head? →", "latest"],
             [1.5, "receive", "← Head", "#104"],
-            [3, "send", "Subscribe →", "Deposit"],
+            [3, "send", "Subscribe →", "Transfer"],
             [4.5, "receive", "← Log feed", "ID 0x7"],
             [6, "send", "Backfill →", "#105–106"],
-            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [7.5, "receive", "← Transfer", "#106 · 5n"],
             [9, "skip", "Skip repeat", "#106 · 5n"],
             [10.3, "push", "← Live log", "#107 · 8n"],
           ],
@@ -438,7 +439,7 @@ export const guides = {
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
           [
             "Node",
-            '`eth_subscribe("logs", …)` starts pushing deposits over WebSocket.',
+            '`eth_subscribe("logs", …)` starts pushing transfers over WebSocket.',
             'eth_subscribe("logs")',
           ],
           [
@@ -471,7 +472,7 @@ export const guides = {
             [4.45, "receive", "← Listening", "ID 0x7"],
             [6, "send", "Head? →", "latest"],
             [7.45, "receive", "← Head", "#104"],
-            [9, "send", "Contract? →", "ORACLE"],
+            [9, "send", "Contract? →", "oracle"],
             [10.45, "receive", "← Code", "0x60…"],
             [12, "send", "Nonce? →", "pending"],
             [13.45, "receive", "← Nonce", "7"],
@@ -491,7 +492,7 @@ export const guides = {
           ["Transport", "Check mainnet’s chain ID before the first subscription.", "eth_chainId"],
           [
             "Program",
-            "`Block.watch` opens a `newHeads` subscription. The node acknowledges it with ID `0x7`.",
+            "`Block.refresh` opens a `newHeads` subscription. The node acknowledges it with ID `0x7`.",
             "Subscribe newHeads",
           ],
           [
@@ -501,7 +502,7 @@ export const guides = {
           ],
           [
             "Node",
-            "Say once, before the first send, that there is a contract at `ORACLE`.",
+            "Say once, before the first send, that there is a contract at the address of `oracle`.",
             "eth_getCode",
           ],
           ["Node", "Give the signer its starting nonce from the pending count.", "Pending nonce"],
@@ -512,7 +513,7 @@ export const guides = {
           ],
           [
             "Node",
-            "Accept the signed bytes. `Tx.submit` returns without a receipt.",
+            "Accept the signed bytes. `Tx.submit` returns without a receipt, and `follow` waits for it.",
             "Submission hash",
           ],
         ],
@@ -525,7 +526,7 @@ export const guides = {
             [0, "push", "← New head", "#105"],
             [1.55, "local", "Bot", "head.number"],
             [3, "local", "Oracle", "set(105n)"],
-            [4.4, "local", "Gas limit", "60_000n"],
+            [4.4, "local", "Gas limit", "80_000n"],
             [6, "local", "Local nonce", "7 → 8"],
             [7.4, "sign", "Sign locally", "Nonce 8"],
             [9, "send", "Submit →", "Signed bytes"],
@@ -542,7 +543,7 @@ export const guides = {
           ["Node", "Push the next head over the open WebSocket.", "New head"],
           [
             "Program",
-            "Build `set(head.number)` with `gas: 60_000n` and both fee fields.",
+            "Build `set(head.number)` with `gas: 80_000n` and both fee fields.",
             "set(head.number)",
           ],
           ["Signer", "Take the next nonce locally and sign without estimates.", "Sign next nonce"],
@@ -559,28 +560,26 @@ export const guides = {
     question: "Which block should the indexer read next?",
     paths: [
       {
-        label: "64 confirmations",
-        summary: "Save only deposits that are at least 64 blocks deep.",
+        label: "The past",
+        summary: "Save the deposits one range of blocks at a time, then one block at a time.",
         demo: {
-          api: "Ev.pages → store.save(page)",
+          api: "Ev.pages → save(page)",
           moves: [
-            ["store", "19_000_000n", "Cursor", "19000000"],
-            ["pack", ["19000067", "− 64"], "Through", "19000003"],
-            ["Node", "19000000…03", "Deposits", "2"],
-            ["store", "19000003 + 1", "Cursor", "19000004"],
+            ["store", "20_677_434n", "Cursor", "20677434"],
+            ["Node", "eth_getLogs", "Deposits", "47"],
+            ["store", "20777433 + 1", "Cursor", "20777434"],
           ],
         },
-        names: ["Cursor", "Depth", "Fetch", "Save"],
+        names: ["Cursor", "Fetch", "Save"],
         steps: [
           [
             "Program",
             "Start `Ev.pages` at `fromBlock` when nothing was saved, and after the last page otherwise.",
-            "Block 19,000,000",
+            "Block 20,677,434",
           ],
-          ["Program", "Stop each range at least 64 blocks behind the current head.", "Head − 64"],
           [
             "Node",
-            "Return the vault’s deposit logs and the hash of the range’s last block.",
+            "Return the vault’s deposit logs, over as many blocks as the node accepts, and the hash of the last one.",
             "Logs · hash",
           ],
           [
@@ -594,7 +593,7 @@ export const guides = {
         label: "Live reorg",
         summary: "Replace saved deposits when a different branch becomes canonical.",
         demo: {
-          api: "Ev.pages → replace deposits",
+          api: "Ev.pages → save(page)",
           moves: [
             ["fork", ["103", "104a", "104b"], "Tip", "104b"],
             ["select", ["103", "104a"], "Ancestor", "103"],
@@ -604,21 +603,13 @@ export const guides = {
         },
         names: ["Reorg", "Ancestor", "Trim", "Replace"],
         steps: [
-          [
-            "Chain",
-            "A short reorg replaces blocks the fast indexer already saved.",
-            "Blocks replaced",
-          ],
+          ["Chain", "A short reorg replaces blocks that were saved.", "Blocks replaced"],
           [
             "Program",
             "`Ev.pages` finds the common ancestor and starts again after it.",
             "Common ancestor",
           ],
-          [
-            "Program",
-            "Keep only deposits from blocks before `page.fromBlock`.",
-            "Trim old deposits",
-          ],
+          ["Program", "`save` deletes the deposits from `page.fromBlock` on.", "Trim old deposits"],
           ["Program", "Save the replacement events, and where the page ends.", "Save replacements"],
         ],
       },
@@ -626,7 +617,7 @@ export const guides = {
         label: "Restart",
         summary: "Go on after the last saved page that is still on the chain.",
         demo: {
-          api: "Ev.pages → after: store.ends",
+          api: "Ev.pages → after: ends",
           moves: [
             ["Node", "#20000000", "Hash", "0xbe…ef"],
             ["test", ["0xab…cd", "0xbe…ef"], "Next page", "19999999", true],
@@ -651,56 +642,83 @@ export const guides = {
     ],
   },
   "guides/coinbase-wallet": {
-    question: "What happens between the click and the wallet's answer?",
+    question: "What happens between a click on Pay and the answer of the wallet?",
     paths: [
       {
-        label: "Connect",
-        summary: "Open the popup in the click, agree on a key, and get the account.",
+        label: "Pay",
+        summary: "Write the order down, open the window, and pay with a passkey.",
         demo: {
-          api: "Connection.connect → popup",
+          api: "Tx.sendOnce → window",
           moves: [
-            ["test", ["window.open", "in the click"], "Popup", "Open"],
-            ["Wallet", "public key", "Key", "shared"],
-            ["Wallet", "wallet_connect", "Account", "0xf39f…2266"],
-            ["Store", "keys + account", "Key", "kept"],
+            ["store", "order-7", "Kept", "asked"],
+            ["test", ["window.open", "in the click"], "Window", "Open"],
+            ["Wallet", "0.001 ETH", "Payment", "0xa1…7e"],
+            ["store", "0xa1…7e", "Kept", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Payment", "Paid"],
           ],
         },
-        names: ["Open", "Agree", "Approve", "Keep"],
+        names: ["Keep", "Open", "Approve", "Keep it", "Receipt"],
         steps: [
+          ["Program", "Write under the order that the wallet is about to be asked.", "order-7"],
           [
             "Program",
-            "Call `window.open` in the click, before anything is waited for.",
+            "Open the window of the wallet, while the click still counts.",
             "window.open",
           ],
-          ["Wallet", "Say `PopupLoaded`, then exchange public keys with the page.", "handshake"],
-          ["Wallet", "The user approves `wallet_connect` with their passkey.", "wallet_connect"],
-          ["Service", "Keep the keys and the account in the `KeyValueStore`.", "Store session"],
+          ["Wallet", "The person approves with their passkey.", "eth_sendTransaction"],
+          ["Program", "Keep the hash under the order.", "Tx.toJson"],
+          ["Node", "Wait until it is in a block.", "Tx.wait"],
         ],
       },
       {
         label: "Blocked",
-        summary: "Wait for a click when the browser refuses the popup, then go on.",
+        summary:
+          "The browser refuses the window. One more click opens it, and the payment goes on.",
         demo: {
           api: "CoinbaseWallet.blocked → open",
           moves: [
-            ["test", ["window.open", "a click"], "Popup", "Blocked", true],
-            ["wait", "blocked.open", "Popup", "Open"],
-            ["Wallet", "eth_sendTransaction", "Tx", "0xa1…7e"],
+            ["test", ["window.open", "a click"], "Window", "Blocked", true],
+            ["wait", "PopupButton", "Window", "Open"],
+            ["Wallet", "0.001 ETH", "Payment", "0xa1…7e"],
           ],
         },
-        names: ["Refused", "Click", "Send"],
+        names: ["Refused", "Click", "Approve"],
         steps: [
+          ["Program", "The last click was too long ago for the browser.", "Popup blocked"],
           [
             "Program",
-            "The browser refuses a popup that comes too long after the click.",
-            "Popup blocked",
-          ],
-          [
-            "Program",
-            "`blocked` gives the request. The user clicks, and `open` runs.",
+            "`PopupButton` shows the request. The click on it runs `open`.",
             "blocked.open",
           ],
-          ["Wallet", "The user approves the same request in the popup.", "eth_sendTransaction"],
+          ["Wallet", "The person approves the same payment.", "eth_sendTransaction"],
+        ],
+      },
+      {
+        label: "Reloaded",
+        summary: "The page is reloaded while the window asks. It looks before it asks again.",
+        demo: {
+          api: "Tx.sendOnce, once more",
+          moves: [
+            ["Wallet", "0.001 ETH", "Answer", "none", true],
+            ["decode", "order-7", "Kept", "asked"],
+            ["test", ["asked", "a hash"], "This click", "Tx.Lost", true],
+            ["store", "forget", "Kept", "nothing"],
+          ],
+        },
+        names: ["Reload", "Read", "Stop", "Look"],
+        steps: [
+          [
+            "Wallet",
+            "The window stays, and the person can still approve. The page that asked is gone.",
+            "eth_sendTransaction",
+          ],
+          ["Program", "The next click finds that the wallet was asked for this order.", "order-7"],
+          ["Program", "It opens no window: the payment may be sent.", "Tx.Lost"],
+          [
+            "Program",
+            "The person looked, and it is not there: `forget` frees the order.",
+            "forget(order)",
+          ],
         ],
       },
     ],
@@ -712,19 +730,19 @@ export const guides = {
         label: "Two balances",
         summary: "Read the same account on Ethereum and Base in parallel.",
         demo: {
-          api: "Effect.all → balanceOf(me) × 2",
+          api: "Effect.all → balance × 2",
           moves: [
             ["pack", ["USDC · ETH", "USDC · Base"], "USDC", "2 reads"],
             ["both", "balanceOf + chainId", "Replies", "3 · 7"],
             ["test", ["1", "8453"], "Chain IDs", "Right"],
-            ["pack", ["3 USDC", "7 USDC"], "USDC", "[3, 7]"],
+            ["pack", ["ethereum: 3", "base: 7"], "USDC", "{ 3, 7 }"],
           ],
         },
         names: ["Group", "Read", "Chains", "Return"],
         steps: [
           [
             "Program",
-            "Run both `balanceOf(me)` reads together, one per USDC address.",
+            "Run both `balanceOf(owner)` reads together, one per USDC address.",
             "Two balanceOf reads",
           ],
           [
@@ -739,8 +757,8 @@ export const guides = {
           ],
           [
             "Program",
-            "`Effect.all` returns `[held, heldOnBase]` in input order.",
-            "[held, heldOnBase]",
+            "`Effect.all` gives both under the names it was given.",
+            "{ ethereum, base }",
           ],
         ],
       },
@@ -750,10 +768,10 @@ export const guides = {
         demo: {
           api: "Transport.on(base) → Tx.send",
           moves: [
-            ["store", "1000000n", "Target", "Base"],
+            ["store", "1500000n", "Target", "Base"],
             ["Wallet", "switch 1→8453", "Wallet", "Base"],
             ["Wallet", "eth_chainId", "Wallet", "8453"],
-            ["Wallet", "send 1 USDC", "Payment", "0x9f…1a"],
+            ["Wallet", "send 1.5 USDC", "Payment", "0x9f…1a"],
             ["Base", "0x9f…1a", "Payment", "Mined"],
           ],
         },
@@ -761,7 +779,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "`Transport.on(base)` targets the transfer of `1_000_000n` units.",
+            "`Transport.on(base)` targets the transfer of 1.5 USDC, `1_500_000n` units.",
             "Transport.on(base)",
           ],
           [
@@ -807,24 +825,24 @@ export const guides = {
     ],
   },
   "guides/ens-lookup": {
-    question: "How does the recipient field turn a name into an address?",
+    question: "How does the field turn a name into an account?",
     paths: [
       {
         label: "Mainnet",
         summary: "Resolve `vitalik.eth` through the ENS resolver on Ethereum.",
         demo: {
-          api: 'Ens.address("Vitalik.ETH")',
+          api: 'Ens.lookup("Vitalik.ETH")',
           moves: [
             ["decode", "Vitalik.ETH", "Name", "vitalik.eth"],
             ["Mainnet", "vitalik.eth", "Record", "0xd8dA…6045"],
-            ["decode", "0xd8dA…6045", "Found", "true"],
+            ["decode", "0xd8dA…6045", "Account", "vitalik.eth"],
           ],
         },
-        names: ["Name", "Resolve", "Address"],
+        names: ["Name", "Resolve", "Account"],
         steps: [
           [
             "Program",
-            "`Ens.address` normalises `Vitalik.ETH` to `vitalik.eth` locally.",
+            "`Ens.lookup` normalises `Vitalik.ETH` to `vitalik.eth` locally.",
             "vitalik.eth",
           ],
           [
@@ -834,8 +852,8 @@ export const guides = {
           ],
           [
             "Program",
-            "`recipient` unwraps `Option.some` and returns `{ found: true, address }`.",
-            "Address found",
+            "The account is that address, with the name that was typed.",
+            "Account found",
           ],
         ],
       },
@@ -843,12 +861,12 @@ export const guides = {
         label: "Gateway",
         summary: "Ask a gateway for an offchain record, then verify its answer onchain.",
         demo: {
-          api: 'Ens.address("jesse.base.eth")',
+          api: 'Ens.lookup("jesse.base.eth")',
           moves: [
             ["Node", "jesse.base.eth", "Lookup", "Offchain"],
             ["Gateway", "GET record", "Answer", "0xab…42"],
             ["Node", "verify 0xab…42", "Answer", "Verified"],
-            ["decode", "Verified", "Found", "true"],
+            ["decode", "Verified", "Account", "jesse.base.eth"],
           ],
         },
         names: ["Lookup", "Gateway", "Verify", "Address"],
@@ -879,11 +897,11 @@ export const guides = {
         label: "No record",
         summary: "Handle a name with no address record as an empty result.",
         demo: {
-          api: "Ens.address → Option.none()",
+          api: "Ens.lookup → Option.none()",
           moves: [
             ["Node", "addr(node)", "Record", "0x"],
             ["decode", "0x", "Option", "None"],
-            ["store", "None", "Found", "false"],
+            ["store", "None", "Shown", "No address"],
           ],
         },
         names: ["Empty", "Decode", "Return"],
@@ -891,14 +909,10 @@ export const guides = {
           ["Node", "The resolver returns an empty address record.", "Empty record"],
           [
             "Program",
-            "`Ens.address` succeeds with `Option.none()` rather than failing.",
+            "`Ens.lookup` succeeds with `Option.none()` rather than failing.",
             "Option.none()",
           ],
-          [
-            "Program",
-            "`recipient` returns `found: false` and “This name has no address”.",
-            "found: false",
-          ],
+          ["Program", "`profile` returns “This name has no address”.", "No address"],
         ],
       },
     ],
@@ -937,8 +951,8 @@ export const guides = {
           ],
           [
             "Program",
-            "Wait for each receipt outside the lock and return the 20 hashes.",
-            "20 hashes",
+            "Wait for each receipt outside the lock, and give a line for each payment.",
+            "20 lines",
           ],
         ],
       },
@@ -1205,7 +1219,7 @@ export const guides = {
         label: "Reconnect",
         summary: "Show the saved account while the browser checks it with the wallet.",
         demo: {
-          api: "Connection.layer → reconnect",
+          api: "Connection.page",
           moves: [
             ["decode", "cookie", "Address", "0xf39f…2266"],
             ["store", "0xf39f…2266", "Session", "Waiting"],
@@ -1247,11 +1261,11 @@ export const guides = {
         label: "Wallet missing",
         summary: "See what happens when the saved wallet never announces itself.",
         demo: {
-          api: "Connection.layer → reconnect",
+          api: "Connection.page",
           moves: [
             ["decode", "cookie", "Session", "Waiting"],
             ["wait", "2 s", "Wallet", "Missing", true],
-            ["store", '{"v":1}', "Session", "Offline"],
+            ["store", "Disconnected", "Session", "Offline"],
           ],
         },
         names: ["Restore", "Timeout", "Close"],
@@ -1268,7 +1282,7 @@ export const guides = {
           ],
           [
             "Program",
-            '`reconnect` settles on `Disconnected`. The cookie now holds `{"v":1}`.',
+            "The page shows `Not connected`. The cookie keeps the wallet, for the next visit.",
             "Disconnected",
           ],
         ],
@@ -1276,90 +1290,52 @@ export const guides = {
     ],
   },
   "guides/testing": {
-    question: "How does the test prove whether the payment went through?",
+    question: "How does the test know what the user agreed to?",
     paths: [
       {
-        label: "Approve",
-        summary: "Check that a 1 wei payment reaches Bob on a fresh test node.",
+        label: "Agree",
+        summary: "One ether goes from the wallet of the test to Bob.",
         demo: {
-          api: "TestWallet → pay(bob)",
+          api: "TestWallet → tip(bob)",
           moves: [
-            ["Anvil", "fund Alice", "Sender", "Alice"],
-            ["Wallet", "Bob · 1 wei", "Payment", "0x9f…1a"],
-            ["Anvil", "0x9f…1a", "Payment", "Mined"],
-            ["test", ["+1 wei", "+1 wei"], "Assert", "Passed"],
+            ["Anvil", "10,000 ETH", "Sender", "Alice"],
+            ["Wallet", "Bob · 1 ETH", "Tip", "0x9f…1a"],
+            ["Anvil", "0x9f…1a", "Tip", "Mined"],
+            ["test", ["10,001", "10,001"], "Assert", "Passed"],
           ],
         },
         names: ["Start", "Send", "Mine", "Assert"],
         steps: [
           [
             "Program",
-            "Start a fresh Anvil node and give `TestWallet` Alice’s account.",
-            "Fresh Anvil",
+            "Take a node as new, and give `TestWallet` the account of Alice.",
+            "Node as new",
           ],
           [
             "Wallet",
-            "Approve `pay(bob)` and forward `eth_sendTransaction` to Anvil.",
+            "`approve` says yes. The transaction goes to the node.",
             "eth_sendTransaction",
           ],
-          ["Node", "Mine the 1 wei payment and return a successful receipt.", "Mine 1 wei"],
-          [
-            "Program",
-            'Assert `"paid"` and check that Bob’s balance rose by 1 wei.',
-            "Assert balance",
-          ],
+          ["Node", "Mine it, and answer with its receipt.", "Mine 1 ether"],
+          ["Program", "Bob has 10,001 ether, and `tip` gave “Thank you”.", "Assert balance"],
         ],
       },
       {
         label: "Refuse",
-        summary: "Decline the same payment and verify that Alice’s nonce stays at zero.",
+        summary: "The user says no, and nothing reaches the node.",
         demo: {
           api: "TestWallet.make({ …, approve: … })",
           moves: [
             ["store", "false", "Approve", "false"],
-            ["Wallet", "Bob · 1 wei", "Error", "4001", true],
-            ["decode", "4001", "Error", "Refused"],
-            ["Anvil", "pending count", "Nonce", "0"],
+            ["Wallet", "Bob · 1 ETH", "Error", "4001", true],
+            ["decode", "4001", "Sentence", "Not sent"],
           ],
         },
-        names: ["Refuse", "Error", "Handle", "Assert"],
+        names: ["Refuse", "Error", "Say it"],
         steps: [
-          [
-            "Program",
-            "On a fresh node, give `TestWallet` an `approve` that answers `false`.",
-            "Refuse prompts",
-          ],
-          ["Wallet", "Return error `4001` without forwarding the transaction.", "Error 4001"],
-          ["Program", '`pay` catches `SignerRejected` and returns `"refused"`.', "SignerRejected"],
-          ["Node", "Alice’s pending transaction count is still zero.", "Pending count: 0"],
-        ],
-      },
-      {
-        label: "Reorg",
-        summary: "Replace the payment’s block and look up its receipt again.",
-        demo: {
-          api: "AnvilNode.reorg(1)",
-          moves: [
-            ["store", "0x9f…1a", "Receipt", "#105"],
-            ["Anvil", "rollback 1", "Height", "104"],
-            ["fork", ["104", "105a", "105b"], "Height", "105"],
-            ["Anvil", "0x9f…1a", "Receipt", "null"],
-          ],
-        },
-        names: ["Receipt", "Reorg", "Mine", "Check"],
-        steps: [
-          ["Program", "Keep the receipt of a payment in the latest block.", "Payment receipt"],
-          [
-            "Node",
-            "`AnvilNode.reorg(1)` rolls back that block and advances the clock.",
-            "AnvilNode.reorg(1)",
-          ],
-          ["Node", "Mine an empty block at the same height with a different hash.", "Empty block"],
-          [
-            "Program",
-            "Looking up the original transaction’s receipt now gives `null`.",
-            "Receipt: null",
-          ],
+          ["Program", "`approve` answers `false` to `eth_sendTransaction`.", "Refuse prompts"],
+          ["Wallet", "Answer `4001`. The transaction goes nowhere.", "Error 4001"],
+          ["Program", "`tip` catches `SignerRejected` and gives “Not sent”.", "SignerRejected"],
         ],
       },
     ],
@@ -1458,7 +1434,7 @@ export const guides = {
         demo: {
           api: "Tx.send(call, { capabilities })",
           moves: [
-            ["Wallet", "100 USDC + sponsor", "Payment", "Asked"],
+            ["Wallet", "40 USDC + sponsor", "Payment", "Asked"],
             ["Server", "Who pays the gas?", "Sponsor", "You"],
             ["Server", "Sign that you pay", "Sponsor", "Signed"],
             ["Wallet", "Confirm", "Payment", "Paid"],
@@ -1477,11 +1453,7 @@ export const guides = {
             "Once the gas is known, the paymaster signs that it pays.",
             "pm_getPaymasterData",
           ],
-          [
-            "Wallet",
-            "The person confirms. They pay 100 USDC, and no fee.",
-            "wallet_getCallsStatus",
-          ],
+          ["Wallet", "The person confirms. They pay 40 USDC, and no fee.", "wallet_getCallsStatus"],
         ],
       },
       {
@@ -1490,10 +1462,10 @@ export const guides = {
         demo: {
           api: "SmartAccount.sponsored → Tx.send",
           moves: [
-            ["pack", "transfer 100", "Operation", "1 call"],
+            ["pack", "transfer 40", "Operation", "1 call"],
             ["Paymaster", "Sign that you pay", "Sponsor", "Signed"],
             ["sign", "finger or face", "Operation", "Signed"],
-            ["Bundler", "Send the operation", "Payment", "100 USDC"],
+            ["Bundler", "Send the operation", "Payment", "40 USDC"],
           ],
         },
         names: ["Call", "Sponsor", "Owner", "Send"],
@@ -1509,7 +1481,7 @@ export const guides = {
         summary:
           "The wallet takes no paymaster and the account has no ETH: the page says it first.",
         demo: {
-          api: "way(payment, me)",
+          api: "way(me)",
           moves: [
             ["Wallet", "Capabilities?", "Paymaster", "None", true],
             ["Node", "Estimate the gas", "Needed", "0.00002 ETH"],
@@ -1929,93 +1901,65 @@ export const guides = {
     ],
   },
   "rpc/guides/wallets": {
-    question: "What does the provider receive when you sign in?",
+    question: "What does the wallet receive when a page asks what it may do?",
     paths: [
       {
-        label: "On OP Mainnet",
-        summary: "Sign in when the wallet is already on OP Mainnet.",
+        label: "Connected",
+        summary: "Ask a wallet that already shares an account with the page.",
         demo: {
-          api: "signIn → personal_sign",
+          api: "allowed → wallet_getPermissions",
           moves: [
-            ["Wallet", "accounts?", "Account", "0xf39f…2266"],
-            ["Wallet", "eth_chainId", "Chain", "0xa"],
-            ["pack", ["0x5369…65", "0xf39f…2266"], "Sign", "Ready"],
-            ["Wallet", "personal_sign", "Sign", "0xa3…1b"],
+            ["Wallet", "wallet_getPermissions", "Answer", "1 permission"],
+            ["decode", "parentCapability", "Allowed", "eth_accounts"],
           ],
         },
-        names: ["Accounts", "Chain", "Sign", "Return"],
+        names: ["Ask", "Read"],
         steps: [
-          [
-            "Wallet",
-            "`eth_requestAccounts` prompts for access and returns the chosen accounts.",
-            "eth_requestAccounts",
-          ],
-          ["Provider", "`eth_chainId` returns `0xa`, so no switch is needed.", "OP Mainnet: 0xa"],
-          [
-            "Program",
-            "`personal_sign` takes the bytes of “Sign in to Example”, then the account.",
-            "personal_sign",
-          ],
-          ["Wallet", "Return the signature. The app’s node receives no request.", "Signed message"],
-        ],
-      },
-      {
-        label: "Add the chain",
-        summary: "Add OP Mainnet to the wallet and switch to it before signing.",
-        demo: {
-          api: "signIn → wallet_addEthereumChain",
-          moves: [
-            ["Wallet", "eth_chainId", "Chain", "0x1"],
-            ["Wallet", "switch 0xa", "OP", "Unknown", true],
-            ["Wallet", "add OP", "OP", "Added"],
-            ["Wallet", "switch 0xa", "Chain", "0xa"],
-            ["Wallet", "personal_sign", "Signature", "0xa3…1b"],
-          ],
-        },
-        names: ["Mismatch", "Unknown", "Add", "Switch", "Sign"],
-        steps: [
-          [
-            "Wallet",
-            "After account access, `eth_chainId` reports another chain.",
-            "Different chain",
-          ],
-          ["Provider", "A switch to `0xa` fails with `UnrecognizedChain`.", "UnrecognizedChain"],
-          [
-            "Program",
-            "Call `wallet_addEthereumChain` with the OP Mainnet settings.",
-            "wallet_addEthereumChain",
-          ],
-          [
-            "Program",
-            "Ask `wallet_switchEthereumChain` again before requesting a signature.",
-            "Switch to 0xa",
-          ],
-          ["Wallet", "`personal_sign` returns the signature on approval.", "Signature returned"],
-        ],
-      },
-      {
-        label: "Decline",
-        summary: "Close the account prompt and end sign-in without a signature.",
-        demo: {
-          api: "signIn → UserRejectedRequest",
-          moves: [
-            ["Wallet", "accounts?", "Reply", "4001", true],
-            ["decode", "4001", "Error", "Rejected", true],
-            ["store", "Rejected", "Account", "undefined"],
-          ],
-        },
-        names: ["Cancel", "Reject", "Recover"],
-        steps: [
-          ["Wallet", "The user closes the account prompt.", "Prompt closed"],
           [
             "Provider",
-            "Error `4001` becomes an `RpcError` with reason `UserRejectedRequest`.",
-            "UserRejectedRequest",
+            "`request` gets `wallet_getPermissions`. No prompt opens.",
+            "wallet_getPermissions",
           ],
           [
             "Program",
-            "`signIn` returns `undefined` without switching chains or signing.",
-            "Return undefined",
+            "`parentCapability` names the method that the page may call.",
+            "eth_accounts",
+          ],
+        ],
+      },
+      {
+        label: "Not connected",
+        summary: "Ask a wallet that has not met the page yet.",
+        demo: {
+          api: "allowed → wallet_getPermissions",
+          moves: [
+            ["Wallet", "wallet_getPermissions", "Answer", "[]"],
+            ["decode", "[]", "Allowed", "none"],
+          ],
+        },
+        names: ["Ask", "Read"],
+        steps: [
+          ["Provider", "The wallet answers an empty list.", "wallet_getPermissions"],
+          ["Program", "The page may do nothing yet, and that is no failure.", "Empty list"],
+        ],
+      },
+      {
+        label: "No such method",
+        summary: "Ask a wallet that does not have the method.",
+        demo: {
+          api: "allowed → UnsupportedMethod",
+          moves: [
+            ["Wallet", "wallet_getPermissions", "Reply", "4200", true],
+            ["decode", "4200", "Error", "Unsupported", true],
+          ],
+        },
+        names: ["Ask", "Fail"],
+        steps: [
+          ["Wallet", "The wallet refuses with the code `4200`.", "4200"],
+          [
+            "Program",
+            "The code becomes an `RpcError` with the reason `UnsupportedMethod`.",
+            "UnsupportedMethod",
           ],
         ],
       },
@@ -2111,19 +2055,19 @@ export const guides = {
     ],
   },
   "guides/your-own-account": {
-    question: "How does a second key spend from an account, and stop at a limit?",
+    question: "What does a contract of your own change in a transaction?",
     paths: [
       {
-        label: "The owner allows it",
-        summary: "One transaction: the account runs the contract, and the bot has a limit.",
+        label: "The first deposit",
+        summary: "One transaction: the account runs your contract, approves and deposits.",
         demo: {
-          api: "Tx.send([limit, ether for gas])",
+          api: "Tx.send([approve, deposit])",
           moves: [
             ["Node", "code of account", "Account", "0x"],
-            ["pack", ["limit 100 USDC", "0.01 ETH"], "Batch", "execute"],
+            ["pack", ["approve", "deposit"], "Batch", "execute"],
             ["Node", "run both calls", "Batch", "Both pass"],
-            ["sign", ["BotAccount", "nonce 8"], "Batch", "Authorized"],
-            ["Node", "0x04…, nonce 7", "Account", "0xef0100ef58…"],
+            ["sign", ["MyAccount", "nonce 8"], "Batch", "Authorized"],
+            ["Node", "0x04…, nonce 7", "Account", "0xef010015b5…"],
           ],
         },
         names: ["Code", "Encode", "Estimate", "Sign", "Send"],
@@ -2136,20 +2080,44 @@ export const guides = {
             "Sign the authorization for your contract, then the transaction.",
             "2 signatures",
           ],
+          ["Node", "Delegate, approve and deposit, in one transaction.", "Type eip7702"],
+        ],
+      },
+      {
+        label: "With a paymaster",
+        summary: "The same two calls, from an account that holds no ether.",
+        demo: {
+          api: "SmartAccount.sponsored → Tx.send",
+          moves: [
+            ["pack", ["approve", "deposit"], "Operation", "execute"],
+            ["Paymaster", "Sign that you pay", "Sponsor", "Signed"],
+            ["sign", ["MyAccount", "operation"], "Operation", "Signed"],
+            ["Bundler", "Send the operation", "Account", "Deposited"],
+          ],
+        },
+        names: ["Encode", "Sponsor", "Sign", "Send"],
+        steps: [
+          ["Program", "Write both calls with the same `execute`.", "execute"],
+          ["Service", "The paymaster signs that it pays for this one.", "pm_getPaymasterData"],
           [
-            "Node",
-            "Delegate, set the limit and give the bot ether, in one transaction.",
-            "Type eip7702",
+            "Signer",
+            "Sign the operation, and the first time the authorization for your contract.",
+            "PRIVATE_KEY",
+          ],
+          [
+            "Service",
+            "The bundler puts it in a block. `validateUserOp` of your contract checks the key.",
+            "eth_sendUserOperation",
           ],
         ],
       },
       {
         label: "The bot pays",
-        summary: "A transaction of the bot, which moves tokens of the owner.",
+        summary: "A transaction of the bot, which moves tokens of the owner up to a limit.",
         demo: {
           api: "BotAccount(owner).spend(USDC, shop, 5 USDC)",
           moves: [
-            ["Node", "code of owner", "Owner", "0xef0100ef58…"],
+            ["Node", "code of owner", "Owner", "0xef0100…"],
             ["Node", "spend, as the bot", "Limit", "5 ≤ 100"],
             ["sign", ["bot’s key", "nonce 0"], "Payment", "Signed"],
             ["Node", "0x02…", "Limit", "95 left"],
@@ -2158,31 +2126,13 @@ export const guides = {
         names: ["Code", "Check", "Sign", "Pay"],
         steps: [
           ["Node", "Say that the owner still runs a contract.", "eth_getCode"],
-          ["Node", "Run `spend` as the bot: 5 USDC is under the limit.", "eth_estimateGas"],
+          [
+            "Node",
+            "Run `spend` as the bot. Over the limit it reverts, and nothing is sent.",
+            "eth_estimateGas",
+          ],
           ["Signer", "Sign with the key of the bot. The owner signs nothing.", "1 signature"],
           ["Node", "Move 5 USDC from the owner to the shop, and count them.", "Transfer"],
-        ],
-      },
-      {
-        label: "Over the limit",
-        summary: "The contract says no before anything is signed.",
-        demo: {
-          api: "BotAccount(owner).spend(USDC, shop, 200 USDC)",
-          moves: [
-            ["Node", "code of owner", "Owner", "0xef0100ef58…"],
-            ["Node", "spend, as the bot", "Revert", "OverTheLimit"],
-            ["test", ["200 USDC", "95 left"], "Payment", "Refused", true],
-          ],
-        },
-        names: ["Code", "Check", "Refuse"],
-        steps: [
-          ["Node", "Say that the owner still runs a contract.", "eth_getCode"],
-          ["Node", "Run `spend` as the bot. It reverts.", "OverTheLimit(left)"],
-          [
-            "Program",
-            "Give the reason, with what is left for today. Nothing was sent.",
-            "TxReverted",
-          ],
         ],
       },
     ],

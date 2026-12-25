@@ -1,169 +1,169 @@
 ---
-title: Put WalletConnect in a wallet picker
-description: WalletConnect is one more entry of the list, beside the wallets of the browser. The page has one thing more to draw, the QR code.
+title: Put a phone in your wallet picker
+description: One list for the wallets of the browser and the wallet on a phone. Your page draws the QR code, and shows what the phone answers.
 ---
 
 import { Files } from '~/components/docs';
 
-The picker of [Connect a wallet](/guides/wallet-selection/) lists WalletConnect beside the wallets of the
-browser. You need the project id and the QR code library of [Show a QR code](/walletconnect/guides/connect/).
+For the page of an app: the user picks a wallet of their browser, or scans a code with their phone. You need the page
+of [Connect a wallet](/guides/wallet-selection/), and a project id, free on
+[dashboard.reown.com](https://dashboard.reown.com). Allow the address of your site there.
 
-## In a wallet picker
+```sh
+npm install @ethect/walletconnect@alpha qrcode.react
+```
 
-[`WalletConnect.wallets`](/walletconnect/wallets/) puts WalletConnect in the list, next to the
-wallets of the browser. The picker of [Let the user pick a wallet](/guides/wallet-selection/) works
-as it is. The page has one thing more to draw: the code.
+`qrcode.react` draws the code. ethect gives its text, so any other library will do.
 
-<Files>
-```tsx title="ethect.tsx"
-import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
+## 1. Define
+
+What the phone shows of your app, and where its session is kept:
+
+```ts title="walletconnect.ts"
+import { Layer } from "effect";
+import { Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
-const WalletConnectLive = WalletConnect.layer({
+export const Phone = WalletConnect.layer({
   projectId: "…",
   metadata: {
     name: "Example",
     description: "An example",
-    url: "https://example.com",
+    url: "https://example.com", // the address of your site
     icons: ["https://example.com/icon.png"],
   },
-  chains: [mainnet, base],
-}).pipe(Layer.provide(Wallets.storage));
-
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  // The wallets of the browser first, then WalletConnect.
-  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
-  Layer.provideMerge(WalletConnectLive),
-  Layer.provideMerge(Transport.layer(mainnet)),
+  chains: [mainnet],
+}).pipe(
+  Layer.provide(Wallets.storage), // the `localStorage` of the page
 );
-type Services = Layer.Success<typeof App>;
-
-export const runtime = ManagedRuntime.make(App);
-
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-  runtime.runPromiseExit(effect);
-
-export function useStream<A>(
-  stream: Stream.Stream<A, never, Services>,
-  initial: A,
-): A {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const fiber = runtime.runFork(
-      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
-    );
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
-  }, [stream]);
-  return value;
-}
-
-export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) =>
-  useStream(Connection.changes, initial);
 ```
+
+## 2. Write the program
+
+There is a code from the click until the phone answers. It takes a moment to make, since the relay must have it before
+a phone can scan it:
+
 ```tsx title="ScanCode.tsx"
 import { Option } from "effect";
-import type { ReactNode } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { WalletConnect } from "@ethect/walletconnect";
-import { run, useStream } from "./ethect";
-
-// The one of `qrcode.react`, or any component that draws a QR code.
-declare const QRCodeSVG: (props: { value: string; size?: number }) => ReactNode;
+import { run, useConnection, useStream } from "./ethect";
 
 export function ScanCode() {
   const code = useStream(WalletConnect.code, Option.none());
-  // no code is waiting: approved, refused, or closed
-  if (Option.isNone(code)) return null;
+  const connection = useConnection();
+  if (connection._tag !== "Connecting") return null;
+  if (connection.wallet !== WalletConnect.id) return null;
+  if (Option.isNone(code)) return <p>One moment…</p>;
   const { uri, cancel } = code.value;
   return (
     <dialog open>
       <QRCodeSVG value={uri} size={256} />
+      <p>Scan this with the wallet on your phone</p>
       <button onClick={() => void run(cancel)}>Close</button>
     </dialog>
   );
 }
 ```
+
+## 3. Wire it
+
+`app.ts` takes the place of the one you have. The code goes beside the picker, which stays as it is:
+
+<Files>
+```ts title="app.ts"
+import { Layer } from "effect";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Phone } from "./walletconnect";
+
+export const App = Connection.page({
+  wallets: Wallets.all([Wallets.browser, WalletConnect.wallets]),
+}).pipe(
+  Layer.provideMerge(Phone),
+  Layer.provideMerge(Transport.layer(mainnet)),
+);
+```
+```tsx title="Wallets.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
+import { ScanCode } from "./ScanCode";
+import { WalletPicker } from "./WalletPicker";
+
+/** Render it where the picker is today. */
+export function Wallets() {
+  return (
+    <>
+      <WalletPicker />
+      <ScanCode />
+    </>
+  );
+}
+```
 </Files>
 
-A click runs `Connection.connect(wallet)`, as for any wallet. `ScanCode` shows the code while the
-wallet is waited for, and goes away by itself.
+The rest of your page is the same with a phone, which asks the user each time.
 
-| The user | `Connection.connect` | Your page shows |
-| --- | --- | --- |
-| clicks WalletConnect | waits | "Preparing the code…", for 10 seconds at most, then the code |
-| approves on the phone | succeeds: `connected` | the account |
-| refuses on the phone | fails with `SignerRejected` | "You refused the connection", and the list again |
-| closes the dialog, which runs `cancel` | is interrupted: nothing failed | what it showed before the click |
-| picks another wallet | is interrupted | the prompt of that wallet. The code goes away by itself |
-| does nothing for five minutes | fails with `SignerError` | "The code is too old", and a button for a new one |
+## Run it
 
-Once connected, each signature is asked on the phone:
+Click WalletConnect and scan the code. After a yes on the phone, the page shows the account.
 
-| The user | The call | Your page shows |
-| --- | --- | --- |
-| is asked to sign | waits | "Confirm on your phone" |
-| refuses to sign | fails with `SignerRejected` | "You refused", and the button again |
-| does not answer for 15 minutes | fails with `SignerError` | "No answer from your phone. Look in your wallet: it may have it already" |
+| The user | Your page shows |
+| --- | --- |
+| says no on the phone | the list, as before the click |
+| closes the code | the same. Nothing failed |
+| clicks another wallet | the prompt of that wallet. The code goes away |
+| lets five minutes go by | "No wallet approved in the 300 seconds this code lasts: show a new one". A click shows a new code |
+| comes back tomorrow | the account, with no code |
+| disconnects | the list. The phone is told |
 
-:::caution[No answer does not mean that nothing was sent]
-The wallet may have signed and sent, and its answer may be the only thing that was lost. Never offer to
-pay again before the user has looked in the wallet. A failure that says "nothing was sent" is certain.
-:::
+## Variations
 
-[`Connection.disconnect`](/reference/connection/connect/#disconnect) ends the session on both sides:
-the phone is told.
-
-While there is a session, the entry of the list has the name and the icon of the wallet on the phone,
-such as "MetaMask". Its `id` stays `"walletConnect"`.
+**The name of their wallet.** Once connected, the entry of the list has the name and the icon of the phone's wallet:
 
 ```tsx
 import type { Connection } from "@ethect/core";
 import { useWallets } from "./ethect";
 
-export function Connected({
-  connection,
-}: {
-  connection: Connection.Connected;
-}) {
-  const wallet = useWallets().find(({ id }) => id === connection.wallet);
-  const [account] = connection.accounts;
-  return (
-    <p>
-      {account} with {wallet?.name}
-    </p>
-  );
+export function Confirm({ of }: { of: Connection.Connected }) {
+  const wallet = useWallets().find(({ id }) => id === of.wallet);
+  return <p>Confirm in {wallet?.name}</p>; // "Confirm in MetaMask"
 }
 ```
 
-## When it fails
+**The relay is away.** App and phone talk through a server, the relay. Say when it cannot be reached:
 
-`Connection`, `Signer` and `Tx` fail with a `SignerError`, as with any wallet.
-[`WalletConnect.reasonOf`](/walletconnect/#reasonof) reads the reason out of it: no answer, offline, or a
-wrong project id.
+```tsx title="Offline.tsx"
+import { Stream } from "effect";
+import { Relay } from "@ethect/walletconnect/relay";
+import { useStream } from "./ethect";
 
-```ts
-import { Effect, Option } from "effect";
-import { Connection, type Wallets } from "@ethect/core";
-import { WalletConnect } from "@ethect/walletconnect";
+const isAway = Stream.map(Relay.state, ({ _tag }) => _tag === "Away");
 
-const connect = (wallet: Wallets.Wallet) =>
-  Connection.connect(wallet).pipe(
-    Effect.catchTag("SignerError", (error) => {
-      const reason = Option.getOrUndefined(WalletConnect.reasonOf(error));
-      switch (reason?._tag) {
-        case "NoAnswer":
-          return Effect.succeed("The code is too old: show a new one");
-        case "Unreachable":
-          return Effect.succeed("You are offline. Nothing was sent");
-        case "ProjectId":
-          return Effect.succeed("WalletConnect is not set up for this site");
-        default:
-          return Effect.succeed(error.message);
-      }
-    }),
+export const Offline = () =>
+  useStream(isAway, false) && (
+    <p>WalletConnect cannot be reached. Trying again…</p>
   );
 ```
+
+**The page is open on the phone.** It cannot scan its own screen: show
+[a link in place of the code](/walletconnect/guides/connect/#variations).
+
+## When it fails
+
+`WalletPicker` shows the `message` of each failure. These are the ones a phone adds:
+
+| Reason | What happened | What to do |
+| --- | --- | --- |
+| `NoAnswer`, as they connect | nobody scanned the code in time | they click again |
+| `NoAnswer`, as they pay | the phone did not say whether it sent | they look in their wallet before they pay again |
+| `Unreachable` | the user is offline, or the relay is. Nothing was sent | they try again |
+| `ProjectId` | the id is wrong, or your site is not allowed on it | fix it on the dashboard |
+
+[`WalletConnect.reasonOf`](/walletconnect/#reasonof) reads the reason, for a sentence of your own.
+
+## Next
+
+- [Sessions](/walletconnect/guides/sessions/): a phone that is off, a session that ended, several tabs
+- [Sign in](/guides/sign-in/): prove to your server whose account it is
+- [Test dapp](https://github.com/maxencerb/ethect/tree/main/examples/connect): this page, with every kind of wallet

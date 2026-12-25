@@ -40,7 +40,7 @@ below leave the transport out.
 :::caution[It does not price a smart account]
 The number is that of a transaction signed by a key. The operation of a
 [smart account](/guides/smart-accounts/) takes more gas, and somebody else may pay for it:
-[show what it costs](/guides/smart-accounts/#show-what-it-costs) another way.
+[show what it costs](/reference/erc4337/user-operation/prepare/) another way.
 :::
 
 ### What the number leaves out
@@ -91,7 +91,7 @@ const sendUnder = (call: Call.Call<unknown, unknown>, limit: bigint) =>
   });
 ```
 
-The send then estimates nothing. [Amounts](/guides/amounts/#send-everything) sends all an
+The send then estimates nothing. [Amounts](/guides/amounts/#variations) sends all an
 account has.
 
 ### The gas limit alone
@@ -224,7 +224,15 @@ a function that only reads does not compile.
 - **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
   the first account of the signer, as for [`Tx.send`](/reference/tx/send/)
 
-The sender of every call. With this key, the program needs no signer.
+The sender of every call. With this key, the program needs no signer. One that may be `undefined`, for
+a visitor with no wallet, still needs it: the type (`Tx.Given`) says so. Choose who that is first:
+
+```ts
+import { Address, Tx } from "@ethect/core";
+
+const priceFor = (call: Tx.Sendable, visitor?: Address.Address) =>
+  Tx.estimate(call, { from: visitor ?? Address.zero });
+```
 
 ### options.fields (optional)
 

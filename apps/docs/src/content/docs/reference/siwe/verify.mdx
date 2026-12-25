@@ -117,6 +117,26 @@ one host of the list signs in to all of them. A preview, or `localhost`, has a s
 Expect one `chainId`, whatever chain the user is on. Or keep `chainId` beside `address` in every session, and
 compare both: at the same address, a contract of another chain can be somebody else's.
 
+A server that reads [several chains](/reference/transport/chains/) asks the node of the chain the message names:
+
+```ts title="verify.ts"
+import { Effect } from "effect";
+import { Transport } from "@ethect/core";
+import { Siwe } from "@ethect/core/siwe";
+
+export const verify = (signed: Siwe.Signed, domain: string) =>
+  Effect.gen(function* () {
+    const { chainId } = yield* Siwe.parse(signed.message);
+    return yield* Siwe.verify(signed, { domain }).pipe(Transport.on(chainId));
+  }).pipe(
+    // a chain this server does not read:
+    // the message is refused, and the server is fine
+    Effect.catchTag("TransportUnknownChain", ({ message }) =>
+      Effect.fail(new Siwe.Malformed({ field: "chainId", message })),
+    ),
+  );
+```
+
 ## Returns
 
 `Effect<Siwe.Message, Siwe.Malformed | Siwe.Refused | Siwe.NoncesError | Transport.Error, Siwe.Nonces | Transport.Transport>`
@@ -190,7 +210,7 @@ Some wallets go on writing it once the account is there. They are refused too.
   message names.
 - **A contract account is asked on its own chain.** Deployed (ERC-1271) or not yet (ERC-6492).
   When the transport is on another chain than the message, it is refused with `Chain`. See
-  [accounts that are contracts](/guides/sign-in/#accounts-that-are-contracts).
+  [several chains](#several-chains).
 - **A contract that is deployed is asked as it is.** A signature of ERC-6492 holds a call that deploys
   the account, and its sender chose that call. It runs only when nothing is at the address yet: run
   first on an account that is there, it could change who owns it for the length of the check.

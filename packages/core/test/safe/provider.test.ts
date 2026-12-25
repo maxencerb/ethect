@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { encodeAbiParameters } from "viem";
 import * as Message from "../../src/crypto/Message.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { Address, Hash, Hex, type Signer } from "../../src/index.ts";
@@ -12,6 +13,7 @@ import { hash as messageHash } from "../../src/safe/message.ts";
 import type { Safe } from "../../src/safe.ts";
 import * as RpcError from "../../src/errors/RpcError.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import { bob } from "../signer/wallet/scripted.ts";
 import { around, type Executed, history, Refusal, type Script, SITE, turn } from "./around.ts";
 
@@ -102,7 +104,17 @@ const named = { safeAddress: account, chainId: 1, version: "1.4.1" };
 
 /** The provider, over a page that answers as the script says. A request gives what it rejects with. */
 const opened = Effect.fnUntraced(function* (script: Script = {}) {
-  const page = around(SITE, { getSafeInfo: () => named, rpcCall: deployed, ...script });
+  const { getTxBySafeTxHash } = script;
+  const page = around(SITE, {
+    getSafeInfo: () => named,
+    rpcCall: deployed,
+    ...script,
+    // the one that took the nonce of the transaction has a record too
+    ...(getTxBySafeTxHash && {
+      getTxBySafeTxHash: (params) =>
+        params.safeTxHash === ID ? getTxBySafeTxHash(params) : details("SUCCESS", HASH),
+    }),
+  });
   const app = yield* make(page);
   yield* turn;
   const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
@@ -111,9 +123,14 @@ const opened = Effect.fnUntraced(function* (script: Script = {}) {
       try: () => provider.request({ method, params }),
       catch: (error) => error as Error & { readonly code: number; readonly data?: unknown },
     });
-  /** What the page around was asked, by method, with the params. */
+  /** What the page around was asked, by method, with the params. Of the records, that of ID. */
   const asked = (method: string) =>
-    page.sent.filter((question) => question.method === method).map(({ params }) => params);
+    page.sent
+      .filter((question) => question.method === method)
+      .map(({ params }) => params)
+      .filter(
+        (params) => method !== "getTxBySafeTxHash" || Object.is((params as any).safeTxHash, ID),
+      );
   return { asked, page, provider, request };
 });
 
@@ -396,11 +413,67 @@ describe("the provider of a Safe", () => {
           assert.deepStrictEqual(error.data, { sent: false });
         }
       }
-      assert.deepStrictEqual(page.asked(), []);
+      // its node was asked whether the Safe has code, and no owner was
+      assert.deepStrictEqual(new Set(page.asked()), new Set(["rpcCall"]));
       // the user is back
       shown = named;
       assert.strictEqual(yield* request("eth_sendTransaction", { to }), ID);
       assert.strictEqual(asked("sendTransactions").length, 1);
+    }),
+  );
+
+  it.effect("asks which Safe is around last, right before a prompt", () =>
+    Effect.gen(function* () {
+      let shown = named;
+      const page = around(SITE, {
+        getSafeInfo: () => shown,
+        sendTransactions: () => ({ safeTxHash: ID }),
+      });
+      const app = yield* make(page);
+      yield* turn;
+      const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
+      const paying = yield* Effect.forkChild(
+        Effect.flip(
+          Effect.tryPromise({
+            try: () => provider.request({ method: "wallet_sendCalls", params: [batch()] }),
+            catch: (error) => error as { readonly code: number },
+          }),
+        ),
+      );
+      yield* turn;
+      // the node of Safe{Wallet} takes its time to say that the Safe has code, and its user goes away
+      shown = { ...named, safeAddress: to };
+      page.answer("rpcCall", "0x6001");
+      assert.strictEqual((yield* Fiber.join(paying)).code, 4100);
+      assert.deepStrictEqual(page.asked(), ["rpcCall"]);
+    }),
+  );
+
+  // a signer reads there that a payment was not sent: without it, it may be in a block
+  it.effect("says that nothing was sent when it cannot tell which Safe is around", () =>
+    Effect.gen(function* () {
+      let shown: object | undefined = named;
+      const { request } = yield* opened({
+        getSafeInfo: () => {
+          if (shown === undefined) throw new Refusal("Request failed");
+          return shown;
+        },
+      });
+      shown = undefined;
+      const refused = yield* Effect.flip(request("wallet_sendCalls", batch()));
+      assert.deepStrictEqual([refused.code, refused.data], [-32603, { sent: false }]);
+
+      // in no Safe at all
+      const app = yield* make(around(), { timeout: "2 seconds" });
+      yield* TestClock.adjust("2 seconds");
+      const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
+      const outside = yield* Effect.flip(
+        Effect.tryPromise({
+          try: () => provider.request({ method: "wallet_sendCalls", params: [batch()] }),
+          catch: (error) => error as { readonly code: number; readonly data?: unknown },
+        }),
+      );
+      assert.deepStrictEqual([outside.code, outside.data], [4900, { sent: false }]);
     }),
   );
 
@@ -596,6 +669,27 @@ describe("the provider of a Safe", () => {
         assert.isBelow(asked("getTxBySafeTxHash").length - before, 20);
       }),
     );
+
+    for (const [to, skew] of ways) {
+      it.effect(`for ten minutes too when the date of the machine is set ${to}`, () =>
+        Effect.gen(function* () {
+          const date = yield* dateSet;
+          const { request } = yield* opened({
+            getTxBySafeTxHash: () => {
+              throw new Refusal("Request failed");
+            },
+          }).pipe(date.provide);
+          const failed = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
+          yield* minutes(1);
+          yield* date.by(skew);
+          yield* minutes(8);
+          assert.isUndefined(failed.pollUnsafe(), "after 9 minutes");
+          yield* minutes(2);
+          assert.isDefined(failed.pollUnsafe(), "after 11 minutes");
+          assert.strictEqual((yield* Fiber.join(failed)).code, -32603);
+        }),
+      );
+    }
   });
 
   describe("signs", () => {
@@ -659,6 +753,36 @@ describe("the provider of a Safe", () => {
         const error = yield* Effect.flip(request(...personalSign));
         assert.strictEqual(error.code, -32603);
         assert.include(error.message, "another message");
+      }),
+    );
+
+    it.effect("as the version of the Safe has it, asked of the Safe when the page gives none", () =>
+      Effect.gen(function* () {
+        const digest = Result.getOrThrow(Message.digest(text));
+        const old = messageHash({ ...safe, version: "1.1.1" }, digest);
+        const signing = Effect.fnUntraced(function* (VERSION: unknown) {
+          const page = around(SITE, {
+            getSafeInfo: () => ({ safeAddress: account, chainId: 1 }),
+            rpcCall: node({ ...chain, eth_call: VERSION }),
+            signMessage: () => ({ messageHash: old, signature: SIGNATURE }),
+          });
+          const app = yield* make(page);
+          yield* turn;
+          const { version: _version, ...unsaid } = safe;
+          const provider = yield* Effect.provideService(Provider.make(unsaid), SafeApp, app);
+          const [method, ...params] = personalSign;
+          const signature = Effect.tryPromise({
+            try: () => provider.request({ method, params }),
+            catch: (error) => error as { readonly code: number },
+          });
+          return { page, signature };
+        });
+        const { signature } = yield* signing(encodeAbiParameters([{ type: "string" }], ["1.1.1"]));
+        assert.strictEqual(yield* signature, SIGNATURE);
+        // when nobody says it, the owner is not asked for what could not be checked
+        const { page, signature: none } = yield* signing("0x");
+        assert.strictEqual((yield* Effect.flip(none)).code, -32603);
+        assert.notInclude(page.asked(), "signMessage");
       }),
     );
 

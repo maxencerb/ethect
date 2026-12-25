@@ -1,11 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { Context, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from "effect";
+import { Clock, Context, Effect, Exit, Fiber, Latch, Layer, Option, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
 import { start, store } from "../harness/app.ts";
 import { requested, until as listed } from "../harness/ask.ts";
+import { drowsy } from "../harness/clock.ts";
 import * as Page from "../harness/page.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
@@ -545,6 +546,437 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  describe("a tab that wakes, and that waited for its message to be sent", () => {
+    /** A tab that is stopped as it waits. Another one is first, and says what a test has it say. */
+    const waking = (more: Partial<Relay.Outgoing>, sleeps: Effect.Effect<void>) =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const own = yield* tab(over(live, yield* store));
+        const id = yield* own.relay.id;
+        yield* stopped(id);
+        const channel = yield* Effect.acquireRelease(
+          Effect.sync(() => new BroadcastChannel(nameOf(id))),
+          (channel) => Effect.sync(() => channel.close()),
+        );
+        const asked: Array<{ readonly from: string; readonly call: number }> = [];
+        const say = (word: object) => {
+          const { call, from: to } = asked[0]!;
+          channel.postMessage({ to, call, by: "first", state: { _tag: "Connected" }, ...word });
+        };
+        channel.onmessage = ({ data }) => {
+          if (data._tag !== "Ask" || data.ask._tag !== "Publish") return;
+          asked.push(data);
+          say({ _tag: "Heard" });
+        };
+        const page = yield* Page.install;
+        const { relay } = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(own.relay)));
+        const publishing = yield* Effect.forkChild(
+          Effect.exit(relay.publish({ ...message("pay"), ...more })),
+        );
+        yield* until(() => asked.length === 1);
+        page.dispatch("pagehide");
+        yield* sleeps;
+        page.dispatch("pageshow");
+        yield* pause;
+        return { asked, publishing, say };
+      });
+
+    it.effect("does not have it sent once its time is over", () =>
+      drowsy((sleep) =>
+        Effect.gen(function* () {
+          const { asked, publishing } = yield* waking(
+            { until: LiveRelay.START + 60_000 },
+            Effect.sync(() => sleep(120_000)),
+          );
+          assert.lengthOf(asked, 1);
+          // the first time it was asked, the other tab may have done it
+          const error = yield* Effect.flip(Effect.flatten(Fiber.join(publishing)));
+          assert.strictEqual(error.reason._tag, "Unconfirmed");
+        }),
+      ),
+    );
+
+    it.effect("does not take what was said of it before for the end of it: it asked again", () =>
+      Effect.gen(function* () {
+        const { asked, publishing, say } = yield* waking({}, pause);
+        assert.lengthOf(asked, 2);
+        const why = { reason: { _tag: "Unreachable" }, message: "Nothing was sent" };
+        say({ _tag: "Done", why });
+        yield* pause;
+        assert.isUndefined(publishing.pollUnsafe());
+        say({ _tag: "Done" });
+        assert.isTrue(Exit.isSuccess(yield* Fiber.join(publishing)));
+      }),
+    );
+  });
+
+  describe("a payment under way, and a tab that is stopped", () => {
+    /** The tab that pays has the socket, or another one has it. */
+    const paying = (stops: "the only tab" | "the first tab" | "the one that pays") =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const layer = Relay.acrossTabs(over(live, yield* store));
+        const pages = [];
+        const tabs = [];
+        for (let left = stops === "the only tab" ? 1 : 2; left > 0; left--) {
+          // the pages are two, and each hears of itself alone
+          pages.push(yield* Page.install);
+          tabs.push(yield* tab(layer));
+          yield* listening(tabs.at(-1)!.relay, "0b".repeat(32));
+        }
+        yield* pass(6);
+        const { relay } = tabs.at(-1)!;
+        const pay = Effect.forkChild(Effect.exit(relay.publish(message("pay"))), {
+          startImmediately: true,
+        });
+        return { live, pay, page: stops === "the first tab" ? pages[0]! : pages.at(-1)! };
+      });
+
+    for (const stops of ["the only tab", "the first tab", "the one that pays"] as const) {
+      for (const [asleep, awake] of [
+        ["freeze", "resume"],
+        ["pagehide", "pageshow"],
+      ] as const) {
+        /** With no network for as long as a call waits, and longer. Then there is one. */
+        const isSentLater = (
+          live: LiveRelay.LiveRelay,
+          waiting: Fiber.Fiber<Exit.Exit<void, Relay.Error>>,
+          page: { dispatch: (event: string) => boolean },
+        ) =>
+          Effect.gen(function* () {
+            live.unreachable = true;
+            live.drop();
+            yield* pause;
+            page.dispatch(awake);
+            yield* pass(45);
+            assert.isUndefined(waiting.pollUnsafe());
+            live.unreachable = false;
+            yield* pass(12);
+            assert.deepStrictEqual(waiting.pollUnsafe(), Exit.succeed(Exit.void));
+          });
+
+        it.effect(`${stops}, ${asleep}, in the instant it was asked for`, () =>
+          Effect.gen(function* () {
+            const { live, page, pay } = yield* paying(stops);
+            const waiting = yield* pay;
+            page.dispatch(asleep);
+            yield* isSentLater(live, waiting, page);
+            assert.isAtLeast(live.unread(topic), 1);
+          }),
+        );
+
+        it.effect(`${stops}, ${asleep}, before a socket took it: it is sent once`, () =>
+          Effect.gen(function* () {
+            const { live, page, pay } = yield* paying(stops);
+            live.unreachable = true;
+            live.drop();
+            const waiting = yield* pay;
+            yield* pause;
+            page.dispatch(asleep);
+            yield* isSentLater(live, waiting, page);
+            assert.strictEqual(live.unread(topic), 1);
+          }),
+        );
+
+        it.effect(`${stops}, ${asleep}, once a socket took it, and before the answer`, () =>
+          Effect.gen(function* () {
+            const { live, page, pay } = yield* paying(stops);
+            live.unanswered.add("irn_publish");
+            const waiting = yield* pay;
+            yield* until(() => live.unread(topic) === 1);
+            live.unanswered.clear();
+            page.dispatch(asleep);
+            yield* isSentLater(live, waiting, page);
+          }),
+        );
+
+        it.effect(`${stops}, ${asleep}, after the answer: it is not sent again`, () =>
+          Effect.gen(function* () {
+            const { live, page, pay } = yield* paying(stops);
+            assert.isTrue(Exit.isSuccess(yield* Fiber.join(yield* pay)));
+            page.dispatch(asleep);
+            yield* pause;
+            page.dispatch(awake);
+            yield* pass(12);
+            assert.strictEqual(live.unread(topic), 1);
+          }),
+        );
+      }
+    }
+  });
+
+  /** A tab of an older version of the page, or one of a test: it says what it is told to say. */
+  const speaking = (name: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const channel = new BroadcastChannel(name);
+        const said: Array<any> = [];
+        const on = { ask: (() => {}) as (data: any) => void };
+        channel.onmessage = ({ data }) => {
+          said.push(data);
+          if (data._tag === "Ask") on.ask(data);
+        };
+        return { on, said, say: (word: object) => channel.postMessage(word), channel };
+      }),
+      ({ channel }) => Effect.sync(() => channel.close()),
+    );
+
+  it.effect("says once more that a message was not sent, and sends it no more", () =>
+    Effect.gen(function* () {
+      const { first, live } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      live.unreachable = true;
+      live.drop();
+      const { said, say } = yield* speaking(nameOf(yield* first.relay.id));
+      const ask = (more = {}) =>
+        Effect.map(Clock.currentTimeMillis, (at) =>
+          say({
+            _tag: "Ask",
+            from: "other",
+            call: 1,
+            at,
+            ask: { _tag: "Publish", message: message("pay"), ...more },
+          }),
+        );
+      const answers = () => said.filter(({ _tag, to }) => _tag === "Done" && to === "other");
+      yield* ask();
+      yield* pause;
+      yield* pass(31);
+      yield* until(() => answers().length === 1);
+      // a question that was on its way as the answer was
+      yield* pass(10);
+      yield* ask();
+      yield* until(() => answers().length === 2);
+      assert.deepStrictEqual(
+        answers().map(({ why }) => why.reason._tag),
+        ["Unreachable", "Unreachable"],
+      );
+      live.unreachable = false;
+      yield* pass(12);
+      assert.lengthOf(live.asked("irn_publish"), 0);
+      // one that another tab may have sent, nobody was told of: it is tried again
+      yield* ask({ isAgain: true });
+      yield* until(() => live.unread(topic) === 1);
+    }),
+  );
+
+  it.effect("does not do what is for another first tab, and says that it is the first now", () =>
+    Effect.gen(function* () {
+      const { first, live } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      const { said, say } = yield* speaking(nameOf(yield* first.relay.id));
+      const ask = { _tag: "Publish", message: message("pay"), to: "the one before" };
+      say({ _tag: "Ask", from: "other", call: 1, ask, at: LiveRelay.START });
+      yield* until(() => said.some(({ _tag, to, by }) => _tag === "Heard" && to === "other" && by));
+      yield* pause;
+      assert.lengthOf(live.asked("irn_publish"), 0);
+    }),
+  );
+
+  it.effect("a first tab of an older version may have sent what the next one did not", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const layer = over(live, yield* store);
+      const id = yield* (yield* tab(layer)).relay.id;
+      const { release } = yield* stopped(id);
+      const { on, say } = yield* speaking(nameOf(id));
+      // it goes by no name
+      on.ask = ({ call, from }) => say({ _tag: "Heard", to: from, call });
+      const { relay } = yield* tab(Relay.acrossTabs(layer));
+      const waiting = yield* Effect.forkChild(Effect.exit(relay.publish(message("pay"))));
+      yield* pass(4);
+      live.unreachable = true;
+      // another one of that version has its place, and sent nothing
+      const why = { reason: { _tag: "Unreachable" }, message: "Nothing was sent" };
+      on.ask = ({ call, from }) => {
+        say({ _tag: "Heard", to: from, call });
+        say({ _tag: "Done", to: from, call, why });
+      };
+      yield* pass(4);
+      assert.isUndefined(waiting.pollUnsafe());
+      on.ask = () => {};
+      release();
+      yield* pass(45);
+      assert.isUndefined(waiting.pollUnsafe());
+      live.unreachable = false;
+      yield* pass(12);
+      assert.isTrue(Exit.isSuccess(yield* Fiber.join(waiting)));
+    }),
+  );
+
+  for (const isTold of [true, false]) {
+    it.effect(
+      `a message is not sent an hour late by a ${isTold ? "page that was stopped" : "machine that slept"}`,
+      () =>
+        drowsy((sleep) =>
+          Effect.gen(function* () {
+            const live = yield* LiveRelay.make;
+            const page = yield* Page.install;
+            const { relay } = yield* tab(Relay.acrossTabs(over(live, yield* store)));
+            yield* listening(relay, "0b".repeat(32));
+            live.unreachable = true;
+            live.drop();
+            const waiting = yield* Effect.forkChild(Effect.exit(relay.publish(message("pay"))));
+            yield* pass(2);
+            if (isTold) page.dispatch("freeze");
+            sleep(3_600_000);
+            live.unreachable = false;
+            if (isTold) page.dispatch("resume");
+            yield* pass(20);
+            assert.isTrue(Exit.isFailure(yield* Fiber.join(waiting)));
+            assert.lengthOf(live.asked("irn_publish"), 0);
+          }),
+        ),
+    );
+  }
+
+  it.effect("a message goes to the first tab with its end, however late it is asked", () =>
+    Effect.gen(function* () {
+      const { first, live, second } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      const { said } = yield* speaking(nameOf(yield* first.relay.id));
+      live.unanswered.add("irn_publish");
+      yield* Effect.forkChild(second.relay.publish(message("pay")));
+      yield* pass(8);
+      const ends = said.flatMap(({ _tag, ask }) =>
+        _tag === "Ask" && ask._tag === "Publish" ? [ask.message.until] : [],
+      );
+      assert.isAtLeast(ends.length, 3);
+      assert.deepStrictEqual([...new Set(ends)], [LiveRelay.START + 300_000]);
+    }),
+  );
+
+  it.effect("a payment that is cancelled while the relay is away is not sent once it is back", () =>
+    Effect.gen(function* () {
+      const { first, live, second } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      live.unreachable = true;
+      live.drop();
+      const paying = yield* Effect.forkChild(second.relay.publish(message("pay")));
+      const kept = yield* Effect.forkChild(second.relay.publish(message("another")));
+      yield* pass(4);
+      yield* Fiber.interrupt(paying);
+      yield* pass(4);
+      live.unreachable = false;
+      yield* pass(10);
+      yield* Fiber.join(kept);
+      assert.deepStrictEqual(
+        live.asked("irn_publish").map(({ params }) => params.message),
+        ["another"],
+      );
+    }),
+  );
+
+  for (const how of ["gives up", "is closed"] as const) {
+    it.effect(`a tab that ${how} as it asks for a topic takes nothing from who wants it too`, () =>
+      Effect.gen(function* () {
+        const { first, live, second, wallet } = yield* opened;
+        yield* listening(first.relay, "0b".repeat(32));
+        live.unanswered.add("irn_subscribe");
+        const [asking, leaving] = how === "is closed" ? [first, second] : [second, first];
+        const one = yield* Effect.forkChild(Effect.scoped(listening(leaving.relay)));
+        yield* until(() => live.asked("irn_subscribe").length === 2);
+        const two = yield* Effect.forkScoped(listening(asking.relay));
+        yield* pause;
+        if (how === "is closed") yield* leaving.close;
+        else yield* Fiber.interrupt(one);
+        live.unanswered.clear();
+        live.drop();
+        yield* pass(12);
+        yield* wallet.relay.publish(message("one"));
+        yield* pause;
+        assert.deepStrictEqual(two.pollUnsafe(), Exit.succeed(["one"]));
+      }),
+    );
+  }
+
+  it.effect("a tab that is closed has nothing sent later of what it waited for", () =>
+    Effect.gen(function* () {
+      const { first, live, second } = yield* opened;
+      yield* listening(first.relay, "0b".repeat(32));
+      live.unreachable = true;
+      live.drop();
+      const paying = yield* Effect.forkChild(Effect.flip(second.relay.publish(message("pay"))));
+      yield* pass(4);
+      yield* second.close;
+      assert.strictEqual((yield* Fiber.join(paying)).reason._tag, "Unconfirmed");
+      live.unreachable = false;
+      yield* pass(10);
+      assert.lengthOf(live.asked("irn_publish"), 0);
+    }),
+  );
+
+  it.effect("a first tab that loses its place, and has it back, may have sent a message", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const { relay } = yield* tab(Relay.acrossTabs(over(live, yield* store)));
+      yield* listening(relay, "0b".repeat(32));
+      yield* pass(6);
+      live.unanswered.add("irn_publish");
+      const waiting = yield* Effect.forkChild(Effect.exit(relay.publish(message("pay"))));
+      yield* until(() => live.unread(topic) === 1);
+      // another tab takes the lock, and is closed before it says a word
+      const name = nameOf(yield* relay.id);
+      yield* Effect.promise(() => navigator.locks.request(name, { steal: true }, () => {}));
+      live.unreachable = true;
+      live.drop();
+      yield* pass(45);
+      assert.isUndefined(waiting.pollUnsafe());
+    }),
+  );
+
+  it.effect("a tab that wakes with nothing to listen to is `Idle`, whatever it heard before", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const own = yield* tab(over(live, yield* store));
+      const id = yield* own.relay.id;
+      yield* stopped(id);
+      const { on, say } = yield* speaking(nameOf(id));
+      const state = {
+        _tag: "Away",
+        since: 1,
+        error: { reason: { _tag: "Unreachable" }, message: "" },
+      };
+      on.ask = ({ call, from }) => {
+        say({ _tag: "Heard", to: from, call, by: "first", state });
+        say({ _tag: "Done", to: from, call });
+      };
+      const page = yield* Page.install;
+      const { relay } = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(own.relay)));
+      yield* relay.publish(message("one"));
+      const now = Effect.map(
+        Stream.runHead(relay.state),
+        Option.map(({ _tag }) => _tag),
+      );
+      assert.deepStrictEqual(yield* now, Option.some("Away"));
+      page.dispatch("freeze");
+      page.dispatch("resume");
+      assert.deepStrictEqual(yield* now, Option.some("Idle"));
+    }),
+  );
+
+  it.effect("a tab that is stopped does not ask to be the first again", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const page = yield* Page.install;
+      const { relay } = yield* tab(Relay.acrossTabs(over(live, yield* store)));
+      yield* listening(relay);
+      const holders = Effect.map(
+        Effect.promise(() => navigator.locks.query()),
+        ({ held = [], pending = [] }) =>
+          [...held, ...pending].filter(({ name }) => name?.startsWith("walletconnect/relay/1/"))
+            .length,
+      );
+      assert.strictEqual(yield* holders, 1);
+      page.dispatch("freeze");
+      yield* pause;
+      assert.strictEqual(yield* holders, 0);
+      page.dispatch("resume");
+      yield* pause;
+      assert.strictEqual(yield* holders, 1);
+    }),
+  );
+
   it.effect("a tab that wakes does not do what it was asked while it was stopped", () =>
     Effect.gen(function* () {
       const { first, live } = yield* opened;
@@ -605,8 +1037,13 @@ describe("two tabs of an app", () => {
           else Object.defineProperty(on, name, before);
           return heard;
         });
+      // One that asks again and again would never let the test go on: it is left to wait.
+      let requests = 0;
       const locks = {
-        request: () => Promise.reject(new DOMException("insecure", "SecurityError")),
+        request: () =>
+          ++requests > 100
+            ? new Promise(() => {})
+            : Promise.reject(new DOMException("insecure", "SecurityError")),
       };
       assert.deepStrictEqual(yield* refuse("locks", navigator, locks), Exit.succeed(true));
       assert.deepStrictEqual(

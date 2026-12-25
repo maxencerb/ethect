@@ -4,6 +4,7 @@
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
+ * {@link sendOnce} sends once under a key, whatever happens to the program.
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
@@ -45,6 +46,7 @@ export {
   TxDropped as Dropped,
   TxLost as Lost,
   TxNoContract as NoContract,
+  TxOnceError as OnceError,
   TxPartial as Partial,
   TxReverted as Reverted,
   TxUnexplained as Unexplained,
@@ -68,7 +70,8 @@ export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
 export { cancel, speedUp } from "./replace.ts";
-export { sendOnce } from "./once.ts";
+export { forget, sendOnce } from "./once.ts";
+export { Once } from "./once/service.ts";
 export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
@@ -123,15 +126,13 @@ export interface Fields {
     | undefined;
 }
 
-/**
- * Who the cost is for, and what is already decided of the transactions. `From` says whether the
- * sender is given: the signer is asked for it otherwise.
- */
-export interface EstimateOptions<
-  From extends Address.Address | undefined = Address.Address | undefined,
-> {
-  /** The sender of every call. Default the one of `Tx.from`, else the first account of the signer. */
-  readonly from?: From;
+/** Who the cost is for, and what is already decided of the transactions. */
+export interface EstimateOptions {
+  /**
+   * The sender of every call. Default the one of `Tx.from`, else the first account of the signer.
+   * With it here, no signer is needed.
+   */
+  readonly from?: Address.Address | undefined;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
@@ -188,7 +189,18 @@ export interface PlanOptions {
  * {@link Unsupported}, reason `Signing`, before anything is asked.
  */
 export interface OnSigned<E = never, R = never> {
-  readonly onSigned?: (signed: Signed) => Effect.Effect<unknown, E, R>;
+  readonly onSigned?: (
+    signed: Signed,
+    of: {
+      /** The place of its call in the list that was given: of the first one, for a batch. */
+      readonly call: number;
+      /**
+       * `raise` makes the same call as what waits at that nonce, for more. `cancel` makes none: what
+       * {@link cancel} sends, and a {@link speedUp} after it.
+       */
+      readonly kind: "send" | "raise" | "cancel";
+    },
+  ) => Effect.Effect<unknown, E, R>;
 }
 
 /** What a step is submitted with. */
@@ -216,10 +228,18 @@ export interface SubmitOptions {
 export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
 
 /** How long to wait, and what a revert may be. */
-export interface WaitOptions<Errors extends Constructors = readonly []> {
+export interface WaitOptions<
+  Errors extends Constructors = readonly [],
+  Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+> {
   /** How deep the transactions must be. Default `1`: in a block. */
   readonly confirmations?: number | "safe" | "finalized";
-  /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
+  /**
+   * The calls that were submitted. A revert is read with the errors they declare, and the failure
+   * names the one that reverted, as that of {@link send} does.
+   */
+  readonly calls?: Calls;
+  /** The custom errors a revert may be, where the calls are not at hand. With them, these too. */
   readonly errors?: Errors;
   /**
    * How long to wait. No limit by default. Then it fails with a {@link Lost} `TimedOut`, whose
@@ -228,7 +248,7 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly timeout?: Duration.Input;
 }
 
-/** What {@link speedUp} and {@link cancel} pay. */
+/** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
 export interface ReplaceOptions {
   /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
   readonly limit?: bigint;
@@ -237,6 +257,11 @@ export interface ReplaceOptions {
    * what the node suggests when that is more.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
+  /**
+   * How long it may take. No limit by default. Then it fails with a {@link Lost} `TimedOut`: its
+   * `pending` has what was sent before, and what may have left in its place. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
@@ -257,7 +282,7 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
 
 /** The options of a send, but for `sync`: what was sent is written before it is waited for. */
 export interface SendOnceOptions extends Omit<SendOptions, "sync"> {
-  /** What the payment is called in the store: an invoice, an order. One key is one payment. */
+  /** What the payment is called in the {@link Once}: an invoice, an order. One key is one payment. */
   readonly key: string;
 }
 
@@ -382,15 +407,17 @@ export interface Handle {
   readonly chainId: number;
   /**
    * What was signed, as text that its signer reads: with it, the very same thing is sent again, and
-   * runs once. A smart account writes its operation there, for `UserOperation.send`. It is no
-   * secret: who has it can send it, and nothing else.
+   * runs once. A smart account writes its operation there, for `UserOperation.send`. Keep
+   * it as you keep a signed cheque: who has it can send it. They cannot change it. The first one of
+   * a key that is upgraded (EIP-7702) also holds the authorization, which can be used alone.
    */
   readonly signed?: string;
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
-   * give.
+   * Where a handle stands, as its signer says. It gives hashes, and the wait asks the node for
+   * their receipts. A signer that has just read some gives them too, as `receipts`: those are not
+   * asked for again, unless the wait is for more blocks on top.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
@@ -422,11 +449,13 @@ export declare namespace Handle {
     | {
         readonly _tag: "Included";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | {
         readonly _tag: "Reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly call?: number;
         readonly data?: Hex.Hex;
         readonly undone?: string;
@@ -584,18 +613,29 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
 export const GasMargin: Context.Reference<number> = gasMargin;
 
 /**
- * How calls are simulated. `From` says whether the sender is given: the signer is asked for it
- * otherwise. `Method` says whether the node measures the gas.
+ * `Options` as they were given, `O`: the parameter of a function whose result depends on what is in
+ * them. What is no option is refused, at any depth. A `from` that may be left out is not one that
+ * is there: the signer is needed then.
  */
-export interface SimulateOptions<
-  From extends Address.Address | undefined = Address.Address | undefined,
-  Method extends "override" | "simulateV1" | undefined = "override" | "simulateV1" | undefined,
-> {
+export type Given<Options, O> = Options &
+  // of each option that may be given, where one of several is
+  (O extends Options
+    ? {
+        readonly [K in keyof O]: K extends keyof Options
+          ? K extends "from" | "method" | "metadata"
+            ? O[K]
+            : unknown
+          : never;
+      }
+    : O);
+
+/** How calls are simulated. */
+export interface SimulateOptions {
   /**
    * The sender of every call. Default the one of `Tx.from`, else the first account of the signer,
    * as for `Tx.send`. With it here, no signer is needed.
    */
-  readonly from?: From;
+  readonly from?: Address.Address | undefined;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
   /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
@@ -614,7 +654,7 @@ export interface SimulateOptions<
    * Default: `"override"` for a sender without code, `"simulateV1"` for a sender with code or
    * a node that refuses the override, and a plain `eth_call` for one call.
    */
-  readonly method?: Method;
+  readonly method?: "override" | "simulateV1";
 }
 
 /**
@@ -633,10 +673,7 @@ export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undef
 }
 
 /** How calls are previewed. */
-export interface PreviewOptions<
-  Metadata extends boolean = boolean,
-  From extends Address.Address | undefined = Address.Address | undefined,
-> extends Omit<SimulateOptions<From>, "method"> {
+export interface PreviewOptions extends Omit<SimulateOptions, "method"> {
   /** Whose balances and approvals are read. Default: the sender. */
   readonly account?: Address.Address;
   /**
@@ -645,7 +682,7 @@ export interface PreviewOptions<
    */
   readonly tokens?: ReadonlyArray<Address.Address>;
   /** Also reads the `symbol` and the `decimals` of the tokens, in the same request. */
-  readonly metadata?: Metadata;
+  readonly metadata?: boolean;
 }
 
 /**

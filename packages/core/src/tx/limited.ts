@@ -9,14 +9,16 @@
  * it left from here, or is waited for        TxLost TimedOut, with the pending, and the receipts of
  *                                            what is in a block already
  * a part of a list left, and no more         TxPartial: what left, and the first call that did not
+ * a signer of a program was asked            TxLost TimedOut, whatever it did since: only a signer of
+ *                                            this library can say that nothing left, or which calls
  * ```
  */
-import { Clock, Duration, Effect } from "effect";
-import { type Left, Limit, type Listener } from "../internal/limit.ts";
+import { Clock, Duration, Effect, Option } from "effect";
+import { type Left, Limit, type Listener, muted } from "../internal/limit.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Deadline } from "../transport/deadline.ts";
-import { TxLost, TxPartial } from "./errors.ts";
+import { invalidOption, TxLost, TxPartial, type TxUnsupported } from "./errors.ts";
 import type { Step } from "./Tx.ts";
 
 /** Where things stood when the time was over. */
@@ -25,22 +27,25 @@ export interface Reached {
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
 }
 
-/** The failure of a limit that is over, for the calls that were signed for. */
+/** The failure of a limit that is over, for the calls that were signed for, `after` others or not. */
 export const timedOut = (
   { left, receipts }: Reached,
   step?: Pick<Step<unknown, unknown>, "calls" | "atomic">,
+  after = false,
 ): SignerError | TxLost | TxPartial => {
   const reason = { _tag: "TimedOut" } as const;
-  const nothing = new SignerError({
-    reason,
-    message: "The time limit was over before anything left: nothing was sent",
-  });
-  if (left === "nothing") return nothing;
+  const over = "The time limit was over";
+  // the cause of a `TxPartial`, which says itself what went out
+  const stopped = new SignerError({ reason, message: over });
+  if (left === "nothing") {
+    if (after) return stopped;
+    return new SignerError({ reason, message: `${over} before anything left: nothing was sent` });
+  }
   if (left === "unnamed") return new TxLost({ reason, receipts: [] });
   if (left._tag === "Handle") return new TxLost({ reason, pending: left, receipts });
   const { hashes } = left;
   if (step !== undefined && !step.atomic && hashes.length < step.calls.length) {
-    return new TxPartial({ sent: left, receipts, failedAt: hashes.length, cause: nothing });
+    return new TxPartial({ sent: left, receipts, failedAt: hashes.length, cause: stopped });
   }
   const transaction = hashes.find((hash) =>
     receipts.every(({ transactionHash }) => transactionHash !== hash),
@@ -53,19 +58,34 @@ export const timedOut = (
   });
 };
 
+/** How long a limit is. One that is no duration, from a configuration, fails before anything runs. */
+export const durationOf = (
+  limit: Duration.Input,
+): Effect.Effect<Duration.Duration, TxUnsupported> => {
+  const given = Number.isNaN(limit) ? Option.none() : Duration.fromInput(limit);
+  return Option.isSome(given)
+    ? Effect.succeed(given.value)
+    : Effect.fail(invalidOption("timeout", 'a duration, as "2 minutes" is', limit));
+};
+
 /** Runs what may send for as long as the limit says, then gives what `over` makes of it. */
 export const limited = <A, E, R, B, E2, R2>(
   work: Effect.Effect<A, E, R>,
   limit: Duration.Input | undefined,
   over: (reached: Reached) => Effect.Effect<B, E2, R2>,
-): Effect.Effect<A | B, E | E2, R | R2> =>
+): Effect.Effect<A | B, E | E2 | TxUnsupported, R | R2> =>
   limit === undefined
-    ? work
-    : Effect.flatMap(Clock.currentTimeMillis, (now) => {
+    ? // within a signer or a hook of a program, it is no send of whoever listens
+      Effect.updateService(work, Limit, (outer) => outer && muted(outer))
+    : Effect.gen(function* () {
+        const duration = yield* durationOf(limit);
+        const now = yield* Clock.currentTimeMillis;
         let isOver = false;
         let left: Left = "nothing";
         let receipts: Reached["receipts"] = [];
         const listener: Listener = {
+          isOver: () => isOver,
+          within: () => muted(listener),
           leaves: (now) => {
             if (isOver) return now === "nothing";
             left = now;
@@ -76,14 +96,14 @@ export const limited = <A, E, R, B, E2, R2>(
             receipts = now;
           },
         };
-        return work.pipe(
+        return yield* work.pipe(
           Effect.provideService(Limit, listener),
           // a wallet that has a place for it is told when nobody waits any more
           Effect.updateService(Deadline, (outer) =>
-            Math.min(outer ?? Number.POSITIVE_INFINITY, now + Duration.toMillis(limit)),
+            Math.min(outer ?? Number.POSITIVE_INFINITY, now + Duration.toMillis(duration)),
           ),
           Effect.timeoutOrElse({
-            duration: limit,
+            duration,
             // read once what ran was interrupted: it may have left something at the last moment
             orElse: () => {
               isOver = true;

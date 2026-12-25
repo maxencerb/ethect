@@ -62,18 +62,35 @@ explorer does not know it.
   given.
 - **Then the chain.** Each execution of a Safe leaves a log with this hash. The calldata of the
   transaction that ran it has the fields, whoever sent it: an owner, a relayer, a batch or another Safe.
-- **The signatures are those it ran with.** An owner who approved by sending, or on chain, left none, and
-  is absent.
-- **The logs are read from the last block back**, 2,000 blocks first, then four times more each time. One
-  executed long ago takes more requests. A node that limits the range is asked in smaller parts.
+- **The signatures of the queue are checked**, as with [`Safe.waiting`](/reference/safe/waiting/): one that
+  is not of an owner the Safe has now is left out.
+- **From the chain, they are those it ran with.** An owner who approved by sending, or on chain, left
+  none, and is absent.
+- **`NotFound` is a proof.** A Safe leaves one log for each nonce it uses, and they are counted. When
+  one is missing, the reason is `LogsMissing`. Safes of before 1.1 that were upgraded left none for some.
+
+### What an old one costs
+
+The logs are read from the newest block back, 2,000 blocks first, then four times more each time, until
+one has the hash. A node that limits the range is asked in parts of that size.
+
+| Executed | On a node of 1,000 blocks a request |
+| --- | --- |
+| in the last 2,000 blocks | 3 `eth_getLogs` at most |
+| 200,000 blocks ago, a month of Ethereum | a few hundred |
+| 10,000,000 blocks ago, four years | about 10,000, and up to four times that |
+
+For old ones, use a node with no such limit, or keep the transaction with
+[`Safe.toJson`](/reference/safe/propose/#tojson): `Safe.status` reads it with no search.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SafeQueueError` | `NotFound` | neither the queue nor the logs of the Safe have it |
-| `SafeQueueError` | | the queue failed, and the Safe did not execute it: see [its reasons](/reference/safe/queue/#failures) |
-| `SafeError` | `Mismatch` | the queue gave another transaction than the one of this hash, and the Safe did not execute it |
+| `SafeQueueError` | `NotFound` | the queue does not have it, and the Safe did not execute it: there is a log for each nonce it used, and none has this hash |
+| `SafeQueueError` | `LogsMissing` | the queue does not have it, and the node does not have all the logs. `executions` is how many it lacks. **Do not propose the payment again**: ask a node that keeps them |
+| `SafeQueueError` | | the queue failed, and no log says that the Safe executed it: see [its reasons](/reference/safe/queue/#failures) |
+| `SafeError` | `Mismatch` | the queue gave another transaction than the one of this hash, and no log says that the Safe executed it |
 | `SafeError` | `Unreadable` | the Safe executed it, and a contract made the fields: the calldata does not have them |
 | `SafeError` | `NotASafe` | no Safe at this address |
 
@@ -84,7 +101,7 @@ explorer does not know it.
 <Requests>
   <Phase when="`Safe.get(safe, safeTxHash)`, both at once">
     <Request to="node" method="eth_call">the nonce of the Safe</Request>
-    <Request to="other" label="the queue" method="SafeQueue.get" gives="a `Safe.Transaction`, when the Safe is not past its nonce">the transaction and its signatures</Request>
+    <Request to="other" label="the queue" method="SafeQueue.get" gives="a `Safe.Transaction`, when the Safe is not past its nonce">the transaction, and its signatures, each checked</Request>
   </Phase>
   <Phase when="when the Safe is past it, or the queue does not have it">
     <Request to="node" method="eth_getLogs">the executions of the Safe, from the last one back, until one has this hash</Request>

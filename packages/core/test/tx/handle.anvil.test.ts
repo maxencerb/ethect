@@ -16,7 +16,7 @@ import {
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../contract/definitions.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { gives, wallet } from "../signer/wallet/scripted.ts";
@@ -634,6 +634,45 @@ anvil("Tx.wait: calls that share their transaction with those of others", (it) =
       const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Reverted);
       assert.deepStrictEqual(error.receipts, [{ ...receipt, logs: [receipt.logs[1]!] }]);
+    }).pipe(quickly),
+  );
+
+  it.effect("a receipt the signer has read is not asked for again", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const requests = Counting.make();
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "Included", hashes, receipts: [receipt], logs }),
+      });
+      assert.deepStrictEqual(yield* Tx.wait(handle).pipe(signer.provide, requests.provide), [
+        { ...receipt, logs: [receipt.logs[1]!] },
+      ]);
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 0);
+    }).pipe(quickly),
+  );
+
+  it.effect("it is once the chain is deeper: a reorg may have put the calls in another block", () =>
+    Effect.gen(function* () {
+      const receipt = yield* shared;
+      const hashes = [receipt.transactionHash];
+      const requests = Counting.make();
+      const taken = { ...receipt, blockHash: `0x${"ab".repeat(32)}` } as const;
+      const signer = scripted({
+        status: () => Effect.succeed({ _tag: "Included", hashes, receipts: [taken], logs }),
+      });
+      const waiting = yield* Effect.forkChild(
+        Tx.wait(handle, { confirmations: 2 }).pipe(signer.provide, requests.provide),
+      );
+      yield* eventually(() => requests.count("eth_blockNumber") > 0);
+      assert.strictEqual(requests.count("eth_getTransactionReceipt"), 0);
+      yield* Chain.mine();
+      // the wait goes on with what the node says then, and ends at the next look
+      yield* eventually(() => requests.count("eth_getTransactionReceipt") > 0);
+      yield* Chain.mine();
+      assert.deepStrictEqual(yield* Fiber.join(waiting), [
+        { ...receipt, logs: [receipt.logs[1]!] },
+      ]);
     }).pipe(quickly),
   );
 });

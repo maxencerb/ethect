@@ -242,6 +242,24 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     },
   ],
   [
+    Signer.Error,
+    new Signer.Error({
+      reason: { _tag: "Unknown" },
+      message: "`onSigned` failed",
+      cause: new Cause.UnknownError(new Error("disk full"), "What `onSigned` failed with"),
+    }),
+    {
+      _tag: "SignerError",
+      reason: { _tag: "Unknown" },
+      message: "`onSigned` failed",
+      cause: {
+        _tag: "UnknownError",
+        message: "What `onSigned` failed with",
+        cause: { name: "Error", message: "disk full" },
+      },
+    },
+  ],
+  [
     Transport.UnknownChain,
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
     {

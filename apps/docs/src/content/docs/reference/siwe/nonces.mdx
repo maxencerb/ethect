@@ -116,7 +116,32 @@ reads and then deletes, such as Effect's `KeyValueStore`, can say `true` to both
 message then opens two sessions.
 :::
 
-The guide has [the same over Redis](/guides/sign-in/#several-servers).
+And this one is for Redis. `GETDEL` is the one step, and `EX` the lifetime, in seconds:
+
+```ts title="NoncesInRedis.ts"
+import { Effect, Layer } from "effect";
+import { Redis } from "effect/persistence/Redis";
+import { Siwe } from "@ethect/core/siwe";
+
+const failed = Effect.mapError(
+  (cause: Error) =>
+    new Siwe.NoncesError({ message: "Redis did not answer", cause }),
+);
+
+/** The nonces, in a Redis that several servers can share. */
+export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
+  Effect.map(Redis, (redis) => ({
+    keep: (nonce) =>
+      failed(redis.send("SET", `nonce:${nonce}`, "1", "EX", "600")),
+    take: (nonce) =>
+      failed(redis.send("GETDEL", `nonce:${nonce}`)).pipe(
+        Effect.map((kept) => kept === "1"),
+      ),
+  })),
+);
+```
+
+Provide it with the layer of your client, such as `NodeRedis.layer({ url })` of `@effect/platform-node`.
 
 ## NoncesError
 

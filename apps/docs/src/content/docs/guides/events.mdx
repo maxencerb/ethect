@@ -1,207 +1,182 @@
 ---
-title: Decode and watch events
-description: The deposits of a vault, three ways. From the past with Ev.logs, from a receipt with Ev.decode, and live with Ev.watch, pushed or polled by the same line.
+title: Watch events
+description: The transfers of a token, three ways. The past ones with Ev.logs, those of one transaction with Ev.decode, and each new one with Ev.watch.
 ---
 
-import { Files, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-Read the events of a contract: the past ones, those of one transaction, and the new ones as
-they happen. The example follows the deposits of a vault.
+Follow the transfers of USDC: those of the last ten blocks, then each new one as it happens. You need `@ethect/core` and
+`effect`, from [Installation](/getting-started/installation/). No key.
 
-<Files>
-```ts title="deposits.ts"
-import { Effect, Stream } from "effect";
-import { Call, Erc4626, Ev, Tx, type Address } from "@ethect/core";
+## 1. Define
 
-// The events of a vault are built in: its own,
-// and those of the token of its shares.
-const { Deposit, Transfer } = Erc4626;
+```ts title="usdc.ts"
+import { Address, Erc20 } from "@ethect/core";
 
-export const program = (vault: Address.Address) =>
-  Effect.gen(function* () {
-    // From the past: the deposits of the last thousand blocks, in one array.
-    const head = yield* Call.blockNumber;
-    const past = yield* Ev.logs(Deposit, {
-      address: vault,
-      fromBlock: head - 1000n,
-    });
-    yield* Effect.log(`${past.length} deposits since block ${head - 1000n}`);
+export const { Transfer } = Erc20; // the event of any ERC-20 token
 
-    // From a receipt: what the vault did in the
-    // transaction of the last one, in one pass.
-    const last = past.at(-1);
-    if (last !== undefined) {
-      const receipt = yield* Tx.wait(last.log.transactionHash);
-      for (const event of Ev.decode([Deposit, Transfer], receipt.logs)) {
-        // the asset has a `Transfer` too
-        if (event.log.address !== vault) continue;
-        if (event._tag === "Deposit")
-          yield* Effect.log(`deposit of ${event.assets}`);
-        else yield* Effect.log(`${event.value} shares to ${event.to}`);
-      }
-    }
-
-    // Live: each new deposit, until the program is stopped.
-    yield* Ev.watch(Deposit, { address: vault }).pipe(
-      Stream.runForEach((deposit) =>
-        Effect.log(`${deposit.owner} deposited ${deposit.assets}`),
-      ),
-    );
-  });
-```
-```ts title="main.ts"
-import { Effect } from "effect";
-import { Address, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { program } from "./deposits";
-
-const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-
-await program(VAULT).pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.runPromise,
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
 );
 ```
-</Files>
 
-`Erc4626.Deposit` is a class, and a decoded event is an instance of it: its fields by
-name, a `_tag` that is the name of the event, and `log`, which says where it comes from. An
-event of a contract that is not a standard is defined by its signature, `indexed` included:
-see [Read from a contract](/guides/contracts/#1-define).
-`Effect.gen` and `yield*` are the `async` and `await` of [Effect](/guides/effect-essentials/).
+For an event of your own contract, write its line in [`Abi.parse`](/reference/abi/parse/).
 
-## Under the hood
+## 2. Write the program
 
-If the history includes a deposit, the program reads its receipt before starting the
-stream. The transport determines whether the program polls or the node pushes new logs.
+**`Ev.logs`** gives the past, in one array.
 
-<Trace />
+```ts title="past.ts"
+import { Effect } from "effect";
+import { Call, Ev } from "@ethect/core";
+import { Transfer, USDC } from "./usdc.ts";
 
-<details>
-<summary>Exact requests and exceptions</summary>
-
-<Requests>
-  <Request to="node" method="eth_blockNumber">`Call.blockNumber`</Request>
-  <Request to="node" method="eth_getLogs({ address, topics: [Deposit], fromBlock, toBlock })">`Ev.logs`</Request>
-  <Request to="node" method="eth_getTransactionReceipt(hash)">`Tx.wait(hash)`: it is in a block, and no block is watched</Request>
-  <Request to="program">`Ev.decode`: nothing, the logs are in the receipt</Request>
-  <Request to="node" method="eth_blockNumber">`Ev.watch`: where to start, the next block</Request>
-  <Request to="node" method="eth_newFilter">`Ev.watch`, HTTP</Request>
-  <Request to="node" method="eth_blockNumber">then: the range to read ends at the head</Request>
-  <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock })">then, once: no block falls between the start and the filter</Request>
-  <Request to="node" method="eth_getFilterChanges" repeat="at the pace of the blocks">then</Request>
-  <Request to="node" method='eth_subscribe("logs", { address, topics })'>`Ev.watch`, WebSocket: the node pushes, after the same two reads</Request>
-</Requests>
-
-- **Several events are one request.** `Ev.watch([Deposit, Transfer])` asks for both topics as
-  alternatives.
-- **A lost filter can be replaced.** If the node does not support filters or immediately
-  loses one, the watcher reads new blocks with `eth_getLogs` instead.
-
-[`Ev.Source`](/reference/ev/source/) says how the choice is made and how to force one.
-[`Ev.logs`](/reference/ev/logs/#under-the-hood) has what happens when a range is refused.
-
-</details>
-
-## From the past
-
-[`Ev.logs`](/reference/ev/logs/) asks for the events of a range of blocks and gives them in
-one array, in the order of the chain. `args` narrows the request to values of the `indexed`
-fields, which are the only ones a node can match.
-
-```ts
-import { Erc4626, Ev, type Address } from "@ethect/core";
-
-const { Deposit } = Erc4626;
-
-// The deposits of one owner, or of several: a list is "one of these".
-const theirs = (
-  vault: Address.Address,
-  owners: ReadonlyArray<Address.Address>,
-  since: bigint,
-) =>
-  Ev.logs(Deposit, {
-    address: vault,
-    args: { owner: owners },
-    fromBlock: since,
-  });
-
-const large = (vault: Address.Address) =>
-  // @ts-expect-error `assets` is not indexed:
-  // a node cannot be asked to match it
-  Ev.logs(Deposit, { address: vault, args: { assets: 100n } });
+export const lastBlocks = Effect.gen(function* () {
+  const head = yield* Call.blockNumber;
+  return yield* Ev.logs(Transfer, { address: USDC, fromBlock: head - 9n });
+});
 ```
 
-- **Write the range you want.** A node refuses a range that is too wide: it is then read in
-  pieces the node accepts, and you still get one array. When you know its limit,
-  `maxRange: 10_000` saves the refusal.
-- **A history that does not fit in memory** is for [`Ev.pages`](/reference/ev/pages/), which
-  gives one range of blocks at a time.
+**`Ev.decode`** reads the logs of a receipt, and asks the node for nothing.
 
-## From a receipt
-
-[`Ev.decode`](/reference/ev/decode/) turns logs into events. It sends nothing: the logs are
-already in the receipt. The receipt of a deposit holds the logs of several events: the token
-that moves, the shares that are minted, the deposit itself. One pass reads them all.
-
-| You give | You get |
-| --- | --- |
-| one event: `Ev.decode(Deposit, logs)` | an array of deposits |
-| an array: `Ev.decode([Deposit, Transfer], logs)` | one array in the order of the logs. `_tag` tells the events apart |
-| a record: `Ev.decode({ deposits: Deposit, transfers: Transfer }, logs)` | one array per key |
-
-The receipt most often comes from a transaction you just sent:
-
-```ts
+```ts title="receipt.ts"
 import { Effect } from "effect";
-import { Erc4626, Ev, Tx, type Address } from "@ethect/core";
+import { Ev, Tx, type Hash } from "@ethect/core";
+import { Transfer } from "./usdc.ts";
 
-const sharesFor = (
-  vault: Address.Address,
-  assets: bigint,
-  me: Address.Address,
-) =>
+export const transfersOf = (transaction: Hash.Hash) =>
   Effect.gen(function* () {
-    const receipt = yield* Erc4626(vault).deposit(assets, me).pipe(Tx.send);
-    const [deposit] = Ev.decode(Erc4626.Deposit, receipt.logs);
-    return deposit?.shares; // what the vault gave for the assets
+    const receipt = yield* Tx.wait(transaction);
+    return Ev.decode(Transfer, receipt.logs);
   });
 ```
 
-A log that is none of the events you gave is left out, and decoding cannot fail.
+**`Ev.watch`** gives each new event, in a stream that does not end by itself.
 
-## Live
+```ts title="live.ts"
+import { Console, Schedule, Stream } from "effect";
+import { Amount, Ev } from "@ethect/core";
+import { Transfer, USDC } from "./usdc.ts";
 
-[`Ev.watch`](/reference/ev/watch/) gives a `Stream`: a value that produces events over time.
-`Stream.runForEach` runs an effect for each one, and does not end by itself.
+export const live = Ev.watch(Transfer, {
+  address: USDC,
+  retry: Schedule.spaced("5 seconds"),
+}).pipe(
+  Stream.runForEach(({ from, to, value }) =>
+    Console.log(`${from} sent ${Amount.format(value, 6)} USDC to ${to}`),
+  ),
+);
+```
 
-**Push or poll, the same line.** Over HTTP the node is asked at the pace of its blocks. Over a
-WebSocket it pushes each event. You change the transport, and nothing in the program:
+Without `retry`, a node that does not answer ends the stream. With it, the watch goes on after the last event it gave:
+none is missed, and none comes twice.
 
-```ts {7-8}
-import { Effect } from "effect";
-import { Address, Transport } from "@ethect/core";
+| | `Ev.logs` | `Ev.decode` | `Ev.watch` |
+| --- | --- | --- | --- |
+| Take it for | a page of history | what your transaction did | a screen, a bot |
+| It asks the node | once, or once per range it accepts | nothing | at each block, or it is told |
+
+To save every event in a database, take [`Ev.pages`](/guides/indexer/).
+
+## 3. Wire it
+
+```ts title="main.ts"
+import { Console, Effect } from "effect";
+import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { program } from "./deposits";
+import { live } from "./live.ts";
+import { lastBlocks } from "./past.ts";
 
-// The same program, with events pushed by the node.
+const program = Effect.gen(function* () {
+  const transfers = yield* lastBlocks;
+  yield* Console.log(`${transfers.length} transfers in the last ten blocks`);
+  yield* live;
+});
+
+await program.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+```
+
+## Run it
+
+```sh
+node main.ts
+```
+
+It prints the first line at once, and one line per transfer until you stop it:
+
+```text
+637 transfers in the last ten blocks
+0x2744dfd9898f0babbc570cc594bbbc84b487a22b sent 10409 USDC to 0xeab1333bd3c743d4477b9bc9fade987edf08303c
+0x4f95c5ba0c7c69fb2f9340e190ccee890b3bd87c sent 26.254359 USDC to 0xd2666ef1f105e504034cf87af517a121c59f46f4
+0xd2666ef1f105e504034cf87af517a121c59f46f4 sent 26.254359 USDC to 0x397ff1542f962076d0bfe58ea045ffa2d347aca0
+…
+```
+
+## Variations
+
+**Pushed by the node.** Over HTTP the node is asked at the pace of its blocks. Over a WebSocket it sends each event.
+The program is the same:
+
+```ts
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
 const Pushed = Transport.layer(
   mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
 );
-
-const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-
-await program(VAULT).pipe(Effect.provide(Pushed), Effect.runPromise);
 ```
 
-| Option | What it changes |
-| --- | --- |
-| none | Starts with the next block. Each event is given at once |
-| `fromBlock` | The events since that block come first, then the new ones. None comes twice |
-| `maxRange: 10_000` | No request for past events asks for more blocks |
-| `confirmations: 5` | An event is given once five blocks follow its own. A shallower reorg is never seen |
-| `confirmations: "finalized"` | An event is given once its block is final. No reorg is ever seen |
-| `args` | As for `Ev.logs`: values of the indexed fields |
+**The transfers to some people.** `args` takes the fields that the event declares `indexed`. A list is "one of these".
 
-Without `confirmations`, a reorg can take back an event you were given. It then comes again
-with `deposit.log.removed` set to `true`.
+```ts
+import { Ev, type Address } from "@ethect/core";
+import { Transfer, USDC } from "./usdc.ts";
+
+const received = (people: ReadonlyArray<Address.Address>) =>
+  Ev.watch(Transfer, { address: USDC, args: { to: people } });
+```
+
+**Only what is final.** A reorg can take back a new event: it then comes again, with `log.removed` set to `true`. To
+never see one, wait until the block is final, about 13 minutes on Ethereum:
+
+```ts
+import { Ev } from "@ethect/core";
+import { Transfer, USDC } from "./usdc.ts";
+
+const final = Ev.watch(Transfer, { address: USDC, confirmations: "finalized" });
+```
+
+**Several events.** Give a list. `_tag` says which one came.
+
+```ts
+import { Console, Stream } from "effect";
+import { Erc20, Ev } from "@ethect/core";
+import { USDC } from "./usdc.ts";
+
+const { Approval, Transfer } = Erc20;
+
+const both = Ev.watch([Transfer, Approval], { address: USDC }).pipe(
+  Stream.runForEach(({ _tag, value, log }) =>
+    Console.log(_tag, value, log.blockNumber),
+  ),
+);
+```
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TransportError`, `RpcError` | the node did not answer, or refused | give `retry`: the watch goes on |
+| `EvReplaced` | the chain is another one, such as a local node that started again | forget the events you were given, and start again |
+
+## Under the hood
+
+<Trace />
+
+A node with no filter, or that refuses a wide range, is [asked in another way](/reference/ev/source/#which-one-is-used).
+
+## Next
+
+- [Index events](/guides/indexer/): save them all, and start again where you stopped
+- [Amounts](/guides/amounts/): show units as text
+- [`Ev.watch`](/reference/ev/watch/): every option

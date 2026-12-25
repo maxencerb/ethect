@@ -116,7 +116,7 @@
     "permissions": "It has no method to read them. Given its permission back, it disconnects the page, and answers -32603 all the same.",
     "transaction": "It estimates what it is about to send, and does not send what reverts: it says so to its user, who can only refuse.",
     "capabilities": "The first batch asks the user to upgrade their account.",
-    "batchReverts": "The same: it is not sent, and the user can only refuse.",
+    "batchReverts": "It estimates a batch too, and does not send one that reverts: its user can only refuse.",
     "elsewhere": "It batches on the chains it has a contract on, and on no other.",
     "locked": "It answers for its account while it is locked, and a request to sign waits for the password.",
     "lockedReturn": "It answers for its account while it is locked.",

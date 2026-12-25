@@ -65,6 +65,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
         // the user leaves the Safe for the passkey: the same program pays from the other account
         const [, passkey, around] = listed;
         yield* Connection.connect(passkey!);
+        yield* coinbase.close;
         const paid = yield* Tx.send({ to: bob!, value: 1n });
         assert.strictEqual(paid.from, alice);
 

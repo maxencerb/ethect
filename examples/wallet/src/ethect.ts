@@ -26,7 +26,7 @@ const metadata = {
 /** What apps reach the wallet through: a relay on this machine, or the one all apps are on. */
 const Apps = DEV
   ? Wallet.onRelay({ metadata }).pipe(
-      Layer.provide(
+      Layer.provideMerge(
         Relay.acrossTabs(Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })),
       ),
     )

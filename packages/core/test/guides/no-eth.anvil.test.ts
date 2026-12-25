@@ -1,11 +1,13 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
+import { createElement, type FunctionComponent } from "react";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
 import { EntryPoint, Passkey, Paymaster, SmartAccount } from "../../src/erc4337.ts";
 import {
   Address,
   type Call,
+  Delegation,
   Eip1193,
   Erc20,
   type Hex,
@@ -14,41 +16,43 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
-import { TestWallet } from "../../src/testing.ts";
+import { TestBundler, TestPaymaster, TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
-import { bob as SHOP, ether, key } from "../erc4337/kit.ts";
+import { chain } from "../erc4337/delegated.ts";
+import { ether, key } from "../erc4337/kit.ts";
 import { page } from "../harness/browser.ts";
-import { guide, paid, type Post, served, USDC, usdc, World } from "./gasless.ts";
+import { browser } from "./browser.ts";
+import { edited, guide, paid, type Post, served, SHOP, USDC, usdc, World } from "./gasless.ts";
 
 // The programs of `guides/no-eth`, taken from the page. The wallet that takes a paymaster is a
 // smart account that asks the URL it is given, as ERC-7677 has it.
 
+type Sent = Effect.Effect<
+  Receipt.Receipt,
+  Tx.Failure<never>,
+  Signer.Signer | Signer.Sender | Transport.Transport
+>;
+type Account = Layer.Layer<Signer.Signer | Signer.Sender | Transport.Transport, unknown>;
+
 /** What the files of the page export. */
 interface Guide {
-  readonly pay: (
-    shop: Address.Address,
-    price: bigint,
-    sponsor: string,
-  ) => Effect.Effect<
-    Receipt.Receipt,
-    Tx.Failure<never>,
-    Signer.Signer | Signer.Sender | Transport.Transport
-  >;
+  readonly payment: Call.Call<unknown, unknown>;
+  readonly pay: (sponsor: string) => Sent;
+  readonly PayButton: FunctionComponent<{ readonly sponsor: string }>;
   readonly sponsorFor: (account: Address.Address) => Promise<string>;
   readonly POST: Post;
   readonly way: (
-    payment: Call.Call<unknown, unknown>,
     me: Address.Address,
   ) => Effect.Effect<
     { readonly who: string; readonly missing?: bigint; readonly fee?: bigint },
     unknown,
     Signer.Sender | Transport.Transport | Call.Reader
   >;
-  readonly open: (passkey: Passkey.Credential) => {
-    readonly pay: (shop: Address.Address, price: bigint) => Promise<Receipt.Receipt>;
-    readonly signOut: () => Promise<void>;
-  };
+  readonly Account: Account;
 }
+
+/** One USDC. */
+const USD = 1_000_000n;
 
 const files = (...names: ReadonlyArray<string>) => guide<Guide>("guides/no-eth", ...names);
 
@@ -119,16 +123,23 @@ const Sponsored = Effect.gen(function* () {
   return { address, asked, Wallet: Signer.wallet(provider) };
 });
 
+const cleared = Effect.addFinalizer(() =>
+  Effect.sync(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }),
+);
+
 /** The server of the app, with the route of the page and a ticket for `account`. */
 const app = Effect.fnUntraced(function* (account: Address.Address) {
   const { origin, asked, routes } = yield* served;
-  vi.stubGlobal("SERVICE_URL", `${origin}/service`);
+  vi.stubEnv("SERVICE_URL", `${origin}/service`);
   vi.stubGlobal("newTicket", async (whose: Address.Address) => `of-${whose}`);
   vi.stubGlobal("accountOf", async (ticket: string | null) =>
     ticket === `of-${account}` ? account : undefined,
   );
-  yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
-  const { POST, sponsorFor } = yield* files("sponsor.ts");
+  yield* cleared;
+  const { POST, sponsorFor } = yield* files("sponsor.ts", "ticket.ts");
   routes["/api/sponsor"] = POST;
   const sponsor = (yield* Effect.promise(() => sponsorFor(account))).replace(
     "https://example.com",
@@ -142,19 +153,40 @@ it.live("a wallet that takes a paymaster: the person pays the price, and no gas"
     yield* usdc;
     const { address, asked: wallet, Wallet } = yield* Sponsored;
     const { asked, sponsor } = yield* app(address);
-    const { pay, way } = yield* files("pay.ts", "way.ts");
-    yield* paid(address, 100n);
+    const { pay, way } = yield* files("payment.ts", "pay.ts", "way.ts");
+    yield* paid(address, 100n * USD);
 
-    const payment = Erc20(USDC).transfer(SHOP, 40n);
-    const found = yield* way(payment, address).pipe(Effect.provide(Wallet));
+    const found = yield* way(address).pipe(Effect.provide(Wallet));
     assert.deepStrictEqual(found, { who: "you" });
     // nobody was asked for anything yet
     assert.notInclude(wallet, "wallet_sendCalls");
     assert.deepStrictEqual(asked, []);
 
-    const receipt = yield* pay(SHOP, 40n, sponsor).pipe(Effect.provide(Wallet));
-    assert.strictEqual(receipt.status, "success");
-    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n);
+    // a ticket that is too old: the wallet hears no, and gives an error that does not say what it did
+    const refused = yield* Effect.flip(pay(`${sponsor}-old`)).pipe(Effect.provide(Wallet));
+    assert.strictEqual(refused._tag, "TxLost");
+    assert.include(String(refused.cause), "The network fee of this is not on us");
+    assert.deepStrictEqual(asked, []);
+
+    // the button of the page, whose `run` runs with this wallet
+    const seen = yield* browser({});
+    const node = yield* Effect.context<Transport.Transport>();
+    const context = Context.merge(node, yield* Layer.build(Wallet));
+    vi.stubGlobal("run", (effect: Sent) =>
+      Effect.runPromiseExit(Effect.provideContext(effect, context)),
+    );
+    const { PayButton } = yield* edited<Guide>(
+      (code) => code.replace('import { run } from "./ethect";', ""),
+      "guides/no-eth",
+      "payment.ts",
+      "pay.ts",
+      "PayButton.tsx",
+    );
+    yield* seen.render(createElement(PayButton, { sponsor }));
+    yield* seen.click("Pay 40 USDC");
+    yield* seen.shows("Confirm in your wallet");
+    yield* seen.shows("Paid, and the network fee is on us");
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
     assert.strictEqual(yield* Eth.getBalance(address), 0n);
     // the service was asked for the chain and the policy of the app
     assert.deepStrictEqual(
@@ -203,13 +235,12 @@ it.live("the route: no ticket, the account of somebody else, another method", ()
 it.live("a wallet that takes none: they pay, or nobody can, and what is missing is enough", () =>
   Effect.gen(function* () {
     yield* usdc;
-    const me = accounts[1]!.address;
-    const { pay, way } = yield* files("pay.ts", "way.ts");
-    yield* paid(me, 100n);
+    const me = accounts[2]!.address;
+    const { pay, payment, way } = yield* files("payment.ts", "pay.ts", "way.ts");
+    yield* paid(me, 100n * USD);
     const { provider } = yield* TestWallet.make({ accounts: [me] });
     const Wallet = Signer.wallet(provider);
-    const payment = Erc20(USDC).transfer(SHOP, 40n);
-    const asking = way(payment, me).pipe(Effect.provide(Wallet));
+    const asking = way(me).pipe(Effect.provide(Wallet));
 
     yield* Anvil.setBalance(me, ether);
     const them = yield* asking;
@@ -220,17 +251,14 @@ it.live("a wallet that takes none: they pay, or nobody can, and what is missing 
     const nobody = yield* asking;
     assert.strictEqual(nobody.who, "nobody");
     // the button would have failed there, with nothing sent
-    const failed = yield* pay(SHOP, 40n, "https://example.com").pipe(
-      Effect.provide(Wallet),
-      Effect.flip,
-    );
+    const failed = yield* pay("https://example.com").pipe(Effect.provide(Wallet), Effect.flip);
     assert.strictEqual(failed._tag, "TxUnsupported");
     assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 0n);
 
     yield* Anvil.setBalance(me, 1n + nobody.missing!);
     assert.strictEqual((yield* asking).who, "them");
     yield* Tx.send(payment).pipe(Effect.provide(Wallet));
-    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n);
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );
 
@@ -240,21 +268,53 @@ it.live("somebody with no wallet: an account with a passkey pays, and never has 
     const { origin, routes } = yield* served;
     const { dialogs } = yield* page(origin);
     const passkey = yield* Passkey.create({ name: "Ada" }).pipe(Effect.provide(Passkey.browser));
-    vi.stubGlobal("SERVICE_URL", `${origin}/service`);
+    yield* cleared;
+    vi.stubEnv("SERVICE_URL", `${origin}/service`);
     const { address } = yield* SmartAccount.coinbasePasskey(passkey);
     vi.stubGlobal("accountOfSession", async () => address);
-    // the route is the one of the guide this page sends to
-    const { POST } = yield* guide<Guide>("guides/smart-accounts", "gas.ts");
+    // the account and its route are those of the guide this page sends to
+    const { POST } = yield* guide<Guide>("guides/smart-accounts", "gas.ts", "policy.ts");
     routes["/api/gas"] = POST;
-    const { open } = yield* files("passkey.ts");
-    yield* paid(address, 100n);
+    const { pay } = yield* guide<{
+      readonly pay: (passkey: Passkey.Credential) => Effect.Effect<Receipt.Receipt, unknown>;
+    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/account.ts", "passkey.ts");
+    yield* paid(address, 100n * USD);
 
-    const account = open(passkey);
-    yield* Effect.addFinalizer(() => Effect.promise(() => account.signOut()));
-    const receipt = yield* Effect.promise(() => account.pay(SHOP, 40n));
+    const receipt = yield* pay(passkey);
     assert.strictEqual(receipt.status, "success");
-    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n);
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
     assert.strictEqual(yield* Eth.getBalance(address), 0n);
     assert.deepStrictEqual(dialogs, ["create", "get"]);
+  }).pipe(Effect.scoped, Effect.provide(World)),
+);
+
+it.live("a key with no ether pays from its own address, and is a smart account after", () =>
+  Effect.gen(function* () {
+    yield* usdc;
+    yield* chain("0.8");
+    yield* cleared;
+    // the service, for entry point 0.8
+    vi.stubGlobal("service", { bundler: TestBundler.layer(), paymaster: TestPaymaster.layer() });
+    const { Account, payment } = yield* edited<Guide>(
+      (code) =>
+        code
+          .replace("Bundler.layer(service)", "globalThis.service.bundler")
+          .replace("Paymaster.layer(service)", "globalThis.service.paymaster")
+          .replace("Layer.provide([", "Layer.provide([Transport.layer(base)]), Layer.provide(["),
+      "guides/no-eth",
+      "payment.ts",
+      "key.ts",
+    );
+    const { address } = accounts[3]!;
+    yield* Anvil.setBalance(address, 0n);
+    yield* paid(address, 100n * USD);
+    const Environment = ConfigProvider.layer(
+      ConfigProvider.fromEnv({ env: { PRIVATE_KEY: Redacted.value(key(3)), SERVICE_URL: "/" } }),
+    );
+    yield* Tx.send(payment).pipe(Effect.provide(Account.pipe(Layer.provide(Environment))));
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(address), 60n * USD);
+    assert.strictEqual(yield* Eth.getBalance(address), 0n);
+    assert.isTrue(Option.isSome(yield* Delegation.of(address)));
   }).pipe(Effect.scoped, Effect.provide(World)),
 );

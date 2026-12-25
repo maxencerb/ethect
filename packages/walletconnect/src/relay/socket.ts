@@ -37,9 +37,10 @@ import { WebSocketConstructor } from "@ethect/core/Transport";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
+import { lasting } from "../protocol/lasting.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf } from "./address.ts";
-import { BATCH, LONGEST, UNWANTED } from "./bounds.ts";
+import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
@@ -98,6 +99,8 @@ interface Topic {
 interface Link {
   readonly scope: Scope.Scope;
   readonly write: (text: string) => Effect.Effect<void>;
+  /** The ids of the calls written to it that it did not answer, those given up since included. */
+  readonly unanswered: Set<string>;
   /** The relay said something on it, other than that it does not want this client. */
   served: boolean;
 }
@@ -120,9 +123,26 @@ export const make = (
     const nextId = yield* Ids.make;
     const clock = yield* Clock.clockWith(Effect.succeed);
     const subject = bytesToHex(randomBytes(32));
-    const timeout = Duration.fromInputUnsafe(options.requestTimeout ?? "30 seconds");
     const name = nameOf(options.url);
     const states = yield* States.make;
+    const id = Effect.map(identity, ({ id }) => id);
+    const lasts = lasting("requestTimeout", options.requestTimeout ?? "30 seconds", "30 seconds");
+    if (Result.isFailure(lasts)) {
+      const invalid = Effect.fail(
+        new RelayError({
+          reason: { _tag: "InvalidOption" },
+          message: `${lasts.failure}: the relay ${name} is not used, and nothing was sent`,
+        }),
+      );
+      return {
+        id,
+        state: states.stream,
+        publish: () => invalid,
+        refresh: () => invalid,
+        subscribe: () => invalid,
+      };
+    }
+    const timeout = lasts.success;
 
     const topics = new Map<string, Topic>();
     const calls = new Map<string, Call>();
@@ -170,7 +190,8 @@ export const make = (
     });
 
     const late = () => {
-      const error = trouble ?? unreachable(`no answer within ${Duration.format(timeout)}`);
+      const error =
+        trouble ?? unreachable(`no answer within ${Duration.format(Duration.millis(timeout))}`);
       return error.reason._tag === "Unreachable"
         ? new RelayError({ reason: error.reason, message: `${error.message}. Nothing was sent` })
         : error;
@@ -195,17 +216,19 @@ export const make = (
         if (now >= call.until) return Deferred.fail(call.answer, tooLate(call));
         call.at = now;
         call.first ??= to;
+        to.unanswered.add(call.id);
         return to.write(call.text);
       });
 
     /**
      * Asks the relay, on this connection and on the next ones, for as long as someone waits.
-     * With a `ttl`, in seconds, it is a message, which waits no longer than it is good.
+     * With an `until`, in milliseconds since 1970, it is a message, which waits no longer than it is
+     * good.
      */
     const ask = (
       method: string,
       params: object,
-      ttl = Infinity,
+      until = Infinity,
     ): Effect.Effect<unknown, RelayError> =>
       Effect.gen(function* () {
         if (closed) return yield* over;
@@ -217,7 +240,7 @@ export const make = (
           answer: Deferred.makeUnsafe(),
           at: undefined,
           first: undefined,
-          until: (yield* Clock.currentTimeMillis) + ttl * 1000,
+          until,
         };
         return yield* Effect.acquireUseRelease(
           Effect.sync(() => {
@@ -229,7 +252,7 @@ export const make = (
               Effect.suspend(() => (link === undefined ? Effect.void : send(link, call))),
               Effect.raceFirst(
                 Deferred.await(call.answer),
-                ttl === Infinity ? Effect.never : lasting(call, ttl),
+                until === Infinity ? Effect.never : ends(call),
               ),
             ),
           () =>
@@ -241,15 +264,16 @@ export const make = (
       });
 
     /** The end of a message nobody has yet, or that the relay does not say it has. */
-    const lasting = (call: Call, ttl: number) =>
+    const ends = (call: Call) =>
       Effect.gen(function* () {
-        yield* Effect.sleep(timeout);
+        const left = Effect.map(Clock.currentTimeMillis, (now) => Math.max(0, call.until - now));
+        yield* Effect.sleep(Math.min(timeout, yield* left));
         if (call.first === undefined) {
           // given up as it is said: from here on nothing writes it
           calls.delete(call.id);
           return yield* tooLate(call);
         }
-        yield* Effect.sleep(Math.max(0, ttl * 1000 - Duration.toMillis(timeout)));
+        yield* Effect.sleep(yield* left);
         return yield* tooLate(call);
       });
 
@@ -295,10 +319,11 @@ export const make = (
      * not count for what this socket did not read.
      */
     const leave = (from: Link, topic: string) =>
-      Effect.suspend(() =>
-        // listened to again meanwhile
-        topics.has(topic) ? Effect.void : ask("irn_unsubscribe", { topic, id: topic }),
-      ).pipe(Effect.ignore, Effect.forkIn(from.scope, { startImmediately: true }));
+      ask("irn_unsubscribe", { topic, id: topic }).pipe(
+        Effect.ignore,
+        // written before who listens to it again asks for it
+        Effect.forkIn(from.scope, { startImmediately: true }),
+      );
 
     // --- what the relay says ------------------------------------------------------------------
 
@@ -382,10 +407,13 @@ export const make = (
     const answered = (to: Link, id: unknown, frame: { readonly [key: string]: unknown }) => {
       const read = Read.outcomeOf(frame, (error) => ({ error }));
       if (read === undefined) return Effect.void;
-      // The error for a call the relay could not read has the id 0: with one call that waits,
-      // that call is the one.
-      const only = calls.size === 1 ? calls.values().next().value : undefined;
-      const call = calls.get(String(id)) ?? (Result.isFailure(read) ? only : undefined);
+      // The error for a call the relay could not read has the id 0. It is of the one call that has no
+      // answer on this socket, when there is one alone: a payment is not told what another call was.
+      const [first, ...others] = to.unanswered;
+      const isLost = String(id) === "0" && others.length === 0;
+      const of = isLost && first !== undefined ? first : String(id);
+      to.unanswered.delete(of);
+      const call = calls.get(of);
       if (call === undefined) return Effect.void;
       const outcome =
         call.method === "irn_publish" && Result.isSuccess(read) && read.success === false
@@ -481,6 +509,7 @@ export const make = (
         scope: yield* Effect.scope,
         // one that fails is of a socket that is closing: what was written goes on the next
         write: socket.write,
+        unanswered: new Set(),
         served: false,
       };
       yield* Effect.logDebug(`Connected to the relay ${name}`);
@@ -618,16 +647,22 @@ export const make = (
 
     return {
       state: states.stream,
-      id: Effect.map(identity, ({ id }) => id),
-      publish: ({ topic, message, tag, ttl, prompt = false }) =>
-        message.length > LONGEST
+      id,
+      publish: (outgoing) => {
+        const { topic, message, tag, ttl, prompt = false } = outgoing;
+        return message.length > LONGEST
           ? Effect.fail(
               new RelayError({
                 reason: { _tag: "TooLong" },
                 message: `This message is too long for a relay: ${message.length} characters once sealed, and ${LONGEST} at most`,
               }),
             )
-          : Effect.asVoid(ask("irn_publish", { topic, message, ttl, tag, prompt }, ttl)),
+          : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              Effect.asVoid(
+                ask("irn_publish", { topic, message, ttl, tag, prompt }, endOf(outgoing, now)),
+              ),
+            );
+      },
       refresh: (topic) => within(refresh(topic)),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
@@ -670,5 +705,5 @@ export const make = (
           );
           yield* within(Effect.suspend(() => Deferred.await(followed.heard)));
         }),
-    };
+    } satisfies Relay["Service"];
   });

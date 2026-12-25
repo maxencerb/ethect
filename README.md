@@ -147,11 +147,7 @@ user picks. The program is the same.
 ```ts
 const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum));
 
-const Browser = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.browser),
-  Layer.provideMerge(Mainnet),
-);
+const Browser = Layer.merge(Connection.page({ wallets: Wallets.browser }), Mainnet);
 const runtime = ManagedRuntime.make(Browser);
 
 runtime.runFork(
@@ -162,7 +158,7 @@ const onDeposit = () => runtime.runPromise(deposit);
 ```
 
 A phone, a passkey and the Safe around the page are in the same list. Put this in the place of
-`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#every-kind-of-wallet-in-one-list)
+`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#variations)
 below it:
 
 ```ts
@@ -177,20 +173,13 @@ const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 
 ### Test against anvil
 
-A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1: it keeps
-its answers apart from those of mainnet.
+A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1, and what is
+read of it is kept apart from mainnet.
 
 ```ts
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Layer.merge(
-      Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
-      Call.caching({ shared: false }),
-    ),
-  ),
-).pipe(
+const Fork = AnvilNode.http(mainnet).pipe(
   Layer.provideMerge(
     AnvilNode.layer({ args: ["--fork-url", "https://ethereum-rpc.publicnode.com"] }),
   ),

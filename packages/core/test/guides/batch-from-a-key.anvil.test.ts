@@ -1,53 +1,47 @@
-import { assert } from "@effect/vitest";
-import { Data, Effect, Logger, Option, Schema } from "effect";
+import { assert, it } from "@effect/vitest";
+import { Context, Effect, Layer, Logger, Option, Schema } from "effect";
+import { createElement, type FunctionComponent } from "react";
+import { vi } from "vite-plus/test";
+import { mainnet } from "../../src/chains.ts";
 import {
   Address,
   Call,
   Delegation,
-  Err,
   Ev,
   Erc20,
+  Erc4626,
+  type Hash,
   RpcError,
   Signer,
   SignOnly,
   Transport,
   Tx,
 } from "../../src/index.ts";
-import { Authorization, Eth } from "../../src/rpc.ts";
-import { AnvilNode } from "../../src/testing.ts";
+import { Anvil, Authorization, Eth } from "../../src/rpc.ts";
+import { AnvilNode, TestWallet } from "../../src/testing.ts";
+import { accounts } from "../crypto/keys.ts";
 import { deposit } from "../delegation/kit.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
+import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { anvil } from "../harness/anvil.ts";
+import { deploy } from "../harness/deploy.ts";
+import * as Leased from "../harness/leased.ts";
+import { environment, programs } from "../harness/page.ts";
 import { Alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly, setup } from "../tx/kit.ts";
+import { browser } from "./browser.ts";
 
-// The programs of `guides/batch-from-a-key`, run as the page has them, and the price on the page of
-// `Tx.estimate`. Only what surrounds them differs: the key is anvil's first, and the token is the
-// fixture.
+// The programs of `guides/batch-from-a-key`, taken from the page and run as scripts: on an anvil that
+// says it is Ethereum, with a token and a vault at the addresses the page names. Then those that the
+// reference has: a batch that is signed now and sent later, a server that pays for a delegation, and
+// the price on the page of `Tx.estimate`.
 
-// --- the page ---------------------------------------------------------------------------------
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const GUIDE = "guides/batch-from-a-key";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
-
-/** Signs the calls as one transaction, and sends nothing. Keep what it gives. */
-const sign = (calls: Calls) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    const data = yield* Delegation.simple7702.encode(yield* Effect.forEach(calls, Call.encode));
-    return yield* Signer.signTransaction({ to: me, data }).pipe(
-      Tx.delegate(Delegation.simple7702.address),
-    );
-  });
-
-/** Sends what was kept, and waits for its block. Run it again after a crash. */
-const settle = (signed: Signer.Signed, calls: Calls) =>
-  Effect.gen(function* () {
-    yield* Eth.sendRawTransaction(signed.raw).pipe(
-      // "already known", or "nonce too low" once it is mined: the wait says which
-      Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
-    );
-    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { errors: Err.of(calls) });
-    return receipt;
-  });
+type Local = Signer.Signer | Signer.Sender | Signer.Authorizer | Transport.Transport;
 
 const priceOfBatch = (calls: Calls, me: Address.Address) =>
   Effect.gen(function* () {
@@ -57,35 +51,25 @@ const priceOfBatch = (calls: Calls, me: Address.Address) =>
     );
   });
 
+const payroll = programs<{
+  readonly sign: (calls: Calls) => Effect.Effect<Signer.Signed, Tx.Failure<unknown>, Local>;
+  readonly settle: (
+    signed: Signer.Signed,
+    calls: Calls,
+  ) => Effect.Effect<Tx.Receipt | undefined, Tx.Failure<unknown>, Local>;
+}>("reference/signer/sign-transaction", ["payroll.ts"]);
+
+const server = programs<{
+  readonly sponsor: (
+    body: string,
+  ) => Effect.Effect<Option.Option<Address.Address>, { readonly _tag: string }, Local>;
+}>("reference/delegation/check", ["server.ts"]);
+
+/** What an account sends the server. */
 const body = Effect.gen(function* () {
   const authorization = yield* Signer.signAuthorization(Delegation.simple7702.address);
   return yield* Schema.encodeEffect(Schema.fromJsonString(Authorization.schema))(authorization);
 });
-
-class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
-
-const Json = Schema.fromJsonString(Authorization.schema);
-
-/** What you paid for: the account that signed, and its nonce. */
-const paid = new Set<string>();
-
-const sponsor = (body: string) =>
-  Effect.gen(function* () {
-    const authorization = yield* Schema.decodeEffect(Json)(body);
-    // Who signed, that it is still good, and for the contract you pay for.
-    const account = yield* Delegation.check(authorization, {
-      delegate: Delegation.simple7702.address,
-    });
-    // The same request may come many times before the first is mined.
-    const key = `${account} ${authorization.nonce}`;
-    if (paid.has(key)) return yield* new AlreadyPaid();
-    paid.add(key);
-    // An empty transaction: it only carries the signature.
-    yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } }).pipe(
-      Effect.tapError(() => Effect.sync(() => paid.delete(key))),
-    );
-    return yield* Delegation.of(account);
-  });
 
 // --- its surroundings ---------------------------------------------------------------------------
 
@@ -96,7 +80,102 @@ const kept = (signed: Signer.Signed) => JSON.parse(JSON.stringify(signed)) as Si
 
 const transfersIn = (receipt: Tx.Receipt | undefined) => Ev.decode(Erc20.Transfer, receipt!.logs);
 
-anvil("guides/batch-from-a-key", (it) => {
+/** Ethereum with what the page names, and nothing that anybody put there before. */
+const Ethereum = AnvilNode.http(mainnet).pipe(
+  Layer.provideMerge(Leased.layer({ args: ["--chain-id", "1"] })),
+);
+
+/** A token and a vault, with 100 of the token for a new key. */
+const markets = Effect.gen(function* () {
+  yield* Anvil.setCode(USDC, yield* Eth.getCode(yield* deploy(TokenCode)));
+  yield* Anvil.setCode(VAULT, yield* Eth.getCode(yield* deploy(VaultCode, USDC, 10n ** 30n)));
+  yield* AnvilNode.placeDelegate(Delegation.simple7702);
+  return 100n * 10n ** BigInt(yield* Erc20(USDC).decimals());
+});
+
+/** Runs a file of the page as `node` does, and gives what it printed. */
+const script = (name: string) =>
+  Effect.gen(function* () {
+    const printed: Array<unknown> = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(line));
+    const files = [...new Set(["contracts.ts", "script.ts", "deposit.ts", name])];
+    yield* programs(GUIDE, files).pipe(Effect.ensuring(Effect.sync(() => log.mockRestore())));
+    return printed.join("\n");
+  });
+
+it.live("the scripts: a new key deposits in one transaction, again, and stops", () =>
+  Effect.gen(function* () {
+    const amount = yield* markets;
+    const { httpUrl } = yield* AnvilNode.AnvilNode;
+    const { address } = accounts[7]!;
+    yield* environment({ PRIVATE_KEY: accounts[7]!.hex, RPC_URL: httpUrl });
+    yield* script("fund.ts");
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(address), 100_000_000n);
+    yield* Anvil.dealERC20(address, USDC, 2n * amount);
+
+    const types: Array<string | undefined> = [];
+    for (const deposits of [1n, 2n]) {
+      const said = yield* script("main.ts");
+      assert.match(said, /^Deposited: 0x[0-9a-f]{64}$/);
+      const hash = said.slice("Deposited: ".length) as Hash.Hash;
+      types.push((yield* Eth.getTransactionReceipt(hash))!.type);
+      assert.strictEqual(yield* Erc4626(VAULT).balanceOf(address), deposits * amount);
+      assert.deepStrictEqual(
+        yield* Delegation.of(address),
+        Option.some(Delegation.simple7702.address),
+      );
+    }
+    assert.deepStrictEqual(types, ["eip7702", "eip1559"]);
+    yield* script("stop.ts");
+    assert.deepStrictEqual(yield* Delegation.of(address), Option.none());
+  }).pipe(Effect.scoped, Effect.provide(Ethereum)),
+);
+
+it.live("the button: one question to a wallet that batches, and none to one that cannot", () =>
+  Effect.gen(function* () {
+    const amount = yield* markets;
+    const me = accounts[6]!.address;
+    yield* Anvil.dealERC20(me, USDC, amount);
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
+    const node = yield* Effect.context<Transport.Transport>();
+    const { DepositButton } = yield* programs<{ readonly DepositButton: FunctionComponent }>(
+      GUIDE,
+      ["contracts.ts", "deposit.ts", "DepositButton.tsx"],
+      undefined,
+      {},
+      (code) => code.replace(/import \{ run \} from ".\/ethect";.*/, ""),
+    );
+    const seen = yield* browser({});
+    for (const atomic of ["none", "supported"] as const) {
+      const prompts: Array<string> = [];
+      const { provider } = yield* TestWallet.make({
+        accounts: [me],
+        atomic,
+        approve: ({ method }) => {
+          prompts.push(method);
+          return true;
+        },
+      });
+      const context = Context.merge(node, yield* Layer.build(Signer.wallet(provider)));
+      vi.stubGlobal("run", (effect: Effect.Effect<void, never, Local>) =>
+        Effect.runPromiseExit(Effect.provideContext(effect, context as Context.Context<Local>)),
+      );
+      yield* seen.render(createElement(DepositButton));
+      yield* seen.click("Deposit 100 USDC");
+      if (atomic === "none") {
+        yield* seen.shows("The signer cannot run several calls as one");
+        assert.deepStrictEqual(prompts, []);
+        assert.strictEqual(yield* Erc4626(VAULT).balanceOf(me), 0n);
+      } else {
+        yield* seen.shows("Deposited: 0x");
+        assert.deepStrictEqual(prompts, ["wallet_sendCalls"]);
+        assert.strictEqual(yield* Erc4626(VAULT).balanceOf(me), amount);
+      }
+    }
+  }).pipe(Effect.scoped, Effect.provide(Ethereum)),
+);
+
+anvil("what the reference has of a batch from a key", (it) => {
   it.effect("signs the batch, sends it later, and pays once however often it is run", () =>
     Effect.gen(function* () {
       const { token, alice } = yield* ready;
@@ -105,6 +184,7 @@ anvil("guides/batch-from-a-key", (it) => {
         { to: carol.address, value: 7n },
         Erc20(token).transfer(carol.address, 6n),
       ];
+      const { sign, settle } = yield* payroll;
       const before = yield* Eth.getBalance(carol.address, "latest");
       const price = yield* priceOfBatch(calls, alice);
       const signed = kept(yield* sign(calls));
@@ -129,15 +209,16 @@ anvil("guides/batch-from-a-key", (it) => {
       assert.lengthOf(price.fields, 1);
       assert.isTrue(receipt!.gasUsed * receipt!.effectiveGasPrice! <= price.maxFee);
       assert.lengthOf(transfersIn(receipt), 2);
-    }).pipe(Effect.provide(Alice), quickly),
+    }).pipe(Effect.scoped, Effect.provide(Alice), quickly),
   );
 
   it.effect("signs nothing that would revert", () =>
     Effect.gen(function* () {
+      const { sign } = yield* payroll;
       const calls = deposit(yield* ready, CAP + 1n);
       const error = yield* Effect.flip(sign(calls));
       assert.strictEqual(error._tag, "TxReverted");
-    }).pipe(Effect.provide(Alice), quickly),
+    }).pipe(Effect.scoped, Effect.provide(Alice), quickly),
   );
 
   it.effect(
@@ -145,6 +226,7 @@ anvil("guides/batch-from-a-key", (it) => {
     () =>
       Effect.gen(function* () {
         const { alice } = yield* ready;
+        const { sponsor } = yield* server;
         const sent = Eth.getTransactionCount(alice, "latest");
         const nonce = yield* sent;
         const signed = yield* body.pipe(Effect.provide(SignOnly.privateKey(keyOf(bob))));
@@ -177,12 +259,13 @@ anvil("guides/batch-from-a-key", (it) => {
         );
         assert.include(tags, Delegation.simple7702.address);
         assert.strictEqual(yield* sent, nonce + 1);
-      }).pipe(Effect.provide(Alice), quickly),
+      }).pipe(Effect.scoped, Effect.provide(Alice), quickly),
   );
 
-  it.effect("a batch behind a revoke of the same key is a success that did nothing", () =>
+  it.effect("a batch behind a revoke of the same key fails, and none of its calls ran", () =>
     Effect.gen(function* () {
       const { token, alice } = yield* ready;
+      const { settle } = yield* payroll;
       yield* Delegation.set(Delegation.simple7702.address);
       const nonce = yield* Eth.getTransactionCount(alice, "latest");
       const pay = yield* Call.encode(Erc20(token).transfer(bob.address, 5n));
@@ -190,11 +273,14 @@ anvil("guides/batch-from-a-key", (it) => {
       // the revoke takes two nonces, and the batch is signed for the one after
       const signed = yield* Signer.signTransaction(batch, { fields: { nonce: nonce + 2 } });
       yield* Delegation.revoke;
-      const receipt = yield* settle(signed, [batch]);
+      const failed = yield* Effect.flip(settle(signed, [batch]));
+      assert(failed._tag === "TxReverted");
+      assert.include(failed.undone, "None of the calls ran");
+      const [receipt] = failed.receipts;
       assert.strictEqual(receipt!.status, "success");
       assert.lengthOf(transfersIn(receipt), 0);
       const ran = yield* Delegation.of(alice).pipe(Call.block(receipt!.blockNumber));
       assert.isTrue(Option.isNone(ran));
-    }).pipe(Effect.provide(Alice), quickly),
+    }).pipe(Effect.scoped, Effect.provide(Alice), quickly),
   );
 });

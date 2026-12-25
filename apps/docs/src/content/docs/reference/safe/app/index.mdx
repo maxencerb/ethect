@@ -50,9 +50,9 @@ A Safe that comes over WalletConnect, or another smart account, needs none of th
 [One call of a contract account](/reference/signer/wallet/#one-call-of-a-contract-account).
 
 The entry point is separate from `@ethect/core`, so an app that is never opened in a Safe ships none
-of it. The two layers and `SafeApp.changes` add 18 kB to an app that lists several sources of wallets
-and sends, 6 kB compressed, bundled for the browser and minified with rolldown. A visitor outside of a
-Safe loads them too.
+of it. The two layers and `SafeApp.changes` add 19 kB to an app that lists several sources of wallets
+and sends, 7 kB compressed, bundled for the browser and minified with rolldown. A visitor in a tab loads
+them too, unless you [load them in a frame only](/reference/safe/app/layer/#load-it-in-a-frame-only).
 
 ## What is asked
 
