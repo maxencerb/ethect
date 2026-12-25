@@ -1119,49 +1119,57 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("one already sent behind it is lost after two minutes, though the bundler has it", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const node = yield* Transport.Transport;
-      const clock = aheadOfTime();
-      const { operations, provide } = recorded();
-      let isBack = false;
-      const asIf = betweenNode((request) => (method, params) => {
-        // for one look, the block of the first one is there again
-        const isUsed = isBack && method === "eth_call";
-        return isUsed ? Effect.succeed(`0x${"1".padStart(64, "0")}`) : request(method, params);
-      });
-      yield* Effect.gen(function* () {
-        const first = yield* Tx.submit(giving(token, yield* funded));
-        yield* bundled;
-        yield* Tx.wait(first);
-        const behind = yield* Tx.submit(Token(token).transfer(bob, 1n));
-        const look = Effect.map(clock.provide(lookAt(behind)), ({ _tag }) => _tag);
-        yield* node.request("anvil_rollback", [1]);
-        // somebody else deploys the account: the first one can never run, nor can the one behind it
-        yield* deployed();
-        const looks = [yield* look, yield* look];
-        yield* clock.skip(TWO_MINUTES);
-        isBack = true;
-        looks.push(yield* look);
-        isBack = false;
-        // its two minutes start again
-        looks.push(yield* look, yield* look);
-        assert.deepStrictEqual(looks, Array(5).fill("pending"));
-        yield* clock.skip(TWO_MINUTES);
-        const error = yield* Effect.flip(clock.provide(Tx.wait(behind)));
-        assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual([error.reason._tag, error.pending], ["UnknownBatch", behind]);
-        assert.include(error.message, "the one before it");
-        // the next one does not wait behind them
-        yield* Tx.submit(Token(token).mint(bob, 1n));
-        assert.deepStrictEqual(
-          operations.map(({ nonce }) => BigInt(nonce)),
-          [0n, 1n, 1n << 64n],
-        );
-      }).pipe(Effect.provide(Mine()), provide, asIf);
-    }).pipe(Effect.provide(Manual)),
-  );
+  for (const [why, isFarBehind] of [
+    ["a reorg took the first one out, and it may be back", false],
+    ["the node is far behind, and does not have the first one yet", true],
+  ] as const) {
+    it.effect(`one already sent behind it waits for as long as the bundler has it: ${why}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const node = yield* Transport.Transport;
+        const clock = aheadOfTime();
+        const { operations, provide } = recorded();
+        let last: unknown;
+        const stopped = betweenNode((request) => (method, params) => {
+          if (last === undefined) return request(method, params);
+          if (method === "eth_blockNumber") return Effect.succeed(last);
+          const [call] = params as readonly [unknown];
+          return request(method, method === "eth_call" ? [call, last] : params);
+        });
+        const { transport } = yield* Bundler.Bundler;
+        const again = (index: number) =>
+          transport.request("eth_sendUserOperation", [operations[index], EntryPoint.v06.address]);
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          let before: unknown;
+          for (const amount of [0n, 1n]) {
+            before = yield* node.request("eth_blockNumber", []);
+            const first = yield* Tx.submit(giving(token, me, amount));
+            yield* bundled;
+            yield* Tx.wait(first);
+          }
+          const behind = yield* Tx.submit(Token(token).transfer(bob, 4n));
+          const look = clock.provide(statusOf(behind));
+          if (isFarBehind) last = before;
+          else yield* node.request("anvil_rollback", [1]);
+          const looks = [yield* look, yield* look];
+          yield* clock.skip(2 * TWO_MINUTES);
+          looks.push(yield* look, yield* look);
+          assert.deepStrictEqual(looks, Array(4).fill("pending"));
+          last = undefined;
+          if (!isFarBehind) {
+            // a bundler that has both keeps the second for the first. This one has to be given it again
+            yield* again(1);
+            yield* bundled;
+            yield* again(2);
+          }
+          yield* bundled;
+          assert.strictEqual(yield* look, "included");
+        }).pipe(Effect.provide(Mine()), provide, stopped);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
 
   it.effect("and not before: it runs when a reorg takes that account away", () =>
     Effect.gen(function* () {

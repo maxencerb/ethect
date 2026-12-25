@@ -4,6 +4,7 @@ import { EntryPoint, type SmartAccount } from "../../src/erc4337.ts";
 import { type Hash, RpcError, Transport } from "../../src/index.ts";
 import * as Lanes from "../../src/erc4337/account/lanes.ts";
 import { accounts } from "../crypto/keys.ts";
+import { silence } from "./kit.ts";
 
 const account = {
   address: accounts[0]!.address,
@@ -101,38 +102,42 @@ it.effect("a lane goes on from its last operation when the node is a block behin
   }).pipe(Effect.provide(node(4n))),
 );
 
+const refused = (message: string) => Effect.fail(RpcError.fromWire({ code: -32000, message }));
+
 /**
- * A node at a height, for which no nonce of any lane is used. It may refuse to say its height, or a
- * block by its number, and something may happen before it answers its first question, the next one…
+ * A node at a height, for which no nonce of any lane is used. It may not say its height, or not
+ * have a block by its number, and something may happen before it answers its first question, the
+ * next one…
  */
 const unused = (
   height: bigint,
   {
-    refuses,
+    noHeight,
+    noBlock,
     meanwhile = () => {},
   }: {
-    readonly refuses?: "its height" | "a block" | undefined;
+    readonly noHeight?: Effect.Effect<never, Transport.Error>;
+    readonly noBlock?: Effect.Effect<never, Transport.Error> | undefined;
     readonly meanwhile?: (question: number) => void;
   } = {},
 ) => {
   let questions = 0;
-  const refused = (message: string) => Effect.fail(RpcError.fromWire({ code: -32000, message }));
   return Layer.succeed(Transport.Transport)({
     request: (method, params) =>
       Effect.suspend(() => {
         meanwhile(++questions);
         if (method === "eth_blockNumber") {
-          return refuses === "its height"
-            ? refused("too many connections")
-            : Effect.succeed(`0x${height.toString(16)}`);
+          return noHeight ?? Effect.succeed(`0x${height.toString(16)}`);
         }
         const [{ data }, block] = params as unknown as readonly [{ readonly data: string }, string];
-        return refuses === "a block" && block !== "latest"
-          ? refused("header not found")
+        return noBlock !== undefined && block !== "latest"
+          ? noBlock
           : Effect.succeed(`0x${data.slice(-48)}${"0".repeat(16)}`);
       }),
   });
 };
+
+const headerNotFound = refused("header not found");
 
 /** A lane whose last operation used its first nonce, in the block somebody saw it in, if any did. */
 const goingOn = Effect.fnUntraced(function* (seen: bigint | undefined, firstKey = 0n) {
@@ -149,7 +154,7 @@ const goingOn = Effect.fnUntraced(function* (seen: bigint | undefined, firstKey 
 
 for (const [what, seen, there, expected] of [
   ["a node that is behind the block that used its last nonce is no reason", 11n, unused(10n), 1n],
-  ["nor is one that refuses that block", 11n, unused(12n, { refuses: "a block" }), 1n],
+  ["nor is one that refuses that block", 11n, unused(12n, { noBlock: headerNotFound }), 1n],
   ["nor is an operation whose block nobody saw", undefined, unused(12n), 1n],
   ["a block as high as that one does not have it: undone", 11n, unused(11n), 1n << 64n],
 ] as const) {
@@ -163,22 +168,29 @@ for (const [what, seen, there, expected] of [
   );
 }
 
-it.effect("a node that does not say how high it is fails the send: nothing was sent", () =>
-  Effect.gen(function* () {
-    const { lanes, lane } = yield* goingOn(11n);
-    const error = yield* Effect.flip(lanes.nonce(lane)).pipe(
-      Effect.provide(unused(12n, { refuses: "its height" })),
-    );
-    assert.instanceOf(error, RpcError.RpcError);
-    // and the next one asks again
-    assert.strictEqual(yield* lanes.nonce(lane), 1n << 64n);
-  }).pipe(Effect.provide(unused(12n))),
-);
+for (const [what, there, failure] of [
+  [
+    "a node that does not say how high it is",
+    unused(12n, { noHeight: refused("too many connections") }),
+    "RpcError",
+  ],
+  ["no answer of what was at that height", unused(12n, { noBlock: silence }), "TransportError"],
+] as const) {
+  it.effect(`${what} fails the send: nothing was sent`, () =>
+    Effect.gen(function* () {
+      const { lanes, lane } = yield* goingOn(11n);
+      const error = yield* Effect.flip(lanes.nonce(lane)).pipe(Effect.provide(there));
+      assert.strictEqual(error._tag, failure);
+      // and the next one asks again
+      assert.strictEqual(yield* lanes.nonce(lane), 1n << 64n);
+    }).pipe(Effect.provide(unused(12n))),
+  );
+}
 
 for (const [index, asked] of ["its nonce", "the last block", "its nonce at that one"].entries()) {
-  for (const refuses of [undefined, "a block"] as const) {
+  for (const noBlock of [undefined, headerNotFound]) {
     it.effect(
-      `a look gives the lane another key while a send asks for ${asked}: its nonce is of that key${refuses ? ", on a node that refuses the block" : ""}`,
+      `a look gives the lane another key while a send asks for ${asked}: its nonce is of that key${noBlock ? ", on a node that refuses the block" : ""}`,
       () =>
         Effect.gen(function* () {
           const { lanes, lane } = yield* goingOn(11n, 7n);
@@ -188,7 +200,7 @@ for (const [index, asked] of ["its nonce", "the last block", "its nonce at that 
           };
           const nonce = yield* lanes
             .nonce(lane)
-            .pipe(Effect.provide(unused(12n, { refuses, meanwhile })));
+            .pipe(Effect.provide(unused(12n, { noBlock, meanwhile })));
           assert.deepStrictEqual([nonce, lane.key], [8n << 64n, 8n]);
         }).pipe(Effect.provide(unused(10n))),
     );
