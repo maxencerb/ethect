@@ -121,7 +121,10 @@ const Queue = SafeQueue.stored.pipe(
 - **It has a row for each signature.** Two owners who sign at the same moment both keep theirs.
 - **What was executed stays in the store.** [`Safe.waiting`](/reference/safe/waiting/) leaves it out:
   it asks the Safe for its nonce.
-- **A row that cannot be read is a failure**, `Unreadable`. It could be a payment that waits.
+- **A row that cannot be read** was cut while it was written, or changed by hand. It is left out with a
+  warning in the log. `Safe.get` of that transaction fails with `Unreadable`: propose it again, and the
+  row is written again.
+- **Two programs that propose the same at once** may both be told `"Added"`.
 - **It lists every key of the store** to find those of a Safe, so give it a store of its own. For many
   Safes, write [a queue of your own](#a-queue-of-your-own), with a column for the Safe.
 

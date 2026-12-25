@@ -694,6 +694,23 @@ describe("A queue with no service", () => {
         expect((yield* it.get(all)).confirmations).toEqual(expect.arrayContaining([first, false_]));
       }).pipe(Effect.provide(layer)),
   );
+
+  it.effect.each([
+    ["memory", SafeQueue.memory],
+    ["stored", SafeQueue.stored.pipe(Layer.provide(KeyValueStore.layerMemory))],
+  ] as const)("gives a key back the signature that was said to be of a contract: %s", ([, layer]) =>
+    Effect.gen(function* () {
+      const right = yield* signedBy([alice]);
+      const [own] = right.confirmations;
+      const wrong = { ...right, confirmations: [{ ...own!, contract: true as const }] };
+      expect((yield* Safe.propose(wrong)).queued).toBe("Added");
+      expect((yield* Safe.propose(right)).queued).toBe("Signed");
+      expect((yield* getting(right)).confirmations).toEqual([own]);
+      // and not the other way round
+      expect((yield* Safe.propose(wrong)).queued).toBe("Unchanged");
+      expect((yield* getting(right)).confirmations).toEqual([own]);
+    }).pipe(Effect.provide(layer)),
+  );
 });
 
 describe("SafeQueue.stored", () => {
@@ -733,24 +750,29 @@ describe("SafeQueue.stored", () => {
     ),
   );
 
-  it.effect("says that a row cannot be read, and hides no payment", () =>
+  it.effect("writes a row that cannot be read again, and gives the other payments meanwhile", () =>
     over((store) =>
       Effect.gen(function* () {
-        const transaction = yield* signedBy([alice]);
-        yield* Safe.propose(transaction);
+        const [cut, other] = [yield* signedBy([alice]), yield* signedBy([alice], { nonce: 4 })];
+        yield* Safe.propose(cut);
         const [key] = yield* store.keys;
-        yield* store.set(`${key!}0`, "{}");
-        for (const asked of [
-          getting(transaction),
-          queue.use((it) => it.waiting({ safe, chainId: 1 })),
-        ]) {
-          const refused = yield* Effect.flip(asked as Effect.Effect<unknown, SafeQueue.Error>);
-          expect(refused).toMatchObject({
-            reason: { _tag: "Unreadable" },
-            cause: { _tag: "CodecError" },
-          });
-          expect(refused.message).toContain(key!);
-        }
+        yield* store.set(key!, (yield* store.get(key!))!.slice(0, 40));
+        yield* Safe.propose(other);
+        const waiting = queue.use((it) => it.waiting({ safe, chainId: 1 }));
+        const nonces = Effect.map(waiting, (all) => all.map(({ fields }) => fields.nonce));
+        expect(yield* nonces).toEqual([4]);
+        expect((yield* getting(other)).safeTxHash).toBe(other.safeTxHash);
+        // it is not said to be absent
+        const refused = yield* Effect.flip(getting(cut));
+        expect(refused).toMatchObject({
+          reason: { _tag: "Unreadable" },
+          cause: { _tag: "CodecError" },
+        });
+        expect(refused.message).toContain(key!);
+        expect((yield* Safe.propose(cut)).queued).toBe("Added");
+        expect((yield* getting(cut)).confirmations).toEqual(cut.confirmations);
+        expect(new Set(yield* nonces)).toEqual(new Set([3, 4]));
+        expect((yield* Safe.propose(cut)).queued).toBe("Unchanged");
       }),
     ),
   );
