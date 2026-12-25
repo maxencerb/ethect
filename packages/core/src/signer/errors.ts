@@ -42,6 +42,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    *   enough more to take its place
    * - `RequestPending`: the wallet is already asking its user something
    * - `Unsupported`: the wallet does not have the method, or not for this
+   * - `TimedOut`: the `timeout` of a send was over before anything left or any wallet was asked.
+   *   Nothing was sent
    */
   readonly reason:
     | { readonly _tag: "Unauthorized" }
@@ -59,7 +61,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | { readonly _tag: "AlreadyKnown" }
     | { readonly _tag: "ReplacementUnderpriced" }
     | { readonly _tag: "RequestPending" }
-    | { readonly _tag: "Unsupported" };
+    | { readonly _tag: "Unsupported" }
+    | { readonly _tag: "TimedOut" };
   readonly message: string;
   /**
    * What the wallet or the node answered, when it answered: its refusal, or an answer that

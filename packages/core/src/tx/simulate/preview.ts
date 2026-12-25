@@ -14,15 +14,16 @@
  */
 import { Effect } from "effect";
 import type { Call } from "../../call/Call.ts";
-import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { runtime } from "../../internal/bytecode/Reader.ts";
 import type { Input } from "../../internal/calls.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import type { SignerError } from "../../signer/errors.ts";
+import type { Sender } from "../../signer/service.ts";
 import type * as Transport from "../../transport/service.ts";
 import { type TxReverted, TxUnsupported } from "../errors.ts";
-import type { Preview, PreviewOptions } from "../Tx.ts";
+import type { Fails, Preview, PreviewOptions, Reverts, Simulatable } from "../Tx.ts";
 import * as Assets from "./assets.ts";
 import { NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import { pack, unpackAll } from "./pack.ts";
@@ -142,7 +143,8 @@ const measure = Effect.fnUntraced(function* (
 /**
  * Runs the calls as `Tx.simulate` does, and says what they change for an account: its ether, its
  * tokens and its NFTs, each read before the calls and after them, and what somebody else may take
- * from it from then on. Sends nothing, needs no signer.
+ * from it from then on. Sends nothing. The sender is the one of `Tx.simulate`: `from`, else the one
+ * of `Tx.from`, else the first account of the signer. With `{ from }` no signer is needed.
  *
  * The tokens are found in the events of the calls, in their targets and in `tokens`. The account
  * is the sender, unless `account` says another. What is piped around holds as for `Tx.simulate`.
@@ -151,43 +153,36 @@ const measure = Effect.fnUntraced(function* (
  * permission given by a signature, or in a contract that is no token, is in no list.
  *
  * ```text
- * service   Transport
+ * service   Transport, and Sender when no `from` is given
  * RPC       eth_simulateV1, and a second time when an event names what was not read.
  *           Then eth_getCode of an ERC-20 whose transfer, approve or transferFrom returned nothing
  * ```
  */
 export const preview: <
-  const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>,
+  const I extends Simulatable | ReadonlyArray<Simulatable>,
   const Metadata extends boolean = false,
+  From extends Address.Address | undefined = undefined,
 >(
   calls: I,
-  options?: PreviewOptions<Metadata>,
+  options?: PreviewOptions<Metadata, From>,
 ) => Effect.Effect<
-  Preview<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I], Metadata>,
-  | TxReverted<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never
-    >
+  Preview<I extends ReadonlyArray<unknown> ? I : readonly [I], Metadata>,
+  | TxReverted<Reverts<I>>
   // what a type of your own in the calls fails with
-  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never)
+  | Fails<I>
   | TxUnsupported
   | AbiError
-  | Transport.Error,
-  Transport.Transport
+  | Transport.Error
+  // who sends is asked of the signer, unless it is given
+  | (From extends Address.Address ? never : SignerError),
+  Transport.Transport | (From extends Address.Address ? never : Sender)
 > = Effect.fnUntraced(function* (
   calls: Input,
   options?: PreviewOptions,
   // what each call returns and declares is said by the signature
 ): Effect.fn.Return<any, any, any> {
   const list: ReadonlyArray<Call<unknown, any>> = Array.isArray(calls) ? calls : [calls];
-  const { simulated, senderless } = yield* simulatedOf(list, options);
+  const simulated = yield* simulatedOf(list, options);
   if (list.length === 0) return { results: [], gas: [], ...nothing };
   const { outcomes, gas, changes, approvals, unread } = yield* measure(
     simulated,
@@ -205,6 +200,6 @@ export const preview: <
     ),
   );
   const missing = yield* withoutCode(list, outcomes, simulated, "simulateV1", undefined);
-  const results = yield* settle(list, outcomes, simulated, missing, senderless);
+  const results = yield* settle(list, outcomes, simulated, missing);
   return { results, gas, changes, approvals, unread };
-});
+}) as never;

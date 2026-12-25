@@ -1,5 +1,5 @@
 /** The `callTracer`: an execution as the tree of the calls it made. */
-import { Schema } from "effect";
+import { Schema, SchemaGetter } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
@@ -38,6 +38,17 @@ export interface logSchema extends Schema.Struct<typeof logFields> {
 export const logSchema: logSchema = Schema.Struct(logFields);
 export interface Log extends Schema.Struct.Type<typeof logFields> {}
 
+// A quantity that may be below zero, written `-0x1`.
+const signed = Schema.Union([
+  Quantity.schema,
+  Schema.String.check(Schema.isPattern(/^-0x[0-9a-f]+$/i)).pipe(
+    Schema.decodeTo(Schema.BigInt, {
+      decode: SchemaGetter.transform((hex) => -BigInt(hex.slice(1))),
+      encode: SchemaGetter.transform((value) => `-0x${(-value).toString(16)}`),
+    }),
+  ),
+]);
+
 // A frame without the calls it made, which the recursion adds.
 const own = Schema.Struct({
   type: Schema.String,
@@ -46,6 +57,9 @@ const own = Schema.Struct({
   value: nullish(Quantity.schema),
   gas: Quantity.schema,
   gasUsed: Quantity.schema,
+  regularGasUsed: nullish(Quantity.schema),
+  stateGasUsed: nullish(signed),
+  gasRefund: nullish(Quantity.schema),
   input: Hex.schema,
   output: nullish(Hex.schema),
   error: nullish(Schema.String),
@@ -57,7 +71,9 @@ const own = Schema.Struct({
  * One call: its opcode as `type` (`CALL`, `STATICCALL`, `DELEGATECALL`,
  * `CREATE`, …), the gas it was given and used, its input and output. A call
  * that failed has an `error`, and a `revertReason` when it reverted with a
- * message.
+ * message. Where the chain prices state apart, `regularGasUsed` and
+ * `stateGasUsed` split the gas: a call that gives state back is below zero.
+ * `gasRefund` is that of the transaction, on the first frame.
  */
 export interface CallFrame extends Schema.Schema.Type<typeof own> {
   readonly calls?: ReadonlyArray<CallFrame>;

@@ -6,6 +6,7 @@ import {
   type Call,
   Erc20,
   Err,
+  type Fn,
   type Hash,
   type Hex,
   type Revert,
@@ -197,6 +198,39 @@ describe("types of Tx.send", () => {
     >();
   });
 
+  it("takes no call that only reads: it is an effect, and is run", () => {
+    const read = Token(TOKEN).balanceOf(me);
+    const write = Token(TOKEN).transfer(me, 1n);
+    type Refused = Effect.Effect<unknown, unknown, unknown>;
+    expectTypeOf(read).toExtend<Refused>();
+    expectTypeOf(read).not.toExtend<Tx.Sendable>();
+    expectTypeOf(write).toExtend<Tx.Sendable>();
+    // @ts-expect-error This call only reads
+    void Tx.send(read);
+    // @ts-expect-error piped too
+    void read.pipe(Tx.send);
+    // @ts-expect-error nor among others
+    void Tx.send([write, read]);
+    // @ts-expect-error nor to submit
+    void Tx.submit(read);
+    // @ts-expect-error nor in a list to submit
+    void Tx.submit([write, read]);
+    // @ts-expect-error nor to plan
+    void Tx.plan(read);
+    // @ts-expect-error nor to estimate
+    void Tx.estimate([write, read]);
+    // it is simulated, among the calls it comes after
+    void Tx.simulate([write, read], { from: me });
+  });
+
+  it("takes a function whose mutability nobody knows, as one of a JSON ABI read at run time", () => {
+    const loose = Token.transfer(me, 1n) as Fn.Data<unknown, never, Fn.Mutability>;
+    void Tx.send({ to: TOKEN, data: loose });
+    void Tx.send(loose.at(TOKEN) as Call.Write<unknown, never, Fn.Mutability>);
+    const calls: ReadonlyArray<Call.Call> = [pay];
+    void Tx.send(calls);
+  });
+
   it("takes the options of the three, and no id", () => {
     expectTypeOf(Tx.send).toBeCallableWith(deposit, {
       batch: "never",
@@ -216,17 +250,26 @@ describe("types of Tx.send", () => {
 
 describe("types of Tx.estimate", () => {
   type One = readonly [Tx.EstimatedFields];
-  type Estimated<E, C = Tx.Cost<One>> = Effect.Effect<
+  type Estimated<E, C = Tx.Cost<One>, R = Env> = Effect.Effect<
     C,
     Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
-    Transport.Transport
+    R
   >;
 
-  it("needs a node and no signer, and fails with the errors of every call", () => {
+  it("asks the signer who sends, unless `from` is given: a node is then enough", () => {
+    expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
+    expectTypeOf(Tx.estimate(deposit, { fields: { gas: 1n } })).toEqualTypeOf<Estimated<OfVault>>();
+    expectTypeOf(Tx.estimate(deposit, { from: me })).toEqualTypeOf<
+      Estimated<OfVault, Tx.Cost<One>, Transport.Transport>
+    >();
+    const passed = (options: Tx.EstimateOptions) => Tx.estimate(deposit, options);
+    expectTypeOf<ReturnType<typeof passed>>().toEqualTypeOf<Estimated<OfVault>>();
+  });
+
+  it("fails with the errors of every call", () => {
     expectTypeOf(Tx.estimate([approve, paid, raw, pay, deployment])).toEqualTypeOf<
       Estimated<OfToken | Failed, Tx.Cost>
     >();
-    expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
     expectTypeOf(Tx.estimate(pay)).toEqualTypeOf<Estimated<never>>();
     expectTypeOf(Token(TOKEN).transfer(me, 1n).pipe(Tx.estimate)).toEqualTypeOf<
       Estimated<OfToken>

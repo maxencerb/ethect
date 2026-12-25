@@ -52,7 +52,7 @@ describe("Signer.wallet: where a batch stands", () => {
   for (const status of [100, 101, 199]) {
     it.effect(`${status} is pending`, () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* standing(status), { _tag: "pending" });
+        assert.deepStrictEqual(yield* standing(status), { _tag: "Pending" });
       }).pipe(node()),
     );
   }
@@ -61,7 +61,7 @@ describe("Signer.wallet: where a batch stands", () => {
     it.effect(`${status} is included, with the hashes of its receipts`, () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(yield* standing(status, [receipt(HASH), receipt(OTHER)]), {
-          _tag: "included",
+          _tag: "Included",
           hashes: [HASH, OTHER],
         });
       }).pipe(node()),
@@ -72,7 +72,7 @@ describe("Signer.wallet: where a batch stands", () => {
     Effect.gen(function* () {
       const repeated = [receipt(HASH), receipt(HASH), receipt(OTHER), receipt(HASH)];
       const given = yield* standing(200, repeated);
-      assert.deepStrictEqual(given, { _tag: "included", hashes: [HASH, OTHER] });
+      assert.deepStrictEqual(given, { _tag: "Included", hashes: [HASH, OTHER] });
     }).pipe(node()),
   );
 
@@ -103,7 +103,7 @@ describe("Signer.wallet: where a batch stands", () => {
     it.effect(`${status} is reverted, with the hashes`, () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(yield* standing(status, [receipt(HASH, "0x0")]), {
-          _tag: "reverted",
+          _tag: "Reverted",
           hashes: [HASH],
         });
       }).pipe(node()),
@@ -133,13 +133,13 @@ describe("Signer.wallet: where a batch stands", () => {
       // a wallet that leaves them out still says where its batch stands
       const sparse = { id: handle.id, chainId: "0x1", status: 200, receipts: [receipt(HASH)] };
       const signer = yield* over(wallet({ wallet_getCallsStatus: gives(sparse) }));
-      assert.deepStrictEqual(yield* signer.status(handle), { _tag: "included", hashes: [HASH] });
+      assert.deepStrictEqual(yield* signer.status(handle), { _tag: "Included", hashes: [HASH] });
     }).pipe(node()),
   );
 
   it.effect("passes on hashes and nothing else: no receipt means no hash", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* standing(200), { _tag: "included", hashes: [] });
+      assert.deepStrictEqual(yield* standing(200), { _tag: "Included", hashes: [] });
     }).pipe(node()),
   );
 
@@ -193,13 +193,13 @@ const reading = (answer: unknown) =>
 describe("Signer.wallet: a status as wallets answer it", () => {
   it.effect("Ambire's: a bare status while pending, then an id that is an object", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* reading(ambire.pending), { _tag: "pending" });
+      assert.deepStrictEqual(yield* reading(ambire.pending), { _tag: "Pending" });
       const included = ambire.included({
         transactionHash: HASH,
         blockHash: `0x${"b1".repeat(32)}`,
         blockNumber: 39_000_000,
       });
-      assert.deepStrictEqual(yield* reading(included), { _tag: "included", hashes: [HASH] });
+      assert.deepStrictEqual(yield* reading(included), { _tag: "Included", hashes: [HASH] });
     }).pipe(node()),
   );
 
@@ -213,12 +213,12 @@ describe("Signer.wallet: a status as wallets answer it", () => {
         capabilities: undefined,
       };
       assert.deepStrictEqual(yield* reading({ ...absent, status: 100, receipts: undefined }), {
-        _tag: "pending",
+        _tag: "Pending",
       });
       assert.deepStrictEqual(
         yield* reading({ ...absent, status: 200, receipts: [receipt(HASH)] }),
         {
-          _tag: "included",
+          _tag: "Included",
           hashes: [HASH],
         },
       );
@@ -237,16 +237,16 @@ describe("Signer.wallet: a status as wallets answer it", () => {
           capabilities: other,
         };
         const answer = { ...beside, status: 200, receipts: [receipt(HASH)] };
-        assert.deepStrictEqual(yield* reading(answer), { _tag: "included", hashes: [HASH] });
+        assert.deepStrictEqual(yield* reading(answer), { _tag: "Included", hashes: [HASH] });
       }).pipe(node()),
     );
   }
 
   it.effect("EIP-5792 v1's words: PENDING is 100, CONFIRMED is 200", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* reading({ status: "PENDING" }), { _tag: "pending" });
+      assert.deepStrictEqual(yield* reading({ status: "PENDING" }), { _tag: "Pending" });
       assert.deepStrictEqual(yield* reading({ status: "CONFIRMED", receipts: [receipt(HASH)] }), {
-        _tag: "included",
+        _tag: "Included",
         hashes: [HASH],
       });
     }).pipe(node()),

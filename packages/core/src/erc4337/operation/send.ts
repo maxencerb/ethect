@@ -104,15 +104,17 @@ export interface Sent {
 }
 
 /**
- * Hands over an operation that was prepared at the block `since`, when that is known. `left` is told
- * of one that the bundler has, or may have, once and before anything else runs: also of one whose
- * send is interrupted, which gives nothing to who sent it.
+ * Hands over an operation that was prepared at the block `since`, when that is known. `goes` is told
+ * its hash just before it leaves. `left` is told of one that the bundler has, or may have, once and
+ * before anything else runs: also of one whose send is interrupted, which gives nothing to who sent
+ * it.
  */
 export const sent = (
   entryPoint: EntryPoint,
   operation: UserOperation,
   since: Effect.Effect<bigint, Transport.Error, Transport.Transport> = ask(blockNumber()),
   left: (sent: Sent) => void = () => undefined,
+  goes: (hash: Hash.Hash) => Effect.Effect<void> = () => Effect.void,
 ): Effect.Effect<Sent, Failure, Bundler | Transport.Transport> =>
   Effect.gen(function* () {
     const { chainId } = yield* Bundler;
@@ -176,6 +178,7 @@ export const sent = (
       ),
     );
 
+    yield* goes(id);
     return yield* asked(once, operation, on, heldBy(sender, entryPoint)).pipe(
       Effect.retry({
         while: (error) => Effect.map(time, (left) => isPassing(error) && left > PAUSE),
