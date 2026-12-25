@@ -153,8 +153,10 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
   When nobody can say who deployed the account, it comes after 10 blocks.
 - **A read that failed is no proof.** It is made again at the next block. A node that refuses it for
   good leaves the bundler to ask, and the message of `TxLost` says what was refused.
-- **A signer built again says the same**, after a reload too: the handle holds the operation. The logs
-  are read 10,000 blocks back.
+- **A signer built again says the same**, after a reload too: the handle holds the operation. So does
+  the signer of another account. The logs are read 10,000 blocks back.
+- **Give the wait a limit.** A bundler can say for ever that it has an operation, though it dropped it:
+  `Tx.wait(pending).pipe(Effect.timeout("10 minutes"))`. Then wait again, or send the same one again.
 
 ### Signatures and fields
 

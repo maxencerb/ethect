@@ -31,8 +31,8 @@
  * ```
  *
  * An operation this program did not send is one of a page that was opened again. Its handle holds it,
- * and with it the nonce: the node is asked as for any other, in the last 64 blocks, then 1,000, then
- * 10,000. Of a handle written around a hash, the logs alone are asked for.
+ * and with it its account, its entry point and its nonce: the node is asked as for any other, in the
+ * last 64 blocks, then 1,000, then 10,000. Of a handle written around a hash, the logs alone are asked for.
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
  * node gives.
@@ -58,6 +58,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
 import { ask, type Bundler } from "../bundler/service.ts";
+import type { EntryPoint } from "../EntryPoint.ts";
 import { fateOf, FURTHER, type Given, type Unread, unreadBecause } from "../operation/fate.ts";
 import { deploys } from "../operation/forms.ts";
 import { type Outcome, outcomeOf } from "../operation/logs.ts";
@@ -74,7 +75,7 @@ const pending: Tx.Handle.Status = { _tag: "pending" };
  * nothing, as for a call that reverted without data.
  */
 const undoneBy = (
-  { entryPoint }: SmartAccount,
+  { version }: EntryPoint,
   { data, paymaster, unpaid }: Outcome,
 ): { readonly undone: string; readonly data: Hex.Hex } | undefined => {
   if (paymaster === undefined) return undefined;
@@ -84,7 +85,7 @@ const undoneBy = (
       data: unpaid,
     };
   }
-  if (entryPoint.version !== "0.6" || data !== "0x") return undefined;
+  if (version !== "0.6" || data !== "0x") return undefined;
   return {
     undone: `The calls were undone. Either one of them reverted without data, or they all ran and the paymaster ${paymaster} could not take its due: look at what the account approved to it`,
     data,
@@ -93,15 +94,15 @@ const undoneBy = (
 
 /** An outcome as `Tx.wait` reads it. */
 const settled = (
-  account: SmartAccount,
+  { revert }: SmartAccount,
+  entryPoint: EntryPoint,
   transaction: Hash.Hash,
   outcome: Outcome,
 ): Tx.Handle.Status => {
   const { success, data, logs } = outcome;
-  const { revert } = account;
   const hashes = [transaction];
   if (success) return { _tag: "included", hashes, logs };
-  const undone = undoneBy(account, outcome);
+  const undone = undoneBy(entryPoint, outcome);
   if (undone !== undefined) return { _tag: "reverted", hashes, logs, ...undone };
   // The transaction of the bundle is a success: the data is what says that these calls are not.
   const opened = data === "0x" ? undefined : revert?.(data);
@@ -119,14 +120,15 @@ interface Found {
  */
 const inside = Effect.fnUntraced(function* (
   account: SmartAccount,
+  entryPoint: EntryPoint,
   transaction: Hash.Hash,
   hash: Hash.Hash,
 ) {
   const receipt = yield* answered(getTransactionReceipt(transaction));
-  const outcome = receipt && outcomeOf(receipt.logs, account.entryPoint.address, hash);
+  const outcome = receipt && outcomeOf(receipt.logs, entryPoint.address, hash);
   if (!outcome) return undefined;
   const found: Found = {
-    status: settled(account, transaction, outcome),
+    status: settled(account, entryPoint, transaction, outcome),
     usedAt: receipt.blockNumber,
   };
   return found;
@@ -222,29 +224,27 @@ const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
 export type Unknown = Map<Hash.Hash, Sign>;
 
 /** What is asked of the node about an operation, and from which block on. */
-export interface Looked extends Pick<Given, "nonce" | "deploys" | "since" | "reaches"> {}
+export interface Looked extends Omit<Given, "hash"> {}
 
 /**
- * What is known of an operation that this signer did not send: its nonce, when its handle holds it,
- * else its hash alone.
+ * What is known of an operation that this signer did not send: whose it is, where it runs and its
+ * nonce, when its handle holds it. Else its hash alone, and it is taken for one of this entry point.
+ * It may be of another account, or of this one before it was moved to another entry point.
  */
-const readIn = (handle: Tx.Handle, { address, entryPoint }: SmartAccount): Effect.Effect<Looked> =>
-  Effect.map(heldIn(handle), (held) => {
-    const own = Option.filter(
-      held,
-      ({ operation, entryPoint: at }) =>
-        operation.sender.toLowerCase() === address.toLowerCase() &&
-        at.address.toLowerCase() === entryPoint.address.toLowerCase(),
-    );
-    return Option.match(own, {
-      onNone: () => ({ deploys: false, reaches: FURTHER }),
-      onSome: ({ operation }) => ({
+const readIn = (handle: Tx.Handle, { entryPoint }: SmartAccount): Effect.Effect<Looked> =>
+  Effect.map(
+    heldIn(handle),
+    Option.match({
+      onNone: () => ({ entryPoint, sender: handle.from, deploys: false, reaches: FURTHER }),
+      onSome: ({ operation, entryPoint }) => ({
+        entryPoint,
+        sender: operation.sender,
         nonce: operation.nonce,
         deploys: deploys(operation),
         reaches: FURTHER,
       }),
-    });
-  });
+    }),
+  );
 
 /** What a signer keeps of its operations: each look at one of them is told to it. */
 export interface Kept extends Pick<First<unknown, unknown>, "over"> {
@@ -260,8 +260,15 @@ export const statusOf: (
   handle: Tx.Handle,
 ) => Effect.Effect<Tx.Handle.Status, AbiError | SignerError | Error, Bundler | Transport> =
   Effect.fnUntraced(function* (account, { lanes, over, unknown, others }, handle) {
-    const { address: sender, entryPoint } = account;
-    const hash = handle.id as Hash.Hash;
+    // the logs have it in lower case, and a handle may come from elsewhere than `Tx.toJson`
+    const hash = handle.id.toLowerCase() as Hash.Hash;
+    const flight = lanes.flight(hash);
+    const looked: Looked =
+      flight === undefined
+        ? (Bounded.get(others, hash) ?? (yield* readIn(handle, account)))
+        : { ...flight, sender: account.address, entryPoint: account.entryPoint };
+    const within = (transaction: Hash.Hash) =>
+      inside(account, looked.entryPoint, transaction, hash);
     /** What was found of it, told to what the signer keeps. */
     const told = ({ status, usedAt }: Found): Tx.Handle.Status => {
       unknown.delete(hash);
@@ -271,16 +278,13 @@ export const statusOf: (
     };
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
     let named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
-    const flight = lanes.flight(hash);
-    let found = named && (yield* inside(account, named, hash));
+    let found = named && (yield* within(named));
     let unread: Unread | undefined;
     if (found === undefined) {
-      const looked: Looked =
-        flight ?? Bounded.get(others, hash) ?? (yield* readIn(handle, account));
-      const fate = yield* fateOf({ entryPoint, sender, hash, ...looked });
+      const fate = yield* fateOf({ ...looked, hash });
       switch (fate._tag) {
         case "ran":
-          found = yield* inside(account, fate.transaction, hash);
+          found = yield* within(fate.transaction);
           // the logs are there before the receipt
           named = fate.transaction;
           break;
@@ -306,7 +310,7 @@ export const statusOf: (
     if (named !== undefined) return pending;
     if (Result.isFailure(said)) return yield* said.failure;
     const { isKnown, isForgotten, transaction } = yield* lookUp(hash, unknown);
-    const late = transaction && (yield* inside(account, transaction, hash));
+    const late = transaction && (yield* within(transaction));
     if (late !== undefined) return told(late);
     // it may be in a block all the same: that nobody knows it is not said before the node is heard
     if (!isKnown && unread !== undefined && !unread.isRefused) {

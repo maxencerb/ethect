@@ -33,6 +33,7 @@ import {
   quickly,
   TWO_MINUTES,
 } from "../tx/kit.ts";
+import { chain as delegatedChain } from "./delegated.ts";
 import {
   arrived,
   between,
@@ -708,13 +709,19 @@ anvil("A payment is made once", (it) => {
 
   /**
    * A payment that ran `depth` blocks ago, a bundler that forgot it, and the logs of the node. The
-   * page is opened again with what `stored` makes of the handle.
+   * page is opened again with what `stored` makes of the handle, and with the account `By`.
    */
-  const forgotten = Effect.fnUntraced(function* (
-    logs: Logs = () => undefined,
+  const forgotten = Effect.fnUntraced(function* ({
+    logs = () => undefined,
     depth = 0,
-    stored: (handle: Tx.Handle) => Tx.Handle = (handle) => handle,
-  ) {
+    stored = (handle) => handle,
+    By = Mine(),
+  }: {
+    logs?: Logs;
+    depth?: number;
+    stored?: (handle: Tx.Handle) => Tx.Handle;
+    By?: ReturnType<typeof Mine>;
+  } = {}) {
     const { token } = yield* setup;
     let isForgotten = false;
     let look = 0;
@@ -758,7 +765,7 @@ anvil("A payment is made once", (it) => {
       assert(pending._tag === "Handle");
       return {
         inSession: yield* looks(pending),
-        opened: yield* looks(stored(pending)).pipe(Effect.provide(Mine())),
+        opened: yield* looks(stored(pending)).pipe(Effect.provide(By)),
       };
     }).pipe(Effect.provide(Mine()), forgetting, refusing);
   });
@@ -770,16 +777,68 @@ anvil("A payment is made once", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("nor with a text that has its hash alone, as those of before", () =>
+  const byHash = ({ kind, id, from, chainId }: Tx.Handle): Tx.Handle => ({
+    _tag: "Handle",
+    kind,
+    id,
+    from,
+    chainId,
+  });
+
+  for (const [what, page] of [
+    ["with a text that has its hash alone, as those of before", { stored: byHash }],
+    [
+      "with its hash in upper case, as an explorer may give it",
+      {
+        stored: (handle) => ({ ...handle, id: `0x${handle.id.slice(2).toUpperCase()}` }),
+      },
+    ],
+    ["with another account of the same person", { By: Mine(1) }],
+    ["with another account, and its hash alone", { By: Mine(1), stored: byHash }],
+  ] as ReadonlyArray<readonly [string, Parameters<typeof forgotten>[0]]>) {
+    it.effect(`and not when its page is opened again ${what}`, () =>
+      Effect.gen(function* () {
+        const { opened } = yield* forgotten({ depth: 500, ...page });
+        assert.deepStrictEqual(opened, ["included"]);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("and not when its account went on to another entry point", () =>
     Effect.gen(function* () {
-      const { opened } = yield* forgotten(undefined, 500, ({ kind, id, from, chainId }) => ({
-        _tag: "Handle",
-        kind,
-        id,
-        from,
-        chainId,
-      }));
-      assert.deepStrictEqual(opened, ["included"]);
+      const { token } = yield* delegatedChain("0.8");
+      yield* delegatedChain("0.9");
+      const At = (version: "0.8" | "0.9") =>
+        SmartAccount.signer(SmartAccount.simple7702({ version })).pipe(
+          Layer.provide(Signer.privateKey(key(0))),
+        );
+      let isForgotten = false;
+      yield* Effect.gen(function* () {
+        const pending = yield* Effect.gen(function* () {
+          const pending = yield* Tx.submit(giving(token, yield* funded));
+          yield* bundled;
+          return pending;
+        }).pipe(Effect.provide(At("0.8")));
+        // the nonces of the two entry points are apart: the one of 0.9 is used by another payment
+        yield* Effect.gen(function* () {
+          yield* Anvil.setCode(yield* Signer.address, "0x");
+          for (const amount of [1n, 0n]) {
+            const next = yield* Tx.submit(Token(token).transfer(bob, amount));
+            yield* bundled;
+            yield* Tx.wait(next);
+          }
+          isForgotten = true;
+          assert.strictEqual(yield* statusOf(pending), "included");
+        }).pipe(Effect.provide(At("0.9")));
+      }).pipe(
+        between(
+          (request) => (method, params) =>
+            isForgotten && method.startsWith("eth_getUserOperation")
+              ? Effect.succeed(null)
+              : request(method, params),
+        ),
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
     }).pipe(Effect.provide(Manual)),
   );
 
@@ -814,11 +873,14 @@ anvil("A payment is made once", (it) => {
   >) {
     it.effect(`and not when ${what}: it is found once the node is well`, () =>
       Effect.gen(function* () {
-        const { inSession, opened } = yield* forgotten((look, blocks) => {
-          const said = logs(look, blocks);
-          if (said === false) return undefined;
-          return said.length === 0 ? Effect.succeed([]) : answered(...said);
-        }, depth);
+        const { inSession, opened } = yield* forgotten({
+          depth,
+          logs: (look, blocks) => {
+            const said = logs(look, blocks);
+            if (said === false) return undefined;
+            return said.length === 0 ? Effect.succeed([]) : answered(...said);
+          },
+        });
         assert.strictEqual(inSession.at(-1), "included");
         assert.strictEqual(opened.at(-1), "included");
         assert.isTrue(opened[0]!.startsWith(first), opened[0]);
@@ -834,7 +896,7 @@ anvil("A payment is made once", (it) => {
   ] as const) {
     it.effect(`and not because the node ${what}: each look fails, and says at what`, () =>
       Effect.gen(function* () {
-        const { inSession, opened } = yield* forgotten(() => logs);
+        const { inSession, opened } = yield* forgotten({ logs: () => logs });
         for (const [said, ...others] of [inSession, opened]) {
           assert.match(said!, /^Unknown: .* 0x[0-9a-f]{64}, and .*: eth_getLogs failed with "/);
           assert.deepStrictEqual(others, []);
@@ -846,7 +908,7 @@ anvil("A payment is made once", (it) => {
   it.effect("and is lost when the node never says it, with what it refuses", () =>
     Effect.gen(function* () {
       const refused = answered(-32600, "eth_getLogs is limited to a range of 10 blocks");
-      const { inSession, opened } = yield* forgotten(() => refused);
+      const { inSession, opened } = yield* forgotten({ logs: () => refused });
       for (const [first, second, ...others] of [inSession, opened]) {
         assert.strictEqual(first, "pending");
         assert.match(second!, /^UnknownBatch: .*: eth_getLogs failed with "eth_getLogs is limited/);
@@ -1305,6 +1367,27 @@ anvil("A send that is cut while the bundler has its operation", (it) => {
       }).pipe(Effect.provide(Mine()), mute.provide, provide, quickly);
       assert.strictEqual(operations.at(-1)!.initCode, "0x");
       assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and is not waited for any more, once another program took its nonce", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { lookedFor, provide } = recorded();
+      const mute = muted();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* cut(giving(token, me), () => mute.says.taken === 1);
+        mute.says.isMute = false;
+        const next = yield* Effect.forkChild(Tx.submit(giving(token, me, 1n)));
+        yield* lookedFor({ id: mute.says.hash } as Tx.Handle);
+        yield* Tx.send(giving(token, me, 2n)).pipe(Effect.provide(Owned()));
+        const pending = yield* Fiber.join(next);
+        yield* bundled;
+        yield* Tx.wait(pending);
+      }).pipe(Effect.provide(Mine()), mute.provide, provide, quickly);
+      // the one that was cut never runs
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 3n);
     }).pipe(Effect.provide(Manual)),
   );
 
