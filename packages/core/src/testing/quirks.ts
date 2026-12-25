@@ -733,6 +733,28 @@ export const connectingTwice = (
 export const batchesElsewhere = (profile: Profile | undefined): boolean =>
   profile?._tag === "Ambire";
 
+/**
+ * What becomes of a request its user has not answered when the page moves the wallet to another
+ * chain. Seen in each wallet, over nodes that count what they are sent.
+ *
+ * | Wallet             | The open request                                       |
+ * | ------------------ | ------------------------------------------------------ |
+ * | MetaMask, and none | is refused with 4001                                   |
+ * | Rabby, Ambire      | stays, and is sent on the chain it was made on         |
+ * | Rainbow            | stays, and is sent on the chain the wallet is on then  |
+ */
+export const whenMoved = (profile: Profile | undefined): "refused" | "stays" | "follows" => {
+  switch (profile?._tag) {
+    case "Rainbow":
+      return "follows";
+    case "Rabby":
+    case "Ambire":
+      return "stays";
+    default:
+      return "refused";
+  }
+};
+
 /** The code a method the wallet does not have is refused with. */
 export const missing = (profile: Profile | undefined): number =>
   // 4200 is that of EIP-1193, which none of them gives

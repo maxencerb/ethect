@@ -44,7 +44,7 @@ A wallet for development, which signs with a key and shows no prompt. Every meth
 
 ```ts {9,13,15-22}
 import { Effect, Layer, type Redacted, Schema } from "effect";
-import { Eip1193, Signer, Signing, Wallets } from "@ethect/core";
+import { Eip1193, Signer, SignOnly, Wallets } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 const fromKey = (key: Redacted.Redacted<string>) =>
@@ -81,7 +81,7 @@ const fromKey = (key: Redacted.Redacted<string>) =>
       };
       return Wallets.of([dev]);
     }),
-  ).pipe(Layer.provide(Signing.privateKey(key)));
+  ).pipe(Layer.provide(SignOnly.privateKey(key)));
 ```
 
 ### The accounts of a local node

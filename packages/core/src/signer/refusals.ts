@@ -257,11 +257,20 @@ const rejecting = words(rejected);
 const mismatching = words(elsewhere);
 
 /**
+ * The error that the `data` of a wallet's error holds: the data itself, or what MetaMask's error
+ * package puts there, `originalError` once and `cause` since its version 6.
+ */
+const innerOf = (data: unknown): unknown => {
+  if (Predicate.hasProperty(data, "originalError")) return data.originalError;
+  return Predicate.hasProperty(data, "cause") ? data.cause : data;
+};
+
+/**
  * What an error says: its message, and the one of the error it was made of. A wallet writes
  * "Internal JSON-RPC error." of its own, and puts what its node said in the `data`.
  */
 const sentences = ({ message, data }: RpcError): ReadonlyArray<string> => {
-  const inner = Predicate.hasProperty(data, "originalError") ? data.originalError : data;
+  const inner = innerOf(data);
   return Predicate.hasProperty(inner, "message") && Predicate.isString(inner.message)
     ? [message, inner.message]
     : [message];
@@ -425,11 +434,26 @@ export const isUnasked = (error: Error, method: string): boolean => {
 };
 
 /**
+ * What is written of a transaction that reverted in a block: by a node that mined it before it
+ * answered, by web3.js, and by ethers, which writes the receipt it waited for.
+ */
+const MINED = /\bwas mined\b|\breverted by the EVM\b|\breceipt=\{/i;
+
+/** Whether the `data` of an error names a transaction, as Hardhat does of one it mined. */
+const namesOne = (data: unknown): boolean => {
+  if (!Predicate.isReadonlyObject(data)) return false;
+  const { txHash, transactionHash, data: inner } = data as Readonly<Record<string, unknown>>;
+  if (Predicate.isString(txHash ?? transactionHash)) return true;
+  const wrapped = innerOf(data);
+  return namesOne(inner) || (wrapped !== data && namesOne(wrapped));
+};
+
+/**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction
- * that a wallet waited for: it was sent, and is in a block.
+ * that a wallet, or its node, waited for: it was sent, and is in a block.
  */
 export const revertOf = (error: RpcError): { readonly data: Hex.Hex | undefined } | undefined => {
-  if (!reverted(error) || says(error, /\bwas mined\b/i)) return undefined;
+  if (!reverted(error) || says(error, MINED) || namesOne(error.data)) return undefined;
   const { reason, data } = error;
   return { data: (reason._tag === "ExecutionReverted" && reason.data) || revertIn(data) };
 };

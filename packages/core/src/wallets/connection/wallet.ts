@@ -23,16 +23,16 @@ import { SignerRejected, SignerError } from "../../signer/errors.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import { failure, orUnknownChain, refusal } from "../../signer/wallet/failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { layer as eip1193 } from "../../transport/provider.ts";
-import type { Transport } from "../../transport/service.ts";
+import { requests } from "../../transport/requests.ts";
+import { Transport } from "../../transport/service.ts";
 import type { Wallet as Listed } from "../service.ts";
 import type { Connected } from "./state.ts";
 
-/** Sends requests to a wallet: over a transport made for them, and gone with the answer. */
-export const over =
-  (provider: Eip1193.Provider) =>
-  <A, E>(requests: Effect.Effect<A, E, Transport>): Effect.Effect<A, E> =>
-    Effect.provide(requests, eip1193(provider));
+/** Sends requests to a wallet. */
+export const over = (
+  provider: Eip1193.Provider,
+): (<A, E>(asked: Effect.Effect<A, E, Transport>) => Effect.Effect<A, E>) =>
+  Effect.provideService(Transport, requests(provider));
 
 const chainId = Effect.mapError(Wallet.chainId(), failure("say which chain it is on"));
 
@@ -130,7 +130,11 @@ const add = (chain: Chain.Any) =>
     Wallet.addEthereumChain(offered(chain)),
     "RpcError",
     "TransactionRejected",
-    () => new SignerRejected({ message: `The user refused to add chain ${chain.id}` }),
+    () =>
+      new SignerRejected({
+        chainId: chain.id,
+        message: `The user refused to add chain ${chain.id}`,
+      }),
   );
 
 /**
@@ -165,7 +169,7 @@ export const switchTo = (
     Effect.mapError((error) =>
       error._tag === "SignerError" || error._tag === "SignerRejected"
         ? error
-        : refusal(`switch to chain ${id}`)(error),
+        : refusal(`switch to chain ${id}`, id)(error),
     ),
     Effect.andThen(chainId),
   );

@@ -4,7 +4,7 @@
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
-import { type Hex, Signer, Signing, Transport, Tx } from "../../../src/index.ts";
+import { type Hex, Signer, SignOnly, Transport, Tx } from "../../../src/index.ts";
 import { accounts } from "../../crypto/keys.ts";
 import { alice, asked, bob, gives, HASH, node, tagged, wallet } from "./scripted.ts";
 
@@ -67,8 +67,8 @@ describe("half a byte", () => {
     Effect.gen(function* () {
       const provider = willing();
       const refused = Effect.flip(Signer.signMessage({ raw }));
-      const ofKey = yield* refused.pipe(Effect.provide(Signing.privateKey(Redacted.make(key))));
-      for (const signer of [Signer.wallet(provider), Signing.wallet(provider)]) {
+      const ofKey = yield* refused.pipe(Effect.provide(SignOnly.privateKey(Redacted.make(key))));
+      for (const signer of [Signer.wallet(provider), SignOnly.wallet(provider)]) {
         const ofWallet = yield* refused.pipe(Effect.provide(signer));
         assert.deepStrictEqual(ofWallet, ofKey);
         assert.strictEqual(tagged(ofWallet), "SignerError Unknown");

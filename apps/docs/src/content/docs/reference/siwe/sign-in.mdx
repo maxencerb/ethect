@@ -27,21 +27,21 @@ const signIn = (nonce: string) =>
   });
 ```
 
-In a page, the signer is [`Signing.connected`](/reference/signing/connected/): the wallet the user
+In a page, the signer is [`SignOnly.connected`](/reference/sign-only/connected/): the wallet the user
 picked. An app that sends transactions has [`Signer.connected`](/reference/signer/connected/), which
 signs messages too.
 
 ### From a script
 
-A key signs in without a prompt. [`Signing`](/reference/signing/) is enough: nothing is sent.
+A key signs in without a prompt. [`SignOnly`](/reference/sign-only/) is enough: nothing is sent.
 
 ```ts {5-7,9-15}
 import { Config, Effect, Layer } from "effect";
-import { Signing } from "@ethect/core";
+import { SignOnly } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
 const Key = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), SignOnly.privateKey),
 );
 
 const signIn = (nonce: string) =>

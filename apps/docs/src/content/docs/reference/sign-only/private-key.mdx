@@ -1,5 +1,5 @@
 ---
-title: Signing.privateKey
+title: SignOnly.privateKey
 description: A local key that signs messages and typed data, and sends nothing. The key is always a Redacted, and is never written anywhere.
 ---
 
@@ -10,15 +10,15 @@ A local key that signs messages and typed data, and sends nothing. The key is al
 
 ## Usage
 
-```ts title="sign.ts" {7-9,12-13}
+```ts title="sign.ts"
 import { Config, Effect, Layer } from "effect";
-import { Signer, Signing } from "@ethect/core";
+import { Signer, SignOnly } from "@ethect/core";
 
 declare const order: Signer.TypedData;
 
 // The key is read from the environment as a secret, and given as it is.
 const Key = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
+  Effect.map(Config.Redacted("PRIVATE_KEY"), SignOnly.privateKey),
 );
 
 const program = Effect.gen(function* () {
@@ -39,11 +39,11 @@ signatures.
 A key that is a `string` can be logged, serialised, or end up in an error. A
 [`Redacted`](https://effect.website/docs/data-types/redacted/) cannot.
 
-```ts {3-4}
-import { Signing } from "@ethect/core";
+```ts
+import { SignOnly } from "@ethect/core";
 
 // @ts-expect-error a private key is never a plain string
-Signing.privateKey(process.env["PRIVATE_KEY"] ?? "");
+SignOnly.privateKey(process.env["PRIVATE_KEY"] ?? "");
 ```
 
 ### A key in an encrypted file

@@ -9,7 +9,7 @@ import {
   type Hash,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   Tx,
 } from "../../../src/index.ts";
@@ -112,8 +112,8 @@ describe("types of the local signers", () => {
       Layer.Layer<Signer.Signer | Signer.Sender, "down", Transport.Transport>
     >();
     // each of them sends: a signer that only signs is not one of them
-    // @ts-expect-error `Signing.privateKey` provides no `Signer.Sender`
-    void Signer.all(Signer.privateKey(key), Signing.privateKey(key));
+    // @ts-expect-error `SignOnly.privateKey` provides no `Signer.Sender`
+    void Signer.all(Signer.privateKey(key), SignOnly.privateKey(key));
   });
 
   it("a strategy for nonces is one function, which adds a node's failures to those of the send", () => {

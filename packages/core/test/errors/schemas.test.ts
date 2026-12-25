@@ -103,6 +103,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "SignerRejected", message: "The user refused to sign" },
   ],
   [
+    Signer.Rejected,
+    new Signer.Rejected({ chainId: 10, message: "The user refused to switch to chain 10" }),
+    { _tag: "SignerRejected", chainId: 10, message: "The user refused to switch to chain 10" },
+  ],
+  [
     Delegation.Skipped,
     new Delegation.Skipped({
       reason: { _tag: "Nonce" },

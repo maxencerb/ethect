@@ -1,7 +1,7 @@
 /**
  * The `Signer` and the `Authorizer` of an account that signs here: its one account, and its
- * signatures of messages, typed data and authorizations. `Signing.privateKey`,
- * `Signing.fromSign` and `Signing.make` provide them alone. `Signer.privateKey`,
+ * signatures of messages, typed data and authorizations. `SignOnly.privateKey`,
+ * `SignOnly.fromSign` and `SignOnly.make` provide them alone. `Signer.privateKey`,
  * `Signer.fromSign` and `Signer.make` provide them with the `Sender` of `local.ts`, built from
  * the same signatures.
  */

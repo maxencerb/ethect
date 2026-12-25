@@ -14,7 +14,7 @@ A key provides two more. `Authorizer` signs that an account
 [runs a contract](/reference/delegation/), and `Digests` signs any 32 bytes, for a
 [smart account](/reference/erc4337/smart-account/).
 
-A program that only signs can use [`Signing`](/reference/signing/) instead: the same
+A program that only signs can use [`SignOnly`](/reference/sign-only/) instead: the same
 constructors, without `Sender`. It ships none of the code that sends.
 
 ```ts
@@ -64,16 +64,16 @@ Typed data is declared with [`TypedData`](/reference/signer/typed-data/).
 ## The services
 
 Every constructor of `Signer` provides the first two, built from the same key or wallet. Those
-of [`Signing`](/reference/signing/) provide no `Signer.Sender`. A signer of your own is a layer
+of [`SignOnly`](/reference/sign-only/) provide no `Signer.Sender`. A signer of your own is a layer
 that provides the services it can. Calls arrive encoded: a signer never sees an ABI. It uses
 the `Transport` of whoever calls it, and keeps none of its own.
 
 | Service | Who gives it |
 | --- | --- |
-| `Signer.Signer` | Every signer, and every constructor of [`Signing`](/reference/signing/). |
+| `Signer.Signer` | Every signer, and every constructor of [`SignOnly`](/reference/sign-only/). |
 | `Signer.Sender` | Every signer, a [smart account](/reference/erc4337/smart-account/signer/) included. |
-| `Signer.Authorizer` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. An [account of your own](/reference/signer/make/#authorizingaccount) that signs authorizations. |
-| `Signer.Digests` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. |
+| `Signer.Authorizer` | A key: `privateKey` and `fromSign`, of `Signer` and of `SignOnly`. An [account of your own](/reference/signer/make/#authorizingaccount) that signs authorizations. |
+| `Signer.Digests` | A key: `privateKey` and `fromSign`, of `Signer` and of `SignOnly`. |
 
 [`Signer.all`](/reference/signer/all/) gives one of the last two when one of its signers does. A
 wallet and a smart account give neither.
@@ -106,7 +106,7 @@ such as a [smart account](/reference/erc4337/smart-account/).
 **A wallet does not give it.** It shows its user what they sign, and a bare hash says nothing. A
 program that needs `Signer.Digests` does not compile with a wallet.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { type Hash, Signer } from "@ethect/core";
 
@@ -136,7 +136,7 @@ The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses wh
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.
 
-```ts {8-11,14}
+```ts
 import { Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -223,7 +223,7 @@ end, `to` left out of them. The receipt then holds these logs alone.
 that does not decide its nonces cannot do it: sent at another nonce, the call would be made twice. It
 says so, and where its user can do it.
 
-```ts {5-11}
+```ts
 import { Effect } from "effect";
 import { type Signer, Tx } from "@ethect/core";
 
@@ -253,11 +253,31 @@ are asked once more with a higher tip.
 
 ## Failures
 
-A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`
-and nothing else. It is a plain class, and
+A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`. It has a `message`, and a
+`chainId` when what they refused is to go to that chain.
+
+A signer asks a wallet to change chain by itself, before the payment. A person who refuses that window
+may never have seen the payment: say why you asked.
+
+```ts
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+
+const pay = (to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }).pipe(
+    Effect.as("Paid"),
+    Effect.catchTag("SignerRejected", ({ chainId }) =>
+      Effect.succeed(
+        chainId === undefined
+          ? "" // they said no to the payment
+          : "This payment is on Base: accept the change of network",
+      ),
+    ),
+  );
+```
+
 [`Err.schema(Signer.Rejected)`](/reference/err/schema/) is its Schema, written as
-`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new`
-checks nothing: with fields of their types, it never throws.
+`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`.
 
 Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`. It is
 a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is written as its own class, an

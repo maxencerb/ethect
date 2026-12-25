@@ -4,7 +4,8 @@
  * ```text
  * eth_chainId                          before every signature: nothing the wallet said is kept
  * the chain a signature is for is another one:
- *   "switch"  wallet_switchEthereumChain, then eth_chainId again: the wallet has to be there
+ *   "switch"  wallet_switchEthereumChain, then eth_chainId again: the wallet has to be there. One
+ *             that has not moved yet is asked every 100 ms, for two seconds
  *   "fail"    SignerError ChainMismatch
  * ```
  *
@@ -20,11 +21,14 @@
  * the wallet shows a prompt for the chain it is on, and the next one is for another chain
  *   SignerError RequestPending, and no switch: Rainbow signs what it shows for the chain it is on when
  *   its user approves, whatever chain the request names
+ *
+ * the wallet asks its user to go to another chain than the next one is for
+ *   SignerError RequestPending, and no prompt: its user may agree to go first, and sign it there
  * ```
  *
- * A prompt is there until the wallet answers it. One that the program gave up is too. One from
- * before the page was loaded again is there and not known here: the wallets keep it, and it can be
- * moved.
+ * A request is there until the wallet answers it. One that the program gave up is too, and one of
+ * another signer of the same provider. One from before the page was loaded again is there and not
+ * known here: the wallets keep it, and it can be moved.
  *
  * A signer that follows a connection gives it each of these answers.
  */
@@ -32,6 +36,7 @@ import { Effect, Exit, Fiber, Option, Scope, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type SignerRejected, SignerError } from "../errors.ts";
 import { failure, orUnknownChain, refusal } from "./failures.ts";
+import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { Link } from "./link.ts";
 
 /** What a wallet does when a signature is for another chain than the one it is on. */
@@ -60,18 +65,51 @@ export interface Chain {
  */
 const HELD = "61 seconds";
 
+/** What a wallet has not answered: to sign on a chain, or to go to one. */
+type Open =
+  | { readonly _tag: "Sign"; readonly chainId: number }
+  | { readonly _tag: "Switch"; readonly chainId: number };
+
+/** What the signers of one wallet share: whose turn it is, and what the wallet has not answered. */
+interface Desk {
+  readonly one: Semaphore.Semaphore;
+  readonly open: Set<Open>;
+}
+
+/**
+ * The wallet shows its prompts one after the other, whichever signer asked: a program may make one
+ * for each click.
+ */
+const desks = new WeakMap<Eip1193.Provider, Desk>();
+
+const deskOf = (provider: Eip1193.Provider): Desk => {
+  const known = desks.get(provider);
+  if (known !== undefined) return known;
+  const desk: Desk = { one: Semaphore.makeUnsafe(1), open: new Set() };
+  desks.set(provider, desk);
+  return desk;
+};
+
 const mismatch = (message: string) =>
   new SignerError({ reason: { _tag: "ChainMismatch" }, message });
+
+const isAsking = (message: string) =>
+  new SignerError({
+    reason: { _tag: "RequestPending" },
+    message: `The wallet still asks its user to ${message}. Answer the request that waits in the wallet, or close it`,
+  });
 
 /** Is given the chain the wallet is on, each time the wallet answers. */
 export type Told = (chainId: number) => Effect.Effect<void>;
 
 export const make = (
+  provider: Eip1193.Provider,
   wallet: Link,
   onWrongChain: OnWrongChain,
   told: Told = () => Effect.void,
 ): Effect.Effect<Chain> =>
-  Effect.gen(function* () {
+  Effect.sync(() => {
+    const { one, open } = deskOf(provider);
     // Asked each time: a user changes chain in the wallet, and not every wallet says so.
     const current = wallet(Wallet.chainId()).pipe(
       Effect.mapError(failure("say which chain it is on")),
@@ -91,26 +129,32 @@ export const make = (
           ),
         ),
         Effect.mapError((error) =>
-          error._tag === "SignerError" ? error : refusal(`switch to chain ${chainId}`)(error),
+          error._tag === "SignerError"
+            ? error
+            : refusal(`switch to chain ${chainId}`, chainId)(error),
         ),
       );
 
-    /** The prompts the wallet has not answered. */
-    const shown = new Set<{ readonly chainId: number }>();
-
-    /** Asks the wallet, and notes that it shows a prompt until it answers, whoever waits for it. */
-    const prompting = <A, E>(chainId: number, sign: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    /** Asks the wallet, and notes it as open until the wallet answers, whoever waits for it. */
+    const asking = <A, E>(what: Open, request: Effect.Effect<A, E>): Effect.Effect<A, E> =>
       Effect.uninterruptibleMask((restore) => {
-        const prompt = { chainId };
-        shown.add(prompt);
+        open.add(what);
         const answered = Effect.ensuring(
-          Effect.exit(sign),
-          Effect.sync(() => shown.delete(prompt)),
+          Effect.exit(request),
+          Effect.sync(() => open.delete(what)),
         );
         return Effect.flatMap(Effect.forkDetach(answered, { startImmediately: true }), (fiber) =>
           restore(Effect.flatten(Fiber.join(fiber))),
         );
       });
+
+    /** The chain the wallet is on, once it has left `before` or was asked `times` more. */
+    const leaving = (before: number, times: number): Effect.Effect<number, SignerError> =>
+      Effect.flatMap(current, (on) =>
+        on !== before || times === 0
+          ? Effect.succeed(on)
+          : Effect.andThen(Effect.sleep("100 millis"), leaving(before, times - 1)),
+      );
 
     /**
      * Has the wallet on a chain. Once `isLate`, it is another one's turn, and the wallet stays
@@ -118,30 +162,37 @@ export const make = (
      */
     const reach = Effect.fnUntraced(function* (chainId: number, isLate: () => boolean) {
       const before = yield* current;
-      if (before === chainId || isLate()) return;
+      if (isLate()) return;
+      // one for the chain the wallet is on moves it nowhere: it went there, and did not say so
+      const elsewhere = [...open].find(
+        (what) => what._tag === "Switch" && what.chainId !== chainId && what.chainId !== before,
+      );
+      if (elsewhere !== undefined) {
+        return yield* isAsking(
+          `go to chain ${elsewhere.chainId}, and this is for chain ${chainId}: once it is there, it may sign this one there`,
+        );
+      }
+      if (before === chainId) return;
       if (onWrongChain === "fail") {
         return yield* mismatch(
           `The wallet is on chain ${before}, and what it is asked to sign is for chain ${chainId}`,
         );
       }
-      if ([...shown].some((prompt) => prompt.chainId === before)) {
-        return yield* new SignerError({
-          reason: { _tag: "RequestPending" },
-          message: `The wallet still asks its user to sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, or close it`,
-        });
+      if ([...open].some((what) => what._tag === "Sign" && what.chainId === before)) {
+        return yield* isAsking(
+          `sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there`,
+        );
       }
-      yield* switchTo(chainId);
+      yield* asking({ _tag: "Switch", chainId }, switchTo(chainId));
       if (isLate()) return;
-      // a wallet can answer before it has switched, or without switching
-      const after = yield* current;
+      // A wallet can answer before it has switched, or without switching.
+      const after = yield* leaving(before, 20);
       if (after !== chainId) {
         return yield* mismatch(
           `The wallet said it switched to chain ${chainId}, and it is on chain ${after}`,
         );
       }
     });
-
-    const one = yield* Semaphore.make(1);
 
     /**
      * Runs an effect when it is its turn. The turn is a scope of its own, which has the permit: it
@@ -177,7 +228,7 @@ export const make = (
         /** Its answer, or none when it was late before it signed. */
         const attempt = turn((isLate) =>
           Effect.flatMap(reach(chainId, isLate), () =>
-            isLate() ? Effect.succeedNone : Effect.asSome(prompting(chainId, sign)),
+            isLate() ? Effect.succeedNone : Effect.asSome(asking({ _tag: "Sign", chainId }, sign)),
           ),
         );
         const signed: Effect.Effect<A, E | SignerRejected | SignerError> = Effect.flatMap(

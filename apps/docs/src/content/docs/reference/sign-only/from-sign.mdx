@@ -1,5 +1,5 @@
 ---
-title: Signing.fromSign
+title: SignOnly.fromSign
 description: Anything that signs a digest, such as a KMS or an HSM, as a signer of messages and typed data that sends nothing. The key never enters the program.
 ---
 
@@ -13,9 +13,9 @@ that sends nothing. The key never enters the program.
 A KMS holds the key and signs 32 bytes with it. The signer hashes the message or the typed
 data, and asks for one signature.
 
-```ts title="orders.ts" {20-37,42}
+```ts title="orders.ts"
 import { Config, Effect, Layer } from "effect";
-import { Address, Hex, Signer, Signing } from "@ethect/core";
+import { Address, Hex, Signer, SignOnly } from "@ethect/core";
 
 /**
  * Your KMS client: it signs a digest with
@@ -50,7 +50,7 @@ export const Desk = Layer.unwrap(
             }),
         ),
       );
-    return Signing.fromSign({ address, sign });
+    return SignOnly.fromSign({ address, sign });
   }),
 );
 

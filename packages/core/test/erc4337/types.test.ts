@@ -20,7 +20,7 @@ import {
   type Hash,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   type Tx,
 } from "../../src/index.ts";
@@ -92,7 +92,7 @@ describe("types of smart accounts", () => {
     const Mine = SmartAccount.signer(SmartAccount.coinbase());
     const over = <R>(owner: Layer.Layer<R, Signer.Error>) => Layer.provide(Mine, owner);
     void (over(key) satisfies Layer.Layer<Sends, Signer.Error, Network>);
-    void (over(Signing.privateKey(secret)) satisfies Layer.Layer<Sends, Signer.Error, Network>);
+    void (over(SignOnly.privateKey(secret)) satisfies Layer.Layer<Sends, Signer.Error, Network>);
     // @ts-expect-error a wallet gives no `Signer.Digests`, which is still needed
     void (over(wallet) satisfies Layer.Layer<Sends, Signer.Error, Network>);
   });

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
-import { Hash, Hex, Signer, Signing } from "../../../src/index.ts";
+import { Hash, Hex, Signer, SignOnly } from "../../../src/index.ts";
 import { accounts } from "../../crypto/keys.ts";
 
 const [first, second, third] = accounts as [
@@ -30,12 +30,12 @@ describe("Signer.Digests", () => {
       assert.deepStrictEqual(yield* Effect.provide(signed, Signer.privateKey(keyOf(first))), [
         expected,
       ]);
-      assert.deepStrictEqual(yield* Effect.provide(signed, Signing.privateKey(keyOf(first))), [
+      assert.deepStrictEqual(yield* Effect.provide(signed, SignOnly.privateKey(keyOf(first))), [
         expected,
       ]);
       const theirs = yield* byViem(digest);
       assert.deepStrictEqual(yield* Effect.provide(signed, Signer.fromSign(kms(byViem))), [theirs]);
-      assert.deepStrictEqual(yield* Effect.provide(signed, Signing.fromSign(kms(byViem))), [
+      assert.deepStrictEqual(yield* Effect.provide(signed, SignOnly.fromSign(kms(byViem))), [
         theirs,
       ]);
     }),

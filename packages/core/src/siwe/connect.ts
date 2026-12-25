@@ -17,7 +17,7 @@
 import { DateTime, Effect, Option, Schema } from "effect";
 import * as Address from "../primitives/Address.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
-import * as Signing from "../signer/Signing.ts";
+import * as SignOnly from "../signer/SignOnly.ts";
 import { refusal } from "../signer/wallet/failures.ts";
 import * as Connection from "../wallets/Connection.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
@@ -109,7 +109,7 @@ export const connect: (
     const { issuedAt } = message;
     return yield* connection.prompt(
       wallet,
-      Effect.provide(signIn({ ...fields, address, issuedAt }), Signing.connected()),
+      Effect.provide(signIn({ ...fields, address, issuedAt }), SignOnly.connected()),
     );
   },
 );

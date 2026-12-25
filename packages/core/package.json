@@ -50,7 +50,7 @@
     "./Call": "./dist/call/Call.mjs",
     "./Tx": "./dist/tx/Tx.mjs",
     "./Signer": "./dist/signer/Signer.mjs",
-    "./Signing": "./dist/signer/Signing.mjs",
+    "./SignOnly": "./dist/signer/SignOnly.mjs",
     "./TypedData": "./dist/signer/TypedData.mjs",
     "./Delegation": "./dist/delegation/Delegation.mjs",
     "./Keystore": "./dist/keystore/Keystore.mjs",

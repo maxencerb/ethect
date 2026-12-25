@@ -48,12 +48,12 @@ const addressOf = Effect.map(
 
 | Account | Needs | Given by |
 | --- | --- | --- |
-| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `Signing.privateKey`, `Signing.fromSign` |
+| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `SignOnly.privateKey`, `SignOnly.fromSign` |
 | `coinbasePasskey` | [`Passkey.Passkey`](/reference/erc4337/passkey/#the-service) | `Passkey.browser` |
-| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `Signing.privateKey`, `Signing.fromSign` |
+| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `SignOnly.privateKey`, `SignOnly.fromSign` |
 | `simple7702Delegated` | `Signer.Signer` | any signer, a wallet too |
 
-[`Signing`](/reference/signing/) has owners that sign and send nothing: that is all an account asks of
+[`SignOnly`](/reference/sign-only/) has owners that sign and send nothing: that is all an account asks of
 them. `Signer.privateKey` works too, and ships what sends transactions for nothing: 11 kB, minified and
 gzipped.
 

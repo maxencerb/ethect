@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import * as Address from "@ethect/core/Address";
 import * as Signer from "@ethect/core/Signer";
-import * as Signing from "@ethect/core/Signing";
+import * as SignOnly from "@ethect/core/SignOnly";
 import { Redacted } from "effect";
 import * as Asks from "../../src/wallet/asks.ts";
 import { hexOf } from "../harness/dapp.ts";
@@ -264,7 +264,7 @@ describe("typed data", () => {
     Effect.gen(function* () {
       const key = Redacted.make(`0x${"11".repeat(32)}`);
       const account = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a";
-      const signer = Signing.privateKey(key);
+      const signer = SignOnly.privateKey(key);
       const own = { chainId: 1, accounts: [Address.makeUnsafe(account)] };
       const noisy = { ...permit, message: { ...permit.message, note: "x" } };
       const { data } = Result.getOrThrow(

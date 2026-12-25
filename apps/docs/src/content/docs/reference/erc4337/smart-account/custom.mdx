@@ -93,7 +93,7 @@ The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
 | `entryPoint` | one of [`EntryPoint`](/reference/erc4337/entry-point/) | it decides how the operation is written and hashed |
 | `encodeCalls(calls)` | the data the entry point calls the account with, for one or several [`Execution`](#execution) | each operation |
 | `stubSignature` | a signature of the length of a real one | to estimate the gas, before anybody signs |
-| `signUserOperation(signing)` | the signature of an operation, from a [`Signing`](#signing) | each operation, once |
+| `signUserOperation(signing)` | the signature of an operation, from a [`SignOnly`](#signing) | each operation, once |
 | `signMessage(message, chainId)` | what `isValidSignature` accepts for a message | `Signer.signMessage` |
 | `signTypedData(data, chainId)` | the same for typed data | `Signer.signTypedData` |
 | `deployment` (optional) | `{ factory, factoryData }`. Left out, the account exists | the first operation, and messages signed before it |

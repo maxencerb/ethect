@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
-import { Address, Call, Delegation, Signer, Signing, Transport, Tx } from "../../src/index.ts";
+import { Address, Call, Delegation, Signer, SignOnly, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { ExceededMaxDeposit, Probe, Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -375,7 +375,7 @@ anvil("a batch that is refused once something was sent", (it) => {
       const kit = yield* chain;
       const code = yield* deploy(ProbeCode);
       const authorization = yield* Signer.signAuthorization(code).pipe(
-        Effect.provide(Signing.privateKey(keyOf(bob))),
+        Effect.provide(SignOnly.privateKey(keyOf(bob))),
       );
       const before = yield* Eth.getBalance(carol.address, "latest");
       // the account of bob has the code of the probe from the second transaction on
@@ -693,7 +693,7 @@ anvil("batching, over other signers", (it) => {
           Alice,
           Layer.effect(
             Signer.Authorizer,
-            Signer.Authorizer.pipe(Effect.provide(Signing.privateKey(keyOf(bob)))),
+            Signer.Authorizer.pipe(Effect.provide(SignOnly.privateKey(keyOf(bob)))),
           ),
         ).pipe(Delegation.batching(Delegation.simple7702)),
       ),

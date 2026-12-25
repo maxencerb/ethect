@@ -8,7 +8,7 @@ import {
   type Hex,
   Signature,
   Signer,
-  Signing,
+  SignOnly,
   Transaction,
   Transport,
   Tx,
@@ -317,7 +317,7 @@ const signedByBob = (
   delegate: Address.Address,
   options?: { readonly nonce?: number; readonly everyChain?: boolean },
 ) =>
-  Signer.signAuthorization(delegate, options).pipe(Effect.provide(Signing.privateKey(keyOf(bob))));
+  Signer.signAuthorization(delegate, options).pipe(Effect.provide(SignOnly.privateKey(keyOf(bob))));
 
 anvil("an account that delegates in the transaction of another", (it) => {
   it.effect("signs, is checked, and the sender pays", () =>
@@ -418,7 +418,7 @@ anvil("an account that delegates in the transaction of another", (it) => {
 
       const elsewhere = yield* Signer.Authorizer.use((authorizer) =>
         authorizer.signAuthorization(bob.address, { address: good.address, nonce: 0, chainId: 1 }),
-      ).pipe(Effect.provide(Signing.privateKey(keyOf(bob))));
+      ).pipe(Effect.provide(SignOnly.privateKey(keyOf(bob))));
       const chainId = yield* skipped(elsewhere);
       assert.deepStrictEqual([chainId?.reason._tag, chainId?.authority], ["Chain", bob.address]);
       assert.match(chainId!.message, /signed for chain 1, and this is chain 31337/);

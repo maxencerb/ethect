@@ -2,7 +2,7 @@ import { assert, describe, it, vi } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Redacted } from "effect";
 import * as WebCrypto from "effect/crypto/WebCrypto";
 import { privateKeyToAddress } from "viem/accounts";
-import { Keystore, Signer, Signing } from "../../src/index.ts";
+import { Keystore, Signer, SignOnly } from "../../src/index.ts";
 import { ADDRESS, KEY, opened, PASSWORD, refused, watched, written } from "./kit.ts";
 
 /** The two files of the specification of the format, with the key and the password it gives. */
@@ -162,10 +162,10 @@ describe("Keystore.decrypt", () => {
     }),
   );
 
-  it.effect("the key signs, as Signing.privateKey takes it", () =>
+  it.effect("the key signs, as SignOnly.privateKey takes it", () =>
     Effect.gen(function* () {
       const key = yield* Keystore.decrypt(JSON.stringify(written()), Redacted.make(PASSWORD));
-      const address = yield* Signer.address.pipe(Effect.provide(Signing.privateKey(key)));
+      const address = yield* Signer.address.pipe(Effect.provide(SignOnly.privateKey(key)));
       assert.strictEqual(address.toLowerCase(), ADDRESS);
     }),
   );

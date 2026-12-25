@@ -49,7 +49,7 @@ const padded = (key: Uint8Array): Uint8Array => {
 };
 
 /**
- * The private key a keystore holds, as `Signer.privateKey` and `Signing.privateKey` take it.
+ * The private key a keystore holds, as `Signer.privateKey` and `SignOnly.privateKey` take it.
  * `file` is the text of the file. The password is checked before anything is decrypted, and the
  * address the file names, when it names one, against the key.
  */

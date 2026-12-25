@@ -7,7 +7,7 @@ import {
   Connection,
   type Eip1193,
   Signer,
-  Signing,
+  SignOnly,
   Wallets,
 } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -1252,10 +1252,11 @@ describe("Connection.switchChain", () => {
       const refused = yield* Effect.flip(Connection.switchChain(10));
       assert.strictEqual(refused._tag, "SignerRejected");
       assert.strictEqual(refused.message, "The user refused to switch to chain 10");
+      assert.strictEqual(refused._tag === "SignerRejected" && refused.chainId, 10);
       assert.deepStrictEqual(yield* Connection.get, before);
       yield* Connection.connect(adding.wallet);
       const unadded = yield* Effect.flip(Connection.switchChain(base));
-      assert.strictEqual(unadded._tag, "SignerRejected");
+      assert.strictEqual(unadded._tag === "SignerRejected" && unadded.chainId, base.id);
       assert.deepStrictEqual((yield* requests(adding)).slice(2), [
         "wallet_switchEthereumChain",
         "wallet_addEthereumChain",
@@ -1444,7 +1445,7 @@ describe("Connection: a chain changed for a signature", () => {
 
   /** An app that signs with the wallet it is connected to, and one that sends with it too. */
   const connection = Layer.provideMerge(Connection.layer(), Wallets.of([]));
-  const signing = Effect.provide(Layer.provideMerge(Signing.connected(), connection));
+  const signing = Effect.provide(Layer.provideMerge(SignOnly.connected(), connection));
   const sending = Effect.provide(Layer.provideMerge(Signer.connected(), connection));
 
   /** A wallet on mainnet that says `chainChanged` only when the test does. */
@@ -1708,8 +1709,14 @@ describe("Connection: a chain changed for a signature", () => {
       ] as const) {
         const { provider } = quiet(there);
         yield* Connection.connect(listed("odd.wallet", provider));
-        const error = yield* Effect.flip(signFor(10));
-        assert.strictEqual(tagged(error as never), "SignerError ChainMismatch");
+        const failing = yield* Effect.forkChild(Effect.flip(signFor(10)));
+        yield* turn;
+        // one that has not moved is given two seconds
+        if (expected === 1) yield* TestClock.adjust("2 seconds");
+        assert.strictEqual(
+          tagged((yield* Fiber.join(failing)) as never),
+          "SignerError ChainMismatch",
+        );
         assert.strictEqual(yield* chainOf, expected);
       }
     }).pipe(signing),

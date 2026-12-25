@@ -3,7 +3,7 @@
  * the wallet an app is connected to, each a `Layer` providing {@link Signer},
  * which signs, and {@link Sender}, which sends. A key provides {@link Authorizer} too, which
  * signs that an account runs the code of a contract (EIP-7702), and {@link Digests}, which signs
- * any 32 bytes. The signers of the `Signing` module send nothing.
+ * any 32 bytes. The signers of the `SignOnly` module send nothing.
  */
 import type { Duration, Effect } from "effect";
 import type * as Call from "../call/Call.ts";

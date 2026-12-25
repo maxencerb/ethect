@@ -1,5 +1,5 @@
 /** Seed phrases, as a script or a wallet writes them against the built package. */
-import { Signer, Signing } from "@ethect/core";
+import { Signer, SignOnly } from "@ethect/core";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 import { japanese } from "@ethect/core/mnemonic/japanese";
@@ -48,7 +48,7 @@ expectType<Same<typeof fresh, Effect.Effect<Mnemonic.Mnemonic>>>();
 Mnemonic.generate(english, { words: 13 });
 const signsOnly = Effect.gen(function* () {
   const seed = yield* Mnemonic.toSeed(yield* fresh, { passphrase });
-  return Signing.privateKey(yield* Mnemonic.privateKey(seed, Mnemonic.path(0)));
+  return SignOnly.privateKey(yield* Mnemonic.privateKey(seed, Mnemonic.path(0)));
 });
 expectType<
   Same<
