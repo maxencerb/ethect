@@ -8,7 +8,7 @@ it to compute a hash that a contract computes from packed values.
 
 ## Usage
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Abi, Hash, type Address } from "@ethect/core";
 
@@ -28,7 +28,7 @@ OpenZeppelin's `StandardMerkleTree` does. For those, use [`Abi.encode`](/referen
 
 ### What each type takes
 
-```ts {3-6}
+```ts
 import { Abi } from "@ethect/core";
 
 const packed = Abi.encodePacked(

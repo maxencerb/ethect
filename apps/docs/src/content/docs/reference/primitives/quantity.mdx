@@ -6,7 +6,7 @@ description: A JSON-RPC quantity, a non-negative integer sent as hex with no lea
 A JSON-RPC quantity: a non-negative integer sent as hex with no leading zeros, such as `"0x0"`
 or `"0x1b4"`. The module has two schemas: one decodes to `bigint`, the other to `number`.
 
-```ts {5-10}
+```ts
 import { Effect, Schema } from "effect";
 import { Quantity } from "@ethect/core";
 
@@ -33,7 +33,7 @@ You rarely call them yourself: every method decodes its quantities with one of t
 
 A quantity as a `bigint`.
 
-```ts {5-8}
+```ts
 import { Effect, Schema } from "effect";
 import { Quantity } from "@ethect/core";
 
@@ -71,7 +71,7 @@ What it encodes:
 
 A quantity as a `number`, for values that always fit a safe integer.
 
-```ts {6-7}
+```ts
 import { Effect, Schema } from "effect";
 import { Quantity } from "@ethect/core";
 
@@ -112,7 +112,7 @@ It accepts the same wire values as `schema`, up to `Number.MAX_SAFE_INTEGER`.
 
 A param that is not a quantity never reaches the node.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -125,7 +125,7 @@ const switching = Wallet.switchEthereumChain({ chainId: 1.5 }).pipe(
 
 Use the schemas in [your own methods](/rpc/guides/custom-methods/).
 
-```ts {5,7}
+```ts
 import { Quantity } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
 

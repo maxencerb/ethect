@@ -7,7 +7,7 @@ Encodes one value, or several, to the bytes `abi.encode` gives.
 
 ## Usage
 
-```ts {4,6}
+```ts
 import { Abi } from "@ethect/core";
 
 // one type and its value, or a list of types and one value for each
@@ -18,7 +18,7 @@ const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]);
 
 Both are effects. Run one, or `yield*` it inside another.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -37,7 +37,7 @@ const data = await Effect.runPromise(program);
 
 A list of types and a tuple of the same types are two things, as they are in Solidity.
 
-```ts {4,6}
+```ts
 import { Abi } from "@ethect/core";
 
 // abi.encode(a, b): two values
@@ -59,7 +59,7 @@ list.
 
 A failure is a value. Handle it with `Effect.catchTag`.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -74,7 +74,7 @@ const data = Abi.encode(Abi.uint8, 256).pipe(
 `Abi.encodeResult(type, value)` is the same encoding as a `Result`, for code that is no effect: the id
 of a market or of a pool, taken while a page renders.
 
-```ts {12-15}
+```ts
 import { Result } from "effect";
 import { Abi, Hash, Hex, type Address } from "@ethect/core";
 
@@ -122,7 +122,7 @@ empty list encodes to `0x`.
 A value of the type. What `T` is for each type is in
 [this table](/reference/abi/types/#what-each-type-is).
 
-```ts {3,5,7}
+```ts
 import { Abi } from "@ethect/core";
 
 const fee = Abi.encode([Abi.uint24, Abi.bool], [3000, true]);

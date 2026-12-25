@@ -8,7 +8,7 @@ functions that check a value and write it, with no Schema and no effect inside. 
 events and errors are defined with these types, and a whole contract can come from signatures
 or from a JSON ABI.
 
-```ts {6-11,22-25}
+```ts
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -126,7 +126,7 @@ Two plain functions: `decode` makes your value of what the type decodes to, `enc
 what it encodes. Here an amount of USDC, stored as a `uint256` of its smallest unit, is used as
 a decimal.
 
-```ts {5-9}
+```ts
 import { BigDecimal, Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -161,7 +161,7 @@ Each function gives a `Result`: the value, or an error of yours. Encoding or dec
 it refuses fails with that error, beside an `AbiError` and not inside it, and the type says
 so: `Abi.Type<B, E>`.
 
-```ts {9-17}
+```ts
 import { Data, Result } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -185,7 +185,7 @@ Every struct, tuple, array, function, event and error built on such a type carri
 and so does everything that encodes or decodes one: a read fails with it among its errors, and
 `Effect.catchTag` catches it.
 
-```ts {18-21,23,29-31}
+```ts
 import { Data, Effect, Result } from "effect";
 import { Abi, Fn, type Address, type _ } from "@ethect/core";
 
@@ -240,7 +240,7 @@ encoded side the plain ABI value. It is built the first time you ask for it, the
 type goes wherever a schema goes: in a `Schema.Struct` of your own, in a form, in a property
 test.
 
-```ts {5-9}
+```ts
 import { Schema } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -256,7 +256,7 @@ const Pool = Schema.Struct({
 brand, a check or a transformation of Schema is then a Solidity type, laid out as the type it
 is built on.
 
-```ts {5-9,14-16,25-32}
+```ts
 import { type Brand, Schema, SchemaGetter } from "effect";
 import { Abi } from "@ethect/core";
 

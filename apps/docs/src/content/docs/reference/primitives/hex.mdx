@@ -7,7 +7,7 @@ A `0x`-prefixed hexadecimal string, the wire format of every byte value in Ether
 The module has the type, its schemas, the conversions to and from bytes and text, and the ways
 to pad, cut and trim a value.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -48,7 +48,7 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 
 The type: `` `0x${string}` ``.
 
-```ts {3-4}
+```ts
 import type { Hex } from "@ethect/core";
 
 // transfer(address,uint256)
@@ -62,7 +62,7 @@ length: [`isHex`](#ishex) and the schemas do.
 
 Tells whether a value is a `0x`-prefixed hexadecimal string.
 
-```ts {3-5}
+```ts
 import { Hex } from "@ethect/core";
 
 const yes = Hex.isHex("0xAbC"); // true
@@ -79,7 +79,7 @@ const no = Hex.isHex("abc"); // false
 The schema of any `0x`-prefixed hexadecimal string. Methods use it for calldata, code and other
 byte values.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -98,7 +98,7 @@ const bad = decode("0xzz"); // fails: Expected a 0x-prefixed hex string
 
 Makes a schema for exactly `size` bytes of hex, such as a 32-byte hash or a 4-byte selector.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -115,10 +115,9 @@ const short = Schema.decodeUnknownEffect(Selector)("0x123456");
 
 ## matching
 
-Makes a schema for the hex strings a regular expression matches. `schema` and `sized` are built
-with it.
+Makes a schema for the hex strings a regular expression matches.
 
-```ts {4-7}
+```ts
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -143,7 +142,7 @@ const odd = Schema.decodeUnknownEffect(Bytes)("0x123");
 
 Encodes bytes as a lowercase hex string.
 
-```ts {3}
+```ts
 import { Hex } from "@ethect/core";
 
 const hex = Hex.fromBytes(new Uint8Array([0, 255, 16, 171])); // "0x00ff10ab"
@@ -156,7 +155,7 @@ const hex = Hex.fromBytes(new Uint8Array([0, 255, 16, 171])); // "0x00ff10ab"
 
 Decodes a hex string into bytes.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -175,7 +174,7 @@ bytes `01 23`, which is also what [`size`](#size) counts.
 
 It fails as a value when the string has no `0x` prefix or a character that is not hex.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -189,7 +188,7 @@ const length = Hex.toBytes("0xzz").pipe(
 
 The same parser as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4}
+```ts
 import { Result } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -206,7 +205,7 @@ const bytes = Result.isSuccess(result) ? result.success : new Uint8Array();
 
 Encodes a string as UTF-8 and returns the bytes as hex.
 
-```ts {3}
+```ts
 import { Hex } from "@ethect/core";
 
 const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
@@ -221,7 +220,7 @@ const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
 Reads the bytes as UTF-8 text: a message a wallet asks to sign, the input of a transaction that
 carries a note.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -247,7 +246,7 @@ The same as a `Result`, for code that is not inside an `Effect`.
 
 Returns the number of bytes a hex string represents.
 
-```ts {3}
+```ts
 import { Hex } from "@ethect/core";
 
 const bytes = Hex.size("0x00ff10ab"); // 4
@@ -260,7 +259,7 @@ const bytes = Hex.size("0x00ff10ab"); // 4
 
 Joins hex strings into one.
 
-```ts {3-4}
+```ts
 import { Hex } from "@ethect/core";
 
 // a selector followed by one 32-byte argument
@@ -274,7 +273,7 @@ const data = Hex.concat("0xa9059cbb", `0x${"00".repeat(32)}`);
 
 Takes the bytes from one position to another, as `Array.slice` does.
 
-```ts {5-6}
+```ts
 import { Hex } from "@ethect/core";
 
 const parts = (data: Hex.Hex) => ({
@@ -293,7 +292,7 @@ const parts = (data: Hex.Hex) => ({
 
 `Hex.padStart` puts zero bytes before a value, up to a size. `Hex.padEnd` puts them after.
 
-```ts {3-4}
+```ts
 import { Hex } from "@ethect/core";
 
 const word = Hex.padStart("0x01", 32); // "0x0000…0001", as a number is stored
@@ -310,7 +309,7 @@ const text = Hex.padEnd(Hex.fromUtf8("MKR"), 32);
 `Hex.trimStart` removes the zero bytes a value starts with. `Hex.trimEnd` removes those it ends
 with.
 
-```ts {3-4}
+```ts
 import { Hex } from "@ethect/core";
 
 const small = Hex.trimStart("0x00000100"); // "0x0100"
@@ -332,7 +331,7 @@ or `"strict"`, and it is `"shape"` when nothing provides one.
 | other bytes: calldata, code, a signature | a string that starts with `0x` | the same, and every character is a hex digit |
 | a quantity | every digit is read | every digit is read |
 
-```ts {6-8,11}
+```ts
 import { Effect, Layer } from "effect";
 import { Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -370,7 +369,7 @@ const fast = Eth.getBlockReceipts("latest").pipe(Hex.withCheck("shape"));
 
 Checks the hex of every answer decoded inside an effect one way.
 
-```ts {5}
+```ts
 import { Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

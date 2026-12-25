@@ -7,7 +7,7 @@ Decodes ABI bytes to one value, or to several, as strictly as `abi.decode` does.
 
 ## Usage
 
-```ts {5,7}
+```ts
 import { Abi, type Hex } from "@ethect/core";
 
 // one type, or a list of types
@@ -20,7 +20,7 @@ const read = (data: Hex.Hex) => ({
 
 A list gives a readonly tuple, with one value for each type.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Abi, type Hex } from "@ethect/core";
 
@@ -49,7 +49,7 @@ a list. A function that returns one struct returns one value: decode it with the
 
 A failure is a value. The message says which bytes, and why.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 

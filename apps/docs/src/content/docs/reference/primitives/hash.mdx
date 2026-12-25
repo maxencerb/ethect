@@ -6,7 +6,7 @@ description: A 32-byte hash as hex. The hash of a block or a transaction, a stor
 A 32-byte hash as hex: the hash of a block or a transaction, a storage root, a log topic. The
 module also has Keccak-256.
 
-```ts {4-5}
+```ts
 import { Hash } from "@ethect/core";
 
 // the topic of the ERC-20 Transfer event
@@ -19,7 +19,7 @@ const topic = Hash.keccak256Utf8("Transfer(address,address,uint256)");
 An order id, the key of a market, a leaf of a tree: most are `keccak256(abi.encode(…))` in the
 contract. `Abi.encode` gives hex, and `Hash.keccak256Hex` hashes the bytes it stands for.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Abi, Hash, type Address } from "@ethect/core";
 
@@ -53,7 +53,7 @@ in place of `Abi.encode`.
 The type. It is [`Hex.Hex`](/reference/primitives/hex/) under another name, so a string literal
 that starts with `0x` is one.
 
-```ts {4}
+```ts
 import { Eth } from "@ethect/core/rpc";
 
 // a made-up transaction hash
@@ -69,7 +69,7 @@ The type does not check the length. A method that takes a hash checks it with
 
 Validates a hash that comes from outside: one a person pasted, or the one in a URL.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -95,7 +95,7 @@ The same validation as a `Result`, for code that is not inside an `Effect`.
 
 Tells whether a value is a 32-byte hash.
 
-```ts {3}
+```ts
 import { Hash } from "@ethect/core";
 
 const canSearch = (typed: string) => Hash.isHash(typed);
@@ -109,7 +109,7 @@ const canSearch = (typed: string) => Hash.isHash(typed);
 
 The schema of a 32-byte hash: `Hex.sized(32)`.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Hash } from "@ethect/core";
 
@@ -129,7 +129,7 @@ const short = decode("0x1234");
 
 Returns the Keccak-256 hash of bytes.
 
-```ts {3}
+```ts
 import { Hash } from "@ethect/core";
 
 const hash = Hash.keccak256(new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
@@ -146,7 +146,7 @@ const hash = Hash.keccak256(new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
 Returns the Keccak-256 hash of the bytes a hex string stands for, as Solidity hashes a `bytes`:
 calldata, bytecode, or [an encoding](#the-hash-of-an-encoding).
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Hash, type Hex } from "@ethect/core";
 
@@ -162,7 +162,7 @@ const isOf = (codeHash: Hash.Hash, code: Hex.Hex) =>
 Returns the Keccak-256 hash of a string, encoded as UTF-8: the hash of a function or an event
 signature.
 
-```ts {4}
+```ts
 import { Hash } from "@ethect/core";
 
 // the first 4 bytes are the function selector
