@@ -9,11 +9,12 @@
  *                  before 2020
  * ```
  */
-import { Effect, Option } from "effect";
+import { Effect, Option, Result } from "effect";
 import * as Abi from "../abi/Abi.ts";
 import type * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import * as Fn from "../contract/Fn.ts";
+import { encodeData } from "../contract/internal/function.ts";
 import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -52,6 +53,13 @@ const byName = {
   }),
 };
 
+/** Several calls of the resolver in one, as the account that sends it: all of them, or none. */
+const multicall = Fn.nonpayable<[calls: _]>()("multicall", {
+  inputs: [Abi.array(Abi.bytes)],
+  outputs: Abi.array(Abi.bytes),
+  errors,
+});
+
 /** ERC-165: `setText(bytes,string,string)`, which a resolver of ENSv2 has. */
 const SET_TEXT_BY_NAME = "0xc7279f88";
 
@@ -69,6 +77,19 @@ export interface Resolver {
    * by the name itself, as those of ENSv2 do. `"nothing"`: it has no function `Ens.records` knows.
    */
   readonly takes: "node" | "name" | "nothing";
+  /** Whether it takes several records in one transaction. Those from before 2020 do not. */
+  readonly multicall: boolean;
+}
+
+/** A call that writes a record, or several. */
+type Write<A = void> = Call.Write<A, InstanceType<typeof EACUnauthorizedAccountRoles>>;
+
+/** What to change of a name: what is left out stays as it is. */
+export interface Changes {
+  /** The address of the name on Ethereum. The zero address removes it. */
+  readonly address?: Address.Address | undefined;
+  /** The text records to write, by key. An empty value removes the record. */
+  readonly text?: { readonly [key: string]: string } | undefined;
 }
 
 /** The calls that write the records of a name, for `Tx.send`. */
@@ -76,14 +97,21 @@ export interface Records {
   /** The contract they are sent to. */
   readonly resolver: Address.Address;
   /** Writes a text record: `"url"`, `"avatar"`, `"com.github"`. An empty value removes it. */
-  readonly setText: (
-    key: string,
-    value: string,
-  ) => Call.Write<void, InstanceType<typeof EACUnauthorizedAccountRoles>>;
+  readonly setText: (key: string, value: string) => Write;
   /** Writes the address of the name on Ethereum. The zero address removes it. */
-  readonly setAddress: (
-    address: Address.Address,
-  ) => Call.Write<void, InstanceType<typeof EACUnauthorizedAccountRoles>>;
+  readonly setAddress: (address: Address.Address) => Write;
+  /**
+   * Writes several records, in one transaction: all of them, or none.
+   *
+   * ```ts
+   * yield* Tx.send(records.set({ text: { url: "https://alice.example", "com.github": "alice" } }))
+   * ```
+   *
+   * It is a list, for `Tx.send`: of one call, when the resolver takes several records in one
+   * (`Ens.Resolver` `multicall`). One from before 2020 does not, and the list has a call for each
+   * record. It is empty when nothing is to change.
+   */
+  readonly set: (changes: Changes) => ReadonlyArray<Write<unknown>>;
 }
 
 /** The resolver of a name, behind the relays there are, and how it takes a record. */
@@ -110,21 +138,56 @@ export const resolverOf = (
     for (let relays = 0; ; relays++) {
       if (Option.isNone(address) || isZero(address.value)) return Option.none();
       const to = address.value;
-      const [behind, takesName, takesNode] = yield* Effect.all(
+      const [behind, takesName, takesNode, several] = yield* Effect.all(
         [
           asked({ to, data: Universal.getResolver(encoded) }),
           has(to, SET_TEXT_BY_NAME),
           has(to, TEXT_BY_NODE),
+          // most that have it do not say so by ERC-165: it is called, with nothing to do
+          asked({ to, data: Universal.multicall([]) }),
         ],
         { concurrency: "unbounded" },
       );
       // the address of a resolver on another chain is none on this one
       if (Option.isNone(behind) || behind.value.offchain || relays === MAX_RELAYS) {
         const takes = takesName ? "name" : takesNode ? "node" : "nothing";
-        return Option.some<Resolver>({ address: to, takes });
+        return Option.some<Resolver>({ address: to, takes, multicall: Option.isSome(several) });
       }
       address = Option.some(behind.value.resolver);
     }
+  });
+};
+
+/**
+ * Whether an account may write every text record of a name, and its address: the calls that would
+ * are run as the account, and nothing is sent. A name whose records cannot be written has nobody
+ * who may.
+ */
+export const writableBy = (
+  ens: Resolving,
+): ((
+  name: string,
+  account: Address.Address,
+) => Effect.Effect<boolean, EnsError | Transport.Error>) => {
+  const resolving = resolverOf(ens);
+  return Effect.fnUntraced(function* (name, account) {
+    const found = yield* resolving(name);
+    if (Option.isNone(found) || found.value.takes === "nothing") return false;
+    const records = yield* recordsOf(name, found);
+    // no key: on ENSv2 an account can be let write one key alone, and that is not every record
+    const calls = records.set({ address: account, text: { "": "" } });
+    return yield* Effect.forEach(calls, (call) => ens.attempt(call, account), {
+      concurrency: "unbounded",
+    }).pipe(
+      Effect.as(true),
+      Effect.catchTags({
+        EACUnauthorizedAccountRoles: () => Effect.succeed(false),
+        RevertReason: () => Effect.succeed(false),
+        RevertPanic: () => Effect.succeed(false),
+        RevertUnknown: () => Effect.succeed(false),
+        AbiError: ({ message }) => Effect.fail(failed(message)),
+      }),
+    );
   });
 };
 
@@ -143,15 +206,28 @@ export const recordsOf = Effect.fnUntraced(function* (
   }
   const encoded = dnsEncoded(name);
   const node = namehash(name);
-  return takes === "name"
-    ? {
-        resolver: to,
-        setText: (key, value) => byName.setText(encoded, key, value).at(to),
-        setAddress: (address) => byName.setAddress(encoded, BigInt(ETH), address).at(to),
-      }
-    : {
-        resolver: to,
-        setText: (key, value) => byNode.setText(node, key, value).at(to),
-        setAddress: (address) => byNode.setAddress(node, address).at(to),
-      };
+  const write: Pick<Records, "setText" | "setAddress"> =
+    takes === "name"
+      ? {
+          setText: (key, value) => byName.setText(encoded, key, value).at(to),
+          setAddress: (address) => byName.setAddress(encoded, BigInt(ETH), address).at(to),
+        }
+      : {
+          setText: (key, value) => byNode.setText(node, key, value).at(to),
+          setAddress: (address) => byNode.setAddress(node, address).at(to),
+        };
+  return {
+    resolver: to,
+    ...write,
+    set: ({ address, text = {} }) => {
+      const calls = [
+        ...(address === undefined ? [] : [write.setAddress(address)]),
+        ...Object.entries(text).map(([key, value]) => write.setText(key, value)),
+      ];
+      if (calls.length < 2 || !found.value.multicall) return calls;
+      const data = Result.all(calls.map((call) => encodeData(call.data)));
+      // a value that does not encode: its own call fails with what is wrong, and none is signed
+      return Result.isFailure(data) ? calls : [multicall(data.success).at(to)];
+    },
+  };
 });
