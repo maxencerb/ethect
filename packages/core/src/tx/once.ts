@@ -26,6 +26,9 @@
  *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
  *   these                         to leave in it, that is waited for
  *
+ * then `onSent` runs              with what was sent, each time it is found there too, and the wait begins
+ *                                 when it ends. Not with what a signer was only asked for
+ *
  * the wait gives the receipts     what is there stays: asked again, the same receipts. A wallet may
  *                                 forget its batch, or another one be connected: the transactions of
  *                                 a handle are written beside it, and the node gives them then
@@ -77,7 +80,7 @@ type Needs = Sender | Transport.Transport;
 type Refusal = Failure<unknown> | TxOnceError;
 
 /** The options, with what is left of the time limit in the place of the limit. */
-interface Asked extends Omit<SendOnceOptions, "timeout"> {
+interface Asked extends Omit<SendOnceOptions, "timeout" | "onSent"> {
   readonly left: Effect.Effect<Duration.Duration | undefined>;
   /** What the calls do. */
   readonly contents: Hash.Hash;
@@ -91,6 +94,8 @@ interface Sent {
   readonly raw?: Hex.Hex | undefined;
   /** The transactions its receipts were of, when it is a handle that gave some. */
   readonly mined?: ReadonlyArray<Hash.Hash> | undefined;
+  /** Its signer was asked for it, and did not say that it sent it. */
+  readonly isAsked?: boolean;
 }
 
 /** What is left of a time limit that begins here, each time it is asked. */
@@ -164,7 +169,7 @@ const read = (
   return Effect.succeed({
     text,
     pending: kept.sent,
-    ...(kept._tag === "Sent" && { raw: kept.raw, mined: kept.mined }),
+    ...(kept._tag === "Sent" ? { raw: kept.raw, mined: kept.mined } : { isAsked: true }),
   });
 };
 
@@ -402,6 +407,8 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  * With a key of the program, what is signed is kept before it leaves: a program that stopped, wherever
  * it did, finds its payment, and sends the same bytes again when the node has them not.
  *
+ * `onSent` has what was sent before the wait, to show its hash. It fails nothing, and costs no payment.
+ *
  * The calls take one signature. Several that the signer does not take as one are
  * `Tx.Unsupported` `Atomic`. A `timeout` is one limit for all of it, and a second call under the key
  * waits for what the first one sent.
@@ -413,30 +420,37 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  *           eth_getTransactionByHash. Then what Tx.wait asks
  * ```
  */
-export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
+export const sendOnce: <
+  const I extends Sendable | ReadonlyArray<Sendable>,
+  // what `onSent` needs
+  Needs = never,
+>(
   calls: I,
-  options: SendOnceOptions,
+  options: SendOnceOptions<Needs>,
 ) => Effect.Effect<
   Effect.Success<ReturnType<typeof send<I>>>,
   Effect.Error<ReturnType<typeof send<I>>> | TransportUnknownChain | TxOnceError,
-  Once | Sender | Transport.Transport
+  Once | Sender | Transport.Transport | Needs
 > = Effect.fnUntraced(function* (
   input: Input,
-  given: SendOnceOptions,
+  given: SendOnceOptions<any>,
 ): Effect.fn.Return<any, Refusal | TransportUnknownChain, Once | Needs> {
   const calls = isCalls(input) ? input : [input];
   if (calls.length === 0) return [];
   const once = yield* Once;
-  const { timeout, ...options } = merge<SendOnceOptions>(yield* Options, given);
+  const { timeout, onSent, ...options } = merge<SendOnceOptions<any>>(yield* Options, given);
   const { key } = options;
   yield* checkedDepth(options.confirmations);
   const left = yield* leftOf(timeout);
   const contents = yield* Kept.contentsOf(calls);
   const sent = yield* alone(once, { ...options, left, contents }, input);
-  const { mined, pending, text } = sent;
+  const { isAsked = false, mined, pending, text } = sent;
   const { from, chainId } = pending;
   const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
     Effect.andThen(again(sent)),
+    Effect.andThen(
+      onSent === undefined || isAsked ? Effect.void : Effect.suspend(() => onSent(pending)),
+    ),
     Effect.andThen(settled(pending, { calls }, options)),
     Effect.catchTag("TxLost", (lost) =>
       mined === undefined || lost.reason._tag !== "UnknownBatch"

@@ -83,7 +83,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
-| [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key`, for `sendOnce`. |
+| [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |

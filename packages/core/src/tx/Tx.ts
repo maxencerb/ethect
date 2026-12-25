@@ -283,9 +283,21 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
 }
 
 /** The options of a send, but for `sync`: what was sent is written before it is waited for. */
-export interface SendOnceOptions extends Omit<SendOptions, "sync"> {
+export interface SendOnceOptions<R = never> extends Omit<SendOptions, "sync"> {
   /** What the payment is called in the {@link Once}: an invoice, an order. One key is one payment. */
   readonly key: string;
+  /**
+   * Run with what was sent once it is under the key, and before the wait: a page shows its hash. Each
+   * call that finds it there runs it again, after a reload for one.
+   *
+   * It is no part of the payment, which is on its way already. So it does not fail: say what a failure
+   * of yours is worth, with `Effect.ignore` for one. The wait begins when it ends, and a `timeout`
+   * counts it.
+   *
+   * It is not run while nobody knows that something was sent: a wallet was asked for a batch, and did
+   * not answer.
+   */
+  readonly onSent?: (sent: Pending) => Effect.Effect<unknown, never, R>;
 }
 
 /**
