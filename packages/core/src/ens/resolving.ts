@@ -12,6 +12,14 @@ export interface Resolving {
   readonly resolver: Address.Address;
   /** Reads a call on the transport of the names, at its latest block, offchain lookups followed. */
   readonly read: <A, E>(call: Call.View<A, E>) => Effect.Effect<A, E | Call.Error | EnsError>;
+  /**
+   * Runs a call as an account would send it, and sends nothing: alone, on the same transport, at
+   * its latest block. An offchain lookup is a revert like any other: no server is asked.
+   */
+  readonly attempt: <A, E>(
+    call: Call.Write<A, E>,
+    account: Address.Address,
+  ) => Effect.Effect<A, E | Call.Error>;
   /** The chain the names are read on. */
   readonly chainId: Effect.Effect<number, Transport.Error>;
   /** The servers that are not the node: the gateways of a lookup, the metadata of an NFT. */

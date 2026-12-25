@@ -110,6 +110,9 @@ export const bigintFromNumber = Schema.Number.pipe(
   ),
 );
 
+/** A `bigint` that most nodes write as a quantity, and some as a JSON number. Encoded in hex. */
+export const bigCount = Schema.Union([Quantity.schema, bigintFromNumber]);
+
 /** A small number that most nodes write as a quantity, and some as a JSON number. */
 export const count = Schema.Union([Quantity.numberSchema, Schema.Number]);
 
@@ -117,7 +120,7 @@ export const count = Schema.Union([Quantity.numberSchema, Schema.Number]);
 export const prefixed = <S extends Hex.schema>(schema: S): Schema.decodeTo<S, Schema.String> =>
   Schema.String.pipe(
     Schema.decodeTo(schema, {
-      decode: SchemaGetter.transform((hex) => (hex.startsWith("0x") ? hex : `0x${hex}`)),
+      decode: SchemaGetter.transform((hex) => (/^0x/i.test(hex) ? hex : `0x${hex}`)),
       encode: SchemaGetter.passthrough({ strict: false }),
     }),
   );

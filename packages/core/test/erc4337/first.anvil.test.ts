@@ -410,7 +410,7 @@ anvil("The first operation of an account", (it) => {
         // it did not send the lost one, and proves it from what the handle holds
         const { status } = yield* Signer.Sender;
         assert(lost._tag === "Handle");
-        assert.strictEqual((yield* status(lost))._tag, "dropped");
+        assert.strictEqual((yield* status(lost))._tag, "Dropped");
       }).pipe(Effect.provide(Mine()), provide);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),

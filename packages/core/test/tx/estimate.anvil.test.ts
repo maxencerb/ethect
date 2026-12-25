@@ -9,6 +9,7 @@ import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { sendNow, setup } from "./kit.ts";
+import { holding } from "./simulate/kit.ts";
 
 const [first, second] = accounts as [(typeof accounts)[number], (typeof accounts)[number]];
 const Alice = Signer.privateKey(Redacted.make(first.hex));
@@ -114,7 +115,7 @@ anvil("Tx.estimate: what calls cost", (it) => {
       const requests = Counting.make();
       const set = { gas: 50_000n, maxFeePerGas: 7n * GWEI, maxPriorityFeePerGas: GWEI, nonce: 3 };
       const cost = yield* requests.provide(
-        Tx.estimate({ to: bob, value: 1n }).pipe(Tx.from(alice), Tx.fields(set)),
+        Tx.estimate({ to: bob, value: 1n }, { from: alice }).pipe(Tx.fields(set)),
       );
       assert.deepStrictEqual(cost.fields, [set]);
       assert.strictEqual(cost.maxFee, 50_000n * 7n * GWEI);
@@ -138,7 +139,10 @@ anvil("Tx.estimate: what calls cost", (it) => {
 
   it.effect("no call costs nothing", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* Tx.estimate([]), { fee: 0n, maxFee: 0n, fields: [] });
+      const signer = holding(alice);
+      const cost = yield* signer.provide(Tx.estimate([]));
+      assert.deepStrictEqual(cost, { fee: 0n, maxFee: 0n, fields: [] });
+      assert.strictEqual(signer.asked(), 0);
     }),
   );
 });

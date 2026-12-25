@@ -47,7 +47,7 @@ The name of a kind is the param of its `eth_subscribe` request.
   sends `eth_unsubscribe`. `Stream.take(3)` ends it after three items.
 - **Issued again after a reconnection.** When the connection drops and comes back, the
   subscription is sent again and the stream carries on. What the node emitted in between is
-  not replayed. See [Connection lifecycle](/concepts/connection-lifecycle/).
+  not replayed. See [Connection lifecycle](/reference/transport/reconnecting/).
 - **New items only.** A subscription pushes what happens after it is opened. For what is
   already on chain, call a method: [`Eth.getLogs`](/rpc/eth/get-logs/),
   [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/).

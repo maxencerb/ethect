@@ -31,7 +31,7 @@ const session = await program.pipe(
 A method takes its JSON-RPC params in order and returns an
 [`Effect`](/rpc/method/#calling-a-method) of the decoded result. It runs over
 [`Eip1193.layer`](/reference/eip1193/#layer), which turns the provider into a
-transport: see [Wallets](/guides/wallets/).
+transport: see [Wallets](/rpc/guides/wallets/).
 
 The name is the wire name without its prefix: `wallet_sendCalls` is `Wallet.sendCalls`,
 `eth_requestAccounts` is `Wallet.requestAccounts` and `personal_sign` is `Wallet.personalSign`.

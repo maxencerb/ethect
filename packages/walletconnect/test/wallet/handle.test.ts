@@ -129,9 +129,9 @@ describe("a signer that gives a handle", () => {
   it.effect("is waited for: the app is told the hash of the transaction", () =>
     Effect.gen(function* () {
       for (const [_tag, status] of [
-        ["included", "0x1"],
+        ["Included", "0x1"],
         // one that failed has a hash as well, and a receipt that says so
-        ["reverted", "0x0"],
+        ["Reverted", "0x0"],
       ] as const) {
         const { ask } = yield* answering({
           submit: () => Effect.succeed(handle),
@@ -151,7 +151,7 @@ describe("a signer that gives a handle", () => {
     Effect.gen(function* () {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
-        status: () => Effect.succeed({ _tag: "reverted", hashes: [hash("7")] }),
+        status: () => Effect.succeed({ _tag: "Reverted", hashes: [hash("7")] }),
         node: (method, [asked]) => (method === "eth_getTransactionReceipt" ? receipt(asked) : null),
       });
       const { code, message } = yield* Effect.flip(ask("eth_sendTransaction", [{ to: bob }]));
@@ -164,7 +164,7 @@ describe("a signer that gives a handle", () => {
     Effect.gen(function* () {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
-        status: () => Effect.succeed({ _tag: "dropped" }),
+        status: () => Effect.succeed({ _tag: "Dropped" }),
       });
       const { code, message } = yield* Effect.flip(ask("eth_sendTransaction", [{ to: bob }]));
       assert.strictEqual(code, -32603);
@@ -371,7 +371,7 @@ describe("several calls", () => {
 
   it.effect("go as one when the signer can, and are followed by their id", () =>
     Effect.gen(function* () {
-      let state: Tx.Handle.Status = { _tag: "pending" };
+      let state: Tx.Handle.Status = { _tag: "Pending" };
       const { ask, submitted } = yield* answering({
         atomic: "ready",
         submit: () => Effect.succeed(handle),
@@ -396,7 +396,7 @@ describe("several calls", () => {
         atomic: true,
         receipts: [],
       });
-      state = { _tag: "included", hashes: [hash("7")] };
+      state = { _tag: "Included", hashes: [hash("7")] };
       const done: any = yield* status;
       assert.strictEqual(done.status, 200);
       assert.deepStrictEqual(done.receipts, [
@@ -415,9 +415,9 @@ describe("several calls", () => {
           transactionHash: hash("7"),
         },
       ]);
-      state = { _tag: "reverted", hashes: [hash("7")] };
+      state = { _tag: "Reverted", hashes: [hash("7")] };
       assert.propertyVal(yield* status, "status", 500);
-      state = { _tag: "dropped" };
+      state = { _tag: "Dropped" };
       assert.propertyVal(yield* status, "status", 400);
     }),
   );
@@ -435,7 +435,7 @@ describe("several calls", () => {
     const { ask } = yield* answering({
       atomic: "ready",
       submit: () => Effect.succeed(handle),
-      status: () => Effect.succeed({ _tag: "dropped", replacedBy: hash("8") }),
+      status: () => Effect.succeed({ _tag: "Dropped", replacedBy: hash("8") }),
       node: (method, params) =>
         method === "eth_getBlockByNumber"
           ? at(params[0] === "latest" ? chain.head : Number(params[0]))

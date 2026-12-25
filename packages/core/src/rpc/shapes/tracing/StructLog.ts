@@ -44,7 +44,7 @@ const fields = {
   refund: nullish(Schema.Number),
   stack: nullish(Schema.Array(Quantity.schema)),
   memory: nullish(Schema.Array(Bytes)),
-  returnData: nullish(Bytes),
+  returnData: nullish(Hex.schema),
   storage: nullish(record(Word, Word)),
 };
 /** The type of {@link schema}, under a name: what is built on it stays short. */

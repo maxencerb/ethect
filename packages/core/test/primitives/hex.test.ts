@@ -125,6 +125,11 @@ describe("Hash.keccak256Hex", () => {
     Effect.gen(function* () {
       const error = yield* Effect.flip(Hash.keccak256Hex("0xnope"));
       assert.strictEqual(error._tag, "HexError");
+      const none = yield* Effect.flip(Hash.keccak256Hex(undefined as never));
+      assert.strictEqual(
+        none.message,
+        "Expected a 0x-prefixed hex string, got a value of type undefined",
+      );
       const half = yield* Effect.flip(Hash.keccak256Hex("0x123"));
       assert.strictEqual(half.message, "Expected two hex digits for each byte, got 0x123");
     }),

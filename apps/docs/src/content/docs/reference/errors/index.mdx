@@ -40,7 +40,7 @@ back as an instance of its class. What a node sent is
 written as JSON. The `cause` of a `TransportError` is never written, and the `cause` of a
 `CodecError` is written as its name and its message.
 [`Transport.Error`](/reference/transport/#types) is the Schema of the first two. See
-[Errors across a boundary](/guides/errors-across/) for a query and a command that declare them.
+[`Err.schema`](/reference/err/schema/) for the errors of a contract.
 
 ## Which one, and what to do
 
@@ -63,7 +63,7 @@ Each situation has an example on the page it belongs to.
 | Situation | Its example |
 | --- | --- |
 | a revert | [`RpcError`, Reverts](/reference/errors/rpc-error/#reverts) |
-| a refusal | [Talk to a wallet directly](/guides/wallets/) |
+| a refusal | [Talk to a wallet directly](/rpc/guides/wallets/) |
 | a method that is not served | [`RpcError`, Reasons](/reference/errors/rpc-error/#reasons) |
 | a rate limit | [`RpcError`, Rate limits](/reference/errors/rpc-error/#rate-limits) |
 | a node on another chain | [`TransportError`, A wrong URL](/reference/errors/transport-error/#a-wrong-url) |

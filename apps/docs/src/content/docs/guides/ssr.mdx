@@ -8,7 +8,7 @@ import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 A server has no wallet, and a page still has to show the account in its first HTML. The state
 of the connection is plain data: it is stored in a cookie, the server renders
 from it, and the wallet confirms it in the browser. To send what the render's reads kept as well, so the
-browser does not ask them again: [Send the cache to the browser](/guides/hydrate/).
+browser does not ask them again, with [`Call.recorded`](/reference/call/dehydrate/#recorded).
 
 <Files>
 ```tsx title="page.tsx"
@@ -231,7 +231,7 @@ wallet can say that it is connected.
   tab is disconnected, and the others write `{"v":1}` in the same cookie. In a wallet's own browser,
   the next visit may then prompt again.
 - **A server does not know that a page opens inside a wallet.** On a first visit inside a wallet,
-  the server's HTML says `Not connected`. The browser then connects the wallet: see [Inside a wallet's browser](/guides/inside-a-wallet/).
+  the server's HTML says `Not connected`. The browser then connects the wallet: see [the wallet a page runs in](/reference/wallets/#the-wallet-a-page-runs-in).
 - **Nothing signs on a server.** A send or a signature fails at once with `SignerError`
   `Disconnected`. Reads work: they go to your node.
 
@@ -249,12 +249,12 @@ two kinds of layers.
 
 Call `load(request)` in your loader, and give its result to the page. The balances are `bigint`,
 which `JSON.stringify` refuses. To send them as JSON, and to follow them in the browser:
-[With React](/guides/hydrate/#with-react).
+[`Call.dehydrate`](/reference/call/dehydrate/).
 
 - **Do not build the nodes for each request.** Each build asks the node its chain id again before
   the first read.
 - **Kept answers are shared too, each under its own address.** One visitor's read never gets
-  another's answer. Send a page what its own render read, with [`Call.recorded`](/guides/hydrate/),
+  another's answer. Send a page what its own render read, with [`Call.recorded`](/reference/call/dehydrate/#recorded),
   and never `Call.dehydrate`, which has every visitor's.
 - **What a contract answered for good is asked once** for all visitors, as the `decimals` of a
   token: see [Cache reads](/guides/caching/).
@@ -265,8 +265,7 @@ which `JSON.stringify` refuses. To send them as JSON, and to follow them in the 
 - **A missing `MAINNET_RPC_URL` rejects `load`**: the server is not set up.
 - **The URL of your node stays on the server.** With `Transport.httpFromEnv` it is in no failure, no log
   and no JSON. Return from `load` what the page shows, and nothing else: a chain, a config or a
-  layer has no place in it. [What the page may hold](/guides/hydrate/#what-the-page-may-hold) makes
-  that a check.
+  layer has no place in it. [`Call.Dehydrated`](/reference/call/dehydrate/#what-is-sent) holds answers, and none of these.
 
 ## Under the hood
 
@@ -289,6 +288,6 @@ which `JSON.stringify` refuses. To send them as JSON, and to follow them in the 
 </Requests>
 
 `eth_requestAccounts`, the request that prompts, is sent only by a click on a wallet, or by a page
-that opens [inside a wallet](/guides/inside-a-wallet/). See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
+that opens [inside a wallet](/reference/wallets/#the-wallet-a-page-runs-in). See [`Connection.reconnect`](/reference/connection/connect/#reconnect),
 [`Connection.toCookie`](/reference/connection/cookie/) and
 [`Signer.connected`](/reference/signer/connected/#on-a-server).

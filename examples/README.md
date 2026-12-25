@@ -1,10 +1,11 @@
 # Examples
 
-Thirteen apps to read, run, and copy to start your own. Each is a folder with its own README.
+Fourteen apps to read, run, and copy to start your own. Each is a folder with its own README.
 
 | App                                  | Is                                                   | Shows                                                                                     |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`weth`](./weth)                     | Wrap and unwrap ether, with no framework             | the smallest setup, ether in a call, a balance that follows the chain                     |
+| [`pay`](./pay)                       | Pay somebody in USDC, with `effect/ui`               | a page that is a layer, the steps of a payment, a form, tests with no browser             |
 | [`morpho-deposit`](./morpho-deposit) | Deposit in a Morpho vault, in React                  | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle |
 | [`swap`](./swap)                     | Swap tokens on Uniswap, in React                     | twenty quotes in one request, a warning when the swap moves the price, a slippage         |
 | [`connect`](./connect)               | Connect every kind of wallet, in React               | extensions, a phone, a passkey, the app around the page, one list and one dialog          |
@@ -40,7 +41,7 @@ is in blocks that start with `describe.runIf(process.env["NIGHT"])`. `NIGHT=1 vp
 from the root `vp run examples:night` does so for every app.
 
 A page is tested as `vp build` makes it, in Chromium, on a chain of its own. Where an app waits for ten
-seconds, its test calls `app.faster(10)` and waits for one.
+seconds, its test calls `app.faster(5)` and waits for two.
 
 ## How they are written
 
@@ -59,7 +60,7 @@ What runs the apps for development and tests. An app never imports it from `src/
 | `@ethect/examples-devnet/browser` | `appTest(root)`: a `test` whose `app` is the page in Chromium, on a chain of its own                                |
 |                                   | `pageTest(root)`: the same without the chain and the wallets                                                        |
 |                                   | `serve(config)`: the address of one more app, built and served                                                      |
-|                                   | `app.faster(10)`: from now on, time goes ten times faster in the page                                               |
+|                                   | `app.faster(5)`: from now on, time goes five times faster in the page                                               |
 | `@ethect/examples-devnet`         | `Devnet`: the contracts below on a chain. `Local`: an empty chain, several, or a fork                               |
 |                                   | `deploy`, `deployToken`, `deployNames` for ENS, `Addresses`, and `eventually`, that waits for an answer to be right |
 

@@ -12,8 +12,10 @@ import type { Input } from "../internal/calls.ts";
 import { chainId } from "../internal/chainId.ts";
 import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { carrying, unsigned } from "../signer/local/authorizations.ts";
+import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { costs, summed } from "../tx/estimate.ts";
@@ -74,59 +76,52 @@ const sum = (parts: ReadonlyArray<bigint>): bigint =>
 
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
- * an L2. Sends nothing, needs no signer, and works even when the account cannot pay. `Tx.delegate`
+ * an L2. Sends nothing, and works even when the account cannot pay. The sender is the one of
+ * `Tx.estimate`: with `{ from }` no signer is needed. `Tx.delegate`
  * and `Call.stateOverride` piped around it hold. `Tx.delegate` asks for the key of the account, and
  * nothing is signed with it here.
  *
  * ```text
- * service   Call.Reader, Transport
- * RPC       those of `Tx.estimate`, eth_chainId once when the transport is given for no chain,
- *           and eth_getTransactionCount but for a nonce that is set. Then one eth_call for the
- *           fees of the GasPriceOracle, whatever the number of calls
+ * service   Call.Reader, Transport, and Sender when no `from` is given
+ * RPC       those of `Tx.estimate` and, beside them, eth_chainId once when the transport is given
+ *           for no chain, and eth_getTransactionCount but for a nonce that is set. Then one
+ *           eth_call for the fees of the GasPriceOracle, whatever the number of calls
  * ```
  */
 export const estimate: <
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
+  const I extends Tx.Sendable | ReadonlyArray<Tx.Sendable>,
+  From extends Address.Address | undefined = undefined,
 >(
   calls: I,
-  options?: Tx.EstimateOptions,
+  options?: Tx.EstimateOptions<From>,
 ) => Effect.Effect<
   // one call has one set of fields, as in `Tx.estimate`
   Estimate<
     I extends ReadonlyArray<any> ? ReadonlyArray<Tx.EstimatedFields> : readonly [Tx.EstimatedFields]
   >,
   // the errors the calls declare
-  | Tx.Reverted<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never
-    >
+  | Tx.Reverted<Tx.Reverts<I>>
   // what a type of your own in the calls fails with
-  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never)
+  | Tx.Fails<I>
   | Tx.Unsupported
   | SignerError
   | AbiError
   | Call.Error,
-  Call.Reader | Transport.Transport
+  // who sends is asked of the signer, unless it is given
+  Call.Reader | Transport.Transport | (From extends Address.Address ? never : Sender)
 > = Effect.fnUntraced(function* (input: Input, options?: Tx.EstimateOptions) {
-  const { from, each, delegate } = yield* costs(input, options);
-  const isNumbered = each.every(({ fields }) => fields.nonce !== undefined);
-  const { chain, first } = yield* Effect.all(
-    {
-      chain: chainId,
-      first: isNumbered ? Effect.succeed(0) : ask(getTransactionCount(from, "pending")),
-    },
-    { concurrency: "unbounded" },
+  const { each, delegate, others } = yield* costs(input, options, (from, fields) =>
+    Effect.all(
+      {
+        chain: chainId,
+        first: fields.every(({ nonce }) => nonce !== undefined)
+          ? Effect.succeed(0)
+          : ask(getTransactionCount(from, "pending")),
+      },
+      { concurrency: "unbounded" },
+    ),
   );
+  const { chain, first } = others;
   // The oracle is given the transactions as they would be signed: their size is what is charged.
   const serialized = yield* Effect.forEach(each, ({ call, fields }, index) => {
     const sent =

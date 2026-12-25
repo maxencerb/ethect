@@ -373,7 +373,7 @@ anvil("A Safe, one step at a time", (it) => {
         // the chain alone says a success: the signer says what it knows more
         const status = Signer.Sender.use((sender) => sender.status(left));
         expect(yield* status.pipe(Effect.provide(Safe.signer(safe)))).toEqual({
-          _tag: "reverted",
+          _tag: "Reverted",
           hashes: [receipt!.transactionHash],
           data: "0x",
         });

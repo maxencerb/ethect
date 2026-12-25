@@ -311,7 +311,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
       await app.approve(); // the approval
       await expect(status(app)).toContainText("Depositing 100 USDC");
       await app.run(Anvil.setAutomine(false));
-      await app.faster(10);
+      await app.faster(5);
       // The page asks what it carries, to know it again under another hash.
       const looked = app.page.waitForResponse((response) =>
         Boolean(response.request().postData()?.includes("eth_getTransactionByHash")),
@@ -355,7 +355,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     await app.page.getByRole("button", { name: "Disconnect" }).click();
     await app.page.getByRole("button", { name: "Plain Wallet" }).click();
     await app.approve();
-    await app.faster(10);
+    await app.faster(5);
     // A wallet that cannot say is asked for a few blocks.
     const forget = app.page.getByRole("button", { name: "It is not: start again" });
     while (!(await forget.isVisible())) await app.mine();
@@ -401,7 +401,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
   });
 
   test("says that the network does not answer, and goes on when it does", async ({ app }) => {
-    await app.faster(10);
+    await app.faster(5);
     app.node("busy");
     await app.page.reload();
     await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);

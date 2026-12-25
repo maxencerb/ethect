@@ -1,0 +1,575 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Data, Deferred, Effect, Fiber, type Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { keccak256, parseTransaction } from "viem";
+import { type Call, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
+import { leaves } from "../../src/internal/limit.ts";
+import { limited } from "../../src/tx/limited.ts";
+import * as MockPool from "../harness/mockPool.ts";
+import { Alice, alice, bob, pay } from "../signer/local/kit.ts";
+import { gives, HASH, on as walletOn, over, refuses } from "../signer/wallet/scripted.ts";
+import { scripted } from "./kit.ts";
+
+// What a time limit fails with once it is over. Nothing may be said to be unsent that may have been
+// sent: the prompt of a wallet is still open, and what a node was given may still be mined.
+
+type Node = ReturnType<typeof MockPool.make>;
+
+const fields = { gas: 21_000n, maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
+const more = { maxFeePerGas: 4n * 10n ** 9n, maxPriorityFeePerGas: 2n * 10n ** 9n };
+const SEND = "eth_sendRawTransaction";
+
+/** A node, and the methods it takes and does not answer. */
+const silentNode = () => {
+  const node = MockPool.make();
+  const silent = new Set<string>();
+  const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.updateService(Transport.Transport, (transport) => ({
+        ...transport,
+        request: (method, params) =>
+          Effect.flatMap(Effect.exit(transport.request(method, params)), (answer) =>
+            silent.has(method) ? Effect.never : answer,
+          ),
+      })),
+      node.provide,
+    );
+  return { node, silent, provide };
+};
+
+/** A test with the key of alice, on such a node. */
+const keyed = <A, E>(
+  test: (
+    node: Node,
+    silent: Set<string>,
+  ) => Effect.Effect<A, E, Signer.Sender | Transport.Transport | Scope.Scope>,
+) =>
+  Effect.suspend(() => {
+    const { node, silent, provide } = silentNode();
+    return test(node, silent).pipe(Effect.provide(Alice), provide);
+  });
+
+/** The failure of an effect whose limit is a minute, after that minute and no more. */
+const after = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(Effect.flip(effect));
+    // what is in memory answers before the clock moves far
+    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust("58 seconds");
+    assert.isUndefined(fiber.pollUnsafe(), "it ended before its limit");
+    yield* TestClock.adjust("1 second");
+    assert.isDefined(fiber.pollUnsafe(), "it goes on after its limit");
+    return yield* Fiber.join(fiber);
+  });
+
+const lostOf = (error: unknown): Tx.Lost => {
+  assert.instanceOf(error, Tx.Lost);
+  assert.strictEqual(error.reason._tag, "TimedOut");
+  return error;
+};
+
+const unsent = (error: unknown) => {
+  assert.instanceOf(error, Signer.Error);
+  assert.deepStrictEqual(error.reason, { _tag: "TimedOut" });
+  assert.include(error.message, "nothing was sent");
+};
+
+const timeout = "1 minute";
+const hashes = (pending: Tx.Pending | undefined) =>
+  pending?._tag === "Transactions" ? pending.hashes : undefined;
+
+describe("Tx.timeout, with a key", () => {
+  it.effect("nothing was signed: nothing was sent, and nothing is later", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        silent.add("eth_getTransactionCount");
+        unsent(yield* after(Tx.send(pay(bob.address), { fields, timeout })));
+        unsent(yield* after(Tx.submit(pay(bob.address), { fields, timeout })));
+        yield* TestClock.adjust("10 minutes");
+        assert.deepStrictEqual(node.sends, []);
+      }),
+    ),
+  );
+
+  it.effect("the node is silent: the pending and its nonce, which can be waited for", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        silent.add(SEND);
+        const error = lostOf(yield* after(Tx.send(pay(bob.address), { fields, timeout })));
+        const hash = keccak256(node.sends[0]!);
+        assert.strictEqual(error.transaction, hash);
+        assert.deepStrictEqual(error.receipts, []);
+        const pending = error.pending as Tx.Transactions;
+        assert.deepStrictEqual([pending.hashes, pending.nonces], [[hash], [0]]);
+        assert.include(error.message, "Tx.cancel(pending)");
+        node.mine();
+        const receipts = yield* Tx.wait(pending);
+        assert.deepStrictEqual(
+          receipts.map(({ transactionHash }) => transactionHash),
+          [hash],
+        );
+      }),
+    ),
+  );
+
+  for (const [name, replace, value] of [
+    ["Tx.cancel", (pending: Tx.Transactions) => Tx.cancel(pending, { fees: more }), 0n],
+    ["Tx.speedUp", (pending: Tx.Transactions) => Tx.speedUp(pending, { fees: more }), 1n],
+  ] as const) {
+    it.effect(`${name} takes the place of what was given up`, () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          silent.add(SEND);
+          const error = lostOf(yield* after(Tx.send(pay(bob.address), { fields, timeout })));
+          silent.clear();
+          const next = (yield* replace(error.pending as Tx.Transactions)) as Tx.Transactions;
+          assert.deepStrictEqual(next.nonces, [0]);
+          const { nonce = 0, value: paid = 0n } = parseTransaction(node.sends.at(-1)!);
+          assert.deepStrictEqual([nonce, paid], [0, value]);
+        }),
+      ),
+    );
+  }
+
+  it.effect("the next send does not take its nonce, and does not send it again", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        silent.add(SEND);
+        yield* after(Tx.send(pay(bob.address), { fields, timeout }));
+        silent.clear();
+        const next = (yield* Tx.submit(pay(bob.address, 2n), { fields })) as Tx.Transactions;
+        assert.deepStrictEqual(next.nonces, [1]);
+        assert.strictEqual(node.sends.length, 2);
+      }),
+    ),
+  );
+
+  it.effect("it is refused at the last moment: nothing was sent", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        node.state.always = "insufficient funds for gas * price + value";
+        const error = yield* Effect.flip(Tx.send(pay(bob.address), { fields, timeout }));
+        assert.instanceOf(error, Signer.Error);
+        assert.strictEqual(error.reason._tag, "InsufficientFunds");
+      }),
+    ),
+  );
+
+  it.effect("it was refused, and is about to be signed again: nothing was sent", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        node.state.fates = ["nonce too low"];
+        const sending = yield* Effect.forkChild(
+          Effect.flip(Tx.send(pay(bob.address), { fields, timeout })),
+        );
+        // the node is asked for it by its hash for three seconds, then for the count again
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(node.sends.length, 1);
+        silent.add("eth_getTransactionCount");
+        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust("1 minute");
+        unsent(yield* Fiber.join(sending));
+        assert.strictEqual(node.sends.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("in no block yet, then in a block and not as deep as asked", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay(bob.address), { fields });
+        const first = lostOf(yield* after(Tx.wait(pending, { timeout })));
+        assert.deepStrictEqual([first.pending, first.receipts], [pending, []]);
+        assert.include(first.message, "is in no block yet");
+        node.mine();
+        const second = lostOf(yield* after(Tx.wait(pending, { timeout, confirmations: 5 })));
+        assert.deepStrictEqual(
+          second.receipts.map(({ transactionHash }) => transactionHash),
+          hashes(pending),
+        );
+        assert.isUndefined(second.transaction);
+        assert.include(second.message, "is in a block, not as deep as asked");
+        assert.notInclude(second.message, "Tx.cancel");
+      }),
+    ),
+  );
+
+  it.effect("in a block, and the node says no more, or while it waits: its receipt", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const deep = { timeout, confirmations: 5 } as const;
+        const pending = yield* Tx.submit(pay(bob.address), { fields });
+        const waiting = yield* Effect.forkChild(Effect.flip(Tx.wait(pending, deep)));
+        yield* TestClock.adjust("10 seconds");
+        node.mine();
+        yield* TestClock.adjust("50 seconds");
+        assert.strictEqual(lostOf(yield* Fiber.join(waiting)).receipts.length, 1);
+        silent.add("eth_getBlockByNumber");
+        assert.strictEqual(lostOf(yield* after(Tx.wait(pending, deep))).receipts.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("a list of which one left: what left, and the call that did not", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        silent.add(SEND);
+        const error = yield* after(Tx.send(calls, { fields, timeout }));
+        assert.instanceOf(error, Tx.Partial);
+        assert.deepStrictEqual(error.sent.hashes, [keccak256(node.sends[0]!)]);
+        assert.deepStrictEqual([error.failedAt, error.receipts], [1, []]);
+        unsent(error.cause);
+      }),
+    ),
+  );
+
+  it.effect("a hash alone: the hash, and no pending", () =>
+    keyed(() =>
+      Effect.gen(function* () {
+        const hash = hashes(yield* Tx.submit(pay(bob.address), { fields }))![0]!;
+        const error = lostOf(yield* after(Tx.wait(hash, { timeout })));
+        assert.deepStrictEqual([error.transaction, error.pending], [hash, undefined]);
+        assert.include(error.message, hash);
+      }),
+    ),
+  );
+
+  it.effect("piped, it is a limit on each send, and the argument wins", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const three = Effect.forEach([1n, 2n, 3n], (value) =>
+          Tx.send(pay(bob.address, value), { fields }),
+        ).pipe(Tx.timeout("15 seconds"));
+        // ten seconds each: thirty in all
+        const sending = yield* Effect.forkChild(three);
+        yield* node.until(sending);
+        assert.strictEqual((yield* Fiber.join(sending)).length, 3);
+        const longer = Tx.send(pay(bob.address), { fields, timeout });
+        lostOf(yield* after(longer.pipe(Tx.timeout("15 seconds"))));
+      }),
+    ),
+  );
+
+  it.effect("a send that ends within its limit gives its receipt", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const sending = yield* Effect.forkChild(Tx.send(pay(bob.address), { fields, timeout }));
+        yield* node.until(sending);
+        assert.strictEqual((yield* Fiber.join(sending)).status, "success");
+      }),
+    ),
+  );
+});
+
+/** A wallet that shows its prompts until a test answers them. */
+const prompting = (method: string) => {
+  const prompts: Array<Deferred.Deferred<unknown>> = [];
+  const { provider } = walletOn(31337, {
+    eth_accounts: gives([alice.address]),
+    wallet_getCapabilities:
+      method === "wallet_sendCalls"
+        ? gives({ "0x7a69": { atomic: { status: "supported" } } })
+        : refuses(4200),
+    [method]: () => {
+      const prompt = Deferred.makeUnsafe<unknown>();
+      prompts.push(prompt);
+      return Deferred.await(prompt);
+    },
+  });
+  return { provider, prompts };
+};
+
+const walleted = <A, E>(
+  method: string,
+  test: (
+    prompts: ReturnType<typeof prompting>["prompts"],
+    node: Node,
+  ) => Effect.Effect<A, E, Signer.Sender | Transport.Transport | Scope.Scope>,
+) =>
+  Effect.suspend(() => {
+    const { node, provide } = silentNode();
+    const { provider, prompts } = prompting(method);
+    return over(provider).pipe(
+      Effect.flatMap((signer) => Effect.provideService(test(prompts, node), Signer.Sender, signer)),
+      provide,
+    );
+  });
+
+const call: Call.Call<never, never> = { to: bob.address, value: 1n };
+
+class Full extends Data.TaggedError("Full")<{}> {}
+
+describe("Tx.timeout, with onSigned", () => {
+  /** What was signed, saved as a test says. */
+  const saving = (save: (nth: number) => Effect.Effect<unknown, Full> = () => Effect.void) => {
+    const saved: Array<Signer.Signed> = [];
+    const onSigned = (signed: Signer.Signed) =>
+      Effect.suspend(() => {
+        saved.push(signed);
+        return save(saved.length);
+      });
+    return { saved, onSigned };
+  };
+  type Verb = (
+    onSigned: ReturnType<typeof saving>["onSigned"],
+  ) => Effect.Effect<unknown, unknown, Signer.Sender | Transport.Transport>;
+  const verbs: Readonly<Record<string, Verb>> = {
+    "Tx.send": (onSigned) => Tx.send(pay(bob.address), { fields, timeout, onSigned }),
+    "Tx.submit": (onSigned) => Tx.submit(pay(bob.address), { fields, timeout, onSigned }),
+  };
+
+  for (const [name, verb] of Object.entries(verbs)) {
+    it.effect(`${name}: over while it saves: nothing was sent, and the nonce is free`, () =>
+      keyed((node) =>
+        Effect.gen(function* () {
+          const { saved, onSigned } = saving(() => Effect.never);
+          unsent(yield* after(verb(onSigned)));
+          assert.lengthOf(saved, 1);
+          assert.deepStrictEqual(node.sends, []);
+          const next = (yield* Tx.submit(pay(bob.address), { fields })) as Tx.Transactions;
+          assert.deepStrictEqual(next.nonces, [0]);
+        }),
+      ),
+    );
+
+    it.effect(`${name}: what it saves cannot be cut: the bytes do not leave after the limit`, () =>
+      keyed((node) =>
+        Effect.gen(function* () {
+          const { onSigned } = saving(() => Effect.uninterruptible(Effect.sleep("2 minutes")));
+          const sending = yield* Effect.forkChild(Effect.flip(verb(onSigned)));
+          yield* TestClock.adjust("1 second");
+          yield* TestClock.adjust("2 minutes");
+          unsent(yield* Fiber.join(sending));
+          assert.deepStrictEqual(node.sends, []);
+          const next = (yield* Tx.submit(pay(bob.address), { fields })) as Tx.Transactions;
+          assert.deepStrictEqual(next.nonces, [0]);
+          assert.lengthOf(node.sends, 1);
+        }),
+      ),
+    );
+
+    it.effect(`${name}: over once it left: the pending is the one that was saved`, () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          silent.add(SEND);
+          const { saved, onSigned } = saving();
+          const { pending } = lostOf(yield* after(verb(onSigned)));
+          assert.deepStrictEqual(node.sends, [saved[0]!.raw]);
+          const { hashes, nonces } = Tx.fromSigned(saved[0]!);
+          assert(pending?._tag === "Transactions");
+          assert.deepStrictEqual([pending.hashes, pending.nonces], [hashes, nonces]);
+        }),
+      ),
+    );
+
+    it.effect(`${name}: what cannot be saved fails with its own failure`, () =>
+      keyed((node) =>
+        Effect.gen(function* () {
+          const { onSigned } = saving(() => Effect.fail(new Full()));
+          assert.instanceOf(yield* Effect.flip(verb(onSigned)), Full);
+          assert.deepStrictEqual(node.sends, []);
+        }),
+      ),
+    );
+  }
+
+  it.effect("over while it saves the second of a list: the first is out, and is said", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const { saved, onSigned } = saving((nth) => (nth === 1 ? Effect.void : Effect.never));
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        const error = yield* after(Tx.submit(calls, { fields, timeout, onSigned }));
+        assert.instanceOf(error, Tx.Partial);
+        assert.deepStrictEqual([error.sent.hashes, error.failedAt], [[saved[0]!.hash], 1]);
+        unsent(error.cause);
+        assert.deepStrictEqual(node.sends, [saved[0]!.raw]);
+      }),
+    ),
+  );
+});
+
+describe("Tx.timeout, with a wallet", () => {
+  it.effect("its prompt is open: it may be approved later, and the next one is not stuck", () =>
+    walleted("eth_sendTransaction", (prompts, node) =>
+      Effect.gen(function* () {
+        const error = lostOf(yield* after(Tx.send(call, { timeout })));
+        assert.deepStrictEqual([error.pending, error.receipts], [undefined, []]);
+        assert.include(error.message, "prompt may still be open");
+        const next = yield* Effect.forkChild(Tx.send(call));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(prompts.length, 2, "the next send waits behind the prompt");
+        // the first one is approved all the same, and changes nothing for the second
+        yield* Deferred.succeed(prompts[0]!, `0x${"01".repeat(32)}`);
+        node.include(HASH);
+        yield* Deferred.succeed(prompts[1]!, HASH);
+        yield* node.until(next);
+        assert.strictEqual((yield* Fiber.join(next)).transactionHash, HASH);
+      }),
+    ),
+  );
+
+  it.effect("it waits for its turn behind another prompt: nothing was sent", () =>
+    walleted("eth_sendTransaction", (prompts) =>
+      Effect.gen(function* () {
+        const first = yield* Effect.forkChild(Tx.send(call));
+        yield* TestClock.adjust("1 second");
+        const second = yield* Effect.forkChild(
+          Effect.flip(Tx.send(call, { timeout: "30 seconds" })),
+        );
+        yield* TestClock.adjust("30 seconds");
+        unsent(yield* Fiber.join(second));
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual(prompts.length, 1, "it was asked after its limit");
+        yield* Fiber.interrupt(first);
+      }),
+    ),
+  );
+
+  it.effect("it answered with a hash: the pending", () =>
+    walleted("eth_sendTransaction", (prompts) =>
+      Effect.gen(function* () {
+        const sending = yield* Effect.forkChild(Effect.flip(Tx.send(call, { timeout })));
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.succeed(prompts[0]!, HASH);
+        yield* TestClock.adjust("1 minute");
+        const error = lostOf(yield* Fiber.join(sending));
+        assert.deepStrictEqual(hashes(error.pending), [HASH]);
+        // a wallet replaces its own: `Tx.cancel` cannot
+        assert.notInclude(error.message, "Tx.cancel");
+      }),
+    ),
+  );
+
+  it.effect("a batch has its handle: the id was chosen before the wallet was asked", () =>
+    walleted("wallet_sendCalls", () =>
+      Effect.gen(function* () {
+        const error = lostOf(yield* after(Tx.send([call, call], { timeout })));
+        assert.strictEqual(error.pending?._tag, "Handle");
+        assert.include(error.message, "prompt may still be open");
+      }),
+    ),
+  );
+});
+
+describe("Tx.timeout, with a signer of a program", () => {
+  const capabilities = () =>
+    Effect.succeed({ atomic: "unsupported", unattended: false, all: {} } as const);
+  const hashOf = (index: number) => `0x${`c${index}`.repeat(32)}` as Hash.Hash;
+
+  it.effect("it says nothing of what it does: it may have sent it", () =>
+    Effect.gen(function* () {
+      const { node, provide } = silentNode();
+      const { provide: signed } = scripted({ capabilities, submit: () => Effect.never });
+      const error = lostOf(yield* after(Tx.send(call, { timeout }).pipe(signed, provide)));
+      assert.isUndefined(error.pending);
+      assert.deepStrictEqual(node.sends, []);
+    }),
+  );
+
+  for (const [name, second] of [
+    ["is asked", Effect.never],
+    [
+      "is in no block",
+      Effect.succeed({ _tag: "Transactions", hashes: [hashOf(1)], chainId: 31337 } as const),
+    ],
+  ] as const) {
+    it.effect(`the first call of a list is mined, and the second one ${name}`, () =>
+      Effect.gen(function* () {
+        const { node, provide } = silentNode();
+        let sent = 0;
+        const { provide: signed } = scripted({
+          capabilities,
+          submit: ({ from }): any =>
+            Effect.suspend((): Effect.Effect<Tx.Pending> => {
+              if (sent++ > 0) return Effect.map(second, (pending) => ({ ...pending, from }));
+              node.include(hashOf(0));
+              return Effect.succeed({
+                _tag: "Transactions",
+                hashes: [hashOf(0)],
+                from,
+                chainId: 31337,
+              });
+            }),
+        });
+        const error = lostOf(
+          yield* after(Tx.send([call, call], { timeout }).pipe(signed, provide)),
+        );
+        assert.deepStrictEqual(
+          error.receipts.map(({ transactionHash }) => transactionHash),
+          [hashOf(0)],
+        );
+        assert.deepStrictEqual(
+          hashes(error.pending),
+          name === "is asked" ? undefined : [hashOf(1)],
+        );
+        if (name !== "is asked") assert.include(error.message, "is in no block yet");
+      }),
+    );
+  }
+
+  it.effect("the first call is mined, and nothing was asked of the second: a partial send", () =>
+    Effect.gen(function* () {
+      const { node, provide } = silentNode();
+      const { provide: signed } = scripted({
+        // asked before each signature: the second time it does not answer
+        capabilities: () =>
+          node.count("eth_getTransactionReceipt") > 0 ? Effect.never : capabilities(),
+        submit: ({ from }) =>
+          Effect.sync(() => {
+            node.include(hashOf(0));
+            return { _tag: "Transactions", hashes: [hashOf(0)], from, chainId: 31337 } as const;
+          }),
+      });
+      const optional = { capabilities: { paymasterService: { optional: true } } } as const;
+      const error = yield* after(
+        Tx.send([call, call], { timeout, ...optional }).pipe(signed, provide),
+      );
+      assert.instanceOf(error, Tx.Partial);
+      assert.deepStrictEqual([error.failedAt, error.receipts.length], [1, 1]);
+      unsent(error.cause);
+    }),
+  );
+});
+
+it.effect("what a signer goes on with by itself sends nothing once the time is over", () =>
+  Effect.gen(function* () {
+    let sent = false;
+    const later = Effect.sleep("2 minutes").pipe(
+      Effect.andThen(leaves("unnamed")),
+      Effect.andThen(Effect.sync(() => (sent = true))),
+    );
+    const work = Effect.andThen(Effect.forkDetach(later), Effect.never);
+    const reached = yield* after(limited(work, timeout, Effect.fail));
+    assert.deepStrictEqual(reached, { left: "nothing", receipts: [] });
+    yield* TestClock.adjust("5 minutes");
+    assert.isFalse(sent);
+  }),
+);
+
+it.effect("what cannot be interrupted is waited for: it may send after its limit", () =>
+  Effect.gen(function* () {
+    const work = Effect.uninterruptible(
+      Effect.andThen(Effect.sleep("2 minutes"), leaves("unnamed")),
+    );
+    const fiber = yield* Effect.forkChild(Effect.flip(limited(work, timeout, Effect.fail)));
+    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust("2 minutes");
+    assert.strictEqual((yield* Fiber.join(fiber)).left, "unnamed");
+  }),
+);
+
+it("an operation runs once: it is sent again, and no wallet is to be looked at", () => {
+  const operation = {
+    _tag: "Handle",
+    kind: "erc4337",
+    id: `0x${"0e".repeat(32)}`,
+    from: alice.address,
+    chainId: 31337,
+  } as const;
+  const text = (pending: Tx.Pending) =>
+    new Tx.Lost({ reason: { _tag: "TimedOut" }, pending, receipts: [] }).message;
+  assert.include(text({ ...operation, signed: "{}" }), "UserOperation.send(pending)");
+  assert.notInclude(text(operation), "UserOperation.send");
+  assert.notInclude(text({ ...operation, signed: "{}" }), "wallet");
+});

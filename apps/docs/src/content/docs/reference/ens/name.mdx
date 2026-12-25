@@ -9,7 +9,7 @@ The primary name of an address, only if it resolves back to that address.
 
 ## Usage
 
-```ts {11}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -40,7 +40,7 @@ The examples below leave the layer out: see [`Ens.layer`](/reference/ens/layer/)
 An account can have a primary name per chain
 ([ENSIP-19](https://docs.ens.domains/ensip/19)). `chainId` asks for the one on an EVM chain.
 
-```ts {6}
+```ts
 import { type Address } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 
@@ -54,7 +54,7 @@ const onBase = (user: Address.Address) => Ens.name(user, { chainId: BASE });
 Each lookup is one read. Made together, they are [merged](/reference/call/batching/) into one
 request.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { type Address } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";

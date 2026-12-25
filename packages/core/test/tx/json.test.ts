@@ -124,7 +124,7 @@ const CC = hashOf("cc");
 const SLOT = hashOf("01");
 const FEES = '"gas":"0x5208","maxFeePerGas":"0x4a817c800","maxPriorityFeePerGas":"0x3b9aca00"';
 
-/** What `Tx.toJson` wrote of each before it went through `Tx.pendingSchema`. */
+/** What `Tx.toJson` wrote of each before it went through `Tx.Pending`. */
 const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
   [
     "of a key, with an access list",
@@ -328,9 +328,17 @@ describe("Tx.toJson and Tx.fromJson", () => {
   });
 });
 
-describe("Tx.pendingSchema", () => {
+describe("Tx.id", () => {
+  it("is the hash of a transaction, the last of several, and the id of a handle", () => {
+    assert.strictEqual(Tx.id(ofAWallet), hashOf("cc"));
+    assert.strictEqual(Tx.id(replaced), hashOf("bb"));
+    assert.strictEqual(Tx.id(named), "0xb47c");
+  });
+});
+
+describe("Tx.Pending", () => {
   /** The arguments of a command of one's own, kept as data. */
-  const Deposit = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.pendingSchema });
+  const Deposit = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.Pending });
 
   for (const [name, pending] of [
     ["of a key", ofAKey],
@@ -381,9 +389,9 @@ describe("Tx.pendingSchema", () => {
           { ...data, from: "0x00" },
           { ...data, _tag: "Elsewhere" },
         ]) {
-          yield* Effect.flip(Schema.decodeUnknownEffect(Tx.pendingSchema)(pending));
+          yield* Effect.flip(Schema.decodeUnknownEffect(Tx.Pending)(pending));
         }
-        yield* Effect.flip(Schema.encodeEffect(Tx.pendingSchema)({ ...ofAWallet, chainId: 1.5 }));
+        yield* Effect.flip(Schema.encodeEffect(Tx.Pending)({ ...ofAWallet, chainId: 1.5 }));
       }),
   );
 });

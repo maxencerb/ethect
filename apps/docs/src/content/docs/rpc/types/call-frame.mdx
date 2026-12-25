@@ -50,6 +50,9 @@ const called = (hash: Hash.Hash) =>
 | `value` | `bigint` (optional) | the wei sent with the call |
 | `gas` | `bigint` | the gas the call was given |
 | `gasUsed` | `bigint` | the gas it used |
+| `regularGasUsed` | `bigint` (optional) | the gas of execution, apart from that of state |
+| `stateGasUsed` | `bigint` (optional) | the gas of the state it wrote. Below zero for a call that gave back more than it wrote |
+| `gasRefund` | `bigint` (optional) | the gas refunded to the transaction. On the first frame only |
 | `input` | `Hex` | the calldata, or the init code of a creation |
 | `output` | `Hex` (optional) | what the call returned: return data, revert data, or the code of a contract created |
 | `error` | `string` (optional) | why the call failed, such as `"execution reverted"` |
@@ -101,5 +104,8 @@ const topWithLogs = (hash: Hash.Hash) =>
   with a message: a revert with other data leaves it out.
 - **A creation is a frame of type `"CREATE"`.** Its `to` is the new contract and its `output`
   is the code of that contract.
+- **Gas split in two.** `regularGasUsed`, `stateGasUsed` and `gasRefund` are there from the
+  Amsterdam fork on, where the node gives them. Sepolia's do, and a node may leave
+  `regularGasUsed` out of the inner frames.
 - **Quantities are `bigint`.** `gas`, `gasUsed` and `value` arrive as hex quantities, unlike
   the gas figures of a [`StructLog`](/rpc/types/struct-log/).

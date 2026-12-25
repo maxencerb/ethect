@@ -77,7 +77,7 @@ call asks the wallet what became of it.
 
 ## Two at the same time
 
-- **A double click is one signature.** Both calls get the same receipt, or the same failure.
+- **A double click is one signature.** Both calls get the same receipt, or the same refusal.
 - **A second tab, or a second process, finds `"asked"`** and fails with a `Tx.Lost`. A
   `KeyValueStore` has no lock: when two look at the same instant, both find nothing and both sign. Add
   a lock where that can happen. [Send once, never twice](/guides/send-once/) has the one of a browser.
@@ -110,6 +110,21 @@ apart from your other keys.
 
 Those of [`Tx.send`](/reference/tx/send/#parameters), but for `sync`: what was sent is written before
 it is waited for. `confirmations` and `from` are the most used. The type is `Tx.SendOnceOptions`.
+
+### options.timeout (optional)
+
+- **Type:** `Duration.Input`
+
+One limit for the plan, the signature and the wait together. It fails as
+[that of `Tx.send`](/reference/tx/send/#a-time-limit) does, and the key says the same as the failure.
+
+| When the time is over | The key |
+| --- | --- |
+| nothing left, and no wallet was asked | removed: the next call may sign |
+| the wallet shows its prompt | stays at `"asked"`. For a batch, its id: the next call asks the wallet about it |
+| it was sent | what was sent stays: the next call waits for it |
+
+Two calls under one key each keep to their own limit. The reads and writes of the store are not cut.
 
 ## Failures
 

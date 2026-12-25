@@ -88,6 +88,16 @@ export interface Write<
   readonly value?: M extends "payable" ? bigint | undefined : undefined;
 }
 
+/** The data of a deployment: a constructor with its arguments, and the bytecode they go after. */
+export interface CreationData<
+  out A = Hex.Hex,
+  out E = never,
+  out M extends Fn.Mutability = Fn.Mutability,
+  out F = never,
+> extends Fn.Data<A, E, M, F> {
+  readonly bytecode: string;
+}
+
 /**
  * A deployment, as data: a constructor with its arguments, and no address. `Deploy` gives one, and
  * `Tx.send` sends it. What it returns, which `Tx.simulate` gives, is the code the contract is left
@@ -101,7 +111,7 @@ export interface Creation<
   extends Pipeable.Pipeable {
   readonly to?: undefined;
   /** The constructor and its arguments, and the bytecode they are put after. */
-  readonly data: Fn.Data<Hex.Hex, E, M, F> & { readonly bytecode: string };
+  readonly data: CreationData<Hex.Hex, E, M, F>;
   /** Wei sent with the deployment: only a payable constructor takes some (`Tx.value`). */
   readonly value?: M extends "payable" ? bigint | undefined : undefined;
 }
@@ -158,12 +168,12 @@ export type Call<A = unknown, E = never, F = never> =
     }
   | {
       readonly to?: undefined;
-      readonly data: Fn.Data<A, E, "payable", F> & { readonly bytecode: string };
+      readonly data: CreationData<A, E, "payable", F>;
       readonly value?: bigint | undefined;
     }
   | {
       readonly to?: undefined;
-      readonly data: Fn.Data<A, E, Fn.Mutability, F> & { readonly bytecode: string };
+      readonly data: CreationData<A, E, Fn.Mutability, F>;
       readonly value?: undefined;
     }
   | {

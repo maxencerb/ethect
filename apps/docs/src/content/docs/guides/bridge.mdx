@@ -13,7 +13,7 @@ Unichain. It takes one transaction on the L2, then two on Ethereum, whose gas is
 there by whoever sends them.
 
 <Files>
-```ts title="deposit.ts" {11-14,16}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -82,7 +82,7 @@ both calls at once.
 If the two addresses are not the same token, the deposit is lost: the bridge keeps the token on
 Ethereum, and gives nothing on Base. So the program asks before it sends.
 
-```ts title="deposit-token.ts" {17-19,22-28}
+```ts title="deposit-token.ts"
 import { Data, Effect } from "effect";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -136,11 +136,11 @@ Steps 2 and 3 need ether on Ethereum for their gas.
 
 <WithdrawalDays />
 
-The first step gives a `Withdrawal`: plain data, all that the later steps need. Keep it, and read
-it back when the user returns.
+`start` sends the first step, and keeps the transaction at once. `stored` finds the withdrawal in it
+when the user returns: a `Withdrawal` is plain data, all that the later steps need.
 
 <Files>
-```ts title="withdraw.ts" {11-12,14}
+```ts title="withdraw.ts"
 import { Effect } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -151,18 +151,36 @@ export const start = (value: bigint) =>
     // a smart account may not be yours at this
     // address on Ethereum: ask for one then
     const me = yield* Signer.address;
-    const receipt = yield* Tx.send(Withdrawal.ether({ to: me, value }));
-    const [withdrawal] = yield* Withdrawal.of(base, receipt);
-    // a row of a database does as well
-    localStorage.setItem("withdrawal", Withdrawal.toJson(withdrawal!));
+    const sent = yield* Tx.submit(Withdrawal.ether({ to: me, value }));
+    // before it is in a block: a page that closes now still finds it.
+    // A row of a database does as well
+    localStorage.setItem("withdrawal", Tx.toJson(sent));
   }).pipe(Transport.on(base));
 ```
-```ts title="stored.ts" {4-5}
+```ts title="stored.ts"
+import { Data, Effect, Option } from "effect";
+import { Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
-// none: nothing was stored
-export const stored = () =>
-  Withdrawal.fromJson(localStorage.getItem("withdrawal"));
+/** Nothing was kept, or a transaction that started no withdrawal. */
+export class NotStarted extends Data.TaggedError("NotStarted")<{}> {
+  override readonly message = "No withdrawal was started here";
+}
+
+/** The withdrawal, read on Base in the transaction that started it. */
+export const stored = Effect.gen(function* () {
+  const sent = Tx.fromJson(localStorage.getItem("withdrawal"));
+  if (Option.isNone(sent)) return yield* new NotStarted();
+  const receipts = yield* Tx.wait(sent.value);
+  const logs = receipts.flatMap((receipt) => receipt.logs);
+  const [withdrawal] = yield* Withdrawal.of(base, { logs });
+  return withdrawal ?? (yield* new NotStarted());
+}).pipe(
+  // it reverted, or was dropped
+  Effect.catchIf(Tx.isOutcome, () => new NotStarted()),
+  Transport.on(base),
+);
 ```
 </Files>
 
@@ -177,8 +195,11 @@ A token starts the same way, with
 `Withdrawal.status` asks Ethereum where the withdrawal stands. Each answer holds what the next
 step needs, or when to come back. `show` runs at each visit. `next` runs on a click.
 
+A proof that is sent twice starts the wait over. So `next` keeps each step as soon as it is sent, and
+while nobody can say what became of it, it signs no other.
+
 <Files>
-```ts title="show.ts" {36}
+```ts title="show.ts"
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -217,32 +238,70 @@ export const show = (withdrawal: Withdrawal.Withdrawal) =>
     return sentence(yield* Withdrawal.status(withdrawal));
   }).pipe(Transport.on(mainnet));
 ```
-```ts title="next.ts" {9-11,14-16,20-22}
-import { Effect } from "effect";
-import { Transport, Tx } from "@ethect/core";
+```ts title="next.ts"
+import { Effect, Option } from "effect";
+import { type Call, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
-/** The button: sends the step that is due, if one is. */
-export const next = (withdrawal: Withdrawal.Withdrawal) =>
-  Effect.gen(function* () {
-    const status = yield* Withdrawal.status(withdrawal).pipe(
-      Transport.on(mainnet),
-    );
-    if (status._tag === "ReadyToProve") {
+/** The step that is due, if one is. */
+const due = (withdrawal: Withdrawal.Withdrawal, status: Withdrawal.Status) => {
+  switch (status._tag) {
+    case "ReadyToProve":
       // built from the node of Base, sent on Ethereum
-      const proof = yield* Withdrawal.prove(withdrawal, status.games).pipe(
+      return Withdrawal.prove(withdrawal, status.games).pipe(
         Transport.on(base),
       );
-      yield* Tx.send(proof).pipe(Transport.on(mainnet));
-    }
-    if (status._tag === "ReadyToFinalize") {
-      yield* Tx.send(Withdrawal.finalize(withdrawal, status.proof)).pipe(
-        Transport.on(mainnet),
-      );
-    }
-    return status;
+    case "ReadyToFinalize":
+      return Effect.succeed(Withdrawal.finalize(withdrawal, status.proof));
+    default:
+      return undefined;
+  }
+};
+
+/** Waits for a step, then forgets it. */
+const settle = (step: string, sent: Tx.Pending) =>
+  Tx.wait(sent).pipe(
+    // reverted, or dropped: it is over too
+    Effect.catchIf(Tx.isOutcome, () => Effect.void),
+    Effect.andThen(Effect.sync(() => localStorage.removeItem(step))),
+  );
+
+/** Sends a step, and keeps it before it is in a block. */
+const send = (
+  step: string,
+  call: Call.Call<unknown, unknown>,
+  fields: Tx.Fields = {},
+) =>
+  Effect.gen(function* () {
+    const sent = yield* Tx.submit(call, { fields });
+    localStorage.setItem(step, Tx.toJson(sent));
+    yield* settle(step, sent);
   });
+
+/** The button: does the step that is due, if one is. */
+export const next = (withdrawal: Withdrawal.Withdrawal) =>
+  Effect.gen(function* () {
+    const status = yield* Withdrawal.status(withdrawal);
+    const call = due(withdrawal, status);
+    if (call === undefined) return status;
+
+    const step = `${status._tag} ${withdrawal.hash}`;
+    const kept = Tx.fromJson(localStorage.getItem(step));
+    // one of the last visit may still be mined: wait for it, send no other
+    const sending = Option.isSome(kept)
+      ? settle(step, kept.value)
+      : Effect.flatMap(call, (call) => send(step, call));
+    yield* sending.pipe(
+      Effect.catchReason("TxLost", "UnknownTransaction", ({ nonce }, lost) =>
+        nonce === undefined
+          ? Effect.fail(lost) // from a wallet: look in it first
+          : // no node has it any more. At its nonce, one of the two is mined
+            Effect.flatMap(call, (call) => send(step, call, { nonce })),
+      ),
+    );
+    return yield* Withdrawal.status(withdrawal);
+  }).pipe(Transport.on(mainnet));
 ```
 </Files>
 
@@ -309,30 +368,30 @@ one of OP Mainnet was 1,101,500. [`Tx.estimate`](/reference/tx/estimate/) says i
 
 Anyone can prove and finalise a withdrawal, and it still goes to its owner. A server can sign
 both, with a key that has ether on Ethereum.
-It takes the step that is due every ten minutes, until the withdrawal is over:
+It takes the step that is due every ten minutes, until the withdrawal is over. It ends with a failure
+when there is no withdrawal to finish:
 
-```ts title="server.ts" {8-9,13}
+```ts title="server.ts"
 import { Effect, Schedule } from "effect";
-import { Withdrawal } from "@ethect/core/op-stack";
 import { next } from "./next";
+import { stored } from "./stored";
 
-export const finish = (withdrawal: Withdrawal.Withdrawal) =>
-  next(withdrawal).pipe(
-    Effect.tapError((error) => Effect.logWarning(error.message)),
-    // a node that is away, or false claims: the next turn asks again
-    Effect.catchIf(
-      (error) => error._tag !== "WithdrawalUndone",
-      () => Effect.void,
-    ),
-    Effect.repeat({
-      until: (status) => status?._tag === "Finalized",
-      schedule: Schedule.spaced("10 minutes"),
-    }),
-  );
+export const finish = Effect.flatMap(stored, next).pipe(
+  Effect.tapError((error) => Effect.logWarning(error.message)),
+  // a node that is away, or false claims: the next turn asks again
+  Effect.catchIf(
+    ({ _tag }) => _tag !== "NotStarted" && _tag !== "WithdrawalUndone",
+    () => Effect.void,
+  ),
+  Effect.repeat({
+    until: (status) => status?._tag === "Finalized",
+    schedule: Schedule.spaced("10 minutes"),
+  }),
+);
 ```
 
-A server that stops in the middle of a step has
-[one more thing to keep](/reference/op-stack/withdrawal/#after-a-restart).
+It can stop at any moment and start again. One gap is left: a stop while a transaction is being sent,
+before its hash is known. [Send once, never twice](/guides/send-once/) closes it.
 
 Someone else's proof saves you a transaction, and they can push it back by proving again: the wait
 starts over. Name your account to rely on nobody. Only its proof then counts:
@@ -343,7 +402,7 @@ starts over. Name your account to rely on nobody. Only its proof then counts:
 On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction
 on Ethereum. `Fee.estimate` gives each part before a send, and `Fee.paid` reads them in a receipt.
 
-```ts title="cost.ts" {13-15,20}
+```ts title="cost.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -418,7 +477,11 @@ things between the two: take it for the tests of your own bridge.
     <Request to="wallet" method="eth_sendTransaction">on Base: `initiateWithdrawal` of a contract of the L2, with the ether</Request>
   </Phase>
   <Phase when="each visit after that">
+    <Request to="node" label="node of Base" method="eth_getTransactionReceipt">the withdrawal, in the transaction that started it</Request>
     <Request to="node" label="node of Ethereum" method="eth_call">where it stands: a few reads of the portal and of the claims</Request>
+    <Case when="a step was kept">
+      <Request to="node" label="node of Ethereum" method="eth_getTransactionReceipt" repeat="until it is in a block">it is waited for, and nothing is signed</Request>
+    </Case>
     <Case when="`ReadyToProve`">
       <Request to="node" label="node of Base" method="eth_getBlockByNumber, eth_getProof">the state the claim is about, and the proof that the withdrawal is in it</Request>
       <Request to="wallet" method="eth_sendTransaction">on Ethereum: `proveWithdrawalTransaction`</Request>

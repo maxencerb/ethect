@@ -55,7 +55,7 @@ The state is plain data: it has no method and holds no provider. That is what le
 | `wallet` | `string` | The `id` of the [wallet](/reference/wallets/#wallet): `"io.metamask"`, `"injected"`. |
 | `accounts` | `ReadonlyArray<Address.Address>` | The accounts the wallet gave. The first is the one it shows as active. |
 | `chainId` | `number` | The chain the wallet is on. |
-| `host` | `true`, optional | The page runs [inside this wallet](/guides/inside-a-wallet/), or did on the last visit. |
+| `host` | `true`, optional | The page runs [inside this wallet](/reference/wallets/#the-wallet-a-page-runs-in), or did on the last visit. |
 | `left` | `string`, optional | The `id` of the wallet the user disconnected, or refused when the page opened. [`reconnect`](/reference/connection/connect/#reconnect) does not ask it again. A `connect` that succeeds clears it. |
 | `replaces` | `Connection.Connected \| Connection.Reconnecting`, optional | The connection this wallet takes the place of, once the user approves. |
 | `asked` | `string`, optional | Read from storage: the `id` of the wallet that was being asked when the page closed. [`reconnect`](/reference/connection/connect/#reconnect) asks it first, without a prompt. |
@@ -125,7 +125,7 @@ nothing.
 | [`reconnect`](/reference/connection/connect/#reconnect) finds the wallet and its accounts | `connected`, with what the wallet says now |
 | `reconnect` finds the wallet that was being asked when the page closed | `connecting`, then `connected` if the user approved meanwhile |
 | `reconnect` finds no wallet in time, or no account | `disconnected` |
-| `reconnect` finds the [host](/guides/inside-a-wallet/) of the page | `connecting`, then `connected` once it gives an account |
+| `reconnect` finds the [host](/reference/wallets/#the-wallet-a-page-runs-in) of the page | `connecting`, then `connected` once it gives an account |
 | the user refuses the prompt that `reconnect` opened | `disconnected`, with `left` |
 | the user changes account in the wallet | `connected`, with the new accounts |
 | the user changes chain in the wallet | `connected`, with the new chain |

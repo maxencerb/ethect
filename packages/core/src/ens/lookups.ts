@@ -7,7 +7,7 @@ import type * as Call from "../call/Call.ts";
 import { LOCAL_BATCH } from "../call/ccip/batch.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type * as Address from "../primitives/Address.ts";
+import * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
 import { type EnsError, invalidName, resolver } from "./errors.ts";
@@ -48,21 +48,39 @@ export const answered = <A>(
 /** A private key where a name goes: the whole of what was typed, once normalised. */
 const KEY = /^(?:0x)?[0-9a-f]{64}$/;
 
-const NO_NAME = "64 hex digits, which may be a private key. Nothing was sent";
+const NO_NAME = "Not a valid name: 64 hex digits, which may be a private key. Nothing was sent";
+
+/**
+ * An address where a name goes, whole or not: no dot, and `0x` first or as many hex digits as an
+ * address has. `0x1234.eth` is a name.
+ */
+const ADDRESS = /^(?:0x[^.]*|[0-9a-f]{40,})$/i;
+
+/** What is wrong with an address typed where a name goes, as `Address.make` says it. */
+const noName = (typed: string): string =>
+  Result.match(Address.makeResult(typed), {
+    onFailure: ({ message }) => message,
+    onSuccess: () => `${typed} is an address, not a name`,
+  });
 
 /**
  * The name as ENSIP-15 spells it, or why it has no spelling. Every name that is asked about goes
- * through here: a name is sent to the node as it is written, so a private key is no name.
+ * through here: a name is sent to the node as it is written, so a private key is no name. What
+ * looks like an address is refused as one: asked about, it would have no address, and somebody
+ * who mistyped one would read that the name is fine.
  */
+const spelled = (name: string): Result.Result<string, EnsError> => {
+  const normal = normalize(name);
+  // full width letters are normalised to those of an address
+  const read = Result.getOrElse(normal, () => name);
+  if (KEY.test(read)) return Result.fail(invalidName(NO_NAME));
+  if (ADDRESS.test(name) || ADDRESS.test(read)) return Result.fail(invalidName(noName(name)));
+  return Result.mapError(normal, (reason) => invalidName(`Not a valid name: ${reason}`));
+};
+
+/** {@link spelled}, as an effect. */
 export const normalized = (name: string): Effect.Effect<string, EnsError> =>
-  normalize(name).pipe(
-    Result.filterOrFail(
-      (normal) => !KEY.test(normal),
-      () => NO_NAME,
-    ),
-    Result.mapError((reason) => invalidName(`Not a valid name: ${reason}`)),
-    Effect.fromResult,
-  );
+  Effect.fromResult(spelled(name));
 
 /** The coin type of Ethereum (SLIP-44). */
 export const ETH = 60;
@@ -75,7 +93,7 @@ const EVM = 0x80000000;
  * `0x80000000 + chainId` for any other EVM chain. A chain id is a whole number
  * below 2^31: what is not one is no chain, and nothing is asked about it.
  */
-const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
+export const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
   Number.isInteger(chainId) && chainId >= 0 && chainId < EVM
     ? Effect.succeed(BigInt(chainId === 1 ? ETH : EVM + chainId))
     : Effect.fail(
@@ -175,7 +193,7 @@ export const name: (
     const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
     return Option.filter(
       Option.map(answer, (primary) => primary.name),
-      (primary) => primary !== "" && Result.getOrUndefined(normalize(primary)) === primary,
+      (primary) => primary !== "" && Result.getOrUndefined(spelled(primary)) === primary,
     );
   });
 

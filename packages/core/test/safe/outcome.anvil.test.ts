@@ -182,7 +182,7 @@ anvil("What became of a transaction of a Safe", (it) => {
         const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle));
         for (const later of [0, 120_000, 15_000]) {
           yield* clock.skip(later);
-          expect(yield* status).toEqual({ _tag: "pending" });
+          expect(yield* status).toEqual({ _tag: "Pending" });
         }
         yield* clock.skip(15_000);
         const ended = yield* Effect.flip(Tx.wait(pending));

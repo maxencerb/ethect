@@ -90,10 +90,12 @@ describe("an avatar record that is a URI", () => {
     [`ipfs://${CID}`]: `https://ipfs.io/ipfs/${CID}`,
     [`ipfs://${CID_V1}/me.png`]: `https://ipfs.io/ipfs/${CID_V1}/me.png`,
     [`ipfs://ipfs/${CID}`]: `https://ipfs.io/ipfs/${CID}`,
-    // a content identifier alone, and behind any gateway
+    // a content identifier alone
     [CID]: `https://ipfs.io/ipfs/${CID}`,
     [`${CID}/me.png`]: `https://ipfs.io/ipfs/${CID}/me.png`,
-    [`https://gateway.pinata.cloud/ipfs/${CID}/me.png`]: `https://ipfs.io/ipfs/${CID}/me.png`,
+    // the owner of the name chose a host that has the file
+    [`https://my.site/ipfs/${CID}/me.png?v=2`]: `https://my.site/ipfs/${CID}/me.png?v=2`,
+    "https://my.site/ipns/example.eth/me.png": "https://my.site/ipns/example.eth/me.png",
     "ipns://example.eth/me.png": "https://ipfs.io/ipns/example.eth/me.png",
     "ar://rgW4h3ffQQzOD8ynnwdl3_YlHxtssqV3aXOregPr7yI":
       "https://arweave.net/rgW4h3ffQQzOD8ynnwdl3_YlHxtssqV3aXOregPr7yI",
@@ -113,9 +115,7 @@ describe("an avatar record that is a URI", () => {
     Effect.gen(function* () {
       const { avatar, reads, requests } = yield* ours({ record });
       assert.strictEqual(avatar, expected);
-      // viem leaves a URL on its gateway, unless it is given one
-      const gateways = record.startsWith("https://gateway.") ? { ipfs: "https://ipfs.io" } : {};
-      assert.strictEqual(yield* Effect.promise(() => viems({ record, gateways })), expected);
+      assert.strictEqual(yield* Effect.promise(() => viems({ record })), expected);
       // the record was read, and nothing else was asked of anyone: the URL itself is not
       assert.strictEqual(reads.length, 1);
       assert.deepStrictEqual(requests, []);
@@ -127,6 +127,8 @@ describe("an avatar record that is a URI", () => {
       const gateways = { ipfs: "https://ipfs.example/", arweave: "https://ar.example" };
       const records = {
         [`ipfs://${CID}/me.png`]: `https://ipfs.example/ipfs/${CID}/me.png`,
+        [`https://my.site/ipfs/${CID}/me.png`]: `https://ipfs.example/ipfs/${CID}/me.png`,
+        "https://my.site/ipns/example.eth": "https://ipfs.example/ipns/example.eth",
         "ar://rgW4h3ff/me.png": "https://ar.example/rgW4h3ff/me.png",
         "https://arweave.net/rgW4h3ff": "https://ar.example/rgW4h3ff",
       };
@@ -170,6 +172,14 @@ describe("an avatar record that names a token", () => {
         metadata: json({ image: `ipfs://${CID}/42.png` }),
       },
       `https://ipfs.io/ipfs/${CID}/42.png`,
+    ],
+    "metadata and image on a host of their own that serves IPFS": [
+      {
+        record: erc721,
+        tokenUri: `https://nft.test/ipfs/${CID}/42.json`,
+        metadata: json({ image: `https://nft.test/ipfs/${CID}/42.png` }),
+      },
+      `https://nft.test/ipfs/${CID}/42.png`,
     ],
     "an ERC-1155, whose URI is a template": [
       {
