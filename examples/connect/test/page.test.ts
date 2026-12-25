@@ -258,6 +258,7 @@ describe.concurrent("other browsers", () => {
 
 test("takes no account from a node that is away, and says so", async ({ app }) => {
   const { page } = app;
+  await app.faster(10);
   app.node("down");
   await pick(page, "Local key");
   await expect(page.getByRole("alert")).toHaveText(/could not connect: .* failed$/);

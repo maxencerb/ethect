@@ -71,6 +71,7 @@ describe.concurrent("what a person reads", () => {
     await expect(title(world)).toHaveText("This would fail");
     await say(world.wallet, "Refuse");
 
+    await world.faster(10);
     world.node("silent");
     void send(world, app, Erc20(Addresses.USDC).approve(THIEF, Amount.maxUint256));
     await expect(title(world)).toHaveText("Nobody can say what this does");

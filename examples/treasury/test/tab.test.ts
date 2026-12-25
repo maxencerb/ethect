@@ -116,14 +116,8 @@ describe.concurrent("in a tab", () => {
       }),
     );
     await app.run(Anvil.mine());
-    // The page gives a payment that the node does not know two minutes: its clocks run faster here.
-    await app.page.addInitScript(() => {
-      for (const clock of [Date, performance]) {
-        const now = clock.now.bind(clock);
-        const start = now();
-        clock.now = () => start + (now() - start) * 60;
-      }
-    });
+    // The page gives a payment that the node does not know two minutes.
+    await app.faster(60);
     await app.page.goto("/");
     await expect(async () => {
       await app.mine();
@@ -153,6 +147,7 @@ describe.concurrent("in a tab", () => {
       await connect(app, "Batching Wallet");
       await app.page.getByLabel("Payments, one on each line").fill(LIST);
       await expect(app.page.getByRole("button", { name: /^Pay 3/ })).toBeEnabled();
+      await app.faster(10);
       app.node(state);
       await app.page.getByRole("button", { name: /^Pay 3/ }).click();
       await expect(status(app).getByRole("alert")).toHaveText(

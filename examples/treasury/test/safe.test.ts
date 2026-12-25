@@ -52,7 +52,7 @@ describe.concurrent("in a Safe", () => {
     app: devnet,
     inSafe,
   }) => {
-    const olivia = await inSafe({ threshold: 2, faster: 10 });
+    const olivia = await inSafe({ threshold: 2 });
     await proposed(olivia);
     const run = runs(olivia.app);
     await expect(run).toHaveAccessibleName(TITLE);
@@ -114,7 +114,7 @@ describe.concurrent("in a Safe", () => {
     app: devnet,
     inSafe,
   }) => {
-    const seen = await inSafe({ threshold: 2, faster: 20 });
+    const seen = await inSafe({ threshold: 2, speed: 20 });
     await devnet.run(seen.safe.batchNext);
     await list(seen.app).fill(LIST);
     await propose(seen.app).click();
@@ -138,7 +138,7 @@ describe.concurrent("in a Safe", () => {
     ["Execute, and fail", "Failed, in 0x"],
   ] as const) {
     test(`says it was not paid, and starts again: ${button}`, async ({ app: devnet, inSafe }) => {
-      const olivia = await inSafe({ threshold: 2, faster: 10 });
+      const olivia = await inSafe({ threshold: 2 });
       await proposed(olivia);
       await expect(runs(olivia.app)).toContainText("Signed by olivia.eth");
       const omar = await olivia.another();
