@@ -170,6 +170,15 @@ describe("FrameTx.prepare", () => {
     }),
   );
 
+  it.effect("a frame that meets an invalid opcode fails with the words of the node", () =>
+    Effect.gen(function* () {
+      const node = Node.make({ does: () => ({ fails: "invalid opcode: INVALID" }) });
+      const error = yield* prepare(yield* calls("a1")).pipe(node.provide, Effect.flip);
+      assert.instanceOf(error, Tx.Reverted);
+      assert.include(error.message, "invalid opcode: INVALID");
+    }),
+  );
+
   it.effect("frames that cannot go together fail before anything is asked", () =>
     Effect.gen(function* () {
       const node = Node.make();

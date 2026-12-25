@@ -170,8 +170,9 @@ of the contract is declared:
 [Simulate](/reference/tx/simulate/) before you send, and the reason does not depend on the wallet.
 
 A `cause` is what the node said when the call failed and did not revert: it ran out of gas, or
-met an invalid opcode. It comes from a [simulation](/reference/tx/simulate/#behavior) with
-`eth_simulateV1`, or from a transaction [run again](#txunexplained). A
+met an invalid opcode, as USDT does for a transfer above the balance. It comes from a
+[simulation](/reference/tx/simulate/#behavior), from the estimate before a send, or from a
+transaction [run again](#txunexplained). A
 [deterministic deployment](/reference/deploy/#deterministic) has one too, when its constructor
 failed that way: for a contract too large. A wallet that gives a
 revert without its data has its answer there. Any other revert has none: its `reason` holds what the

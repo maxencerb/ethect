@@ -301,7 +301,7 @@ contract from the first call on. There is no `method`: `eth_simulateV1` is the o
   burns its gas stops at a million: that token is in `unread`.
 - **All reads share the gas the node gives one request.** Tokens that burn a million each may take
   it all, and the preview then fails: it never takes a read that had no gas for an answer.
-- **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`.
+- **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`. More are made only to find [a call that takes all the gas](/reference/tx/simulate/#behavior).
 - **The target of a call is often no token.** Nothing is said of it when it has no balance to
   read, unless an event names it as one.
 - **An ERC-721 is asked who owns each id that moved**, and an ERC-1155 how many of each id the

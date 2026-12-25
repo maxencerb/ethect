@@ -370,7 +370,7 @@ export const make = ({
   const receiptOf = (hash: string, { raw, block }: { raw: Hex.Hex; block: Block.Head }) => {
     if (!raw.startsWith("0x06")) {
       const { to } = parseTransaction(raw);
-      const isReverted = "reverts" in does(Address.makeUnsafe(to!));
+      const isReverted = !("execution" in does(Address.makeUnsafe(to!)));
       return { ...receiptWith(hash, block), ...(isReverted && { status: "0x0" }) };
     }
     const { proofs, frames, sender } = ok(FrameTx.parseResult(raw));

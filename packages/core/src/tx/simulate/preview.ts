@@ -70,7 +70,7 @@ const look = Effect.fnUntraced(function* (
       BlockGasLimitExceeded: (_, { message }) => tooMuch(message),
     }),
   );
-  const outcomes = answer.outcomes.slice(1, -1);
+  const { outcomes } = answer;
   const gas = answer.gas!;
   // The failure of a call is the failure of the whole: what the others moved is not looked at.
   if (!outcomes.every(({ success }) => success)) {
@@ -80,15 +80,15 @@ const look = Effect.fnUntraced(function* (
     return yield* refused("the node gives no logs, which say what moves");
   }
 
-  const read = ({ success, data, cause }: Outcome) => {
-    if (!success) return tooMuch(cause?.message);
-    const amounts = unpackAll(data);
+  const read = (outcome: Outcome | undefined) => {
+    if (!outcome?.success) return tooMuch(outcome?.cause?.message);
+    const amounts = unpackAll(outcome.data);
     return amounts?.length === reads.length + 1 && amounts[0]!.success
       ? Effect.succeed(amounts)
       : refused("the node did not run the code that reads the balances");
   };
-  const before = yield* read(answer.outcomes[0]!);
-  const after = yield* read(answer.outcomes.at(-1)!);
+  const before = yield* read(answer.before);
+  const after = yield* read(answer.after);
   const found = Assets.items(
     outcomes.flatMap(({ logs }) => logs!.flatMap(Assets.namedBy(account))),
   );

@@ -10,9 +10,11 @@ import { ask } from "../../internal/ask.ts";
 import { lone } from "../../internal/beside.ts";
 import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
+import { failureOf, unmeasured } from "../../internal/halts.ts";
+import * as OneBlock from "../../internal/oneBlock.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
-import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
+import { estimateGas } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
@@ -146,6 +148,7 @@ export const measurable = (
 
 /** What one simulated call used, or why it failed. */
 export const usedBy = (
+  block: Simulate.Simulate[number],
   call: Simulate.Call,
   index: number,
 ): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {
@@ -153,11 +156,12 @@ export const usedBy = (
   const returned = call.returnData === "0x" ? undefined : call.returnData;
   if (call.error === undefined) return Effect.fail(new Reverted({ call: index, data: returned }));
   const error = RpcError.fromWire(call.error);
+  // nothing is known of one that had too little gas left, or that was not run
+  const failure = OneBlock.isStarved(call, block) ? undefined : failureOf(error);
   return Effect.fail(
-    error.reason._tag === "ExecutionReverted"
-      ? new Reverted({ call: index, data: error.reason.data ?? returned })
-      : // it failed without reverting: out of gas, or no funds for its value
-        error,
+    failure === undefined
+      ? error
+      : new Reverted({ call: index, ...failure, data: failure.data ?? returned }),
   );
 };
 
@@ -168,15 +172,19 @@ export const usedBy = (
 const simulated = (under: StateOverride.StateOverride | undefined) =>
   Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
     const asked = { calls: requests, ...(under !== undefined && { stateOverrides: under }) };
-    const [block] = yield* ask(simulateV1({ blockStateCalls: [asked] })).pipe(
+    const block = yield* OneBlock.run(asked).pipe(
       Effect.mapError((error) =>
         unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
       ),
     );
+    if (block !== undefined) {
+      yield* Effect.forEach(block.calls, (call, index) => usedBy(block, call, index), {
+        discard: true,
+      });
+    }
     if (block?.calls.length !== requests.length) {
       return yield* unsupported("the node did not answer for each call");
     }
-    yield* Effect.forEach(block.calls, usedBy, { discard: true });
     return block;
   });
 
@@ -226,9 +234,12 @@ export const measure: (
     const [only] = calls;
     if (only !== undefined && calls.length === 1) {
       const gas = yield* alone(from, only, fields[0] ?? {}, blockGas, under).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-          Effect.fail(lone(new Reverted({ call: 0, data }), true)),
-        ),
+        Effect.catchTag("RpcError", (error) => {
+          const failure = unmeasured(error);
+          return Effect.fail(
+            failure === undefined ? error : lone(new Reverted({ call: 0, ...failure }), true),
+          );
+        }),
       );
       return [gas];
     }

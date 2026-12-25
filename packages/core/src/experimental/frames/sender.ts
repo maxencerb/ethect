@@ -387,7 +387,13 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
       }).pipe(
         // a call is counted among the calls, and not among the frames
         Effect.catchTag("EstimateReverted", (found) =>
-          Effect.fail(new Reverted({ call: (found.call ?? 0) - before.length, data: found.data })),
+          Effect.fail(
+            new Reverted({
+              call: (found.call ?? 0) - before.length,
+              data: found.data,
+              ...(found.cause && { cause: found.cause }),
+            }),
+          ),
         ),
       );
       const until = expiresIn === undefined ? undefined : BigInt(before[0]!.data);
@@ -756,8 +762,8 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         { concurrency: "unbounded" },
       ).pipe(
         // as a node answers when it is asked for the gas of a call that reverts
-        Effect.catchTag("EstimateReverted", ({ data }) =>
-          Effect.fail(RpcError.fromWire({ code: 3, message: "execution reverted", data })),
+        Effect.catchTag("EstimateReverted", ({ data, cause }) =>
+          Effect.fail(cause ?? RpcError.fromWire({ code: 3, message: "execution reverted", data })),
         ),
       );
       const { raw, hash } = yield* sign(draft.transaction, nonce, 1);

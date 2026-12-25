@@ -82,7 +82,7 @@ const again = (
   nonce: number,
   raw: Hex.Hex,
 ): Effect.Effect<Found, Error, Transport> =>
-  // in 3 seconds of words that nobody knows, the program may have sent something else there
+  // while it is asked again, the program may have sent something else at that nonce
   Effect.suspend(() =>
     counter.sent.get(nonce)?.raw === raw
       ? Effect.as(ask(sendRawTransaction(raw)), "there" as const)

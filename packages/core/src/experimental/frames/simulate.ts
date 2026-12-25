@@ -176,7 +176,7 @@ export const limits: (
         if (block === undefined || call === undefined) {
           return yield* unsupported("the node did not answer for each call");
         }
-        const used = yield* usedBy(call, place);
+        const used = yield* usedBy(block, call, place);
         // a node out of gas for the simulation gives the last calls what is left, and says nothing
         if (burned?.gasUsed !== BURNED) {
           return yield* unsupported(
@@ -213,10 +213,13 @@ export const reason = (
   return ask(simulateV1({ blockStateCalls: [{ calls }] }, block)).pipe(
     Effect.flatMap(([answered]) => {
       const last = answered?.calls[calls.length - 1];
-      return last === undefined ? Effect.succeed(0n) : usedBy(last, 0);
+      return last === undefined ? Effect.succeed(0n) : usedBy(answered!, last, 0);
     }),
     Effect.as(undefined),
-    Effect.catchTag("EstimateReverted", ({ data = "0x" }) => Effect.succeed(data)),
+    // one that met an invalid opcode reverted with nothing, not even with no data
+    Effect.catchTag("EstimateReverted", ({ data = "0x", cause }) =>
+      Effect.succeed(cause === undefined ? data : undefined),
+    ),
     Effect.catch(() => Effect.succeed(undefined)),
   );
 };

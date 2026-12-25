@@ -128,9 +128,15 @@ export const prepare = (transaction: {
   FrameTxInvalid | TxReverted<never> | TxUnsupported | Transport.Error,
   Transport.Transport
 > =>
-  Effect.catchTag(prepared(transaction), "EstimateReverted", ({ call, data }) =>
+  Effect.catchTag(prepared(transaction), "EstimateReverted", ({ call, data, cause }) =>
     // the frames are bytes: which errors their contracts declare is not known here
-    Effect.fail(Declared.reverted({ call, data }, { errors: [] }, []) as TxReverted<never>),
+    Effect.fail(
+      Declared.reverted(
+        { call, data, ...(cause && { cause }) },
+        { errors: [] },
+        [],
+      ) as TxReverted<never>,
+    ),
   );
 
 /** Asks each prover for its proof of the hash, in turn. Nothing is sent. */

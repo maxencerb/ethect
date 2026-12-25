@@ -18,6 +18,7 @@ import { alice, at, bob, CHAIN, key } from "./node.ts";
 import * as Node from "./node.ts";
 
 const REVERTS: Hex.Hex = "0xdeadbeef";
+const HALTS = { fails: "invalid opcode: INVALID" } as const;
 const Alice = FrameSigner.privateKey(key);
 /** The key of the same account, that signs ordinary transactions: a node takes several of those. */
 const Key = Signer.privateKey(key);
@@ -1659,6 +1660,35 @@ describe("a signer of frame transactions: where one stands", () => {
       const [payload, block] = node.asked("eth_simulateV1").at(-1)!;
       assert.strictEqual(block, "0x9");
       assert.lengthOf(payload.blockStateCalls[0].calls, 2);
+    }),
+  );
+
+  it.live(
+    "one that meets an invalid opcode is refused before it is sent, with the words of the node",
+    () =>
+      Effect.gen(function* () {
+        const does = (to: string) => (to === at("a2") ? HALTS : ({ execution: 3_000n } as const));
+        const node = Node.make({ does });
+        const error = yield* Effect.flip(Tx.send([pay("a1"), pay("a2")])).pipe(on(node));
+        assert.instanceOf(error, Tx.Reverted);
+        assert.strictEqual(error.call, 1);
+        assert.include(error.message, HALTS.fails);
+        assert.lengthOf(node.sent(), 0);
+      }),
+  );
+
+  it.live("one that met an invalid opcode in its block: which call, and no data", () =>
+    Effect.gen(function* () {
+      const node = Node.make({ does: () => HALTS });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(pay("a1"), { fields: { gas: 50_000n } });
+        node.mine();
+        assert.deepStrictEqual(yield* status(pending), {
+          _tag: "reverted",
+          hashes: [(pending as Tx.Handle).id as Hex.Hex],
+          call: 0,
+        });
+      }).pipe(on(node));
     }),
   );
 

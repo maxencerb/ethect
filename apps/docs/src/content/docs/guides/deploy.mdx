@@ -117,8 +117,8 @@ const open = (name: string, cap: bigint) =>
   );
 ```
 
-A contract over the size the chain takes is refused by the node too. The failure has the words of
-the node: `max code size exceeded`, from Geth.
+A contract over the size the chain takes fails before it is sent too, with a `TxReverted` whose
+`cause` is what the node said: `max code size exceeded`, from Geth.
 
 ## With ether
 

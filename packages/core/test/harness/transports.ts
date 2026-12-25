@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { anvil } from "../../src/chains.ts";
-import { Transport } from "../../src/index.ts";
+import { RpcError, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as WalletProvider from "./walletProvider.ts";
 
@@ -47,6 +47,16 @@ export const all = {
   ),
   ...push,
 };
+
+/** A node that says of each call it measures that it failed, and did not revert. */
+export const halting = Effect.updateService(Transport.Transport, (inner) =>
+  Transport.Transport.of({
+    request: (method, params) =>
+      method === "eth_estimateGas"
+        ? Effect.fail(RpcError.fromWire({ code: -32003, message: "EVM error StackUnderflow" }))
+        : inner.request(method, params),
+  }),
+);
 
 /** A fresh anvil, started with the given options. */
 export const node = (options?: AnvilNode.Options) =>
