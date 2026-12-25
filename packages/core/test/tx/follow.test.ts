@@ -2031,6 +2031,28 @@ describe("Tx.wait: what a failure rests on is looked at once more", { concurrent
     }),
   );
 
+  it.effect("a revert in a block that the node does not have yet proves nothing", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      // the receipts come from a machine that is ninety blocks ahead of the one of the blocks
+      const ahead = MockChain.make({ length: 100 });
+      node.state.receipts.set(A, reverted(A, ahead.wireAt(90)));
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A));
+        yield* settle;
+        for (let head = 0; head < 2; head++) {
+          node.chain.mine();
+          yield* TestClock.adjust("12 seconds");
+          yield* settle;
+          assert.isUndefined(waiting.pollUnsafe());
+        }
+        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+        yield* untilOver(node, waiting);
+        assert.strictEqual((yield* Fiber.join(waiting)).status, "success");
+      }).pipe(node.provide);
+    }),
+  );
+
   /** A node of the same URL stays on the fork that was left, and is the one that gives receipts. */
   const leftBehind = (stale: (node: Node) => void) =>
     Effect.gen(function* () {
