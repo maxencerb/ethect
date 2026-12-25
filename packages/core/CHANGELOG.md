@@ -1,5 +1,35 @@
 # @ethect/core
 
+## 0.1.0-alpha.8
+
+### Patch Changes
+
+- [#166](https://github.com/maxencerb/ethect/pull/166) [`baf0b79`](https://github.com/maxencerb/ethect/commit/baf0b7947c041bd913eac69b5fb8a4cc1c5b07da) Thanks [@maxencerb](https://github.com/maxencerb)! - A call that fails without reverting is named, with what the node said of it. USDT does so for a transfer above your balance: its contract meets an invalid opcode, which takes all the gas.
+  
+  - **One call.** `Tx.send`, `Tx.estimate` and `Tx.simulate` fail with `Tx.Reverted`, where they gave the `RpcError` of the node. So does the deployment of a contract that is too large.
+  - **Several calls.** A node refuses them all when one of them takes the gas of the next. `Tx.send` said "The gas limit of the transaction is too low for it to start", of no call. Now the first call that failed is looked for, and `Tx.Reverted` has it in `call`. So do `Tx.estimate`, `Tx.simulate` and `Tx.preview`.
+  - **A Safe.** `Safe.execute` says which call it was too, and what the node said.
+  
+  The words of the node are in the `cause` of `Tx.Reverted`. See [how calls are simulated](https://ethect.dev/reference/tx/simulate/#behavior).
+
+- [#163](https://github.com/maxencerb/ethect/pull/163) [`0cfcf52`](https://github.com/maxencerb/ethect/commit/0cfcf52088f6a65b6ef052cbfbaa245ae3b89fc4) Thanks [@maxencerb](https://github.com/maxencerb)! - When another program uses the nonce of your smart account first, or deploys the account that your operation was to deploy, `Tx.wait` says that your operation was dropped once the transaction that did it is as deep as `confirmations`, with a block on top of its own. Before, it said so at the first look. A reorg could then still put your operation in a block, after you were told to send the calls again: they could be paid twice.
+  
+  - `TxDropped` has that transaction in `replacedBy`, for a smart account and for a Safe. When somebody deployed the account with no operation there is none to name, and it comes once the account has been there for 10 blocks.
+  - It comes at least 15 seconds later than before, and later still with `confirmations`. See [how a batch is waited for](https://ethect.dev/reference/tx/wait/#a-batch).
+  - When the answer of the bundler was lost, and another program used the nonce meanwhile, `Tx.submit` gives the handle and leaves it to the wait. Before, it signed the calls again at once, and a reorg could have both of them run.
+  - When a reorg takes an operation out of its block and nobody sends it again, the next one you send runs. Before, it waited for a nonce that nobody would use.
+  - A signer of your own can name the transaction too: `{ _tag: "dropped", replacedBy }`. The wait asks it again, so it has to keep that answer. See [where a handle stands](https://ethect.dev/reference/signer/#where-a-handle-stands).
+
+- [#165](https://github.com/maxencerb/ethect/pull/165) [`b90a811`](https://github.com/maxencerb/ethect/commit/b90a811afda40e942db1f1f13238b5211a931618) Thanks [@maxencerb](https://github.com/maxencerb)! - When the node loses a payment, a signer with a key sends it to the node again. It stops as soon as you send something else at that nonce. Before, it could go on for three seconds more, and the node then took the first payment back when that one had the higher fee: it was made in the place of the one you sent since. See [what the node forgets](https://ethect.dev/reference/signer/nonces/#what-the-node-forgets).
+
+- [#167](https://github.com/maxencerb/ethect/pull/167) [`4edb45f`](https://github.com/maxencerb/ethect/commit/4edb45f6bb19b3ff6516da85cd8166e63b383f9d) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.wait` no longer gives up on an operation that waits in Alto, the bundler of Pimlico. Alto answers `null` to `eth_getUserOperationByHash` for as long as an operation waits, so the wait ended as `TxLost` after two minutes, though the operation could still run. Once an operation has been unknown for a minute, `pimlico_getUserOperationStatus` is asked too, and the wait goes on while Alto has it. When Alto does not answer for a minute, the wait fails with a `SignerError` that says why, and not as `TxLost`. The same holds when Alto is one of several bundlers in a `Transport.fallback`.
+  
+  When your server passes only some methods on to the bundler, add this one: without it, the wait still ends after two minutes. A server that refuses a method should say so with the code -32601 or HTTP 403. See [smart accounts](https://ethect.dev/guides/smart-accounts/).
+  
+  New: `BundlerRpc.pimlicoStatus` asks for it yourself. See [the methods of a bundler](https://ethect.dev/rpc/bundlerrpc/#pimlicostatus). With `Transport.Retries`, the methods that Alto and Rundler add are asked again after a failure that passes, as any other read.
+
+- [#164](https://github.com/maxencerb/ethect/pull/164) [`d71f040`](https://github.com/maxencerb/ethect/commit/d71f0405ffcfbfecdb70f50380ca0ef22528d9f3) Thanks [@maxencerb](https://github.com/maxencerb)! - A transaction that ethrex refuses fails with its reason, as with the other clients: `InsufficientFunds`, `GasTooLow`, `FeeTooLow` or `ReplacementUnderpriced`. Before, most of them took three seconds and gave the `RpcError` of the node, and a replacement that pays too little was told as `FeeTooLow`. See [the reasons of a failure](https://ethect.dev/reference/signer/#failures).
+
 ## 0.1.0-alpha.7
 
 ### Minor Changes
