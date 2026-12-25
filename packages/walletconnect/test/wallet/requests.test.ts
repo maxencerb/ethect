@@ -398,7 +398,7 @@ describe("a request that is out of bounds", () => {
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
       for (let id = 1; id <= 20; id++) yield* app.ask("personal_sign", sign, { id });
-      const more = yield* app.ask("personal_sign", sign);
+      const more = yield* app.ask("personal_sign", sign, { id: 21 });
       assert.strictEqual((yield* Effect.flip(more)).code, -32005);
       yield* Effect.flatMap(Phone.next(wallet.requests), ({ reject }) => reject);
       yield* app.ask("personal_sign", sign, { id: 50 });
