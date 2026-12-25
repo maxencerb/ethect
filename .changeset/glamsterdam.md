@@ -2,8 +2,6 @@
 "@ethect/core": minor
 ---
 
-pr: #126
-
 **Ready for the Glamsterdam fork, on mainnet from 26 January 2027: the gas that a signer with a key measures covers the new prices.**
 
 Ether that moves leaves a log from then on: an ERC-20 `Transfer`, from one address.
@@ -28,8 +26,8 @@ yield* Ev.logs(Erc20.Transfer, { address: Ev.ether, args: { to: me }, fromBlock 
 
 **Repaired**
 
-- Several calls sent from a key, and `Tx.simulate` with `eth_simulateV1`, had too little gas for a slot that is filled and emptied again. On a chain that runs the fork they are simulated again with their limits, and one that falls short is doubled. Most calls need one more `eth_simulateV1`, and 12 more is the most on a block of 200,000,000 gas. When the node refuses one of them, the send or the simulation fails with what it says, before anything is signed.
-- A transaction in which an account of a key takes the code of a contract (`Tx.delegate`, `Delegation.set`, a first batch) is measured with what that code costs since the fork. So is one behind a revoke that is not mined yet. An authorization that somebody else could use up no longer stands in for the one that is not signed yet.
+- Several calls sent from a key, and `Tx.simulate` with `eth_simulateV1`, had too little gas for a slot that is filled and emptied again. On a chain that runs the fork they are simulated again with their limits, and one that falls short is doubled. Most calls need one more `eth_simulateV1`. On a block of 200,000,000 gas a call takes 12 more at most, and each call after it two. When the node refuses one of them, the send or the simulation fails with what it says, before anything is signed.
+- A transaction in which an account of a key takes the code of a contract (`Tx.delegate`, `Delegation.set`, a first batch) is measured with what that code costs since the fork. So is one behind a revoke that is not mined yet, also with an authorization of the account that you signed and gave in `fields`. An authorization that somebody else could use up no longer stands in for the one that is not signed yet.
 - The same transaction, with much data, was refused with "it left them out" by any node.
 - A `verificationGasLimit` for the account of a passkey has room for the check of the passkey on top of the estimate: since the fork, its deployment alone takes more than the least there was.
 - A gas limit stopped at 2^24, which the fork no longer asks: a call that needed almost that much had no margin left.

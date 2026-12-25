@@ -110,7 +110,7 @@ export const check = (
  * ```text
  * service   Sender and Authorizer (a signer with a key), Transport
  * RPC       what Tx.send asks for one call, its gas asked twice. eth_getCode of the contract, the
- *           first time, and of the account on a chain that runs Glamsterdam
+ *           first time
  * ```
  */
 export const set = (

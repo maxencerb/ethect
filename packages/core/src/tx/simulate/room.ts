@@ -5,7 +5,8 @@
  * at first           from what each call used: `ofUsed`
  * since Glamsterdam  eth_simulateV1 again on the same block, with those limits. A call falls short
  *                    when it fails, uses more than with no limit, or says less in its logs: twice as
- *                    much, and again, up to what the block has left for it
+ *                    much, and again, until it has room. One that no longer fits in the block has all
+ *                    that is left there, as at first
  *   no answer        the failure of the node: no limit is known to be enough
  *   all have room    their limits, and the price of the code that the account takes: `codeGas`
  * ```
@@ -61,18 +62,27 @@ const taken = ({ gasUsed, maxUsedGas }: Simulate.Call): bigint => {
   return maxUsedGas == null ? before : smaller(before, larger(gasUsed, maxUsedGas));
 };
 
+/** Whether a call did what it did at first: it went through, used no more, and says as much. */
+const isSame = (call: Simulate.Call, first: Simulate.Call): boolean =>
+  call.status === "success" &&
+  call.gasUsed <= first.gasUsed &&
+  (call.logs ?? []).length >= (first.logs ?? []).length;
+
 /**
  * The limit of each call, in order, from what was asked and the block the node answered. Since
  * Glamsterdam, limits with which every call did what it did with no limit.
  *
- * One that uses less with less gas, and says as much, looks at the gas it has: it is not short. One
- * that fails with all there is fails. One that never does the same goes out with all there is.
+ * One that uses less with less gas, and says as much, looks at the gas it has: it is not short.
  *
- * A node refuses them all when one is given more than those before it left of the block. One that
- * falls short may burn all it was given, and one that has room takes what it took with no limit.
+ * A node refuses them all when one is given more than those before it left of the block, and one
+ * that falls short may burn all it was given. So those that do not fit wait for the next round, and
+ * no limit is cut to make them fit.
  *
- * All that are short in a round are raised to the same least, so a call that is short late takes no
- * round more: 13 requests in all where a block has 200,000,000 gas, the first one with them.
+ * The first call that is short decides: those before it do what they did at first. Each round
+ * raises its limit, until it has room or the limit does not fit. It then has all that is left of
+ * the block, as at first, and is not looked at again: that is where the rounds end. If it fails with
+ * that, it fails. If it does another thing, no limit is known to be enough, and it goes out with a
+ * whole block.
  */
 export const room: (asked: Asked, answered: Made) => Effect.Effect<Room, Error, Transport> =
   Effect.fnUntraced(function* ({ calls: requests, traceTransfers, ...pretended }, answered) {
@@ -87,65 +97,69 @@ export const room: (asked: Asked, answered: Made) => Effect.Effect<Room, Error, 
     if (answered.blockAccessListHash == null) return first;
     if (calls.some(({ status }) => status === "failure")) return first;
 
-    /** These limits, and for none more than the calls before it leave of the block. */
-    const fitting = (wanted: ReadonlyArray<bigint>, short: ReadonlyArray<boolean>) => {
-      let before = 0n;
-      return wanted.map((limit, index) => {
-        const call = calls[index]!;
-        const given = smaller(limit, larger(gasLimit - before, call.gasUsed));
-        before += short[index] ? given : smaller(given, taken(call));
-        return given;
-      });
-    };
-    // nothing is known to have room yet
-    const start = fitting(
-      calls.map((call) => ofUsed(call, 0, answered)),
-      calls.map(() => true),
-    );
-
-    let limits = start;
+    let limits = calls.map((call) => ofUsed(call, 0, answered));
+    /** The first calls, which have room: how many, and what they leave of the block, or a little less. */
+    let ready = { count: 0, left: gasLimit, isExact: true };
+    /** Those that had all that was left, and whether they did what they did at first. */
+    const full = new Map<number, boolean>();
+    // all that are short are raised to the same least: one that is short late takes no round more
     for (let least = RAISED; ; least *= 2n) {
-      const given = requests.map((call, index) => ({ ...call, gas: limits[index]! }));
+      const given = limits.slice(0, ready.count);
+      let { left } = ready;
+      for (const limit of limits.slice(ready.count)) {
+        if (limit > left) break;
+        given.push(limit);
+        left -= limit;
+      }
+      const isFull = given.length === ready.count && ready.isExact;
+      if (isFull) given.push(left);
       const blocks = yield* ask(
         simulateV1(
           {
             // the same state: nothing but the gas is another
-            blockStateCalls: [{ ...pretended, calls: given }],
+            blockStateCalls: [
+              { ...pretended, calls: given.map((gas, index) => ({ ...requests[index]!, gas })) },
+            ],
             ...(traceTransfers && { traceTransfers }),
           },
           answered.on,
         ),
       ).pipe(Effect.retry(untilThere));
-      const tried = blocks.at(-1)?.calls ?? [];
-      if (tried.length !== calls.length) {
+      const { calls: tried = [], gasUsed = 0n } = blocks.at(-1) ?? {};
+      if (tried.length !== given.length) {
         return yield* new TransportError({
           reason: { _tag: "MalformedResponse", body: null },
-          message: `The node ran ${calls.length} calls with no limit, and answers for ${tried.length} of them with one`,
+          message: `The node was given ${given.length} calls with a limit, and answers for ${tried.length} of them`,
         });
       }
-      const short = tried.map(({ status, gasUsed, logs }, index) => {
-        const { gasUsed: used, logs: said } = calls[index]!;
-        return status === "failure" || gasUsed > used || (logs ?? []).length < (said ?? []).length;
-      });
-      const next = fitting(
-        limits.map((limit, index) => (short[index] ? larger(limit * 2n, least) : limit)),
-        short,
+      if (isFull) {
+        const last = tried[ready.count]!;
+        if (last.status === "failure") return { ...first, calls: tried };
+        full.set(ready.count, isSame(last, calls[ready.count]!));
+      }
+      const isShort = tried.map((call, index) => !full.has(index) && !isSame(call, calls[index]!));
+      limits = limits.map((limit, index) =>
+        isShort[index] ? larger(limit * 2n, least) : (given[index] ?? limit),
       );
-      // the last round raised them to all there is
-      const isLast = least >= 2n * gasLimit;
-      if (isLast || next.every((limit, index) => limit === limits[index])) {
-        if (tried.some(({ status }) => status === "failure")) return { ...first, calls: tried };
+      const short = isShort.indexOf(true);
+      if (short === -1) {
+        // what a block says it used is what a node takes off, to the gas
+        ready = { count: tried.length, left: gasLimit - gasUsed, isExact: true };
+      } else if (short !== ready.count) {
+        const before = calls.slice(0, short).reduce((total, call) => total + taken(call), 0n);
+        ready = { count: short, left: gasLimit - before, isExact: short === 0 };
+      }
+      if (ready.count === calls.length) {
         const code = requests.map(({ authorizationList }) => codeGas(authorizationList));
         return {
           calls,
           code,
           limits: limits.map((limit, index) => {
-            const found =
-              limit === start[index] ? first.limits[index]! : raised(limit, margin, answered);
+            const enough = full.get(index) === false ? gasLimit : raised(limit, margin, answered);
+            const found = larger(first.limits[index]!, enough);
             return smaller(found + raised(code[index]!, margin, answered), gasLimit);
           }),
         };
       }
-      limits = next;
     }
   });

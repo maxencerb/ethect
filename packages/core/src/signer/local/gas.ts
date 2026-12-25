@@ -24,7 +24,7 @@ import { room } from "../../tx/simulate/room.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
 import { isWithoutDelegation } from "../refusals.ts";
-import { codeGas } from "./authorizations.ts";
+import { codeGas, unsigned } from "./authorizations.ts";
 import type * as Fees from "./fees.ts";
 import { added } from "./gasMargin.ts";
 
@@ -72,46 +72,64 @@ const untaken = <E extends { readonly _tag: string; readonly message: string }>(
     : error;
 
 /**
+ * Halfway between the 25,000 that an authorization costs before Glamsterdam, and the 7,816 since. A
+ * node may measure a few more: Geth stops when it is near enough.
+ */
+const HALFWAY = 16_408n;
+
+/** A call that does nothing, from an address with no code to itself. */
+const NOTHING: Request = { from: zero, to: zero };
+
+/** The same with one authorization, which every chain passes over. */
+const ONE: Request = { ...NOTHING, authorizationList: [unsigned(zero, 0)] };
+
+/**
  * What `measure` gives for these calls, when the node read their authorizations. One that does
  * not know them says nothing and measures the call alone: too little gas, for code that did not
  * run. An authorization has a cost of its own, so the calls are measured without them too: the
  * same gas `used` in both is that node's.
  *
  * A call with much data pays by the byte (EIP-7623), whatever it does and carries. Its gas is the
- * same in both on any node, so the authorizations are then measured with a call that does nothing.
+ * same in both on any node, so one authorization is then measured with a call that does nothing.
  *
- * With what was measured comes what tells the cost of the authorizations: the two that are not the
- * same, unless the calls fail without them.
+ * With what was measured comes the price of one authorization, which tells the rules of the chain.
+ * It is asked for when it is needed, unless the calls said it.
  */
 const authorized = <A, E extends { readonly _tag: string; readonly message: string }, R>(
   requests: ReadonlyArray<Request>,
   measure: (requests: ReadonlyArray<Request>) => Effect.Effect<A, E, R>,
-  used: (measured: A, index: number) => bigint | undefined,
+  used: (measured: A, index: number) => bigint,
 ): Effect.Effect<
-  readonly [measured: A, told?: readonly [listed: A, bare: A]],
+  readonly [measured: A, price: Effect.Effect<bigint, E, R>],
   E | TxUnsupported,
   R
 > => {
-  const lists = requests.map(({ authorizationList }) => authorizationList !== undefined);
-  if (!lists.includes(true)) return Effect.map(measure(requests), (measured) => [measured]);
+  const price = Effect.map(
+    Effect.all([measure([ONE]), measure([NOTHING])], { concurrency: "unbounded" }),
+    ([one, none]) => used(one, 0) - used(none, 0),
+  );
+  const lists = requests.map(({ authorizationList = [] }) => authorizationList.length);
+  if (lists.every((length) => length === 0)) {
+    return Effect.map(measure(requests), (measured) => [measured, price]);
+  }
   const without = requests.map((request): Request =>
     Object.fromEntries(Object.entries(request).filter(([name]) => name !== "authorizationList")),
   );
-  const both = <F>(listed: Effect.Effect<A, F, R>, bare: ReadonlyArray<Request>) =>
-    // without the authorizations a call may well revert: that is no failure of this one
-    Effect.all([listed, Effect.option(measure(bare))], { concurrency: "unbounded" });
   return Effect.gen(function* () {
-    const [measured, bare] = yield* both(Effect.mapError(measure(requests), untaken), without);
-    if (Option.isNone(bare)) return [measured] as const;
-    const same = requests.find(
-      (_, index) => lists[index] && used(measured, index) === used(bare.value, index),
+    const [measured, bare] = yield* Effect.all(
+      // without the authorizations a call may well revert: that is no failure of this one
+      [Effect.mapError(measure(requests), untaken), Effect.option(measure(without))],
+      { concurrency: "unbounded" },
     );
-    if (same === undefined) return [measured, [measured, bare.value]] as const;
-    const nothing = { from: same.from!, to: zero };
-    const listed = { ...nothing, authorizationList: same.authorizationList! };
-    const [some, none] = yield* both(measure([listed]), [nothing]);
-    if (Option.isNone(none) || used(some, 0) === used(none.value, 0)) return yield* unapplied();
-    return [measured, [some, none.value]] as const;
+    if (Option.isNone(bare)) return [measured, price] as const;
+    const more = requests.map((_, index) => used(measured, index) - used(bare.value, index));
+    if (more.some((gas, index) => gas === 0n && lists[index]! > 0)) {
+      const known = yield* price;
+      return known === 0n ? yield* unapplied() : ([measured, Effect.succeed(known)] as const);
+    }
+    // the price of one from before Glamsterdam. With less, the bytes of the call may hide a part
+    const isPrice = requests.length === 1 && lists[0] === 1 && more[0]! > HALFWAY;
+    return [measured, isPrice ? Effect.succeed(more[0]!) : price] as const;
   });
 };
 
@@ -172,12 +190,6 @@ const fixed = (gas: bigint): Measured => ({ used: gas, code: 0n, limit: gas });
 type BlockGas = Fees.Market["blockGas"];
 
 /**
- * Halfway between the 25,000 that an authorization costs before Glamsterdam, and the 7,816 since. A
- * node may measure a few more: Geth stops when it is near enough.
- */
-const HALFWAY = 16_408n;
-
-/**
  * The gas limit of one call: the one its fields set, or what the node
  * estimates and the margin. It is measured on the state `under` changes, such as that of an account
  * that delegates in the transaction, which pays for the code it takes since Glamsterdam.
@@ -191,12 +203,11 @@ export const alone: (
 ) => Effect.Effect<Measured, TxUnsupported | Error, Transport> = Effect.fnUntraced(
   function* (from, call, fields, blockGas, under) {
     if (fields.gas !== undefined) return fixed(fields.gas);
-    const [used, told] = yield* estimated(from, call, fields, under);
+    const [used, price] = yield* estimated(from, call, fields, under);
     let code = codeGas(fields.authorizationList);
     if (code > 0n && (yield* blockGas)?.blockAccessListHash == null) {
-      // the last block of a test node may be older than its rules. What it measured is not
-      const isGlamsterdam = told !== undefined && told[0] - told[1] < HALFWAY;
-      if (!isGlamsterdam) code = 0n;
+      // the last block of a test node may be older than its rules. What it measures is not
+      if ((yield* price) > HALFWAY) code = 0n;
     }
     return { used, code, limit: yield* added(used + code, blockGas) };
   },
@@ -273,7 +284,7 @@ const several = Effect.fnUntraced(function* (
   const block = yield* authorized(
     requests,
     simulated(under),
-    ({ calls }, index) => calls[index]?.gasUsed,
+    ({ calls }, index) => calls[index]!.gasUsed,
   ).pipe(Effect.map(([block]) => block));
   // on the state they were measured on, their authorizations with them
   const { calls, code, limits } = yield* room(blockOf(requests, under), block);
