@@ -471,7 +471,7 @@ export const guides = {
             [4.45, "receive", "← Listening", "ID 0x7"],
             [6, "send", "Head? →", "latest"],
             [7.45, "receive", "← Head", "#104"],
-            [9, "send", "Contract? →", "ORACLE"],
+            [9, "send", "Contract? →", "oracle"],
             [10.45, "receive", "← Code", "0x60…"],
             [12, "send", "Nonce? →", "pending"],
             [13.45, "receive", "← Nonce", "7"],
@@ -491,7 +491,7 @@ export const guides = {
           ["Transport", "Check mainnet’s chain ID before the first subscription.", "eth_chainId"],
           [
             "Program",
-            "`Block.watch` opens a `newHeads` subscription. The node acknowledges it with ID `0x7`.",
+            "`Block.refresh` opens a `newHeads` subscription. The node acknowledges it with ID `0x7`.",
             "Subscribe newHeads",
           ],
           [
@@ -501,7 +501,7 @@ export const guides = {
           ],
           [
             "Node",
-            "Say once, before the first send, that there is a contract at `ORACLE`.",
+            "Say once, before the first send, that there is a contract at the address of `oracle`.",
             "eth_getCode",
           ],
           ["Node", "Give the signer its starting nonce from the pending count.", "Pending nonce"],
