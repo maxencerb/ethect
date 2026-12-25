@@ -9,7 +9,8 @@ Pay a list of people at the same time, from one key. You write no nonce: the sig
 `@ethect/core` and `effect`, a node, and a key that holds the ether.
 
 :::caution[This sends real money]
-To try it for free, run `anvil --fork-url https://ethereum.reth.rs/rpc`, and give its URL and one of its keys.
+To try it for free, run `anvil --chain-id 1`. Give its URL, `http://127.0.0.1:8545`, and its first key, and pay three of
+the other accounts it prints. Never pay those on a real chain: everybody has their keys.
 :::
 
 ## 1. Define
@@ -22,26 +23,18 @@ export interface Payout {
   readonly value: bigint; // in wei
 }
 
+// Whom you pay. The program stops as it starts until each one is an address.
 export const payouts: ReadonlyArray<Payout> = [
-  {
-    to: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"),
-    value: Amount.ether / 10n, // 0.1 ether
-  },
-  {
-    to: Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"),
-    value: Amount.ether / 4n,
-  },
-  {
-    to: Address.makeUnsafe("0x90F79bf6EB2c4f870365E785982E1f101E93b906"),
-    value: Amount.ether / 100n,
-  },
+  { to: Address.makeUnsafe("0x…"), value: Amount.ether / 10n }, // 0.1 ether
+  { to: Address.makeUnsafe("0x…"), value: Amount.ether / 4n },
+  { to: Address.makeUnsafe("0x…"), value: Amount.ether / 100n },
 ];
 ```
 
 ## 2. Write the program
 
-Twenty are under way at most. Each payment ends in a line of its own: without `Effect.match`, the first failure would
-stop the others, and nobody would know which had left.
+Twenty are under way at most, and each payment ends in a line of its own. Without `Effect.match`, the first failure
+would stop the others. Without `timeout`, one that hangs would never end.
 
 ```ts title="payAll.ts"
 import { Effect } from "effect";
@@ -52,7 +45,7 @@ export const payAll = (payouts: ReadonlyArray<Payout>) =>
   Effect.forEach(
     payouts,
     ({ to, value }) =>
-      Tx.send({ to, value }).pipe(
+      Tx.send({ to, value }, { timeout: "5 minutes" }).pipe(
         Effect.match({
           onSuccess: ({ transactionHash }) => `${to} paid: ${transactionHash}`,
           onFailure: ({ _tag, message }) => `${to} ${_tag}: ${message}`,
@@ -100,18 +93,41 @@ RPC_URL=https://… PRIVATE_KEY=0x… node main.ts
 0x90f79bf6eb2c4f870365e785982e1f101e93b906 paid: 0x7bc7919035596b468a02ee03981512e661a000f858d1683cbae4b66bbe7fc13b
 ```
 
+## A payment that hangs
+
+When its fee is too low, a payment waits, and the later ones wait behind it. After five minutes each has a line with
+`TxLost`. **Do not run the list again: they may still be paid.** This raises each one, at its nonce:
+
+```ts title="raise.ts"
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+
+/** Sends what hangs again, for more. Only one of the two can be paid. */
+export const raise = (lost: Tx.Lost) => {
+  const { pending } = lost;
+  if (pending === undefined) return Effect.fail(lost);
+  return Tx.speedUp(pending).pipe(
+    Effect.orElseSucceed(() => pending), // refused: the first one still stands
+    Effect.flatMap((sent) => Tx.wait(sent, { timeout: "5 minutes" })),
+    Effect.map(([receipt]) => receipt!),
+  );
+};
+```
+
+Add it to `payAll.ts` before you pay, in front of `Effect.match`: `Effect.catchTag("TxLost", raise)`. Once the program
+has ended, the `pending` it needs is gone.
+
 ## One key, one sender
 
-The signer counts the nonces of a key for one transport. A second transport, or a second process, counts apart. Two
-that send at the same time, within two round trips to the node, take the same nonce. **Only one payment is made**.
+A bot and a payout script on one key are at risk. Each process counts nonces on its own, and so does each transport.
+Two that send at once take the same nonce, and **only one payment is made**.
 
-| The two payments | What each program is told |
+| The payments | What each program is told |
 | --- | --- |
-| the same person and amount | **both succeed**, with the same hash: they signed the same bytes |
-| different | one fails with `ReplacementUnderpriced`, or ends in a `TxDropped` |
+| the same person and amount | **both succeed**, with the same hash |
+| different | one is not made: `SignerError`, reason `ReplacementUnderpriced`, or `TxDropped` |
 
-Build [the transport once](/guides/transports/#provide-it-once), and give two processes a key each. When one process
-has two transports:
+Give each process a key, and build [one transport](/guides/transports/#provide-it-once). With two in one process:
 
 ```ts title="oneCount.ts"
 import { Effect, Semaphore } from "effect";
@@ -173,8 +189,8 @@ left, `gap` says who pays for it:
 | `SignerError`, reason `InsufficientFunds` | this one was not sent. The next one takes its nonce | add ether, and pay this one again |
 | `SignerError`, reason `MissingNonce` | not sent. A nonce below it is empty, often of another program with this key | [send something there](/reference/signer/nonces/#a-missing-nonce) |
 | `TxReverted` | this one was not paid: a contract refused the ether | look at who you pay |
-| `TxLost` | **it may still be paid** | do not pay it anew. [Send it at its nonce](/reference/tx/failures/#sent-again-at-its-nonce), which the message gives |
-| nothing ends | the fee of one is too low, and the later ones wait behind it | raise it with [`Tx.speedUp`](/reference/tx/speed-up/) |
+| `TxLost`: "The time limit was over" | in no block after five minutes, and **it may still be paid** | do not run the list again. [Raise it](#a-payment-that-hangs), or send at its nonce |
+| any other `TxLost` | **it may still be paid** | do not pay it anew: [its reason](/reference/tx/failures/#txlost) says what to do |
 
 ## Under the hood
 
