@@ -424,6 +424,63 @@ anvil("An app in a Safe", (it) => {
     }),
   );
 
+  it.effect("says what ran before Safe's service has seen it", () =>
+    Effect.gen(function* () {
+      const { page } = yield* twoOfThree;
+      const record = (id: string) =>
+        Effect.map(
+          SafeApp.SafeApp.use((app) => app.request("getTxBySafeTxHash", { safeTxHash: id })),
+          (answer) => (answer as { readonly txStatus: string }).txStatus,
+        );
+      yield* opened(page)(
+        Effect.gen(function* () {
+          yield* page.lag;
+          const paid = yield* Tx.submit({ to: bob });
+          const id = yield* waiting(page);
+          assert.strictEqual(yield* record(id), "AWAITING_CONFIRMATIONS");
+          yield* page.confirm(id, bob);
+          const hash = yield* page.execute(id);
+          assert.strictEqual(yield* record(id), "CANCELLED");
+          assert.deepInclude(yield* SafeApp.status(paid), { _tag: "Executed", hash });
+
+          const replaced = yield* Tx.submit({ to: bob });
+          yield* page.reject(yield* waiting(page));
+          yield* Anvil.mine(10);
+          // it has no record yet of the one that took the nonce
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "NonceUsed");
+          yield* page.catchUp;
+          assert.strictEqual(yield* record(id), "SUCCESS");
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Replaced");
+        }),
+      );
+    }),
+  );
+
+  it.effect("proposes nothing to the owners of another Safe the user went to", () =>
+    Effect.gen(function* () {
+      const { alice, page } = yield* twoOfThree;
+      const other = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
+      yield* opened(page)(
+        Effect.gen(function* () {
+          yield* page.goTo(other);
+          const { address } = yield* SafeApp.info;
+          assert.strictEqual(address, other.address);
+          const refused = yield* Effect.flip(Tx.submit({ to: bob }));
+          assert.strictEqual(refused._tag === "SignerError" && refused.reason._tag, "Unauthorized");
+          assert.deepStrictEqual([...(yield* page.waiting), ...(yield* other.waiting)], []);
+          yield* page.goTo(page);
+          yield* Tx.submit({ to: bob });
+          assert.strictEqual((yield* page.waiting).length, 1);
+          assert.strictEqual((yield* other.waiting).length, 0);
+        }),
+      );
+      // a page that is loaded again is of the Safe that is shown
+      yield* page.goTo(other);
+      yield* opened(page)(Tx.submit({ to: bob }));
+      assert.strictEqual((yield* other.waiting).length, 1);
+    }),
+  );
+
   it.effect("has a transaction in its block once it is executed, on a node slow to say so", () =>
     Effect.gen(function* () {
       const asked = new Map<string, number>();
