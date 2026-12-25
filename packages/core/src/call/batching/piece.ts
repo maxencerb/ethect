@@ -10,8 +10,7 @@
  *
  * A piece that fails as a whole is halved, but where the node runs no call at that block: it says
  * the same of the piece, of the smallest call there is, and of one read alone. A piece of one call
- * is that call alone.
- * Every call ends with an outcome of its own: a piece never fails.
+ * is that call alone. Every call ends with an outcome of its own: a piece never fails.
  */
 import { Effect, Exit } from "effect";
 import { numberOf } from "../../internal/blockAt.ts";
