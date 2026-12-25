@@ -58,6 +58,19 @@ everyTransport("guides/transports: the program does not change", (it) => {
 });
 
 anvil("guides/transports", (it) => {
+  it.effect("height.ts: a node that is down is said, and the program goes on", () =>
+    Effect.gen(function* () {
+      const { height } = yield* programs<{ readonly height: typeof Call.blockNumber }>(
+        "guides/transports",
+        ["height.ts"],
+      );
+      assert.strictEqual(yield* height, yield* Eth.blockNumber());
+      const down = Transport.layer(local.pipe(Transport.http(FIRST)));
+      const said = yield* height.pipe(Effect.provide(down), yield* gateways(() => "away"));
+      assert.strictEqual<unknown>(said, "The node is away");
+    }),
+  );
+
   it.effect("node.ts: the second node answers when the first is away", () =>
     Effect.gen(function* () {
       const Node = yield* node;
