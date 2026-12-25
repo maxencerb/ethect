@@ -128,8 +128,8 @@ An `allow` that fails, or that takes more than ten seconds, refuses the client w
 
 ### Limits
 
-One client cannot take the place of the others. At a limit, its request is refused, or read later. Theirs go on. With the
-defaults, the relay holds about two gigabytes at the most, whoever comes.
+One client cannot take the place of the others. At a limit, its request is refused, or read later. Theirs go on. The
+messages that are here have no more characters than `size` and `unacknowledged` together: 300 million, by default.
 
 | `RelayServer.Limits` | Default | At the limit |
 | --- | --- | --- |
@@ -137,14 +137,17 @@ defaults, the relay holds about two gigabytes at the most, whoever comes.
 | `keptFor` | `"7 days"` | The message is forgotten, whatever time it asked for. |
 | `messagesPerTopic` | 100 | `-32000`, `MailboxFull` |
 | `size` | 200,000,000 characters | `-32000`, `MailboxFull`. One client may leave a twentieth of it, and each message counts for 1,000 more than its length. |
+| `unacknowledged` | 100,000,000 characters | A client that was given a message, and does not say that it read it, is let go with the code `1008`: the one that has had one for the longest time. See below. |
 | `sockets` | 10,000 | A client that comes is refused with the status 503, or the code `1013`. It may come back. |
+| `socketsPerClient` | 100 | The same, for one client. |
 | `topics` | 500,000 | `-32000`, `RelayFull`, for a topic that is new. Those there are go on. |
 | `topicsPerSocket` | 1,000 | `-32600`, `TopicLimitExceeded`. A client may have several sockets. |
 | `requestsPerSecond` | 50 | The socket is read more slowly. A long message and a list of topics count for more than one. |
 
 **When `size` is reached, room is made.** The oldest messages of topics that only one client ever named go first: nobody
 was there to read them. If that is not enough, a message for a side that is away is refused. A message for a side that is
-connected and reads passes all the same.
+connected and reads passes all the same, and counts for `unacknowledged` until that side says that it read it. A client
+that is let go comes back to what it had not read, if there is room for it by then.
 
 Four limits have no option:
 

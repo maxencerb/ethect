@@ -26,6 +26,7 @@ const connect = Effect.gen(function* () {
     size: 200_000_000,
     topics: 500_000,
     topicsPerSocket: 1000,
+    unacknowledged: 100_000_000,
   });
   const socket = Socket.make({
     reader: Effect.succeed({
@@ -103,7 +104,11 @@ describe("a client on its socket", () => {
       const { exchange, send, sent } = yield* connect;
       const room = topic();
       yield* send(request("irn_subscribe", { topic: room }));
-      const app = exchange.join("app", () => {});
+      const app = exchange.join(
+        "app",
+        () => {},
+        () => {},
+      );
       for (let count = 0; count < 60; count++) {
         exchange.publish(app, { topic: room, message: "a", tag: 1108 }, 300, 0);
       }
