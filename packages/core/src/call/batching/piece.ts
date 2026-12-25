@@ -8,8 +8,9 @@
  *    sends it (`direct` in `call/direct.ts`)
  * ```
  *
- * A piece that fails as a whole is halved, once the node ran the smallest call there is at that
- * block: a node that runs none is not asked for less. A piece of one call is that call alone.
+ * A piece that fails as a whole is halved, but where the node runs no call at that block: it says
+ * the same of the piece, of the smallest call there is, and of one read alone. A piece of one call
+ * is that call alone.
  * Every call ends with an outcome of its own: a piece never fails.
  */
 import { Effect, Exit } from "effect";
@@ -18,7 +19,7 @@ import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as Transport from "../../transport/service.ts";
 import { direct } from "../direct.ts";
 import type { Request } from "../Reader.ts";
-import { aggregateOf, refusalAt, unreached } from "./aggregate.ts";
+import { aggregateOf, type Failure, refusalAt, unreached } from "./aggregate.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
 import type { Outcome } from "./outcome.ts";
@@ -37,6 +38,21 @@ const NUMBER = { _tag: "blockNumber" } as const;
  */
 const isPinnable = (block: BlockId.BlockId): block is "latest" | "safe" | "finalized" =>
   block === "latest" || block === "safe" || block === "finalized";
+
+/**
+ * Whether two refusals say the same. A word with a digit in it is left out: it is a number, a hash
+ * or the id of that one request.
+ */
+const alike = (one: Failure, other: Failure) => {
+  const said = ({ message }: Failure) => message.replace(/\S*\d\S*/g, "");
+  return said(one) === said(other);
+};
+
+/**
+ * What a node is known to run at a block where a piece failed: any small call, the reads and not
+ * the aggregator's own call, or nothing that can be told.
+ */
+type Runs = "any" | "reads" | "untold";
 
 /** Every call of a piece failed with the one failure of its request. */
 const lost = (requests: Requests, error: Transport.Error): Outcomes =>
@@ -70,29 +86,59 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
     );
   };
 
-  /** Each half of a piece, at a block the node runs calls at. */
-  const halved = (requests: Requests, block: BlockId.BlockId): Outcomes => {
+  /** Each half of a piece. `runs`: whether the node runs smaller calls at that block. */
+  const halved = (requests: Requests, block: BlockId.BlockId, runs: boolean): Outcomes => {
     const middle = Math.ceil(requests.length / 2);
     return Effect.map(
       Effect.forEach(
         [requests.slice(0, middle), requests.slice(middle)],
-        (half) => piece(half, block, true),
+        (half) => piece(half, block, runs),
         { concurrency: "unbounded" },
       ),
       (halves) => halves.flat(),
     );
   };
 
-  /** `less`, asked where the node runs a call at all: else every call has what it says of one. */
-  const unlessRefused = (requests: Requests, block: BlockId.BlockId, less: Outcomes): Outcomes =>
-    Effect.flatMap(refusalAt(address, block), (refusal) =>
-      refusal === undefined ? less : lost(requests, refusal),
-    );
+  /**
+   * `less`, asked after a piece failed with `error`, but where the node runs nothing at that block:
+   * then every call has what it says of one. One refusal is no proof. A key may read contracts and
+   * not the aggregator, and a node of several may be a block late: the smallest call has to be
+   * refused as the piece was, and then a read alone as that call was.
+   */
+  const unlessRefused = (
+    requests: Requests,
+    block: BlockId.BlockId,
+    error: Failure | undefined,
+    less: (runs: Runs) => Outcomes,
+  ): Outcomes =>
+    Effect.flatMap(refusalAt(address, block), (refusal) => {
+      if (refusal === undefined) return less("any");
+      if (unreached(refusal)) return lost(requests, refusal);
+      if (error !== undefined && !alike(error, refusal)) return less("untold");
+      // a value of the chain has a method of its own, which such a node may answer
+      const read = requests.find(({ state }) => state === undefined) ?? requests[0]!;
+      return Effect.matchEffect(direct.call({ ...read, block }), {
+        onSuccess: () => less("reads"),
+        onFailure: (refused) => {
+          if (refused._tag === "RevertUnknown") return less("reads");
+          return unreached(refused) || alike(refusal, refused)
+            ? lost(requests, refused)
+            : less("untold");
+        },
+      });
+    });
 
-  /** A piece that failed as a whole, in halves. `runs`: the node ran a call at this block. */
-  const smaller = (requests: Requests, block: BlockId.BlockId, runs: boolean): Outcomes =>
+  /** A piece that failed as a whole, in halves. `runs`: the node runs smaller calls there. */
+  const smaller = (
+    requests: Requests,
+    block: BlockId.BlockId,
+    error: Failure,
+    runs: boolean,
+  ): Outcomes =>
     Effect.flatMap(pinned(block), (at) =>
-      runs ? halved(requests, at) : unlessRefused(requests, at, halved(requests, at)),
+      runs
+        ? halved(requests, at, true)
+        : unlessRefused(requests, at, error, (found) => halved(requests, at, found !== "untold")),
     );
 
   /**
@@ -106,17 +152,14 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
         onFailure: (error) =>
           unreached(error)
             ? lost(requests, error)
-            : unlessRefused(
-                requests,
-                at,
-                Effect.suspend(() => {
-                  memory.overrides = false;
-                  return alone(requests, at);
-                }),
-              ),
+            : // the piece may have failed for the override: it says nothing of the block
+              unlessRefused(requests, at, undefined, (runs) => {
+                if (runs === "any") memory.overrides = false;
+                return alone(requests, at);
+              }),
         onSuccess: (outcomes) => {
           memory.overrides = outcomes !== undefined;
-          return memory.overrides ? halved(requests, at) : alone(requests, at);
+          return memory.overrides ? halved(requests, at, true) : alone(requests, at);
         },
       }),
     );
@@ -131,7 +174,7 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
               ? lost(requests, error)
               : memory.overrides === undefined
                 ? untold(requests, block)
-                : smaller(requests, block, runs),
+                : smaller(requests, block, error, runs),
           onSuccess: (outcomes) => {
             memory.overrides = outcomes !== undefined;
             return outcomes === undefined ? alone(requests, block) : Effect.succeed(outcomes);
@@ -142,7 +185,7 @@ export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece 
   const deployed = (requests: Requests, block: BlockId.BlockId, runs: boolean): Outcomes =>
     Effect.matchEffect(ask(requests, block, false), {
       onFailure: (error) =>
-        unreached(error) ? lost(requests, error) : smaller(requests, block, runs),
+        unreached(error) ? lost(requests, error) : smaller(requests, block, error, runs),
       onSuccess: (outcomes) => {
         if (outcomes !== undefined) return Effect.succeed(outcomes);
         Memory.missed(memory, block);

@@ -58,7 +58,10 @@ export interface Options {
   /** What the contracts answer. By default, the last word of the calldata. */
   readonly contract?: (call: Asked) => Answer;
   /** Runs before every request is answered: where a test holds a request, or fails it. */
-  readonly before?: (method: string) => Effect.Effect<void, Transport.Error>;
+  readonly before?: (
+    method: string,
+    params: ReadonlyArray<unknown>,
+  ) => Effect.Effect<void, Transport.Error>;
 }
 
 /** An address whose every function returns the number of the block it is called at. */
@@ -238,7 +241,7 @@ export const make = (options: Options = {}) => {
       Effect.gen(function* () {
         const given = params as ReadonlyArray<unknown>;
         requests.push({ method, params: given });
-        yield* options.before?.(method) ?? Effect.void;
+        yield* options.before?.(method, given) ?? Effect.void;
         const answer = method === "eth_call" ? call(given) : served(method, given);
         if (options.moving) chain.mine();
         return yield* answer instanceof RpcError.RpcError
