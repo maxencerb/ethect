@@ -179,8 +179,7 @@ export const payAgain = (
   invoice: string,
   usdc: Address.Address,
   shop: Address.Address,
-) =>
-  Effect.andThen(Tx.forget(`invoice-${invoice}`), pay(invoice, usdc, shop));
+) => Effect.andThen(Tx.forget(`invoice-${invoice}`), pay(invoice, usdc, shop));
 ```
 
 | Under the key | What it does |
