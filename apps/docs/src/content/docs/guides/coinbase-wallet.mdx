@@ -20,6 +20,7 @@ The passkey wallet comes after the wallets of the browser, in the same list:
 
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Tx, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -38,6 +39,7 @@ export const App = Connection.page({
   // the account and the payments are there after a reload
   Layer.provide(Wallets.storage),
   Layer.merge(Tx.Once.page),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

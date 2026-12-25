@@ -19,6 +19,7 @@ those of the page:
 
 ```ts title="test-wallets.ts"
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
@@ -41,6 +42,7 @@ const wallets = Effect.gen(function* () {
 wallets.pipe(
   Effect.scoped,
   Effect.provide(Transport.layer(anvil)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runFork,
 );
 ```
@@ -105,13 +107,14 @@ createRoot(document.getElementById("root")!).render(<Shop />);
 ```
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
 export const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),
   Transport.layer(import.meta.env.DEV ? anvil : mainnet),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 </Files>
 

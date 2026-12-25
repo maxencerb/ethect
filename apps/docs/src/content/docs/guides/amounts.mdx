@@ -128,6 +128,7 @@ export const worth = (owner: Address.Address) =>
 
 ```ts title="main.ts"
 import { BigDecimal, Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { worth } from "./worth.ts";
@@ -136,6 +137,7 @@ const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 const dollars = await worth(OWNER).pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 console.log(BigDecimal.format(BigDecimal.round(dollars, { scale: 2 })));
@@ -145,6 +147,7 @@ console.log(BigDecimal.format(BigDecimal.round(dollars, { scale: 2 })));
 
 ```ts title="send.ts"
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
@@ -152,7 +155,7 @@ import { pay } from "./pay.ts";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const to = yield* Address.make(yield* Config.String("RECIPIENT"));

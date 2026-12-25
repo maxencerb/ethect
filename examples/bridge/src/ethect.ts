@@ -1,4 +1,5 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Chain, Connection, Transport, Wallets } from "@ethect/core";
 import { ethereum, l2 } from "./chains.ts";
 
@@ -10,7 +11,7 @@ const at = (chain: Chain.Chain, url: string | undefined) =>
 const Network = Transport.chains([
   at(ethereum, import.meta.env["VITE_ETHEREUM_RPC_URL"]),
   at(l2, import.meta.env["VITE_L2_RPC_URL"]),
-]);
+]).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
  * The wallets that are installed, and the signer of the one that is connected. A cookie remembers it

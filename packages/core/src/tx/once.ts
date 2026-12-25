@@ -6,20 +6,24 @@
  * there is, under the key         then
  *   nothing                       it is claimed, then the signer is asked: once/kept.ts
  *     a wallet                    "Asked" is there until it answers, and what it gives is written in
- *                                 its place, before the wait
+ *                                 its place, before the wait. What has a name before it leaves, a
+ *                                 batch, an operation or a transaction of a Safe, is there by then
  *     a key of the program        "Unsigned" is there until it signs. What it signed is written in its
  *                                 place, and leaves only then
- *     refused: nothing was sent   what is there is removed
+ *     refused: nothing was sent   what is there is removed. So it is when this is interrupted before the
+ *                                 signer said that it asks somebody, or that something leaves
  *     the signer did not say      what is there stays
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
  *                                 the node has them not, are sent again
  *     of other calls              → TxUnsupported OtherCalls
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
- *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With a batch
- *   these                         in it, the wallet is asked what became of that
+ *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
+ *   these                         to leave in it, that is waited for
  *
- * the wait gives the receipts     what is there stays: asked again, the same receipts
+ * the wait gives the receipts     what is there stays: asked again, the same receipts. A wallet may
+ *                                 forget its batch, or another one be connected: the transactions of
+ *                                 a handle are written beside it, and the node gives them then
  *   nothing of it was made        → TxReverted, TxDropped. It is removed
  *   anything else                 it stays
  *
@@ -37,7 +41,7 @@ import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
-import { leaves } from "../internal/limit.ts";
+import { isOurs, type Left, leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
@@ -58,7 +62,7 @@ import { Options } from "./options.ts";
 import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
-import type { Failure, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
+import type { Failure, Handle, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
@@ -80,6 +84,8 @@ interface Sent {
   readonly pending: Pending;
   /** Its bytes, when they may not have left. */
   readonly raw?: Hex.Hex | undefined;
+  /** The transactions its receipts were of, when it is a handle that gave some. */
+  readonly mined?: ReadonlyArray<Hash.Hash> | undefined;
 }
 
 /** What is left of a time limit that begins here, each time it is asked. */
@@ -153,7 +159,7 @@ const read = (
   return Effect.succeed({
     text,
     pending: kept.sent,
-    raw: kept._tag === "Sent" ? kept.raw : undefined,
+    ...(kept._tag === "Sent" && { raw: kept.raw, mined: kept.mined }),
   });
 };
 
@@ -212,10 +218,25 @@ const asking = Effect.fnUntraced(function* (
     restore,
     Effect.onError(() => free),
   );
-  if (!signsHere && step.atomic && step.calls.length > 1) {
+  /** Whether somebody was asked, or something may have left. */
+  let isAsked = false;
+  /** Whether this was cut before that. What still runs of it, in a fiber of its own, asks nobody. */
+  let isCut = false;
+  /** A handle is there before what it names leaves: a program that stops finds it again. */
+  const name = (sent: Handle) => later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+  const keeps = (sent: Left) =>
+    Effect.andThen(
+      typeof sent === "string" || sent._tag !== "Handle" ? Effect.void : name(sent),
+      Effect.suspend(() => {
+        if (isCut) return Effect.interrupt;
+        isAsked = sent !== "nothing";
+        return Effect.void;
+      }),
+    );
+  // a signer of a program names nothing: it was given the id of the batch
+  if (!signsHere && step.atomic && step.calls.length > 1 && !isOurs(yield* Sender)) {
     const { from, chainId } = step;
-    const sent: Pending = { _tag: "Handle", kind: "eip5792", id, from, chainId };
-    yield* later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+    yield* name({ _tag: "Handle", kind: "eip5792", id, from, chainId });
   }
 
   /** The last transaction that was signed, and is there with its bytes. */
@@ -236,7 +257,7 @@ const asking = Effect.fnUntraced(function* (
   const submitted = submit(step, {
     ...options,
     id,
-    ...(signsHere && { onSigned }),
+    ...(signsHere ? { onSigned } : { keeps }),
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
@@ -245,6 +266,12 @@ const asking = Effect.fnUntraced(function* (
       if (error._tag === "TxPartial" || error._tag === "Overtaken") return Effect.void;
       if (error._tag !== "TxLost") return later(key, Effect.as(put(undefined), true));
       return error.pending === undefined ? Effect.void : write(error.pending);
+    }),
+    // a page that is left, or a component that is taken away, before the wallet was asked
+    Effect.onError((cause) => {
+      if (signsHere || isAsked || Cause.hasFails(cause)) return Effect.void;
+      isCut = true;
+      return free;
     }),
   );
   return { text: there.at(-1)!, pending };
@@ -387,10 +414,20 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
   const left = yield* leftOf(timeout);
   const contents = yield* Kept.contentsOf(calls);
   const sent = yield* alone(once, { ...options, left, contents }, input);
-  const { pending, text } = sent;
-  const waiting = onChain(pending.chainId, `What was sent for "${key}"`, "wait for it").pipe(
+  const { mined, pending, text } = sent;
+  const { from, chainId } = pending;
+  const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
     Effect.andThen(again(sent)),
     Effect.andThen(settled(pending, { calls }, options)),
+    Effect.catchTag("TxLost", (lost) =>
+      mined === undefined || lost.reason._tag !== "UnknownBatch"
+        ? Effect.fail(lost)
+        : // its signer knows nothing of it any more, and it gave receipts before: the node has them
+          Effect.mapError(
+            settled({ _tag: "Transactions", hashes: mined, from, chainId }, { calls }, options),
+            () => lost,
+          ),
+    ),
   );
   const receipts: ReadonlyArray<Receipt.Receipt> = yield* limited(
     waiting,
@@ -422,6 +459,12 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
         : Effect.void,
     ),
   );
+  if (pending._tag === "Handle") {
+    // the receipt of an operation is a part of one of its bundler: its signer alone tells which
+    const hashes = pending.signed ? undefined : receipts.map((one) => one.transactionHash);
+    const known = Kept.toJson({ _tag: "Sent", calls: contents, sent: pending, mined: hashes });
+    if (known !== text) yield* later(key, Effect.as(once.swap(key, text, known), true));
+  }
   return isCalls(input) ? receipts : receipts[0];
 }) as never;
 

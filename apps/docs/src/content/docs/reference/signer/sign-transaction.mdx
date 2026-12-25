@@ -15,13 +15,14 @@ second one [`fields: { nonce: first.nonce + 1 }`](#several-in-a-row).
 
 ```ts
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const TO = Address.makeUnsafe("0x…"); // who is paid
 

@@ -204,11 +204,11 @@ export const sender = (
               const { chainId } = transaction;
               yield* onSigned({ raw, hash: signed, nonce, from: address, chainId });
             }
+            const leaving = limit && goes!({ hash: signed, nonce, content });
+            if (limit?.keeps) yield* limit.keeps(leaving!);
             // The limit is asked last: saving the bytes may outlast it, and then they do not leave.
             // Both hear of it at once: what one of them does not know of never left.
-            if (limit?.leaves(goes!({ hash: signed, nonce, content })) === false) {
-              return yield* Effect.interrupt;
-            }
+            if (limit?.leaves(leaving!) === false) return yield* Effect.interrupt;
             left(kept(signed, raw, false, 0), limit !== undefined);
             const { hash, doubt } = yield* deliver({ hash: signed, raw, from: address, nonce });
             const now = yield* Now.now;

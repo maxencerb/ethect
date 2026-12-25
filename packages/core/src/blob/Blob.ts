@@ -11,6 +11,7 @@
  * somewhere else.
  */
 import { Effect, type Layer, Result, type Scope } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { ask } from "../internal/ask.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -104,12 +105,13 @@ export const detach = (
  * 30 seconds to be answered. The node is trusted for what is in the blobs: {@link checked}.
  *
  * ```text
- * service   none: it asks with the `fetch` of the platform
+ * service   HttpClient
  * HTTP      GET /eth/v1/beacon/genesis, GET /eth/v1/config/spec: together, once
  *           GET /eth/v1/beacon/blobs/{slot}?versioned_hashes={hash}: one for each blob
  * ```
  */
-export const beacon = (url: Transport.Url): Layer.Layer<Source> => beaconOf(url);
+export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClient.HttpClient> =>
+  beaconOf(url);
 
 /**
  * A source whose blobs are compared with the names they were asked by: another blob is an

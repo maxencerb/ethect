@@ -9,6 +9,7 @@ A stream of the header of each block added to the chain, pushed by the node as i
 
 ```ts
 import { Effect, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -23,6 +24,7 @@ const numbers = await program.pipe(
   Effect.provide(
     Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
   ),
+  Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
 // [3n, 4n, 5n]

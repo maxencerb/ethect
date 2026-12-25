@@ -19,7 +19,8 @@ into it, and it can be a member of another one.
 ## Usage
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -31,7 +32,7 @@ const Base = Transport.layer(
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const block = await Call.blockNumber.pipe(
   Effect.provide(Base),
@@ -110,6 +111,8 @@ Each member comes with its weight. A request goes to a member drawn at random: o
 3 is asked three times as often as one of weight 1.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -124,7 +127,9 @@ const shared = Transport.weighted(
   { cooldown: "1 minute" },
 );
 
-const Mainnet = Transport.layer(mainnet.pipe(shared));
+const Mainnet = Transport.layer(mainnet.pipe(shared)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 When the member drawn fails, the others are asked in the order of the list. The options are
@@ -142,6 +147,8 @@ those of `fallback`: [`while` and `cooldown`](#options-optional).
 Each request goes where `route` sends it. The members come built, in the order of the list.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { optimism } from "@ethect/core/chains";
 
@@ -158,7 +165,7 @@ const Optimism = Transport.layer(
           : mine.request(request),
     ),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A `Transport.Request` is the request as it goes: `{ method, params }`. A `Transport.Member`
@@ -194,6 +201,8 @@ const fastest = Transport.routed(
 A merged transport is a member like any other.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -211,7 +220,7 @@ const Base = Transport.layer(
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 The inner one fails with its last failure once each of its members failed, and the outer one
@@ -223,6 +232,9 @@ A merged transport can push when one of its members can. A subscription is held 
 at a time, whatever the strategy:
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -234,6 +246,11 @@ const Mainnet = Transport.layer(
       Transport.webSocket("wss://rpc.example.com/ws"),
     ]),
   ),
+).pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
 );
 // Layer<Transport | Subscriptions, Transport.UnknownChain>
 ```

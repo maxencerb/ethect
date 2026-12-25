@@ -29,6 +29,7 @@
  * ```
  */
 import { Deferred, Effect, Equal, Option, Predicate, Schema, type Scope, Semaphore } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Emitter } from "../internal/emitter.ts";
 import { passedOn } from "../internal/rejection.ts";
@@ -37,7 +38,7 @@ import type * as Address from "../primitives/Address.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import { fetching, over } from "../transport/http.ts";
+import { over } from "../transport/http.ts";
 import type { Params } from "../transport/jsonRpc.ts";
 import * as Made from "../transport/made.ts";
 import { Transport } from "../transport/service.ts";
@@ -220,12 +221,12 @@ export const make = Effect.fnUntraced(function* (options: {
     readonly cancel: Effect.Effect<void>;
   },
   never,
-  KeyValueStore | Scope.Scope
+  HttpClient.HttpClient | KeyValueStore | Scope.Scope
 > {
   const { windows } = options;
   const { emit, provider } = yield* Made.make((method, params) => answer({ method, params }));
   const kept = yield* keeping(options.key, none(options.first), told(emit));
-  const post = yield* fetching;
+  const context = yield* Effect.context<HttpClient.HttpClient>();
   const oneHandshake = Semaphore.makeUnsafe(1).withPermits(1);
 
   const connecting = new Set<Connecting>();
@@ -426,7 +427,8 @@ export const make = Effect.fnUntraced(function* (options: {
       return Effect.fail(internal(`The wallet named no node for the chain ${chain}`));
     }
     return Transport.use((transport) => transport.request(method, params as Params)).pipe(
-      Effect.provide(over(url, {}, Effect.succeed(post), undefined)),
+      Effect.provide(over(url, {}, undefined)),
+      Effect.provideContext(context),
       Effect.mapError(passedOn),
     );
   };

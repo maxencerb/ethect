@@ -178,7 +178,7 @@ const README_LEFT_OUT: Readonly<Record<string, ReadonlyArray<string>>> = {
   "README.md": [
     `import { NodeServices } from "@effect/platform-node";`,
     `import { assert, layer } from "@effect/vitest";`,
-    `import { Config, Layer, ManagedRuntime, Semaphore, Stream } from "effect";`,
+    `import { Config, ManagedRuntime, Semaphore, Stream } from "effect";`,
     `import { Otlp } from "effect/observability";`,
     `import { Connection, Delegation, Transport, Wallets } from "@ethect/core";`,
     `import { Eth } from "@ethect/core/rpc";`,

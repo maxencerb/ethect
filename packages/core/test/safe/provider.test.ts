@@ -587,6 +587,35 @@ describe("the provider of a Safe", () => {
       }),
     );
 
+    it.effect("by the id the app chose: who gave up before the owner answered has no other", () =>
+      Effect.gen(function* () {
+        const { asked, page, request } = yield* opened({
+          getTxBySafeTxHash: () => details("SUCCESS", HASH),
+        });
+        const status = (id: string) => request("wallet_getCallsStatus", id);
+        const prompted = (id: string) =>
+          Effect.tap(
+            Effect.forkChild(Effect.exit(request("wallet_sendCalls", batch({ id })))),
+            () => turn,
+          );
+        const signed = Hash.keccak256Utf8("a batch the owner signs");
+        const refused = Hash.keccak256Utf8("a batch the owner refuses");
+
+        const first = yield* prompted(signed);
+        const open = { ...known, id: signed, status: 100, receipts: [] };
+        assert.deepStrictEqual(yield* status(signed), open);
+        page.answer("sendTransactions", { safeTxHash: ID });
+        yield* Fiber.join(first);
+        assert.deepInclude((yield* status(signed)) as object, { id: signed, status: 200 });
+        assert.deepStrictEqual(asked("getTxBySafeTxHash"), [{ safeTxHash: ID }]);
+
+        const second = yield* prompted(refused);
+        page.refuse("sendTransactions", REJECTED);
+        yield* Fiber.join(second);
+        assert.strictEqual((yield* Effect.flip(status(refused))).code, 5730);
+      }),
+    );
+
     it.effect("and knows no id that is no hash", () =>
       Effect.gen(function* () {
         const { page, request } = yield* opened();

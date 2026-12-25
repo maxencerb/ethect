@@ -72,12 +72,15 @@ export const pay = (network: Network, to: Address.Address, typed: string) => {
 `Transport.chains` takes a node for each chain. A chain alone asks its public node:
 
 ```ts title="balances.ts"
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { balance } from "./balance.ts";
 
-const Nodes = Transport.chains([mainnet, base]);
+const Nodes = Transport.chains([mainnet, base]).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // vitalik.eth
 const owner = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
@@ -93,6 +96,7 @@ To send, add who signs. Name each variable after its chain:
 
 ```ts title="send.ts"
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
@@ -103,7 +107,7 @@ const Script = Layer.merge(
     mainnet.pipe(Transport.httpFromEnv("ETHEREUM_RPC_URL")),
     base.pipe(Transport.httpFromEnv("BASE_RPC_URL")),
   ]),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const network = yield* Config.Literals(["ethereum", "base"], "NETWORK");

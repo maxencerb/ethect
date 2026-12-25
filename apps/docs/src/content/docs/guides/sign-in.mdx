@@ -112,6 +112,7 @@ visitor in to yours, under an account that somebody else holds:
 <Files>
 ```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 import { accountOf, close } from "./cookies";
@@ -120,7 +121,9 @@ import { chain, site } from "./site";
 
 // Built once, for the life of the server: the nonces are kept in it.
 const runtime = ManagedRuntime.make(
-  Layer.merge(Siwe.Nonces.memory(), Transport.layer(chain)),
+  Layer.merge(Siwe.Nonces.memory(), Transport.layer(chain)).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  ),
 );
 
 export const handle = async (request: Request): Promise<Response> => {

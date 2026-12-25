@@ -21,6 +21,7 @@ anything is on chain. The name of each layer says whose server it is.
 
 ```ts
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
 
 // What is proposed here is what the owners see in Safe{Wallet}.
@@ -32,7 +33,7 @@ const Queue = Layer.unwrap(
       origin: { name: "Payroll", url: "https://example.com" },
     }),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 The module also has these:
@@ -48,7 +49,7 @@ The module also has these:
 
 ## hosted
 
-- **Type:** `(options?: SafeQueue.HostedOptions) => Layer<SafeQueue>`
+- **Type:** `(options?: SafeQueue.HostedOptions) => Layer<SafeQueue, never, HttpClient>`
 
 The service of Safe\{Wallet}, for every chain it serves. **Safe sees each proposal and each signature**,
 and so does anybody who asks the service for this Safe. It is asked nothing until a transaction is
@@ -70,7 +71,7 @@ proposed or looked for.
 
 ## at
 
-- **Type:** `(url: string | Redacted<string>, options?: SafeQueue.AtOptions) => Layer<SafeQueue>`
+- **Type:** `(url: string | Redacted<string>, options?: SafeQueue.AtOptions) => Layer<SafeQueue, never, HttpClient>`
 
 A [Safe Queue Service](https://docs.safe.global/core-api/safe-queue-service-overview) that you run, or a
 route of your server in front of Safe's. **Whoever runs it sees each proposal.** Safe\{Wallet} shows the
@@ -78,6 +79,7 @@ owners only what its own service has.
 
 ```ts
 import { Config, Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
 
 const Queue = Layer.unwrap(
@@ -88,7 +90,7 @@ const Queue = Layer.unwrap(
       },
     }),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ethect adds `/api/v1/…` to the URL. In a page, `/safe` is an address of the site. Elsewhere it has to be

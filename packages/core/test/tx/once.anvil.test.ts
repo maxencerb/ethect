@@ -1,12 +1,15 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { Address, Tx } from "../../src/index.ts";
+import { Address, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { TestBundler } from "../../src/testing.ts";
+import { Safe, SafeQueue } from "../../src/safe.ts";
+import { TestBundler, TestWallet } from "../../src/testing.ts";
 import { funded, Mine, setup } from "../erc4337/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
+import * as Safes from "../harness/safes.ts";
+import { alice, nobody, signerOf } from "../safe/owners.ts";
 import { Alice, carol } from "../signer/local/kit.ts";
 import { quickly } from "./kit.ts";
 
@@ -97,5 +100,50 @@ anvil("Tx.sendOnce from a smart account", (it) => {
           assert.strictEqual(yield* Eth.getBalance(fickle), before + 1n);
         }).pipe(Effect.provide(Mine()));
       }).pipe(Effect.provide(Layer.merge(TestBundler.layer({ manual: true }), Stored))),
+  );
+});
+
+anvil("Tx.sendOnce of what gave its receipts, whose signer does not know it", (it) => {
+  const several = [
+    { to: nobody, value: 3n },
+    { to: nobody, value: 4n },
+  ];
+  const payAll = Tx.sendOnce(several, { key }).pipe(quickly);
+  const wallet = Effect.map(
+    TestWallet.make({ accounts: [alice.address], atomic: "supported" }),
+    ({ provider }) => Signer.wallet(provider),
+  );
+
+  it.effect("a wallet that forgot its batch: the same receipts, and no money", () =>
+    Effect.gen(function* () {
+      const paid = yield* Effect.provide(payAll, yield* wallet);
+      // it was installed again
+      const forgetful = yield* wallet;
+      assert.deepStrictEqual(yield* Effect.provide(payAll, forgetful), paid);
+      assert.strictEqual(yield* Eth.getBalance(nobody), 7n);
+    }).pipe(Effect.scoped, Effect.provide(Stored)),
+  );
+
+  it.effect("a Safe paid, and its owner is connected as themselves: the same receipts", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: [alice.address] });
+      const owner = signerOf(alice);
+      const paid = yield* Effect.provide(payAll, Layer.provide(Safe.signer(safe), owner));
+      assert.deepStrictEqual(yield* Effect.provide(payAll, owner), paid);
+      assert.strictEqual(yield* Eth.getBalance(nobody), 7n);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Stored, SafeQueue.memory))),
+  );
+
+  it.effect("the node has not its transaction any more: what the signer says stays", () =>
+    Effect.gen(function* () {
+      const node = yield* Anvil.snapshot();
+      yield* Effect.provide(payAll, yield* wallet);
+      yield* Anvil.revert(node);
+      const lost = yield* Effect.flip(
+        Effect.provide(Tx.sendOnce(several, { key, timeout: "500 millis" }), yield* wallet),
+      );
+      if (lost._tag !== "TxLost") return assert.fail(`${lost._tag}: ${lost.message}`);
+      assert.strictEqual(lost.pending?._tag, "Handle");
+    }).pipe(Effect.scoped, Effect.provide(Stored)),
   );
 });

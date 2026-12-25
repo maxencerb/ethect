@@ -14,11 +14,15 @@ Names are kept on Ethereum, whatever the chain of your app. So they have a node 
 
 ```ts title="names.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-export const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
+export const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 ## 2. Write the program
@@ -92,6 +96,7 @@ moment:
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -99,6 +104,7 @@ import { Ens } from "@ethect/core/ens";
 const App = Ens.layer().pipe(
   Layer.provide(Transport.fromChains(mainnet)),
   Layer.provideMerge(Transport.chains([mainnet, base])),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

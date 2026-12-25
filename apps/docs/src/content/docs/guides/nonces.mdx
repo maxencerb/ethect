@@ -59,6 +59,7 @@ export const payAll = (payouts: ReadonlyArray<Payout>) =>
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { payAll } from "./pay-all.ts";
@@ -67,7 +68,7 @@ import { payouts } from "./payouts.ts";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const lines = await payAll(payouts).pipe(
   Effect.provide(Script),

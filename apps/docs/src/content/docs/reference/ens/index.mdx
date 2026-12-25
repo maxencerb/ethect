@@ -48,11 +48,15 @@ that finds nothing gives `Option.none`, which is no failure.
 
 ```ts
 import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const program = Effect.gen(function* () {
   const address = yield* Ens.address("vitalik.eth");
@@ -75,6 +79,7 @@ A record is changed by a transaction on Ethereum, signed by an account that mana
 
 ```ts
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -82,7 +87,10 @@ import { Ens } from "@ethect/core/ens";
 const App = Layer.merge(
   Ens.layer(),
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
-).pipe(Layer.provideMerge(Transport.layer(mainnet)));
+).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const receipt = await Effect.gen(function* () {
   const records = yield* Ens.records("alice.eth");
@@ -198,7 +206,7 @@ sent:
 | --- | --- |
 | the address of the contract that asks | the URL of your node |
 | the call that contract wants answered: it holds the name, and the record asked for | your account, unless it is the address being looked up |
-| what an HTTP request always carries: your IP address, and what a [`fetch` you gave](/reference/transport/http/#a-fetch-of-your-own) adds to every request | a cookie, or a trace header |
+| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, or a trace header |
 
 The request is a `GET` of the gateway's URL with `{sender}` and `{data}` replaced, or a `POST`
 of `{ "data", "sender" }` as JSON when the URL has no `{data}`.
@@ -234,6 +242,7 @@ And it is bounded:
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -241,6 +250,7 @@ import { Ens } from "@ethect/core/ens";
 // the gateway of *.base.eth, and no other
 const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
   Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

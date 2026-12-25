@@ -18,6 +18,7 @@ there is a session or a code to listen to, and the tabs of a browser share it.
 
 ```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
+import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -41,7 +42,10 @@ const WalletConnectLive = WalletConnect.layer({
     icons: [],
   },
   chains: [mainnet, base],
-}).pipe(Layer.provide(Wallets.storage));
+}).pipe(
+  Layer.provide(Wallets.storage),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 
 // Built once, and open for the life of the page: a session works for as long.
 const runtime = ManagedRuntime.make(WalletConnectLive);
@@ -76,7 +80,7 @@ No project id and no phone yet? [Run your own relay](/walletconnect/guides/relay
 
 WalletConnect on Reown's relay. Existing wallets are all on that one.
 
-- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore>`
+- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor>`
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -88,17 +92,15 @@ WalletConnect on Reown's relay. Existing wallets are all on that one.
 | `sessionProperties` | `Record<string, string>`, optional | | [Extra facts](/walletconnect/connect/#tell-the-wallet-more), told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
 
-It needs one service:
+It needs two services:
 
 | Service | In a browser | On Node |
 | --- | --- | --- |
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | [`KeyValueStore.layerFileSystem(directory)`](#on-node) |
+| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal` | the same |
 
 It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
 [`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire.
-
-The socket is the `WebSocket` of the platform, or what
-[`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) opens.
 
 ### On Node
 
@@ -112,6 +114,7 @@ npm install @effect/platform-node
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -130,7 +133,10 @@ const WalletConnectLive = WalletConnect.layer({
     icons: [],
   },
   chains: [mainnet],
-}).pipe(Layer.provide(Sessions));
+}).pipe(
+  Layer.provide(Sessions),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 ```
 
 Whoever reads that directory can use the sessions: keep it out of your repository.
@@ -157,6 +163,7 @@ It takes the options of [`layer`](#layer), and no `projectId`.
 
 ```ts
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -170,6 +177,7 @@ const metadata = {
 
 const App = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
   Layer.provide(Relay.acrossTabs(Relay.webSocket("wss://relay.example.com"))),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
 

@@ -125,6 +125,7 @@ too.
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Hash, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeQueue } from "@ethect/core/safe";
@@ -136,7 +137,7 @@ const Owner = Layer.mergeAll(
   Signer.privateKeyFromEnv("PRIVATE_KEY"), // of one owner
   SafeQueue.hosted(),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const [command, ...args] = process.argv.slice(2);
 
@@ -184,6 +185,7 @@ export const Folder = SafeQueue.stored.pipe(
 ```
 ```ts title="new-safe.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -204,7 +206,7 @@ const program = Effect.gen(function* () {
 const Node = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 console.log(await program.pipe(Effect.provide(Node), Effect.runPromise));
 ```
 </Files>
@@ -258,6 +260,7 @@ a page, the owner is [the connected wallet](/reference/safe/signer/#in-a-page).
 
 ```ts title="pay.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, type Call, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
@@ -265,6 +268,7 @@ export const Treasury = (safe: Address.Address) =>
   Safe.signer(safe).pipe(
     Layer.provide(Signer.privateKeyFromEnv("PRIVATE_KEY")),
     Layer.provideMerge(SafeQueue.hosted()),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 export const pay = (safe: Address.Address, call: Call.Call<unknown, unknown>) =>
@@ -279,13 +283,14 @@ export const pay = (safe: Address.Address, call: Call.Call<unknown, unknown>) =>
 
 ```ts
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
 
 const Queue = Layer.unwrap(
   Effect.map(Config.Redacted("SAFE_API_KEY"), (apiKey) =>
     SafeQueue.hosted({ apiKey }),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 **Nobody else sees it.** Safe's service shows a proposal to anyone who asks. Keep them in

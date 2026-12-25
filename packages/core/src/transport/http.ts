@@ -1,9 +1,17 @@
-import { Clock, Duration, Effect, Exit, Layer, Option, Redacted, type Tracer } from "effect";
-import type * as Fiber from "effect/Fiber";
+import { Clock, Duration, Effect, Exit, Layer, Redacted } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { type Answered, asking, inSpan, leadsTo, notFollowed } from "../internal/fetch.ts";
-import type * as Chain from "../chain/Chain.ts";
+import {
+  type Answered,
+  asking,
+  inSpan,
+  notFollowed,
+  requestOf,
+  type Told,
+} from "../internal/client.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
@@ -23,8 +31,8 @@ const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GM
  * The wait a `Retry-After` header asks for: a number of seconds, in digits, or the date it ends.
  * Nothing when there is none, or when it is anything else.
  */
-const retryAfter = (header: string | null | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
-  if (header === null || header === undefined) return Effect.succeed({});
+const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
+  if (header === undefined) return Effect.succeed({});
   if (/^\d{1,10}$/.test(header)) {
     return Effect.succeed({ retryAfter: Duration.seconds(Number(header)) });
   }
@@ -35,45 +43,8 @@ const retryAfter = (header: string | null | undefined): Effect.Effect<Pick<Http,
   }));
 };
 
-/** A body on its way to the node, with every header it goes with. */
-export interface Posting {
-  readonly body: string;
-  /** By name, in lower case. */
-  readonly headers: Readonly<Record<string, string>>;
-}
-
-/** What a server answered. */
-export interface Posted {
-  readonly status: number;
-  readonly retryAfter: string | null | undefined;
-  /** Empty for a redirect: its page would repeat the URL it leads to. */
-  readonly text: string;
-  /** Where it leads, for a redirect that was not followed: see `leadsTo`. */
-  readonly elsewhere: string | undefined;
-}
-
-/** A way to post: `fetch`, or the `HttpClient` of the program. It fails with what it met. */
-export interface Post {
-  readonly send: (url: string | URL, posting: Posting) => Effect.Effect<Posted, unknown>;
-  /** Whether this one is told to make no span, beside what the tracer is told. */
-  readonly isUntraced?: (fiber: Fiber.Fiber<unknown, unknown>, url: string | URL) => boolean;
-}
-
-/** Posts with `fetch`. A redirect is not followed, unless `FetchHttpClient.RequestInit` says so. */
-export const fetching: Effect.Effect<Post> = Effect.map(asking({ redirect: "manual" }), (ask) => ({
-  send: (url, posting) =>
-    ask(url, { method: "POST", ...posting }, async (response) => {
-      const { headers, status } = response;
-      const elsewhere = leadsTo(status, headers.get("location"), url);
-      const retryAfter = headers.get("retry-after");
-      if (elsewhere === undefined) {
-        return { status, retryAfter, elsewhere, text: await response.text() };
-      }
-      // nobody reads it: the connection is free again
-      await response.body?.cancel();
-      return { status, retryAfter, elsewhere, text: "" };
-    }),
-}));
+/** `fetch` follows no redirect, unless the `RequestInit` of the program says so. */
+const told: Told = (given) => ({ redirect: "manual", ...given });
 
 /** What came back, as JSON, and the failure of whatever in it is not a JSON-RPC answer. */
 export interface Answer {
@@ -82,12 +53,6 @@ export interface Answer {
   readonly read: (message: unknown) => JsonRpc.Message;
   readonly unanswered: () => Error;
 }
-
-/** The headers that say which trace a request is part of, W3C's and B3's. They name its span. */
-const traceOf = ({ parent, sampled, spanId, traceId }: Tracer.Span) => ({
-  b3: `${traceId}-${spanId}-${sampled ? "1" : "0"}${Option.match(parent, { onNone: () => "", onSome: (parent) => `-${parent.spanId}` })}`,
-  traceparent: `00-${traceId.padStart(32, "0")}-${spanId}-${sampled ? "01" : "00"}`,
-});
 
 /**
  * The failure of an answer that is none, in words that say what came. They are added once `failure`
@@ -114,19 +79,18 @@ const elsewhere = (id: number, { reason }: TransportError) =>
   });
 
 /**
- * The layer of an HTTP transport, whatever its chain: the node at `url`, posted to as `posting`
- * says. `batching` is `batched`, for the calls that `options.batch` sends together. It is
+ * The layer of an HTTP transport, whatever its chain: the node at `url`, asked with the client of
+ * the program. `batching` is `batched`, for the calls that `options.batch` sends together. It is
  * `undefined` where nobody can give options, and the program then ships none of it.
  */
-export const over = <R>(
+export const over = (
   url: Url | URL,
   options: Options,
-  posting: Effect.Effect<Post, never, R>,
   batching: Batching | undefined,
-): Layer.Layer<Transport, never, R> =>
+): Layer.Layer<Transport, never, HttpClient.HttpClient> =>
   Layer.effect(Transport)(
     Effect.gen(function* () {
-      const { isUntraced, send: sent } = yield* posting;
+      const ask = yield* asking(told);
       const seal = sealing(url, options.headers);
       const name = named(url);
       // the key of a secret URL may be in the host it leads to
@@ -136,11 +100,10 @@ export const over = <R>(
       // is not a JSON-RPC answer: the HTTP status when it is an error status, the body itself
       // otherwise. That failure is made once, when there is one: a batch shares it.
       const send = Effect.fnUntraced(function* (
-        at: string | URL,
-        posting: Posting,
+        request: HttpClientRequest.HttpClientRequest,
         answered: Answered,
       ): Effect.fn.Return<Answer, Error> {
-        const answer = yield* Effect.mapError(sent(at, posting), (cause) => {
+        const answer = yield* Effect.mapError(ask(request), (cause) => {
           const why = whyOf(cause);
           return seal(
             new TransportError({
@@ -155,7 +118,7 @@ export const over = <R>(
         const http =
           status >= 200 && status < 300
             ? undefined
-            : { status, ...(yield* retryAfter(answer.retryAfter)) };
+            : { status, ...(yield* retryAfter(answer.headers["retry-after"])) };
         let failure: Error | undefined;
         const unanswered = (): Error =>
           (failure ??= saying(
@@ -180,26 +143,17 @@ export const over = <R>(
         Effect.suspend(() => {
           // read at each request: what is secret is unwrapped here, and is not kept
           const at = asked(url);
-          const headers = headersOf(at, options.headers);
-          return inSpan(
-            "POST",
-            attributes,
-            // The trace headers go only where `traceHeaders` says so. They are not the node's
-            // business, and from a page the browser asks the node whether it takes them: many say
-            // no, and the request is not sent.
-            (answered, span) =>
-              send(
-                at.url,
-                {
-                  body,
-                  headers:
-                    options.traceHeaders === true && span !== undefined
-                      ? { ...headers, ...traceOf(span) }
-                      : headers,
-                },
-                answered,
-              ),
-            isUntraced && ((fiber) => isUntraced(fiber, at.url)),
+          const request = requestOf(String(at.url), headersOf(at, options.headers), body);
+          // The trace headers go only where `traceHeaders` says so. They are not the node's
+          // business, and from a page the browser asks the node whether it takes them: many say
+          // no, and the request is not sent.
+          return inSpan(request, attributes, (answered, span) =>
+            send(
+              options.traceHeaders === true && span !== undefined
+                ? HttpClientRequest.setHeaders(request, HttpTraceContext.toHeaders(span))
+                : request,
+              answered,
+            ),
           );
         });
 
@@ -238,38 +192,37 @@ export const over = <R>(
     }),
   );
 
-/** What a program with no URL for a chain may do in place of giving one. */
-export const publicInstead =
-  (verb: string) =>
-  (chain: Chain.Any): string | undefined =>
-    chain.rpc.http.length === 0
-      ? undefined
-      : `leave ${verb} out: a chain with no transport is read at its public URL`;
-
 /** How the URL of an HTTP transport starts. */
 export const schemes = "https://, or http://";
 
 const connector = located({
   verb: "Transport.http",
   schemes,
-  instead: publicInstead("Transport.http"),
+  instead: (chain) =>
+    chain.rpc.http.length === 0
+      ? undefined
+      : "leave Transport.http out: a chain with no transport is read at its public URL",
 });
 
 /**
- * Transport: POSTs each call to `url` with the `fetch` of the platform, for the chain it is piped
- * into: `base.pipe(Transport.http(url))`. It needs nothing else.
+ * Transport: POSTs each call to `url`, for the chain it is piped into:
+ * `base.pipe(Transport.http(url))`.
  *
- * Another `fetch` is given with Effect's reference `FetchHttpClient.Fetch`, around the request or
- * to the layer. {@link httpClient} posts with an `HttpClient` of your own instead. A redirect is a
- * failure, and is followed when `FetchHttpClient.RequestInit` says `redirect: "follow"`.
+ * It asks with the `HttpClient` in context: `FetchHttpClient.layer` in a page and anywhere else, or
+ * the one of your platform, such as `NodeHttpClient.layerUndici`. What is set on that client, such
+ * as a proxy or a header, applies to each request, and a retry of it comes before those of
+ * `Transport.Retries`.
+ *
+ * A redirect is a failure: it would give your key and your transaction to another host. `fetch`
+ * follows one when `FetchHttpClient.RequestInit` says `redirect: "follow"`.
  *
  * A request has the header `content-type`, and those of `headers`. Each is a span, `POST`, with
  * the host, the port and the HTTP status, and never the URL. A failure names a `url` by its host.
  * One given as a `Redacted` is a secret: no failure holds it and no span does, host included.
  */
-export const http = (url: Url | URL, options: Options = {}): Connector =>
-  connector(url, over(url, options, fetching, batched), options.timeout);
+export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
+  connector(url, over(url, options, batched), options.timeout);
 
 /** The transport of a public URL, where a chain was given no transport: {@link http}, with no options. */
-export const publicly = (url: string): Connector =>
-  connector(url, over(url, {}, fetching, undefined));
+export const publicly = (url: string): Connector<HttpClient.HttpClient> =>
+  connector(url, over(url, {}, undefined));

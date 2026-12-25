@@ -12,6 +12,7 @@ The account of a key, as a smart account that keeps its address and what it hold
 
 ```ts title="pay-key.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -25,6 +26,7 @@ export const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
     Bundler.layer(service), // sends
   ]),
   Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -59,6 +61,7 @@ The same, for a contract you wrote. It takes the
 
 ```ts title="sponsored.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import {
@@ -85,6 +88,7 @@ export const Sponsored = SmartAccount.sponsored(
   Layer.provideMerge(
     Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
   ),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

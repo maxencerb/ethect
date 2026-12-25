@@ -45,6 +45,7 @@ With ethect, the program comes first, and the node and the key where it runs:
 
 ```ts title="ethect.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -61,7 +62,7 @@ const program = Effect.gen(function* () {
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```

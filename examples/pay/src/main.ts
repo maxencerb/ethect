@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { BrowserHost } from "effect/ui/html";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Pay } from "./Pay.ts";
@@ -15,6 +16,7 @@ BrowserHost.mount(Pay, {}, document.getElementById("app")!).pipe(
   // The wallets that are installed, and the one that is connected, also at the next visit.
   Layer.provide(Connection.page({ wallets: Wallets.browser })),
   Layer.provide(Transport.layer(chain)),
+  Layer.provide(FetchHttpClient.layer),
   Layer.launch,
   Effect.runFork,
 );

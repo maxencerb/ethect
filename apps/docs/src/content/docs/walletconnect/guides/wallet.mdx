@@ -25,7 +25,9 @@ What apps show of your wallet, the folder that keeps its connections, the key th
 ```ts title="wallet.ts"
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -51,6 +53,11 @@ export const WalletLive = Layer.mergeAll(
   Apps,
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.chains(chains),
+).pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal, // for the relay
+    FetchHttpClient.layer, // for the nodes
+  ]),
 );
 ```
 

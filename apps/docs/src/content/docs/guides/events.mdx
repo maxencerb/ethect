@@ -82,6 +82,7 @@ To save every event in a database, take [`Ev.pages`](/guides/indexer/).
 
 ```ts title="main.ts"
 import { Console, Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { live } from "./live.ts";
@@ -93,7 +94,11 @@ const program = Effect.gen(function* () {
   yield* live;
 });
 
-await program.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 ```
 
 ## Run it
@@ -118,12 +123,14 @@ It prints the first line at once, and one line per transfer until you stop it:
 The program is the same:
 
 ```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Pushed = Transport.layer(
   mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
 **The transfers to some people.** `args` takes the fields that the event declares `indexed`. A list is "one of these".

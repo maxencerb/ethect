@@ -38,6 +38,7 @@ They come from outside, where it runs. Here `pay` runs on a copy of Ethereum, on
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
@@ -45,7 +46,7 @@ import { pay } from "./pay.ts";
 const Copy = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(anvil),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const receipt = await pay(friend, 1_000_000n).pipe(

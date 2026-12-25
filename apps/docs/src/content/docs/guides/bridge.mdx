@@ -58,6 +58,7 @@ await program.pipe(Effect.provide(App), Effect.runPromise);
 ```
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -67,7 +68,7 @@ export const App = Layer.merge(
     mainnet.pipe(Transport.httpFromEnv("ETHEREUM_RPC_URL")),
     base.pipe(Transport.httpFromEnv("BASE_RPC_URL")),
   ]),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 </Files>
 

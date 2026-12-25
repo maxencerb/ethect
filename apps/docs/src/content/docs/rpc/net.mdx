@@ -8,12 +8,14 @@ listens for peers, and how many it has.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Net } from "@ethect/core/rpc";
 
 const networkId = await Net.version().pipe(
   Effect.provide(Transport.layer(anvil)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // 31337

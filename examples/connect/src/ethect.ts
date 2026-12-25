@@ -1,4 +1,6 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -55,6 +57,7 @@ const Every = Wallets.all([
 const App = Connection.page({ wallets: Every }).pipe(
   Layer.provideMerge(Remote),
   Layer.provideMerge(Network),
+  Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
 );
 export type Services = Layer.Success<typeof App>;
 

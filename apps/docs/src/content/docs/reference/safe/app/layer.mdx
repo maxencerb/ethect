@@ -12,6 +12,7 @@ server it does nothing, so the same layers serve every page.
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
@@ -21,6 +22,7 @@ const App = Connection.page({
 }).pipe(
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -34,6 +36,7 @@ another store than a cookie:
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
@@ -43,6 +46,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

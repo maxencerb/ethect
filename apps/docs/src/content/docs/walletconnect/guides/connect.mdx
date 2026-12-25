@@ -50,6 +50,7 @@ Say who asks, and for which chains. The wallet shows the name, the icon and the 
 
 ```ts title="walletconnect.ts"
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -65,6 +66,7 @@ export const Phone = WalletConnect.layer({
   chains: [mainnet, base],
 }).pipe(
   Layer.provide(Wallets.storage), // the session is there on the next visit
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
 
@@ -124,12 +126,15 @@ A session works while its layer is open, so the page keeps one runtime. `Login` 
 <Files>
 ```ts title="page.ts"
 import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Phone } from "./walletconnect";
 
 export const runtime = ManagedRuntime.make(
-  Layer.merge(Phone, Transport.layer(mainnet)),
+  Layer.merge(Phone, Transport.layer(mainnet)).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  ),
 );
 ```
 ```tsx title="ShowCode.tsx"

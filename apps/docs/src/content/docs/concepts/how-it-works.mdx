@@ -18,6 +18,7 @@ and no key, so the same one runs in a script, in a page, and [in a test](/guides
 
 ```ts title="main.ts"
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -28,6 +29,7 @@ const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 const units = await usdc.balanceOf(OWNER).pipe(
   Effect.provide(Transport.layer(mainnet)), // which node
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise, // now it runs
 );
 console.log(units); // 55400364n, which is 55.400364 USDC

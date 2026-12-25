@@ -8,8 +8,10 @@
  */
 import { Context, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
 import type { Duration, Scope } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Socket from "effect/socket/Socket";
 import type { Reader } from "../call/Reader.ts";
 import * as Chain from "../chain/Chain.ts";
 import { anvil } from "../chains/anvil.ts";
@@ -205,7 +207,8 @@ const fresh = (chain: Chain.Chain) => Chain.make({ ...chain, local: true });
 
 /**
  * The transport of the {@link AnvilNode} in context, over HTTP: what a test provides to run a
- * program against it.
+ * program against it. The node is on this machine: it is asked with `FetchHttpClient.layer`, and
+ * no `HttpClient` has to be given.
  *
  * With a chain, the program is told it is on that one, and the node has to say so too:
  * `AnvilNode.layer({ args: ["--chain-id", "8453"] })` for `AnvilNode.http(base)`.
@@ -217,9 +220,12 @@ export const http = (
     AnvilNode.useSync((node) =>
       Transport.layer(fresh(chain).pipe(Transport.http(node.httpUrl), noting(node))),
     ),
-  ).pipe(Layer.orDie);
+  ).pipe(Layer.provide(FetchHttpClient.layer), Layer.orDie);
 
-/** The same over a WebSocket, which pushes blocks and logs: {@link http} polls for them. */
+/**
+ * The same over a WebSocket, which pushes blocks and logs: {@link http} polls for them. It is the
+ * global `WebSocket`.
+ */
 export const webSocket = (
   chain: Chain.Chain = anvil,
 ): Layer.Layer<Transport.Transport | Transport.Subscriptions | Reader, never, AnvilNode> =>
@@ -227,4 +233,4 @@ export const webSocket = (
     AnvilNode.useSync((node) =>
       Transport.layer(fresh(chain).pipe(Transport.webSocket(node.wsUrl), noting(node))),
     ),
-  ).pipe(Layer.orDie);
+  ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal), Layer.orDie);

@@ -33,6 +33,7 @@ export const pay = (to: Address.Address, amount: bigint) =>
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
@@ -41,7 +42,7 @@ import { pay } from "./pay.ts";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x…"); // who is paid
 
@@ -156,11 +157,14 @@ A program names no node and no key. A **layer** is a value that says how to buil
 where the program runs:
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Amount, Call, Transport, Tx, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet);
+const Node = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const read = (owner: Address.Address) =>
   Call.balance(owner).pipe(Effect.provide(Node), Effect.runPromise);

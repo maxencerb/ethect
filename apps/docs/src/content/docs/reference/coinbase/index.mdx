@@ -20,6 +20,7 @@ Connecting, signing and sending are the same code as for any wallet. Three thing
 
 ```ts
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -33,6 +34,7 @@ const App = Connection.page({ wallets: CoinbaseWallet.wallets }).pipe(
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base)),
   Layer.provideMerge(Wallets.storage),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 // Run it from a click: it opens the popup.
@@ -61,6 +63,8 @@ const connect = Effect.gen(function* () {
 - **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore>`
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
@@ -73,7 +77,7 @@ const Coinbase = CoinbaseWallet.layer({
   url: "https://keys.example.com/connect",
   // how long the popup may take to load
   loadTimeout: "10 seconds",
-});
+}).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 | Option | Type | Default |
@@ -87,17 +91,18 @@ const Coinbase = CoinbaseWallet.layer({
 `url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
 the wallet. A request to another address fails, and opens nothing.
 
-It needs one service of Effect.
+It needs two services of Effect.
 
 | Service | Is used for |
 | --- | --- |
 | `KeyValueStore` | the session: the keys of the page, the account, the chain. With [`Wallets.storage`](/reference/wallets/#storage), a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
+| `HttpClient` | what the popup does not answer: the status of a batch, and every read |
 
 Building the layer opens nothing and sends nothing.
 
 ## onPopup
 
-- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore>`
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore | HttpClient>`
 
 The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
 [`TestCoinbase`](/reference/testing/test-coinbase/).
@@ -231,8 +236,8 @@ under the same name.
 | `eth_requestAccounts` without an account, `wallet_connect` | the popup |
 | signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
 | any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
-| `wallet_getCallsStatus` | the node of the chain the batch was sent on, with `fetch`. After a reload the page does not know that chain: it asks the node of its own, then the others while the batch is unknown |
-| every other method | the node the wallet named for the chain, with `fetch` |
+| `wallet_getCallsStatus` | the node of the chain the batch was sent on, over the `HttpClient`. After a reload the page does not know that chain: it asks the node of its own, then the others while the batch is unknown |
+| every other method | the node the wallet named for the chain, over the `HttpClient` |
 
 Each request to the popup says which chain it is for: the one a payment names, else the one the page
 was last told. Another tab that switches meanwhile changes nothing to it.
@@ -306,7 +311,7 @@ named with their nodes, and what the wallet can do.
   <Phase when="while the popup is open">
     <Request to="program">looks every 500 ms whether it is still there</Request>
     <Case when="it went away before it loaded">
-      <Request to="other" label="fetch" method="HEAD">this page, to read its `Cross-Origin-Opener-Policy`</Request>
+      <Request to="other" label="HttpClient" method="HEAD">this page, to read its `Cross-Origin-Opener-Policy`</Request>
     </Case>
   </Phase>
   <Phase when="a request the popup does not answer">

@@ -15,6 +15,7 @@ without it, each call waits for the one before.
 
 ```ts title="main.ts"
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -24,7 +25,11 @@ const node = Transport.httpFromEnv("RPC_URL", { batch: {} });
 const fees = await Effect.all(
   { block: Eth.blockNumber(), gasPrice: Eth.gasPrice() },
   { concurrency: "unbounded" },
-).pipe(Effect.provide(Transport.layer(mainnet.pipe(node))), Effect.runPromise);
+).pipe(
+  Effect.provide(Transport.layer(mainnet.pipe(node))),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 console.log(fees);
 ```
 

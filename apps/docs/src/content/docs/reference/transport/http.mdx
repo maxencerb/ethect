@@ -1,22 +1,23 @@
 ---
 title: Transport.http
-description: A transport that POSTs each call to a URL, with optional JSON-RPC batching, for the chain it is piped into. It asks with the fetch of the platform.
+description: A transport that POSTs each call to a URL, with optional JSON-RPC batching, for the chain it is piped into. It asks with the HttpClient you provide.
 ---
 
 A transport that POSTs each call to a URL, with optional JSON-RPC batching. It asks with the
-`fetch` of the platform, and needs nothing else.
+`HttpClient` you provide, so what you set on that client applies.
 
 ## Usage
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Http = Transport.layer(
   mainnet.pipe(Transport.http("https://rpc.example.com")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const block = await Eth.blockNumber().pipe(
   Effect.provide(Http),
@@ -29,8 +30,8 @@ const block = await Eth.blockNumber().pipe(
 [`Transport.layer`](/reference/transport/layer/) gives the layer of that chain. In a list of
 chains, it is [`Transport.chains`](/reference/transport/chains/).
 
-Browsers, Node, Bun, Deno and workers all have a `fetch`. To give another one, see
-[a fetch of your own](#a-fetch-of-your-own).
+`FetchHttpClient.layer` is the client built on the global `fetch`, which browsers, Node, Bun,
+Deno and workers all have. You can give [another client](#another-client).
 
 ### The public URL of a chain
 
@@ -44,6 +45,7 @@ With `batch`, the calls made together leave as one JSON-RPC batch.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -56,7 +58,11 @@ const [chainId, block, gasPrice] = await Effect.all(
   [Eth.chainId(), Eth.blockNumber(), Eth.gasPrice()],
   // made together
   { concurrency: "unbounded" },
-).pipe(Effect.provide(Transport.layer(anvil.pipe(node))), Effect.runPromise);
+).pipe(
+  Effect.provide(Transport.layer(anvil.pipe(node))),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 ```
 
 One HTTP request carries the three calls. The first time, `eth_chainId` leaves in a request of its
@@ -69,10 +75,14 @@ A provider's URL often has an API key in it. [`httpFromEnv`](#httpfromenv) reads
 environment as a secret: a failure names the variable, and nothing writes the URL.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Http = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
+const Http = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 // a failure says: The HTTP request to <redacted:RPC_URL> failed: …
 ```
 
@@ -84,6 +94,7 @@ A key that comes from elsewhere is given as a `Redacted`. See [`url`](#url) for 
 
 ```ts
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -95,38 +106,44 @@ const Http = Layer.unwrap(
     });
     return Transport.layer(mainnet.pipe(node));
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A user and a password in the URL, `https://user:password@rpc.example.com`, are sent as the
 `Authorization` header.
 
-### A fetch of your own
+### Another client
 
-A request is made with `FetchHttpClient.Fetch`, a reference of Effect whose default is the global
-`fetch`. Give another one to the layer, or around a program: a proxy, a log, or the fake of a
-test.
+Any `HttpClient` of Effect works. On Node, `@effect/platform-node` has one built on undici:
+
+```ts
+import { NodeHttpClient } from "@effect/platform-node";
+import { Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Http = Transport.layer(
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+).pipe(Layer.provide(NodeHttpClient.layerUndici));
+```
+
+What you add to a client is done for every request: a proxy, a log, a limit of your own.
 
 ```ts
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
 
-const Counted = Layer.succeed(FetchHttpClient.Fetch)((url, init) => {
-  console.count("requests");
-  return fetch(url, init);
-});
+const Counted = Layer.effect(HttpClient.HttpClient)(
+  Effect.map(
+    HttpClient.HttpClient,
+    HttpClient.tapRequest(() => Effect.sync(() => console.count("requests"))),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const block = await Eth.blockNumber().pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(Counted),
-  Effect.runPromise,
-);
+const Http = Transport.layer(mainnet).pipe(Layer.provide(Counted));
 ```
-
-A program that has an `HttpClient` of Effect set up gives it with [`httpClient`](#httpclient).
 
 ### Redirects
 
@@ -134,15 +151,15 @@ A node that redirects is not followed: the host it names would be sent your tran
 headers. The call fails with `HttpStatus`, and the message names that host: give its URL. For a
 `Redacted` URL, and in a page, it says only that the node redirects.
 
-To follow it anyway, set the options of `fetch`:
+To follow it anyway with `FetchHttpClient.layer`, set the options of its `fetch`:
 `Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" })`.
 
 ### Retries
 
 The layer of the chain [asks a read again](/reference/transport/retries/).
 
-:::caution[Not in the fetch, nor on an HTTP client]
-Do not retry in a `fetch`, nor with `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
+:::caution[Not on the HTTP client]
+Do not add `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
 `eth_sendRawTransaction`: the first answer to a payment is lost, the second says "nonce too low", and
 nothing says that the first one was taken. A key then has to
 [look for it in a block](/reference/signer/nonces/#nonce-too-low). The signer sends the same bytes
@@ -155,11 +172,11 @@ wallet or a key.
 
 ## Returns
 
-`Transport.Connector`
+`Transport.Connector<HttpClient>`
 
 A function from a chain to that chain with its transport: `chain.pipe(Transport.http(url))`.
-The transport provides [`Transport`](/reference/transport/#transport) and needs nothing. It does
-not provide `Subscriptions`: HTTP cannot push.
+The transport provides [`Transport`](/reference/transport/#transport) and needs an
+`HttpClient`. It does not provide `Subscriptions`: HTTP cannot push.
 
 It is no layer by itself. [`Transport.layer`](/reference/transport/layer/) and
 [`Transport.chains`](/reference/transport/chains/) take the chain it gives, and it is a
@@ -175,12 +192,14 @@ Where the calls are POSTed. A `Transport.Url` is a `string`, or a `Redacted<stri
 that is a secret.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Http = Transport.layer(
   mainnet.pipe(Transport.http(new URL("https://rpc.example.com/v1"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 Give a URL with a key in it as a `Redacted`. It is a secret: nothing of it is written anywhere.
@@ -190,14 +209,15 @@ repeats the key alone, as in `Invalid API key: my-key`, still shows the key of a
 | What shows the URL | A `string` or a `URL` | A `Redacted<string>` |
 | --- | --- | --- |
 | the `message` of a failure | names it by its host, `rpc.example.com` | names it `<redacted>`, or `<redacted:label>` when it has a label |
-| the `cause` of a failure | a plain error: the name, the `code` and the message of what `fetch` failed with, with the host for the URL | the same, with `<redacted>` for the URL |
+| the `cause` of a failure | a plain error: the name, the `code` and the message of what the client failed with, with the host for the URL | the same, with `<redacted>` for the URL |
 | a body the server answered with (`reason.body`) | with the host, where the server repeats the URL or its path | with `<redacted>`, where the server repeats the URL or a part of it |
 | the message of the node's own error | the same | the same |
 | the span of the request | says the scheme, the host and the port | says `<redacted>`, with the label |
 | the failure, encoded by its [Schema](/reference/errors/transport-error/#as-a-schema) to cross a wire | its host is in its `message`. The `cause` is never written | nothing of the URL. The `cause` is never written |
 
 ```ts
-import { Redacted } from "effect";
+import { Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -205,7 +225,7 @@ declare const url: string; // from a secret store, never written in the code
 
 const Http = Transport.layer(
   mainnet.pipe(Transport.http(Redacted.make(url, { label: "mainnet" }))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 // a failure says: The HTTP request to <redacted:mainnet> failed: …
 ```
 
@@ -224,7 +244,8 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
   before anything is sent. In a page, a path such as `/rpc` is a URL of your own site.
 - **The `data` of a node's error is written without the URL too.** Bytes in hex stay as they
   are: they are those of a revert.
-- **A `fetch` of your own still sees the request.** One that logs its requests logs their URL.
+- **What you add to the `HttpClient` yourself still sees the request.** A client that logs its
+  requests logs their URL.
 - **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`. No
   failure, log or span holds them, even of a plain URL.
 
@@ -242,6 +263,8 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. Longer than zero, and `"Infinity"` is no limit. See [Less time, or more](#less-time-or-more). |
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -249,7 +272,9 @@ const node = Transport.http("http://127.0.0.1:8545", {
   batch: { window: "10 millis", maxSize: 50 },
 });
 
-const Http = Transport.layer(anvil.pipe(node));
+const Http = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 Pass `batch: {}` for the defaults. Without `batch`, every call is a request of its own.
@@ -289,18 +314,20 @@ batch run out of their own time.
 
 ## httpFromEnv
 
-`(name: string, options?: Transport.HttpOptions) => Transport.Connector`
+`(name: string, options?: Transport.HttpOptions) => Transport.Connector<HttpClient>`
 
 `Transport.http` to the URL in a variable of the environment. The variable is read through
 Effect's `Config` when the layer is built, so a `ConfigProvider` of the program answers too.
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Script = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
   Layer.merge(Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -314,28 +341,6 @@ TransportUnknownChain: Transport.httpFromEnv has no URL for Ethereum (chain 1): 
 [`Transport.layer`](/reference/transport/layer/) fails with it as it is built. With
 [`Transport.chains`](/reference/transport/chains/), the chain fails where it is first used, and
 the other chains answer. The message never holds what is in the variable.
-
-## httpClient
-
-`(url: Transport.Url | URL, options?: Transport.HttpOptions) => Transport.Connector<HttpClient>`
-
-`Transport.http` with Effect's `HttpClient` in place of `fetch`, for a program that has one set
-up: a proxy, a pool of connections, the client of `@effect/platform-node`.
-
-```ts
-import { NodeHttpClient } from "@effect/platform-node";
-import { Layer } from "effect";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-const Http = Transport.layer(
-  mainnet.pipe(Transport.httpClient("https://rpc.example.com")),
-).pipe(Layer.provide(NodeHttpClient.layerUndici));
-```
-
-It takes the same `url` and `options`, and behaves as this page says. The types ask for the
-client: without one, the program does not compile. The client decides whether it follows a
-redirect. Its span is off, since it holds the URL: the request has the one of the transport.
 
 ## Behavior
 

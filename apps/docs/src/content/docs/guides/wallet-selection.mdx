@@ -16,13 +16,14 @@ URL into the chain: `mainnet.pipe(Transport.http(url))`.
 
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),
   Transport.layer(mainnet),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 [`Connection.page`](/reference/connection/page/) remembers the wallet in a cookie, for a year. When the page opens
@@ -193,6 +194,8 @@ npm install @ethect/walletconnect@alpha
 
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -218,6 +221,10 @@ export const App = Connection.page({
 }).pipe(
   Layer.provideMerge(Remote),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
 );
 ```
 

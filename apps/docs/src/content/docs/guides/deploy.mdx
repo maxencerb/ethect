@@ -74,6 +74,7 @@ export const open = Effect.fnUntraced(function* (cap: bigint) {
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { open } from "./open.ts";
@@ -81,7 +82,7 @@ import { open } from "./open.ts";
 const Local = Layer.merge(
   Transport.layer(anvil),
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 console.log(await open(1_000n).pipe(Effect.provide(Local), Effect.runPromise));
 ```

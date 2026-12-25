@@ -12,6 +12,7 @@ they ask nothing and wait for nothing, and the wallets of the browser are listed
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
@@ -21,6 +22,7 @@ const App = Connection.page({
 }).pipe(
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

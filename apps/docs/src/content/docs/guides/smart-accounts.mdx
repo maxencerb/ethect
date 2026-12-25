@@ -18,6 +18,7 @@ who signs, who pays for the gas, and who sends.
 
 ```ts title="smart-account.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import {
@@ -37,6 +38,7 @@ export const passkeyAccount = (passkey: Passkey.Credential) => {
       Bundler.layer(service), // puts it in a block
     ]),
     Layer.provideMerge(Transport.layer(base)), // the node to read from
+    Layer.provide(FetchHttpClient.layer),
   );
 };
 ```

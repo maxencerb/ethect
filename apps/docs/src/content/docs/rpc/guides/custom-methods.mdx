@@ -16,6 +16,7 @@ the types.
 
 ```ts title="main.ts"
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { polygon } from "@ethect/core/chains";
 import { BlockId, Method } from "@ethect/core/rpc";
@@ -29,6 +30,7 @@ const getAuthor = Method.make<[block: unknown]>()(
 
 const author = await getAuthor("latest").pipe(
   Effect.provide(Transport.layer(polygon)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 console.log(author);
@@ -50,6 +52,8 @@ node main.ts
 [`Chain.make`](/reference/chain/#make):
 
 ```ts title="node.ts"
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Chain, Transport } from "@ethect/core";
 
 const mine = Chain.make({
@@ -61,7 +65,7 @@ const mine = Chain.make({
 
 export const Node = Transport.layer(
   mine.pipe(Transport.httpFromEnv("RPC_URL")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 Provide `Node` in place of `Transport.layer(polygon)`. When the node has another id, calls fail and name both ids.

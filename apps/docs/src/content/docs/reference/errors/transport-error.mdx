@@ -107,8 +107,8 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
   the socket cannot use fails the same way. See
   [Connection lifecycle](/reference/transport/reconnecting/).
 - **Why a WebSocket did not open is hidden by most platforms**, browsers and the `WebSocket` of
-  Node included, and the message says that. With a constructor that tells the HTTP status, given in
-  [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor), the
+  Node included, and the message says that. With a constructor that tells the HTTP status, such as
+  [the one of the `ws` package](/reference/transport/web-socket/#on-node-with-the-ws-package), the
   message has it.
 - **One bad message fails one call.** Over a socket or in an HTTP batch, an answer that is
   JSON but not JSON-RPC is a `MalformedResponse` for the call it names only.

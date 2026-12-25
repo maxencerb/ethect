@@ -125,6 +125,7 @@ export const pay = (
 
 ```ts title="try-bot.ts" uses="guides/your-own-account/app.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { App } from "./app.ts";
@@ -136,7 +137,7 @@ const SHOP = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
 const Bot = Layer.merge(
   Signer.privateKeyFromEnv("BOT_KEY"),
   Transport.layer(anvil),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const owner = yield* Signer.address.pipe(Effect.provide(App));

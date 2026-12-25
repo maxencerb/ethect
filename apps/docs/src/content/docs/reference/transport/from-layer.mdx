@@ -53,7 +53,8 @@ A transport that adds something to another one is a
 is around, and sends it on.
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -65,7 +66,7 @@ const logged = Transport.wrap({
 
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), logged),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A wrap pipes after any transport, a layer of your own included:

@@ -1,5 +1,6 @@
 import { assert, describe, layer } from "@effect/vitest";
 import { Deferred, Effect, Layer, Logger, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport, TransportError, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -142,7 +143,7 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
                 ),
             }),
           ),
-        );
+        ).pipe(Layer.provide(FetchHttpClient.layer));
         yield* Effect.gen(function* () {
           yield* minedBy(KEEPER).pipe(eventually((count) => count === 1));
           yield* Anvil.mine(10);

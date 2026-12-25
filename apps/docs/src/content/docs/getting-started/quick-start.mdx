@@ -29,6 +29,7 @@ npm install --save-dev typescript @types/node
 
 ```ts title="balance.ts"
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -42,6 +43,7 @@ const program = Effect.gen(function* () {
 
 const balance = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 
@@ -95,6 +97,7 @@ anvil
 
 ```ts title="send.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Call, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -110,7 +113,7 @@ const program = Effect.gen(function* () {
 const Local = Layer.merge(
   Transport.layer(anvil), // http://127.0.0.1:8545
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 console.log(await program.pipe(Effect.provide(Local), Effect.runPromise));
 ```

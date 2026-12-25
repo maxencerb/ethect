@@ -86,6 +86,7 @@ Each line takes what it handles out of the type:
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { give } from "./give.ts";
@@ -94,7 +95,7 @@ import { ownerOf } from "./owner-of.ts";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 const friend = Address.makeUnsafe("0x…"); // who gets the token
 
 const lines = await Effect.all([

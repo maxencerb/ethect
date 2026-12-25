@@ -15,12 +15,14 @@ server](#on-a-server) does the same.
 
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Tx, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const App = Connection.page({ wallets: Wallets.browser }).pipe(
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.merge(Tx.Once.page),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -227,6 +229,7 @@ export const payAll = Effect.fnUntraced(function* (
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { payAll } from "./pay-all.ts";
@@ -236,7 +239,7 @@ const Server = Layer.mergeAll(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
   Payments,
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x…"); // whom you pay
 const lines = await payAll([

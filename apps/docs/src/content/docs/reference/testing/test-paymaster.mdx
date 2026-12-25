@@ -74,6 +74,7 @@ PRIVATE_KEY=0x$(openssl rand -hex 32) node try-key.ts
 ```
 ```ts title="try-key.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { SmartAccount } from "@ethect/core/erc4337";
@@ -91,6 +92,7 @@ const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
     TestBundler.layer(),
   ]),
   Layer.provideMerge(Transport.layer(local)),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const program = Effect.gen(function* () {

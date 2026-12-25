@@ -48,6 +48,7 @@ A test holds both sides, so its relay can be in memory. `Wallet.unattended` says
 import { NodeRuntime } from "@effect/platform-node";
 import { Console, Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -70,7 +71,10 @@ const Test = Layer.mergeAll(
   WalletSide,
   Signer.privateKeyFromEnv("PRIVATE_KEY"), // the key of the wallet
   Transport.chains([anvil]), // asked nothing: a text needs no node
-).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
+).pipe(
+  Layer.provide([Relay.memory, KeyValueStore.layerMemory]),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 hello.pipe(
   Effect.flatMap(Console.log),
@@ -104,10 +108,13 @@ Both sides name its address:
 
 ```ts title="mine.ts"
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Relay } from "@ethect/walletconnect/relay";
 import { AppSide, WalletSide } from "./sides.ts";
 
-const Mine = Relay.webSocket("ws://localhost:8787");
+const Mine = Relay.webSocket("ws://localhost:8787").pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 
 /** For a page: its tabs share one socket, and know when the relay is away. */
 export const App = AppSide.pipe(Layer.provideMerge(Relay.acrossTabs(Mine)));
@@ -127,12 +134,15 @@ export const Phone = App.pipe(Layer.provide(Wallets.storage));
 ```
 ```ts title="page.ts"
 import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Phone } from "./walletconnect.ts";
 
 export const runtime = ManagedRuntime.make(
-  Layer.merge(Phone, Transport.layer(anvil)),
+  Layer.merge(Phone, Transport.layer(anvil)).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  ),
 );
 ```
 </Files>

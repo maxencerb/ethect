@@ -38,13 +38,14 @@ A program that only sends reads no contract, so it takes `Transport.bare`:
 
 ```ts title="tip.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Amount, Signer, Transport, Tx, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Lean = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.bare(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const tip = (to: Address.Address) =>
   Tx.send({ to, value: Amount.ether / 100n }).pipe(Effect.provide(Lean));
@@ -78,12 +79,16 @@ What few visitors need can wait for a click. `import()` puts it in a file of its
 
 ```ts title="lookup.ts"
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 
 /** The code of ENS is loaded when the first name is looked up. */
 export const lookup = (name: string) =>
   Effect.gen(function* () {
     const { Ens } = yield* Effect.tryPromise(() => import("@ethect/core/ens"));
-    return yield* Ens.address(name).pipe(Effect.provide(Ens.layer()));
+    return yield* Ens.address(name).pipe(
+      Effect.provide(Ens.layer()),
+      Effect.provide(FetchHttpClient.layer),
+    );
   });
 ```
 
@@ -106,8 +111,7 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.1 kB and 4.3 kB.
 
 [A wallet](/walletconnect/guides/wallet/) that sends with a key is 134.8 kB gzipped, and 184.9 kB once apps can
-connect to it: 50.1 kB more. Effect's HTTP client comes only with
-[`Transport.httpClient`](/reference/transport/http/#httpclient).
+connect to it: 50.1 kB more.
 
 ### Import each module, with esbuild
 

@@ -183,7 +183,8 @@ const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(functi
 
 /** What became of a transaction of a Safe. */
 export const outcome = (of: Sent): Asked => {
-  const { execution } = of;
+  const { asked, execution } = of;
+  if (asked !== undefined) return unseen(of);
   if (execution === undefined) return inLogs(of);
   if (execution._tag === "Transactions") return inReceipt(of, execution.hashes[0]!);
   return Option.match(read(execution), {

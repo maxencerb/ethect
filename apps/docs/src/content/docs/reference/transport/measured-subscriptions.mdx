@@ -16,7 +16,8 @@ The requests of a transport are measured by
 ## Usage
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -25,7 +26,7 @@ const Base = Transport.layer(
     Transport.webSocket("wss://base.example"),
     Transport.measuredSubscriptions,
   ),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const heads = await Block.watch.pipe(
   Stream.take(3),

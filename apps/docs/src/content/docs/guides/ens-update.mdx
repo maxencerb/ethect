@@ -13,6 +13,7 @@ environment:
 
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -24,6 +25,7 @@ export const App = Layer.merge(
   Layer.provideMerge(
     Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
   ),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

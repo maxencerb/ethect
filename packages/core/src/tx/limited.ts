@@ -68,15 +68,21 @@ export const durationOf = (
     : Effect.fail(invalidOption("timeout", 'a duration, as "2 minutes" is', limit));
 };
 
-/** Runs what may send for as long as the limit says, then gives what `over` makes of it. */
+/**
+ * Runs what may send for as long as the limit says, then gives what `over` makes of it. `keeps` writes
+ * what is about to leave, with a limit or without.
+ */
 export const limited = <A, E, R, B, E2, R2>(
   work: Effect.Effect<A, E, R>,
   limit: Duration.Input | undefined,
   over: (reached: Reached) => Effect.Effect<B, E2, R2>,
+  keeps?: Listener["keeps"],
 ): Effect.Effect<A | B, E | E2 | TxUnsupported, R | R2> =>
   limit === undefined
     ? // within a signer or a hook of a program, it is no send of whoever listens
-      Effect.updateService(work, Limit, (outer) => outer && muted(outer))
+      Effect.updateService(work, Limit, (outer) =>
+        keeps ? { ...muted(outer ?? { isOver: () => false }), keeps } : outer && muted(outer),
+      )
     : Effect.gen(function* () {
         const duration = yield* durationOf(limit);
         const now = yield* Clock.currentTimeMillis;
@@ -95,6 +101,7 @@ export const limited = <A, E, R, B, E2, R2>(
           mined: (now) => {
             receipts = now;
           },
+          keeps,
         };
         return yield* work.pipe(
           Effect.provideService(Limit, listener),

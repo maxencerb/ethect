@@ -82,6 +82,7 @@ export const pay = (people: ReadonlyArray<Address.Address>, each: bigint) =>
 <Files>
 ```ts title="app.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Delegation, Deploy, Hash, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import artifact from "../out/MyAccount.sol/MyAccount.json" with { type: "json" };
@@ -91,7 +92,7 @@ export const contract = Deploy.parse([], artifact.bytecode.object)().pipe(
   Deploy.deterministic(Hash.keccak256Utf8("my account v1")),
 );
 
-const Node = Transport.layer(anvil);
+const Node = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 const Owner = Signer.privateKeyFromEnv("PRIVATE_KEY");
 export const Key = Layer.merge(Owner, Node);
 

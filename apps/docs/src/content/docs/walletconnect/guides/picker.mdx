@@ -24,6 +24,7 @@ What the phone shows of your app, and where its session is kept:
 
 ```ts title="walletconnect.ts"
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -39,6 +40,7 @@ export const Phone = WalletConnect.layer({
   chains: [mainnet],
 }).pipe(
   Layer.provide(Wallets.storage), // the `localStorage` of the page
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
 
@@ -77,6 +79,7 @@ export function ScanCode() {
 <Files>
 ```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -87,6 +90,7 @@ export const App = Connection.page({
 }).pipe(
   Layer.provideMerge(Phone),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 ```tsx title="WalletList.tsx" uses="guides/wallet-selection/WalletPicker.tsx"

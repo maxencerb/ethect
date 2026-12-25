@@ -9,11 +9,14 @@ does not change. You need `@ethect/core` and `effect`.
 ## 1. Try with a public node
 
 ```ts title="main.ts"
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet);
+const Node = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 const program = Call.blockNumber.pipe(Effect.provide(Node));
 console.log(await Effect.runPromise(program));
 ```
@@ -32,11 +35,14 @@ runs. They see what you ask, and may refuse when you ask a lot. The hover of eac
 ## 2. Give your own
 
 ```ts title="main.ts"
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 const program = Call.blockNumber.pipe(Effect.provide(Node));
 console.log(await Effect.runPromise(program));
 ```
@@ -51,6 +57,8 @@ URL.
 ## 3. Put a second one behind it
 
 ```ts title="node.ts"
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -61,7 +69,7 @@ export const Node = Transport.layer(
       Transport.httpFromEnv("BACKUP_RPC_URL"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 When the first node does not answer, the second one is asked, and the first one is left alone for 30 seconds. A payment
@@ -82,6 +90,7 @@ signed with a key may reach both: it is paid once.
 
 ```ts
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -93,7 +102,7 @@ const Node = Layer.unwrap(
     });
     return Transport.layer(mainnet.pipe(http));
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 **A time limit.** A node has 30 seconds to answer each request. Give it less where you name it. For a limit on a whole
@@ -111,6 +120,8 @@ A send has [a limit of its own](/reference/tx/send/#a-time-limit), which says wh
 machine where it is not set, this asks the public node.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -118,7 +129,9 @@ import { mainnet } from "@ethect/core/chains";
 // Next.js: process.env.NEXT_PUBLIC_RPC_URL
 declare const url: string | undefined;
 
-const Node = Transport.layer(url ? mainnet.pipe(Transport.http(url)) : mainnet);
+const Node = Transport.layer(
+  url ? mainnet.pipe(Transport.http(url)) : mainnet,
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ## Provide it once
@@ -127,12 +140,15 @@ A layer is built where it is provided. A script does it once, around the program
 handlers keeps a runtime, so they all share one connection:
 
 ```ts title="runtime.ts"
-import { ManagedRuntime } from "effect";
+import { Layer, ManagedRuntime } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const runtime = ManagedRuntime.make(
-  Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))),
+  Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))).pipe(
+    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+  ),
 );
 // await runtime.runPromise(program), and runtime.dispose() at the end
 ```
