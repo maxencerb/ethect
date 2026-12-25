@@ -119,7 +119,7 @@ The loop of a wallet. It runs until it is interrupted, so fork it.
 | `onProposal` | a [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | asks the user, then runs `approve` or `reject` |
 | `onRequest` | a [`Wallet.Request`](/walletconnect/wallet/request/) | asks the user, then runs [`Wallet.answer`](/walletconnect/wallet/request/#answer) or `reject` |
 
-- **One question of each kind at a time**, the first one first.
+- **One question at a time**, an app that connects or a request. The next one comes when your handler ends.
 - **A question closes when nobody waits for its answer.** The app is gone, the time is over, or another tab
   answered: the handler is interrupted. An answer that has begun goes on to its end. If it fails, the handler has 5
   seconds to say why.
@@ -128,7 +128,8 @@ The loop of a wallet. It runs until it is interrupted, so fork it.
   Nothing is refused for the user: what was not answered waits until its time is over, and is asked again when the
   wallet next starts.
 
-For another order, such as several questions at once, run the two streams below yourself.
+For another order, such as several questions at once, run the two streams below yourself. Put no question over
+another: a click meant for the one below would answer the one on top.
 
 ## proposals
 
@@ -145,7 +146,7 @@ code is good.
 [What apps ask](/walletconnect/wallet/request/), the first one first, then each new one. Run the stream twice and
 each run gets every request. A request that is over before you reach it is skipped.
 
-[`Wallet.run`](#run) is made of it. This one shows up to three questions at once:
+[`Wallet.run`](#run) is made of it. This one shows up to three questions beside each other:
 
 ```ts {9,16-19,21-22}
 import { Effect, Stream } from "effect";

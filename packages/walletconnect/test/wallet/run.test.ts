@@ -25,6 +25,7 @@ type Needs = Wallet.Wallet | Signer.Signer | Signer.Sender | Transport.Chains;
 
 /** The text of a message, to tell the questions of a test apart. */
 const textOf = ({ ask }: Wallet.Request) => (ask._tag === "Message" ? ask.text : ask._tag);
+const textOfApp = ({ chainIds }: Wallet.Proposal) => `chains ${chainIds.join(", ")}`;
 const message = (text: string) => [Dapp.hexOf(text), alice];
 
 /** A wallet that runs on the screens of a test, and apps that find it. */
@@ -109,19 +110,45 @@ describe("a wallet that runs", () => {
     }),
   );
 
-  it.effect("answers a read while a question is open, and lets another app in", () =>
+  it.effect("answers a read while a question is open", () =>
     Effect.gen(function* () {
       const { events, open, show } = screens();
       const { app } = yield* running({ onRequest: (request) => show(textOf(request)) });
-      const one = yield* app;
+      const [one, two] = [yield* app, yield* app];
       yield* one.ask("personal_sign", message("open"));
       yield* settled;
-      const two = yield* app;
       for (const { ask } of [one, two]) {
         assert.strictEqual(yield* Effect.flatten(ask("eth_chainId", [])), "0x1");
       }
       assert.deepStrictEqual(open, ["open"]);
       assert.deepStrictEqual(events, ["open open"]);
+    }),
+  );
+
+  it.effect("opens no app over a request, and none that left while it waited its turn", () =>
+    Effect.gen(function* () {
+      const { events, open, show } = screens();
+      const { app, logged, relay, wallet } = yield* running({
+        onRequest: (request) => show(textOf(request)),
+        onProposal: (proposal) =>
+          textOfApp(proposal) === "chains 1, 8453"
+            ? proposal.approve({ chains: App.chains, accounts: [alice] })
+            : show(textOfApp(proposal)),
+      });
+      const one = yield* app;
+      yield* one.ask("personal_sign", message("pay"));
+      yield* settled;
+      const left = yield* Dapp.show(relay, Dapp.wishing([1]));
+      yield* wallet.pair(left.uri);
+      const stays = yield* Dapp.show(relay, Dapp.wishing([8453]));
+      yield* wallet.pair(stays.uri);
+      yield* settled;
+      assert.deepStrictEqual(open, ["pay"]);
+      yield* left.channel.tell(left.pairing, "wc_pairingDelete", { code: 6000, message: "" });
+      yield* one.say("wc_sessionDelete", { code: 6000, message: "" });
+      yield* settled;
+      assert.deepStrictEqual(events, ["open pay", "close pay", "open chains 8453"]);
+      assert.deepStrictEqual(logged, []);
     }),
   );
 
