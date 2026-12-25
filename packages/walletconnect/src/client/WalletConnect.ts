@@ -2,7 +2,7 @@
  * An app's side of WalletConnect: it shows a code, a wallet scans it, and what comes back is a
  * provider like any other wallet's.
  */
-import { type DateTime, type Effect, Layer, Stream } from "effect";
+import { type DateTime, type Duration, type Effect, Layer, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "@ethect/core/Chain";
 import type * as Eip1193 from "@ethect/core/Eip1193";
@@ -44,6 +44,11 @@ export interface ConnectOptions {
   readonly chains?: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
   readonly methods?: ReadonlyArray<string>;
+  /**
+   * How long the code is good for: five minutes at most, the default. The wallet is told, and
+   * `approval` fails with `NoAnswer` once it is over.
+   */
+  readonly timeout?: Duration.Input;
   /** Told to the wallet as they are (CAIP-25). */
   readonly sessionProperties?: Readonly<Record<string, string>>;
   /** The same, by chain: `{ "eip155:8453": { … } }`. */
@@ -61,7 +66,7 @@ export interface Options extends ConnectOptions {
 export interface Pairing {
   /**
    * The text of the code, `wc:…`: draw it as a QR code, or open it on a phone with
-   * `WalletConnect.link`. Good for five minutes, and for one wallet. It has a key in it: keep it
+   * `WalletConnect.link`. Good until its `timeout`, and for one wallet. It has a key in it: keep it
    * nowhere.
    */
   readonly uri: string;
@@ -102,8 +107,8 @@ export interface Session extends Eip1193.Provider {
 /**
  * Makes a code for a wallet to scan: `uri` is what to draw, and `approval` waits for the person to
  * approve. The wallet is asked for what the layer says, and for what `options` says in its place,
- * this once. The code is kept in the `KeyValueStore` for its five minutes, so that the next page goes
- * on with it.
+ * this once. The code is kept in the `KeyValueStore` for as long as it is good, so that the next page
+ * goes on with it.
  */
 export const connect = (
   options?: ConnectOptions,

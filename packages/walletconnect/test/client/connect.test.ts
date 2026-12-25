@@ -224,6 +224,32 @@ describe("connect", () => {
     }),
   );
 
+  it.effect("is good for as long as `timeout` says, and the wallet knows when it is over", () =>
+    Effect.gen(function* () {
+      const { relay, service } = yield* app;
+      const codes = yield* shown(service);
+      yield* Queue.take(codes);
+      const { approval, uri } = yield* service.connect({ timeout: "1 minute" });
+      yield* Queue.take(codes);
+      assert.include(uri, "expiryTimestamp=60&");
+      assert.strictEqual((yield* scan(relay, uri)).params["expiryTimestamp"], 60);
+      const waiting = yield* Effect.forkChild(Effect.flip(approval));
+      yield* TestClock.adjust("1 minute");
+      assert.isUndefined(yield* Queue.take(codes));
+      yield* TestClock.adjust("5 seconds");
+      const error = yield* Fiber.join(waiting);
+      assert(error._tag === "WalletConnectError");
+      assert.strictEqual(error.reason._tag, "NoAnswer");
+      assert.strictEqual(
+        error.message,
+        "No wallet approved in the 60 seconds this code lasts: show a new one",
+      );
+      // the relay keeps a proposal for five minutes, and no longer
+      const { uri: long } = yield* service.connect({ timeout: "1 hour" });
+      assert.include(long, "expiryTimestamp=365&");
+    }),
+  );
+
   it.effect("fails with `NoAnswer` when a wallet approves and does not say what", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;

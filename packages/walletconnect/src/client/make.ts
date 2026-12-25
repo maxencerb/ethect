@@ -9,9 +9,9 @@
  *                   it is kept, then answered. The session starts
  *                   no account on a chain that was asked: refused, and `Unsupported`
  *                 the wallet refuses → `SignerRejected`
- *                 no answer in five minutes → `NoAnswer`
+ *                 no answer before its `timeout` → `NoAnswer`
  * given up        what waited for the wallet is interrupted, or the person closed the code, which
- *                 interrupts it. The code is still listened to until its five minutes are over: a
+ *                 interrupts it. The code is still listened to until its time is over: a
  *                 wallet that approves it is told that nobody is there
  * the next start  a code of a page that was closed goes on: on a phone, the browser closes the page
  *                 while the person is in the wallet. The session that comes is one of `sessions`
@@ -21,6 +21,7 @@
 import {
   Clock,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Result,
@@ -89,6 +90,10 @@ const Waiting = Schema.Struct({
   expiry: Schema.Int,
   chains: Schema.Array(Schema.Int),
 });
+/** How long a code is good for, in seconds. The relay keeps its proposal for no longer. */
+const lasting = (timeout: Duration.Input): number =>
+  Math.min(Math.max(1, Math.floor(Duration.toSeconds(timeout))), Messages.PROPOSAL_TTL);
+
 type Waiting = typeof Waiting.Type;
 
 type Kept = Sessions.Session<Record.Record>;
@@ -328,13 +333,14 @@ export const make = (
       waiting: Waiting,
       answer: Effect.Effect<unknown, Messages.Refusal>,
       outcome: Outcome,
+      seconds = Messages.PROPOSAL_TTL,
     ) =>
       Effect.gen(function* () {
         const result = yield* Effect.mapError(answer, (error) =>
           error === Channel.late
             ? new WalletConnectError({
                 reason: { _tag: "NoAnswer" },
-                message: "No wallet approved in the five minutes this code lasts: show a new one",
+                message: `No wallet approved in the ${seconds} seconds this code lasts: show a new one`,
               })
             : refusal(error),
         );
@@ -403,7 +409,9 @@ export const make = (
           methods = app.methods ?? METHODS,
           sessionProperties = app.sessionProperties,
           scopedProperties = app.scopedProperties,
+          timeout = app.timeout ?? { seconds: Messages.PROPOSAL_TTL },
         } = options;
+        const lasts = lasting(timeout);
         const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
         const secret = yield* Keys.random;
         const waiting: Waiting = {
@@ -411,7 +419,7 @@ export const make = (
           secret,
           relay: yield* relay.id,
           proposal: yield* channel.nextId,
-          expiry: now + Messages.PROPOSAL_TTL,
+          expiry: now + lasts,
           chains: chains.map(({ id }) => id),
         };
         const { key, expiry } = waiting;
@@ -433,7 +441,7 @@ export const make = (
               ...(sessionProperties === undefined ? {} : { sessionProperties }),
               ...(scopedProperties === undefined ? {} : { scopedProperties }),
             },
-            { id: waiting.proposal },
+            { id: waiting.proposal, until: expiry * 1000 },
           );
           // Before the code is shown: from then on a wallet may answer, and this page be closed.
           yield* alone(lockOf(room.topic));
@@ -468,14 +476,12 @@ export const make = (
         const current: Code = { uri, cancel: giveUp };
         yield* SubscriptionRef.set(shown, current);
         // its time is over, though the relay may still be asked for an answer that came before
-        yield* Effect.sleep(Messages.PROPOSAL_TTL * 1000).pipe(
-          Effect.andThen(hidden),
-          Effect.forkIn(code),
-        );
+        yield* Effect.sleep(lasts * 1000).pipe(Effect.andThen(hidden), Effect.forkIn(code));
         yield* follow(
           waiting,
           Effect.tap(answer, () => hidden),
           outcome,
+          lasts,
         ).pipe(
           Effect.onExit((exit) =>
             Exit.isSuccess(exit)

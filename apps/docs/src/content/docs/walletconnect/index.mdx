@@ -79,6 +79,7 @@ WalletConnect on Reown's relay. Existing wallets are all on that one.
 | `metadata` | [`WalletConnect.Metadata`](#metadata) | | What the wallet shows of your app. |
 | `chains` | at least one [chain](/reference/chains/) | | The chains your app works on. A session starts on the first one the wallet approves. |
 | `methods` | `ReadonlyArray<string>` | [what ethect sends to a wallet](/walletconnect/connect/#the-default-methods) | The methods your app calls. |
+| `timeout` | `Duration.Input` | five minutes, the longest | [How long a code is good for](/walletconnect/connect/#give-up-a-code). |
 | `sessionProperties` | `Record<string, string>`, optional | | [Extra facts](/walletconnect/connect/#tell-the-wallet-more), told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
 
@@ -185,9 +186,9 @@ removed, so the address is safe to use in a link.
 
 | Reason | When |
 | --- | --- |
-| `NoAnswer` | For a code: no wallet approved within its five minutes. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
+| `NoAnswer` | For a code: no wallet approved before its `timeout`. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
-| `InvalidUri` | A text is no WalletConnect code, or its five minutes are over. |
+| `InvalidUri` | A text is no WalletConnect code, or its time is over. |
 | `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
 | `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
 | `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |
@@ -228,7 +229,7 @@ const sign = Signer.signMessage("Hello").pipe(
     <Case when="it holds sessions">
       <Request to="other" label="the relay" method="irn_subscribe, or irn_batchSubscribe">listens to each of them. What the wallet said meanwhile comes first</Request>
     </Case>
-    <Case when="it holds a code of a page that closed, less than five minutes old">
+    <Case when="it holds a code of a page that closed, which is still good">
       <Request to="other" label="the relay" method="irn_subscribe">listens for the wallet that approves it</Request>
     </Case>
     <Case when="a session ended while the relay was away">
