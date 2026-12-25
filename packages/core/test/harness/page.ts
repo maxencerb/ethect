@@ -121,15 +121,19 @@ const local = (url: string) => `
 /**
  * What the files `names` of a page print, run whole as `node` runs them: they answer as they load.
  * Every chain they import is the anvil of the test, `RPC_URL` is its URL, and `PRIVATE_KEY` is the
- * key of its first account.
+ * key of its first account. `edit` writes what the page leaves to its reader, such as who is paid.
  */
-export const printed = (page: string, names: ReadonlyArray<string>) =>
+export const printed = (
+  page: string,
+  names: ReadonlyArray<string>,
+  edit?: (code: string) => string,
+) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     const lines: Array<unknown> = [];
     yield* environment({ PRIVATE_KEY: KEY, RPC_URL: httpUrl });
     const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
-    yield* programs(page, names, local(httpUrl)).pipe(
+    yield* programs(page, names, local(httpUrl), {}, edit).pipe(
       Effect.ensuring(Effect.sync(() => log.mockRestore())),
     );
     return lines;

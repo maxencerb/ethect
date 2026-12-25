@@ -10,6 +10,10 @@
  * - no two pages of the site have the same title, and no other page has the label of a guide;
  * - the label of a guide is three words at most, and a group of guides seven pages at most.
  *
+ * On every page of the site, a program that can run on a real chain pays nobody whose key is public,
+ * as those of anvil's accounts are: whoever copies it with money would lose it. It leaves the
+ * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is.
+ *
  * A page a reader looks things up in ({@link LOOKUP}) may be longer, and may have more tables. Its
  * paragraphs and its code have the same budgets as the others.
  *
@@ -209,6 +213,32 @@ function broken(slug: string, source: string): string[] {
   return found;
 }
 
+// ── who is paid ──────────────────────────────────────────────────────────────
+
+/** The accounts of anvil after the first, that examples pay. */
+const PUBLIC =
+  /0x(70997970|3C44CdDd|90F79bf6|15d34AAf|9965507D|976EA740|14dC7996|23618e81|a0Ee7A14)\w+/i;
+/** On the chain `anvil`, or from its first account: whoever has money has no key for that one. */
+const LOCAL = /\banvil\b|0xf39Fd6e5/i;
+/** What sends, or signs what somebody else can send. */
+const SENDS =
+  /\bTx\.(send|sendOnce|submit|sync)\b|\b(sendTransaction|walletSendTransaction|sendCalls|signTransaction|writeContract)\(|\bDeposit\./;
+
+/** The programs of a page that pay an account whose key is public. A guide has files: any may. */
+function givenAway(slug: string, source: string): string[] {
+  const found: string[] = [];
+  for (const { 1: code, index } of source.matchAll(/^```tsx?.*\n([\s\S]*?)^```$/gm)) {
+    const paid = PUBLIC.exec(code!)?.[0];
+    if (paid === undefined || LOCAL.test(code!)) continue;
+    if (!isGuide(slug) && !SENDS.test(code!)) continue;
+    const line = source.slice(0, index).split("\n").length;
+    found.push(
+      `${slug}.mdx:${line}  pays ${paid}, whose key is public. Write Address.makeUnsafe("0x…"), and whose it is`,
+    );
+  }
+  return found;
+}
+
 // ── the names ────────────────────────────────────────────────────────────────
 
 interface Row {
@@ -296,6 +326,9 @@ if (filters.length === 0) {
     if (!pages.has(slug))
       problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
+for (const [slug, source] of pages)
+  if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
+    problems.push(...givenAway(slug, source));
 for (const [slug, source] of guides) {
   const found = broken(slug, source);
   if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);

@@ -42,10 +42,11 @@ anvil("guides/effect-essentials", (it) => {
     Effect.gen(function* () {
       const { alice, bob, held } = yield* page;
       yield* sendNow(alice, Token(USDC).mint(alice, 4_999_000n));
-      const lines = yield* printed("guides/effect-essentials", ["pay.ts", "main.ts"]);
+      const lines = yield* printed("guides/effect-essentials", ["pay.ts", "main.ts"], (code) =>
+        code.replace(`"0x…"`, `"${bob}"`),
+      );
       assert.deepStrictEqual(lines, [`Sent in block ${yield* Eth.blockNumber()}. You had 5000000`]);
       assert.strictEqual(yield* held, 1_000_000n);
-      assert.strictEqual(bob, "0x70997970c51812dc3a010c7d01b50e0d17dc79c8");
     }),
   );
 

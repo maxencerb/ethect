@@ -20,7 +20,7 @@ import { accounts } from "../crypto/keys.ts";
 import { page } from "../harness/browser.ts";
 import { bob, hurried, key } from "../erc4337/kit.ts";
 import { browser } from "./browser.ts";
-import { type Asked, guide, paid, type Post, served, USDC, usdc, World } from "./gasless.ts";
+import { type Asked, guide, paid, type Post, served, SHOP, USDC, usdc, World } from "./gasless.ts";
 
 // The files of `guides/smart-accounts`, taken from the page. What surrounds them is what a person has:
 // a browser with a passkey, the server of the app with the route of the page, a service behind it that
@@ -28,7 +28,6 @@ import { type Asked, guide, paid, type Post, served, USDC, usdc, World } from ".
 // anvil with its chain id, where a token is at the address of USDC.
 
 const GUIDE = "guides/smart-accounts";
-const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const ROUTE = ["gas.ts", "policy.ts"];
 const PAGE = ["usdc.ts", "account.ts", "passkey.ts", "pay.ts", "Home.tsx", "App.tsx"];
 

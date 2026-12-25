@@ -26,7 +26,7 @@ const usdc = {
   address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
   abi: erc20Abi,
 } as const;
-const to = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const to = "0x…"; // who is paid
 
 const balance = await reader.readContract({
   ...usdc,
@@ -51,7 +51,7 @@ import { mainnet } from "@ethect/core/chains";
 const usdc = Erc20(
   Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
 );
-const to = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const to = Address.makeUnsafe("0x…"); // who is paid
 
 const program = Effect.gen(function* () {
   const balance = yield* usdc.balanceOf(yield* Signer.address);
