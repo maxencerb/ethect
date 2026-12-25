@@ -20,8 +20,8 @@ import { settings } from "./status.ts";
 /** How many games are asked: one alone may be in a dispute, or end sooner than the others. */
 const ASKED = 5;
 
-/** How many of the list are looked at, for those of the type that is trusted. */
-const LOOKED = 20;
+/** How many of the list are looked at, for those of the type that is trusted: anyone adds others. */
+const LOOKED = 100;
 
 export const delays: (
   chain: Chain.OpStack,

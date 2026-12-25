@@ -17,8 +17,8 @@
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
 import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
-import { address, bytes } from "../abi/types/hex.ts";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
+import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
@@ -39,6 +39,7 @@ import {
   finalizeWithdrawalTransactionExternalProof,
   type ProveError,
 } from "./OptimismPortal.ts";
+import { logsOf } from "./logs.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
@@ -223,7 +224,13 @@ const initiateWithdrawal = Fn.payable<[target: _, gasLimit: _, data: _]>()("init
   inputs: [address, uint256, bytes],
 });
 
-const MessagePassed = Ev.make("MessagePassed", {
+/**
+ * The event of the L2 for each withdrawal that is started. `Ev.logs` finds with it those whose hash
+ * was lost, and {@link of} reads them. `sender` is the account that sent ether. For a token, and
+ * for ether over the bridge, it is the messenger of the L2, whoever started it: {@link describe}
+ * says who.
+ */
+export const MessagePassed = Ev.make("MessagePassed", {
   nonce: indexed(uint256),
   sender: indexed(address),
   target: indexed(address),
@@ -304,10 +311,7 @@ export const of: (
   Transport.Transport
 > = Effect.fnUntraced(function* (chain, { logs }) {
   yield* onChain(chain.id, "The withdrawal", "read it");
-  const started = Ev.decode(
-    MessagePassed,
-    logs.filter(({ address }) => address === MESSAGE_PASSER),
-  );
+  const started = Ev.decode(MessagePassed, logsOf(logs, MESSAGE_PASSER));
   return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined
@@ -379,9 +383,10 @@ export const describe: (withdrawal: Withdrawal) => Moved = described;
  * ```text
  * service   Call.Reader, Transport, of the L1
  * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token; 2 when it can be
- *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to 11 to choose one,
- *           11 being for a withdrawal of months ago on Base. When several accounts proved it, one
- *           more, and one more when the claim of its proof fell
+ *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to choose one, and up
+ *           to 12 on Base once the withdrawal is some hours old. One more when several accounts
+ *           proved it, one more when the claim of its proof fell, and two more when the last games
+ *           of the chain are of a type the portal does not trust
  * ```
  */
 export const status: (

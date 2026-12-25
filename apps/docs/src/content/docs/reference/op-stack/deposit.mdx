@@ -297,8 +297,9 @@ With too little gas the messenger succeeds, and gives nothing. So a wallet or a 
 estimates the gas finds too little.
 :::
 
-It helps when the message lacked gas, or when the token or the receiver refused for a while. With two addresses that
-are not the same token it fails each time.
+It helps when the message lacked gas, or when the token or the receiver refused for a while. It fails each time with two
+addresses that are not the same token, and for a message that wants more than about 16,100,000 gas: only a deposit has
+that much.
 
 ## Behavior
 

@@ -103,6 +103,8 @@ const abi = parseAbi([
   `function isGameRespected(address) ${bool}`,
   `function gameCount() ${uint}`,
   "function gameAtIndex(uint256) view returns (uint32, uint64, address)",
+  "struct Found { uint256 index; bytes32 metadata; uint64 timestamp; bytes32 rootClaim; bytes extraData; }",
+  "function findLatestGames(uint32, uint256, uint256) view returns (Found[])",
   `function l2SequenceNumber() ${uint}`,
   "function rootClaim() view returns (bytes32)",
   "function rootClaimByChainId(uint256) view returns (bytes32)",
@@ -208,6 +210,22 @@ export const make = (state: State) => {
         const index = Number(args[0]);
         const { type = state.type, createdAt = NOW - HOUR } = state.games[index]!;
         return [type, createdAt, at(index)];
+      }
+      case "findLatestGames": {
+        const [type, start, count] = args as [number, bigint, bigint];
+        return state.games
+          .map((game, index) => ({
+            type: game.type ?? state.type,
+            index: BigInt(index),
+            metadata: at(index).replace("0x", `0x${"00".repeat(12)}`),
+            timestamp: game.createdAt ?? NOW - HOUR,
+            rootClaim: rootOf(0),
+            extraData: "0x",
+          }))
+          .slice(0, Number(start) + 1)
+          .filter((game) => game.type === type)
+          .toReversed()
+          .slice(0, Number(count));
       }
       case "l2SequenceNumber": {
         const { sequence = NOW - HOUR } = its(game);

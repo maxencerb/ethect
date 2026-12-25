@@ -83,9 +83,9 @@ const sum = (parts: ReadonlyArray<bigint>): bigint =>
  *
  * ```text
  * service   Call.Reader, Transport, and Sender when no `from` is given
- * RPC       those of `Tx.estimate`, eth_chainId once when the transport is given for no chain,
- *           and eth_getTransactionCount but for a nonce that is set. Then one eth_call for the
- *           fees of the GasPriceOracle, whatever the number of calls
+ * RPC       those of `Tx.estimate` and, beside them, eth_chainId once when the transport is given
+ *           for no chain, and eth_getTransactionCount but for a nonce that is set. Then one
+ *           eth_call for the fees of the GasPriceOracle, whatever the number of calls
  * ```
  */
 export const estimate: <
@@ -110,15 +110,18 @@ export const estimate: <
   // who sends is asked of the signer, unless it is given
   Call.Reader | Transport.Transport | (From extends Address.Address ? never : Sender)
 > = Effect.fnUntraced(function* (input: Input, options?: Tx.EstimateOptions) {
-  const { from, each, delegate } = yield* costs(input, options);
-  const isNumbered = each.every(({ fields }) => fields.nonce !== undefined);
-  const { chain, first } = yield* Effect.all(
-    {
-      chain: chainId,
-      first: isNumbered ? Effect.succeed(0) : ask(getTransactionCount(from, "pending")),
-    },
-    { concurrency: "unbounded" },
+  const { each, delegate, others } = yield* costs(input, options, (from, fields) =>
+    Effect.all(
+      {
+        chain: chainId,
+        first: fields.every(({ nonce }) => nonce !== undefined)
+          ? Effect.succeed(0)
+          : ask(getTransactionCount(from, "pending")),
+      },
+      { concurrency: "unbounded" },
+    ),
   );
+  const { chain, first } = others;
   // The oracle is given the transactions as they would be signed: their size is what is charged.
   const serialized = yield* Effect.forEach(each, ({ call, fields }, index) => {
     const sent =
