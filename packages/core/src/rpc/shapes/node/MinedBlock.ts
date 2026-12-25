@@ -24,4 +24,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** A mined block whose transactions carry their `output` and `revertReason`. */
 export const schema: schema = Schema.Struct(fields);
+/** A mined block whose transactions carry their `output` and `revertReason`. */
 export interface MinedBlock extends Schema.Struct.Type<typeof fields> {}

@@ -10,6 +10,7 @@ import * as Transaction from "./Transaction.ts";
 
 /** Whether the transaction's execution succeeded or reverted. */
 export const statusSchema = named({ "0x1": "success", "0x0": "reverted" });
+/** Whether the transaction's execution succeeded or reverted. */
 export type Status = typeof statusSchema.Type;
 
 const fields = {

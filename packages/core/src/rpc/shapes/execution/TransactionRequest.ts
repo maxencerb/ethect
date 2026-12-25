@@ -44,4 +44,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** A transaction request. Leave `to` out to create a contract. */
 export const schema: schema = Schema.Struct(fields);
+/** A transaction request. */
 export interface TransactionRequest extends Schema.Struct.Type<typeof fields> {}

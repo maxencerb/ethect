@@ -25,6 +25,7 @@ export interface storageSchema extends Schema.Struct<typeof storageFields> {
 
 /** The proof of one storage slot. */
 export const storageSchema: storageSchema = Schema.Struct(storageFields);
+/** The proof of one storage slot. */
 export interface Storage extends Schema.Struct.Type<typeof storageFields> {}
 
 const fields = {
@@ -46,4 +47,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * has no `codeHash`: it names the two hashes of its own.
  */
 export const schema: schema = Schema.Struct(fields);
+/** The proof of an account, with one storage proof per requested slot. */
 export interface Proof extends Schema.Struct.Type<typeof fields> {}

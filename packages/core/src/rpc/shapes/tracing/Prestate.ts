@@ -12,10 +12,12 @@ const config = {
 
 /** `disableCode` and `disableStorage` leave the code and the storage out of every account. */
 export const configSchema = Schema.Struct({ diffMode: optional(Schema.Literal(false)), ...config });
+/** `disableCode` and `disableStorage` leave the code and the storage out of every account. */
 export type Config = typeof configSchema.Type;
 
 /** The config of diff mode, which returns what the execution changed: a {@link Diff}. */
 export const diffConfigSchema = Schema.Struct({ diffMode: Schema.Literal(true), ...config });
+/** The config of diff mode, which returns what the execution changed: a `Diff`. */
 export type DiffConfig = typeof diffConfigSchema.Type;
 
 const accountFields = {
@@ -32,10 +34,12 @@ export interface accountSchema extends Schema.Struct<typeof accountFields> {
 
 /** The state of one account. A field is absent when it is empty, or unchanged in a diff. */
 export const accountSchema: accountSchema = Schema.Struct(accountFields);
+/** The state of one account. */
 export interface Account extends Schema.Struct.Type<typeof accountFields> {}
 
 /** The accounts touched, by address, with the storage slots that were read or written. */
 export const schema = record(Hex.sized(20), accountSchema);
+/** The accounts touched, by address, with the storage slots that were read or written. */
 export type Prestate = typeof schema.Type;
 
 /**
@@ -44,4 +48,5 @@ export type Prestate = typeof schema.Type;
  * only in `pre`.
  */
 export const diffSchema = Schema.Struct({ pre: schema, post: schema });
+/** The accounts an execution changed: as they were in `pre`, and what became of them in `post`. */
 export type Diff = typeof diffSchema.Type;

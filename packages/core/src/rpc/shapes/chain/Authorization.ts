@@ -47,8 +47,10 @@ export interface schema extends Schema.Struct<typeof fields> {
  * `bigint`, of up to 32 bytes, and the nonce one of up to 8.
  */
 export const schema: schema = Schema.Struct(fields);
+/** A signed authorization. */
 export type Authorization = Schema.Struct.Type<typeof fields>;
 
 /** The authorizations of a transaction. */
 export const listSchema = Schema.Array(schema);
+/** The authorizations of a transaction. */
 export type List = typeof listSchema.Type;
