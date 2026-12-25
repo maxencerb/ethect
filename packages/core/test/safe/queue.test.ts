@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Layer, Redacted, Tracer } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -61,6 +64,24 @@ const over =
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provide(layer), Effect.provide(service.layer));
+
+/** A server of this machine, for as long as the scope. It gives its host. */
+const serving = (handler: RequestListener) =>
+  Effect.map(
+    Effect.acquireRelease(
+      Effect.promise(async () => {
+        const server = createServer(handler).listen(0, "127.0.0.1");
+        await once(server, "listening");
+        return server;
+      }),
+      (server) =>
+        Effect.sync(() => {
+          server.closeAllConnections();
+          server.close();
+        }),
+    ),
+    (server) => `127.0.0.1:${(server.address() as AddressInfo).port}`,
+  );
 
 const queue = SafeQueue.SafeQueue;
 const getting = (transaction: Safe.Transaction) => queue.use((it) => it.get(transaction));
@@ -450,12 +471,54 @@ describe("The queue of a service", () => {
         });
         yield* Safe.propose(transaction).pipe(over(mute));
       }
-      const moved = Service.make(owners, {
-        before: () => new Response(null, { status: 301, headers: { location: "https://a.b" } }),
+    }),
+  );
+
+  it.live("goes to the service it was given, and not where that one points", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const other = yield* serving((request, response) => {
+        elsewhere.push(`${request.method} ${request.url}`);
+        response.writeHead(200).end("{}");
       });
-      const away = yield* Effect.flip(Safe.propose(transaction).pipe(over(moved)));
-      expect(away).toMatchObject({ reason: { _tag: "Refused" } });
-      expect(away.message).toContain("at another address");
+      const transaction = yield* signedBy([alice], {}, { note: "Salaries of May" });
+      for (const status of [301, 307]) {
+        const moved = yield* serving((request, response) => {
+          request.resume();
+          response.writeHead(status, { location: `http://${other}${request.url}?key=abc` }).end();
+        });
+        const headers = { authorization: Redacted.make("Bearer secret") };
+        const layer = SafeQueue.at(`http://${moved}/queue`, { headers });
+        for (const asked of [Safe.propose(transaction), getting(transaction)]) {
+          const refused = yield* Effect.flip(
+            (asked as Effect.Effect<unknown, SafeQueue.Error, SafeQueue.SafeQueue>).pipe(
+              Effect.provide(layer),
+            ),
+          );
+          expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+          expect(refused).not.toHaveProperty("mayHaveIt");
+          expect(refused.message).toContain(`HTTP status ${status}`);
+          expect(refused.message).toContain(other);
+          expect(refused.message).not.toContain("key=abc");
+        }
+      }
+      expect(elsewhere).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says so in a page, which is not told where the service points", () =>
+    Effect.gen(function* () {
+      const moved = Service.make(owners, {
+        before: () =>
+          Object.defineProperties(new Response(null), {
+            status: { value: 0 },
+            type: { value: "opaqueredirect" },
+          }),
+      });
+      const transaction = yield* signedBy([alice]);
+      const refused = yield* Effect.flip(Safe.propose(transaction).pipe(over(moved)));
+      expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+      expect(refused.message).toContain("at another address");
     }),
   );
 
