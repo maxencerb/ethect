@@ -204,6 +204,7 @@ export const make = (
       folder: "walletconnect/app/",
       schema: Record.Record,
       receive,
+      joined: Record.joined,
       changed: (session, before, after) => lives.get(session)?.changed(before, after),
     });
 

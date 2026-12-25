@@ -167,6 +167,11 @@ export const make = <A extends Kept>(options: {
   readonly receive: (session: Session<A>, request: Messages.Request) => Effect.Effect<void>;
   /** Called with the id of an answer to what was asked in another tab of this side. */
   readonly answered?: (session: Session<A>, id: Messages.Id) => Effect.Effect<void>;
+  /**
+   * What a session is, from what another tab wrote of it and what this one knows. It gives `here`
+   * itself when there is nothing to learn. Default: `here`.
+   */
+  readonly joined?: (there: A, here: A) => A;
   /** Called as soon as a record changed, and with nothing once the session is over. */
   readonly changed: (session: Session<A>, before: A, after: A | undefined) => void;
 }): Effect.Effect<Sessions<A>, never, Scope.Scope> =>
@@ -227,21 +232,30 @@ export const make = <A extends Kept>(options: {
 
     // --- what the other side says --------------------------------------------------------------
 
+    const become = (session: Session<A>, before: A, after: A) =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.set(session.record, after);
+        options.changed(session, before, after);
+        yield* told;
+      });
+
     const change = Effect.fnUntraced(function* (session: Session<A>, to: (now: A) => A) {
       const before = recordOf(session);
       if (before === undefined) return;
       const after = to(before);
       if (after === before) return;
-      yield* SubscriptionRef.set(session.record, after);
-      options.changed(session, before, after);
-      yield* told;
+      yield* become(session, before, after);
       // What is written is the record as it is by then: of two changes, the last one stays. One
-      // that is no longer there was removed by another tab: written again, it would come back.
+      // that is no longer there was removed by another tab: written again, it would come back. What
+      // another tab heard, and this one did not, is not written over.
       const write = Effect.gen(function* () {
-        const kept = yield* records.has(session.topic);
+        const there = yield* records.get(session.topic);
         const now = recordOf(session);
-        if (kept && now !== undefined) yield* records.set(session.topic, now);
-        return kept;
+        if (there === undefined || now === undefined) return there !== undefined;
+        const all = options.joined?.(there, now) ?? now;
+        if (all !== now) yield* become(session, now, all);
+        yield* records.set(session.topic, all);
+        return true;
       });
       const kept = yield* session.writing
         .withPermit(write)
@@ -445,9 +459,7 @@ export const make = <A extends Kept>(options: {
         const here = recordOf(session);
         if (there === undefined || here === undefined) return;
         if (isLate(here, kind, there.applied[kind] ?? 0)) return;
-        yield* SubscriptionRef.set(session.record, there);
-        options.changed(session, here, there);
-        yield* told;
+        yield* become(session, here, there);
       }),
       changes: SubscriptionRef.changes(version),
       join,
