@@ -98,10 +98,12 @@ const writing = (initial: Settled) => {
 const leaving = (left: string | undefined) => (left === undefined ? {} : { left });
 
 /**
- * Layer: `Connection.layer` for a page, whether a server renders it or not: it starts from the
- * connection its cookie holds, keeps the cookie in step with the wallet, and runs
- * `Connection.reconnect` once. Where there is no `document`, on a server, it is
- * `Connection.layer()`.
+ * Layer: the connection of a page, which finds its wallet again at the next visit. A cookie
+ * remembers the wallet for a year. It is asked again when the page opens, without a prompt. A wallet
+ * the page runs inside may prompt then.
+ *
+ * It is `Connection.layer`, started from the connection the cookie holds, with one
+ * `Connection.reconnect`. Where there is no `document`, on a server, it is `Connection.layer()`.
  *
  * These are `fromCookie`, `toCookie` and `reconnect`. Another store takes the three in its place.
  */

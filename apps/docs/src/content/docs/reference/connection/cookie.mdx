@@ -12,7 +12,7 @@ throws. In a page, [`Connection.remembered`](/reference/connection/remembered/) 
 
 ## Usage
 
-```ts {5,8,16}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
@@ -44,7 +44,7 @@ cookies, and finds its own among them.
 The same function reads the `Cookie` header of a request. A request with no cookie has no
 header: `null` and `undefined` read as `disconnected`.
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
@@ -60,7 +60,7 @@ A server that writes the cookie itself sends the same text as a `Set-Cookie` hea
 
 ### Another name, another lifetime
 
-```ts {7-15,20}
+```ts
 import { Connection } from "@ethect/core";
 
 declare const state: Connection.State;

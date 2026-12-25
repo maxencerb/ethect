@@ -10,7 +10,7 @@ does not know the chain is offered to add it.
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
@@ -34,7 +34,7 @@ When it succeeds, the wallet is on that chain and the state says so.
 A wallet only switches to a chain it knows. Give the chain itself, and a wallet that does not
 know it is offered it first.
 
-```ts {6}
+```ts
 import { Connection } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -51,7 +51,7 @@ const toBase = Connection.switchChain(base);
 [`@ethect/core/chains`](/reference/chains/) has more than thirty chains ready. One that is not there is
 written with [`Chain.make`](/reference/chain/):
 
-```ts {5-11,13}
+```ts
 import { Chain, Connection } from "@ethect/core";
 
 // What the wallet shows the user, and where it will send their requests:
@@ -86,7 +86,7 @@ affected.
 
 For that failure, show a button, "Allow this chain in MetaMask":
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";

@@ -141,8 +141,10 @@ export const reconnect: Effect.Effect<State, never, Connection> = Connection.use
 );
 
 /**
- * Lets go of the wallet. The state is `disconnected` at once, and remembers which wallet the
- * user left. Then the wallet ends what it keeps open for the app, when it has such a thing. A
+ * Lets go of the wallet, which keeps the permission it gave: the next `connect` to it may not
+ * prompt. `Wallets.revoking` takes the permission back.
+ *
+ * The state is `disconnected` at once, and remembers which wallet the user left. Then the wallet ends what it keeps open for the app, when it has such a thing. A
  * remembered wallet that did not answer at this visit is left the same way.
  */
 export const disconnect: Effect.Effect<void, never, Connection> = Connection.use(

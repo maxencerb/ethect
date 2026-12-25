@@ -9,9 +9,12 @@ Connects the app to a wallet. `connect` asks the wallet the user picked.
 [`reconnect`](#reconnect) connects without a click when the page opens, [`cancel`](#cancel) gives up
 the wallet that is being asked, and [`disconnect`](#disconnect) ends the connection.
 
+`disconnect` leaves the permission in the wallet: the next click on it connects with no prompt.
+[`Wallets.revoking`](/reference/wallets/#revoking) takes the permission back.
+
 ## Usage
 
-```ts {10,22}
+```ts
 import { Effect, Layer } from "effect";
 import { Address, Connection, Wallets } from "@ethect/core";
 
@@ -49,7 +52,7 @@ as the page. The examples below leave it out.
 Run it once, when the page opens. It connects the wallet the page runs inside, its
 [host](/guides/inside-a-wallet/), or else confirms the connection that storage held.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
@@ -110,7 +113,7 @@ where there is no `window`. There, a wallet that is not listed ends the reconnec
 Gives up the wallet that is being asked. Its popup or its code goes, with
 [its own `cancel`](/reference/wallets/#a-wallet-that-shows-something), and the state is the one before.
 
-```ts {4}
+```ts
 import { Connection } from "@ethect/core";
 
 // The button of a dialog that shows a code to scan.
@@ -126,7 +129,7 @@ user answers there.
 Ends the connection: the wallet is no longer listened to, and the state is `disconnected`. The
 state keeps the `id` of the wallet as `left`.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
@@ -136,7 +139,7 @@ const onDisconnect = Connection.disconnect.pipe(
 );
 ```
 
-An installed wallet is asked nothing, and keeps the permission it gave: with
+An installed wallet is asked nothing, and keeps the permission it gave. With
 [`Wallets.revoking`](/reference/wallets/#revoking), it forgets the page. A wallet that keeps a
 session open for the app ends it now, with [its own `disconnect`](/reference/wallets/#a-wallet-that-keeps-something-open).
 Its own [`forget`](/reference/wallets/#wallet) runs at the same time, here and nowhere else.

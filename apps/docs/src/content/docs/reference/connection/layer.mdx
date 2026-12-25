@@ -15,7 +15,7 @@ In a page, whether a server renders it or not, take
 
 ## Usage
 
-```ts {19}
+```ts
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
@@ -51,7 +51,7 @@ it.effect("a refusal changes nothing", () =>
 enough to render with, and not yet confirmed by the wallet. Write this for another store than a
 cookie: for a cookie, [`Connection.remembered`](/reference/connection/remembered/) does all of it.
 
-```ts {6,15}
+```ts
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
@@ -84,7 +84,7 @@ See [`Connection.toCookie`](/reference/connection/cookie/) for the cookie,
 
 The same layers with no wallet. The state of the cookie is the state, and nothing can sign.
 
-```ts {9-12}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -112,7 +112,7 @@ A browser wallet announces itself a moment after the page loads.
 gives up after `reconnectTimeout`. Once the wallet is there, its answer is waited for as long
 again.
 
-```ts {4-7}
+```ts
 import { Connection } from "@ethect/core";
 
 declare const stored: Connection.State;

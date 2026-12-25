@@ -10,7 +10,7 @@ plain data: it can be stored in a cookie and rendered from on a server.
 [`Signer.connected`](/reference/signer/connected/) signs with the wallet of that state,
 whichever it is at the time.
 
-```ts {5,11}
+```ts
 import { Effect, Layer } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
@@ -106,7 +106,7 @@ The wallet to sign with. It is what a signer that follows the connection uses, a
 program uses for a request that is the wallet's alone, such as
 [`wallet_getPermissions`](/rpc/wallet/permissions/#getpermissions).
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";

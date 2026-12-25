@@ -10,7 +10,7 @@ is connected to, with which accounts, on which chain, in one of four cases.
 
 ## Usage
 
-```ts {7,9,11,16}
+```ts
 import { Effect, Stream } from "effect";
 import { Address, Connection } from "@ethect/core";
 
@@ -80,7 +80,7 @@ const visible = (state: Connection.State) =>
 
 The state now.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Connection } from "@ethect/core";
 
@@ -97,7 +97,7 @@ const account = Effect.gen(function* () {
 The state now, then each new one. Whoever subscribes late still gets the state as it is, so a
 component that mounts after the connection was made has something to show.
 
-```ts {8}
+```ts
 import { Effect, Stream } from "effect";
 import { Connection } from "@ethect/core";
 
