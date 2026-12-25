@@ -1,0 +1,283 @@
+/** What the page believes of a wallet whose words a test writes, and what it says of a payment. */
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Exit, Fiber, Option, Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import type { CoinbaseWallet } from "../../src/coinbase.ts";
+import * as Http from "../ens/fakeHttp.ts";
+import { HASH, wire } from "../signer/wallet/scripted.ts";
+import { SIGNATURE, store, until } from "./app.ts";
+import { connects, type Heard, type Said, scripted } from "./scripted.ts";
+
+const HELLO = ["0x68656c6c6f", wire.alice];
+const PAYMENT = [{ from: wire.alice, to: wire.bob, value: "0x1" }];
+
+/** A person who says yes to everything. */
+const yes = ({ action }: Heard): Said => {
+  if (action.method === "wallet_connect") return { result: connects };
+  if (action.method === "eth_sendTransaction") return { result: { value: HASH } };
+  if (action.method === "wallet_sendCalls") return { result: { value: { id: "0xba7c" } } };
+  return { result: { value: SIGNATURE } };
+};
+
+describe("CoinbaseWallet: a window that goes once it has answered", () => {
+  it.live("the next request, in a click, has a window of its own", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({
+        answer: yes,
+        after: (window) => void setTimeout(window.leave, 30),
+      });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      assert.strictEqual(yield* app.ask("personal_sign", HELLO), SIGNATURE);
+      assert.strictEqual(yield* app.ask("eth_sendTransaction", PAYMENT), HASH);
+      assert.strictEqual(wallet.windows.length, 3);
+      assert.isTrue(wallet.windows[0]!.closed);
+    }),
+  );
+
+  it.live("with no click, a payment is not given to it: it waits for one", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({
+        answer: yes,
+        after: (window) => void setTimeout(window.leave, 30),
+      });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      wallet.browser.blocks = true;
+      const shown = yield* Effect.forkChild(
+        app.blocked.pipe(
+          Stream.filter(Option.isSome),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        ),
+      );
+      const paying = yield* Effect.forkChild(app.ask("eth_sendTransaction", PAYMENT));
+      const waiting = yield* Fiber.join(shown);
+      // connecting is all it was asked
+      assert.strictEqual(wallet.heard.length, 1);
+      wallet.browser.blocks = false;
+      yield* waiting.value.open;
+      assert.strictEqual(yield* Fiber.join(paying), HASH);
+      assert.strictEqual(wallet.heard.length, 2);
+    }),
+  );
+
+  it.effect("with no click, one that stays is used again, after a second", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      wallet.browser.blocks = true;
+      const signing = yield* Effect.forkChild(app.ask("personal_sign", HELLO), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("999 millis");
+      assert.strictEqual(wallet.heard.length, 1);
+      yield* TestClock.adjust("1 millis");
+      assert.strictEqual(yield* Fiber.join(signing), SIGNATURE);
+      assert.strictEqual(wallet.windows.length, 1);
+    }),
+  );
+
+  it.live("an answer and the end of its window in one turn: the answer is what counts", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes, after: (window) => window.leave() });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      for (let times = 0; times < 20; times++) {
+        assert.strictEqual(yield* app.ask("eth_sendTransaction", PAYMENT), HASH);
+      }
+    }),
+  );
+});
+
+describe("CoinbaseWallet: what it tells beside its answer", () => {
+  it.live("a chain that is none is left out: the session is there at the next request", () =>
+    Effect.gen(function* () {
+      const chains = {
+        mainnet: "https://nodes.example.com",
+        8453: "https://nodes.example.com/8453",
+      };
+      const wallet = yield* scripted({
+        answer: (heard) => ({ ...yes(heard)!, data: { chains } }),
+      });
+      const app = yield* wallet.page(store().layer);
+      yield* app.ask("eth_requestAccounts");
+      assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+    }),
+  );
+
+  for (const data of [null, "none", { chains: { 1: null } }, { chains: [], capabilities: "all" }]) {
+    it.live(`${JSON.stringify(data)} does not hide the hash of a payment`, () =>
+      Effect.gen(function* () {
+        const wallet = yield* scripted({
+          answer: (heard) => ({
+            ...yes(heard)!,
+            ...(heard.action.method === "eth_sendTransaction" && { data }),
+          }),
+        });
+        const app = yield* wallet.page();
+        yield* app.ask("eth_requestAccounts");
+        assert.strictEqual(yield* app.ask("eth_sendTransaction", PAYMENT), HASH);
+      }),
+    );
+  }
+});
+
+describe("CoinbaseWallet: a payment the wallet was not asked for", () => {
+  const NOT_SENT = { sent: false };
+
+  it.live("keys that do not fit: nothing was sent", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const kept = store();
+      const app = yield* wallet.page(kept.layer);
+      yield* app.ask("eth_requestAccounts");
+      const [[key, session]] = [...kept.values] as [[string, string]];
+      kept.values.set(key, JSON.stringify({ ...JSON.parse(session), wallet: "30" }));
+      const error = yield* Effect.flip(app.ask("eth_sendTransaction", PAYMENT));
+      assert.include(error.message, "do not fit together");
+      assert.deepStrictEqual(error.data, NOT_SENT);
+    }),
+  );
+
+  it.live("what cannot be written as JSON: nothing was sent", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      const error = yield* Effect.flip(
+        app.ask("eth_sendTransaction", [{ ...PAYMENT[0], value: 1n }]),
+      );
+      assert.deepStrictEqual(error.data, NOT_SENT);
+    }),
+  );
+
+  it.live("the app lets go of the wallet: nothing was sent, unless it was asked", () =>
+    Effect.gen(function* () {
+      for (const reached of [false, true]) {
+        const wallet = yield* scripted({
+          answer: (heard) =>
+            heard.action.method === "eth_sendTransaction" ? undefined : yes(heard),
+        });
+        const scope = yield* Scope.make();
+        const app = yield* Scope.provide(wallet.page(), scope);
+        yield* app.ask("eth_requestAccounts");
+        // a window that is open, and still loads
+        wallet.browser.loads = reached;
+        const paying = yield* Effect.forkChild(
+          Effect.flip(app.ask("eth_sendTransaction", PAYMENT)),
+          { startImmediately: true },
+        );
+        if (reached) yield* until(() => wallet.heard.length === 2);
+        else yield* Effect.sleep(20);
+        yield* Scope.close(scope, Exit.void);
+        const { data, message } = yield* Fiber.join(paying);
+        assert.deepStrictEqual(data, reached ? undefined : NOT_SENT);
+        assert.strictEqual(message.includes("may be on its way"), reached);
+      }
+    }),
+  );
+});
+
+describe("CoinbaseWallet: the chain of a request", () => {
+  it.live("is the one the page was told, whatever another tab does meanwhile", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const kept = store();
+      const [app, other] = [yield* wallet.page(kept.layer), yield* wallet.page(kept.layer)];
+      yield* app.ask("eth_requestAccounts");
+      assert.strictEqual(yield* app.ask("eth_chainId"), "0x2105");
+      yield* other.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      yield* app.ask("eth_sendTransaction", PAYMENT);
+      assert.strictEqual(wallet.heard.at(-1)!.chainId, 8453);
+    }),
+  );
+
+  it.live("is the one it names, when it names one", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      yield* app.ask("eth_sendTransaction", [{ ...PAYMENT[0], chainId: "0x1" }]);
+      assert.strictEqual(wallet.heard.at(-1)!.chainId, 1);
+      yield* app.ask("wallet_sendCalls", [{ chainId: "0x1", calls: PAYMENT }]);
+      assert.strictEqual(wallet.heard.at(-1)!.chainId, 1);
+      assert.strictEqual(yield* app.ask("eth_chainId"), "0x2105");
+    }),
+  );
+
+  it.live("a batch is asked of the node of its chain, once the page is on another one", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const status = { version: "2.0.0", id: "0xba7c", chainId: "0x2105", status: 100 };
+      const http = Http.make(({ body, url }) => {
+        const { id } = body as { readonly id: unknown };
+        return Http.json({
+          jsonrpc: "2.0",
+          id,
+          ...(url.endsWith("/base")
+            ? { result: status }
+            : { error: { code: 5730, message: "Unknown bundle id" } }),
+        });
+      });
+      const kept = store();
+      const app = yield* wallet.page(kept.layer, http);
+      yield* app.ask("eth_requestAccounts");
+      yield* app.ask("wallet_sendCalls", [{ chainId: "0x2105", calls: PAYMENT }]);
+      yield* app.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      assert.deepStrictEqual(yield* app.ask("wallet_getCallsStatus", ["0xba7c"]), status);
+      assert.strictEqual(http.requests.length, 1);
+      // a page that was loaded again does not know where it was sent
+      const again = yield* wallet.page(kept.layer, http);
+      assert.deepStrictEqual(yield* again.ask("wallet_getCallsStatus", ["0xba7c"]), status);
+      assert.strictEqual(http.requests.length, 3);
+      // a read is on the chain of the page
+      yield* Effect.flip(app.ask("eth_blockNumber"));
+      assert.isTrue(http.requests.at(-1)!.url.endsWith("/mainnet"));
+    }),
+  );
+});
+
+describe("CoinbaseWallet.blocked: what the person reads", { concurrent: true }, () => {
+  it.live("a click that opens nothing changes the message, once", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      const seen: Array<CoinbaseWallet.Blocked | undefined> = [];
+      yield* Effect.forkChild(
+        Stream.runForEach(app.blocked, (blocked) =>
+          Effect.sync(() => void seen.push(Option.getOrUndefined(blocked))),
+        ),
+      );
+      yield* until(() => seen.length === 1);
+      wallet.browser.blocks = true;
+      const connecting = yield* Effect.forkChild(app.ask("eth_requestAccounts"));
+      yield* until(() => seen.length === 2);
+      wallet.browser.clicked = true;
+      yield* seen[1]!.open;
+      yield* until(() => seen.length === 3);
+      yield* seen[2]!.open;
+      yield* Effect.sleep(5);
+      const said = seen.map((blocked) => blocked?.message);
+      assert.deepStrictEqual(said, [undefined, "Not now", "Not here"]);
+      // allowed by now
+      wallet.browser.blocks = false;
+      yield* seen[2]!.open;
+      assert.deepStrictEqual(yield* Fiber.join(connecting), [wire.alice]);
+    }),
+  );
+
+  it.effect("with nobody to show it, the failure says the same", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      Object.assign(wallet.browser, { blocks: true, clicked: true });
+      const connecting = yield* Effect.forkChild(Effect.flip(app.ask("eth_requestAccounts")), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual((yield* Fiber.join(connecting)).message, "Not here");
+    }),
+  );
+});

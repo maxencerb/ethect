@@ -10,7 +10,14 @@ extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#brows
 is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
 picker.
 
-```ts {8-12,24}
+Connecting, signing and sending are the same code as for any wallet. Three things are its own:
+
+- **A popup opens in a click.** A request with no click left waits for the button of [`blocked`](#blocked).
+- **The page is served over https, and does not cut its popups off.** The header
+  `Cross-Origin-Opener-Policy: same-origin` does.
+- **The wallet decides the nonce, the gas and the fees**, and creates no contract.
+
+```ts
 import { Effect, Layer } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -48,13 +55,13 @@ const connect = Effect.gen(function* () {
 | [`CoinbaseWallet.provider`](#provider) | effect | The EIP-1193 provider, for a program without `Connection`. |
 | [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What the four above are read from. |
 | [`CoinbaseWallet.Options`](#layer) | type | What `layer` and `onPopup` take. |
-| [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `open`, `cancel`. |
+| [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `message`, `open`, `cancel`. |
 
 ## layer
 
 - **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore>`
 
-```ts {6-12}
+```ts
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
@@ -96,7 +103,7 @@ Building the layer opens nothing and sends nothing.
 The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
 [`TestCoinbase`](/reference/testing/test-coinbase/).
 
-```ts {8-11}
+```ts
 import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { base } from "@ethect/core/chains";
@@ -119,7 +126,7 @@ A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`, w
 of a connection that was given up: the user picked another wallet, or `connect` was interrupted. So
 it does for the signature of [`Siwe.connect`](/reference/siwe/connect/).
 
-```ts {5}
+```ts
 import { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
@@ -140,34 +147,39 @@ Coinbase's extension has the id `"com.coinbase.wallet"` and the name
 
 ## blocked
 
-- **Type:** `Stream<Blocked | undefined, never, CoinbaseWallet>`
+- **Type:** `Stream<Option<Blocked>, never, CoinbaseWallet>`
 
-The request that waits for a click now, and `undefined` when none does. A browser refuses a popup
+The request that waits for a click now, and none when no request does. A browser refuses a popup
 that is not opened in a click, or just after one.
 
-```ts {9}
-import { Effect, Stream } from "effect";
+```ts
+import { Effect, Option, Stream } from "effect";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
 // Stands for your page: it shows a button for
-// a request, and hides it for `undefined`.
-declare const show: (blocked: CoinbaseWallet.Blocked | undefined) => void;
+// a request, and hides it.
+declare const show: (blocked: CoinbaseWallet.Blocked) => void;
+declare const hide: () => void;
 
 const watch = CoinbaseWallet.blocked.pipe(
-  Stream.runForEach((blocked) => Effect.sync(() => show(blocked))),
+  Stream.runForEach((blocked) =>
+    Effect.sync(() => Option.match(blocked, { onNone: hide, onSome: show })),
+  ),
 );
 ```
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `method` | `string` | the request that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"` |
+| `message` | `string` | why no popup opened, for the user to read. It changes when `open` is refused in a click too |
 | `open` | `Effect<void>` | opens the popup. Run it from a click, and the request goes on |
 | `cancel` | `Effect<void>` | gives the request up: it fails with [`Signer.Rejected`](/reference/signer/) |
 
 - **A request waits only while this stream runs.** With nobody to show the button for one second, it
   fails with `SignerError`, and the message says that the popup was blocked. A dialog that is drawn
   because a wallet is asked is in time.
-- **`open` may be blocked too.** The request then still waits.
+- **`open` may be blocked too.** The browser blocks the popups of this page, or the frame that the page
+  is in does. The request still waits, and `message` says what the user can do.
 - **Several requests wait for one click.** They go out in the same popup, and a second click opens no
   other.
 
@@ -178,7 +190,7 @@ const watch = CoinbaseWallet.blocked.pipe(
 The wallet as an [EIP-1193 provider](/reference/eip1193/#provider), for a program that has no
 [`Connection`](/reference/connection/).
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -205,7 +217,7 @@ under the same name.
 | Field | Type | Holds |
 | --- | --- | --- |
 | `provider` | `Eip1193.Provider` | see [`provider`](#provider) |
-| `blocked` | `Stream<Blocked \| undefined>` | see [`blocked`](#blocked) |
+| `blocked` | `Stream<Option<Blocked>>` | see [`blocked`](#blocked) |
 | `disconnect` | `Effect<void>` | drops the keys and the account. The wallet is not told: it has no message for it |
 | `cancel` | `Effect<void>` | gives up the connection the user is asked for, or the signature of a message: its popup closes, or it stops waiting for a click. An account that is connected stays, and so does the popup when a transaction waits in it |
 | `listed` | `boolean` | whether [`wallets`](#wallets) lists it: `false` on a server and in Coinbase's own app |
@@ -220,7 +232,11 @@ under the same name.
 | `eth_requestAccounts` without an account, `wallet_connect` | the popup |
 | signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
 | any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
-| `wallet_getCallsStatus`, and every other method | the node the wallet named for the chain, with `fetch` |
+| `wallet_getCallsStatus` | the node of the chain the batch was sent on, with `fetch`. After a reload the page does not know that chain: it asks the node of its own, then the others while the batch is unknown |
+| every other method | the node the wallet named for the chain, with `fetch` |
+
+Each request to the popup says which chain it is for: the one a payment names, else the one the page
+was last told. Another tab that switches meanwhile changes nothing to it.
 
 The same connection asked twice at once, by a double click, is one request. Both get its answer.
 
@@ -269,7 +285,10 @@ named with their nodes, and what the wallet can do.
   </Phase>
   <Phase when="a request the user decides">
     <Case when="the page, or `url`, is not on https" fails="`-32603`">nothing opens</Case>
-    <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that is open is used again</Request>
+    <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that still asks something is used again</Request>
+    <Case when="a popup that has answered is still open">
+      <Request to="program" method="window.open">another one: the wallet closes the first itself, a moment later. With no click the browser refuses, and the first is used if it is still there after a second</Request>
+    </Case>
     <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>
     <Request to="program">answers with the name and the icon of the app, its address without its query, its chains</Request>
     <Case when="no key is shared yet">
@@ -293,7 +312,8 @@ named with their nodes, and what the wallet can do.
 </Requests>
 
 Messages go to the origin of `url`, and are heard from the window that was opened, at that origin: any
-other is dropped. A popup closes when the page fails, unless another request is in it.
+other is dropped. A popup closes when the page fails, unless another request is in it. The page does not limit how long the
+user takes: a request waits until they answer or the popup closes.
 
 The protocol is the first version of Base Account's, which its SDK 2.6.0 speaks. The tests compare the
 messages of the page with those of that SDK. The popup that answers them is ours: the real one is in

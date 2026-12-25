@@ -336,7 +336,9 @@ export function Asking({
   const code = Option.getOrUndefined(
     useStream(WalletConnect.code, Option.none()),
   );
-  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+  const blocked = Option.getOrUndefined(
+    useStream(CoinbaseWallet.blocked, Option.none()),
+  );
 
   // A phone cannot scan its own screen: a link opens the app of a wallet.
   if (code && isPhone) {
