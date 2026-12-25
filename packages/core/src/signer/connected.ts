@@ -9,16 +9,28 @@
  * | the user connects  | `SignerError` `Disconnected`   | the same. The wallet that is still connected      |
  * | another wallet     |                                | says what became of what it sent: `status`        |
  * | anything else      | `SignerError` `Disconnected`   | `SignerError` `Disconnected`                      |
+ *
+ * The wallet is asked to sign or to send for an account of the state only. Its user may have
+ * changed account since a program read `accounts`, and some wallets do not read the `from` of a
+ * request: they would sign with the account they are on.
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
 import type { Address } from "../primitives/Address.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { isOpen } from "../wallets/connection/kept.ts";
 import { Connection, noWallet, type Session } from "../wallets/connection/service.ts";
+import { SignerError } from "./errors.ts";
 import { both, type Sender, Signer } from "./service.ts";
 import type { WalletOptions } from "./Signer.ts";
 import type { Told } from "./wallet/chain.ts";
 import { make, signer } from "./wallet/make.ts";
+
+/** What asking for an account that the wallet does not share fails with. The wallet is not asked. */
+const notShared = (account: Address, accounts: ReadonlyArray<Address>) =>
+  new SignerError({
+    reason: { _tag: "Unauthorized" },
+    message: `The wallet is connected with ${accounts.join(", ")}, and this is for ${account}: its user changed account, or never shared that one`,
+  });
 
 /**
  * What a signer that follows the connection is made of: its accounts, those of the state, and
@@ -57,7 +69,14 @@ const following = <A>(
     const accounts = accountsOr(
       Effect.andThen(connection.session, accountsOr(Effect.fail(noWallet()))),
     );
-    return { accounts, current, still: Effect.flatMap(connection.openSession, of) };
+    /** The wallet to sign with as `account`. */
+    const as = (account: Address) =>
+      Effect.tap(current, () =>
+        Effect.flatMap(accounts, (shared) =>
+          shared.includes(account) ? Effect.void : Effect.fail(notShared(account, shared)),
+        ),
+      );
+    return { accounts, current, as, still: Effect.flatMap(connection.openSession, of) };
   });
 
 /**
@@ -70,23 +89,26 @@ export const connected = (
   both(
     Effect.map(
       following((provider, told) => make(provider, options, told)),
-      ({ accounts, current, still }) => ({
+      ({ accounts, current, as, still }) => ({
         signer: {
           accounts,
           signMessage: (account, message) =>
-            Effect.flatMap(current, ({ signer }) => signer.signMessage(account, message)),
+            Effect.flatMap(as(account), ({ signer }) => signer.signMessage(account, message)),
           signTypedData: (account, data) =>
-            Effect.flatMap(current, ({ signer }) => signer.signTypedData(account, data)),
+            Effect.flatMap(as(account), ({ signer }) => signer.signTypedData(account, data)),
         },
         sender: {
           accounts,
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
-          submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+          submit: (request) =>
+            Effect.flatMap(as(request.from), ({ sender }) => sender.submit(request)),
           replace: (request) => Effect.flatMap(current, ({ sender }) => sender.replace(request)),
           status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>
-            Effect.flatMap(current, ({ sender }) => sender.signTransaction(account, call, fields)),
+            Effect.flatMap(as(account), ({ sender }) =>
+              sender.signTransaction(account, call, fields),
+            ),
         },
       }),
     ),
@@ -102,12 +124,12 @@ export const signing = (
   Layer.effect(Signer)(
     Effect.map(
       following((provider, told) => signer(provider, options, told)),
-      ({ accounts, current }) => ({
+      ({ accounts, as }) => ({
         accounts,
         signMessage: (account, message) =>
-          Effect.flatMap(current, (signer) => signer.signMessage(account, message)),
+          Effect.flatMap(as(account), (signer) => signer.signMessage(account, message)),
         signTypedData: (account, data) =>
-          Effect.flatMap(current, (signer) => signer.signTypedData(account, data)),
+          Effect.flatMap(as(account), (signer) => signer.signTypedData(account, data)),
       }),
     ),
   );
