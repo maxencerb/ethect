@@ -31,7 +31,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
 import * as Factory from "../fixtures/contracts/SmartAccountFactory.ts";
-import { anvil } from "../harness/anvil.ts";
+import { oneAnvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Refusing from "../harness/refusing.ts";
@@ -126,7 +126,7 @@ const calls = (counting: ReturnType<typeof Counting.make>) =>
     .filter(({ method }) => method === "eth_call")
     .map(({ params }) => (params as ReadonlyArray<{ readonly to?: string }>)[0]?.to);
 
-anvil("Signature.verify on a node", (it) => {
+oneAnvil("Signature.verify on a node", (it) => {
   it.effect("says yes to the signature of a key, without asking the node", () =>
     Effect.gen(function* () {
       const { ofAlice } = yield* world;
