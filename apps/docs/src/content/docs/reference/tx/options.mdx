@@ -146,12 +146,18 @@ const whenCheap = (call: Call.Call<unknown, unknown>) =>
 | the base fee of the latest block is above it | fails with [`Signer.Error`](/reference/signer/#failures) `FeeTooHigh`, and nothing is signed |
 | a fee in `fields` is above it, or in the `fees` of `Tx.speedUp` and `Tx.cancel` | the same |
 | a transaction with a `gasPrice`, on a chain with no base fee or with `type: "legacy"` | the same when the suggested price is above it: all of a `gasPrice` is paid |
+| `Tx.speedUp` or `Tx.cancel` raises above it by itself | pays the limit, and may wait there |
 | a wallet or a [Safe](/reference/safe/signer/) sends | fails with `Tx.Unsupported` `Signing`, and nobody is asked |
+
+A send with a limit asks for the latest block, also when `fields` has every fee and the gas.
 
 - **It is for the price of gas alone.** It limits no total, nor the fee of blobs, nor what an L2 charges for
   its data on Ethereum.
+- **It is for what a call signs.** Bytes that [`Tx.sendOnce`](/reference/tx/send-once/#two-payments-alike) kept
+  from an earlier call leave at the fee they have.
 - **Around a program, it holds for each send in it**, and for `Tx.speedUp` and `Tx.cancel`. The empty transaction that
-  [fills a missing nonce](/reference/signer/nonces/#a-missing-nonce) is under the limit of the send that finds it.
+  [fills a missing nonce](/reference/signer/nonces/#pipelined) is under the limit of the send that finds it. A low
+  limit can hold that one back, and the sends above it wait.
 - **A low limit can make a transaction wait.** The base fee may rise above it once it was sent:
   [`Tx.speedUp`](/reference/tx/speed-up/) with a higher limit goes on.
 - **A smart account keeps it too**, for the `maxFeePerGas` of its operation. A bundler may refuse one that is

@@ -278,6 +278,8 @@ counted with that limit, and one that is too low is found in its block.
 - **Default:** that of [`Tx.limit`](/reference/tx/options/#limit) piped around it, else none
 
 The most to pay for a unit of gas, as the send will have it. `maxFee` is counted with it.
+An account whose wallet picks its own fees keeps no limit: the estimate gives a cost, and the send fails with
+`Tx.Unsupported`.
 
 ## Behavior
 

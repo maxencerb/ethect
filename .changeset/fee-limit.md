@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**A send takes a `limit`: the most it pays for a unit of gas. While gas costs more, nothing is signed.**
+**A send takes a `limit`: the most it pays for a unit of gas. While gas costs more, nothing new is signed.**
 
 **What breaks**
 

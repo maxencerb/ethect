@@ -250,6 +250,46 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
       }).pipe(Effect.provide(TestBundler.layer())),
   );
 
+  // the bytes may be with a node already: a refusal would say that nothing was signed
+  it.effect("signed at a high fee, then asked under a limit: it leaves at the fee it has", () =>
+    Effect.gen(function* () {
+      const { killed, run, rows } = programs([pay], key);
+      const before = yield* paid;
+      const at = (base: bigint) =>
+        Effect.andThen(Anvil.setNextBlockBaseFeePerGas(base), Anvil.mine(1));
+      yield* at(50n * gwei);
+      yield* killed("first");
+      yield* at(5n * gwei);
+      yield* Anvil.setAutomine(false);
+      const limit = 6n * gwei;
+      const sent = yield* Deferred.make<Tx.Pending>();
+      const onSent = (pending: Tx.Pending) => Deferred.succeed(sent, pending);
+      const first = yield* Effect.forkChild(Effect.flip(run("first", { limit, onSent })));
+      const pending = yield* Deferred.await(sent);
+      assert(pending._tag === "Transactions");
+      const cap = pending.fields![0]!.maxFeePerGas!;
+      assert.isTrue(cap > 100n * gwei);
+      // what takes its place pays a tenth more, so it is not under that limit
+      const under = yield* Tx.cancel(pending, { limit }).pipe(
+        Effect.provide(signerOf(alice)),
+        Effect.flip,
+      );
+      assert.deepPropertyVal(under, "reason", { _tag: "ReplacementUnderpriced" });
+      yield* Effect.provide(Tx.cancel(pending), signerOf(alice));
+      yield* Anvil.mine(100);
+      yield* Anvil.setAutomine(true);
+      const dropped = yield* Fiber.join(first);
+      assert.deepPropertyVal(dropped, "reason", { _tag: "Cancelled" });
+      assert.strictEqual(yield* paid, before);
+      // the key is free, and pays under the limit
+      assert.isFalse(rows.has("first"));
+      const [receipt] = yield* run("first", { limit });
+      const paidFor = yield* Eth.getTransactionByHash(receipt!.transactionHash);
+      assert.isTrue(paidFor?.type === "eip1559" && paidFor.maxFeePerGas <= limit);
+      assert.strictEqual((yield* paid) - before, amount);
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
   // what the reference says in bold: ask first for what was signed
   it.effect("in a Safe, the two are one transaction of the Safe", () =>
     Effect.gen(function* () {

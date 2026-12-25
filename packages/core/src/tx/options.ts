@@ -66,14 +66,19 @@ export const timeout = (limit: Duration.Input) => said({ timeout: limit });
 
 /**
  * Option: the most a send inside pays for a unit of gas, tip included, in wei. The key `limit` of
- * `Tx.send`, `Tx.estimate`, `Tx.speedUp` and `Tx.cancel`. `Signer.signTransaction` inside keeps it too.
+ * `Tx.send`, `Tx.estimate`, `Tx.speedUp` and `Tx.cancel`. `Signer.signTransaction` inside keeps it
+ * too.
  *
- * With a base fee above it nothing is signed, and the send fails with a `Signer.Error` `FeeTooHigh`.
- * So it does for a fee of `fields`, or of the `fees` of a `Tx.speedUp`, that is above it. It says nothing of the amount of gas, of what
- * blobs cost, or of what an L2 charges for its data on Ethereum.
+ * With a base fee above it nothing new is signed, and the send fails with a `Signer.Error`
+ * `FeeTooHigh`. So does a fee above it that the program gave, in `fields` or in the `fees` of a
+ * `Tx.speedUp`. A raise with no `fees` is held under the limit, and may wait there.
  *
- * It takes a signer that picks its fees here: a key, or a smart account. With a wallet the send fails
- * with `Tx.Unsupported`, and nothing is asked of it.
+ * It is for what a call signs: bytes that `Tx.sendOnce` kept from an earlier call leave at the fee
+ * they have. `Tx.cancel` without a limit takes their place.
+ *
+ * It says nothing of the amount of gas, of what blobs cost, or of what an L2 charges for its data on
+ * Ethereum. It takes a signer that picks its fees here: a key, or a smart account. With a wallet the
+ * send fails with `Tx.Unsupported`, and nothing is asked of it.
  */
 export const limit = (wei: bigint) => said({ limit: wei });
 

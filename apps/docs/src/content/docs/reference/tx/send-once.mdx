@@ -347,6 +347,10 @@ A [`limit`](/reference/tx/options/#limit) keeps them too, and needs room for the
 above the base fee, or more. With less, the call may fail with `Signer.Error` `FeeTooHigh`, whose `fee` is the
 least limit that works. Its key is free.
 
+**The limit is for what a call signs: bytes that are under the key already leave at the fee they have.** `onSent`
+has that fee in the `fields` of what was sent. To stop such a payment, take its place with
+[`Tx.cancel`](/reference/tx/speed-up/#txcancel) without a limit: it pays a tenth more than that fee, at the least.
+
 **Without them, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
 
 - with fees of your own in `fields`, and on a chain that has a gas price and no base fee;
