@@ -1,6 +1,7 @@
 import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { reading } from "../../src/events/reading.ts";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { cases } from "../harness/night.ts";
@@ -703,6 +704,39 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
       assert.strictEqual(yield* start(all.slice(-4)), 133n);
       // of more pages than are remembered, the oldest is asked about too: block 121 stands
       assert.strictEqual(yield* start(all), 122n);
+    }),
+  );
+
+  it.effect("says the ends of the ranges that stand, and none that a reorg replaced", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      yield* Effect.gen(function* () {
+        const names = { last: "the last ends at block", all: "none" };
+        const ranges = yield* noting(
+          reading(
+            { address: MockNode.token, topics: [] },
+            { fromBlock: 0n, most: undefined, after: [], names },
+          ),
+        );
+        for (let block = 0; block < 20; block++) {
+          node.emit();
+          yield* poll;
+        }
+        yield* until(() => ranges.seen.at(-1)?.hash === node.chain.at().hash);
+        node.reorg(5, 0);
+        for (let block = 0; block < 6; block++) node.emit();
+        yield* poll;
+        yield* until(() => ranges.seen.at(-1)?.hash === node.chain.at().hash);
+        yield* ranges.stop;
+        const { ends } = ranges.seen.at(-1)!;
+        // what is told to go on from is of this chain, lowest first, up to the last range
+        assert.deepStrictEqual(
+          ends.map(({ number, hash }) => ({ number, hash })),
+          ends.map(({ number }) => ({ number, hash: node.chain.at(Number(number)).hash })),
+        );
+        assert.isAbove(ends.length, 10);
+        assert.isTrue(ends.every(({ number }, at) => at === 0 || ends[at - 1]!.number < number));
+      }).pipe(over(node));
     }),
   );
 
