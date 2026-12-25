@@ -40,18 +40,14 @@ A transfer, sent when the user approves and not sent when they refuse.
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(

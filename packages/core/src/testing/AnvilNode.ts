@@ -7,6 +7,10 @@ import { Context, Data, Deferred, Effect, FileSystem, Layer, Stream } from "effe
 import type { Duration, Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { Reader } from "../call/Reader.ts";
+import * as Chain from "../chain/Chain.ts";
+import { anvil } from "../chains/anvil.ts";
+import * as Transport from "../transport/Transport.ts";
 import { reused } from "./reuse.ts";
 
 // What a test does to a node that runs: each is a few requests to anvil, over the transport in
@@ -192,3 +196,33 @@ export const layer = (
   AnvilError,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > => Layer.effect(AnvilNode)(make(options));
+
+/**
+ * A chain on a node that starts from nothing. What is read of it is kept by its transport, never by
+ * chain: a contract of one test is not that of the next.
+ */
+const fresh = (chain: Chain.Chain) => Chain.make({ ...chain, local: true });
+
+/**
+ * The transport of the {@link AnvilNode} in context, over HTTP: what a test provides to run a
+ * program against it.
+ *
+ * With a chain, the program is told it is on that one, and the node has to say so too:
+ * `AnvilNode.layer({ args: ["--chain-id", "8453"] })` for `AnvilNode.http(base)`.
+ */
+export const http = (
+  chain: Chain.Chain = anvil,
+): Layer.Layer<Transport.Transport | Reader, never, AnvilNode> =>
+  Layer.unwrap(
+    AnvilNode.useSync(({ httpUrl }) => Transport.layer(fresh(chain).pipe(Transport.http(httpUrl)))),
+  ).pipe(Layer.orDie);
+
+/** The same over a WebSocket, which pushes blocks and logs: {@link http} polls for them. */
+export const webSocket = (
+  chain: Chain.Chain = anvil,
+): Layer.Layer<Transport.Transport | Transport.Subscriptions | Reader, never, AnvilNode> =>
+  Layer.unwrap(
+    AnvilNode.useSync(({ wsUrl }) =>
+      Transport.layer(fresh(chain).pipe(Transport.webSocket(wsUrl))),
+    ),
+  ).pipe(Layer.orDie);

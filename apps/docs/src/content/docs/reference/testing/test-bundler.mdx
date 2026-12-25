@@ -28,7 +28,7 @@ On a fork of a real chain, the entry points and the factories of the accounts ar
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Address, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Signer, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -39,11 +39,7 @@ const BOB = Address.makeUnsafe("0x000000000000000000000000000000000000b0b0");
 const Node = AnvilNode.layer({
   args: ["--fork-url", "https://mainnet.base.org"],
 }).pipe(Layer.provide(NodeServices.layer));
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-    Transport.layer(base.pipe(Transport.http(httpUrl))),
-  ),
-).pipe(Layer.provideMerge(Node));
+const Fork = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
 // the bundler and the passkeys, over that node
 const Chain = Layer.mergeAll(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Fork),
