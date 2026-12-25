@@ -146,16 +146,19 @@ export const status: (
   if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal: address });
   if (read.paused) return { _tag: "Paused", readAt };
 
-  const [gameType, submitters] = yield* Effect.all(
+  const [games, submitters] = yield* Effect.all(
     [
-      Games.Registry(said.value.registry).respectedGameType(),
+      all({
+        gameType: Games.Registry(said.value.registry).respectedGameType(),
+        count: Games.Factory(said.value.factory).gameCount(),
+      }),
       options?.submitter === undefined
         ? submittersOf(withdrawal, said.value.proofs)
         : Effect.succeed([options.submitter]),
     ],
     { concurrency: "unbounded" },
   );
-  const portal: Portal = { ...said.value, gameType, now: read.now };
+  const portal: Portal = { ...said.value, now: read.now };
   const made = (yield* Effect.forEach(
     submitters,
     (account) => proofOf(withdrawal, portal, account),
@@ -180,7 +183,7 @@ export const status: (
   // every proof there is was made with a game that fell since: the portal takes none at the start
   const [fallen] = made.toSorted((a, b) => DateTime.Order(b.proof.provenAt, a.proof.provenAt));
   const refused = fallen !== undefined && { refused: fallen.proof };
-  const found = yield* candidates(withdrawal, portal);
+  const found = yield* candidates(withdrawal, portal, games);
   const [game, ...others] = found.games;
   if (game !== undefined)
     return { _tag: "ReadyToProve", readAt, games: [game, ...others], ...refused };
