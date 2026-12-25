@@ -235,6 +235,7 @@ export const payAgain = (
 | a wallet is being asked now, here or in another tab | waits for its answer. What was sent stays |
 | a wallet was asked, and a time limit or an interruption ended the call | frees the key at once. The prompt may still be open: close it first |
 | what was sent | leaves it. [`Tx.cancel`](/reference/tx/speed-up/#txcancel) takes its place |
+| what [reverted from a Safe](#from-a-safe-that-another-account-pays-for), and can still run | leaves it. The next call asks the Safe first, and needs nobody |
 
 **Over `Tx.Once.make`, nobody waits.** There, only a person who looked in the wallet may call it, and
 after its window is closed. A server that signs with its own key never needs it.
@@ -258,19 +259,35 @@ the wallet forgot its batch, or when another one is connected.
 | all of it reverted, or [was dropped](/reference/tx/failures/#txdropped) | free |
 | the calls of a [smart account](/reference/erc4337/smart-account/) or of a Safe reverted, in a transaction that is a success | free |
 | a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
+| it reverted, from a [Safe that another account pays for](#from-a-safe-that-another-account-pays-for) | stays: the next call asks the Safe first |
 | a receipt | stays: the same call gives the same receipt |
 | a list of calls, where one was made and one reverted | stays |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
-
-**In a Safe whose owner signs while another account pays, look at the Safe before you pay again.** The
-transaction reverted, so the key is free, but [anyone can execute it later](/reference/safe/signer/#the-nonce):
-the owner's signature is in it.
 
 **A signer of your own is asked from the moment it is called.** When it asks one of these first, and pays in
 another way once that one refused, the key stays if it is interrupted there: it may have paid.
 
 A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
 invoice is paid.
+
+### From a Safe that another account pays for
+
+The owner signs, and another account sends. When that transaction reverts, `Tx.sendOnce` fails with a
+`Tx.Reverted`. The owner's signature is in it, and
+[anyone can execute it later](/reference/safe/signer/#the-nonce). So the key keeps it, and the next call with
+the same calls asks the Safe first:
+
+| What the Safe says | What the next call does |
+| --- | --- |
+| somebody executed it | gives its receipts. Nothing is signed |
+| its nonce is free | sends the same transaction of the Safe again, at the same nonce. Only one can run |
+| another transaction took its nonce, 10 blocks ago or more | signs anew, at the next nonce |
+| nobody can say yet, or the Safe cannot be asked | fails with a `Tx.Lost`. Nothing is signed: call it again later |
+
+It is the same when you gave the nonce yourself.
+
+Other calls under the key fail, as after a payment. To pay something else in its place, take another key and
+[the same nonce](/reference/safe/signer/#the-nonce): only one of the two can run.
 
 ## A server that stopped
 
