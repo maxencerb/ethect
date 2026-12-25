@@ -437,6 +437,65 @@ export const network = {
       },
     ],
   },
+  "reference/ens/lookup": {
+    question: "How does one field take a name or an address?",
+    paths: [
+      {
+        label: "A name",
+        summary: "Find the address of the name that was typed.",
+        demo: {
+          api: 'Ens.lookup("Vitalik.eth")',
+          moves: [
+            ["decode", "Vitalik.eth", "Name", "vitalik.eth"],
+            ["Mainnet", "vitalik.eth", "Address", "0xd8da…6045"],
+            ["store", "0xd8da…6045", "Result", "Account"],
+          ],
+        },
+        names: ["Read", "Ask", "Account"],
+        steps: [
+          ["Program", "Read the text as a name, and normalise it.", "vitalik.eth"],
+          ["Node", "Ask the Universal Resolver for its address.", "0xd8da…6045"],
+          ["Program", "Give the address and the name that was typed.", "Ens.Account"],
+        ],
+      },
+      {
+        label: "An address",
+        summary: "Find the primary name of the address that was typed.",
+        demo: {
+          api: 'Ens.lookup("0xd8da…6045")',
+          moves: [
+            ["decode", "0xd8da…6045", "Address", "Valid"],
+            ["Mainnet", "reverse 0xd8da…6045", "Name", "vitalik.eth"],
+            ["store", "vitalik.eth", "Result", "Account"],
+          ],
+        },
+        names: ["Read", "Ask", "Account"],
+        steps: [
+          ["Program", "Read the text as an address, and check its checksum.", "0xd8da…6045"],
+          ["Node", "Ask for its primary name, checked to point back.", "vitalik.eth"],
+          ["Program", "Give the address, with its name when it has one.", "Ens.Account"],
+        ],
+      },
+      {
+        label: "A mistyped address",
+        summary: "Refuse an address that misses a character, before any request.",
+        demo: {
+          api: "Ens.lookup → EnsError",
+          moves: [
+            ["decode", "0xd8da…604", "Text", "39 digits"],
+            ["test", ["39 digits", "40 digits"], "Check", "Too short", true],
+            ["store", "Too short", "Error", "InvalidName", true],
+          ],
+        },
+        names: ["Read", "Check", "Reject"],
+        steps: [
+          ["Program", "Read a text that starts as an address does.", "0xd8da…604"],
+          ["Program", "Count its digits: one is missing.", "Too short"],
+          ["Program", "Fail with a message for the person. Nothing is sent.", "InvalidName"],
+        ],
+      },
+    ],
+  },
   "reference/ens/name": {
     question: "How is a primary name checked against the account that claims it?",
     paths: [

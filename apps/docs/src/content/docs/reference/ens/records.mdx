@@ -90,7 +90,14 @@ const setUrl = (name: string, url: string) =>
 | `resolver` | the address the calls are sent to |
 | `setText(key, value)` | the call that writes a text record. The [usual keys](/reference/ens/text/#key) are those `Ens.text` reads. An empty value removes the record |
 | `setAddress(address)` | the call that writes the address of the name on Ethereum. The zero address removes it |
-| `set({ address, text })` | the calls that write several records, `Ens.Changes`. What is left out stays as it is |
+| `set(changes)` | the calls that write several records, in one transaction |
+
+| `Ens.Changes` | Type | Is |
+| --- | --- | --- |
+| `address` | `Address.Address`, optional | the address of the name on Ethereum |
+| `text` | `{ [key]: string }`, optional | the text records to write, by key |
+
+What is left out of `Ens.Changes` stays as it is.
 
 `setText` and `setAddress` give a [`Call.Write`](/reference/call/#what-a-call-is), and `set` a list of
 them. Their error is `Ens.EACUnauthorizedAccountRoles`.
