@@ -260,15 +260,23 @@ export const withoutCarried =
     );
   };
 
-/** The same for what a server answered, read as JSON or not: every text in it. */
+/** How deep what a server answered is read again. A few kB of brackets are deeper than the stack. */
+const deepest = 100;
+
+/**
+ * The same for what a server answered, read as JSON or not: every text in it. What is under a
+ * hundred levels is left out, and a text says so.
+ */
 export const throughout =
-  (write: (text: string) => string) =>
+  (write: (text: string) => string, level = 0) =>
   (body: unknown): unknown => {
     if (typeof body === "string") return write(body);
-    if (Array.isArray(body)) return body.map(throughout(write));
     if (typeof body !== "object" || body === null) return body;
+    if (level === deepest) return `<deeper than ${deepest} levels>`;
+    const under = throughout(write, level + 1);
+    if (Array.isArray(body)) return body.map(under);
     return Object.fromEntries(
-      Object.entries(body).map(([key, value]) => [write(key), throughout(write)(value)]),
+      Object.entries(body).map(([key, value]) => [write(key), under(value)]),
     );
   };
 

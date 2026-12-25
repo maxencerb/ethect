@@ -208,6 +208,31 @@ describe("a secret URL stays secret, over HTTP", () => {
     }),
   );
 
+  // JSON is read at any depth, and what goes through it by recursion is not: 14 kB were enough
+  it.effect.each([
+    { of: "lists", open: "[", close: "]" },
+    { of: "objects", open: '{"by":', close: "}" },
+    { of: "errors", open: '{"code":-32603,"message":"inner","data":', close: "}" },
+  ])("the data of a node's error is a hundred levels deep at most: $of", ({ close, open }) =>
+    Effect.gen(function* () {
+      const deep = `${open.repeat(20_000)}"${path}"${close.repeat(20_000)}`;
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(Redacted.make(httpUrl), ({ id }: any) =>
+          Effect.succeed(
+            new Response(
+              `{"jsonrpc":"2.0","id":${id},"error":{"code":-32603,"message":"no","data":${deep}}}`,
+            ),
+          ),
+        ),
+      );
+      if (error._tag !== "RpcError") return assert.fail(String(error));
+      assert.deepStrictEqual([error.code, error.message], [-32603, "no"]);
+      const said = JSON.stringify(error.data);
+      assert.lengthOf(said.split(open), 101);
+      assert.include(said, `"<deeper than 100 levels>"`);
+    }),
+  );
+
   it.effect("its requests have a span, which says nothing of it", () =>
     Effect.gen(function* () {
       const seen = yield* observed(Eth.chainId()).pipe(
