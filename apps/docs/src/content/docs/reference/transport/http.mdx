@@ -220,7 +220,8 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 - **The `data` of a node's error is written without the URL too.** Bytes in hex stay as they
   are: they are those of a revert.
 - **A `fetch` of your own still sees the request.** One that logs its requests logs their URL.
-- **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`.
+- **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`. No
+  failure, log or span holds them, even of a plain URL.
 
 ### options (optional)
 
@@ -228,7 +229,7 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `headers` | a record of `string` or `Redacted<string>` | none | What every request carries beside `Content-Type`. No failure, log or span holds a value. |
+| `headers` | a record of `string` or `Redacted<string>` | none | What every request carries beside `Content-Type`. No failure, log or span holds a `Redacted`. A plain value is taken out from 8 characters on: [give a secret as a `Redacted`](#headers-and-authentication). |
 | `batch` | `{ window?, maxSize? }` | no batching | Sends the calls made within `window` of each other as one JSON-RPC batch. |
 | `batch.window` | a `Duration` input, such as `"10 millis"` | the current tick | How long calls are collected before the batch leaves. |
 | `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |

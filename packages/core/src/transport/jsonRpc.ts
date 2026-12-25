@@ -68,9 +68,10 @@ export const read = (message: unknown, http?: RpcError.Http): Message => {
 
 /**
  * An id as text, to find its call: a node may echo a number as a string. No call has one that is
- * an object, of which a text cannot always be made.
+ * anything else, of which a text cannot always be made.
  */
-export const keyOf = (id: unknown): string => (typeof id === "object" ? "" : String(id));
+export const keyOf = (id: unknown): string =>
+  typeof id === "string" || typeof id === "number" ? String(id) : "";
 
 /** How much of an answer that cannot be read is said. */
 const shown = 100;
