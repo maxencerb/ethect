@@ -37,14 +37,16 @@ raise `build.chunkSizeWarningLimit`, or [load a part later](#load-it-later).
 A program that only sends reads no contract, so it takes `Transport.bare`:
 
 ```ts title="tip.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Amount, Signer, Transport, Tx, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Lean = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.bare(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.bare(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const tip = (to: Address.Address) =>

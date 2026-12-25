@@ -58,7 +58,7 @@ export const payAll = (payouts: ReadonlyArray<Payout>) =>
 ## 3. Wire it
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -66,8 +66,10 @@ import { payAll } from "./pay-all.ts";
 import { payouts } from "./payouts.ts";
 
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const lines = await payAll(payouts).pipe(
@@ -155,10 +157,13 @@ export const oneCount: Signer.Nonces = {
 ```
 
 ```ts
+import { Config } from "effect";
 import { Signer } from "@ethect/core";
 import { oneCount } from "./one-count.ts";
 
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: oneCount });
+const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
+  nonces: oneCount,
+});
 ```
 
 For two processes on one key, the lock and the number are [a row of a database](/reference/signer/nonces/#use).
@@ -169,9 +174,10 @@ By default a transaction leaves once the node took the one before it: about twen
 50 ms. This sends sixteen together:
 
 ```ts
+import { Config } from "effect";
 import { Signer } from "@ethect/core";
 
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY", {
+const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
   nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
 });
 ```

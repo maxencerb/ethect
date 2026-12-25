@@ -73,21 +73,21 @@ export const open = Effect.fnUntraced(function* (cap: bigint) {
 ## 3. Wire it
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { open } from "./open.ts";
 
 const Local = Layer.merge(
-  Transport.layer(anvil),
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 console.log(await open(1_000n).pipe(Effect.provide(Local), Effect.runPromise));
 ```
 
-For another chain, put it in the place of `anvil`: [Send a transaction](/guides/transactions/) has the layer.
+For another chain, put it and its node in the place of `anvil`: [Send a transaction](/guides/transactions/) has the layer.
 
 ## Run it
 

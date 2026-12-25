@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer, type Scope } from "effect";
+import { Config, ConfigProvider, Effect, Layer, type Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Signer from "@ethect/core/Signer";
@@ -72,8 +72,8 @@ describe("walletconnect/guides/relay", () => {
       const theirs = yield* Layer.build(
         Layer.mergeAll(
           Answering,
-          Signer.privateKeyFromEnv("PRIVATE_KEY"),
-          Transport.chains([anvil]),
+          Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+          Transport.chains([anvil].map(Transport.publicNode)),
         ).pipe(Layer.provide([Layer.fresh(KeyValueStore.layerMemory), FetchHttpClient.layer])),
       ).pipe(env);
       yield* Wallet.unattended({ chains: [anvil] }).pipe(Effect.provide(theirs), Effect.forkScoped);

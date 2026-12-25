@@ -57,16 +57,16 @@ const program = Effect.gen(function* () {
 await program.pipe(Effect.provide(App), Effect.runPromise);
 ```
 ```ts title="app.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 export const App = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
   Transport.chains([
-    mainnet.pipe(Transport.httpFromEnv("ETHEREUM_RPC_URL")),
-    base.pipe(Transport.httpFromEnv("BASE_RPC_URL")),
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("ETHEREUM_RPC_URL"))),
+    base.pipe(Transport.httpConfig(Config.Redacted("BASE_RPC_URL"))),
   ]),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```

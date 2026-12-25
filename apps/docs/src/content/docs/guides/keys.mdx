@@ -15,10 +15,10 @@ Whoever reads it can take everything, for good. Give a script an account of its 
 ## 1. From the environment
 
 ```ts title="whoami.ts"
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { Signer } from "@ethect/core";
 
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 const program = Signer.address.pipe(Effect.provide(Key));
 console.log(await Effect.runPromise(program));
 ```

@@ -37,7 +37,8 @@ export const passkeyAccount = (passkey: Passkey.Credential) => {
       Paymaster.layer(service), // pays for the gas
       Bundler.layer(service), // puts it in a block
     ]),
-    Layer.provideMerge(Transport.layer(base)), // the node to read from
+    // the node to read from
+    Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
     Layer.provide(FetchHttpClient.layer),
   );
 };

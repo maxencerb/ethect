@@ -41,7 +41,7 @@ const edited = (code: string) =>
   code
     .replace("SafeApp.layer()", "globalThis.outside.safe")
     .replace("SafeQueue.hosted()", "globalThis.outside.queue")
-    .replace("Transport.layer(mainnet)", "globalThis.outside.node")
+    .replace("Transport.layer(mainnet.pipe(Transport.publicNode))", "globalThis.outside.node")
     .replace("const runtime =", "export const runtime =")
     .replace("const root =", "export const root =")
     .replace("<App salaries={salaries} />", "<App salaries={globalThis.outside.salaries} />")

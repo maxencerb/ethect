@@ -284,7 +284,10 @@ it.live("a key with no ether pays from its own address, and is a smart account a
         code
           .replace("Bundler.layer(service)", "globalThis.service.bundler")
           .replace("Paymaster.layer(service)", "globalThis.service.paymaster")
-          .replace("Layer.provide([", "Layer.provide([Transport.layer(base)]), Layer.provide(["),
+          .replace(
+            "Layer.provide([",
+            "Layer.provide([Transport.layer(base.pipe(Transport.publicNode))]), Layer.provide([",
+          ),
       "reference/erc4337/smart-account/simple7702",
       "pay-key.ts",
     );

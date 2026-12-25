@@ -32,7 +32,7 @@ export const pay = (to: Address.Address, amount: bigint) =>
 ```
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -40,8 +40,10 @@ import { pay } from "./pay.ts";
 
 // 4. What the program needs: a node, and somebody who signs.
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x…"); // who is paid
@@ -162,7 +164,7 @@ import { FetchHttpClient } from "effect/http";
 import { Amount, Call, Transport, Tx, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet).pipe(
+const Node = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -191,10 +193,10 @@ Type 'Sender' is not assignable to type 'never'.
 | --- | --- |
 | `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/), the node. In a program with several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
 | `HttpClient` | `FetchHttpClient.layer`, of `effect/http`, after the node: it asks over HTTP |
-| `Sender`, `Signer` | [`Signer.privateKeyFromEnv(name)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
+| `Sender`, `Signer` | [`Signer.privateKeyConfig(config)`](/reference/signer/private-key/#privatekeyconfig), or [another signer](/reference/signer/) |
 | `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
 | `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the node: it opens the socket |
-| `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/), which `Transport.on` picks from |
+| `Chains` | [`Transport.chains([…])`](/reference/transport/chains/), which `Transport.on` picks from |
 | `Connection`, `Wallets` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), the wallets of a page and the signer of the connected one |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
 
