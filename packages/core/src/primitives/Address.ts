@@ -20,7 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import { LONGEST, typed } from "../internal/quoted.ts";
+import { LONGEST, quoted, textOf, typed } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -247,8 +247,8 @@ export const fromCreate = ({
       : Effect.fail(
           new AddressError({
             reason: { _tag: "Nonce" },
-            value: `${nonce}`,
-            message: `Expected a nonce, a whole number from 0, got ${nonce}`,
+            value: textOf(nonce),
+            message: `Expected a nonce, a whole number from 0, got ${quoted(nonce)}`,
           }),
         ),
   );

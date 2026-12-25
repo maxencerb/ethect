@@ -5,7 +5,7 @@
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
 import * as Plain from "../internal/plain.ts";
-import { typed } from "../internal/quoted.ts";
+import { quoted, textOf, typed } from "../internal/quoted.ts";
 
 /**
  * A `0x`-prefixed hexadecimal string, of bytes or of a number. What this library
@@ -277,7 +277,7 @@ export const fromBigIntResult = (
 ): Result.Result<Hex, HexError> => {
   const { size, signed = false } = options ?? {};
   const refused = (message: string) =>
-    Result.fail(new HexError({ reason: { _tag: "OutOfRange" }, value: String(value), message }));
+    Result.fail(new HexError({ reason: { _tag: "OutOfRange" }, value: textOf(value), message }));
   if (typeof value !== "bigint") return refused(`Expected a bigint, got ${typed(value)}`);
   if (size === undefined) {
     return value < 0n || signed
@@ -285,7 +285,7 @@ export const fromBigIntResult = (
       : Result.succeed(`0x${value.toString(16)}` as const);
   }
   if (!(Number.isInteger(size) && size >= 1 && size <= WORD)) {
-    return refused(`Expected a size from 1 to ${WORD} bytes, got ${size}`);
+    return refused(`Expected a size from 1 to ${WORD} bytes, got ${quoted(size)}`);
   }
   const bits = size * 8;
   // what is left of it once cut to the size is the same number, or it does not fit

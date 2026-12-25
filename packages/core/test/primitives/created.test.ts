@@ -49,6 +49,22 @@ describe("Address.fromCreate", () => {
 });
 
 describe("Address.fromCreate2", () => {
+  it.effect("a salt of another size, or that is no hex, says which it is", () =>
+    Effect.gen(function* () {
+      const initCodeHash = Hash.keccak256(Uint8Array.of());
+      for (const [salt, reason] of [
+        ["0x01", "Length"],
+        [`0x${"00".repeat(33)}`, "Length"],
+        [`0x${"zz".repeat(32)}`, "Characters"],
+      ] as const) {
+        const input = { from: Address.zero, salt, initCodeHash };
+        const error = yield* Effect.flip(Address.fromCreate2(input));
+        assert.strictEqual(error.reason._tag, reason);
+        assert.include(error.message, "Expected 32 bytes in salt, got ");
+      }
+    }),
+  );
+
   // the examples of EIP-1014
   it.effect.each([
     [Address.zero, zeros, "0x00", "0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38"],

@@ -2,7 +2,7 @@
 const HIDDEN = /\p{C}/gu;
 
 /** A value as text: one that cannot be, such as an object with no prototype, by its type. */
-const textOf = (given: unknown): string => {
+export const textOf = (given: unknown): string => {
   try {
     return String(given);
   } catch {
