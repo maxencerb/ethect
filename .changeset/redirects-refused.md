@@ -6,7 +6,8 @@
 to whatever host a node named. Now the call fails, and the message says where to go:
 `rpc.example.com redirects to eu.example.com, and is not followed: give the URL it leads to`.
 
-What breaks: a node behind a 307 or a 308. Give the URL it leads to, or follow it as before:
+What breaks: a node behind a 307 or a 308. Give the URL it leads to, or follow it as before, with
+`FetchHttpClient.layer`:
 
 ```ts
 Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" });
