@@ -78,8 +78,13 @@ const again = (
   nonce: number,
   raw: Hex.Hex,
 ): Effect.Effect<Found, Error, Transport> =>
-  heardAgain(ask(sendRawTransaction(raw))).pipe(
-    Effect.as("there" as const),
+  // while it is asked again, the program may have sent something else at that nonce
+  Effect.suspend(() =>
+    counter.sent.get(nonce)?.raw === raw
+      ? Effect.as(ask(sendRawTransaction(raw)), "there" as const)
+      : Effect.succeed("taken" as const),
+  ).pipe(
+    heardAgain,
     Effect.catchTag("RpcError", (error): Effect.Effect<Found, RpcError> => {
       // too many requests, or no time: the node said nothing of the transaction
       const isSaid = Refusals.isRefusal(error, "eth_sendRawTransaction") && !isRateLimited(error);
