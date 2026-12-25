@@ -79,7 +79,14 @@ const failing = (reason: string): Constructor => ({ ...none, inputs: [refused(re
 
 /** Why a text is no bytecode, when it is none. */
 const reasonOf = (bytecode: unknown): string | undefined => {
-  if (!Predicate.isString(bytecode)) return "The bytecode is a string of hex";
+  if (!Predicate.isString(bytecode)) {
+    return Predicate.hasProperty(bytecode, "object")
+      ? "The bytecode is a string of hex: a compiler gives an object, and the string is its `object`"
+      : "The bytecode is a string of hex";
+  }
+  if (/^\s|\s$/.test(bytecode)) {
+    return "The bytecode has a space or a line break at one end: trim it";
+  }
   if (!bytecode.startsWith("0x")) return "The bytecode starts with 0x: solc writes it without";
   if (bytecode === "0x") {
     return "The bytecode is empty: an interface or an abstract contract has none to deploy";

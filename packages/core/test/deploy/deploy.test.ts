@@ -133,6 +133,10 @@ describe("Deploy: a contract to deploy", () => {
       assert.include(yield* fail(unlinked), "a library to link at byte 2");
       // what the types refuse
       assert.include(yield* fail(undefined as never), "a string of hex");
+      // a file read from a disk, and the object a compiler writes
+      assert.include(yield* fail("0x6001\n"), "a line break at one end: trim it");
+      assert.include(yield* fail(" 0x6001"), "a line break at one end: trim it");
+      assert.include(yield* fail({ object: "0x6001" } as never), "the string is its `object`");
     }),
   );
 

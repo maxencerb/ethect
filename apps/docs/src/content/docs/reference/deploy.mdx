@@ -205,6 +205,10 @@ list is looked at: such a chain takes a deployment further down as a call to an 
 nothing is deployed. [`Tx.simulate`](/reference/tx/simulate/) fails there, before anything is sent,
 and `find` tells afterwards.
 
+Behind several nodes, one may not have the block yet: `find` right after a send can say
+`NotDeployed`. [`address`](#address) gives the same address with no request, and the receipt says
+that the transaction succeeded.
+
 ## initCode
 
 The init code of a deployment: the bytecode, then the arguments. It is the data of the
@@ -273,7 +277,8 @@ What `deployed` and `find` fail with.
 ## Behavior
 
 - **A bytecode that is none fails where the deployment is used**, with an `AbiError` that says
-  why: no `0x`, not hex, empty as that of an interface, or a library that is not linked.
+  why: no `0x`, not hex, a line break at its end, empty as that of an interface, or a library that
+  is not linked. An artifact of Foundry has the string in `bytecode.object`.
 - **The factory hides why a constructor reverted.** The node is then asked for the code at the
   address, and to run the same call again with a state override: in place of the factory's code,
   one that passes the error on. The sender, the factory and the address of the contract are those
