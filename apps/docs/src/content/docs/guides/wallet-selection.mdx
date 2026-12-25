@@ -164,7 +164,8 @@ export function Account({ of }: { of: Connection.Connected }) {
 ```
 </Files>
 
-When the user changes account or chain in the wallet, `useConnection` renders the page again. Nothing polls.
+When the user changes account or chain in the wallet, `useConnection` renders the page again. Nothing polls. Nobody has
+to press "Switch" before they pay: [`Tx.send`](/guides/transactions/) asks the wallet for the chain of the app first.
 
 ## Run it
 

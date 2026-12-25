@@ -10,6 +10,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { programs } from "../harness/page.ts";
+import * as Refusing from "../harness/refusing.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
 
@@ -31,6 +32,13 @@ interface Guide {
   readonly worth: (
     owner: Address.Address,
   ) => Effect.Effect<BigDecimal.BigDecimal, Failure, Call.Reader | Transport.Transport>;
+  readonly rough: (
+    owner: Address.Address,
+  ) => Effect.Effect<
+    { readonly dollars: BigDecimal.BigDecimal; readonly missing: number },
+    Failure,
+    Call.Reader | Transport.Transport
+  >;
   readonly sendAll: (
     to: Address.Address,
   ) => Effect.Effect<
@@ -40,7 +48,13 @@ interface Guide {
   >;
 }
 
-const guide = programs<Guide>("guides/amounts", ["tokens.ts", "pay.ts", "worth.ts", "max.ts"]);
+const guide = programs<Guide>("guides/amounts", [
+  "tokens.ts",
+  "pay.ts",
+  "worth.ts",
+  "rough.ts",
+  "max.ts",
+]);
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const WBTC = Address.makeUnsafe("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599");
@@ -104,6 +118,28 @@ anvil("guides/amounts", (it) => {
 
       yield* Anvil.setCode(ETH_FEED, feed(4_000n * 10n ** 8n, now - 5_000n));
       assert.strictEqual((yield* Effect.flip(worth(BOB)))._tag, "OldPrice");
+    }),
+  );
+
+  it.effect("rough.ts: the tokens that have a price, and how many have none", () =>
+    Effect.gen(function* () {
+      const { rough } = yield* guide;
+      const { alice, now } = yield* market;
+      yield* sendNow(alice, Token(USDC).mint(BOB, 15n * 10n ** 17n));
+      yield* sendNow(alice, Token(WBTC).mint(BOB, 10n ** 16n));
+      yield* sendNow(alice, Token(WETH).mint(BOB, 5n * 10n ** 17n));
+      const total = Effect.map(rough(BOB), ({ dollars, missing }) => [
+        BigDecimal.format(dollars),
+        missing,
+      ]);
+      assert.deepStrictEqual(yield* total, ["2501.5", 0]);
+      // one price is late, and the contract of another is not there any more
+      yield* Anvil.setCode(ETH_FEED, feed(4_000n * 10n ** 8n, now - 5_000n));
+      yield* Anvil.setCode(BTC_FEED, "0x");
+      assert.deepStrictEqual(yield* total, ["1.5", 2]);
+      // a node that does not serve the read is a failure, and no total of zero
+      const refused = rough(BOB).pipe(Refusing.over({ methods: ["eth_call"] }));
+      assert.strictEqual((yield* Effect.flip(refused))._tag, "RpcError");
     }),
   );
 
