@@ -95,7 +95,6 @@ const NOT_YET = new Set([
   "guides/wallet-selection",
   "guides/what-wallets-do",
   "guides/your-own-account",
-  "rpc/guides/custom-methods",
   "rpc/guides/values",
   "walletconnect/guides/picker",
   "walletconnect/guides/relay",
