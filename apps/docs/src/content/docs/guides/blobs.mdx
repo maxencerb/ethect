@@ -8,12 +8,15 @@ import { Files, Trace } from '~/components/docs';
 Post data to Ethereum in blobs, the way rollups do, and read it back. A blob holds 127 kB, has a price of its own, and
 is dropped after 18 days.
 
-Take blobs for data that many people must be able to check for some days. No contract reads them: what has to stay
-goes in an [event](/guides/events/). You need a node, and a key with ether that sends nothing else.
+**A blob pays nobody, and anybody can read it.** Take one for data that many people must be able to check for some days.
+No contract reads it: what has to stay goes in an [event](/guides/events/).
+
+You need [the packages](/getting-started/installation/), a node, and a key with ether that sends nothing else.
 
 ## 1. Define
 
-A blob is sent with proofs. A KZG library computes them: ethect ships none, so you install one.
+A blob is sent with proofs. With them, a node that has a small part of the blob can check that it is a part of what you
+signed. A KZG library computes them: ethect ships none, so you install one.
 
 ```sh
 npm install c-kzg
@@ -103,6 +106,7 @@ import { read } from "./read.ts";
 const Beacon = Layer.unwrap(
   Effect.map(Config.Redacted("BEACON_URL"), (url) => Blob.beacon(url)),
 );
+const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
 
 const program = Effect.gen(function* () {
   const data = yield* read(yield* Hash.make(process.argv[2] ?? ""));
@@ -110,28 +114,31 @@ const program = Effect.gen(function* () {
 });
 
 console.log(
-  await program.pipe(
-    Effect.provide([Beacon, Transport.layer(mainnet)]),
-    Effect.runPromise,
-  ),
+  await program.pipe(Effect.provide([Beacon, Node]), Effect.runPromise),
 );
 ```
 </Files>
 
 ## Run it
 
+`batch.json` is a file of your own, with any data in it.
+
+To try it on your machine, start `anvil --chain-id 1`. It has no beacon API: put
+[the source over anvil](/reference/blob/of-transaction/#source) in the place of `Beacon`.
+
 ```sh
-RPC_URL=https://… PRIVATE_KEY=0x… INBOX=0x… node main.ts
+export RPC_URL=https://…
+PRIVATE_KEY=0x… INBOX=0x… node main.ts
 ```
 
 It prints the hash, once the transaction is in a block. Give it to the other program:
 
 ```sh
-BEACON_URL=https://… node back.ts 0x3f0dbb3503487891552e45eb8392194a81a67b330c0c3cf80449077dd843be92
+BEACON_URL=https://… node back.ts 0x60e3519f9ed5271bc39472239c443fa420829ecdcc21f63124189700ce892c9d
 ```
 
 ```text
-[{"to":"0x7099","amount":"1.5"}]
+{"orders":[1207,1208]}
 ```
 
 :::caution[Keep a copy of what you need for longer]
