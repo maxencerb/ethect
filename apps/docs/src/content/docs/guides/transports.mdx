@@ -1,368 +1,162 @@
 ---
-title: Choose a transport
-description: A transport carries the calls of a program to a node or a wallet. Choose HTTP, WebSocket, IPC or EIP-1193, say which chain it is for, provide it once, and the program stays the same.
+title: Choose a node
+description: Say which node a program asks. A public one to try, your own from the environment, and a second one that answers when the first does not.
 ---
 
-import { Files } from '~/components/docs';
+A program reads and sends through a node: a server that follows the chain. You name it in one place, and the program
+does not change. You need `@ethect/core` and `effect`.
 
-A transport carries the calls of a program to a node or a wallet. There are four. Each is
-said for a chain, and a program does not change when you swap one for another. The example
-reads a contract over HTTP.
+## 1. Try with a public node
 
-<Files>
-```ts title="supply.ts"
-import { Address, Erc20 } from "@ethect/core";
-
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-
-/** A read of a contract. It names no node: it runs over any transport. */
-export const supply = Erc20(USDC).totalSupply();
-```
-```ts title="main.ts" {6-8,10}
+```ts title="main.ts"
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { supply } from "./supply";
-
-const Http = Transport.layer(
-  mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com")),
-);
-
-const total = await supply.pipe(Effect.provide(Http), Effect.runPromise);
-```
-</Files>
-
-## A transport is for a chain
-
-Three things make the layer of `main.ts`.
-
-| You write | It is |
-| --- | --- |
-| `Transport.http(url)` | the way to reach a node. Alone it is no layer: it does not say which chain the node is on |
-| `mainnet.pipe(Transport.http(url))` | mainnet, reached at that URL |
-| `Transport.layer(…)` | the `Layer` the program is provided with: the transport, and the [reader](/reference/call/reader/) that sends reads |
-
-- **The node is asked which chain it is on, once.** With the first request, by `eth_chainId`.
-  Building the layer asks nothing, so a node that is away does not stop a program from
-  starting. With a URL of another chain, every request fails. No answer of it reaches your
-  program, and no transaction is sent to it.
-- **The chain says what is true of every node of it**: where Multicall3 is, and how often a
-  block comes. The transport starts with that, and does not have to find it out. See
-  [what the chain sets](/reference/transport/layer/#what-the-chain-sets).
-- **The layer gives the reader that batches.** Reads issued together go in one Multicall3
-  request. [`Transport.bare`](/reference/transport/layer/#bare) gives the transport alone, for
-  a program that only sends or signs, or that brings its own reader.
-- **The chains** are in [`@ethect/core/chains`](/reference/chains/).
-  [`Chain.make`](/reference/chain/) writes one that is not there.
-
-A chain alone is asked over HTTP, at its public URL.
-
-```ts {4}
-import { Transport } from "@ethect/core";
+import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet);
+const Node = Transport.layer(mainnet);
+const program = Call.blockNumber.pipe(Effect.provide(Node));
+console.log(await Effect.runPromise(program));
 ```
 
-A public URL is rate limited. It is for trying something: an application gives its own.
-
-### A URL from the environment
-
-A page often has a URL in production and none on a new machine. When the URL is absent, leave
-the transport out: the chain is then read at its public URL.
-
-```ts {8}
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-// Vite:    import.meta.env.VITE_RPC_URL
-// Next.js: process.env.NEXT_PUBLIC_RPC_URL
-declare const url: string | undefined;
-
-const chain = url ? mainnet.pipe(Transport.http(url)) : mainnet;
-
-const Node = Transport.layer(chain);
+```sh
+node main.ts
 ```
 
-By default, Vite types its variables as `any`, so the code compiles without the condition. An
-absent URL then fails the layer with `TransportUnknownChain`, and the message says what to do.
-A URL in a page is public, with its key: restrict the key to your domain where the provider
-allows it.
-
-On a server or in a script, [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) reads
-the variable itself. The URL is a secret, so no failure or log shows it.
-
-```ts {5}
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-const Node = Transport.layer(
-  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
-);
+```text
+26705260n
 ```
 
-A variable that is not set fails the layer with `TransportUnknownChain`, which names it.
-[`Transport.webSocketFromEnv`](/reference/transport/web-socket/#websocketfromenv) does the same for a
-WebSocket.
+No URL is given, so the chain names the node: for `mainnet` it is `ethereum.reth.rs`, which somebody else runs. They
+see what you ask, and may refuse when you ask a lot. The hover of each chain says whose node it is.
 
-## Choosing one
+## 2. Give your own
 
-| You have | Use | Subscriptions |
-| --- | --- | --- |
-| an HTTP endpoint | [`Transport.http`](#http) | no |
-| a WebSocket endpoint, and you subscribe or make many calls | [`Transport.webSocket`](#websocket) | yes |
-| a node on the same machine | [`Transport.ipc`](#ipc) | yes |
-| a wallet in the browser | [`Transport.eip1193`](#a-wallet) | yes, where the wallet serves them |
-
-Start with HTTP. Move to a socket when you need events pushed, or a
-[subscription](/rpc/guides/subscriptions/).
-
-### HTTP
-
-`main.ts` above. The transport POSTs each call with the `fetch` of the platform.
-[Headers](/reference/transport/http/#headers-and-authentication),
-[batching](/rpc/guides/batching/) and [another HTTP client](/reference/transport/http/#httpclient)
-are on the [`Transport.http`](/reference/transport/http/) page.
-
-The same line works in a page. Public nodes accept requests from any site. Your own Geth node
-needs `--http.corsdomain`, and `--ws.origins` for a WebSocket.
-
-### WebSocket
-
-```ts {6-8}
+```ts title="main.ts"
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
+import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { supply } from "./supply";
 
-const WebSocket = Transport.layer(
-  mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
-);
-
-const total = await supply.pipe(Effect.provide(WebSocket), Effect.runPromise);
+const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
+const program = Call.blockNumber.pipe(Effect.provide(Node));
+console.log(await Effect.runPromise(program));
 ```
 
-One connection serves every call and every subscription. It reconnects when it drops: see
-[Connection lifecycle](/reference/transport/reconnecting/).
-
-It opens the global `WebSocket` of browsers, Node 22 and later, Bun and Deno.
-[`Transport.webSocket`](/reference/transport/web-socket/) lists the options.
-
-### IPC
-
-```ts
-import { NodeSocket } from "@effect/platform-node";
-import { Effect, Layer } from "effect";
-import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { supply } from "./supply";
-
-const Ipc = Transport.layer(anvil.pipe(Transport.ipc())).pipe(
-  Layer.provide(NodeSocket.layerNet({ path: "/tmp/anvil.ipc" })),
-);
-
-const total = await supply.pipe(Effect.provide(Ipc), Effect.runPromise);
+```sh
+RPC_URL=https://… node main.ts
 ```
 
-The socket comes from the platform package, here `@effect/platform-node`. See
-[`Transport.ipc`](/reference/transport/ipc/).
+The URL of a provider has a key in it, so it is read as a secret: a failure names `<redacted:RPC_URL>`, and never the
+URL.
 
-### A wallet
+## 3. Put a second one behind it
 
-```ts
-import { Effect } from "effect";
-import { Eip1193 } from "@ethect/core";
-import { supply } from "./supply";
-
-// The wallet's EIP-1193 provider: `window.ethereum`,
-// or the one a wallet SDK returns.
-declare const provider: Eip1193.Provider;
-
-const Injected = Eip1193.layer(provider);
-
-// The read goes through the wallet, to the node of the chain it is on.
-const total = await supply.pipe(Effect.provide(Injected), Effect.runPromise);
-```
-
-A wallet is on the chain its user chose, and the app does not say which: `Eip1193.layer` is
-the layer of the wallet as it is. The provider is the connection. To read one chain through a wallet, and be refused when the wallet is on another,
-pipe the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/).
-
-[Let the user pick a wallet](/guides/wallet-selection/) is how an app connects and signs.
-[Talk to a wallet directly](/rpc/guides/wallets/) is the low-level way, over this transport.
-
-## Several nodes for a chain
-
-[`Transport.fallback`](/reference/transport/fallback/) makes one transport of several. A chain
-is piped into it as into any other.
-
-```ts {4-8}
+```ts title="node.ts"
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(
+export const Node = Transport.layer(
   mainnet.pipe(
     Transport.fallback([
-      Transport.http("https://rpc.example.com"),
-      Transport.http("https://ethereum-rpc.publicnode.com"),
+      Transport.httpFromEnv("RPC_URL"),
+      Transport.httpFromEnv("BACKUP_RPC_URL"),
     ]),
   ),
 );
 ```
 
-- **The first node is asked.** When it fails as a node fails (it is not reached, it answers
-  an HTTP error, it is over its limit), the second is asked, and the first is asked after it
-  for 30 seconds.
-- **A revert is an answer.** The second node would say the same: it is not asked.
-- **Signed bytes go to the second node, and `eth_sendTransaction` does not.** The first one may
-  have signed and sent it: see
-  [what is given to a second node](/reference/transport/fallback/#what-is-given-to-a-second-node).
-- **Two more ways.** `Transport.weighted` shares the requests between the nodes, and
-  `Transport.custom` sends each request where a function says.
+When the first node does not answer, the second one is asked, and goes first for 30 seconds. A payment signed with a
+key may reach both: it is one transaction, paid once.
 
-An app on several chains gives them all at once, with
-[`Transport.chains`](/reference/transport/chains/): see [Several chains](/guides/multi-chain/).
+## Another way to reach it
 
-## When a node fails
+| You have | Write | Take it for |
+| --- | --- | --- |
+| an `https://` URL | `Transport.http(url)` | almost everything |
+| a `wss://` URL | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | events and blocks, pushed as they come |
+| a node on this machine | [`Transport.ipc()`](/reference/transport/ipc/) | an indexer beside its node |
+| the wallet of a user | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | reads with no node of yours |
 
-A public node refuses a request now and then, and a connection drops. The layer of a chain deals
-with the common cases.
+Each one goes where `Transport.http` goes.
 
-| What happened | What the layer does |
-| --- | --- |
-| a read: the node is over its rate, is not reached, or answers HTTP 408 or 5xx | asks again, up to 3 times: after 250 ms, 500 ms and 1 s. A `Retry-After` of up to 10 seconds is waited for |
-| the node says nothing for 30 seconds | fails with `Timeout`. The node may still be working on it |
-| a transaction, a signature or a prompt fails | does not ask that node again: the first one may have arrived |
-| a revert, or another answer of the node | gives it to you: it would be the same |
-| the node is on another chain | fails every request with `WrongChain`: it is a mistake in the URL |
-| there are several nodes | asks the next one at once. The pauses come when all of them failed |
+## Variations
 
-**When both nodes are down**, a read fails after about 2 seconds, with the last failure. When they
-say nothing, each one takes its 30 seconds, and the read is not asked again. Give them less time
-where you name them, with `Transport.http(url, { timeout: "10 seconds" })`.
-
-One call may have settings of its own, and `Effect.timeout` is a limit on the whole of it.
+**A key in a header.** Some providers want the key there, and not in the URL. No log shows it.
 
 ```ts
-import { Effect } from "effect";
-import { type Address, Erc20, Transport } from "@ethect/core";
-
-// a number on a page: shown within 2 seconds, or not at all
-const supplyOf = (token: Address.Address) =>
-  Erc20(token)
-    .totalSupply()
-    .pipe(
-      Effect.provideService(Transport.Retries, { while: () => false }),
-      Effect.provideService(Transport.Timeout, "2 seconds"),
-    );
-```
-
-[`Transport.Retries`](/reference/transport/retries/) sets both for a program, and lists the
-methods that count as reads.
-
-## The program does not change
-
-`supply` names an address and a function, and no transport. It is written once, and where it
-runs is decided at the edge: the four examples above run the same value.
-
-The type of a program says what it needs. A read needs a `Transport`. A program that
-subscribes needs `Subscriptions` as well, and providing HTTP alone to it is a compile error.
-
-```ts {9-10}
-import { Effect, Stream } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.layer(mainnet);
-const heads = Stream.runDrain(Eth.subscribe.newHeads());
+const Node = Layer.unwrap(
+  Effect.gen(function* () {
+    const key = yield* Config.Redacted("RPC_API_KEY");
+    const http = Transport.http("https://rpc.example.com", {
+      headers: { "x-api-key": key },
+    });
+    return Transport.layer(mainnet.pipe(http));
+  }),
+);
+```
 
-// @ts-expect-error HTTP cannot push: the program still needs Subscriptions
-Effect.runPromise(heads.pipe(Effect.provide(Http)));
+**A time limit.** A node has 30 seconds to answer each request. Give it less where you name it. For a limit on a whole
+read, whatever is asked again, put `Effect.timeout` around the read.
+
+```ts
+import { Transport } from "@ethect/core";
+
+const http = Transport.httpFromEnv("RPC_URL", { timeout: "10 seconds" });
+```
+
+A send has [a limit of its own](/reference/tx/send/#a-time-limit), which says what may have left.
+
+**In a page.** The bundler puts the URL in the code, so everybody can read it: restrict the key to your domain. On a
+machine where it is not set, this asks the public node.
+
+```ts
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+// Vite: import.meta.env.VITE_RPC_URL
+// Next.js: process.env.NEXT_PUBLIC_RPC_URL
+declare const url: string | undefined;
+
+const Node = Transport.layer(url ? mainnet.pipe(Transport.http(url)) : mainnet);
 ```
 
 ## Provide it once
 
-A layer is built where it is provided. Two runs that each provide the transport build two
-transports: two WebSocket connections, or two HTTP batchers that cannot share a batch.
+A layer is built where it is provided. A script does it once, around the program. An app that runs effects from event
+handlers keeps a runtime, so they all share one connection:
 
-```ts {10-11}
+```ts title="runtime.ts"
 import { ManagedRuntime } from "effect";
-import { Call, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { supply } from "./supply";
-
-const WebSocket = Transport.layer(
-  mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
-);
-
-// One runtime, one connection, for as long as the app lives.
-const runtime = ManagedRuntime.make(WebSocket);
-
-const total = await runtime.runPromise(supply);
-const block = await runtime.runPromise(Call.blockNumber);
-
-// when the app shuts down: closes the connection
-await runtime.dispose();
-```
-
-| Your code is | Provide the transport |
-| --- | --- |
-| one script | once, around the whole program, before `Effect.runPromise` |
-| an app that runs effects from event handlers | in a `ManagedRuntime`, and run every effect through it |
-| a test | in the test's layer: see [Testing](/guides/testing/) |
-
-## Measure a transport
-
-No transport records anything by itself. [`Transport.measured`](/reference/transport/measured/)
-is piped after the one to measure: each request is then a span named `transport` and its
-method, counted and timed, with how it ended, its chain and the name of its transport.
-
-```ts {5}
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(
-  mainnet.pipe(Transport.http("https://rpc.example.com"), Transport.measured),
+export const runtime = ManagedRuntime.make(
+  Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))),
 );
+// await runtime.runPromise(program), and runtime.dispose() at the end
 ```
 
-| Wrap | Records | For each |
+With a key that sends, it is about money too: two transports [count its nonces apart](/guides/nonces/#one-key-one-sender).
+
+## When a node fails
+
+| What happened | What the layer does | What you get |
 | --- | --- | --- |
-| [`Transport.measured`](/reference/transport/measured/) | a span, `ethect_transport_requests`, `ethect_transport_duration`, `ethect_transport_failures` | request |
-| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | `ethect_transport_subscriptions`, `ethect_transport_pushed` | subscription a node takes, and item it pushes |
+| a read: too many requests, no connection, HTTP 5xx | asks again, 3 times in 2 seconds | the last failure |
+| no answer for 30 seconds | does not ask that node again | `TransportError`, reason `Timeout` |
+| a payment signed with a key: no answer | the signer sends the same bytes again for 2 minutes. They are paid once | a hash, which may be mined or not: [wait for it](/reference/tx/wait/) |
+| the node is on another chain | gives no answer of it, and sends nothing | `TransportError`, reason `WrongChain` |
+| the variable is not set, or is no URL | stops as the program starts | `TransportUnknownChain`, with the name of the variable |
 
-The second is for a transport that pushes, and goes with the first:
+[`Transport.Retries`](/reference/transport/retries/) changes how often a read is asked again, for one call or for a
+program.
 
-```ts {7-8}
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+## Next
 
-const Mainnet = Transport.layer(
-  mainnet.pipe(
-    Transport.webSocket("wss://rpc.example.com"),
-    Transport.measured,
-    Transport.measuredSubscriptions,
-  ),
-);
-```
-
-Each is asked for on its own, so a program over HTTP that measures its requests ships no code
-for subscriptions.
-
-`Transport.measured` is a [`Transport.wrap`](/reference/transport/wrap/), which is how a log, a
-limit on the requests under way or a cache is put around a transport: see
-[`Transport.wrap`](/reference/transport/wrap/).
-
-## Next steps
-
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/) show how to use the transport.
-- [The JSON-RPC layer](/rpc/): one request at a time, starting with
-  [Calling methods](/rpc/guides/calling-methods/).
-- [Batching](/rpc/guides/batching/): several calls in one HTTP request.
-- [Connection lifecycle](/reference/transport/reconnecting/): what a socket transport does when
-  the connection drops.
-- [Several chains](/guides/multi-chain/): one node per chain, and each part of the program on
-  its chain.
-- [`Transport.wrap`](/reference/transport/wrap/): a logger, a rule of your own for where a
-  request goes, or a transport written from scratch.
+- [Several chains](/guides/multi-chain/): a node for each
+- [`Transport.fallback`](/reference/transport/fallback/): share the requests between nodes, or choose for each one
+- [`Transport.measured`](/reference/transport/measured/): count and time what your program asks
+- [`Transport.wrap`](/reference/transport/wrap/): a log or a rule of your own around a node

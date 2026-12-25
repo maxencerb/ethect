@@ -26,13 +26,15 @@ let written = 0;
 /**
  * What the files `names` of a page export, all of them together, for as long as the scope.
  * `chains` is the module of the chains they import, and `artifacts` the creation bytecode of each
- * contract they deploy, by its name.
+ * contract they deploy, by its name. `edit` is what a test changes in the code: how often a page asks,
+ * when a test cannot wait for it.
  */
 export const programs = <Exports>(
   page: string,
   names: ReadonlyArray<string>,
   chains = `export * from "../../../src/chains.ts";`,
   artifacts: Readonly<Record<string, string>> = {},
+  edit: (code: string) => string = (code) => code,
 ): Effect.Effect<Exports, never, Scope.Scope> =>
   Effect.gen(function* () {
     const files = yield* Effect.promise(() => filesOf(page));
@@ -49,10 +51,10 @@ export const programs = <Exports>(
     for (const name of names) {
       const code = files.get(name);
       if (code === undefined) return yield* Effect.die(new Error(`${page} shows no ${name}`));
-      const here = code
+      const here = edit(code)
         .replaceAll(`"@ethect/core/chains"`, `"./chains.ts"`)
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
-        .replaceAll(/"@ethect\/core\/(\w+)"/g, `"../../../src/$1.ts"`)
+        .replaceAll(/"@ethect\/core\/([\w-]+)"/g, `"../../../src/$1.ts"`)
         .replaceAll(/from "\.\.\/out\/\w+\.sol\/(\w+\.json)"/g, `from "./$1"`)
         .replaceAll(/from "(\.\/[\w-]+)"/g, `from "$1.ts"`);
       yield* Effect.promise(() => write(name, here));
