@@ -6,6 +6,7 @@
  * back once that transaction is mined.
  */
 import { Effect, type Scope, Semaphore } from "effect";
+import * as RpcError from "../errors/RpcError.ts";
 import { ask } from "../internal/ask.ts";
 import { runtime } from "../internal/bytecode/Batch.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -28,6 +29,7 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
 import { added } from "../signer/local/gasMargin.ts";
+import { isUnknownMethod, notSent } from "../signer/refusals.ts";
 import { type Error, Transport } from "../transport/service.ts";
 import { pack, type Packed } from "../tx/simulate/pack.ts";
 
@@ -173,6 +175,13 @@ export const resume = (lent: ReadonlyArray<Lent>): Effect.Effect<Batches, never,
     ),
   );
 
+/** Of a node that sets no code. A wallet that passed on its refusal would seem to have no batches. */
+const needsAnvil = RpcError.fromWire({
+  code: -32603,
+  message: "A batch needs anvil: this node refuses anvil_setCode, which the account runs it with",
+  data: notSent,
+});
+
 const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
   // One change of code at a time: a second batch must not take the first one's code for the
   // account's own.
@@ -196,6 +205,7 @@ const over = Effect.fnUntraced(function* (found: ReadonlyArray<Placed>) {
       const entry: Placed = { transport, account, own, pending: new Set(), held: false };
       placed.add(entry);
       yield* ask(setCode(account, runtime)).pipe(
+        Effect.mapError((error) => (isUnknownMethod(error) ? needsAnvil : error)),
         Effect.tapError(() =>
           Effect.ensuring(
             Effect.ignore(restore(entry)),

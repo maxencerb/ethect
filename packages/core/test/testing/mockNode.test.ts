@@ -345,6 +345,33 @@ describe("MockProvider.node", () => {
     }).pipe(on(...MockProvider.node())),
   );
 
+  it.live("says that a batch needs anvil, and sends none of its calls alone", () => {
+    const provider = MockProvider.make(MockProvider.node());
+    const calls = [
+      { to: bob, value: 1n },
+      { to: carol, value: 2n },
+    ];
+    return Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const approve = ({ method }: TestWallet.Request) => {
+        asked.push(method);
+        return true;
+      };
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+      const failure = yield* Effect.flip(
+        Tx.send(calls).pipe(Effect.provide(Signer.wallet(wallet.provider))),
+      );
+      assert.strictEqual(failure._tag, "SignerError");
+      assert.include(failure.message, "A batch needs anvil");
+      assert.deepStrictEqual(asked, ["wallet_sendCalls"]);
+      const own = yield* Effect.flip(
+        Tx.send(calls).pipe(Effect.provide(TestSigner.layer({ atomic: "supported" }))),
+      );
+      assert.include(own.message, "A batch needs anvil");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
+    }).pipe(Effect.provide(Eip1193.layer(provider)));
+  });
+
   it.live("signs for the accounts of TestSigner", () =>
     Effect.gen(function* () {
       const one = yield* Tx.send({ to: bob, value: 1n });

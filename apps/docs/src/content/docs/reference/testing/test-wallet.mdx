@@ -372,6 +372,9 @@ none. The node must have them unlocked: anvil's ten are, which
 
 What the wallet does with several calls: see [the table above](#several-calls-as-one).
 
+A batch needs anvil, which sets the code of the account. Over [`MockProvider.node`](/reference/testing/mock-provider/#node)
+it fails with an error that says so, code `-32603`, and none of its calls is sent.
+
 ### options.approve (optional)
 
 - **Type:** `(request: TestWallet.Request) => boolean | Effect<boolean>`
