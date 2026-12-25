@@ -25,7 +25,16 @@ import * as Refusing from "../harness/refusing.ts";
 import { deploy } from "../harness/deploy.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly } from "../tx/kit.ts";
-import { Batching, chain, delegateOf, deposit, found, oneByOne, paramsOf } from "./kit.ts";
+import {
+  Batching,
+  chain,
+  delegateOf,
+  deployed,
+  deposit,
+  found,
+  oneByOne,
+  paramsOf,
+} from "./kit.ts";
 
 const nonceOf = (account: Address.Address) => Eth.getTransactionCount(account, "latest");
 const pay = { to: carol.address, value: 1n };
@@ -33,7 +42,7 @@ const pay = { to: carol.address, value: 1n };
 anvil("an account that delegates", (it) => {
   it.effect("Delegation.set and revoke: one transaction each, that does nothing else", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const nonce = yield* nonceOf(alice.address);
       const receipt = yield* Delegation.set(simple7702.address);
       assert.deepStrictEqual([receipt.status, receipt.type], ["success", "eip7702"]);
@@ -52,7 +61,7 @@ anvil("an account that delegates", (it) => {
 
   it.effect("Delegation.of, at a block: what it was then", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const before = yield* Eth.blockNumber();
       yield* Delegation.set(simple7702.address);
       const at = yield* Delegation.of(alice.address).pipe(Call.block(before));
@@ -64,7 +73,7 @@ anvil("an account that delegates", (it) => {
 
   it.effect("Tx.delegate: with the calls, in the first transaction only", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const nonce = yield* nonceOf(alice.address);
       const receipts = yield* Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address), oneByOne);
       assert.deepStrictEqual(
@@ -173,7 +182,7 @@ anvil("an account that delegates", (it) => {
 
   it.effect("with a nonce that is set: the authorization is for the one after it", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const nonce = yield* nonceOf(alice.address);
       const pending = yield* Tx.submit(pay, { fields: { nonce } }).pipe(
         Tx.delegate(simple7702.address),
@@ -201,7 +210,7 @@ const batch: Call.Call<unknown> = {
 anvil("a transaction that is signed and not sent", (it) => {
   it.effect("delegates as the one a submit sends: the same bytes, and they do what they say", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const nonce = yield* nonceOf(alice.address);
       const before = yield* Eth.getBalance(carol.address, "latest");
       const signed = yield* Signer.signTransaction(batch).pipe(Tx.delegate(simple7702.address));
@@ -220,7 +229,7 @@ anvil("a transaction that is signed and not sent", (it) => {
 
   it.effect("is made as is said around it, and its own argument wins", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const { parse } = Transaction;
       const all = Effect.provide(Signer.all(Alice, Signer.privateKey(keyOf(bob))));
       const said = yield* Signer.signTransaction(pay).pipe(
@@ -246,7 +255,7 @@ anvil("a transaction that is signed and not sent", (it) => {
 
   it.effect("adds its authorization to those the fields have, and not the same one twice", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const listed = (signed: Signer.Signed) =>
         Effect.map(Transaction.parse(signed.raw), ({ transaction }) =>
           transaction.authorizationList!.map(({ address, nonce }) => [address, nonce]),
@@ -387,7 +396,7 @@ anvil("an account that delegates in the transaction of another", (it) => {
 
   it.effect("what the chain would pass over is said before it is sent", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const skipped = (authorization: Authorization.Authorization) =>
         Effect.map(Effect.flip(Delegation.check(authorization)), (error) => {
           assert.strictEqual(error._tag, "DelegationSkipped");
@@ -546,7 +555,7 @@ anvil("an estimate with Tx.delegate around it", (it) => {
 
   it.effect("is that of the transaction a submit makes, with no authorization in its fields", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const estimate = Tx.estimate(batch, options).pipe(Tx.delegate(simple7702.address));
       const [set] = (yield* estimate).fields;
       assert.isFalse("authorizationList" in set!);
@@ -582,7 +591,7 @@ anvil("an estimate with Tx.delegate around it", (it) => {
 
   it.effect("for an account that cannot pay, and the revert of a call that fails", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const probe = yield* deploy(ProbeCode);
       const delegate = Tx.delegate(simple7702.address);
       const cost = yield* Tx.estimate(pay, options).pipe(delegate);
@@ -599,7 +608,7 @@ anvil("an estimate with Tx.delegate around it", (it) => {
 
   it.effect("prices a batch that pays more ether than the account holds", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const probe = yield* deploy(ProbeCode);
       const calls = [
         { to: bob.address, value: 3n },
@@ -677,7 +686,7 @@ anvil("a submit whose fields give an account its code", (it) => {
 anvil("a preview with Tx.delegate around it", (it) => {
   it.effect("says what the batch moves, on an account that has the code", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const { changes } = yield* Tx.preview(batch, { from: alice.address }).pipe(
         Tx.delegate(simple7702.address),
       );
@@ -782,7 +791,7 @@ anvil("what an authorization cannot be sent with", (it) => {
 
   it.effect("one's own by hand: at the nonce after that of the transaction, which is set", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const nonce = yield* nonceOf(alice.address);
       const own = (at: number) => Signer.signAuthorization(simple7702.address, { nonce: at });
       const authorization = yield* own(nonce + 1);
@@ -823,7 +832,7 @@ const again = Effect.map(signedByBob(basic.address), (signed) => ({ authorizatio
 anvil("the gas of a transaction that authorizes", (it) => {
   it.effect("is not that of a node that passes over the list", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const nonce = yield* nonceOf(alice.address);
       const send = Tx.send(pay).pipe(Tx.delegate(simple7702.address));
       const several = Tx.send([pay, pay]).pipe(Tx.delegate(simple7702.address));
@@ -846,7 +855,7 @@ anvil("the gas of a transaction that authorizes", (it) => {
 
   it.effect("nor of one that cannot measure several: a list after another call is not split", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const authorization = yield* signedByBob(simple7702.address);
       const nonce = yield* nonceOf(alice.address);
       const list = { authorizationList: [authorization] };
