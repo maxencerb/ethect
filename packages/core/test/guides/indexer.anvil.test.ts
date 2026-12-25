@@ -1,6 +1,10 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { assert } from "@effect/vitest";
-import { Effect, Fiber, Schedule, Stream } from "effect";
-import { type Address, Block, Erc4626, Ev, Transport, TransportError } from "../../src/index.ts";
+import { Console, Effect, Fiber, Semaphore } from "effect";
+import { type Address, Erc4626, Ev, Hash, type Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token, Vault } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -8,73 +12,53 @@ import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
-import { eventually, sendNow } from "../tx/kit.ts";
+import { programs } from "../harness/page.ts";
+import { eventually, quickly, sendNow } from "../tx/kit.ts";
 
-// The indexer of `guides/indexer`, run as the page has it. Only the node, the vault and the
-// first block differ: the vault is the fixture one, deployed on the anvil of the test.
+// The files of `guides/indexer`, taken from the page, over a database in a folder of the test. What
+// `Ev.pages` gives after each kind of reorg is in `test/events`.
 
-// The event of the standard, built in, and what one deposit is once decoded.
-const { Deposit } = Erc4626;
-type Deposit = Ev.Of<typeof Deposit>;
+interface Guide {
+  readonly save: (page: Ev.Page<typeof Erc4626.Deposit>) => Effect.Effect<void>;
+  readonly ends: Effect.Effect<ReadonlyArray<Ev.Cursor>>;
+  readonly index: (
+    vault: Address.Address,
+    fromBlock: bigint,
+  ) => Effect.Effect<void, unknown, Transport.Transport>;
+}
 
-/** The store of the page: in memory, with where the last page saved ends. */
-const simple = () => ({
-  deposits: [] as Array<Deposit>,
-  ends: [] as ReadonlyArray<Ev.Cursor>, // where the last page saved ends
-  save(page: Ev.Page<typeof Deposit>) {
-    this.deposits.push(...page.events);
-    // written with the deposits, in one transaction
-    this.ends = [{ toBlock: page.toBlock, hash: page.hash }];
-  },
+/** The tests of a file run together, and the page reads the name of its database as it is loaded. */
+const turn = Semaphore.makeUnsafe(1);
+
+/** The files of the page, and what their table holds. */
+const guide = Effect.gen(function* () {
+  const folder = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "ethect-indexer-"))),
+    (path) => Effect.promise(() => rm(path, { recursive: true })),
+  );
+  const file = join(folder, "deposits.db");
+  const page = yield* Effect.sync(() => {
+    process.env.DATABASE = file;
+  }).pipe(
+    Effect.andThen(programs<Guide>("guides/indexer", ["store.ts", "indexer.ts"])),
+    Semaphore.withPermit(turn),
+  );
+  const db = new DatabaseSync(file);
+  const table = () =>
+    db
+      .prepare("SELECT block, assets FROM deposits ORDER BY block, logIndex")
+      .all()
+      .map(({ block, assets }) => `${String(block)}: ${String(assets)}`);
+  return { ...page, table };
 });
 
-/** The last block a store has saved. */
-const done = (store: { readonly ends: ReadonlyArray<Ev.Cursor> }) =>
-  store.ends.at(-1)?.toBlock ?? -1n;
-
-/**
- * The indexer of the page: the past from what was saved on, then each block once 64 follow it.
- * The page writes the vault as a constant, `VAULT`, and its first block: here they are those of
- * the test.
- */
-const index = (vault: Address.Address, fromBlock: bigint, store: ReturnType<typeof simple>) =>
-  Ev.pages(Deposit, { address: vault, fromBlock, after: store.ends, confirmations: 64 }).pipe(
-    Stream.runForEach((page) => Effect.sync(() => store.save(page))),
-  );
-
-/** The indexer that a node that is away does not stop. The page waits for 10 seconds. */
-const patient = (vault: Address.Address, fromBlock: bigint, store: ReturnType<typeof simple>) =>
-  Ev.pages(Deposit, {
-    address: vault,
-    fromBlock,
-    after: store.ends,
-    confirmations: 64,
-    retry: Schedule.spaced("20 millis"),
-  }).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
-
-/** The store of the fast way: the one rule in `save`, and where the last pages end. */
-const fast = () => ({
-  deposits: [] as ReadonlyArray<Deposit>,
-  ends: [] as ReadonlyArray<Ev.Cursor>, // where the last pages end, 64 are enough
-  save({ fromBlock, toBlock, hash, events }: Ev.Page<typeof Deposit>) {
-    // The one rule: what was saved from the first block of the page on is replaced.
-    const deposits = this.deposits.filter((deposit) => deposit.log.blockNumber < fromBlock);
-    const ends = this.ends.filter((end) => end.toBlock < fromBlock);
-    this.deposits = [...deposits, ...events];
-    this.ends = [...ends, { toBlock, hash }].slice(-64);
-  },
+const quiet = Effect.provideService(Console.Console, {
+  ...globalThis.console,
+  log: () => {},
+  error: () => {},
 });
 
-/** The indexer of the fast way: no confirmations. */
-const indexFast = (vault: Address.Address, fromBlock: bigint, store: ReturnType<typeof fast>) =>
-  Ev.pages(Deposit, { address: vault, fromBlock, after: store.ends }).pipe(
-    Stream.runForEach((page) => Effect.sync(() => store.save(page))),
-  );
-
-// Over HTTP the blocks are polled: a test does not wait for the pace of a chain.
-const quickly = Effect.provideService(Block.Interval, "20 millis");
-
-/** A vault on the test's anvil, and a way to deposit in it, one block per deposit. */
+/** A vault, and a way to deposit in it, one block per deposit. */
 const setup = Effect.gen(function* () {
   const [alice] = yield* Eth.accounts();
   const token = yield* deploy(TokenCode);
@@ -84,203 +68,71 @@ const setup = Effect.gen(function* () {
   const first = (yield* Eth.blockNumber()) + 1n;
   return {
     vault,
-    /** The first block a deposit can be in. */
     first,
     deposit: (assets: bigint) => sendNow(alice!, Vault(vault).deposit(assets, alice!)),
+    /** What the chain holds now: what the table must hold. */
+    onChain: Effect.map(
+      Ev.logs(Erc4626.Deposit, { address: vault, fromBlock: first }),
+      (deposits) => deposits.map(({ assets, log }) => `${log.blockNumber}: ${assets}`),
+    ),
   };
 });
 
-/** The deposits the chain holds now, as amounts with their block: what a store must hold. */
-const onChain = (vault: Address.Address, first: bigint) =>
-  Effect.map(Ev.logs(Deposit, { address: vault, fromBlock: first }), (deposits) =>
-    deposits.map((deposit) => [deposit.assets, deposit.log.blockNumber]),
-  );
-
-const held = (store: { readonly deposits: ReadonlyArray<Deposit> }) =>
-  store.deposits.map((deposit) => [deposit.assets, deposit.log.blockNumber]);
-
 anvil("guides/indexer", (it) => {
   it.effect(
-    "the simple way: stopped and started again, every deposit once and none taken back",
+    "the table is what the chain holds, after a reorg while it runs or while it is off",
     () =>
       Effect.gen(function* () {
-        const { vault, first, deposit } = yield* setup;
-        const store = simple();
-        const starts: Array<bigint> = [];
-        const ends: Array<bigint> = [];
-        const save = store.save.bind(store);
-        store.save = (page) => {
-          starts.push(page.fromBlock);
-          ends.push(store.ends.length === 0 ? first : done(store) + 1n);
-          save(page);
-        };
+        const { index, table } = yield* guide;
+        const { vault, first, deposit, onChain } = yield* setup;
+        const saved = (assets: bigint) =>
+          eventually(() => table().at(-1)?.endsWith(`: ${assets}`) === true);
 
-        yield* deposit(1n);
-        yield* deposit(2n);
-        const second = yield* Eth.blockNumber();
-        // not 64 blocks deep yet: nothing is saved
-        const one = yield* Effect.forkChild(index(vault, first, store));
-        yield* Chain.mine(64);
-        yield* eventually(() => done(store) >= second);
-        yield* Fiber.interrupt(one);
-        assert.deepStrictEqual(
-          store.deposits.map((deposit) => deposit.assets),
-          [1n, 2n],
-        );
-
-        // mined while nothing was indexing
-        yield* deposit(3n);
-        yield* Chain.mine(64);
-        const two = yield* Effect.forkChild(index(vault, first, store));
-        // a deposit that a reorg takes back before it is 64 blocks deep is never saved
+        const one = yield* Effect.forkChild(index(vault, first).pipe(quiet));
+        for (const assets of [1n, 2n, 3n]) yield* deposit(assets);
+        yield* saved(3n);
+        yield* Chain.reorg(2); // takes back 2 and 3
         yield* deposit(4n);
-        yield* Chain.reorg(1);
-        const { blockNumber } = yield* deposit(5n);
-        yield* Chain.mine(64);
-        yield* eventually(() => done(store) >= blockNumber);
-        yield* Fiber.interrupt(two);
+        yield* saved(4n);
+        assert.deepStrictEqual(table(), yield* onChain);
+        assert.lengthOf(table(), 2);
+        yield* Fiber.interrupt(one);
 
-        assert.deepStrictEqual(
-          store.deposits.map((deposit) => deposit.assets),
-          [1n, 2n, 3n, 5n],
-        );
-        assert.deepStrictEqual(held(store), yield* onChain(vault, first));
-        // every page started where the one before it ended: nothing was ever replaced
-        assert.deepStrictEqual(starts, ends);
+        yield* Chain.reorg(1); // takes back 4, with nothing to see it
+        yield* deposit(5n);
+        const two = yield* Effect.forkChild(index(vault, first).pipe(quiet));
+        yield* saved(5n);
+        assert.deepStrictEqual(table(), yield* onChain);
+        assert.lengthOf(table(), 2);
+        yield* Fiber.interrupt(two);
       }).pipe(quickly),
   );
 
-  it.effect("the fast way: a reorg gives a page that starts earlier, and the rule replaces", () =>
+  it.effect("the tables are emptied when they are about another chain", () =>
     Effect.gen(function* () {
+      const { index, save, ends, table } = yield* guide;
       const { vault, first, deposit } = yield* setup;
-      const store = fast();
-      const running = yield* Effect.forkChild(indexFast(vault, first, store));
       yield* deposit(1n);
-      yield* deposit(2n);
-      const { blockNumber } = yield* deposit(3n);
-      yield* eventually(() => done(store) >= blockNumber);
-      assert.deepStrictEqual(
-        store.deposits.map((deposit) => deposit.assets),
-        [1n, 2n, 3n],
-      );
-
-      // the blocks of 2 and 3 are replaced by blocks that hold nothing
-      yield* Chain.reorg(2);
-      const after = yield* deposit(4n);
-      yield* eventually(() => store.deposits.some((deposit) => deposit.assets === 4n));
-      yield* Fiber.interrupt(running);
-      assert.deepStrictEqual(
-        store.deposits.map((deposit) => deposit.assets),
-        [1n, 4n],
-      );
-      assert.deepStrictEqual(held(store), yield* onChain(vault, first));
-      assert.deepStrictEqual(store.ends.at(-1), {
-        toBlock: after.blockNumber,
-        hash: after.blockHash,
-      });
-    }).pipe(quickly),
-  );
-
-  it.effect("the fast way: a reorg while nothing was indexing is found when it starts", () =>
-    Effect.gen(function* () {
-      const { vault, first, deposit } = yield* setup;
-      const store = fast();
-      const one = yield* Effect.forkChild(indexFast(vault, first, store));
-      // each block is a page: the next deposit is made once it is saved
-      for (const assets of [1n, 2n]) {
-        const mined = yield* deposit(assets);
-        yield* eventually(() => done(store) >= mined.blockNumber);
+      const events = yield* Ev.logs(Erc4626.Deposit, { address: vault, fromBlock: first });
+      yield* Chain.mine(120);
+      const head = yield* Eth.blockNumber();
+      // twenty pages of a chain that had other blocks
+      for (let toBlock = head - 19n; toBlock <= head; toBlock++) {
+        yield* save({
+          fromBlock: toBlock,
+          toBlock,
+          hash: Hash.keccak256Utf8(`another ${toBlock}`),
+          replaces: false,
+          head,
+          events: toBlock === head ? events : [],
+        });
       }
-      const { blockNumber } = yield* deposit(3n);
-      yield* eventually(() => done(store) >= blockNumber);
-      yield* Fiber.interrupt(one);
-
-      // while stopped: the blocks of 2 and 3 are replaced, and a deposit is made
-      yield* Chain.reorg(2);
-      const after = yield* deposit(4n);
-      const starts: Array<bigint> = [];
-      const save = store.save.bind(store);
-      store.save = (page) => {
-        starts.push(page.fromBlock);
-        save(page);
-      };
-
-      const two = yield* Effect.forkChild(indexFast(vault, first, store));
-      yield* eventually(() => store.ends.at(-1)?.hash === after.blockHash);
-      yield* Fiber.interrupt(two);
-      assert.deepStrictEqual(
-        store.deposits.map((deposit) => deposit.assets),
-        [1n, 4n],
-      );
-      assert.deepStrictEqual(held(store), yield* onChain(vault, first));
-
-      // the first page starts after the last one that was still there, and not at the first block
-      assert.strictEqual(starts[0], blockNumber - 1n);
-    }).pipe(quickly),
-  );
-
-  it.effect("the fast way: a reorg below the block it started at is followed", () =>
-    Effect.gen(function* () {
-      const { vault, first, deposit } = yield* setup;
-      const store = fast();
-      const one = yield* Effect.forkChild(indexFast(vault, first, store));
-      yield* deposit(1n);
-      const { blockNumber } = yield* deposit(2n);
-      yield* eventually(() => done(store) >= blockNumber);
-      yield* Fiber.interrupt(one);
-
-      const two = yield* Effect.forkChild(indexFast(vault, first, store));
-      const third = yield* deposit(3n);
-      yield* eventually(() => done(store) >= third.blockNumber);
-      // takes back a block of this run, and one of the run before it
-      yield* Chain.reorg(2);
-      yield* deposit(4n);
-      yield* eventually(() => store.deposits.some((deposit) => deposit.assets === 4n));
-      yield* Fiber.interrupt(two);
-      assert.deepStrictEqual(
-        store.deposits.map((deposit) => deposit.assets),
-        [1n, 4n],
-      );
-      assert.deepStrictEqual(held(store), yield* onChain(vault, first));
-    }).pipe(quickly),
-  );
-
-  it.effect("goes on by itself after a node that was away, from the last page saved", () =>
-    Effect.gen(function* () {
-      const { vault, first, deposit } = yield* setup;
-      const store = simple();
-      const node = yield* Transport.Transport;
-      let away = false;
-      const flaky = Transport.Transport.of({
-        request: (method, params) =>
-          Effect.suspend(() =>
-            away
-              ? Effect.fail(
-                  new TransportError.TransportError({
-                    reason: { _tag: "Unreachable" },
-                    message: "The node is away",
-                  }),
-                )
-              : node.request(method, params),
-          ),
-      });
-      const { blockNumber } = yield* deposit(1n);
-      yield* Chain.mine(64);
-      const running = yield* patient(vault, first, store).pipe(
-        Effect.provideService(Transport.Transport, flaky),
-        Effect.forkChild,
-      );
-      yield* eventually(() => done(store) >= blockNumber);
-      away = true;
-      const missed = yield* deposit(2n);
-      yield* Chain.mine(64);
-      away = false;
-      yield* eventually(() => done(store) >= missed.blockNumber);
+      assert.lengthOf(yield* ends, 20);
+      assert.lengthOf(table(), 1);
+      const running = yield* Effect.forkChild(index(vault, first).pipe(quiet));
+      yield* eventually(() => table().length === 0);
+      assert.deepStrictEqual(yield* ends, []);
       yield* Fiber.interrupt(running);
-      assert.deepStrictEqual(
-        store.deposits.map((deposit) => deposit.assets),
-        [1n, 2n],
-      );
     }).pipe(quickly),
   );
 });

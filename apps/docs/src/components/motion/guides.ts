@@ -560,28 +560,26 @@ export const guides = {
     question: "Which block should the indexer read next?",
     paths: [
       {
-        label: "64 confirmations",
-        summary: "Save only deposits that are at least 64 blocks deep.",
+        label: "The past",
+        summary: "Save the deposits one range of blocks at a time, then one block at a time.",
         demo: {
-          api: "Ev.pages → store.save(page)",
+          api: "Ev.pages → save(page)",
           moves: [
-            ["store", "19_000_000n", "Cursor", "19000000"],
-            ["pack", ["19000067", "− 64"], "Through", "19000003"],
-            ["Node", "19000000…03", "Deposits", "2"],
-            ["store", "19000003 + 1", "Cursor", "19000004"],
+            ["store", "20_677_434n", "Cursor", "20677434"],
+            ["Node", "eth_getLogs", "Deposits", "47"],
+            ["store", "20777433 + 1", "Cursor", "20777434"],
           ],
         },
-        names: ["Cursor", "Depth", "Fetch", "Save"],
+        names: ["Cursor", "Fetch", "Save"],
         steps: [
           [
             "Program",
             "Start `Ev.pages` at `fromBlock` when nothing was saved, and after the last page otherwise.",
-            "Block 19,000,000",
+            "Block 20,677,434",
           ],
-          ["Program", "Stop each range at least 64 blocks behind the current head.", "Head − 64"],
           [
             "Node",
-            "Return the vault’s deposit logs and the hash of the range’s last block.",
+            "Return the vault’s deposit logs, over as many blocks as the node accepts, and the hash of the last one.",
             "Logs · hash",
           ],
           [
@@ -595,7 +593,7 @@ export const guides = {
         label: "Live reorg",
         summary: "Replace saved deposits when a different branch becomes canonical.",
         demo: {
-          api: "Ev.pages → replace deposits",
+          api: "Ev.pages → save(page)",
           moves: [
             ["fork", ["103", "104a", "104b"], "Tip", "104b"],
             ["select", ["103", "104a"], "Ancestor", "103"],
@@ -605,21 +603,13 @@ export const guides = {
         },
         names: ["Reorg", "Ancestor", "Trim", "Replace"],
         steps: [
-          [
-            "Chain",
-            "A short reorg replaces blocks the fast indexer already saved.",
-            "Blocks replaced",
-          ],
+          ["Chain", "A short reorg replaces blocks that were saved.", "Blocks replaced"],
           [
             "Program",
             "`Ev.pages` finds the common ancestor and starts again after it.",
             "Common ancestor",
           ],
-          [
-            "Program",
-            "Keep only deposits from blocks before `page.fromBlock`.",
-            "Trim old deposits",
-          ],
+          ["Program", "`save` deletes the deposits from `page.fromBlock` on.", "Trim old deposits"],
           ["Program", "Save the replacement events, and where the page ends.", "Save replacements"],
         ],
       },
@@ -627,7 +617,7 @@ export const guides = {
         label: "Restart",
         summary: "Go on after the last saved page that is still on the chain.",
         demo: {
-          api: "Ev.pages → after: store.ends",
+          api: "Ev.pages → after: ends",
           moves: [
             ["Node", "#20000000", "Hash", "0xbe…ef"],
             ["test", ["0xab…cd", "0xbe…ef"], "Next page", "19999999", true],
