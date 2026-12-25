@@ -45,6 +45,22 @@ To connect wallets on a phone, or to make a wallet that apps connect to, also in
 | Module format | ESM | No CommonJS build: use `import`. |
 | Runtime | | The library uses no Node API. It is tested on Node. |
 
+## One copy of the package
+
+Install one version of `@ethect/core`. A library that has it in its `dependencies`, at another version
+than yours, brings a second copy. npm, pnpm and bun then install both, and none of them warns. List the versions:
+
+```sh
+npm ls @ethect/core   # pnpm why @ethect/core, bun why @ethect/core
+```
+
+With two copies, an `instanceof` check on an error of the other one is `false`: compare `_tag`. Each
+copy also [counts the nonces](/reference/signer/nonces/#one-key-two-transports-or-two-processes) of a key by
+itself. Sign with one copy only.
+
+If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
+`@ethect/walletconnect` does.
+
 ## What each transport needs
 
 | Transport | Provide |

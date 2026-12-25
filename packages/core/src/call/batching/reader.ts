@@ -87,7 +87,7 @@ const nodeOf = (
   const group = !moving(transport)
     ? groupFor(Memory.make(since))
     : (keyed ?? ((fresh) => (requests) => fresh(Memory.make(undefined))(requests)))(groupFor);
-  return { group, wait: collector((reads) => answered(group, reads), { window }) };
+  return { group, wait: collector((reads) => answered(group, reads), window) };
 };
 
 /** Whether a read may share an `eth_call` with others. A deployment has no address to aggregate. */

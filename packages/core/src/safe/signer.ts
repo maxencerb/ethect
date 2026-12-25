@@ -22,7 +22,7 @@
  * What is submitted is prepared, signed and proposed one at a time: two transactions at once would
  * take the same nonce, and one of them would never run.
  */
-import { Context, Effect, type Layer, Option, Result, Semaphore } from "effect";
+import { Context, Effect, type Layer, Option, Predicate, Result, Semaphore } from "effect";
 import * as Call from "../call/Call.ts";
 import * as Message from "../crypto/Message.ts";
 import * as TypedData from "../crypto/TypedData.ts";
@@ -44,7 +44,7 @@ import { type Both, both, Sender, Signer } from "../signer/service.ts";
 import { unanswered } from "../signer/unanswered.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
-import { changed, TxLost, TxUnsupported } from "../tx/errors.ts";
+import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { type Reads, standing } from "./account.ts";
 import { send } from "./execute.ts";
@@ -200,7 +200,7 @@ const build = Effect.fnUntraced(function* (
       relaying((left) => handleOf(transaction, left === "unnamed" ? undefined : left, signedBy)),
       Effect.map((execution) => handleOf(transaction, execution, signedBy)),
       Effect.mapError((error) =>
-        error instanceof TxLost
+        Predicate.isTagged(error, "TxLost")
           ? changed(error, { pending: handleOf(transaction, error.pending, signedBy) })
           : error,
       ),

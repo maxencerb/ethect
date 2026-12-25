@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Data, Effect, Fiber } from "effect";
 import {
   type Address,
   type Call,
@@ -219,6 +219,26 @@ describe("Tx.send: a list that is stopped half way", () => {
         [hashOf(0), hashOf(1)],
       );
     }),
+  );
+
+  // An app and a library may each have their own version of this package.
+  it.effect(
+    "by a wallet of a second copy of the package that did not say: lost, all the same",
+    () =>
+      Effect.gen(function* () {
+        class Lost extends Data.TaggedError("TxLost")<{
+          readonly reason: { readonly _tag: "Unanswered" };
+          readonly receipts: Tx.Lost["receipts"];
+          readonly message: string;
+        }> {}
+        const lost = new Lost({ reason: { _tag: "Unanswered" }, receipts: [], message: "Look" });
+        const { error } = yield* failing({ refuses: { at: 2, with: lost as Refusal } });
+        assert.strictEqual(error._tag, "TxLost");
+        assert.deepStrictEqual(
+          (error as Tx.Lost).receipts.map(({ transactionHash }) => transactionHash),
+          [hashOf(0), hashOf(1)],
+        );
+      }),
   );
 
   it.effect("by a wallet that cannot say where its batch stands: lost, with the batch", () =>

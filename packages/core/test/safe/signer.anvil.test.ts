@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Result } from "effect";
+import { Data, Effect, Fiber, Layer, Option, Result } from "effect";
 import {
   type Address,
   Blob,
@@ -84,32 +84,41 @@ anvil("Safe.signer", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
-  it.effect("is found by its own hash when who pays does not say whether it sent it", () =>
-    Effect.gen(function* () {
-      const { safe } = yield* Safes.make({ owners: ABC });
-      // a wallet that sends, and whose answer is lost
-      const silent = Layer.effect(
-        Signer.Sender,
-        Effect.map(Signer.Sender, (sender) => ({
-          ...sender,
-          submit: (request) =>
-            Effect.andThen(
-              sender.submit(request),
-              Effect.fail(new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] })),
-            ),
-        })),
-      ).pipe(Layer.provideMerge(counted(alice).layer));
-      yield* Effect.gen(function* () {
-        const lost = yield* Effect.flip(Tx.submit([pay(3n)]));
-        const { pending } = lost as Tx.Lost;
-        expect(lost).toMatchObject({ _tag: "TxLost", reason: { _tag: "Unanswered" } });
-        expect(pending).toMatchObject({ kind: "safe", from: safe });
-        const [receipt] = yield* Tx.wait(pending!);
-        expect(receipt!.to).toBe(safe);
-      }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(silent))));
-      expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
-    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
-  );
+  /** The failure of a second copy of the package, as an app and a library may each have one. */
+  const OtherLost = class extends Data.TaggedError("TxLost")<any> {} as unknown as typeof Tx.Lost;
+  for (const [which, Lost] of [
+    ["", Tx.Lost],
+    [", in a second copy of the package", OtherLost],
+  ] as const) {
+    it.effect(
+      `is found by its own hash when who pays does not say whether it sent it${which}`,
+      () =>
+        Effect.gen(function* () {
+          const { safe } = yield* Safes.make({ owners: ABC });
+          // a wallet that sends, and whose answer is lost
+          const silent = Layer.effect(
+            Signer.Sender,
+            Effect.map(Signer.Sender, (sender) => ({
+              ...sender,
+              submit: (request) =>
+                Effect.andThen(
+                  sender.submit(request),
+                  Effect.fail(new Lost({ reason: { _tag: "Unanswered" }, receipts: [] })),
+                ),
+            })),
+          ).pipe(Layer.provideMerge(counted(alice).layer));
+          yield* Effect.gen(function* () {
+            const lost = yield* Effect.flip(Tx.submit([pay(3n)]));
+            const { pending } = lost as Tx.Lost;
+            expect(lost).toMatchObject({ _tag: "TxLost", reason: { _tag: "Unanswered" } });
+            expect(pending).toMatchObject({ kind: "safe", from: safe });
+            const [receipt] = yield* Tx.wait(pending!);
+            expect(receipt!.to).toBe(safe);
+          }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(silent))));
+          expect(yield* Eth.getBalance(nobody, "latest")).toBe(3n);
+        }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+    );
+  }
 
   it.effect("is one transaction of the Safe with Tx.send too", () =>
     Effect.gen(function* () {
