@@ -196,7 +196,13 @@ export const follow = (
   );
 ```
 
-It fails with what `status` fails with.
+It fails with what `status` fails with, and ends there: a node that is away for longer than the
+[retries of the transport](/reference/transport/) ends it. A page starts it again with `Effect.retry`.
+
+:::note[To send the steps, repeat the status instead]
+A status comes once. When a step fails after it, nothing asks for that step again, and the withdrawal
+stays where it is. A server repeats [a visit](/reference/op-stack/withdrawal/#after-a-restart).
+:::
 
 ## Behavior
 

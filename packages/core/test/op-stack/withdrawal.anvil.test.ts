@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Duration, Effect, Fiber, Stream } from "effect";
+import { Cause, DateTime, Duration, Effect, Exit, Fiber, Option, Stream } from "effect";
 import { createPublicClient, custom, encodeFunctionData, parseAbi } from "viem";
 import { base as viemBase } from "viem/chains";
 import { buildProveWithdrawal } from "viem/op-stack";
@@ -164,6 +164,84 @@ recorded(
       (again.reason as { readonly _tag: string })._tag,
       "OptimismPortal_AlreadyFinalized",
     );
+  }),
+);
+
+/** What a page keeps between two visits. */
+type Kept = { step?: string };
+
+/** `visit` of the page `Withdrawal`, with what it runs its requests through. */
+const visit = (withdrawal: Withdrawal.Withdrawal, kept: Kept, over: Over) =>
+  Effect.gen(function* () {
+    const settle = (step: Tx.Pending) =>
+      Effect.andThen(
+        Tx.wait(step),
+        Effect.sync(() => delete kept.step),
+      );
+    const step = Tx.fromJson(kept.step);
+    if (Option.isSome(step)) yield* settle(step.value);
+    const status = yield* Withdrawal.status(withdrawal);
+    const call =
+      status._tag === "ReadyToProve"
+        ? yield* Withdrawal.prove(withdrawal, status.games).pipe(
+            over(withdrawal.chainId),
+            Transport.on(withdrawal.chainId),
+          )
+        : status._tag === "ReadyToFinalize"
+          ? Withdrawal.finalize(withdrawal, status.proof)
+          : undefined;
+    if (call === undefined) return status;
+    const pending = yield* Tx.submit(call);
+    kept.step = Tx.toJson(pending);
+    yield* settle(pending);
+    return yield* Withdrawal.status(withdrawal);
+  }).pipe(over(mainnet.id), Transport.on(mainnet));
+
+type Over = (
+  chainId: number,
+) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | Transport.Transport>;
+
+recorded(
+  "a program that dies at any of its requests goes on at the next visit, and sends each step once",
+  Effect.gen(function* () {
+    const withdrawal = yield* started(optimism, ON_OPTIMISM);
+    const kept: Kept = {};
+    let sent = 0;
+    /** Dies when the request of this number is about to be sent. */
+    const dyingAt = (last: number): Over => {
+      let asked = 0;
+      return (chainId) =>
+        Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) => {
+              if (method === "eth_chainId") return Effect.succeed(`0x${chainId.toString(16)}`);
+              asked += 1;
+              if (asked === last) return Effect.interrupt;
+              if (method === "eth_sendRawTransaction") sent += 1;
+              return inner.request(method, params);
+            },
+          }),
+        );
+    };
+    /** Visits that die one request later each, until one ends. */
+    const visits = Effect.gen(function* () {
+      for (let last = 1; ; last++) {
+        const exit = yield* Effect.exit(visit(withdrawal, kept, dyingAt(last)));
+        if (Exit.isSuccess(exit)) return { status: exit.value, deaths: last - 1 };
+        assert(Cause.hasInterruptsOnly(exit.cause), String(exit.cause));
+      }
+    });
+    const proved = yield* visits;
+    const { proof, until } = waitOf(proved.status);
+    assert.isAbove(proved.deaths, 10);
+    assert.strictEqual(sent, 1);
+    yield* settled(proof.game, 2, until! - 4n * DAY);
+    yield* at(until!);
+    const finished = yield* visits;
+    assert.strictEqual(finished.status._tag, "Finalized");
+    assert.isAbove(finished.deaths, 5);
+    assert.strictEqual(sent, 2);
+    assert.deepStrictEqual(kept, {});
   }),
 );
 

@@ -108,23 +108,28 @@ moves it.
 The transactions of `chain` that a receipt of Ethereum creates, those of tokens included. No
 node is asked: the hash of a deposit on the L2 is computed from its log.
 
-It gives a [`Tx.Transactions`](/reference/tx/wait/#txtransactions), so
-[`Tx.toJson`](/reference/tx/storing/#txtojson) stores it for a page that is closed in between.
+For a page that is closed in between, keep the transaction of Ethereum, as soon as it is sent. The
+deposit is computed from it at each visit:
 
-```ts {7,12}
+```ts
 import { Effect, Option } from "effect";
-import { Transport, Tx } from "@ethect/core";
-import { base } from "@ethect/core/chains";
+import { type Address, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Deposit } from "@ethect/core/op-stack";
 
-export const remember = (deposits: Tx.Transactions) =>
-  localStorage.setItem("deposit", Tx.toJson(deposits));
+export const start = (to: Address.Address, value: bigint) =>
+  Effect.gen(function* () {
+    const sent = yield* Tx.submit(Deposit.ether(base, { to, value }));
+    localStorage.setItem("deposit", Tx.toJson(sent));
+  }).pipe(Transport.on(mainnet));
 
 export const resume = Effect.gen(function* () {
-  const stored = Tx.fromJson(localStorage.getItem("deposit"));
-  if (Option.isNone(stored) || stored.value._tag !== "Transactions") return [];
-  return yield* Deposit.wait(stored.value).pipe(Transport.on(base));
-});
+  const sent = Tx.fromJson(localStorage.getItem("deposit"));
+  if (Option.isNone(sent)) return [];
+  const receipts = yield* Tx.wait(sent.value, { confirmations: 5 });
+  const deposits = Deposit.of(base, receipts.at(-1)!);
+  return yield* Deposit.wait(deposits).pipe(Transport.on(base));
+}).pipe(Transport.on(mainnet));
 ```
 
 A receipt with no deposit to `chain` gives no hash, and [`Deposit.wait`](#wait) fails with

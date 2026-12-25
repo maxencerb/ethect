@@ -241,6 +241,7 @@ export const next = (withdrawal: Withdrawal.Withdrawal) =>
         Transport.on(mainnet),
       );
     }
+    return status;
   });
 ```
 </Files>
@@ -308,30 +309,30 @@ one of OP Mainnet was 1,101,500. [`Tx.estimate`](/reference/tx/estimate/) says i
 
 Anyone can prove and finalise a withdrawal, and it still goes to its owner. A server can sign
 both, with a key that has ether on Ethereum.
-[`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes) is the status as a stream, which
-ends when the withdrawal does.
+It takes the step that is due every ten minutes, until the withdrawal is over:
 
-```ts title="server.ts" {8-9}
-import { Effect, Stream } from "effect";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+```ts title="server.ts" {8-9,13}
+import { Effect, Schedule } from "effect";
 import { Withdrawal } from "@ethect/core/op-stack";
 import { next } from "./next";
 
 export const finish = (withdrawal: Withdrawal.Withdrawal) =>
-  Withdrawal.changes(withdrawal, { interval: "10 minutes" }).pipe(
-    Transport.on(mainnet),
-    Stream.runForEach(() =>
-      next(withdrawal).pipe(
-        // every claim so far is false:
-        // the status changes when a newer one comes
-        Effect.catchTag("WithdrawalNoGame", (error) =>
-          Effect.logWarning(error.message),
-        ),
-      ),
+  next(withdrawal).pipe(
+    Effect.tapError((error) => Effect.logWarning(error.message)),
+    // a node that is away, or false claims: the next turn asks again
+    Effect.catchIf(
+      (error) => error._tag !== "WithdrawalUndone",
+      () => Effect.void,
     ),
+    Effect.repeat({
+      until: (status) => status?._tag === "Finalized",
+      schedule: Schedule.spaced("10 minutes"),
+    }),
   );
 ```
+
+A server that stops in the middle of a step has
+[one more thing to keep](/reference/op-stack/withdrawal/#after-a-restart).
 
 Someone else's proof saves you a transaction, and they can push it back by proving again: the wait
 starts over. Name your account to rely on nobody. Only its proof then counts:
