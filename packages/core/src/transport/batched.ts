@@ -1,8 +1,9 @@
 /**
  * The calls made close to each other as one JSON-RPC batch: what `batch` of `Transport.http` asks for.
  */
-import { type Context, Effect, Exit, Option } from "effect";
+import { type Context, Duration, Effect, Exit, Option } from "effect";
 import type { Sent } from "../internal/client.ts";
+import { nowIn } from "../internal/now.ts";
 import type { Answer } from "./http.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Transport } from "./service.ts";
@@ -20,6 +21,8 @@ interface Call {
 interface Batch {
   /** Those that somebody waits for. */
   readonly calls: Set<Call>;
+  /** When its window is over, in milliseconds. */
+  readonly end: number;
   /** Interrupts what it is at: its window, then the request. */
   stop?: () => void;
 }
@@ -80,6 +83,7 @@ export const batched: Batching = (
   };
 
   const wait = window === undefined ? Effect.yieldNow : Effect.sleep(window);
+  const lasts = window === undefined ? 0 : Duration.toMillis(window);
   /** The batch that calls join. It takes no more once it leaves. */
   let open: Batch | undefined;
 
@@ -116,9 +120,17 @@ export const batched: Batching = (
 
   /** A batch is asked in the context of its first call, and in no fiber of a call. */
   const join = (context: Context.Context<never>, call: Call): Batch => {
-    const batch: Batch = open ?? { calls: new Set() };
-    batch.calls.add(call);
     const run = Effect.runCallbackWith(context);
+    const now = window === undefined ? 0 : nowIn(context);
+    if (open !== undefined && now > open.end) {
+      // The request that opened it was cut, as on Cloudflare Workers, and its timer with it.
+      const late = open;
+      late.stop?.();
+      open = undefined;
+      late.stop = run(leave(late));
+    }
+    const batch: Batch = open ?? { calls: new Set(), end: now + lasts };
+    batch.calls.add(call);
     if (batch.calls.size >= maxSize) {
       batch.stop?.();
       open = undefined;

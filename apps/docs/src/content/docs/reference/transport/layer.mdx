@@ -220,6 +220,7 @@ time, as the [diagram](#under-the-hood) shows.
   question about the chain, and its reads of a function that has a
   [rule](/reference/call/caching/). Whoever joined them may wait for nothing. After five seconds
   nobody joins them any more, and the next request asks again.
+  A batch with a `window` that the request had opened leaves with the next call.
 
 ## Errors
 

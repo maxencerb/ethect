@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
+import { cut } from "../harness/cut.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
@@ -375,6 +376,31 @@ describe("http batching", () => {
       assert.deepStrictEqual(
         server.bodies.map((batch) => batch.map((request: any) => request.method)),
         [["eth_blockNumber"]],
+      );
+    }),
+  );
+
+  it.effect("a batch whose first call was cut leaves with the next call", () =>
+    Effect.gen(function* () {
+      const { server, run } = against(echoMethods, { batch: { window: "10 millis" } });
+      yield* run(
+        Effect.gen(function* () {
+          // its timer never goes off: on Workers it stops with the request it is of
+          yield* cut(Eth.gasPrice());
+          const joined = yield* Effect.forkChild(Eth.blockNumber(), { startImmediately: true });
+          yield* TestClock.adjust("1 second");
+          assert.lengthOf(server.bodies, 0);
+          const next = yield* Effect.forkChild(Eth.blockNumber(), { startImmediately: true });
+          // the answer is the id and one more
+          assert.strictEqual(yield* Fiber.join(joined), 2n);
+          assert.isUndefined(next.pollUnsafe());
+          yield* TestClock.adjust("10 millis");
+          assert.strictEqual(yield* Fiber.join(next), 3n);
+        }),
+      );
+      assert.deepStrictEqual(
+        server.bodies.map((batch) => batch.map((request: any) => request.method)),
+        [["eth_gasPrice", "eth_blockNumber"], ["eth_blockNumber"]],
       );
     }),
   );
