@@ -10,14 +10,13 @@ accounts of a local `anvil`, and each prompt is a `confirm` of the browser. The 
 lists any wallet, and knows nothing of it.
 
 <Files>
-```ts title="dev/wallet.ts" {14,16,18,20}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="dev/wallet.ts" {13,15,17,19}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const Node = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
+const Node = Transport.layer(anvil);
 
 Effect.gen(function* () {
   const kept = sessionStorage.getItem("wallet");
@@ -49,10 +48,9 @@ if (import.meta.env.DEV) void import("./dev/wallet");
 
 createRoot(document.getElementById("root")!).render(<App />);
 ```
-```tsx title="ethect.tsx" {15}
+```tsx title="ethect.tsx" {14}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
@@ -65,7 +63,6 @@ const App = Signer.connected().pipe(
   ),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(import.meta.env.DEV ? anvil : mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 

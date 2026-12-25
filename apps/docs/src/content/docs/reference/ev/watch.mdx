@@ -9,9 +9,8 @@ Events as they happen, as a stream. With a block to start from, the past ones fi
 
 ## Usage
 
-```ts {12-16}
+```ts {11-13}
 import { Effect, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -28,11 +27,7 @@ const program = Effect.gen(function* () {
   );
 });
 
-await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+await program.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 ```
 
 The line is the same over HTTP, a WebSocket, IPC or a wallet: events are pushed where the

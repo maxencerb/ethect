@@ -8,9 +8,8 @@ chain.
 
 ## Usage
 
-```ts {9-15}
+```ts {8-14}
 import { Effect, Stream } from "effect";
-import { Socket } from "effect/socket";
 import { Address, Hash, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -29,7 +28,6 @@ const logs = await program.pipe(
   Effect.provide(
     Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
   ),
-  Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );
 ```

@@ -209,17 +209,12 @@ const payAll = (recipients: ReadonlyArray<Address.Address>) =>
 `Signer.Nonces.pipelined(options)` gives a strategy that lets up to `inFlight` sends of an
 account run at once. The lock covers only taking the number.
 
-```ts {6-8}
-import { Config, Effect, Layer } from "effect";
+```ts {3-4}
 import { Signer } from "@ethect/core";
 
-const Fast = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
-    }),
-  ),
-);
+const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 ```
 
 - **A refused nonce leaves a hole.** Transactions above it may be accepted already: a node
@@ -327,8 +322,8 @@ Two processes on one key each have a counter. A send that asks for its fees sees
 one sent, and goes on after it. Two sends at the same moment take the same nonce. Write a
 strategy that shares one counter: a row lock in a database does it.
 
-```ts {14-17,20-22}
-import { Config, Effect, Layer } from "effect";
+```ts {14-16,19}
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
 /**
@@ -346,11 +341,7 @@ const shared: Signer.Nonces = {
     withRow(`${chainId}:${account}`, count, send),
 };
 
-const Worker = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, { nonces: shared }),
-  ),
-);
+const Worker = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: shared });
 ```
 
 `send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when

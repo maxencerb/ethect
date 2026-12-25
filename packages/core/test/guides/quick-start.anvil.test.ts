@@ -1,6 +1,5 @@
 import { assert, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Address, Amount, Call, Transport, Tx } from "../../src/index.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -62,7 +61,6 @@ it.live("when it fails: no node at the URL is a value, not a rejected promise", 
   careful.pipe(
     // port 9 is the discard service: nothing listens there
     Effect.provide(Transport.layer(local.pipe(Transport.http("http://127.0.0.1:9")))),
-    Effect.provide(FetchHttpClient.layer),
     Effect.tap((text) => Effect.sync(() => assert.strictEqual(text, "no node at this URL"))),
   ),
 );

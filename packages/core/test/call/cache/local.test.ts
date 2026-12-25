@@ -9,9 +9,8 @@ import { ran, wire } from "./machines.ts";
 const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
 
 /** Kept for good, as `Erc20.decimals` is. */
-const decimals = Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+const decimals = Fn.view("decimals", {
+  outputs: Abi.uint8,
   cache: { timeToLive: "Infinity" },
 });
 const read = decimals().at(AT);

@@ -14,16 +14,15 @@ What a transport pushes is measured by
 
 ## Usage
 
-```ts {8}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {7}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), Transport.measured),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 const block = await Eth.blockNumber().pipe(
   Effect.provide(Base),

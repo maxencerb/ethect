@@ -15,9 +15,8 @@ per chain for the whole process. A function with no rule, from its definition or
 
 ## Usage
 
-```ts {9-16}
+```ts {8-12}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -31,7 +30,7 @@ export const App = Layer.mergeAll(
       Call.rule(Erc20.allowance, { timeToLive: "30 seconds" }),
     ],
   }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 - **Service:** gives how reads keep their answers. With a store, needs what the store needs

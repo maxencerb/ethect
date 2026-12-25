@@ -12,7 +12,7 @@ export const Order = TypedData.make("Order", {
   rest: Abi.array(Item),
   expiry: Abi.uint48,
 });
-export const fill = Fn.nonpayable()("fill", { inputs: [Order, Abi.bytes] });
+export const fill = Fn.nonpayable("fill", { inputs: [Order, Abi.bytes] });
 
 // --- for any struct ------------------------------------------------------------------
 export const batchOf = <A>(item: TypedData.Struct<A>) =>
@@ -22,4 +22,4 @@ export const signing =
   (message: A) =>
     Signer.signTypedData(struct({ domain, message }));
 export const taking = <A>(struct: TypedData.Struct<A>) =>
-  Fn.nonpayable()("take", { inputs: [struct, Abi.bytes] });
+  Fn.nonpayable("take", { inputs: [struct, Abi.bytes] });
