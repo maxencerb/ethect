@@ -196,6 +196,15 @@ describe("where a transaction stands", () => {
     }),
   );
 
+  it.effect("is not asked of a Safe on another chain than the one that sent it", () =>
+    Effect.gen(function* () {
+      const page = saying({ getTxBySafeTxHash: () => details("SUCCESS", [bob], HASH) });
+      const failed = yield* Effect.flip(inside(page)(SafeApp.status({ ...pending, chainId: 10 })));
+      assert.strictEqual(failed.reason._tag, "Outside");
+      assert.deepStrictEqual(page.asked(), []);
+    }),
+  );
+
   // Safe's service says so of any transaction whose nonce is used, until it has seen it run
   describe("that Safe's service calls cancelled", () => {
     const other = (nonce: number) => Hash.keccak256Utf8(`another transaction, ${nonce}`);

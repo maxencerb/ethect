@@ -411,11 +411,67 @@ describe("the provider of a Safe", () => {
           assert.deepStrictEqual(error.data, { sent: false });
         }
       }
-      assert.deepStrictEqual(page.asked(), []);
+      // its node was asked whether the Safe has code, and no owner was
+      assert.deepStrictEqual(new Set(page.asked()), new Set(["rpcCall"]));
       // the user is back
       shown = named;
       assert.strictEqual(yield* request("eth_sendTransaction", { to }), ID);
       assert.strictEqual(asked("sendTransactions").length, 1);
+    }),
+  );
+
+  it.effect("asks which Safe is around last, right before a prompt", () =>
+    Effect.gen(function* () {
+      let shown = named;
+      const page = around(SITE, {
+        getSafeInfo: () => shown,
+        sendTransactions: () => ({ safeTxHash: ID }),
+      });
+      const app = yield* make(page);
+      yield* turn;
+      const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
+      const paying = yield* Effect.forkChild(
+        Effect.flip(
+          Effect.tryPromise({
+            try: () => provider.request({ method: "wallet_sendCalls", params: [batch()] }),
+            catch: (error) => error as { readonly code: number },
+          }),
+        ),
+      );
+      yield* turn;
+      // the node of Safe{Wallet} takes its time to say that the Safe has code, and its user goes away
+      shown = { ...named, safeAddress: to };
+      page.answer("rpcCall", "0x6001");
+      assert.strictEqual((yield* Fiber.join(paying)).code, 4100);
+      assert.deepStrictEqual(page.asked(), ["rpcCall"]);
+    }),
+  );
+
+  // a signer reads there that a payment was not sent: without it, it may be in a block
+  it.effect("says that nothing was sent when it cannot tell which Safe is around", () =>
+    Effect.gen(function* () {
+      let shown: object | undefined = named;
+      const { request } = yield* opened({
+        getSafeInfo: () => {
+          if (shown === undefined) throw new Refusal("Request failed");
+          return shown;
+        },
+      });
+      shown = undefined;
+      const refused = yield* Effect.flip(request("wallet_sendCalls", batch()));
+      assert.deepStrictEqual([refused.code, refused.data], [-32603, { sent: false }]);
+
+      // in no Safe at all
+      const app = yield* make(around(), { timeout: "2 seconds" });
+      yield* TestClock.adjust("2 seconds");
+      const provider = yield* Effect.provideService(Provider.make(safe), SafeApp, app);
+      const outside = yield* Effect.flip(
+        Effect.tryPromise({
+          try: () => provider.request({ method: "wallet_sendCalls", params: [batch()] }),
+          catch: (error) => error as { readonly code: number; readonly data?: unknown },
+        }),
+      );
+      assert.deepStrictEqual([outside.code, outside.data], [4900, { sent: false }]);
     }),
   );
 
