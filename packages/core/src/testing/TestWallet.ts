@@ -290,8 +290,8 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       Effect.gen(function* () {
         if (id === (yield* chain)) return;
         yield* agreed;
-        // What the page asked for on the chain it leaves is refused, as MetaMask does.
-        if (id !== (yield* chain)) withdraw(rejected);
+        const refuses = Quirks.whenMoved(options.like) === "refused";
+        if (refuses && id !== (yield* chain)) withdraw(rejected);
         switchTo(id);
       });
 
@@ -532,8 +532,10 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           if (chainId !== undefined && chainId !== (yield* chain)) {
             return yield* refusal(-32602, Quirks.ELSEWHERE);
           }
-          const node = yield* here;
+          const on = yield* here;
           yield* asked(from);
+          const follows = Quirks.whenMoved(options.like) === "follows";
+          const node = follows ? yield* here : on;
           const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
           return yield* ask(node)(Wallet.sendTransaction({ ...request, from, ...gas }));
         }),
