@@ -1,6 +1,6 @@
 /** What the page believes of a wallet whose words a test writes, and what it says of a payment. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Option, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import * as Http from "../ens/fakeHttp.ts";
 import { HASH, wire } from "../signer/wallet/scripted.ts";
@@ -45,8 +45,9 @@ describe("CoinbaseWallet: a window that goes once it has answered", () => {
       wallet.browser.blocks = true;
       const shown = yield* Effect.forkChild(
         app.blocked.pipe(
-          Stream.filter((blocked) => blocked !== undefined),
+          Stream.filter(Option.isSome),
           Stream.runHead,
+          Effect.map(Option.getOrThrow),
         ),
       );
       const paying = yield* Effect.forkChild(app.ask("eth_sendTransaction", PAYMENT));
@@ -54,7 +55,7 @@ describe("CoinbaseWallet: a window that goes once it has answered", () => {
       // connecting is all it was asked
       assert.strictEqual(wallet.heard.length, 1);
       wallet.browser.blocks = false;
-      if (waiting._tag === "Some") yield* waiting.value.open;
+      yield* waiting.value.open;
       assert.strictEqual(yield* Fiber.join(paying), HASH);
       assert.strictEqual(wallet.heard.length, 2);
     }),

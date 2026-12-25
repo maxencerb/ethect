@@ -105,7 +105,7 @@ export interface Windows {
   ) => Effect.Effect<A, Failure>;
   /** Shows the window again, or tries again to open the one a request waits for. */
   readonly show: Effect.Effect<void>;
-  readonly blocked: Stream.Stream<Blocked | undefined>;
+  readonly blocked: Stream.Stream<Option.Option<Blocked>>;
   /** Closes the window, and gives up what waits for one. */
   readonly end: (failure: Failure) => Effect.Effect<void>;
 }
@@ -172,7 +172,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const popup = yield* Popup;
   const ask = yield* asking;
   const scope = yield* Effect.scope;
-  const blocked = yield* SubscriptionRef.make<Blocked | undefined>(undefined);
+  const blocked = yield* SubscriptionRef.make(Option.none<Blocked>());
   let listeners = 0;
   /** How many times a request was left with no listener. */
   let alone = 0;
@@ -186,7 +186,7 @@ export const make = Effect.fnUntraced(function* (options: {
       if (waiting === undefined) return Effect.void;
       Deferred.doneUnsafe(waiting.window, exit);
       waiting = undefined;
-      return SubscriptionRef.set(blocked, undefined);
+      return SubscriptionRef.set(blocked, Option.none());
     });
 
   /** Whoever waits for a window, or for the one that opens now, gets none. */
@@ -347,11 +347,15 @@ export const make = Effect.fnUntraced(function* (options: {
       waiting = mine;
       const still = <A>(effect: Effect.Effect<A, unknown>) =>
         Effect.suspend(() => (waiting === mine ? Effect.ignore(effect) : Effect.void));
-      return SubscriptionRef.set(blocked, {
+      const shown: Blocked = {
         method,
         open: still(attempt),
         cancel: still(stop(rejected("The popup of the wallet was not opened"))),
-      }).pipe(Effect.andThen(unheard), Effect.andThen(Deferred.await(mine.window)));
+      };
+      return SubscriptionRef.set(blocked, Option.some(shown)).pipe(
+        Effect.andThen(unheard),
+        Effect.andThen(Deferred.await(mine.window)),
+      );
     });
 
   /** Waits for a window that has answered to go. One that does not is there for the next request. */

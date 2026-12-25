@@ -11,7 +11,7 @@
  * reads, the status of a batch   the node the wallet named for the chain
  * ```
  */
-import { Context, type Duration, Effect, Layer, Stream } from "effect";
+import { Context, type Duration, Effect, Layer, type Option, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
@@ -58,8 +58,8 @@ export class CoinbaseWallet extends Context.Service<
   CoinbaseWallet,
   {
     readonly provider: Eip1193.Provider;
-    /** The request that waits for a click now, `undefined` when none does. */
-    readonly blocked: Stream.Stream<Blocked | undefined>;
+    /** The request that waits for a click now, and none when no request does. */
+    readonly blocked: Stream.Stream<Option.Option<Blocked>>;
     /** Drops the keys and the account. The wallet is not told: it has no message for it. */
     readonly disconnect: Effect.Effect<void>;
     /**
@@ -157,11 +157,11 @@ export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Laye
 );
 
 /**
- * The request that waits for a click now, `undefined` when none does. A browser refuses a popup
+ * The request that waits for a click now, and none when no request does. A browser refuses a popup
  * that is not opened in a click: while somebody runs this stream, such a request waits for
  * `open` or `cancel`. With nobody after a second, it fails.
  */
-export const blocked: Stream.Stream<Blocked | undefined, never, CoinbaseWallet> = Stream.unwrap(
+export const blocked: Stream.Stream<Option.Option<Blocked>, never, CoinbaseWallet> = Stream.unwrap(
   CoinbaseWallet.useSync((wallet) => wallet.blocked),
 );
 
