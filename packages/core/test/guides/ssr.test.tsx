@@ -1,10 +1,11 @@
 import { assert, describe, it, vi } from "@effect/vitest";
-import { Effect } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import type { ComponentType } from "react";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
-import { Address, type Call, Connection, Transport } from "../../src/index.ts";
+import { mainnet } from "../../src/chains.ts";
+import { Address, Call, Connection, Erc20, Transport } from "../../src/index.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
-import { ran, token } from "../call/cache/machines.ts";
+import { ran, token, USDC } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
 import { programs } from "../harness/page.ts";
 import { browser } from "./browser.ts";
@@ -12,8 +13,8 @@ import { eventually } from "./ethect.ts";
 
 // The files of `guides/ssr`, taken from the page: the HTML that its server writes, then the same page
 // taken over by React in a browser, with the wallet of the test in it. The two sides have a node each,
-// behind the `fetch` of the platform, and each loads the library for itself, as two processes do:
-// what the server read is known to the browser because it was sent.
+// behind the `fetch` of the platform. They share a process here, so what one keeps of the token is
+// forgotten before the other starts: the browser knows what the server read because it was sent.
 
 const SECRET = "https://node.test/v2/a-key-nobody-may-see";
 
@@ -55,7 +56,14 @@ interface Props {
 }
 
 /** The node of the server and the one of the browser, behind `fetch`. */
-const nodes = (options: { readonly symbol?: string; readonly silent?: boolean } = {}) =>
+const nodes = (
+  options: {
+    readonly symbol?: string;
+    readonly silent?: boolean;
+    /** The environment of the server. */
+    readonly variables?: Readonly<Record<string, string>>;
+  } = {},
+) =>
   Effect.gen(function* () {
     const contract = holds(options.symbol);
     const ofServer = FakeNode.make({ chainId: 1, contract });
@@ -74,26 +82,40 @@ const nodes = (options: { readonly symbol?: string; readonly silent?: boolean } 
         ),
       );
     };
+    const environment = yield* ConfigProvider.ConfigProvider;
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        vi.stubEnv("MAINNET_RPC_URL", SECRET);
+        // Effect reads `process.env` once per process, which other test files share: these variables
+        // are given in its place, and it stays unread.
+        const { load } = ConfigProvider.fromUnknown(
+          options.variables ?? { MAINNET_RPC_URL: SECRET },
+        );
+        const given = vi.spyOn(environment, "load");
+        given.mockImplementation(load);
         vi.stubGlobal("fetch", (url: URL | string, init: { readonly body: BodyInit }) =>
           answer(String(url), init),
         );
+        return given;
       }),
-      () =>
+      (given) =>
         Effect.sync(() => {
           vi.unstubAllGlobals();
-          vi.unstubAllEnvs();
+          given.mockRestore();
         }),
     );
     return { ofServer, ofBrowser };
   });
 
-/** Loads files of the page in a process of their own: the library is loaded anew with them. */
+/** Drops what this process keeps of the token, as a process that starts has nothing. */
+const nothingKept = Effect.andThen(
+  Call.forget(Erc20(USDC).symbol()),
+  Call.forget(Erc20(USDC).decimals()),
+).pipe(Effect.provide(Transport.layer(mainnet)), Effect.orDie);
+
+/** Loads files of the page, as a process does that starts. */
 const started = <Exports,>(names: ReadonlyArray<string>) =>
   Effect.andThen(
-    Effect.sync(() => vi.resetModules()),
+    nothingKept,
     programs<Exports>(
       "guides/ssr",
       [
@@ -248,6 +270,17 @@ describe("guides/ssr", () => {
       // the two scripts of the page, and no other
       assert.lengthOf(written.page.match(/<script/g)!, 2);
       assert.strictEqual(written.props.sent!.shown, `1 ${symbol}`);
+    }),
+  );
+
+  it.live("a server with no MAINNET_RPC_URL says so", () =>
+    Effect.gen(function* () {
+      yield* nodes({ variables: {} });
+      const { load } = yield* started<{ readonly load: (cookies: string) => Promise<Props> }>([
+        "load.ts",
+      ]);
+      const why = yield* Effect.promise(() => load(cookieOf(alice)).then(() => "", String));
+      assert.include(why, "MAINNET_RPC_URL is not set");
     }),
   );
 });
