@@ -52,7 +52,7 @@ import {
 } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import { SignerError } from "../../signer/errors.ts";
-import { isUnasked } from "../../signer/refusals.ts";
+import { isUnknownMethod } from "../../signer/refusals.ts";
 import { OfOne } from "../../transport/ofOne.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -180,9 +180,8 @@ const askAgain = Effect.fnUntraced(function* (
     isInAlto,
     pimlicoStatus(hash),
   ).pipe(
-    Effect.catchIf(
-      (error) => isUnasked(error, pimlicoStatus.method),
-      () => Effect.succeed({ status: "not_found", transactionHash: null }),
+    Effect.catchIf(isUnknownMethod, () =>
+      Effect.succeed({ status: "not_found", transactionHash: null }),
     ),
   );
   const isHeld = HELD.includes(status);

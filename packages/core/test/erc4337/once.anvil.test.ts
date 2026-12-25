@@ -575,6 +575,9 @@ anvil("A payment is made once", (it) => {
     ["is restarted: HTTP 503", httpStatus(503)],
     ["does not answer", silence],
     ["is slow: HTTP 408", httpStatus(408)],
+    ["lets nobody ask: HTTP 401", httpStatus(401)],
+    ["is no longer paid for: HTTP 402", httpStatus(402)],
+    ["is behind a server that refuses that: HTTP 403", httpStatus(403)],
     ["fails at it", answered(-32603, "Internal error")],
     [
       "fails at it, in many words",
@@ -603,8 +606,6 @@ anvil("A payment is made once", (it) => {
   for (const [what, refusal] of [
     ["is another one", answered(-32601, "Method not found")],
     ["is that of Candide", answered(-32600, "Unsupported method")],
-    ["is behind a server that lets nobody ask: HTTP 401", httpStatus(401)],
-    ["is behind a server that does not pass that on: HTTP 403", httpStatus(403)],
     ["is behind one that has nothing there: HTTP 404", httpStatus(404)],
     ["is behind one that never will: HTTP 501", httpStatus(501)],
     ["is behind one that says so as a wallet does", answered(4200, "Not by me")],
@@ -999,24 +1000,34 @@ anvil("A payment is made once", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("and when the second of two gives no answer, a look fails with why", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      // one that nobody asks again after: each pause would be a real one
-      const broken = answered(-32603, "Internal error");
-      const silent = between((request) => (method, params) => {
-        const isAsked = method === "eth_getUserOperationByHash";
-        return isAsked || method === "pimlico_getUserOperationStatus"
-          ? broken
-          : request(method, params);
-      });
-      yield* Effect.gen(function* () {
-        const { look, twice } = yield* waiting(token);
-        const looks = [...(yield* twice), yield* look, yield* look, yield* look];
-        assert.deepStrictEqual(looks, ["pending", "pending", "Unknown", "Unknown", "Unknown"]);
-      }).pipe(Effect.provide(Mine()), second({ times: 0 }), silent);
-    }).pipe(Effect.provide(Manual)),
-  );
+  // answers that nobody asks again after: each pause would be a real one
+  for (const [why, broken] of [
+    ["fails", answered(-32603, "Internal error")],
+    ["lets nobody in: HTTP 401", httpStatus(401)],
+    ["is no longer paid for: HTTP 402", httpStatus(402)],
+    ["refuses everybody: HTTP 403", httpStatus(403)],
+  ] as const) {
+    it.effect(`and when the second of two took it, and then ${why}: a look fails with why`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const silent = between((request) => (method, params) => {
+          const isAsked = method === "eth_getUserOperationByHash";
+          return isAsked || method === "pimlico_getUserOperationStatus"
+            ? broken
+            : request(method, params);
+        });
+        yield* Effect.gen(function* () {
+          const { look, twice } = yield* waiting(token);
+          const looks = [...(yield* twice), yield* look, yield* look, yield* look];
+          assert.deepStrictEqual(looks, ["pending", "pending", "Unknown", "Unknown", "Unknown"]);
+          // it has it all the same, and Bob is paid
+          yield* bundled;
+          assert.strictEqual(yield* look, "included");
+        }).pipe(Effect.provide(Mine()), second({ times: 0 }), silent);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
 
   it.effect("nor when somebody else who looks finds it before an answer that was slow", () =>
     Effect.gen(function* () {

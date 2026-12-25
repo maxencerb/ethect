@@ -6,7 +6,7 @@
  *
  * An error is not always a refusal. A gateway answers for a node that said nothing in time, and a
  * node may give up on a request it still runs. {@link isRefusal} and {@link isUnknown} say which.
- * {@link isUnasked} says it of a question.
+ * {@link isUnasked} and {@link isUnknownMethod} say it of a question.
  */
 import { Predicate } from "effect";
 import type { Reason, RpcError } from "../errors/RpcError.ts";
@@ -403,6 +403,16 @@ export const isUnasked = (error: Error, method: string): boolean => {
   if (isTransient(error)) return false;
   if (error._tag === "TransportError") return error.reason._tag === "HttpStatus";
   return unserved(error) || isRefusal(error, method) || says(error, NOT_SERVED);
+};
+
+/**
+ * Whether a server says that it does not have a method: by its code, in words, or with HTTP 404 or
+ * 501. One that refuses who asks, with 401, 402 or 403, may have it, and know the answer.
+ */
+export const isUnknownMethod = (error: Error): boolean => {
+  if (error._tag === "RpcError") return unserved(error) || says(error, NOT_SERVED);
+  const { reason } = error;
+  return reason._tag === "HttpStatus" && (reason.status === 404 || reason.status === 501);
 };
 
 /**
