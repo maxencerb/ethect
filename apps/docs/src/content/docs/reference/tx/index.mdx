@@ -63,6 +63,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.OnceError`](/reference/tx/send-once/#txonceerror) | error | A `Tx.Once` could not read or write a key. Nothing was sent. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
+| [`Tx.isUnsent(error)`](/reference/tx/failures/#txisunsent) | function | Whether a failed send says that nothing was sent, and that nobody holds it: the same calls can be sent again. |
 | [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`, or an end of a deposit to an L2. Anything else is no end: nobody knows, or nobody answered. |
 | [`Tx.Failure<E>`](/reference/tx/failures/#types) | type | Everything sending can fail with. `E` is the errors the calls declare. |
 | [`Tx.Sendable`](/reference/tx/send/#txsendable) | type | A call that can be sent. One that only reads is none. |

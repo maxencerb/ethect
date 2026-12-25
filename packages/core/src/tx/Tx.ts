@@ -5,8 +5,9 @@
  * {@link estimate} says what they cost, before anything is sent.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link sendOnce} sends once under a key, whatever happens to the program.
- * {@link receipt} says where one transaction stands now, without waiting, and
- * {@link isOutcome} whether a failed wait said how it ended.
+ * {@link receipt} says where one transaction stands now, without waiting,
+ * {@link isOutcome} whether a failed wait said how it ended, and {@link isUnsent} whether a failed
+ * send sent nothing.
  */
 import type { Cause, Context, Duration, Effect, Schema } from "effect";
 import type { Sidecar } from "../blob/sidecar.ts";
@@ -78,6 +79,7 @@ export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
+export { isUnsent } from "./unsent.ts";
 export { wait } from "./wait.ts";
 
 /**

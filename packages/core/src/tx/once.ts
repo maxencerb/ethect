@@ -44,7 +44,17 @@
  *
  * The fibers of one program that ask for a key together share one answer, a refusal too.
  */
-import { Cause, Data, Deferred, Duration, Effect, Exit, Option, type Scope } from "effect";
+import {
+  Cause,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  identity,
+  Option,
+  type Scope,
+} from "effect";
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
@@ -71,6 +81,7 @@ import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
 import type { Failure, Handle, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
+import { besideSend, isUnsent } from "./unsent.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
@@ -216,6 +227,8 @@ const asking = Effect.fnUntraced(function* (
     if (sent !== undefined) return sent;
     there = [found];
   }
+  /** Whoever wrote that they are about to sign may still do: that this one sent nothing says little. */
+  const told: typeof besideSend = there[0] === mark ? identity : besideSend;
 
   // nobody was asked for a signature yet
   const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = together(
@@ -227,6 +240,7 @@ const asking = Effect.fnUntraced(function* (
   ).pipe(
     restore,
     Effect.onError(() => free),
+    told,
   );
   /** Whether somebody was asked, or something may have left. */
   let isAsked = false;
@@ -267,11 +281,11 @@ const asking = Effect.fnUntraced(function* (
     sent._tag === "Transactions" && sent.hashes.some((hash) => hash === signed)
       ? Effect.void
       : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
-  /** Nothing was sent, but for the failures that say that something may have been. */
-  const refused = ({ _tag }: { readonly _tag: string }) =>
-    ["TxLost", "TxPartial", "Overtaken"].includes(_tag)
-      ? Effect.void
-      : later(key, Effect.as(put(undefined), true));
+  /** What is there goes when nothing was sent. Of what was not kept, nothing left. */
+  const refused = (error: { readonly _tag: string }) =>
+    isUnsent(error) || error._tag === "TxOnceError"
+      ? later(key, Effect.as(put(undefined), true))
+      : Effect.void;
   const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));
   const timeout = yield* left;
   const submitted = submit(step, {
@@ -297,6 +311,7 @@ const asking = Effect.fnUntraced(function* (
       isCut = true;
       return free;
     }),
+    told,
   );
   return { text: there.at(-1)!, pending };
 });
@@ -440,8 +455,9 @@ export const sendOnce: <
   const once = yield* Once;
   const { timeout, onSent, ...options } = merge<SendOnceOptions<any>>(yield* Options, given);
   const { key } = options;
-  yield* checkedDepth(options.confirmations);
-  const left = yield* leftOf(timeout);
+  // an option that is none says nothing of what was sent under the key before
+  yield* besideSend(checkedDepth(options.confirmations));
+  const left = yield* besideSend(leftOf(timeout));
   const contents = yield* Kept.contentsOf(calls);
   const sent = yield* alone(once, { ...options, left, contents }, input);
   const { isAsked = false, mined, pending, text } = sent;

@@ -1,7 +1,27 @@
 import { assert } from "@effect/vitest";
-import { Context, Deferred, type Duration, Effect, Fiber, Layer, Result, type Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  type Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Result,
+  type Scope,
+} from "effect";
 import { Bundler } from "../../src/erc4337.ts";
-import { type Call, type Eip1193, Signer, type Transport, Tx, Wallets } from "../../src/index.ts";
+import {
+  type Call,
+  type Eip1193,
+  RpcError,
+  Signer,
+  type Transport,
+  TransportError,
+  Tx,
+  Wallets,
+} from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeApp, SafeQueue } from "../../src/safe.ts";
 import { type AnvilNode, TestBundler, TestSafe, TestWallet } from "../../src/testing.ts";
@@ -26,15 +46,15 @@ const two: ReadonlyArray<Call.Encoded> = [
 
 type Moment = "before" | "after";
 /** Passed before and after each thing a program asks. One of them is the payment, which leaves with it. */
-type Gate = (moment: Moment, isPayment: boolean) => Effect.Effect<void>;
+type Gate = (moment: Moment, isPayment: boolean, method?: string) => Effect.Effect<void>;
 const open: Gate = () => Effect.void;
 
 /** What is asked of a service, between the two. */
 const passing =
-  (gate: Gate, isPayment: boolean) =>
+  (gate: Gate, isPayment: boolean, method?: string) =>
   <A, E, R>(asked: Effect.Effect<A, E, R>) =>
-    Effect.andThen(gate("before", isPayment), asked).pipe(
-      Effect.tap(() => gate("after", isPayment)),
+    Effect.andThen(gate("before", isPayment, method), asked).pipe(
+      Effect.tap(() => gate("after", isPayment, method)),
     );
 
 /** The wallet lives on when the program is killed. */
@@ -183,7 +203,18 @@ const senders: Readonly<Record<string, Row>> = {
         Layer.effect(SafeQueue.SafeQueue)(
           Effect.map(SafeQueue.SafeQueue, (queue) => ({
             ...queue,
-            put: (entry: SafeQueue.Entry) => passing(gate, true)(queue.put(entry)),
+            put: (entry: SafeQueue.Entry) =>
+              passing(
+                gate,
+                true,
+              )(queue.put(entry)).pipe(
+                // what a queue says of a request that went wrong
+                Effect.mapError(({ message }) => {
+                  const reason = { _tag: "Unavailable" } as const;
+                  const mayHaveIt = message.includes("was lost");
+                  return new SafeQueue.Error({ reason, message, mayHaveIt });
+                }),
+              ),
           })),
         );
       return {
@@ -265,6 +296,13 @@ const programs = Effect.fnUntraced(function* ({ calls, made }: Row) {
   const run = (gate: Gate, timeout: Duration.Input) =>
     Tx.sendOnce(calls, { key, timeout }).pipe(
       quickly,
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          // what is not sent leaves nothing under the key, and what may be is never said not to be
+          const isFree = rows.get(key) === undefined;
+          assert.strictEqual(Tx.isUnsent(error), isFree && !Tx.isOutcome(error), error.message);
+        }),
+      ),
       Effect.match({
         onSuccess: () => "receipts",
         onFailure: (error) =>
@@ -379,6 +417,86 @@ hurriedAnvil("Tx.sendOnce, interrupted at each request", (it) => {
         assert.isTrue(met.asked > 1 && met.nothing > 0 !== isFirst, JSON.stringify(met));
       }).pipe(Effect.scoped, Effect.provide(Around)),
     );
+  }
+});
+
+/** What goes wrong with a request, before it is made or once it was. */
+const faults = {
+  "is not reached": (method: string) =>
+    new TransportError.TransportError({
+      reason: { _tag: "Unreachable", unsent: true },
+      message: `Nobody was there for ${method}`,
+    }),
+  "does not answer": (method: string) =>
+    new TransportError.TransportError({
+      reason: { _tag: "ConnectionLost" },
+      message: `The answer to ${method} was lost`,
+    }),
+  refuses: (method: string) =>
+    new RpcError.RpcError({
+      code: -32000,
+      message: `no ${method} for you`,
+      reason: { _tag: "InvalidInput" },
+    }),
+};
+
+hurriedAnvil("Tx.isUnsent, of a send whose requests fail one after the other", (it) => {
+  for (const [name, row] of Object.entries(senders)) {
+    // what one of a program fails with is its own
+    if (name === "a signer of a program") continue;
+    for (const [what, fault] of Object.entries(faults)) {
+      it.effect(`${name}: one ${what}`, () =>
+        Effect.gen(function* () {
+          const { signer, others } = yield* row.made;
+          const paid = Eth.getBalance(nobody);
+          const said = { unsent: 0, other: 0, sent: 0 };
+          for (let at = 0, isOver = false; !isOver; at++) {
+            const before = yield* paid;
+            let count = 0;
+            let asked = "";
+            const failing: Gate = (moment, _, method = "it") =>
+              Effect.suspend((): Effect.Effect<void> => {
+                // before it is made, or once it was: the answer is what is lost
+                if (moment !== (what === "does not answer" ? "after" : "before"))
+                  return Effect.void;
+                if (count === at) asked = method;
+                return count++ === at ? (Effect.fail(fault(method)) as never) : Effect.void;
+              });
+            const sending = Tx.send(row.calls, { timeout: "3 seconds" }).pipe(
+              quickly,
+              Effect.provide(signer(failing), { local: true }),
+              betweenNode(
+                (request) => (method, params) =>
+                  passing(failing, false, method)(request(method, params)),
+              ),
+              Effect.exit,
+            );
+            const running = yield* Effect.forkChild(sending);
+            while (running.pollUnsafe() === undefined) {
+              yield* others ?? Effect.void;
+              yield* Effect.sleep("10 millis");
+            }
+            const exit = yield* Fiber.join(running);
+            isOver = count <= at;
+            yield* others ?? Effect.void;
+            yield* aLook;
+            const now = (yield* paid) - before;
+            const where = `${at} ${asked}: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""}`;
+            if (Exit.isSuccess(exit)) {
+              assert.strictEqual(now, 7n, where);
+              said.sent++;
+            } else {
+              const isUnsent = Tx.isUnsent(Cause.squash(exit.cause));
+              if (isUnsent) assert.strictEqual(now, 0n, where);
+              said[isUnsent ? "unsent" : "other"]++;
+            }
+          }
+          assert.isAbove(said.unsent, 0);
+          // once it is out, a request that fails says nothing of the kind
+          assert.isTrue(said.other > 0 || said.sent > 0);
+        }).pipe(Effect.scoped, Effect.provide(Around)),
+      );
+    }
   }
 });
 
