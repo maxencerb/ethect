@@ -89,7 +89,7 @@ export const App = Connection.page({
   wallets: Wallets.all([Wallets.browser, WalletConnect.wallets]),
 }).pipe(
   Layer.provideMerge(Phone),
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

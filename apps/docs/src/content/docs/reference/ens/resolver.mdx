@@ -18,7 +18,7 @@ import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

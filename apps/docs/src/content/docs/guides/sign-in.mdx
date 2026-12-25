@@ -125,7 +125,7 @@ import { chain, site } from "./site";
 const runtime = ManagedRuntime.make(
   Layer.merge(
     Siwe.Nonces.memory(),
-    Transport.layer(chain.pipe(Transport.publicNode)),
+    Transport.layer(chain.pipe(Transport.http())),
   ).pipe(Layer.provide(FetchHttpClient.layer)),
 );
 

@@ -45,7 +45,7 @@ import { pay } from "./pay.ts";
 
 const Copy = Layer.merge(
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
-  Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  Transport.layer(anvil.pipe(Transport.http())),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");

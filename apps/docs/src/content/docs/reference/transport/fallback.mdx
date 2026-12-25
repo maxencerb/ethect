@@ -29,7 +29,7 @@ const Base = Transport.layer(
   base.pipe(
     Transport.fallback([
       Transport.http("https://base.example"),
-      Transport.publicNode,
+      Transport.http(),
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -217,7 +217,7 @@ const Base = Transport.layer(
         [Transport.http(main), 1],
         [Transport.http(backup), 1],
       ]),
-      Transport.publicNode,
+      Transport.http(),
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));

@@ -21,7 +21,7 @@ const App = Connection.page({
   wallets: Wallets.all([SafeApp.wallets, Wallets.browser]),
 }).pipe(
   Layer.provideMerge(SafeApp.layer()),
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
@@ -45,7 +45,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

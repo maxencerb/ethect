@@ -87,7 +87,7 @@ const explorer = (chain: Chain.Chain, hash: string) =>
 | `id` | `number` | the chain id (EIP-155) |
 | `name` | `string` | what a wallet shows |
 | `nativeCurrency` | `{ name, symbol, decimals }` | the currency that pays for gas |
-| `rpc` | `{ http, webSocket? }` | public URLs that need no key, as arrays of strings |
+| `rpc` | `{ http, webSocket? }` | the URLs of its nodes, as arrays of strings. [A wallet is given them](/reference/connection/switch-chain/): one with a key in it goes in `Transport.http(url)` |
 | `explorers` (optional) | `ReadonlyArray<{ name, url }>` | its block explorers, the one a wallet opens first |
 | `blockTime` (optional) | `Duration` | how often a block comes |
 | `contracts` (optional) | `{ multicall3?, ensUniversalResolver? }` | contracts every node of the chain has, each a [`Deployment`](#deployment) |
@@ -101,7 +101,8 @@ What reads each field:
 | Field | Read by | For |
 | --- | --- | --- |
 | `id` | [`Transport.layer`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/) | the node is asked `eth_chainId` once, and one on another chain fails every request |
-| `rpc.http` | [`Transport.publicNode`](/reference/transport/http/#publicnode) | its first URL is the public node of the chain |
+| `rpc.http` | [`Transport.http()`](/reference/transport/http/#the-node-of-the-chain) | the first URL is the node it asks when it is given none |
+| `rpc.webSocket` | [`Transport.webSocket()`](/reference/transport/web-socket/#the-node-of-the-chain) | the same, over a WebSocket |
 | `rpc.http`, `explorers`, `name`, `nativeCurrency` | [`Connection.switchChain`](/reference/connection/switch-chain/) | what a wallet that does not know the chain is offered |
 | `blockTime` | [`Block.watch`](/reference/block/) | how often a transport that cannot push is asked, before two blocks were seen |
 | `contracts.multicall3` | [`Call.all`](/reference/call/all/) and every merged read | where reads are merged, and from which block |

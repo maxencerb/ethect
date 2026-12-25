@@ -41,9 +41,7 @@ const ADDRESS = Address.makeUnsafe(
 const program = Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 
 const signature = await program.pipe(
-  Effect.provide(
-    Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
-  ),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

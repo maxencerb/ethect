@@ -72,7 +72,7 @@ const Test = Layer.mergeAll(
   // the key of the wallet
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
   // asked nothing: a text needs no node
-  Transport.chains([anvil.pipe(Transport.http("http://127.0.0.1:8545"))]),
+  Transport.chains([anvil.pipe(Transport.http())]),
 ).pipe(
   Layer.provide([Relay.memory, KeyValueStore.layerMemory]),
   Layer.provide(FetchHttpClient.layer),
@@ -142,10 +142,9 @@ import { anvil } from "@ethect/core/chains";
 import { Phone } from "./walletconnect.ts";
 
 export const runtime = ManagedRuntime.make(
-  Layer.merge(
-    Phone,
-    Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
-  ).pipe(Layer.provide(FetchHttpClient.layer)),
+  Layer.merge(Phone, Transport.layer(anvil.pipe(Transport.http()))).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  ),
 );
 ```
 </Files>
@@ -174,7 +173,7 @@ const Apps = Answering.pipe(Layer.provide(Folder));
 export const WalletLive = Layer.mergeAll(
   Apps,
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
-  Transport.chains([anvil.pipe(Transport.http("http://127.0.0.1:8545"))]),
+  Transport.chains([anvil.pipe(Transport.http())]),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 

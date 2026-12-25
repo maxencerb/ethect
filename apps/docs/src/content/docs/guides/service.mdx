@@ -99,7 +99,7 @@ const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 const App = SavingsLive(VAULT).pipe(
   Layer.provide(Key),
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

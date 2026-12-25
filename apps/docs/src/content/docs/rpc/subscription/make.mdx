@@ -25,9 +25,7 @@ const newHeadIds = Subscription.make()(
 const nextTwo = await newHeadIds().pipe(
   Stream.take(2),
   Stream.runCollect,
-  Effect.provide(
-    Transport.layer(anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545"))),
-  ),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.webSocket()))),
   Effect.provide(Socket.layerWebSocketConstructorGlobal),
   Effect.runPromise,
 );

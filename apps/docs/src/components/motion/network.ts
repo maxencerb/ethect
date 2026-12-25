@@ -2472,13 +2472,13 @@ export const network = {
     ],
   },
   "reference/transport/http": {
-    question: "Which node does `Transport.publicNode` ask?",
+    question: "Which node does `Transport.http()` ask when it is given no URL?",
     paths: [
       {
-        label: "Public node",
+        label: "The chain’s",
         summary: "Read the height of Ethereum from the first URL of its `rpc.http`.",
         demo: {
-          api: "Transport.publicNode",
+          api: "Transport.http()",
           moves: [
             ["store", "rpc.http[0]", "Node", "reth.rs"],
             ["Mainnet", "blockNumber + chainId", "Replies", "0x1977d6c · 0x1"],
@@ -2489,7 +2489,7 @@ export const network = {
         steps: [
           [
             "Program",
-            "Build the layer. The URL is the first public one of the chain, and nothing is sent.",
+            "Build the layer. The URL is the first one that the chain names, and nothing is sent.",
             "mainnet.rpc.http[0]",
           ],
           [
@@ -2504,7 +2504,7 @@ export const network = {
         label: "None",
         summary: "Build the layer of a chain whose `rpc.http` is empty.",
         demo: {
-          api: "Transport.publicNode",
+          api: "Transport.http()",
           moves: [
             ["store", "rpc.http[0]", "Node", "None", true],
             ["test", ["node", "none"], "Layer", "Fails", true],
@@ -2515,7 +2515,7 @@ export const network = {
           ["Program", "Look for the first URL of `rpc.http`, and find none.", "rpc.http: []"],
           [
             "Program",
-            "Fail the layer with `TransportUnknownChain`, which says to give a node. Nothing is sent.",
+            "Fail the layer with `TransportUnknownChain`, which says to give a URL. Nothing is sent.",
             "TransportUnknownChain",
           ],
         ],

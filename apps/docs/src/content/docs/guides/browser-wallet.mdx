@@ -41,9 +41,7 @@ const wallets = Effect.gen(function* () {
 
 wallets.pipe(
   Effect.scoped,
-  Effect.provide(
-    Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
-  ),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runFork,
 );
@@ -114,8 +112,8 @@ import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
 const node = import.meta.env.DEV
-  ? anvil.pipe(Transport.http("http://127.0.0.1:8545"))
-  : mainnet.pipe(Transport.publicNode);
+  ? anvil.pipe(Transport.http())
+  : mainnet.pipe(Transport.http());
 
 export const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),

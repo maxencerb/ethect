@@ -24,7 +24,7 @@ import { Eth } from "@ethect/core/rpc";
 // at this URL, and Base at its public node.
 const Chains = Transport.chains([
   mainnet.pipe(Transport.http("https://rpc.example.com")),
-  base.pipe(Transport.publicNode),
+  base.pipe(Transport.http()),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
@@ -55,7 +55,7 @@ import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Chains = Transport.chains([mainnet, base].map(Transport.publicNode)).pipe(
+const Chains = Transport.chains([mainnet, base].map(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -125,7 +125,7 @@ const Chains = Transport.chains([
   base.pipe(
     Transport.fallback([
       Transport.http("https://base.example"),
-      Transport.publicNode,
+      Transport.http(),
     ]),
   ),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
@@ -174,7 +174,7 @@ needs. A list typed by hand loses both.
 | The list is typed | `Transport.chains` |
 | --- | --- |
 | by what is in it, as above | takes it, and its layer needs what the transports need |
-| `Array<Chain.Chain>` | does not compile: the type says of no chain that it has a node, even when one has. `chains.map(Transport.publicNode)` gives each its public one |
+| `Array<Chain.Chain>` | does not compile: the type says of no chain that it has a node, even when one has. `chains.map(Transport.http())` gives each the one it names |
 
 ## Returns
 
@@ -196,7 +196,7 @@ The chains, each piped into a transport.
 | Entry | Its node |
 | --- | --- |
 | `base.pipe(Transport.http(url))` | the one at `url`. Any transport fits: a socket, several [as one](/reference/transport/fallback/), one [of your own](/reference/transport/from-layer/) |
-| `base.pipe(Transport.publicNode)` | [the public one](/reference/transport/http/#publicnode), which somebody else runs. It is for trying something |
+| `base.pipe(Transport.http())` | [the one that the chain names](/reference/transport/http/#the-node-of-the-chain): a public one in the chains of `@ethect/core/chains`, yours in a chain you define |
 
 A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
@@ -386,10 +386,10 @@ their types, it never throws.
 | When | `message` |
 | --- | --- |
 | `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)` |
-| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or use Transport.publicNode, which somebody else runs.` |
+| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or write Transport.http() for the one that the chain names.` |
 | `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://` |
 | the variable of [`Transport.httpConfig`](/reference/transport/http/#httpconfig) is not set | `Transport.httpConfig found no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty` |
-| [`Transport.publicNode`](/reference/transport/http/#publicnode), for a chain with no URL in `rpc.http` | `My chain (chain 99999) has no public node. Give it one of yours, chain.pipe(Transport.http(url))` |
+| [`Transport.http()`](/reference/transport/http/#the-node-of-the-chain), for a chain with no URL in `rpc.http` | `My chain (chain 99999) has no URL in its rpc.http. Give one, chain.pipe(Transport.http(url))` |
 
 ## Behavior
 

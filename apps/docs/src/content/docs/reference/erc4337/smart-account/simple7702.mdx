@@ -26,7 +26,7 @@ export const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
     Paymaster.layer(service), // pays
     Bundler.layer(service), // sends
   ]),
-  Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
