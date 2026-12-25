@@ -10,9 +10,9 @@
 | Reads a contract | 85.8 kB | 87.1 kB |
 | Looks a name up | 115.1 kB | 110.2 kB |
 | Sends with the wallet of a page | 111.6 kB | 113.9 kB |
-| Sends from a key | 136.5 kB | 141.2 kB |
+| Sends from a key | 136.5 kB | 141.4 kB |
 | Signs in with a wallet | 60.9 kB | 53.5 kB |
-| A smart account whose gas is paid | 149.8 kB | 158.0 kB |
+| A smart account whose gas is paid | 149.8 kB | 158.2 kB |
 | Proposes to a Safe | 128.7 kB | 133.9 kB |
 
 | Time of the processor, the trip to the node left out | alpha.8 | Now |
