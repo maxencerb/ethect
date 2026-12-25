@@ -37,8 +37,11 @@ describe("a secret URL stays secret, with a real node behind it", () => {
           if (alive) return assert.strictEqual(yield* Eth.chainId(), 31337);
           const seen = yield* observed(Eth.chainId());
           assertSealed(seen);
-          assert.strictEqual(seen.error.message, "The HTTP request to <redacted> failed");
           // what the system said is kept, without the address
+          assert.strictEqual(
+            seen.error.message,
+            "The HTTP request to <redacted> failed: connect ECONNREFUSED <redacted>",
+          );
           assert.include(seen.written, "ECONNREFUSED <redacted>");
         }),
     ),

@@ -55,34 +55,40 @@ declare const permit: Signer.TypedData;
 export const Script = Layer.merge(
   Signer.privateKey(key),
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // A dapp: reads on your node, signatures in the wallet.
 export const Dapp = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
   Signer.wallet(provider, { onWrongChain: "switch" }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Several keys, one signer: `from` picks the account. A KMS is a function that signs a digest.
 export const Team = Layer.merge(
-  Signer.all(Signer.privateKey(key), Signer.fromSign({ address: treasury, sign: kmsSign })),
+  Signer.all([Signer.privateKey(key), Signer.fromSign({ address: treasury, sign: kmsSign })]),
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Several chains, each transport built once. `Transport.on(base)` picks one (section 3).
 export const Chains = Transport.chains([
   mainnet.pipe(Transport.http("https://mainnet.example")),
   base.pipe(Transport.http("https://base.example")),
-]);
+]).pipe(Layer.provide(FetchHttpClient.layer));
 
 // A URL with an API key in it is given redacted: no failure, log or span ever shows it.
-export const Keyed = Transport.layer(mainnet.pipe(Transport.http(keyedUrl)));
+export const Keyed = Transport.layer(mainnet.pipe(Transport.http(keyedUrl))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // Read-only: a program that sends does not compile against it.
-export const ReadOnly = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")));
+export const ReadOnly = Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // The transport alone, for a program that reads no contract: no reader is shipped.
-export const Lean = Transport.bare(mainnet.pipe(Transport.http("https://rpc.example")));
+export const Lean = Transport.bare(mainnet.pipe(Transport.http("https://rpc.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // === 2. Definitions =========================================================
 
@@ -487,6 +493,7 @@ export const control = Effect.gen(function* () {
 // A test: the same program, on anvil with a local key.
 export const underTest = deposit(100n).pipe(
   Effect.provide(Layer.merge(Signer.privateKey(anvilKey), Transport.layer(anvil))),
+  Effect.provide(FetchHttpClient.layer),
 );
 
 // === 6b. Bots and backends ==================================================
@@ -524,7 +531,9 @@ export const bot = Effect.gen(function* () {
 export const viaRelay = bot.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
 
 // Throughput: up to sixteen transactions of an account on their way at once.
-export const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) });
+export const Fast = Signer.privateKey(key, {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 
 // Every new block: pushed over a WebSocket, polled over HTTP. A bot's trigger, a UI's refresh.
 export const perBlock = Block.watch.pipe(
@@ -607,6 +616,7 @@ export const App = (cookie: string | undefined) =>
     Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
     Layer.provideMerge(Wallets.browser), // EIP-6963, and `window.ethereum`
     Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")))),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 // An app on several chains: the one line that changes is the last. A node for each chain.
@@ -620,6 +630,7 @@ export const MultiChainApp = (cookie: string | undefined) =>
         base.pipe(Transport.http(keyedUrl)), // a URL with a key in it, redacted
       ]),
     ),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 // A part of the program says which chain it is on. Its reads go to that chain's node. Its sends
@@ -629,7 +640,7 @@ export const depositOnBase = deposit(100n).pipe(Transport.on(8453));
 // Or the chain the wallet is on. One the app has no node for fails with `TransportUnknownChain`.
 export const onWalletChain = Effect.gen(function* () {
   const state = yield* Connection.get;
-  if (state.status !== "connected") return Option.none<bigint>();
+  if (state._tag !== "Connected") return Option.none<bigint>();
   const balance = yield* Erc20(USDC).balanceOf(user).pipe(Transport.on(state.chainId));
   return Option.some(balance);
 });
@@ -646,13 +657,14 @@ export const Server = (cookie: string | undefined) =>
     Layer.provideMerge(Connection.layer({ initial: Connection.fromJson(cookie) })),
     Layer.provideMerge(Wallets.of([])),
     Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http("https://rpc.example")))),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 // A wallet picker: the list fills in as wallets announce themselves.
 export const picker = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =>
   Wallets.changes.pipe(Stream.runForEach((wallets) => Effect.sync(() => show(wallets))));
 
-// A click on a wallet: it prompts, and the state becomes `connected`.
+// A click on a wallet: it prompts, and the state becomes `Connected`.
 export const onPick = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.catchTag("SignerRejected", () => Connection.get), // the user closed the prompt
@@ -673,7 +685,7 @@ export const persist = Connection.changes.pipe(
 // Rendering, on the server or in the browser: the account comes from the state.
 export const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  if (state.status === "disconnected" || state.status === "connecting") return "Connect";
+  if (state._tag === "Disconnected" || state._tag === "Connecting") return "Connect";
   const [account] = state.accounts;
   if (account === undefined) return "Connect";
   const balance = yield* Erc20(USDC).balanceOf(account);
@@ -688,7 +700,7 @@ export const onDisconnect = Connection.disconnect;
 // ENS lives on mainnet, whatever chain the app reads: it takes its own transport and reader.
 export const Names = Ens.layer().pipe(
   Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
-  Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
+  Layer.provide(FetchHttpClient.layer),
 );
 
 export const names = Effect.gen(function* () {
@@ -711,7 +723,7 @@ export const notRun: Effect.Effect<unknown, unknown, unknown> = Vault(VAULT).dep
 // @ts-expect-error the transport alone gives no reader: a read does not run on it
 export const onLean: Effect.Effect<bigint, unknown> = Erc20(USDC)
   .balanceOf(user)
-  .pipe(Effect.provide(Layer.provide(Lean, FetchHttpClient.layer)));
+  .pipe(Effect.provide(Lean));
 // @ts-expect-error only a payable function takes a value
 Tx.send({ to: USDC, data: Erc20.approve(VAULT, 1n), value: 1n });
 // @ts-expect-error data has no address: the call gives it

@@ -17,7 +17,7 @@ import { json, make } from "../ens/fakeHttp.ts";
 import { blobOf, bytesOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
 import { Batching, deployed, oneByOne } from "../delegation/kit.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
-import { anvil } from "../harness/anvil.ts";
+import { anvil, oneAnvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { Alice, alice, bob, carol, keyOf, mined } from "../signer/local/kit.ts";
 import { quickly } from "../tx/kit.ts";
@@ -324,7 +324,7 @@ anvil("a transaction that carries blobs", (it) => {
 
 anvil("what is of one transaction, given once for several calls,", (it) => {
   /** A signer that takes calls alone, and refuses them together for this reason. */
-  const refusing = (reason: Tx.Unsupported["reason"]["_tag"]) =>
+  const refusing = (reason: Exclude<Tx.Unsupported["reason"]["_tag"], "OtherCalls">) =>
     Effect.updateService(Signer.Sender, (sender) =>
       Signer.Sender.of({
         ...sender,
@@ -373,7 +373,7 @@ anvil("what is of one transaction, given once for several calls,", (it) => {
   );
 });
 
-anvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
+oneAnvil("blobs are not sent, and the node is asked for its chain only,", (it) => {
   const sidecar = sidecarOf(first);
   const cases: ReadonlyArray<
     readonly [

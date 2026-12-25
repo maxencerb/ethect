@@ -20,7 +20,7 @@ export const wrapped = (
   Effect.fromResult(
     Result.map(
       encodeParameters([address, bytes, bytes], [factory, factoryData, signature]),
-      (encoded) => Hex.concat(Hex.fromBytes(encoded), MAGIC),
+      (encoded) => Hex.concat([Hex.fromBytes(encoded), MAGIC]),
       // no type here is one that fails with an error of its own
     ) as Result.Result<Hex.Hex, AbiError>,
   );

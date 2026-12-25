@@ -7,7 +7,7 @@ A call fails with one of three tagged errors: `RpcError` when the node answered 
 `TransportError` when no answer came back, `CodecError` when a value does not match its schema.
 They are values in the error channel of the `Effect`. No effect throws.
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -40,7 +40,7 @@ back as an instance of its class. What a node sent is
 written as JSON. The `cause` of a `TransportError` is never written, and the `cause` of a
 `CodecError` is written as its name and its message.
 [`Transport.Error`](/reference/transport/#types) is the Schema of the first two. See
-[Errors across a boundary](/guides/errors-across/) for a query and a command that declare them.
+[`Err.schema`](/reference/err/schema/) for the errors of a contract.
 
 ## Which one, and what to do
 
@@ -63,7 +63,7 @@ Each situation has an example on the page it belongs to.
 | Situation | Its example |
 | --- | --- |
 | a revert | [`RpcError`, Reverts](/reference/errors/rpc-error/#reverts) |
-| a refusal | [Talk to a wallet directly](/guides/wallets/) |
+| a refusal | [Talk to a wallet directly](/rpc/guides/wallets/) |
 | a method that is not served | [`RpcError`, Reasons](/reference/errors/rpc-error/#reasons) |
 | a rate limit | [`RpcError`, Rate limits](/reference/errors/rpc-error/#rate-limits) |
 | a node on another chain | [`TransportError`, A wrong URL](/reference/errors/transport-error/#a-wrong-url) |
@@ -87,7 +87,7 @@ type.
 | `Effect.catchReason("RpcError", "ExecutionReverted", handler)` | one reason of an error. The handler receives the reason. |
 | `Effect.catchReasons("RpcError", { MethodNotFound, RateLimited })` | several reasons of an error |
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -108,7 +108,7 @@ A failure has a tag. Many also have a `reason`, which says why, and the reason h
 `Effect.catchTag` handles a failure whatever its reason. `Effect.catchReason` handles one reason, and
 lets the others through.
 
-```ts {7-15}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -140,13 +140,14 @@ These failures have one:
 | [`TxLost`](/reference/tx/failures/#txlost) | `Unanswered`, `UnknownTransaction` | `nonce` of `UnknownTransaction`, `replacedBy` and `sameCalls` of `NonceTaken` |
 | [`TxUnsupported`](/reference/tx/failures/#txunsupported) | `Atomic`, `Capability`, `Creation` | |
 | [`DelegationSkipped`](/reference/delegation/check/#skipped) | `Chain`, `Nonce`, `Code` | |
-| [`UserOperationRefused`](/reference/erc4337/user-operation/refused/#reasons) | `CannotPay`, `Signature`, `Paymaster` | |
+| [`UserOperationRefused`](/reference/erc4337/user-operation/reason-of/#reasons) | `CannotPay`, `Signature`, `Paymaster` | |
 | [`BlobError`](/reference/blob/#failures) | `InvalidBlob`, `Kzg`, `NotFound` | |
 | [`EnsError`](/reference/ens/#failures) | `InvalidName`, `Gateway`, `Resolver` | |
 | [`TransactionError`](/reference/transaction/#failures) | `UnsupportedType`, `InvalidField`, `InvalidBytes` | |
 | [`MnemonicError`](/reference/mnemonic/#failures) | `WordCount`, `UnknownWord`, `Checksum` | |
 | [`KeystoreError`](/reference/keystore/#errors) | `WrongPassword`, `InvalidFile` | |
-| [`InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | `Length`, `Characters`, `Checksum` | |
+| [`AddressError`](/reference/primitives/address/#error) | `Length`, `Characters`, `Checksum` | |
+| [`HexError`](/reference/primitives/hex/#error) | `Characters`, `Length`, `NotText`, `OutOfRange` | |
 | [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
 | [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
 | [`SafeError`](/reference/safe/#failures) | `NotAnOwner`, `NotEnough`, `Nonce` | |
@@ -167,7 +168,7 @@ These failures have one:
 A helper of yours may take an effect that also fails with errors the caller chooses, `E` here.
 `Effect.catchReason` does not compile in a `pipe` then. Give it the effect first:
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import type { Signer } from "@ethect/core";
 
@@ -188,20 +189,23 @@ layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
 
 | Error | Raised by | When |
 | --- | --- | --- |
-| [`AbiError.AbiError`](/reference/errors/abi-error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
-| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
-| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
+| [`Abi.Error`](/reference/abi/error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
+| [`Address.Error`](/reference/primitives/address/#error) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
+| [`Hex.Error`](/reference/primitives/hex/#error) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
 | [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
 | [`Deploy.NotDeployed`](/reference/deploy/#notdeployed) | [`Deploy.deployed`](/reference/deploy/#deployed), [`Deploy.find`](/reference/deploy/#find) | there is no contract to give the address of |
-| [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
+| [`AnvilNode.Error`](/reference/testing/anvil-node/#anvilnodeerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
-`AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
+`Abi.Error` has a Schema, [`Err.schema(Abi.Error)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
-message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.Error` are not:
+message. `Address.Error`, `Hex.Error` and `Amount.Error` are not:
 they are what parsing a person's input fails with, and a program that only parses ships nothing
-of Schema. `AnvilError` is not either: it is for tests, and what
+of Schema. `AnvilNode.Error` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
-The one function that throws is
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
-wrote in your source, when the file loads, so a typo stops the program before it runs anything.
+The functions that throw are those of a constant you wrote in your source, and their names end
+in `Unsafe`: [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe),
+[`Hash.makeUnsafe`](/reference/primitives/hash/#makeunsafe),
+[`Hex.makeUnsafe`](/reference/primitives/hex/#makeunsafe) and
+[`Amount.parseUnsafe`](/reference/primitives/amount/#parseunsafe). They run when the file loads, so
+a typo stops the program before it does anything.

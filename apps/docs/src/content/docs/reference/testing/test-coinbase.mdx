@@ -23,13 +23,13 @@ import { TestCoinbase } from "@ethect/core/testing";
 
 A payment the user approves, then one whose popup the browser blocks.
 
-```ts title="coinbase.test.ts" {27-40,48}
+```ts title="coinbase.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { Connection, Signer, Transport, Tx, Wallets } from "@ethect/core";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Tx, Wallets } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { Eth } from "@ethect/core/rpc";
@@ -37,11 +37,7 @@ import { AnvilNode, TestCoinbase } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = AnvilNode.http();
 
 layer(Layer.provideMerge(Http, Node), {
   buildPerTest: true,
@@ -63,7 +59,9 @@ layer(Layer.provideMerge(Http, Node), {
             chains: [anvil],
           }),
         ),
+        // the popup, and the client that answers for the nodes of the wallet
         Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
+        Layer.provide(FetchHttpClient.layer),
       );
       yield* Effect.gen(function* () {
         const [wallet] = yield* Wallets.get;
@@ -71,6 +69,7 @@ layer(Layer.provideMerge(Http, Node), {
         const receipt = yield* Tx.send({ to: bob!, value: 1n });
         assert.strictEqual(receipt.from, alice);
 
+        yield* coinbase.close; // or 200 ms later, by itself
         yield* coinbase.block(true);
         const error = yield* Effect.flip(Tx.send({ to: bob!, value: 1n }));
         assert.include(error.message, "blocked the popup");
@@ -85,7 +84,7 @@ layer(Layer.provideMerge(Http, Node), {
 
 `silent` names requests the user looks at and does not answer. The test can then close the popup.
 
-```ts {10,24}
+```ts
 import { Effect, Fiber } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -117,7 +116,7 @@ const leaves = (coinbase: TestCoinbase.TestCoinbase) =>
 A payment may be approved just before the popup closes. `unlock` after `close` is that user: the
 wallet sends, and the program reads `TxLost`.
 
-```ts {20,23}
+```ts
 import { Effect, Fiber } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { TestCoinbase } from "@ethect/core/testing";
@@ -211,7 +210,10 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
 
 - **What it signs and sends is real.** It happens on the node, as with
   [`TestWallet`](/reference/testing/test-wallet/).
-- **Its popup closes once the user has answered.** The real one does a moment later.
+- **Its popup closes 200 ms after an answer**, unless it is asked something else in that time: that is
+  how Coinbase documents the real one. So a request right after another one is in the same popup, and
+  `block(true)` does not stop it. Run `coinbase.close` first to have a new popup.
+- **The 200 ms are those of the program.** Under `TestClock`, adjust the clock to have it close.
 - **It takes several calls as one**, on every chain it was given.
 - **It connects and signs in with one prompt**, as [`Siwe.connect`](/reference/siwe/connect/) asks. The
   message is asked as `personal_sign`, in the same popup. A no to it refuses the connection too.
@@ -233,7 +235,7 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
     <Request to="wallet" label="popup" method='"PopupLoaded"'>then the name of the app and its request, as in a browser</Request>
     <Case when="`approve` gives `false`" fails="`4001`">nothing reaches the node</Case>
     <Request to="node" label="Transport">what signs or sends, as `TestWallet` does</Request>
-    <Request to="program" method='"PopupUnload"'>the popup is closed</Request>
+    <Request to="program" method='"PopupUnload"'>the popup closes, 200 ms later</Request>
   </Phase>
   <Phase when="`wallet_getCallsStatus`, or a read through the provider">
     <Request to="node" label="Transport">asked through the `HttpClient` of `coinbase.layer`: no network</Request>

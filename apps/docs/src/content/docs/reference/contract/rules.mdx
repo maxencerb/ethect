@@ -246,11 +246,14 @@ is taken there. Give the rules where the contract is known.
 - **A `cache` with no `timeToLive` is still a rule.** When neither it nor the definition gives a
   `timeToLive`, nothing is kept, and a read that starts while the same one is on its way waits
   for its answer. A function with no rule at all is read past the cache.
+- **A write of your own does not touch what is kept.** After an `approve`, `Token(token).allowance`
+  is the one from before it for the rest of the minute: read it with
+  [`Call.fresh`](/reference/call/options/#fresh).
 - **`gas` and `sideEffects` are not rules of the cache.** A function that says only these is
   read past the cache.
 - **It never throws.** A key the contract does not have, a payable function, a nonpayable one
   without `sideEffects: false`, a view with it, or a rule of the wrong type, does not compile.
 
-See [Cache rules in depth](/guides/cache-rules/) for what a rule keeps, and
+See [`Fn.rules`](/reference/fn/rules/#cache) for what a rule keeps, and
 [`Call.rule`](/reference/call/caching/#rule) for a rule the program gives a function wherever it is
 read.

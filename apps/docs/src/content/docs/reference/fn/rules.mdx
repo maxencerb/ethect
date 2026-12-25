@@ -87,7 +87,7 @@ export const quote = (quoter: Address.Address, amountIn: bigint) =>
 
 To say it of a function inside its contract, so that `Quoter(quoter).quoteExactInputSingle(…)`
 reads, use [`Contract.rules`](/reference/contract/rules/#a-function-that-writes-and-leaves-nothing-behind).
-[Read many things at once](/guides/reading/#quotes) reads a hundred quotes in one request.
+[`Call.all`](/reference/call/all/) reads a hundred quotes in one request.
 
 ```ts
 import { Fn, Erc20 } from "@ethect/core";
@@ -283,6 +283,8 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
   `Call.caching` takes the place of the definition's rule, for every copy of the function. A read
   says [`Call.fresh`](/reference/call/options/#fresh) or
   [`Call.uncached`](/reference/call/options/#uncached).
+- **A write of your own does not touch what is kept.** After it, read with
+  [`Call.fresh`](/reference/call/options/#fresh).
 - **`gas` and `sideEffects` are not rules of the cache.** A function that says only these is
   read past the cache, as one that says nothing.
 - **It never throws.** A rule that is not one is refused by the types: `timeToLive: "forever"`

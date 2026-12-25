@@ -1,16 +1,11 @@
 import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Call, Connection, Transport, Wallets } from "../../src/index.ts";
 
 // `server.ts` of the guide `guides/ssr`, as the page has it, but for its nodes: their URLs come
-// from the test, and their HTTP client can be one it wrote.
-
-/** The client of the page. A name can lead to a server that its owner chose: no redirect is followed. */
-export const Client = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
-);
+// from the test, and what sends the requests can be a `fetch` it wrote.
 
 // 1. As long as the server: its nodes, and the names, on the same mainnet.
 const Nodes = (urls: Urls) =>
@@ -22,6 +17,7 @@ const Nodes = (urls: Urls) =>
         base.pipe(Transport.http(urls.base)),
       ]),
     ),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 // 2. As long as a request: its visitor. The cookie is the state, and there is no wallet.
@@ -40,7 +36,7 @@ const optional = <A, E, R>(read: Effect.Effect<A, E, R>) =>
 // The account of the cookie, its name and what it holds, or nothing.
 const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
+  const account = state._tag === "Reconnecting" ? state.accounts[0] : undefined;
   if (account === undefined) return undefined;
   const [name, onMainnet, onBase] = yield* Effect.all(
     [
@@ -62,9 +58,9 @@ export interface Urls {
 /** `load`, on a server that started: its runtime is made once, and stops with the test. */
 export const server = Effect.fnUntraced(function* (
   urls: Urls,
-  client: Layer.Layer<HttpClient.HttpClient> = Client,
+  fetch: Layer.Layer<never> = Layer.empty,
 ) {
-  const runtime = ManagedRuntime.make(Nodes(urls).pipe(Layer.provideMerge(client)));
+  const runtime = ManagedRuntime.make(Nodes(urls).pipe(Layer.provideMerge(fetch)));
   yield* Effect.addFinalizer(() => runtime.disposeEffect);
   return {
     runtime,

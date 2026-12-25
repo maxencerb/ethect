@@ -2,7 +2,7 @@
  * An app's side of WalletConnect: it shows a code, a wallet scans it, and what comes back is a
  * provider like any other wallet's.
  */
-import { type DateTime, type Effect, Layer, Stream } from "effect";
+import { type DateTime, type Duration, type Effect, Layer, type Option, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import type * as Chain from "@ethect/core/Chain";
@@ -45,6 +45,12 @@ export interface ConnectOptions {
   readonly chains?: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
   readonly methods?: ReadonlyArray<string>;
+  /**
+   * How long the code is good for. Five minutes is the default and the most: a longer one, such as
+   * `"1 hour"`, is five minutes. The wallet is told, and `approval` fails with `NoAnswer` once it is
+   * over. One that is no duration, or none above zero, makes no code: `InvalidOption`.
+   */
+  readonly timeout?: Duration.Input;
   /** Told to the wallet as they are (CAIP-25). */
   readonly sessionProperties?: Readonly<Record<string, string>>;
   /** The same, by chain: `{ "eip155:8453": { … } }`. */
@@ -60,17 +66,26 @@ export interface Options extends ConnectOptions {
 
 /** A code to show, and the wallet's answer to it. */
 export interface Pairing {
-  /** What the person scans, or opens on a phone. Good for five minutes, and for one wallet. */
+  /**
+   * The text of the code, `wc:…`: draw it as a QR code, or open it on a phone with
+   * `WalletConnect.link`. Good until its `timeout`, and for one wallet. It has a key in it: keep it
+   * nowhere.
+   */
   readonly uri: string;
   /**
-   * Interrupted, the code is given up, and a wallet that approves it is told so. Of several who
-   * wait for it, the last one gives it up.
+   * Waits until the person approves in the wallet, and gives the session. When they approve the code
+   * of an earlier page meanwhile, one the browser closed, it gives that session, and this code is
+   * given up.
+   *
+   * Interrupted, the code is given up: a wallet that shows it is told so. Of several who wait, the
+   * last one gives it up. A session that is one of `sessions` by then stays.
    */
   readonly approval: Effect.Effect<Session, Signer.Rejected | WalletConnectError | RelayError>;
 }
 
 /** The code to show now. */
 export interface Code {
+  /** The text of the code: draw it as a QR code. */
   readonly uri: string;
   /**
    * The person closed it. It is no refusal, and nothing fails: what waits for the wallet is
@@ -96,15 +111,25 @@ export interface Session extends Eip1193.Provider {
 }
 
 /**
- * Makes a code for a wallet to scan, and gives what waits for its answer. The wallet is asked for
- * what the layer says, and for what `options` says in its place, this once.
+ * Makes a code for a wallet to scan: `uri` is what to draw, and `approval` waits for the person to
+ * approve. The wallet is asked for what the layer says, and for what `options` says in its place,
+ * this once. The code is kept in the `KeyValueStore` for as long as it is good, so that the next page
+ * goes on with it.
  */
 export const connect = (
   options?: ConnectOptions,
 ): Effect.Effect<Pairing, WalletConnectError | RelayError, WalletConnect> =>
   WalletConnect.use((service) => service.connect(options));
 
-/** The sessions there are, those of earlier visits included, the latest first. */
+/**
+ * The sessions there are, those of earlier visits included, the latest first.
+ *
+ * When an earlier page was closed with its code on screen, the first call waits until the relay said
+ * whether a wallet approved that code: 5 seconds at most. With no such code it waits for nothing.
+ *
+ * A wallet that disconnected while the page was closed is still in the first list: the page hears of it
+ * a moment later, in `changes`. A request on such a session fails with `Disconnected`: nothing is sent.
+ */
 export const sessions: Effect.Effect<
   ReadonlyArray<Session>,
   WalletConnectError,
@@ -112,18 +137,19 @@ export const sessions: Effect.Effect<
 > = WalletConnect.use((service) => service.sessions);
 
 /**
- * The same list, and again each time a session is made, changed or ended. A store that cannot be
- * read is logged, and the sessions this program knows are given.
+ * The same list, and again each time a session is made, changed or ended. It has what is known now, and
+ * does not wait for a code of an earlier page. A store that cannot be read is logged, and the sessions
+ * this program knows are given.
  */
 export const changes: Stream.Stream<ReadonlyArray<Session>, never, WalletConnect> = Stream.unwrap(
   WalletConnect.useSync((service) => service.changes),
 );
 
 /**
- * The code that waits for a wallet, and `undefined` once it is no longer needed. For a page that
+ * The code that waits for a wallet, and none once it is no longer needed. For a page that
  * connects through `Connection`, and has to show the code of whoever asked.
  */
-export const code: Stream.Stream<Code | undefined, never, WalletConnect> = Stream.unwrap(
+export const code: Stream.Stream<Option.Option<Code>, never, WalletConnect> = Stream.unwrap(
   WalletConnect.useSync((service) => service.code),
 );
 
@@ -135,10 +161,12 @@ export const onRelay = (
 
 /**
  * WalletConnect on Reown's relay, the one every wallet is on. Its project id is made on
- * https://dashboard.reown.com. The tabs of an app have one socket between them:
- * see `Relay.acrossTabs`.
+ * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. A socket
+ * is open while there is something to listen to, one for all the tabs of an app: see
+ * `Relay.acrossTabs`. It gives that relay too, so that a page can say with `Relay.changes` that the
+ * network is away.
  */
 export const layer = (
   options: Options & { readonly projectId: string },
-): Layer.Layer<WalletConnect, never, KeyValueStore | WebSocketConstructor> =>
-  Layer.provide(onRelay(options), Relays.acrossTabs(Relays.reown(options)));
+): Layer.Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor> =>
+  Layer.provideMerge(onRelay(options), Relays.acrossTabs(Relays.reown(options)));

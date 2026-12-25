@@ -3,26 +3,33 @@
  * `pages.ts` bundles it alone, so nothing runs or is built outside of a function here. Those
  * that the suite has in `programs/` are read from there.
  */
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Redacted, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import {
   Address,
+  Call,
   Connection,
+  Erc20,
   type Hex,
   Signature,
   Signer,
-  Signing,
+  SignOnly,
   Transport,
   Tx,
   Wallets,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 import { Eth } from "@ethect/core/rpc";
+import { Safe, SafeApp, SafeQueue } from "@ethect/core/safe";
 import { Siwe } from "@ethect/core/siwe";
-import { ACCOUNT, KEY, MESSAGE, TO, URL, WSS } from "./programs/constants.ts";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { ACCOUNT, APP, GAS, KEY, MESSAGE, SAFE, TO, TOKENS, URL, WSS } from "./constants.ts";
 
 // One `eth_getBalance` over HTTP, with something around the transport.
 
@@ -37,37 +44,72 @@ const wrapSubscriptions = () =>
   Transport.wrapSubscriptions({ subscribe: (params, next) => next(params) });
 
 const http = () => mainnet.pipe(Transport.http(URL));
-const fetch = () => Layer.provide(FetchHttpClient.layer);
 
-export const httpAlone = () => balance(Transport.bare(http()).pipe(fetch()));
-export const httpFallback = () =>
-  balance(
-    Transport.bare(
-      mainnet.pipe(Transport.fallback([Transport.http(URL), Transport.http(`${URL}/2`)])),
-    ).pipe(fetch()),
-  );
-export const httpWrap = () => balance(Transport.bare(http().pipe(wrap())).pipe(fetch()));
+export const httpAlone = () =>
+  balance(Transport.bare(http()).pipe(Layer.provide(FetchHttpClient.layer)));
+export const httpWrap = () =>
+  balance(Transport.bare(http().pipe(wrap())).pipe(Layer.provide(FetchHttpClient.layer)));
 export const httpMeasured = () =>
-  balance(Transport.bare(http().pipe(Transport.measured)).pipe(fetch()));
+  balance(
+    Transport.bare(http().pipe(Transport.measured)).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
 export const httpWrapSubscriptions = () =>
-  balance(Transport.bare(http().pipe(wrapSubscriptions())).pipe(fetch()));
+  balance(
+    Transport.bare(http().pipe(wrapSubscriptions())).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
 export const httpMeasuredSubscriptions = () =>
-  balance(Transport.bare(http().pipe(Transport.measuredSubscriptions)).pipe(fetch()));
+  balance(
+    Transport.bare(http().pipe(Transport.measuredSubscriptions)).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
+
+// The same request, to the second URL when the first fails.
+
+const two = () =>
+  mainnet.pipe(Transport.fallback([Transport.http(URL), Transport.http(`${URL}/2`)]));
+
+export const fallbackAlone = () =>
+  balance(Transport.bare(two()).pipe(Layer.provide(FetchHttpClient.layer)));
+export const fallbackWrap = () =>
+  balance(Transport.bare(two().pipe(wrap())).pipe(Layer.provide(FetchHttpClient.layer)));
+export const fallbackMeasured = () =>
+  balance(
+    Transport.bare(two().pipe(Transport.measured)).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
+export const fallbackWrapSubscriptions = () =>
+  balance(
+    Transport.bare(two().pipe(wrapSubscriptions())).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
+export const fallbackMeasuredSubscriptions = () =>
+  balance(
+    Transport.bare(two().pipe(Transport.measuredSubscriptions)).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
 
 // The same request over a WebSocket.
 
-const socket = () => Layer.provide(Socket.layerWebSocketConstructorGlobal);
 const ws = () => mainnet.pipe(Transport.webSocket(WSS));
 
-export const socketAlone = () => balance(Transport.bare(ws()).pipe(socket()));
+export const socketAlone = () =>
+  balance(Transport.bare(ws()).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)));
 export const socketWrapSubscriptions = () =>
-  balance(Transport.bare(ws().pipe(wrapSubscriptions())).pipe(socket()));
+  balance(
+    Transport.bare(ws().pipe(wrapSubscriptions())).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
+  );
 export const socketMeasuredSubscriptions = () =>
-  balance(Transport.bare(ws().pipe(Transport.measuredSubscriptions)).pipe(socket()));
+  balance(
+    Transport.bare(ws().pipe(Transport.measuredSubscriptions)).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
+  );
 
 // One message signed with a key that could send.
 
-const node = () => Transport.layer(http()).pipe(fetch());
+const node = () => Transport.layer(http()).pipe(Layer.provide(FetchHttpClient.layer));
 const signed = (signer: Layer.Layer<Signer.Signer, unknown, never>) =>
   Signer.signMessage(MESSAGE).pipe(Effect.provide(signer), Effect.runPromise);
 
@@ -93,7 +135,7 @@ export const sendMnemonicEnglish = () => sent(phrase(english));
 
 const options = { domain: "app.example.com", uri: URL, chainId: 1, nonce: "0123456789abcdef" };
 const connections = () => Connection.layer().pipe(Layer.provideMerge(Wallets.browser));
-const connected = () => Signing.connected().pipe(Layer.provideMerge(connections()));
+const connected = () => SignOnly.connected().pipe(Layer.provideMerge(connections()));
 
 export const pageConnects = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(Effect.provide(connections()), Effect.runPromise);
@@ -130,6 +172,139 @@ export const serverVerifiesSiwe = (signature: Hex.Hex, body: Siwe.Signed) =>
   Siwe.nonce.pipe(
     Effect.andThen(verified(signature)),
     Effect.andThen(Siwe.verify(body, { domain: options.domain })),
-    Effect.provide(Layer.merge(Siwe.noncesInMemory(), node())),
+    Effect.provide(Layer.merge(Siwe.Nonces.memory(), node())),
     Effect.runPromise,
   );
+
+// A page that lists the wallets of the browser, connects one, and pays with it. Then the same page
+// with a wallet on a phone, then opened inside a Safe, then paying from a Safe of the user.
+
+const payment = () => Tx.send({ to: Address.makeUnsafe(TO), value: 1n });
+const page = <E>(wallets: Layer.Layer<Wallets.Wallets, E>) =>
+  Layer.merge(Connection.page({ wallets }), node());
+const relay = { projectId: "a project id", metadata: APP };
+const phone = () =>
+  WalletConnect.layer({ ...relay, chains: [mainnet] }).pipe(
+    Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal]),
+  );
+const withPhone = () =>
+  Wallets.all([Wallets.browser, WalletConnect.wallets]).pipe(Layer.provide(phone()));
+const pays = <E>(wallet: Wallets.Wallet, wallets: Layer.Layer<Wallets.Wallets, E>) =>
+  Connection.connect(wallet).pipe(
+    Effect.andThen(payment()),
+    Effect.provide(page(wallets)),
+    Effect.runPromise,
+  );
+
+export const pagePays = (wallet: Wallets.Wallet) => pays(wallet, Wallets.browser);
+export const pagePaysWithPhone = (wallet: Wallets.Wallet) => pays(wallet, withPhone());
+export const pageConnectsPhone = (wallet: Wallets.Wallet) =>
+  Connection.connect(wallet).pipe(
+    Effect.provide(Connection.layer().pipe(Layer.provide(withPhone()))),
+    Effect.runPromise,
+  );
+
+export const pageOfTwoLists = (wallet: Wallets.Wallet) =>
+  pays(wallet, Wallets.all([Wallets.browser, Wallets.of([])]));
+export const pageInSafe = (wallet: Wallets.Wallet, pending: Tx.Pending) =>
+  Connection.connect(wallet).pipe(
+    Effect.andThen(payment()),
+    Effect.andThen(Stream.runCollect(SafeApp.changes(pending))),
+    Effect.provide(
+      page(Wallets.all([SafeApp.wallets, Wallets.browser]).pipe(Layer.provide(SafeApp.layer()))),
+    ),
+    Effect.provide(SafeApp.layer()),
+    Effect.runPromise,
+  );
+
+const treasury = () => Safe.signer(Address.makeUnsafe(SAFE));
+const queue = () => SafeQueue.hosted().pipe(Layer.provide(FetchHttpClient.layer));
+
+export const sendFromSafe = () =>
+  payment().pipe(
+    Effect.provide(treasury()),
+    Effect.provide(Layer.mergeAll(Signer.privateKey(Redacted.make(KEY)), queue(), node())),
+    Effect.runPromise,
+  );
+export const pagePaysFromSafe = (wallet: Wallets.Wallet, waiting: Safe.Transaction) =>
+  Connection.connect(wallet).pipe(
+    Effect.andThen(Safe.info(Address.makeUnsafe(SAFE))),
+    Effect.andThen(payment().pipe(Effect.provide(treasury()))),
+    Effect.andThen(Stream.runCollect(Safe.changes(waiting))),
+    Effect.provide(Layer.merge(page(Wallets.browser), queue())),
+    Effect.runPromise,
+  );
+
+// A wallet with a key, for the apps that speak WalletConnect.
+
+export const walletAnswers = (code: string) =>
+  Effect.andThen(
+    Wallet.pair(code),
+    Wallet.run({
+      onProposal: ({ approve }) =>
+        Effect.flatMap(Signer.accounts, (accounts) => approve({ chains: [mainnet], accounts })),
+      onRequest: Wallet.answer,
+    }),
+  ).pipe(
+    Effect.provide(
+      Wallet.layer(relay).pipe(
+        Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal]),
+      ),
+    ),
+    Effect.provide(
+      Layer.merge(
+        Signer.privateKey(Redacted.make(KEY)),
+        Transport.chains([http()]).pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
+    ),
+    Effect.runPromise,
+  );
+
+// The same payment from a smart account whose gas is paid, by the signer that owns it.
+
+const sponsored = (owner: Layer.Layer<Signer.Signer | Signer.Digests, unknown>) => {
+  const service = mainnet.pipe(Transport.http(GAS));
+  return payment().pipe(
+    Effect.provide(
+      SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
+        Layer.provide([owner, Paymaster.layer(service), Bundler.layer(service)]),
+        Layer.provideMerge(node()),
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    ),
+    Effect.runPromise,
+  );
+};
+
+export const sponsoredSignOnly = () => sponsored(SignOnly.privateKey(Redacted.make(KEY)));
+export const sponsoredSigner = () => sponsored(Signer.privateKey(Redacted.make(KEY)));
+
+// One balance of a token, with something the reads of a program can have.
+
+const balanceOf = () => Erc20(Address.makeUnsafe(TOKENS[0])).balanceOf(Address.makeUnsafe(ACCOUNT));
+const reads = <A, E>(program: Effect.Effect<A, E, Transport.Transport | Call.Reader>) =>
+  program.pipe(Effect.provide(node()), Effect.runPromise);
+
+export const read = () => reads(balanceOf());
+export const readHydrated = (sent: Call.Dehydrated) =>
+  reads(Call.hydrate(sent).pipe(Effect.andThen(balanceOf())));
+export const readDehydrated = () => reads(balanceOf().pipe(Effect.andThen(Call.dehydrate)));
+export const readRecorded = () => reads(balanceOf().pipe(Call.recorded));
+export const readCcip = () =>
+  balanceOf().pipe(
+    Effect.provide(
+      Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
+        Layer.provideMerge(node()),
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    ),
+    Effect.runPromise,
+  );
+
+// The names of ENS: a lookup alone, and a lookup beside a read.
+
+const lookup = (name: string) =>
+  Ens.address(name).pipe(Effect.provide(Ens.layer().pipe(Layer.provide(FetchHttpClient.layer))));
+
+export const lookUp = (name: string) => reads(lookup(name));
+export const readAndLookUp = (name: string) => reads(Effect.andThen(balanceOf(), lookup(name)));

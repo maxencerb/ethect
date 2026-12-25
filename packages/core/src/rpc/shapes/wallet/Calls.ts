@@ -7,14 +7,35 @@ import * as WalletCapabilities from "./WalletCapabilities.ts";
 import { attached } from "../../../internal/attached.ts";
 import { optional } from "../../../internal/schema.ts";
 
-/** One call of a batch. */
-export const callSchema = Schema.Struct({
+const callFields = {
   to: optional(Address.wireSchema),
   data: optional(Hex.schema),
   value: optional(Quantity.schema),
   capabilities: optional(WalletCapabilities.requestSchema),
-});
-export type Call = typeof callSchema.Type;
+};
+/** The type of {@link callSchema}, under a name: what is built on it stays short. */
+export interface callSchema extends Schema.Struct<typeof callFields> {
+  readonly Type: Call;
+}
+
+/** One call of a batch. */
+export const callSchema: callSchema = Schema.Struct(callFields);
+/** One call of a batch. */
+export interface Call extends Schema.Struct.Type<typeof callFields> {}
+
+const fields = {
+  version: Schema.Literal("2.0.0"),
+  id: optional(Schema.String),
+  from: optional(Address.wireSchema),
+  chainId: Quantity.numberSchema,
+  atomicRequired: Schema.Boolean,
+  calls: Schema.Array(callSchema),
+  capabilities: optional(WalletCapabilities.requestSchema),
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Calls;
+}
 
 /**
  * A batch of calls for a wallet to send in order, on one chain.
@@ -27,16 +48,9 @@ export type Call = typeof callSchema.Type;
  * - `version`: the version of the EIP this shape is the one of. A wallet's
  *   answers name their own, whatever it is.
  */
-export const schema = Schema.Struct({
-  version: Schema.Literal("2.0.0"),
-  id: optional(Schema.String),
-  from: optional(Address.wireSchema),
-  chainId: Quantity.numberSchema,
-  atomicRequired: Schema.Boolean,
-  calls: Schema.Array(callSchema),
-  capabilities: optional(WalletCapabilities.requestSchema),
-});
-export type Calls = typeof schema.Type;
+export const schema: schema = Schema.Struct(fields);
+/** A batch of calls for a wallet to send in order, on one chain. */
+export interface Calls extends Schema.Struct.Type<typeof fields> {}
 
 const Result = Schema.Struct({
   id: Schema.String,
@@ -57,4 +71,5 @@ export const resultSchema = Schema.Union([
     }),
   ),
 ]);
+/** What `wallet_sendCalls` answers: the id to ask for the batch's status with. */
 export type Result = typeof resultSchema.Type;

@@ -24,12 +24,22 @@ const LONGEST = 66;
 /** The most it shows of what a contract gave: a selector and sixteen words, `0x` before them. */
 const GIVEN = 1034;
 
-/** A value inside a message, a long one cut, and never in the middle of a character. */
-const brief = (value: unknown, longest = LONGEST): string => {
-  const text = shown(value, longest);
-  if (text.length <= longest) return text;
-  return `${text.slice(0, longest - 1).replace(/[\ud800-\udbff]$/, "")}…`;
-};
+/** A long text cut, and never in the middle of a character. */
+const cut = (text: string, longest: number): string =>
+  text.length <= longest ? text : `${text.slice(0, longest - 1).replace(/[\ud800-\udbff]$/, "")}…`;
+
+/** A value inside a message, a long one cut. */
+const brief = (value: unknown, longest = LONGEST): string => cut(shown(value, longest), longest);
+
+/** Words of a contract, or of a node that repeats them, inside another text: on its line, and cut. */
+export const words = (text: string): string => cut(inLine(text.slice(0, GIVEN + 1)), GIVEN);
+
+/**
+ * The message of an error inside another text. One that is a field of the error, as that of a
+ * `Revert.Reason`, is what the contract wrote: it is cut here, and whole in the error.
+ */
+export const messageIn = (error: { readonly message: string }): string =>
+  Object.hasOwn(error, "message") ? words(error.message) : inLine(error.message);
 
 /** A field of an error inside its message. The contract chose its length: a long one is cut. */
 export const field = (value: unknown): string => brief(value, GIVEN);
@@ -83,22 +93,49 @@ export const hold = (error: object, call: Any, ownStack: boolean): void => {
 export const unread = (data: Hex.Hex): string =>
   data === "0x" ? "without data" : `with data no declared error matches: ${brief(data, GIVEN)}`;
 
+/** How many calls ran in one `eth_call` with the one that reverted. */
+const multicalls = new WeakMap<object, number>();
+
+/** Says of a revert that it came back from a multicall of `count` calls. */
+export const amongCalls = <E extends object>(revert: E, count: number | undefined): E => {
+  if (count !== undefined) multicalls.set(revert, count);
+  return revert;
+};
+
+/** The calls of the multicall a revert came back from, when it came from one. */
+export const callsBeside = (revert: object): number | undefined => multicalls.get(revert);
+
 /** A contract is made by a call to nobody, or by the factory, which is given the bytecode too. */
-export const isDeployment = ({ to, data }: Any): boolean =>
+const isDeployment = ({ to, data }: Any): boolean =>
   to === undefined || (typeof data === "object" && "bytecode" in data);
 
 /**
- * The first thing to look at when a call reverted with no data. A contract gives none for a
- * function it does not have, for ether its constructor does not take, and when its runtime
- * bytecode is deployed in place of the creation one. Nothing for a call without data.
+ * What to look at first when a call reverted with no data, as it follows "without data": of a
+ * read, a send, a simulation and a deployment. A contract gives no data for a function it does not
+ * have, nor for ether its constructor does not take. In a multicall, a call that had no gas left
+ * and one that met an invalid opcode give none either, where the node says so of one alone.
  */
-export const hint = (call: Any | undefined): string => {
+export const hint = (error: object): string => {
+  const call = callOf(error);
   if (call === undefined) return "";
   if (isDeployment(call)) {
     const ether = (call.value ?? 0n) > 0n ? ", and does the constructor take ether" : "";
     return `: is it the creation bytecode${ether}?`;
   }
-  return nameOf(call) === "0x" ? "" : ": there may be no such function there";
+  const isNamed = nameOf(call) !== "0x";
+  const count = callsBeside(error);
+  if (count === undefined) {
+    if (!isNamed) return "";
+    // An old token refuses a transfer with a bare `require`. Asked here, and not of `bound.ts`:
+    // a program that only reads the chain ships none of it.
+    const isWrite = typeof call.data === "object" && call.data.fn.mutability.endsWith("payable");
+    return `: there may be no such function there${isWrite ? ", or it refuses without saying why" : ""}`;
+  }
+  const gas = "run out of gas beside the others (read it alone with `Call.unbatched`)";
+  const why = isNamed
+    ? `there may be no such function there, or it has ${gas}`
+    : `it may have ${gas}`;
+  return `, in a multicall of ${count}: ${why}`;
 };
 
 /** What a revert says of itself when the call is not known, else the call and how it reverted. */

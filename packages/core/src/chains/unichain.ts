@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3, opStack } from "./deployments.ts";
 
-/** Unichain, an OP Stack chain that settles on Ethereum. */
+/**
+ * Unichain, an OP Stack chain that settles on Ethereum.
+ *
+ * Given no transport, it is read at a public node: `mainnet.unichain.org`.
+ */
 export const unichain: Chain.OpStack = Chain.make({
   id: 130,
   name: "Unichain",

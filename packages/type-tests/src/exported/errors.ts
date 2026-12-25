@@ -5,10 +5,10 @@
  */
 import {
   Abi,
-  AbiError,
   Call,
   CodecError,
   Err,
+  Ev,
   Revert,
   RpcError,
   Signer,
@@ -26,7 +26,7 @@ export const ReadFailure = Schema.Union([
   Err.schema(Revert.Reason),
   Err.schema(Revert.Panic),
   Err.schema(Revert.Unknown),
-  Err.schema(AbiError.AbiError),
+  Err.schema(Abi.Error),
   Err.schema(Transport.UnknownChain),
 ]);
 export const SendFailure = Schema.Union([
@@ -85,6 +85,7 @@ export const DepositFailure = Schema.Union([
   Err.schema(Tx.Dropped),
   Err.schema(Tx.Unsupported),
   Err.schema(Tx.NoContract),
+  Err.schema(Ev.Replaced),
   Err.schema(Tx.Partial),
   Err.schema(Signer.Rejected),
   Err.schema(Signer.Error),

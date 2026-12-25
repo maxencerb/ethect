@@ -31,6 +31,10 @@ expectType<
     Effect.Effect<Siwe.Signed, Siwe.Malformed | Signer.Rejected | Signer.Error, Signer.Signer>
   >
 >();
+expectType<Same<typeof signIn, ReturnType<typeof Siwe.signIn>>>();
+Siwe.signIn({ ...fields, nonce: "32891756" }, { timeout: "2 minutes" });
+// @ts-expect-error a number in a text is no duration
+Siwe.signIn({ ...fields, nonce: "32891756" }, { timeout: "120" });
 export const connect = Siwe.connect(wallet, { ...fields, nonce: "32891756" });
 expectType<
   Same<
@@ -80,9 +84,9 @@ const Node = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer))
 // @ts-expect-error nothing keeps the nonces
 export const forgetful: Promise<Siwe.Message> = Effect.runPromise(Effect.provide(verified, Node));
 export const kept: Promise<Siwe.Message> = Effect.runPromise(
-  Effect.provide(verified, Layer.merge(Node, Siwe.noncesInMemory())),
+  Effect.provide(verified, Layer.merge(Node, Siwe.Nonces.memory())),
 );
-expectType<Same<ReturnType<typeof Siwe.noncesInMemory>, Layer.Layer<Siwe.Nonces>>>();
+expectType<Same<ReturnType<typeof Siwe.Nonces.memory>, Layer.Layer<Siwe.Nonces>>>();
 
 /** What a server shares with others, as a service of its own. */
 export const Shared = Layer.succeed(Siwe.Nonces)({
@@ -101,7 +105,7 @@ export const status = verified.pipe(
 );
 expectType<Same<typeof status, Effect.Effect<number, Node, Siwe.Nonces | Transport.Transport>>>();
 
-export const body = Schema.decodeUnknownEffect(Siwe.signedSchema)({});
+export const body = Schema.decodeUnknownEffect(Siwe.Signed)({});
 expectType<Same<Effect.Success<typeof body>, Siwe.Signed>>();
 expectType<Same<Siwe.Signed["signature"], Hex.Hex>>();
 

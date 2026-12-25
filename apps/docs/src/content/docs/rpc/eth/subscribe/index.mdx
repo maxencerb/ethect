@@ -6,7 +6,7 @@ description: The five kinds of eth_subscribe, each as a function that returns a 
 The five kinds of `eth_subscribe`, each as a function that returns a `Stream` of the items the
 node pushes.
 
-```ts {4-8}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -47,7 +47,7 @@ The name of a kind is the param of its `eth_subscribe` request.
   sends `eth_unsubscribe`. `Stream.take(3)` ends it after three items.
 - **Issued again after a reconnection.** When the connection drops and comes back, the
   subscription is sent again and the stream carries on. What the node emitted in between is
-  not replayed. See [Connection lifecycle](/concepts/connection-lifecycle/).
+  not replayed. See [Connection lifecycle](/reference/transport/reconnecting/).
 - **New items only.** A subscription pushes what happens after it is opened. For what is
   already on chain, call a method: [`Eth.getLogs`](/rpc/eth/get-logs/),
   [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/).
@@ -58,7 +58,7 @@ The name of a kind is the param of its `eth_subscribe` request.
 
 A subscription runs like a method, with a transport that can push in place of HTTP.
 
-```ts {13-16}
+```ts
 import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";

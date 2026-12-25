@@ -36,23 +36,18 @@ import { TestWallet } from "@ethect/core/testing";
 
 A transfer, sent when the user approves and not sent when they refuse.
 
-```ts title="transfer.test.ts" {25,27,41-45}
+```ts title="transfer.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Eip1193, Transport } from "@ethect/core";
+import { Eip1193 } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(
@@ -100,8 +95,9 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 Each test has its own node and its own answers: see
 [What a test keeps](/guides/testing/#what-a-test-keeps).
 
-The wallet is made inside the test, over the test's node. `wallet.provider` goes wherever a
-provider goes: [`Eip1193.layer`](/reference/eip1193/#layer) here. The examples below
+The wallet is made inside the test, over the test's node, and sends through it for as long as it is
+used. In a script, provide the transport once, around the whole program. `wallet.provider` goes
+wherever a provider goes: [`Eip1193.layer`](/reference/eip1193/#layer) here. The examples below
 leave the node out.
 
 ### Several calls as one
@@ -109,7 +105,7 @@ leave the node out.
 A wallet that batches takes [`wallet_sendCalls`](/rpc/wallet/send-calls/). The calls run as
 one transaction: all of them, or none.
 
-```ts {20-25,28}
+```ts
 import { Effect } from "effect";
 import { type Address, Eip1193, type Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -154,7 +150,7 @@ Real wallets do not all answer as EIP-5792 writes it. With `like`, the wallet an
 them does, read in that wallet's source: what each changes is in [Profiles](/reference/testing/profiles/). The
 rest is answered as above.
 
-```ts {8,15-16}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -182,7 +178,7 @@ the user typed the password. Every other request is answered meanwhile.
 `setAccounts`, `setChain` and `disconnect` do what a user does in the wallet, and emit the
 event a wallet emits.
 
-```ts {9,11,14}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -212,7 +208,7 @@ The wallet starts as one that this page was connected to before: `eth_accounts` 
 `permitted: false` it starts as on a first visit. The page sees no account until the user agrees
 to `eth_requestAccounts`.
 
-```ts {8-11}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -237,7 +233,7 @@ const visit = Effect.gen(function* () {
 `approve` may give an `Effect`, and the request waits for it. A prompt left open is an `approve` that
 has not answered yet: here, until the test completes `answer`.
 
-```ts {11,18}
+```ts
 import { Deferred, Effect, Fiber } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
@@ -265,7 +261,7 @@ const slow = Effect.gen(function* () {
 A wallet of a test lives in the page's memory, and a real one outlives the page. `wallet.memory`
 gives what the wallet knows, as plain data, and the option `memory` starts the next one from it.
 
-```ts {9-11}
+```ts
 import { Effect } from "effect";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
@@ -287,7 +283,7 @@ chains, `TestWallet.onChains` takes the nodes of
 [`Transport.chains`](/reference/transport/chains/): what the wallet sends goes to the chain it is
 on, as with a real wallet.
 
-```ts {8-9,14}
+```ts
 import { Effect } from "effect";
 import { type Address, Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -320,7 +316,7 @@ with `4901`, says which chain it is on, and opens no window.
 
 `requests` gives every request the wallet received, as it came.
 
-```ts {13-15}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
@@ -377,6 +373,9 @@ none. The node must have them unlocked: anvil's ten are, which
 
 What the wallet does with several calls: see [the table above](#several-calls-as-one).
 
+A batch needs anvil, which sets the code of the account. Over [`MockProvider.node`](/reference/testing/mock-provider/#node)
+it fails with an error that says so, code `-32603`, and none of its calls is sent.
+
 ### options.approve (optional)
 
 - **Type:** `(request: TestWallet.Request) => boolean | Effect<boolean>`
@@ -397,7 +396,7 @@ chain already and no other request of the page is open.
 
 An `approve` that is interrupted is a window closed with no answer: `4001`, as for a `false`.
 
-```ts {9-13}
+```ts
 import { Effect, Ref } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -480,7 +479,7 @@ Whether it connects and signs in with one prompt, as a wallet with
 `wallet_connect`. Without it, [`Siwe.connect`](/reference/siwe/connect/) shows two prompts to a
 page that is not permitted yet.
 
-```ts {13}
+```ts
 import { Effect, Layer } from "effect";
 import { type Address, Connection, Wallets } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -511,7 +510,7 @@ Puts the wallet in the list of the page it runs in, as an extension does
 the page asks for its wallets. [`Wallets.browser`](/reference/wallets/#browser) lists it,
 and so does any other library.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
@@ -584,11 +583,19 @@ A request is checked again once the user has answered.
 | Meanwhile | The request |
 | --- | --- |
 | `wallet.disconnect` | is refused with `4900` |
-| the page switches the chain, with `wallet_switchEthereumChain` | is refused with `4001`, as MetaMask 13.61.1 does |
-| the user changes the chain, with `wallet.setChain` | goes on, and is sent once approved |
+| the page switches the chain, with `wallet_switchEthereumChain` | is refused with `4001`. Like Rabby or Ambire, it stays, and is sent on the chain it was made on |
+| the same, and the wallet is like Rainbow | a transaction stays, and is **sent on the chain the wallet is on then** |
+| the user changes the chain, with `wallet.setChain` | goes on, and is sent once approved. Like Rainbow, a transaction goes to the new chain |
 | the account it names is gone, with `wallet.setAccounts` | is refused with `4100` once approved |
 | the scope of the wallet closes | is refused with `4900`, as is any request after it |
 | another batch asks for the same `id` | goes on. The other is refused with `5720` |
+
+MetaMask itself does not answer the switch while a payment waits, and sends that payment where it was
+for. A wallet like MetaMask refuses the payment here.
+
+The row of Rainbow loses money. A test that gives `like: TestWallet.profiles.rainbow`, and moves the
+wallet under a payment, shows whether your page can do it: see
+[what wallets do](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
 
 ### A second click on Connect
 

@@ -5,7 +5,8 @@
  * walletconnect/relay                          the identity at the relay
  * walletconnect/app/session/<topic>            a session of an app
  * walletconnect/app/leaving/<topic>            one that is over, whose wallet was not told yet
- * walletconnect/app/code/<topic>               a code that waits for a wallet, for its five minutes
+ * walletconnect/app/code/<topic>               a code that waits for a wallet, or that was given up,
+ *                                              for its five minutes
  *
  * walletconnect/wallet/relay                   the identity of a wallet at Reown's relay
  * walletconnect/wallet/session/<topic>         a session of a wallet
@@ -15,14 +16,17 @@
  * walletconnect/wallet/batch/<topic>/<hash>    the calls of an app, written before they are sent
  * ```
  *
- * One record is written at a time, so two tabs that share a store do not undo each other. A record
- * holds the key of its session, as text: whoever reads the store can use the session.
+ * One record is written at a time, and a session is read again before it is written, under a lock of
+ * the tabs, so two of them that share a store do not undo each other. Without Web Locks nothing keeps
+ * two programs apart that write the same store at once. A record holds the key of its session, as
+ * text: whoever reads the store can use the session.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Effect, Option, Schema } from "effect";
 import { type KeyValueStore, KeyValueStoreError } from "effect/persistence/KeyValueStore";
 import { WalletConnectError } from "./errors.ts";
+import * as Read from "./read.ts";
 
 /** A key: text in a store, and `Redacted` as soon as it is read. */
 export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
@@ -39,11 +43,13 @@ export interface Collection<A> {
   readonly lockOf: (name: string) => string;
   /** The names of the records there are. */
   readonly names: Effect.Effect<ReadonlyArray<string>, WalletConnectError>;
-  readonly has: (name: string) => Effect.Effect<boolean, WalletConnectError>;
   /**
-   * A record, or `undefined` when there is none. One that does not read is removed: it has a key.
+   * A record, or `undefined` when there is none, or none that reads. What is no record at all is
+   * removed. One that another version of this package may have written is left as it is.
    */
   readonly get: (name: string) => Effect.Effect<A | undefined, WalletConnectError>;
+  /** Whether there is a record that this version cannot read: a tab of another one may be at it. */
+  readonly isForeign: (name: string) => Effect.Effect<boolean, WalletConnectError>;
   readonly set: (name: string, record: A) => Effect.Effect<void, WalletConnectError>;
   readonly remove: (name: string) => Effect.Effect<void, WalletConnectError>;
 }
@@ -75,7 +81,13 @@ export const collection = <A>(
   const json = Schema.fromJsonString(schema);
   const decode = Schema.decodeUnknownOption(json);
   const encode = Schema.encodeSync(json);
+  const read = (name: string) => Effect.mapError(store.get(folder + name), failed("read"));
   const remove = (name: string) => Effect.mapError(store.remove(folder + name), failed("write"));
+  /** Text that does not decode, and is a record all the same: an object. */
+  const isOther = (text: string) => {
+    const json = Read.json(text);
+    return typeof json === "object" && json !== null;
+  };
   return {
     lockOf: (name) => folder + name,
     names: store.keys.pipe(
@@ -84,17 +96,26 @@ export const collection = <A>(
       ),
       Effect.mapError(failed("list")),
     ),
-    has: (name) => Effect.mapError(store.has(folder + name), failed("read")),
     get: (name) =>
-      store.get(folder + name).pipe(
-        Effect.mapError(failed("read")),
-        Effect.flatMap((text) => {
-          if (text === undefined) return Effect.succeed(undefined);
-          return Option.match(decode(text), {
-            onNone: () => Effect.as(remove(name), undefined),
-            onSome: Effect.succeed,
-          });
-        }),
+      Effect.flatMap(read(name), (text) => {
+        if (text === undefined) return Effect.succeed(undefined);
+        return Option.match(decode(text), {
+          onNone: () =>
+            Effect.as(
+              isOther(text)
+                ? Effect.logDebug(
+                    `Left as it is: ${folder}${name} does not read. Another version of the app may have written it`,
+                  )
+                : remove(name),
+              undefined,
+            ),
+          onSome: Effect.succeed,
+        });
+      }),
+    isForeign: (name) =>
+      Effect.map(
+        read(name),
+        (text) => text !== undefined && isOther(text) && Option.isNone(decode(text)),
       ),
     set: (name, record) =>
       Effect.mapError(store.set(folder + name, encode(record)), failed("write")),

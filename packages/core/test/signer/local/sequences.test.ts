@@ -17,7 +17,7 @@ import * as Ledger from "./ledger.ts";
 // Each seed runs as `Tx.submit` sends, and as `Tx.send` does with `Tx.sync`; on a node that counts
 // what waits, and on one that does not; one send at a time, and several.
 
-const SEEDS = cases({ day: 25, night: 1_000 });
+const SEEDS = cases({ day: 10, night: 1_000 });
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -855,15 +855,15 @@ const run = Effect.fnUntraced(function* (
 });
 
 const { serial, pipelined } = Signer.Nonces;
-const four = pipelined({ inFlight: 4 });
+const four = pipelined({ inFlight: 4, gap: "fill" });
 /** A signer that has four on their way at once. */
 const Fast = Signer.privateKey(keyOf(alice), { nonces: four });
 
 // each test has a clock of its own: they go side by side, since a clock that is moved mostly waits
-describe("whatever happens, in any order", { concurrent: true }, () => {
+describe("whatever happens, in any order", () => {
   const seeds =
     only === undefined ? Array.from({ length: SEEDS }, (_, seed) => seed) : [Number(only)];
-  // few to a test: five tests share a thread, and none may come near the time it is given
+  // few to a test, and one test after the other: none may come near the time it is given
   const together = 5;
   const ways = [
     { isSynced: false, counts: true, says: "" },

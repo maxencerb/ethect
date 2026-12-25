@@ -8,7 +8,7 @@ it. Returns the transaction hash.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -43,7 +43,7 @@ The examples below leave the transport out.
 The hash comes back when the node accepts the transaction, which can be before it is mined.
 Ask for the receipt until there is one.
 
-```ts {10-15}
+```ts
 import { Effect, Schedule } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -68,9 +68,9 @@ does both in one call.
 ### Calling a contract
 
 Put the contract in `to` and the calldata in `data`, as hex.
-[`Fn.encode`](/reference/fn/encode/) builds the calldata from a function and its arguments.
+[`Fn.encodeCall`](/reference/fn/encode-call/) builds the calldata from a function and its arguments.
 
-```ts {13-14}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -83,7 +83,7 @@ const RECIPIENT = Address.makeUnsafe(
 
 const hash = Effect.gen(function* () {
   // transfer(address,uint256): the selector, then one 32-byte word per argument
-  const data = yield* Fn.encode(Erc20.transfer(RECIPIENT, 10n ** 18n));
+  const data = yield* Fn.encodeCall(Erc20.transfer(RECIPIENT, 10n ** 18n));
   return yield* Eth.sendTransaction({ from: FROM, to: TOKEN, data });
 });
 ```
@@ -92,7 +92,7 @@ const hash = Effect.gen(function* () {
 
 Leave `to` out and put the creation code in `data`.
 
-```ts {9}
+```ts
 import { Address, type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -112,7 +112,7 @@ The address of the new contract is the `contractAddress` of the receipt.
 Over the [EIP-1193 transport](/reference/transport/eip1193/), the wallet asks its user to
 approve. A refusal is an `RpcError` whose reason is `UserRejectedRequest`.
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -163,7 +163,7 @@ The transaction to send. Every field is optional: the node or wallet fills in wh
 The other fields (an access list, blobs, authorizations) are on the
 [`TransactionRequest`](/rpc/types/transaction-request/) page.
 
-```ts {11-12}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

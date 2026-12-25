@@ -11,7 +11,7 @@ it, such as an order. The account can be a key or a contract, deployed or not ye
 
 ## Usage
 
-```ts {33-37}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport, type Signer } from "@ethect/core";
@@ -63,7 +63,7 @@ alone, so [`Transport.bare`](/reference/transport/layer/) is enough.
 An address that comes from outside goes through
 [`Address.make`](/reference/primitives/address/#make) first.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, type Hex, type Signer } from "@ethect/core";
 
@@ -111,7 +111,8 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   `Transport.Error`.
 
 [`Signature.verify`](/reference/signature/verify/#behavior) has the rest: the block that is
-asked, what a contract account is asked, and the zero address.
+asked, what a contract account is asked, a deployed account whose signature is good only after a
+call of its own, and the zero address.
 
 ## Errors
 
@@ -126,7 +127,9 @@ asked, what a contract account is asked, and the zero address.
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="otherwise">
-    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, are asked of the account itself</Request>
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account (ERC-6492)</Request>
+    <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, and a signature that says how to deploy an account that is there, are asked of the account itself</Request>
+    <Request to="node" method="eth_call">only when the call to the account itself ends in an error that is no revert: did the account crash, or is it the node?</Request>
   </Case>
 </Requests>
 

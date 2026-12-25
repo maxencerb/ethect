@@ -37,7 +37,7 @@ anvil("The account of a key that runs a contract of its own", (it) => {
         const me = yield* Signer.address;
         assert.strictEqual(me, alice);
         yield* Tx.send(giving(token, me));
-        assert.deepStrictEqual(yield* Delegation.of(me), Option.some(delegate.address));
+        assert.deepStrictEqual(yield* Delegation.get(me), Option.some(delegate.address));
         yield* Tx.send(Token(token).transfer(bob, 1n));
         const signature = yield* Signer.signMessage("hello");
         assert.isTrue(yield* Signature.verifyMessage({ address: me, message: "hello", signature }));
@@ -68,7 +68,7 @@ anvil("The account of a key that runs a contract of its own", (it) => {
       const own = yield* SmartAccount.eip7702(
         {
           address: usual["0.9"].delegate,
-          encode: (calls) => Fn.encode(executeBatch(calls)),
+          encode: (calls) => Fn.encodeCall(executeBatch(calls)),
         },
         { entryPoint },
       ).pipe(Effect.provide(Signer.privateKey(key(0))));
@@ -98,7 +98,7 @@ anvil("The account of a key that runs a contract of its own", (it) => {
       );
       assert.strictEqual(error._tag, "SignerError");
       assert.include(error.message, `The account ${alice} reverted while it checked the operation`);
-      assert.deepStrictEqual(yield* Delegation.of(alice), Option.none());
+      assert.deepStrictEqual(yield* Delegation.get(alice), Option.none());
     }),
   );
 
@@ -115,14 +115,14 @@ anvil("The account of a key that runs a contract of its own", (it) => {
       assert.strictEqual(error._tag, "SignerError");
       assert.include(error.message, `${delegate.address} gave 0x12, which calls no function`);
       assert.deepStrictEqual(operations, []);
-      assert.deepStrictEqual(yield* Delegation.of(alice), Option.none());
+      assert.deepStrictEqual(yield* Delegation.get(alice), Option.none());
     }),
   );
 
   it.effect("is the account of the signer it is told", () =>
     Effect.gen(function* () {
       const { delegate } = yield* deployed;
-      const Two = Signer.all(Signer.privateKey(key(0)), Signer.privateKey(key(1)));
+      const Two = Signer.all([Signer.privateKey(key(0)), Signer.privateKey(key(1))]);
       const second = accounts[1]!.address;
       const account = yield* SmartAccount.eip7702(delegate, { entryPoint, owner: second }).pipe(
         Effect.provide(Two),

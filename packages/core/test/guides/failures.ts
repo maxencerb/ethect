@@ -1,10 +1,10 @@
 /** The programs of the page `reference/tx/failures`, as they are written there. */
 import { Effect, Schedule } from "effect";
-import { type Call, Err, Tx } from "../../src/index.ts";
+import { type Call, Tx } from "../../src/index.ts";
 
 /** Waits until it is known how it ended, however long nobody answers. */
 export const settled = <E>(pending: Tx.Pending, calls: ReadonlyArray<Call.Call<unknown, E>>) =>
-  Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+  Tx.wait(pending, { calls }).pipe(
     Effect.retry({
       // over, lost, or of another chain: asking again changes nothing. Otherwise nobody answered
       while: (error) =>

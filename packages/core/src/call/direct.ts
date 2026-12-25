@@ -2,60 +2,15 @@
  * The reader that does not batch: each read is one request, an `eth_call` or,
  * for the state of the chain, the plain method that gives it.
  */
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
 import { unknown } from "../contract/internal/revert.ts";
-import type * as Revert from "../contract/Revert.ts";
 import { ask } from "../internal/ask.ts";
-import { blockAt, headerByNumber, numberOf } from "../internal/blockAt.ts";
-import { chainId } from "../internal/chainId.ts";
 import { decodeResult } from "../internal/codec.ts";
-import { word } from "../internal/integer.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
-import { getBalance } from "../rpc/namespaces/eth/state.ts";
 import { Transport } from "../transport/service.ts";
 import type { Reader, Request } from "./Reader.ts";
-
-/** A number as a function returns it: one word. */
-const returned = (value: bigint | number): Hex.Hex => `0x${word(value)}`;
-
-/** What `blockhash` gives for a block the chain does not have. */
-const noHash = returned(0);
-
-/**
- * The base fee of a block, from its header. A chain without a base fee has no
- * opcode for it: there, the getter reverts.
- */
-export const baseFeeOf = ({
-  baseFeePerGas,
-}: {
-  readonly baseFeePerGas?: bigint | undefined;
-}): Exit.Exit<Hex.Hex, Revert.Unknown> =>
-  baseFeePerGas === undefined ? Exit.fail(unknown("0x")) : Exit.succeed(returned(baseFeePerGas));
-
-/**
- * The state of the chain, from the plain method that gives it, as the word a
- * getter of Multicall3 returns for it.
- */
-const state = ({ block }: Request, asked: NonNullable<Request["state"]>) => {
-  switch (asked._tag) {
-    case "blockNumber":
-      return Effect.map(numberOf(block), returned);
-    case "chainId":
-      return Effect.map(chainId, returned);
-    case "balance":
-      return Effect.map(ask(getBalance(asked.account, block)), returned);
-    case "blockHash":
-      return Effect.map(ask(headerByNumber(asked.block, false)), (found) => found?.hash ?? noHash);
-    case "timestamp":
-      return Effect.map(blockAt(block), (found) => returned(found.timestamp));
-    case "gasLimit":
-      return Effect.map(blockAt(block), (found) => returned(found.gasLimit));
-    case "baseFee":
-      return Effect.flatMap(blockAt(block), baseFeeOf);
-  }
-};
 
 /** What a call offers for its gas, when it has to offer some. */
 type Fee = { readonly maxFeePerGas?: bigint; readonly maxPriorityFeePerGas?: bigint };
@@ -72,14 +27,16 @@ type Called = Pick<
  * union of `BlockId` are not run through for it. Addresses go in EIP-55, as their schema writes
  * them. `data` goes as it is, as the schema sends it, once it is checked as the schema checks
  * it: the raw bytes of a call are the program's, and what is not hex is refused before
- * it is sent. `undefined` for what is left to the schemas: data that is not hex, gas, a fee, an
+ * it is sent. Bytes the library wrote itself (`written`), as a multicall is, are not read again.
+ * `undefined` for what is left to the schemas: data that is not hex, gas, a fee, an
  * override, and a block named by an object or by a number below zero, which they refuse.
  */
 const plainParams = (
   { to, data, block, from, gas, stateOverride, blockOverride }: Called,
   fee: Fee,
+  written: boolean,
 ): readonly [object, string] | undefined =>
-  !Hex.isHex(data) ||
+  !(written || Hex.isHex(data)) ||
   gas !== undefined ||
   stateOverride !== undefined ||
   blockOverride !== undefined ||
@@ -103,10 +60,10 @@ const spanned = Effect.withSpan(call.method, { kind: "client" }, { captureStackT
 /**
  * The `eth_call` of a call the library built: its plain params written by hand, the others
  * encoded by `Eth.call`. Either way the answer is read as `Eth.call` reads it, in a span of the
- * same name.
+ * same name. `written`: its data is hex the library wrote.
  */
-export const ethCall = (called: Called, fee: Fee = {}) => {
-  const plain = plainParams(called, fee);
+export const ethCall = (called: Called, fee: Fee = {}, written = false) => {
+  const plain = plainParams(called, fee, written);
   if (plain !== undefined) {
     return spanned(
       Effect.flatMap(
@@ -147,5 +104,5 @@ export const direct: Omit<Reader, "read"> = {
     request.stateOverride !== undefined ||
     request.blockOverride !== undefined
       ? execute(request)
-      : state(request, request.state),
+      : request.state.reads.plain(request.state, request.block),
 };

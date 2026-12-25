@@ -8,7 +8,7 @@ in one block.
 
 ## Usage
 
-```ts {9-15}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Hash, Transport } from "@ethect/core";
@@ -44,7 +44,7 @@ decodes them in one step.
 Topics match by position. A position takes one hash, an array of alternatives, or `null` for
 any value.
 
-```ts {13-17}
+```ts
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -71,12 +71,12 @@ An indexed argument of an event is a topic: here the sender and the recipient of
 
 Name the block by its hash instead of a range.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const logs = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.hash ? yield* Eth.getLogs({ blockHash: block.hash }) : [];
 });
 ```
@@ -87,7 +87,7 @@ A block hash names one block for good, where a number can name another block aft
 
 `address` takes one address or an array.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -123,7 +123,7 @@ Which logs to match. Every field is optional.
 | `toBlock` | `bigint` or a tag | the last block of the range |
 | `blockHash` | `Hash` | the one block to search, instead of a range |
 
-```ts {6-10}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

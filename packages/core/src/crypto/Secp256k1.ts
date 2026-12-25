@@ -31,15 +31,12 @@ const checked = (key: Uint8Array): Result.Result<Uint8Array, InvalidKeyError> =>
   secp256k1.utils.isValidSecretKey(key) ? Result.succeed(key) : Result.fail(new InvalidKeyError());
 
 /** Hex of exactly `size` bytes as bytes. `name` says what it is when it is not. */
-const sized = (
-  name: string,
-  hex: Hex.Hex,
-  size: number,
-): Result.Result<Uint8Array, Hex.InvalidHexError> =>
+const sized = (name: string, hex: Hex.Hex, size: number): Result.Result<Uint8Array, Hex.Error> =>
   Result.fromNullishOr(
     Bytes.sized(hex, size),
     () =>
-      new Hex.InvalidHexError({
+      new Hex.Error({
+        reason: { _tag: Hex.isHex(hex) ? "Length" : "Characters" },
         value: hex,
         message: `Expected ${name}: ${size} bytes of 0x-prefixed hex, got ${typed(hex)}`,
       }),
@@ -64,13 +61,14 @@ export const publicKey = (key: Uint8Array): Result.Result<Hex.Hex, InvalidKeyErr
   Result.map(checked(key), (key) => Hex.fromBytes(secp256k1.getPublicKey(key, false)));
 
 /** The address of a public key, which is taken uncompressed: `04`, then its two coordinates. */
-export const address = (publicKey: Hex.Hex): Result.Result<Address.Address, Hex.InvalidHexError> =>
+export const address = (publicKey: Hex.Hex): Result.Result<Address.Address, Hex.Error> =>
   Result.map(
     Result.filterOrFail(
       sized("an uncompressed public key", publicKey, 65),
       (bytes) => bytes[0] === 4,
       () =>
-        new Hex.InvalidHexError({
+        new Hex.Error({
+          reason: { _tag: "Characters" },
           value: publicKey,
           message: `Expected an uncompressed public key, which starts with 04, got ${publicKey}`,
         }),
@@ -86,7 +84,7 @@ export const address = (publicKey: Hex.Hex): Result.Result<Address.Address, Hex.
 export const sign = (
   digest: Hash.Hash,
   key: Uint8Array,
-): Result.Result<Signature, InvalidKeyError | Hex.InvalidHexError> =>
+): Result.Result<Signature, InvalidKeyError | Hex.Error> =>
   Result.gen(function* () {
     const message = yield* sized("a digest", digest, 32);
     const secret = yield* checked(key);
@@ -103,7 +101,7 @@ export const sign = (
 export const recover = (
   digest: Hash.Hash,
   signature: Signature,
-): Result.Result<Address.Address, SignatureError | Hex.InvalidHexError> =>
+): Result.Result<Address.Address, SignatureError | Hex.Error> =>
   Result.flatMap(sized("a digest", digest, 32), (message) =>
     Result.try({
       try: () =>

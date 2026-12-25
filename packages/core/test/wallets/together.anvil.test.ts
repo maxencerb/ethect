@@ -24,14 +24,14 @@ anvil("The wallets of an app, in a Safe", (it) => {
 
       // the page was last connected to Coinbase Wallet, out of a Safe
       const initial = {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: "com.coinbase.keys",
         accounts: [alice!],
         chainId: local.id,
       } as const;
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer({ initial })),
-        Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets, SafeApp.wallets)),
+        Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets, SafeApp.wallets])),
         Layer.provideMerge(
           CoinbaseWallet.onPopup({ metadata: { name: "Test dapp" }, chains: [local] }),
         ),
@@ -42,7 +42,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
       yield* Effect.gen(function* () {
         const state = yield* Connection.reconnect;
         assert.deepStrictEqual(state, {
-          status: "connected",
+          _tag: "Connected",
           wallet: "safe",
           accounts: [safe.address],
           chainId: local.id,
@@ -65,6 +65,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
         // the user leaves the Safe for the passkey: the same program pays from the other account
         const [, passkey, around] = listed;
         yield* Connection.connect(passkey!);
+        yield* coinbase.close;
         const paid = yield* Tx.send({ to: bob!, value: 1n });
         assert.strictEqual(paid.from, alice);
 

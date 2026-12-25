@@ -26,15 +26,15 @@ describe("the state of the chain, as calls", () => {
   it.effect("is a call of a getter of Multicall3, which says the state it reads", () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<
-        readonly [Call.Read<unknown>, string, ReadonlyArray<unknown>, Call.Request["state"]]
+        readonly [Call.Read<unknown>, string, ReadonlyArray<unknown>, object]
       > = [
-        [Call.blockNumber, "getBlockNumber", [], { _tag: "blockNumber" }],
-        [Call.timestamp, "getCurrentBlockTimestamp", [], { _tag: "timestamp" }],
-        [Call.chainId, "getChainId", [], { _tag: "chainId" }],
-        [Call.baseFee, "getBasefee", [], { _tag: "baseFee" }],
-        [Call.gasLimit, "getCurrentBlockGasLimit", [], { _tag: "gasLimit" }],
-        [Call.balance(alice), "getEthBalance", [alice], { _tag: "balance", account: alice }],
-        [Call.blockHash(7n), "getBlockHash", [7n], { _tag: "blockHash", block: 7n }],
+        [Call.blockNumber, "getBlockNumber", [], { _tag: "BlockNumber" }],
+        [Call.timestamp, "getCurrentBlockTimestamp", [], { _tag: "Timestamp" }],
+        [Call.chainId, "getChainId", [], { _tag: "ChainId" }],
+        [Call.baseFee, "getBasefee", [], { _tag: "BaseFee" }],
+        [Call.gasLimit, "getCurrentBlockGasLimit", [], { _tag: "GasLimit" }],
+        [Call.balance(alice), "getEthBalance", [alice], { _tag: "Balance", account: alice }],
+        [Call.blockHash(7n), "getBlockHash", [7n], { _tag: "BlockHash", block: 7n }],
       ];
       const reader = FakeReader.make(() => word(1n));
       for (const [call, functionName, args, state] of cases) {
@@ -45,7 +45,10 @@ describe("the state of the chain, as calls", () => {
           value: 0n,
         });
         yield* call.pipe(reader.provide);
-        assert.deepStrictEqual(reader.requests.at(-1)?.state, state, functionName);
+        const { reads, ...said } = reader.requests.at(-1)!.state!;
+        assert.deepStrictEqual(said, state, functionName);
+        // and brings what reads it
+        assert.isFunction(reads.plain);
       }
       assert.lengthOf(reader.requests, 7);
     }),
@@ -55,7 +58,7 @@ describe("the state of the chain, as calls", () => {
     Effect.gen(function* () {
       const hash = `0x${"ab".repeat(32)}` as const;
       const reader = FakeReader.make(({ state }) =>
-        state?._tag === "blockHash" ? hash : word(31337n),
+        state?._tag === "BlockHash" ? hash : word(31337n),
       );
       const read = Effect.all([
         Call.blockNumber,

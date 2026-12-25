@@ -8,7 +8,7 @@ the order you write them.
 
 ## Usage
 
-```ts {6-12,25}
+```ts
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -56,7 +56,7 @@ fail with, `never` when there is none.
 
 The types of the fields, by name. The order of the keys is the order of the struct.
 
-```ts {4,7}
+```ts
 import { Abi } from "@ethect/core";
 
 const Order = Abi.struct({ maker: Abi.address, amount: Abi.uint256 });
@@ -79,7 +79,7 @@ keys of an object in the order they were written, so the order you see is the or
 | a decoded value | built by position, with its keys in the order of the layout |
 | a key that reads as a number, such as `0` or `"12"` | no: JavaScript puts it first. It does not compile |
 
-```ts {7,8}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -120,6 +120,6 @@ test.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a value that is not an object, or that lacks a field |
+| [`AbiError`](/reference/abi/error/) | encoding a value that is not an object, or that lacks a field |
 | `AbiError` | encoding a field its type refuses |
 | `AbiError` | any use of a struct whose names are not Solidity identifiers |

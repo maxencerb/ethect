@@ -14,6 +14,7 @@ import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stac
 import { base } from "../../src/chains.ts";
 import { Address, type Hash, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
+import { Proof } from "../../src/rpc.ts";
 import { lastBlockAt } from "../../src/op-stack/withdrawal/blocks.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
 import * as Rlp from "../../src/crypto/Rlp.ts";
@@ -33,6 +34,10 @@ it("Withdrawal.retry asks for twice the gas, and never for more than a transacti
   assert.strictEqual(gasFor(8_388_608n), 16_777_216n);
   assert.strictEqual(gasFor(8_388_609n), 16_777_216n);
   assert.strictEqual(gasFor(30_000_000n), 16_777_216n);
+});
+
+it("Withdrawal.ProofInvalid is the class `prove` fails with, that of `Proof.verify`", () => {
+  assert.strictEqual(Withdrawal.ProofInvalid, Proof.Invalid);
 });
 
 const withdrawal: Withdrawal.Withdrawal = {

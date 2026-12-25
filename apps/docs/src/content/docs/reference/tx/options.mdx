@@ -1,6 +1,6 @@
 ---
 title: Send options
-description: Tx.confirmations, Tx.batch, Tx.from, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
+description: Tx.confirmations, Tx.batch, Tx.from, Tx.timeout, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
@@ -12,7 +12,7 @@ that changes the call, so it goes before the verb.
 
 ## Usage
 
-```ts {14,18-20,24-26}
+```ts
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 declare const USDC: Address.Address;
@@ -43,7 +43,7 @@ const one = Erc20(USDC)
 
 ### A whole program
 
-```ts {14}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
@@ -62,7 +62,7 @@ const cautious = (
 
 ### The key wins
 
-```ts {5}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 // two confirmations: the argument is closer to the send
@@ -78,7 +78,7 @@ What changes the call goes before the verb: `Tx.value`. How it is sent goes in t
 after the verb. A call is no effect, so an option of a send piped before the verb does not
 compile.
 
-```ts {8}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 declare const USDC: Address.Address;
@@ -104,7 +104,22 @@ and of [`Tx.submit`](/reference/tx/submit/#optionsbatch-optional) for calls.
 ## from
 
 `Tx.from(account)`, the key `from`. The account that sends. Default the signer's first. Also a
-key of `Tx.plan` and `Tx.submit`.
+key of `Tx.plan` and `Tx.submit`. Where there is no signer, give `Tx.simulate`, `Tx.estimate` and
+`Tx.preview` the key `{ from }`: piped, their type still asks for one.
+
+## timeout
+
+`Tx.timeout(limit)`, the key `timeout`. How long each send, submit and wait may take. No limit by
+default. The failure says what may have left: see
+[a time limit](/reference/tx/send/#a-time-limit). Also a key of `Tx.submit`, `Tx.wait`,
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/#txreplaceoptions).
+
+```ts
+import { type Call, Tx } from "@ethect/core";
+
+const within = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(Tx.timeout("2 minutes"));
+```
 
 ## sync
 
@@ -116,7 +131,7 @@ key of `Tx.plan` and `Tx.submit`.
 `Tx.capabilities(asked)`, the key `capabilities`. EIP-5792 capabilities asked of the wallet, by
 name. Also a key of [`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional).
 
-```ts {7}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
@@ -130,7 +145,7 @@ const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
 
 `dataSuffix` says which app sent the calls. A wallet that lacks it needs
 [`Call.suffix`](/reference/call/suffix/):
-[Say which app sent it](/guides/transactions/#say-which-app-sent-it) has both.
+[for all an app sends](/reference/call/suffix/#for-all-an-app-sends) has both.
 
 ## fields
 
@@ -142,7 +157,7 @@ send in it: give a nonce, authorizations or blobs to one send. Also a key of `Tx
 [`Signer.signTransaction`](/reference/signer/sign-transaction/). A chain that prices a transaction
 its own way, as Linea does, has [an example](/reference/tx/submit/#a-chain-with-an-estimate-of-its-own).
 
-```ts {7}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const urgent = (usdc: Address.Address, to: Address.Address) =>
@@ -162,7 +177,7 @@ const urgent = (usdc: Address.Address, to: Address.Address) =>
 `Tx.delegate(delegate)`: the account that sends takes the code of a contract in the same
 transaction, before the call runs (EIP-7702).
 
-```ts {6}
+```ts
 import { type Address, Delegation, Erc20, Tx } from "@ethect/core";
 
 const upgraded = (usdc: Address.Address, to: Address.Address) =>
@@ -184,8 +199,8 @@ calls on an account that has the code.
   [how to choose one](/guides/batch-from-a-key/#choose-the-contract).
 - **It replaces what the account delegates to**, and stays, also when the call reverts.
 - **The contract has to be there.** With no contract at the address, a send fails with
-  [`Tx.NoContract`](/reference/tx/failures/#txnocontract): the account would run nothing.
-  `Signer.signTransaction` signs without looking.
+  [`Tx.NoContract`](/reference/tx/failures/#txnocontract): the account would run nothing. So does
+  `Signer.signTransaction`.
 - **The transaction takes [two nonces](/reference/signer/nonces/#an-account-that-delegates)**,
   and its gas is asked twice: with the authorization, and without it.
 - **A deployment cannot carry one.** It fails with `Tx.Unsupported` `Creation`.
@@ -204,7 +219,7 @@ constructor. It is no option of a send: it
 changes the call, a call in and a call out, so it is piped before the verb. On a function that is
 not payable it does not compile.
 
-```ts {9,12}
+```ts
 import { Amount, Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
 
 const Weth = Contract.make({
@@ -223,7 +238,8 @@ Ether alone has no function: its call is written out, `Tx.send({ to, value })`.
 
 ## Keys only
 
-Four keys have no piped form: they change what comes back, or name one request. `mode` of
+Five keys have no piped form: they change what comes back, or are for one request. `onSigned` of
+[`Tx.send`](/reference/tx/send/#optionsonsigned-optional) and the three others that send, `mode` of
 [`Call.all`](/reference/call/all/), `errors` of [`Tx.wait`](/reference/tx/wait/), `id` of
 [`Tx.submit`](/reference/tx/submit/), `method` of [`Tx.simulate`](/reference/tx/simulate/).
 

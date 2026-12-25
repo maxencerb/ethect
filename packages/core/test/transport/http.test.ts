@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Redacted, Schedule } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Duration, Effect, Exit, Fiber, Layer, Redacted, Schedule } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
+import { cut } from "../harness/cut.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -219,25 +221,21 @@ describe("http, to a URL that is a secret", () => {
   it.effect("sends to the URL itself, and a failure names it `<redacted>`", () =>
     Effect.gen(function* () {
       const asked: Array<string> = [];
-      const client = Layer.succeed(HttpClient.HttpClient)(
-        HttpClient.make((request) => {
-          asked.push(request.url);
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(request, new Response("down", { status: 503 })),
-          );
-        }),
-      );
+      const server = MockFetch.make(({ url }) => {
+        asked.push(url);
+        return Effect.succeed(new Response("down", { status: 503 }));
+      });
       const keyed = Redacted.make("http://node.test/v1/a-key", { label: "mainnet" });
       const error = yield* failure(Eth.chainId()).pipe(
-        Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(client))),
+        Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(server))),
       );
       assert.deepStrictEqual(asked, ["http://node.test/v1/a-key"]);
-      assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503");
+      assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503: down");
     }),
   );
 });
 
-describe("http client", () => {
+describe("httpClient", () => {
   it.effect("what is set on the HttpClient applies: retries", () =>
     Effect.gen(function* () {
       let attempts = 0;
@@ -253,7 +251,7 @@ describe("http client", () => {
           HttpClient.HttpClient,
           HttpClient.retryTransient({ schedule: Schedule.spaced("1 second") }),
         ),
-      ).pipe(Layer.provide(server.layer));
+      ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(server.layer));
       const call = yield* Eth.chainId().pipe(
         Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(Retrying))),
         Effect.forkChild,
@@ -358,6 +356,77 @@ describe("http batching", () => {
     }),
   );
 
+  it.effect("a call made after a batch that everybody gave up leaves in one of its own", () =>
+    Effect.gen(function* () {
+      const { server, run } = against(echoMethods, { batch: { window: "10 millis" } });
+      const block = yield* run(
+        Effect.gen(function* () {
+          const left = yield* Effect.forkChild(Eth.gasPrice());
+          yield* TestClock.adjust("5 millis");
+          yield* Fiber.interrupt(left);
+          const asked = yield* Effect.forkChild(Eth.blockNumber());
+          // its own window, from the moment it was made
+          yield* TestClock.adjust("9 millis");
+          assert.strictEqual(server.bodies.length, 0);
+          yield* TestClock.adjust("1 millis");
+          return asked.pollUnsafe();
+        }),
+      );
+      assert.deepStrictEqual(block, Exit.succeed(1n));
+      assert.deepStrictEqual(
+        server.bodies.map((batch) => batch.map((request: any) => request.method)),
+        [["eth_blockNumber"]],
+      );
+    }),
+  );
+
+  it.effect("a batch whose first call was cut leaves with the next call", () =>
+    Effect.gen(function* () {
+      const { server, run } = against(echoMethods, { batch: { window: "10 millis" } });
+      yield* run(
+        Effect.gen(function* () {
+          // its timer never goes off: on Workers it stops with the request it is of
+          yield* cut(Eth.gasPrice());
+          const joined = yield* Effect.forkChild(Eth.blockNumber(), { startImmediately: true });
+          yield* TestClock.adjust("1 second");
+          assert.lengthOf(server.bodies, 0);
+          const next = yield* Effect.forkChild(Eth.blockNumber(), { startImmediately: true });
+          // the answer is the id and one more
+          assert.strictEqual(yield* Fiber.join(joined), 2n);
+          assert.isUndefined(next.pollUnsafe());
+          yield* TestClock.adjust("10 millis");
+          assert.strictEqual(yield* Fiber.join(next), 3n);
+        }),
+      );
+      assert.deepStrictEqual(
+        server.bodies.map((batch) => batch.map((request: any) => request.method)),
+        [["eth_gasPrice", "eth_blockNumber"], ["eth_blockNumber"]],
+      );
+    }),
+  );
+
+  it.effect("a call that cannot be written does not keep the request of the others", () =>
+    Effect.gen(function* () {
+      let aborted = false;
+      const { server, run } = against(
+        () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => (aborted = true))),
+        { batch: {} },
+      );
+      yield* run(
+        Effect.gen(function* () {
+          const { request } = yield* Transport.Transport;
+          const unwritable = yield* Effect.forkChild(Effect.flip(request("eth_x", [1n])));
+          const reading = yield* Effect.forkChild(Eth.blockNumber());
+          assert.strictEqual((yield* Fiber.join(unwritable)).reason._tag, "Unserializable");
+          yield* TestClock.adjust("1 millis");
+          assert.strictEqual(server.bodies.length, 1);
+          yield* Fiber.interrupt(reading);
+        }),
+      );
+      assert.isTrue(aborted);
+    }),
+  );
+
   it.effect("fails only the call whose answer has an error or is missing", () =>
     Effect.gen(function* () {
       const { run } = against(
@@ -387,6 +456,42 @@ describe("http batching", () => {
           missing.failure._tag === "TransportError" &&
           missing.failure.reason._tag === "MalformedResponse",
       );
+    }),
+  );
+
+  it.effect("a call that is answered twice has the answer that says it was done", () =>
+    Effect.gen(function* () {
+      const { run } = against(
+        ([first, second]: any) =>
+          Effect.succeed(
+            MockHttp.json([
+              MockHttp.result(first, "0x1"),
+              MockHttp.error(second, -32000, "already known"),
+              MockHttp.error(first, -32000, "already known"),
+              MockHttp.result(second, "0x2"),
+            ]),
+          ),
+        { batch: {} },
+      );
+      const both = Effect.all([Eth.blockNumber(), Eth.gasPrice()], { concurrency: "unbounded" });
+      assert.deepStrictEqual(yield* run(both), [1n, 2n]);
+    }),
+  );
+
+  it.effect("leaves an element alone whose id is an object, whatever is in it", () =>
+    Effect.gen(function* () {
+      const { run } = against(
+        ([asked]) =>
+          Effect.succeed(
+            MockHttp.json([
+              { id: { toString: 1, valueOf: 1 }, result: "0x1" },
+              MockHttp.result(asked, "0x7"),
+              { id: [asked.id], result: "0x2" },
+            ]),
+          ),
+        { batch: {} },
+      );
+      assert.strictEqual(yield* run(Eth.blockNumber()), 7n);
     }),
   );
 

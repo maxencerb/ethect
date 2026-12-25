@@ -6,14 +6,14 @@ import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { named, reveal, sealing, type Url } from "./url.ts";
+import { asked, named, reveal, sealing, type Url } from "./url.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
  * those of a subscription.
  */
 const sealed =
-  (url: Url) =>
+  (url: Url | URL) =>
   <R>(
     layer: Layer.Layer<Transport | Subscriptions, never, R>,
   ): Layer.Layer<Transport | Subscriptions, never, R> => {
@@ -50,36 +50,55 @@ const sealed =
     );
   };
 
+type Construct = Socket.WebSocketConstructor["Service"];
+
+/**
+ * A constructor that sends the user and the password of a URL, `wss://user:password@host`. A
+ * `WebSocket` may leave them out with no word, as the one of Node does. They are the `Authorization`
+ * header, where the constructor takes headers in the place of the protocols. One that throws on
+ * them, as in a browser, is given the URL alone. They are in the URL either way, for a constructor
+ * that reads them there.
+ */
+const authorized =
+  (construct: Construct): Construct =>
+  (at, protocols) => {
+    const { authorization } = asked(at);
+    if (authorization === undefined) return construct(at, protocols);
+    try {
+      return construct(at, { headers: { authorization } });
+    } catch {
+      return construct(at, protocols);
+    }
+  };
+
+/** The sockets of a layer, made with the constructor of the program: see `authorized`. */
+const constructing = <A, E>(
+  sockets: Layer.Layer<A, E, Socket.WebSocketConstructor>,
+): Layer.Layer<A, E, Socket.WebSocketConstructor> =>
+  // made at each call: a layer kept in a constant is built once for a whole program, with the
+  // constructor of the first part of it that asks
+  Layer.provide(
+    sockets,
+    Layer.effect(Socket.WebSocketConstructor)(Effect.map(Socket.WebSocketConstructor, authorized)),
+  );
+
 /** The layer of the WebSocket transport: the node at `url`, whatever its chain. */
 export const layer = (
-  url: Url,
+  url: Url | URL,
   options?: SocketTransport.Options,
 ): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
-  SocketTransport.layer(Framing.messages, named(url), { keepAlive: "30 seconds", ...options }).pipe(
+  SocketTransport.layer(
+    Framing.messages,
+    named(url),
+    { keepAlive: "30 seconds", ...options },
+    sealing(url),
+  ).pipe(
     // asked for at each connection: a secret URL is unwrapped there, and nowhere else
-    Layer.provide(Socket.layerWebSocket(Effect.sync(() => reveal(url)))),
+    Layer.provide(constructing(Socket.layerWebSocket(Effect.sync(() => String(reveal(url)))))),
     sealed(url),
   );
 
-/**
- * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
- * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
- * seconds unless told otherwise.
- *
- * The WebSocket implementation comes from context: provide
- * `Socket.layerWebSocketConstructorGlobal` where a global `WebSocket` exists
- * (browsers, Node 22+, Bun, Deno), or a constructor from the platform package.
- *
- * A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
- * holds it, host included.
- */
-export const webSocket = (
-  url: Url,
-  options?: SocketTransport.Options,
-): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  connector(url, layer(url, options), options?.timeout);
-
-/** How the URLs of this transport start. */
+/** How the URL of a WebSocket starts. */
 export const schemes = "wss://, or ws://";
 
 const connector = located({
@@ -88,3 +107,22 @@ const connector = located({
   // no chain has a public URL of a WebSocket that is used for it
   instead: () => "use Transport.http",
 });
+
+/**
+ * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
+ * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
+ * seconds unless told otherwise.
+ *
+ * It opens with the `WebSocketConstructor` in context: `Socket.layerWebSocketConstructorGlobal`
+ * where there is a global `WebSocket`, as in browsers, Node 22, Bun and Deno, or the one of your
+ * platform, such as `NodeSocket.layerWebSocketConstructor`. Of the two on Node, only that one sends
+ * the user and the password of a URL, `wss://user:password@host`.
+ *
+ * A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
+ * holds it, host included.
+ */
+export const webSocket = (
+  url: Url | URL,
+  options?: SocketTransport.Options,
+): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
+  connector(url, layer(url, options), options?.timeout);

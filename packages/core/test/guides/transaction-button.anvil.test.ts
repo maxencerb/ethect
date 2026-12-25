@@ -9,7 +9,6 @@ import {
   type Eip1193,
   Erc20,
   Erc4626,
-  Err,
   Hex,
   Signer,
   Tx,
@@ -100,7 +99,7 @@ const page = (localStorage: ReturnType<typeof storage>) => {
 
   // Waits for the end of it, and forgets it there. What is not over is kept.
   const settled = (pending: Tx.Pending, calls: Calls) =>
-    Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+    Tx.wait(pending, { calls }).pipe(
       Effect.retry({
         // the node did not answer: asked again, for a minute
         while: ({ _tag }) => _tag === "RpcError" || _tag === "TransportError",
@@ -622,7 +621,7 @@ anvil("guide: a button with steps", (it) => {
         const { alice, bob, wallet, app, stored, calls, flow } = yield* depositing({
           atomic: "unsupported",
         });
-        const connection = app.useConnection({ status: "disconnected" });
+        const connection = app.useConnection({ _tag: "Disconnected" });
         // The approval is signed and not mined yet when the user changes account.
         yield* Chain.automine(false);
         const signing = flow.next();
@@ -630,7 +629,7 @@ anvil("guide: a button with steps", (it) => {
         yield* wallet.setAccounts([bob, alice]);
         yield* eventually(() => {
           const state = last(connection.renders);
-          return state.status === "connected" && state.accounts[0] === bob;
+          return state._tag === "Connected" && state.accounts[0] === bob;
         });
         // The component renders for the new account: other calls, and a plan of its own. What
         // the first account left pending is not this one's to wait for.

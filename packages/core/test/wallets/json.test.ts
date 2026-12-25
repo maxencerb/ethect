@@ -1,20 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
+import { Option, Schema } from "effect";
 import { Address, Connection } from "../../src/index.ts";
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
 
-const disconnected: Connection.State = { status: "disconnected" };
-const left: Connection.State = { status: "disconnected", left: "io.metamask" };
+const disconnected: Connection.State = { _tag: "Disconnected" };
+const left: Connection.State = { _tag: "Disconnected", left: "io.metamask" };
 const reconnecting: Connection.Reconnecting = {
-  status: "reconnecting",
+  _tag: "Reconnecting",
   wallet: "io.metamask",
   accounts: [alice, bob],
   chainId: 8453,
 };
 const connected: Connection.Connected = {
   ...reconnecting,
-  status: "connected",
+  _tag: "Connected",
   accounts: [alice, bob],
 };
 
@@ -36,7 +37,7 @@ describe("Connection.toJson", () => {
 
   it("stores the wallet that is being asked, over the state it would take the place of", () => {
     assert.strictEqual(Connection.toJson(disconnected), '{"v":1}');
-    const connecting = { status: "connecting", wallet: "walletConnect" } as const;
+    const connecting = { _tag: "Connecting", wallet: "walletConnect" } as const;
     assert.strictEqual(Connection.toJson(connecting), '{"v":1,"asked":"walletConnect"}');
     assert.strictEqual(
       Connection.toJson({ ...connecting, left: "io.metamask" }),
@@ -61,7 +62,7 @@ describe("Connection.fromJson", () => {
     assert.deepStrictEqual(back(reconnecting), reconnecting);
     assert.deepStrictEqual(back(disconnected), disconnected);
     assert.deepStrictEqual(back(left), left);
-    const connecting = { status: "connecting", wallet: "walletConnect" } as const;
+    const connecting = { _tag: "Connecting", wallet: "walletConnect" } as const;
     const asked = "walletConnect";
     assert.deepStrictEqual(back(connecting), { ...disconnected, asked });
     assert.deepStrictEqual(back({ ...connecting, replaces: connected }), {
@@ -86,7 +87,7 @@ describe("Connection.fromJson", () => {
     assert.deepStrictEqual(
       Connection.fromJson('{"v":1,"wallet":"io.rabby","accounts":[],"chainId":1}'),
       {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: "io.rabby",
         accounts: [],
         chainId: 1,
@@ -99,7 +100,7 @@ describe("Connection.fromJson", () => {
     const checksummed = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
     const text = `{"v":1,"wallet":"io.rabby","accounts":["${checksummed}"],"chainId":1,"theme":"dark"}`;
     assert.deepStrictEqual(Connection.fromJson(text), {
-      status: "reconnecting",
+      _tag: "Reconnecting",
       wallet: "io.rabby",
       accounts: [checksummed.toLowerCase() as Address.Address],
       chainId: 1,
@@ -108,12 +109,13 @@ describe("Connection.fromJson", () => {
 
   it("reads garbage as disconnected, and never throws", () => {
     const stored = JSON.parse(Connection.toJson(connected)) as Record<string, unknown>;
-    const garbage: ReadonlyArray<string | undefined> = [
+    const garbage: ReadonlyArray<string | null | undefined> = [
       undefined,
+      null,
       "",
       '{"v":1,"left":1}',
       '{"v":2,"left":"io.metamask"}',
-      "connected",
+      "Connected",
       "{",
       "null",
       "[]",
@@ -149,8 +151,50 @@ describe("Connection.fromJson", () => {
       assert.deepStrictEqual(Connection.fromJson(text), disconnected, String(text).slice(0, 60));
     }
     // not text at all, from a caller without types
-    for (const value of [null, 1, {}, [], Symbol("cookie"), () => "{}"]) {
+    for (const value of [1, {}, [], Symbol("cookie"), () => "{}"]) {
       assert.deepStrictEqual(Connection.fromJson(value as never), disconnected);
+    }
+  });
+});
+
+describe("Connection.State, as a Schema", () => {
+  const Text = Schema.fromJsonString(Connection.State);
+  const write = Schema.encodeSync(Text);
+  const read = Schema.decodeUnknownOption(Text);
+  const states: ReadonlyArray<Connection.State> = [
+    disconnected,
+    left,
+    { ...disconnected, asked: "walletConnect" },
+    reconnecting,
+    { ...reconnecting, accounts: [], asked: "walletConnect" },
+    connected,
+    { ...connected, host: true },
+    { _tag: "Connecting", wallet: "walletConnect", left: "io.metamask" },
+    { _tag: "Connecting", wallet: "walletConnect", replaces: connected },
+    { _tag: "Connecting", wallet: "walletConnect", replaces: { ...reconnecting, host: true } },
+  ];
+
+  it("gives back each state as it was", () => {
+    for (const state of states) assert.deepStrictEqual(read(write(state)), Option.some(state));
+  });
+
+  it("writes the accounts in EIP-55", () => {
+    const accounts = connected.accounts.map(Address.checksum);
+    assert.strictEqual(
+      write(connected),
+      JSON.stringify({ _tag: "Connected", wallet: "io.metamask", accounts, chainId: 8453 }),
+    );
+  });
+
+  it("refuses what is no state: another tag, or a connected wallet with no account", () => {
+    for (const no of [
+      { _tag: "connected", wallet: "one", accounts: [alice], chainId: 1 },
+      { _tag: "Connected", wallet: "one", accounts: [], chainId: 1 },
+      { _tag: "Connected", wallet: "one", accounts: ["0x1234"], chainId: 1 },
+      { _tag: "Connecting" },
+      { v: 1 },
+    ]) {
+      assert.isTrue(Option.isNone(read(JSON.stringify(no))), JSON.stringify(no));
     }
   });
 });

@@ -1,21 +1,22 @@
 ---
 title: Tx.preview
-description: Runs calls and says what they give an account, what they take from it, and what somebody else may take afterwards. Nothing is sent, and no signer is needed.
+description: Runs calls and says what they give an account, what they take from it, and what somebody else may take afterwards. Nothing is sent.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Says what calls give an account and take from it, for a person to read before they sign: "you
 give 100 USDC, you get 86.9 shares". It also says who may take more once they are done. Nothing is
-sent, and no signer is needed.
+sent.
 
 An empty list does not mean the calls are safe: see [what is not seen](#what-is-not-seen).
 
 ## Usage
 
-Give `from`: without it, the sender is the zero address, which holds other tokens than the user.
+The sender is the account of the [signer](/reference/signer/), as for
+[`Tx.simulate`](/reference/tx/simulate/). With `from`, no signer is needed.
 
-```ts {11-17}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Erc4626, Transport, Tx } from "@ethect/core";
@@ -65,7 +66,7 @@ An approval moves nothing, and lets somebody else take the tokens later. `approv
 are there after the calls and were not before. A program that decides by it refuses what could not
 be read: the approval of a stranger may be in `unread`.
 
-```ts {15-16}
+```ts
 import { Data, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -93,7 +94,7 @@ or take back, is not in the list.
 
 `metadata: true` also reads the `symbol` and the `decimals` of each token, in the same request.
 
-```ts {9}
+```ts
 import { BigDecimal, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -132,7 +133,7 @@ deploy a token whose symbol is `USDC`**: show the address too, or compare it wit
 The tokens are found in the events of the calls, which takes a second request when one was not
 read by the first. Name the ones you expect, and there is one request.
 
-```ts {17-21}
+```ts
 import { Data, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -168,7 +169,7 @@ Name a token that moves with no event too.
 `account` says whose balances are read, when it is not the sender: here, what a shop receives of
 a token that may keep a fee.
 
-```ts {9}
+```ts
 import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
 // What is piped around `Tx.simulate` holds here too.
@@ -177,10 +178,10 @@ const received = (
   shop: Address.Address,
   user: Address.Address,
 ) =>
-  Tx.preview(Erc20(token).transfer(shop, 100n), { account: shop }).pipe(
-    Tx.from(user),
-    Call.block("finalized"),
-  );
+  Tx.preview(Erc20(token).transfer(shop, 100n), {
+    from: user,
+    account: shop,
+  }).pipe(Call.block("finalized"));
 ```
 
 ## What is not seen
@@ -192,12 +193,14 @@ const received = (
 | a debt, or a position that is not a token | read it from its contract |
 | a token that moves with none of the [events looked for](#under-the-hood), and that no call goes to | name it in `tokens` |
 | the fees of the transactions | `gas` times the fee you set is the most they cost |
-| that the coin of the chain is a token too, as on Polygon and Celo | it is in the list twice when that token is read: leave one out |
+| that the coin of the chain is a token too, as on Polygon, Celo and Stable | it is in the list twice when that token is read: leave one out |
 | what a contract does differently when it is simulated: it can tell, the block is made up and its base fee is zero | nothing. A preview is what honest contracts do |
 
 ## Returns
 
 `Effect<Tx.Preview<Calls>, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>`
+with `{ from }`. Without it, the `Signer.Sender` is needed too, and `Signer.Error` is when it
+gives no account.
 
 A `Tx.Preview`:
 
@@ -258,7 +261,7 @@ With `metadata: true` the type of `approvals` is `ReadonlyArray<Tx.Approval.Desc
 
 ### calls
 
-- **Type:** `Call.Call<A, E>`, or an array of them
+- **Type:** `Tx.Simulatable | ReadonlyArray<Tx.Simulatable>`
 
 The calls, as [`Tx.simulate`](/reference/tx/simulate/#calls) takes them.
 
@@ -302,6 +305,9 @@ contract from the first call on. There is no `method`: `eth_simulateV1` is the o
 - **All reads share the gas the node gives one request.** Tokens that burn a million each may take
   it all, and the preview then fails: it never takes a read that had no gas for an answer.
 - **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`. More are made only to find [a call that takes all the gas](/reference/tx/simulate/#behavior).
+- **A fee is in no balance.** Some nodes, such as those of Mantle and Katana, give back in a simulation
+  fees that they never took. The calls are then asked a second time, and ether is told from its
+  transfers.
 - **The target of a call is often no token.** Nothing is said of it when it has no balance to
   read, unless an event names it as one.
 - **An ERC-721 is asked who owns each id that moved**, and an ERC-1155 how many of each id the
@@ -330,7 +336,8 @@ Those of [`Tx.simulate`](/reference/tx/simulate/#errors). One is worded for a pr
 
 <Trace />
 
-One service is asked: the `Transport`.
+The `Transport` is asked, and the [`Signer.Sender`](/reference/signer/) for its accounts when no
+sender is given.
 
 <Requests>
   <Phase when="`Tx.preview(calls, { from, account, tokens, metadata })`">
@@ -343,6 +350,9 @@ One service is asked: the `Transport`.
   </Phase>
   <Phase when="an event names a token, an NFT or an approval that was not read">
     <Request to="node" method="eth_simulateV1">the same, with it in `READ`</Request>
+  </Phase>
+  <Phase when="whoever calls `READ` has ether that nobody sent: the node gives back fees">
+    <Request to="node" method="eth_simulateV1({ …, traceTransfers: true }, block)">the same request as above, once for both. Ether is told from its transfers</Request>
   </Phase>
   <Phase when="`transfer`, `approve` or `transferFrom` of `Erc20` returned no data">
     <Request to="node" method="eth_getCode(token, block)">as for [`Tx.simulate`](/reference/tx/simulate/#under-the-hood), once per address</Request>

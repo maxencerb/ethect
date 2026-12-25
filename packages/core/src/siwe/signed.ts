@@ -1,9 +1,16 @@
 import { Schema } from "effect";
 import * as Hex from "../primitives/Hex.ts";
-import type { Signed } from "./Siwe.ts";
 
-/** The Schema of a `Signed`, for the body of a request. */
-export const signedSchema: Schema.Codec<
+/** A sign-in message and its signature: what a browser sends to the server. Plain data. */
+// No interface: beside a value of its name, a linter takes one for a class, and each spread for a fault.
+export type Signed = {
+  /** The text that was signed. */
+  readonly message: string;
+  readonly signature: Hex.Hex;
+};
+
+/** Its Schema, for the body of a request. */
+export const Signed: Schema.Codec<
   Signed,
   { readonly message: string; readonly signature: string }
 > = Schema.Struct({ message: Schema.String, signature: Hex.schema });

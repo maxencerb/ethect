@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect";
-import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+import { Socket } from "effect/socket";
 import { anvil as local } from "../../src/chains.ts";
 import { type Address, Call, Erc20, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -26,7 +26,7 @@ const supplyOf = (USDC: Address.Address) => Erc20(USDC).totalSupply();
 const quick = <A, E, R>(supply: Effect.Effect<A, E, R>) =>
   supply.pipe(
     Effect.provideService(Transport.Timeout, "2 seconds"),
-    Effect.provideService(Transport.Retries, { when: () => false }),
+    Effect.provideService(Transport.Retries, { while: () => false }),
   );
 
 /** The same section: up to 8 tries more, for a job that runs at night. */

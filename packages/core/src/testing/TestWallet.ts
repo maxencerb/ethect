@@ -290,8 +290,8 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       Effect.gen(function* () {
         if (id === (yield* chain)) return;
         yield* agreed;
-        // What the page asked for on the chain it leaves is refused, as MetaMask does.
-        if (id !== (yield* chain)) withdraw(rejected);
+        const refuses = Quirks.whenMoved(options.like) === "refused";
+        if (refuses && id !== (yield* chain)) withdraw(rejected);
         switchTo(id);
       });
 
@@ -352,21 +352,26 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     /** What the user answers in one window of the wallet, unless it is taken away before. */
     const prompt = (request: Request) =>
       Effect.suspend(() => {
-        const answer = approve(request);
-        return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
-      }).pipe(
-        Effect.catchCause((cause) =>
-          // Interrupted by itself: a window that is closed with no answer, which is a no.
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.succeed(false)
-            : refusal(
-                -32603,
-                `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
-              ),
-        ),
-        Effect.raceFirst(Effect.suspend(() => Deferred.await(prompts))),
-        Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
-      );
+        const taken = prompts;
+        return Effect.suspend(() => {
+          const answer = approve(request);
+          return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
+        }).pipe(
+          Effect.catchCause((cause) =>
+            // Interrupted by itself: a window that is closed with no answer, which is a no.
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.succeed(false)
+              : refusal(
+                  -32603,
+                  `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
+                ),
+          ),
+          Effect.raceFirst(Deferred.await(taken)),
+          // Answered in the turn it was taken away in: it was taken away.
+          Effect.tap(() => (Deferred.isDoneUnsafe(taken) ? Deferred.await(taken) : Effect.void)),
+          Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
+        );
+      });
 
     /**
      * Answers a method. `respond` gets the method's arguments decoded, after
@@ -532,8 +537,10 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           if (chainId !== undefined && chainId !== (yield* chain)) {
             return yield* refusal(-32602, Quirks.ELSEWHERE);
           }
-          const node = yield* here;
+          const on = yield* here;
           yield* asked(from);
+          const follows = Quirks.whenMoved(options.like) === "follows";
+          const node = follows ? yield* here : on;
           const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
           return yield* ask(node)(Wallet.sendTransaction({ ...request, from, ...gas }));
         }),

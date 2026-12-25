@@ -126,7 +126,11 @@ const byWords: ReadonlyArray<readonly [Reason["_tag"], RegExp]> = [
 const matching = (rows: typeof byWords, message: string): Reason["_tag"] | undefined =>
   rows.find(([, words]) => words.test(message))?.[0];
 
-const codeIn = (message: string): string | undefined => /\bAA\d\d\b/.exec(message)?.[0];
+/** What Rundler says before it asks the entry point, which would say AA10: the account is there. */
+const IS_THERE = /is an existing contract, but initCode is nonempty/;
+
+const codeIn = (message: string): string | undefined =>
+  /\bAA\d\d\b/.exec(message)?.[0] ?? (IS_THERE.test(message) ? "AA10" : undefined);
 
 /** What is wrong, by what a bundler is known to say. `undefined` when it says something else. */
 const tagOf = (
@@ -298,5 +302,5 @@ export const asSignerError = (refusal: UserOperationRefused): SignerError =>
  * `SignerError` for every signer, and this one says why. None for a failure of another kind, and
  * for one read back from JSON, which has kept its message alone.
  */
-export const refused = (error: SignerError): Option.Option<UserOperationRefused> =>
+export const reasonOf = (error: SignerError): Option.Option<UserOperationRefused> =>
   error instanceof SignerRefused ? Option.some(error.refusal) : Option.none();

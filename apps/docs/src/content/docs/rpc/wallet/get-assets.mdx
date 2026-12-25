@@ -7,7 +7,7 @@ Returns the assets the wallet holds for an account, by chain (ERC-7811, a draft)
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -35,7 +35,7 @@ below leave the transport out.
 
 The result is keyed by chain id, and each asset carries its balance as a `bigint`.
 
-```ts {11-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -71,7 +71,7 @@ With the example answer of the ERC below, `ether` is `14604790206809659138n`.
 
 `chainFilter` keeps the chains you name, and `assetTypeFilter` the asset types.
 
-```ts {12-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -95,7 +95,7 @@ const tokens = Effect.gen(function* () {
 `assetFilter` names the very assets to report, per chain. By the ERC, a wallet that gets one
 ignores the two other filters.
 
-```ts {11-16}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -137,7 +137,7 @@ The account, and which of its assets to report.
 | `assetTypeFilter` | `ReadonlyArray<string>` (optional) | the asset types to keep, such as `"native"` or `"erc20"` |
 | `chainFilter` | `ReadonlyArray<number>` (optional) | the chains to keep |
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

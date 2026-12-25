@@ -14,5 +14,5 @@ export const reown = ({
 }: {
   readonly projectId: string;
   readonly keptAs: string;
-}): Layer.Layer<Relay, never, WebSocketConstructor | KeyValueStore> =>
+}): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> =>
   Layer.effect(Relay)(make({ url: "wss://relay.walletconnect.org", projectId, keptAs }));

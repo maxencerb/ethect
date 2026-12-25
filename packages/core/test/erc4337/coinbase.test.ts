@@ -25,8 +25,8 @@ describe("The owners of an account", () => {
       const credential = yield* Passkey.create({ name: "Ada" });
       const { publicKey } = credential;
       const off = `0x${"11".repeat(64)}` as const;
-      const swapped = Hex.concat(`0x${publicKey.slice(66)}`, `0x${publicKey.slice(2, 66)}`);
-      for (const wrong of [off, swapped, Hex.concat("0x04", publicKey), "0x"] as const) {
+      const swapped = Hex.concat([`0x${publicKey.slice(66)}`, `0x${publicKey.slice(2, 66)}`]);
+      for (const wrong of [off, swapped, Hex.concat(["0x04", publicKey]), "0x"] as const) {
         const said = `The public key of the passkey ${credential.id} is no point of the P-256 curve (x then y, 64 bytes): nobody could sign for the account`;
         const one = { ...credential, publicKey: wrong };
         assert.strictEqual(yield* refused(SmartAccount.coinbasePasskey(one)), said);
@@ -101,9 +101,7 @@ describe("What a passkey answers", () => {
       const signing = (change: Passkey.Passkey["Service"]["sign"]) =>
         Effect.flatMap(SmartAccount.coinbasePasskey(credential), (account) =>
           account.signMessage(message, chainId),
-        ).pipe(
-          Effect.provide(Layer.succeed(Passkey.Passkey)({ create: real.create, sign: change })),
-        );
+        ).pipe(Effect.provide(Layer.succeed(Passkey.Passkey)({ ...real, sign: change })));
       const changed = (change: (assertion: Passkey.Assertion) => Partial<Passkey.Assertion>) =>
         signing((one, challenge) =>
           Effect.map(real.sign(one, challenge), (assertion) => ({

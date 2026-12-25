@@ -8,12 +8,19 @@ import * as Hex from "../../../primitives/Hex.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import { optional } from "../../../internal/schema.ts";
 
-/** A key that signs for a sub-account, of a `type` that says what `publicKey` holds. */
-export const keySchema = Schema.Struct({
+const keyFields = {
   publicKey: Hex.schema,
   type: Schema.Literals(["address", "p256", "webcrypto-p256", "webauthn-p256"]),
-});
-export type Key = typeof keySchema.Type;
+};
+/** The type of {@link keySchema}, under a name: what is built on it stays short. */
+export interface keySchema extends Schema.Struct<typeof keyFields> {
+  readonly Type: Key;
+}
+
+/** A key that signs for a sub-account, of a `type` that says what `publicKey` holds. */
+export const keySchema: keySchema = Schema.Struct(keyFields);
+/** A key that signs for a sub-account, of a `type` that says what `publicKey` holds. */
+export interface Key extends Schema.Struct.Type<typeof keyFields> {}
 
 /**
  * The account to add: one for the wallet to `create`, with the app's `keys` as
@@ -38,12 +45,24 @@ export const payloadSchema = Schema.Union([
     factoryData: Hex.schema,
   }),
 ]);
+/**
+ * The account to add: one for the wallet to `create`, with the app's `keys` as signers if it gives
+ * any; one already `deployed`; or one `undeployed`, that the wallet can deploy with `factory` and
+ * `factoryData`.
+ */
 export type Payload = typeof payloadSchema.Type;
 
-/** A sub-account the wallet tracks, with how to deploy it where the wallet knows. */
-export const schema = Schema.Struct({
+const fields = {
   address: Address.wireSchema,
   factory: optional(Address.wireSchema),
   factoryData: optional(Hex.schema),
-});
-export type SubAccount = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: SubAccount;
+}
+
+/** A sub-account the wallet tracks, with how to deploy it where the wallet knows. */
+export const schema: schema = Schema.Struct(fields);
+/** A sub-account the wallet tracks, with how to deploy it where the wallet knows. */
+export interface SubAccount extends Schema.Struct.Type<typeof fields> {}

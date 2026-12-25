@@ -56,9 +56,9 @@ describe("the card of the page, counted on the browser's node", () => {
         const server = machine({ contract: token });
         const [cache, html] = yield* server.run(card(USDC, MORPHO, me).pipe(Call.recorded));
         const keys = yield* Effect.all([
-          Call.keyOf(Token(USDC).symbol()),
-          Call.keyOf(Token(USDC).decimals()),
-          Call.keyOf(Token(USDC).allowance(me, MORPHO)),
+          Call.cacheKey(Token(USDC).symbol()),
+          Call.cacheKey(Token(USDC).decimals()),
+          Call.cacheKey(Token(USDC).allowance(me, MORPHO)),
         ]);
         assert.deepStrictEqual(
           Object.keys(cache).sort(byText),
@@ -79,7 +79,7 @@ describe("the card of the page, counted on the browser's node", () => {
   );
 
   it.effect(
-    "rendered at one block hash with Call.recorded: nothing asked at that hash, then at latest the allowance and the balance in 1 request",
+    "rendered at one block hash with Call.recorded: nothing asked at that hash, then at latest the symbol, the allowance and the balance in 1 request",
     () =>
       Effect.gen(function* () {
         const server = machine({ contract: token });
@@ -100,7 +100,7 @@ describe("the card of the page, counted on the browser's node", () => {
         assert.strictEqual(resumed, html);
         assert.strictEqual(browser.node.requests.length, 0);
         yield* browser.run(card(USDC, MORPHO, me));
-        assert.deepStrictEqual(browser.since(), { calls: 2, requests: 1 });
+        assert.deepStrictEqual(browser.since(), { calls: 3, requests: 1 });
       }),
   );
 });
@@ -125,16 +125,19 @@ describe("the table of the page: when a hydrated answer ends", () => {
     Effect.gen(function* () {
       const sent = yield* served;
       const entries = Object.values(sent);
-      // symbol and decimals have no end; the allowance has; the balance is not there
+      // the symbol ends a day later, decimals never, the allowance a minute later; the balance is
+      // not there
       assert.deepStrictEqual(
         entries.map(({ until }) => until),
-        [undefined, undefined, 60_000],
+        [86_400_000, undefined, 60_000],
       );
       const browser = machine({ contract: token });
       yield* browser.run(Call.hydrate(sent));
       yield* TestClock.adjust("365 days");
-      yield* browser.run(Effect.all([decimals, symbol, decimals]));
+      yield* browser.run(Effect.all([decimals, decimals]));
       assert.strictEqual(browser.since().calls, 0);
+      yield* browser.run(symbol);
+      assert.strictEqual(browser.since().calls, 1);
     }),
   );
 
@@ -219,7 +222,7 @@ describe("two visitors rendered in one process", () => {
       Token(USDC).balanceOf(visitor),
     ]);
   const allowanceOf = (visitor: Address.Address) =>
-    Effect.map(Call.keyOf(Token(USDC).allowance(visitor, MORPHO)), (key) => `10:${key}`);
+    Effect.map(Call.cacheKey(Token(USDC).allowance(visitor, MORPHO)), (key) => `10:${key}`);
 
   /**
    * The second visitor's render under `Call.recorded`, then `Call.dehydrate`, after the first
@@ -285,9 +288,9 @@ describe("two visitors rendered in one process", () => {
         yield* server.run(render(ALICE));
         const sent = yield* server.run(metadata);
         const keys = yield* Effect.all([
-          Call.keyOf(Erc20(USDC).symbol()),
-          Call.keyOf(Erc20(USDC).name()),
-          Call.keyOf(Erc20(USDC).decimals()),
+          Call.cacheKey(Erc20(USDC).symbol()),
+          Call.cacheKey(Erc20(USDC).name()),
+          Call.cacheKey(Erc20(USDC).decimals()),
         ]);
         assert.deepStrictEqual(
           Object.keys(sent).sort(byText),

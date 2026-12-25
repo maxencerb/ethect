@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Context, Effect, Exit, Layer, Option, PubSub, Stream } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
 import { mainnet as ethereum } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Block, Chain, Erc20, Transport, TransportError } from "../../src/index.ts";
@@ -12,6 +11,7 @@ import { askedOnce } from "../harness/askedOnce.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 
 /** A node as a transport's layer, which notes how many times it is built and closed. */
 const transportOf = (node: MockChain.MockChain) => {
@@ -58,19 +58,13 @@ const twoChains = () => {
 /** An HTTP server that answers as a node of `node` does, and notes the URLs it was asked at. */
 const serving = (node: MockChain.MockChain) => {
   const urls: Array<string> = [];
-  const decoder = new TextDecoder();
-  const layer = Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        urls.push(request.url);
-        const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
-        const result = node.answer(body.method, body.params);
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result })),
-        );
-      }),
-    ),
+  const layer = MockFetch.make((request) =>
+    Effect.sync(() => {
+      urls.push(request.url);
+      const body = JSON.parse(request.body);
+      const result = node.answer(body.method, body.params);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
+    }),
   );
   return { urls, layer };
 };
@@ -157,7 +151,7 @@ describe("a chain in the list", () => {
         Effect.provide(Transport.chains([base.pipe(Transport.http("https://mine.base.test"))])),
         Effect.provide(server.layer),
       );
-      assert.deepStrictEqual(server.urls, ["https://mine.base.test", "https://mine.base.test"]);
+      assert.deepStrictEqual(server.urls, ["https://mine.base.test/", "https://mine.base.test/"]);
     }),
   );
 
@@ -172,7 +166,7 @@ describe("a chain in the list", () => {
       assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 5);
       assert.strictEqual(
         error.message,
-        "Chain 5 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))",
+        "Chain 5 (chain 5) has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))",
       );
     }),
   );
@@ -201,7 +195,7 @@ describe("a chain in the list", () => {
           assert.isTrue(yield* canPush.pipe(Transport.on(8453)));
         }).pipe(Effect.provide(Chains), Effect.provide(server.layer));
       }
-      assert.isTrue(server.urls.every((url) => url === "https://public.mainnet.test"));
+      assert.isTrue(server.urls.every((url) => url === "https://public.mainnet.test/"));
     }),
   );
 
@@ -265,7 +259,7 @@ describe("Transport.layer", () => {
         Effect.provide(server.layer),
       );
       assert.strictEqual(height, 1n);
-      assert.deepStrictEqual(server.urls, ["https://op.test", "https://op.test"]);
+      assert.deepStrictEqual(server.urls, ["https://op.test/", "https://op.test/"]);
     }),
   );
 
@@ -279,7 +273,10 @@ describe("Transport.layer", () => {
         Effect.flip,
       );
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 8453, actual: 1 });
-      assert.strictEqual(error.message, "The transport custom given for chain 8453 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 8453 (chain 8453) is on chain 1",
+      );
       // it is a mistake, and no failure of the node: it was not asked again
       assert.deepStrictEqual(node.calls, [["eth_chainId"], ["eth_blockNumber"]]);
     }),
@@ -337,7 +334,7 @@ describe("Transport.on", () => {
           assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 10);
           assert.strictEqual(
             error.message,
-            "No transport was given for chain 10: Transport.chains has 1, 8453",
+            "No transport was given for chain 10: Transport.chains has Chain 1 (chain 1), Chain 8453 (chain 8453)",
           );
         }
         // and by its tag, as every failure
@@ -361,7 +358,7 @@ describe("Transport.on", () => {
           assert.strictEqual(error._tag, "TransportError");
           assert.strictEqual(
             error.message,
-            "The transport custom given for chain 1 is on chain 8453",
+            "The transport custom given for Chain 1 (chain 1) is on chain 8453",
           );
         }
         // what was read of the wrong chain was not given, and the next one asks again
@@ -593,7 +590,8 @@ describe("Transport.fromChains", () => {
         Exit.fail(
           new Transport.UnknownChain({
             chainId: 10,
-            message: "No transport was given for chain 10: Transport.chains has 1, 8453",
+            message:
+              "No transport was given for chain 10: Transport.chains has Chain 1 (chain 1), Chain 8453 (chain 8453)",
           }),
         ),
       );
@@ -602,9 +600,11 @@ describe("Transport.fromChains", () => {
 
   it.effect("a name and two balances: four requests, and six when the names have a node", () =>
     Effect.gen(function* () {
-      const http = Layer.succeed(HttpClient.HttpClient)(
-        HttpClient.make(() => Effect.die("no gateway is asked")),
-      );
+      let gateways = 0;
+      const http = MockFetch.make(() => {
+        gateways++;
+        return Effect.die("no gateway is asked");
+      });
       /** What the nodes of mainnet and Base are asked, with the names on the transport given. */
       const asked = Effect.fnUntraced(function* (
         namesOn: (
@@ -637,6 +637,7 @@ describe("Transport.fromChains", () => {
           ),
         );
         assert.deepStrictEqual([onMainnet, onBase], [1_500_000n, 1_500_000n]);
+        assert.strictEqual(gateways, 0);
         return [one, two].map((node) => node.requests.map(({ method }) => method));
       });
 

@@ -3,10 +3,16 @@ import { isGone } from "./failures.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
 import { remaking } from "./through.ts";
-import type { PushConnection as Connection } from "./Transport.ts";
+import type { PushConnection as Connection, PushedItem } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
 export type { PushConnection as Connection, PushedItem as Item } from "./Transport.ts";
+
+/** A connection whose items are listened to in another way than a `PubSub`. */
+export interface Listened extends Omit<Connection, "items"> {
+  /** Listens from when it runs until its scope closes: every item, whatever its subscription. */
+  readonly listen: Effect.Effect<Stream.Stream<PushedItem>, never, Scope.Scope>;
+}
 
 /**
  * Implements {@link Subscriptions} over a connection: what a transport of your
@@ -18,8 +24,15 @@ export type { PushConnection as Connection, PushedItem as Item } from "./Transpo
  * carries on; what the node emitted in between is not replayed. `opened` says
  * when the node took it, to whoever has to read what was missed.
  */
-export const make = (connection: Connection): Subscriptions["Service"] => {
-  const { request, items, scope } = connection;
+export const make = ({ items, ...connection }: Connection): Subscriptions["Service"] =>
+  over({
+    ...connection,
+    listen: Effect.map(PubSub.subscribe(items), Stream.fromSubscription),
+  });
+
+/** The same as {@link make}, for a transport that knows its listeners: it ships no `PubSub`. */
+export const over = (connection: Listened): Subscriptions["Service"] => {
+  const { request, listen, scope } = connection;
   const connections = connection.connections ?? Stream.make(0);
   const isLive = connection.isLive ?? (() => true);
   // Only a connection that is replaced has a next one to wait for.
@@ -35,7 +48,7 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
   ): Effect.fn.Return<Opened, Error, Scope.Scope> {
     // Listening starts before the request, so no item pushed right after
     // the node's answer is missed.
-    const incoming = yield* PubSub.subscribe(items);
+    const incoming = yield* listen;
     // The request runs outside the stream's scope: if the stream ends
     // before the node answers, the id still arrives and is unsubscribed.
     const subscribing = yield* request("eth_subscribe", params).pipe(
@@ -52,7 +65,7 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
       ),
     );
     const id = yield* Fiber.join(subscribing);
-    const pushed = Stream.fromSubscription(incoming).pipe(
+    const pushed = incoming.pipe(
       Stream.filter((item) => item.subscription === id),
       Stream.map((item) => item.result),
     );
@@ -82,6 +95,6 @@ export const make = (connection: Connection): Subscriptions["Service"] => {
       opened: onEach((opened) => Stream.concat(Stream.succeed(opened), Stream.never)),
     },
     // Over the same connection, with `eth_subscribe` and `eth_unsubscribe` sent another way.
-    (through) => make({ ...connection, request: through(request) }),
+    (through) => over({ ...connection, request: through(request) }),
   );
 };

@@ -98,6 +98,22 @@ describe("Call.encode", () => {
       assert.match(spelled.message, /^balanceOf: Cannot encode address/);
     }),
   );
+
+  it.effect("fails with an AbiError on half a byte, in raw bytes and in what is put after", () =>
+    Effect.gen(function* () {
+      const calls: ReadonlyArray<Call.Call<any, any>> = [
+        { to: TOKEN, data: "0x123" },
+        { data: "0x600" },
+        Call.raw({ to: TOKEN, data: "0x1" }),
+        Token.balanceOf(alice).at(TOKEN).pipe(Call.suffix("0x123")),
+      ];
+      for (const call of calls) {
+        const error = yield* Effect.flip(Call.encode(call));
+        assert.strictEqual(error._tag, "AbiError");
+        assert.match(error.message, /^Expected data with two hex digits for each byte, got /);
+      }
+    }),
+  );
 });
 
 describe("Call.key", () => {

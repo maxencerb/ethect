@@ -58,9 +58,32 @@ export const signatures = (key: Redacted.Redacted<string>): Effect.Effect<OfDige
   );
 
 /**
+ * {@link signatures} of the key in a variable of the environment. What it fails with names the
+ * variable, and never what is in it.
+ */
+export const signaturesFromEnv = (name: string): Effect.Effect<OfDigests, SignerError> =>
+  Effect.matchEffect(variable(name), {
+    onFailure: () => Effect.fail(missing(name, "cannot be read")),
+    onSuccess: (key) =>
+      key === undefined
+        ? Effect.fail(missing(name, "is not set, or is empty"))
+        : Effect.mapError(
+            signatures(key),
+            ({ message, reason }) =>
+              new SignerError({
+                reason,
+                message: `The variable ${name} holds no private key: ${message}`,
+              }),
+          ),
+  });
+
+/**
  * Layer: a local key. Always a `Redacted`: a plain string does not compile, and the key is never
  * written anywhere. A value that is not a key fails the layer with `SignerError` `InvalidKey`. It
  * uses the `Transport` of whoever calls it: one key works on several chains.
+ *
+ * It sends one transaction at a time, also with `concurrency: 20`: the next one waits until the node
+ * took the one before it. `Signer.Nonces.pipelined`, given as `nonces`, sends several at once.
  */
 export const privateKey = (
   key: Redacted.Redacted<string>,
@@ -79,20 +102,5 @@ export const privateKey = (
 export const privateKeyFromEnv = (
   name: string,
   options?: LocalOptions,
-): Layer.Layer<Signer | Sender | Authorizer | Digests, SignerError> => {
-  const read = Effect.matchEffect(variable(name), {
-    onFailure: () => Effect.fail(missing(name, "cannot be read")),
-    onSuccess: (key) =>
-      key === undefined
-        ? Effect.fail(missing(name, "is not set, or is empty"))
-        : Effect.mapError(
-            signatures(key),
-            ({ message, reason }) =>
-              new SignerError({
-                reason,
-                message: `The variable ${name} holds no private key: ${message}`,
-              }),
-          ),
-  });
-  return sending(read, options);
-};
+): Layer.Layer<Signer | Sender | Authorizer | Digests, SignerError> =>
+  sending(signaturesFromEnv(name), options);

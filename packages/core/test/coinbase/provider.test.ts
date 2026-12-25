@@ -1,18 +1,48 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Schedule, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
 import { codeOf, page, SIGNATURE, store, until, wallet, watched } from "./app.ts";
+import { connects, scripted } from "./scripted.ts";
 
+/** An app that is connected, and whose popup has closed since. */
 const connected = Effect.fnUntraced(function* (...given: Parameters<typeof wallet>) {
   const coinbase = yield* wallet(...given);
   const app = yield* page(coinbase);
   assert.deepStrictEqual(yield* app.ask("eth_requestAccounts"), [wire.alice]);
+  yield* coinbase.close;
   return { coinbase, app };
 });
 
 const hello = ["0x68656c6c6f", wire.alice];
+const payment = { from: wire.alice, to: wire.bob, value: "0x1" };
+
+/** A store, and what happens while the next request reads it: `meanwhile` says it. */
+const interrupted = () => {
+  let next = Effect.void;
+  const { layer } = store(
+    Effect.suspend(() => {
+      const now = next;
+      next = Effect.void;
+      return now;
+    }),
+  );
+  return { layer, meanwhile: (runs: Effect.Effect<void>) => void (next = runs) };
+};
+
+/**
+ * An app that is connected, and whose popup is still open. After `leaves`, it closes itself while
+ * the next request reads the store.
+ */
+const leaving = Effect.fnUntraced(function* () {
+  const coinbase = yield* wallet();
+  const { layer, meanwhile } = interrupted();
+  const app = yield* page(coinbase, layer);
+  yield* app.ask("eth_requestAccounts");
+  return { app, coinbase, meanwhile, leaves: () => meanwhile(coinbase.close) };
+});
 
 /** Waits until the wallet shows the person a request for `method`. */
 const asked = (coinbase: Effect.Success<ReturnType<typeof wallet>>, method: string) =>
@@ -61,14 +91,70 @@ describe("CoinbaseWallet: where a request is answered", () => {
     }),
   );
 
-  it.live("signing asks the person, each time in a popup", () =>
+  it.effect("signing asks the person, in the popup that has just answered if there is one", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
       assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
       assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
+      assert.strictEqual(yield* coinbase.opened, 2);
+      yield* TestClock.adjust("200 millis");
+      assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
       assert.strictEqual(yield* coinbase.opened, 3);
       const signed = (yield* coinbase.wallet.requests).filter((r) => r.method === "personal_sign");
       assert.deepStrictEqual(signed[0], { method: "personal_sign", params: hello });
+    }),
+  );
+
+  it.effect("a popup that closes itself before the request is ready: another one opens", () =>
+    Effect.gen(function* () {
+      const { app, coinbase, leaves } = yield* leaving();
+      for (const [method, params, answer] of [
+        ["personal_sign", hello, SIGNATURE],
+        ["eth_sendTransaction", [payment], HASH],
+      ] as const) {
+        const opened = yield* coinbase.opened;
+        leaves();
+        assert.strictEqual(yield* app.ask(method, params), answer);
+        assert.strictEqual(yield* coinbase.opened, opened + 1);
+        assert.strictEqual(yield* times(coinbase, method), 1);
+      }
+    }),
+  );
+
+  it.effect("a popup that is gone without a word: another one opens", () =>
+    Effect.gen(function* () {
+      const { page, windows } = yield* scripted({
+        answer: ({ action }) => ({
+          result: action.method === "personal_sign" ? { value: SIGNATURE } : connects,
+        }),
+      });
+      const { layer, meanwhile } = interrupted();
+      const app = yield* page(layer);
+      yield* app.ask("eth_requestAccounts");
+      meanwhile(Effect.sync(() => void (windows[0]!.closed = true)));
+      assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
+      assert.strictEqual(windows.length, 2);
+    }),
+  );
+
+  it.effect("given up before it is asked in the popup that is open: 4001, and no other opens", () =>
+    Effect.gen(function* () {
+      const { app, coinbase, meanwhile } = yield* leaving();
+      meanwhile(app.cancel);
+      const refused = yield* Effect.flip(app.ask("personal_sign", hello));
+      assert.strictEqual(refused.code, 4001);
+      assert.include(refused.message, "gave the request up");
+      assert.strictEqual(yield* coinbase.opened, 1);
+    }),
+  );
+
+  it.live("closed as the page and the wallet agree on their keys: 4001, and no other opens", () =>
+    Effect.gen(function* () {
+      const coinbase = yield* wallet();
+      const app = yield* page(watched(coinbase, () => Effect.runSync(coinbase.close)));
+      const refused = yield* Effect.flip(app.ask("eth_requestAccounts"));
+      assert.strictEqual(refused.code, 4001);
+      assert.strictEqual(yield* coinbase.opened, 1);
     }),
   );
 
@@ -378,7 +464,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       });
       assert.strictEqual(yield* Fiber.join(first), 4001);
       assert.deepStrictEqual(yield* Fiber.join(second), [wire.alice]);
-      assert.deepStrictEqual(coinbase.windows, [{ closed: true }, { closed: true }]);
+      assert.deepStrictEqual(coinbase.windows, [{ closed: true }, { closed: false }]);
     }),
   );
 
@@ -389,6 +475,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       );
       const app = yield* page(coinbase);
       yield* app.ask("eth_requestAccounts");
+      yield* coinbase.close;
       for (const [method, params] of [
         ["personal_sign", hello],
         ["eth_signTypedData_v4", [wire.alice, "{}"]],
@@ -450,7 +537,9 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
 
       const shown: Array<string | undefined> = [];
       yield* Effect.forkChild(
-        Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => shown.push(blocked?.method))),
+        Stream.runForEach(app.blocked, (blocked) =>
+          Effect.sync(() => shown.push(Option.getOrUndefined(blocked)?.method)),
+        ),
       );
       yield* until(() => shown.length === 1);
       yield* coinbase.block(true);
@@ -460,7 +549,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       yield* until(() => shown.length === 3);
       assert.deepStrictEqual(shown, [undefined, "eth_requestAccounts", undefined]);
       const state = yield* Effect.provideContext(Connection.get, services);
-      assert.strictEqual(state.status, "disconnected");
+      assert.strictEqual(state._tag, "Disconnected");
     }),
   );
 
@@ -483,6 +572,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       const coinbase = watched(yield* wallet({ silent: ["personal_sign"] }));
       const app = yield* page(coinbase);
       yield* app.ask("eth_requestAccounts");
+      yield* coinbase.close;
       const unwritten = app.ask("wallet_watchAsset", [{ amount: 1n }]);
       assert.strictEqual(yield* codeOf(unwritten), -32603);
       assert.isTrue(coinbase.windows[1]!.closed);
@@ -497,12 +587,14 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
   );
 });
 
-describe("CoinbaseWallet.blocked", () => {
+describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
   /** What a page shows for a blocked popup, and every value it was given. */
   const showing = Effect.fnUntraced(function* (app: Effect.Success<ReturnType<typeof page>>) {
     const seen: Array<CoinbaseWallet.Blocked | undefined> = [];
     const fiber = yield* Effect.forkChild(
-      Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => void seen.push(blocked))),
+      Stream.runForEach(app.blocked, (blocked) =>
+        Effect.sync(() => void seen.push(Option.getOrUndefined(blocked))),
+      ),
     );
     yield* until(() => seen.length > 0);
     return { seen, fiber };
@@ -545,6 +637,24 @@ describe("CoinbaseWallet.blocked", () => {
       const opened = yield* coinbase.opened;
       yield* seen[1]!.open;
       assert.strictEqual(yield* coinbase.opened, opened);
+    }),
+  );
+
+  it.live("a payment that waits for it keeps the chain it was asked on", () =>
+    Effect.gen(function* () {
+      const { app, coinbase } = yield* connected();
+      const { seen } = yield* showing(app);
+      yield* coinbase.block(true);
+      const onBase = { ...payment, chainId: "0x2105" };
+      const paying = yield* Effect.forkChild(app.ask("eth_sendTransaction", [onBase]));
+      yield* until(() => seen.length === 2);
+      yield* app.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      yield* coinbase.block(false);
+      yield* seen[1]!.open;
+      yield* Fiber.join(paying);
+      // the wallet is on the chain that the message names
+      const on = Effect.promise(() => coinbase.wallet.provider.request({ method: "eth_chainId" }));
+      assert.strictEqual(yield* on, "0x2105");
     }),
   );
 
@@ -595,6 +705,22 @@ describe("CoinbaseWallet.blocked", () => {
       yield* until(() => seen.length === 2);
       yield* seen[1]!.cancel;
       assert.strictEqual(yield* Fiber.join(signing), 4001);
+    }),
+  );
+
+  it.effect("a payment whose popup closed itself waits too, and cancel says it was not sent", () =>
+    Effect.gen(function* () {
+      const { app, coinbase, leaves } = yield* leaving();
+      const { seen } = yield* showing(app);
+      yield* coinbase.block(true);
+      leaves();
+      const paying = yield* Effect.forkChild(
+        Effect.flip(app.ask("eth_sendTransaction", [payment])),
+      );
+      yield* until(() => seen.length === 2);
+      yield* seen[1]!.cancel;
+      const { code, data } = yield* Fiber.join(paying);
+      assert.deepStrictEqual([code, data], [4001, { sent: false }]);
     }),
   );
 
@@ -654,6 +780,7 @@ describe("CoinbaseWallet: the store", () => {
       const coinbase = watched(yield* wallet());
       const [one, other] = [yield* page(coinbase, kept.layer), yield* page(coinbase, kept.layer)];
       yield* one.ask("eth_requestAccounts");
+      yield* coinbase.close;
       yield* other.disconnect;
       assert.strictEqual(yield* codeOf(one.ask("personal_sign", hello)), 4100);
       assert.deepStrictEqual(coinbase.windows, [{ closed: true }, { closed: true }]);

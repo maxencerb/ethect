@@ -34,6 +34,7 @@ import * as Namespaces from "../protocol/namespaces.ts";
 import { codes, internal, refusal } from "./codes.ts";
 import { refusing } from "./refusals.ts";
 import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
+import { inTurn } from "./turns.ts";
 
 type Calls = Extract<Ask, { readonly _tag: "Calls" }>;
 
@@ -97,13 +98,17 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
     }),
   );
   // Once they are out, what is out is kept, whoever stops waiting for it.
-  return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      yield* batches.set(session, { id, chainId, atomic, whole: true });
-      const batch = yield* restore(sending);
-      yield* batches.set(session, batch);
-      return toldOf(batch);
-    }),
+  return yield* inTurn(
+    request,
+    from,
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        yield* batches.set(session, { id, chainId, atomic, whole: true });
+        const batch = yield* restore(sending);
+        yield* batches.set(session, batch);
+        return toldOf(batch);
+      }),
+    ),
   );
 });
 
@@ -144,13 +149,13 @@ const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolea
   const { status } = yield* Sender;
   const now = yield* status(pending);
   switch (now._tag) {
-    case "included": {
+    case "Included": {
       const read = yield* of(now.hashes);
       return now.hashes.length === 0 ? { ...read, status: 200 } : read;
     }
-    case "reverted":
+    case "Reverted":
       return { ...(yield* of(now.hashes)), status: 500 };
-    case "dropped": {
+    case "Dropped": {
       const { replacedBy } = now;
       const isOver = replacedBy === undefined || (yield* isSettled(replacedBy));
       return { status: isOver ? 400 : 100, receipts: [] };

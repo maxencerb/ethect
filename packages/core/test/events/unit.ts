@@ -1,4 +1,5 @@
-import { Effect, Fiber, Layer, Stream } from "effect";
+import { it as test } from "@effect/vitest";
+import { Effect, Fiber, Layer, Scheduler, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport } from "../../src/index.ts";
 import type * as MockNode from "./mockNode.ts";
@@ -41,3 +42,57 @@ export const poll = Effect.andThen(
   TestClock.adjust("1 second"),
   Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true }),
 );
+
+/** How many turns are taken before the event loop gets one. */
+const between = 2_000;
+let turns = 0;
+/** What waits for the turn of the event loop, in order. None when it has no turn. */
+let held: Array<() => void> | undefined;
+
+const inMicrotasks = new Scheduler.MixedScheduler("async", (run) => {
+  let isLeft = false;
+  const turn = () => {
+    if (!isLeft) run();
+  };
+  // The time limit of a test needs the event loop: without a turn, a loop that never ends would hold
+  // the whole run, and no test would be named. All wait for it, so that none goes before another.
+  if (held !== undefined) held.push(turn);
+  else if (++turns % between !== 0) queueMicrotask(turn);
+  else {
+    held = [turn];
+    setImmediate(() => {
+      const waited = held!;
+      held = undefined;
+      waited.forEach(queueMicrotask);
+    });
+  }
+  return () => {
+    isLeft = true;
+  };
+});
+
+/**
+ * Runs with a test clock of its own, and with fibers that take turns without the event loop, but
+ * for one turn in {@link between}.
+ * Nothing here waits for anything outside, and a turn of the loop is most of the time of a test
+ * that watches a chain for a hundred blocks.
+ */
+export const inMemory = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.provide(TestClock.layer()),
+    Effect.provideService(Scheduler.Scheduler, inMicrotasks),
+  );
+
+/** `it.effect` over a node in memory: {@link inMemory}. */
+export const it = {
+  effect: Object.assign(
+    <A, E>(name: string, run: () => Effect.Effect<A, E, Scope.Scope>) =>
+      test.effect(name, () => inMemory(run())),
+    {
+      each:
+        <Case>(cases: ReadonlyArray<Case>) =>
+        <A, E>(name: string, run: (each: Case) => Effect.Effect<A, E, Scope.Scope>) =>
+          test.effect.each(cases)(name, (each) => inMemory(run(each))),
+    },
+  ),
+};

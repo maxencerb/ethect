@@ -1,0 +1,102 @@
+---
+title: AnvilNode.placeSafe
+description: Publishes the contracts a Safe is made of on an anvil chain, at the addresses they have on every chain. A test then makes a real Safe with no fork.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Publishes the contracts a Safe is made of on an anvil chain, at the addresses they have on every
+chain. A test then makes a real Safe with no fork.
+
+## Usage
+
+The code of these contracts is under the LGPL-3.0, so it is not in ethect. Install the package Safe
+publishes, for the tests alone:
+
+```sh
+bun add -d @safe-global/safe-contracts
+```
+
+Then read each contract from it:
+
+```ts
+import { createRequire } from "node:module";
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Safe } from "@ethect/core/safe";
+import { AnvilNode } from "@ethect/core/testing";
+
+const require = createRequire(import.meta.url);
+const read = (contract: string): string =>
+  require(
+    `@safe-global/safe-contracts/build/artifacts/contracts/${contract}.json`,
+  ).bytecode;
+
+/** In a test: a new Safe of these owners. */
+const newSafe = (owners: ReadonlyArray<Address.Address>) =>
+  Effect.gen(function* () {
+    yield* AnvilNode.placeSafe(read);
+    const setup = { owners, threshold: 1 };
+    yield* Tx.send([yield* Safe.deploy(setup)]);
+    return yield* Safe.predict(setup);
+  });
+```
+
+It acts on the node of the [`Transport`](/reference/transport/) in context: an anvil started
+with [`AnvilNode.layer`](/reference/testing/anvil-node/#layer), or any other.
+
+An app that runs inside Safe\{Wallet} needs none of this:
+[`TestSafe`](/reference/testing/test-safe/) has a Safe of its own.
+
+## Returns
+
+`Effect<void, AnvilNode.Error | Transport.Error, Transport>`
+
+Nothing. When it ends, the seven contracts are there.
+
+## Parameters
+
+### read
+
+- **Type:** `(contract: string) => string`
+
+The creation code of a contract, by its name in the package of Safe, such as
+`"proxies/SafeProxyFactory.sol/SafeProxyFactory"`.
+
+### options (optional)
+
+- **Type:** [`AnvilNode.PlaceSafeOptions`](/reference/testing/anvil-node/#types)
+
+| Field | Default | Is |
+| --- | --- | --- |
+| `version` | `"1.4.1"` | the version whose code is read, `"1.4.1"` or `"1.5.0"`. The package of 1.5.0 is `@safe-global/safe-smart-account` |
+
+## Behavior
+
+- **The last account of the node sends one transaction for each contract**, so there are seven blocks
+  more. The first accounts keep their nonces.
+- **A contract that is there already is left**, as on a fork.
+- **It lasts as long as the chain.** A node per test starts without them.
+- **The node has to mine by itself**, as anvil does unless it is told otherwise.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`AnvilNode.Error`](/reference/testing/anvil-node/#anvilnodeerror) | `read` threw, or gave code that is not what Safe published for the version. Nothing is sent |
+| [`RpcError`](/reference/errors/rpc-error/) | the node refused: one that is not anvil has no `anvil_setCode` |
+| [`TransportError`](/reference/errors/transport-error/) | the node could not be reached |
+
+## Under the hood
+
+<Trace />
+
+Requests to the node of the `Transport` in context, the last two for each contract.
+
+<Requests>
+  <Request to="node" method="eth_accounts" />
+  <Request to="node" method="eth_getCode">the factory anvil starts with</Request>
+  <Request to="node" method="anvil_setCode">the same code, at the address of Safe's factory</Request>
+  <Request to="node" method="eth_getCode">is the contract there?</Request>
+  <Request to="node" method="eth_sendTransactionSync">publishes it</Request>
+</Requests>

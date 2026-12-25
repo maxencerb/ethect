@@ -279,7 +279,7 @@ types of the inputs.
 - **Type:** `ReadonlyArray<Abi.Type<any>>`
 
 The [Solidity types](/reference/abi/types/) of the arguments, in order. Left out, the
-function takes none.
+function takes none. In the form that names them, `Fn.view<[owner: _]>()`, it has to be there.
 
 ### definition.outputs (optional)
 
@@ -337,7 +337,7 @@ The function given to `timeToLive` gets the answer typed as the function returns
 too, which a duration never keeps. A
 [failure of the node](/reference/call/caching/#a-failure-of-the-node) is never kept. What each
 value means, and how a program says otherwise: [`Fn.rules`](/reference/fn/rules/#what-a-rule-says)
-and [How long an answer holds](/guides/cache-rules/#how-long-an-answer-holds). On
+and [what a rule says](/reference/fn/rules/#what-a-rule-says). On
 `Fn.nonpayable` and `Fn.payable`, `cache` does not compile: a function that writes is never read,
 so a rule would do nothing.
 
@@ -390,7 +390,7 @@ crosses none.
   does not throw.
 - **A definition that is not one fails where it is used.** An input that is no Solidity type,
   or a returned value named by a number, fails every encoding or decoding with an
-  [`AbiError`](/reference/errors/abi-error/) that says why.
+  [`AbiError`](/reference/abi/error/) that says why.
 - **A struct is a type, several values are not.** `outputs: Abi.struct({ a, b })` reads one
   value, as `returns (Pair pair)` writes it. `outputs: { a, b }` reads two, as
   `returns (A a, B b)`. Solidity encodes them apart, so take the one your function has.

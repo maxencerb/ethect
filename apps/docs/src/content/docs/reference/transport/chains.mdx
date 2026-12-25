@@ -13,7 +13,7 @@ batches. [`Transport.on`](#on) says which chain a part of a program is on, and
 
 ## Usage
 
-```ts {9-12,15-16}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -48,7 +48,7 @@ The chains come from [`@ethect/core/chains`](/reference/chains/), or from
 `Transport.chains` provides `Transport.Chains`, and no `Transport`. A call that is on no chain
 still needs its transport, so it cannot run.
 
-```ts {13,16-17}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -74,7 +74,7 @@ Effect.runPromise(height);
 a form. A chain the app has no node for fails with
 [`TransportUnknownChain`](#unknownchain).
 
-```ts {10-13}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -96,7 +96,7 @@ const heightOf = (chainId: number) =>
 Read it from the environment as a secret, and give it as it is. See
 [the `url` of `Transport.http`](/reference/transport/http/#url).
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -114,7 +114,7 @@ const Chains = Transport.chains([
 [`Transport.fallback`](/reference/transport/fallback/) and its siblings make one transport of
 several. They pipe into a chain like any other.
 
-```ts {9-14}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -137,9 +137,10 @@ const Chains = Transport.chains([
 The list is an array like another: kept in a variable, built from a config, or mapped. Its
 layer still says what each of its transports needs.
 
-```ts {7,9,13,17}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -153,9 +154,14 @@ const Chains = Transport.chains(chains);
 const Measured = Transport.chains(chains.map(Transport.measured));
 // Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
 
-// An HTTP client is not enough: the WebSocket of Base is still needed.
-const Half = Chains.pipe(Layer.provide(FetchHttpClient.layer));
-// Layer<Transport.Chains, never, WebSocketConstructor>
+// nothing is left to give
+const Live = Chains.pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
+);
+// Layer<Transport.Chains>
 ```
 
 A chain with its transport is no `Chain.Chain`: the type of the list keeps the two apart, and
@@ -172,9 +178,9 @@ with them what each transport needs. See [`Chain.Any`](/reference/chain/#any).
 `Layer<Transport.Chains | Call.Reader, never, R>`
 
 A layer that provides `Transport.Chains` and the reader that batches, which serves every chain,
-and needs what its transports need: an `HttpClient`
-for a chain alone and for [`Transport.http`](/reference/transport/http/), a
-`WebSocketConstructor` for [`Transport.webSocket`](/reference/transport/web-socket/).
+and needs what its transports need: an `HttpClient` for a chain alone and for
+[`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
+[`Transport.webSocket`](/reference/transport/web-socket/).
 
 ## Parameters
 
@@ -192,7 +198,7 @@ The chains, each as it is or piped into a transport.
 A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
 
-```ts {8-9,11-14}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -217,8 +223,9 @@ Of two entries with the same id, the last one is the chain.
 `Transport.bareChains(chains)` is the same layer without the reader: the chains alone. For an app
 on several chains that reads no contract, or that picks its reader.
 
-```ts {6-9,12}
+```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -229,7 +236,9 @@ export const Leans = Transport.bareChains([
 ]);
 
 // the chains, and one eth_call per read on each of them
-export const Direct = Layer.merge(Leans, Call.direct);
+export const Direct = Layer.merge(Leans, Call.direct).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 The reader keeps no transport of its own: one reader serves every chain, each read on the
@@ -240,7 +249,7 @@ transport of its `Transport.on`.
 Says which chain a part of a program is on: the node of that chain is the `Transport` of
 everything inside.
 
-```ts {9,14}
+```ts
 import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -284,7 +293,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 layer that takes a transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of
 an app are on mainnet: when the app reads mainnet too, both use one node.
 
-```ts {8-14}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Call, Transport } from "@ethect/core";
@@ -331,7 +340,7 @@ const profile = (user: Address.Address) =>
 
 The chain id of the transport in context.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -346,6 +355,7 @@ const program = Effect.gen(function* () {
 | The transport | The chain id is | The node is asked |
 | --- | --- | --- |
 | given for a chain, by `Transport.layer` or `Transport.chains` | the `id` of that chain | never: it is checked with the first request. When this is the first, it waits for the check |
+| a wallet given for a chain, by [`Transport.eip1193`](/reference/transport/eip1193/#as-the-transport-of-a-chain) | the `id` of that chain | never, wherever the wallet is: each request checks that, and a send moves it |
 | provided without a chain | what the node answers `eth_chainId` | once: the answer is kept for as long as the transport lives |
 | a wallet given for no chain, by `Eip1193.layer` or `Eip1193.bare` | what the wallet answers `eth_chainId` | each time: its user moves it, and not every wallet says so. Those who ask at once share one request |
 
@@ -372,10 +382,10 @@ their types, it never throws.
 
 | When | `message` |
 | --- | --- |
-| `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has 1, 8453` |
-| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
-| `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://` |
-| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL is not set, or is empty` |
+| `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)` |
+| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
+| `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://` |
+| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty` |
 | a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
 
 ## Behavior
@@ -397,7 +407,7 @@ their types, it never throws.
 - **Shared blocks.** [`Block.watch`](/reference/block/) is one stream per transport, so one
   per chain, shared by every part of the program on that chain.
 - **What the transports need is taken where the layer is provided.** The `HttpClient` of the
-  transports is the one `Transport.chains` was built with.
+  chains is the one `Transport.chains` was built with.
 - **A URL is checked where its chain is first used.** A wrong one, or a variable of the environment
   that is not set, fails what is on that chain with `TransportUnknownChain`. The other chains answer.
 

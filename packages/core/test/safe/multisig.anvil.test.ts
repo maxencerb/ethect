@@ -4,7 +4,7 @@ import { hashTypedData, keccak256, pad, toHex } from "viem";
 import { type Address, Erc20, Err, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
-import { bytesOf } from "../../src/safe/hash.ts";
+import { bytesOf as hashed } from "../../src/safe/hash.ts";
 import { Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
@@ -18,6 +18,7 @@ import {
   alice,
   as,
   bob,
+  bytesOf,
   carol,
   contractOf,
   dan,
@@ -26,6 +27,7 @@ import {
   Failed,
   nobody,
   Probe,
+  safeOf,
 } from "./owners.ts";
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
@@ -122,7 +124,7 @@ anvil("A Safe, one step at a time", (it) => {
       const probe = Probe(yield* deploy(ProbeCode));
       const prepared = yield* Safe.prepare(safe, [probe.set(9n)]);
       const { safeTxHash } = prepared;
-      const bytes = yield* Effect.fromResult(bytesOf(prepared));
+      const bytes = yield* Effect.fromResult(hashed(prepared));
 
       // a key, with typed data
       const signed = yield* Safe.sign(prepared).pipe(as(alice));
@@ -212,23 +214,25 @@ anvil("A Safe, one step at a time", (it) => {
   );
 
   it.effect.each(Safes.versions)(
-    "takes no signature from an owner that answers what it is asked: %s",
+    "takes no signature from an owner that answers what it is asked, or crashes: %s",
     (version) =>
       Effect.gen(function* () {
-        yield* Anvil.setCode(nobody, echo);
         const { safe } = yield* Safes.make({ version, owners: [nobody, alice.address] });
         const prepared = yield* Safe.prepare(safe, []);
         const transaction = {
           ...prepared,
           confirmations: [{ owner: nobody, signature: "0x01" as Hex.Hex, contract: true }],
         };
-        expect(yield* Safe.status(transaction)).toMatchObject({
-          _tag: "Confirming",
-          confirmedBy: [],
-        });
-        expect(
-          yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger))),
-        ).toMatchObject({ reason: { _tag: "NotEnough" } });
+        for (const code of [echo, "0xfe"] as const) {
+          yield* Anvil.setCode(nobody, code);
+          expect(yield* Safe.status(transaction)).toMatchObject({
+            _tag: "Confirming",
+            confirmedBy: [],
+          });
+          expect(
+            yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger))),
+          ).toMatchObject({ reason: { _tag: "NotEnough" } });
+        }
       }).pipe(Effect.provide(SafeQueue.memory)),
   );
 
@@ -321,6 +325,40 @@ anvil("A Safe, one step at a time", (it) => {
     }).pipe(quickly, as(alice)),
   );
 
+  it.effect("says what a Safe holds, when it has not the ether for its calls", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      yield* Anvil.setBalance(safe, 35n * 10n ** 17n);
+      const pay = (value: bigint) => ({ to: nobody, value: value * 10n ** 18n });
+      const lacks = { _tag: "SignerError", reason: { _tag: "InsufficientFunds" } };
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n), pay(3n)]));
+      const failure = yield* Effect.flip(Safe.execute(signed));
+      expect(failure).toMatchObject(lacks);
+      expect(failure.message).toContain("holds 3.5 ether, and this transaction sends 4 ether");
+      // the Safe as the signer of a program
+      const sent = Tx.submit(pay(4n)).pipe(
+        Effect.provide(safeOf(safe, alice)),
+        Effect.provide(SafeQueue.memory),
+      );
+      expect(yield* Effect.flip(sent)).toMatchObject(lacks);
+      // a call before may bring some in: what fails is said as it is
+      const mixed = yield* Safe.sign(yield* Safe.prepare(safe, [probe.fail(), pay(4n)]));
+      expect(yield* Effect.flip(Safe.execute(mixed))).toMatchObject({ _tag: "TxReverted" });
+      // what it sends itself it still holds: only the rest is said to be too much
+      const itself = (value: bigint) => ({ ...pay(value), to: safe });
+      const both = yield* Safe.sign(yield* Safe.prepare(safe, [itself(2n), pay(3n)]));
+      expect(yield* Effect.flip(Safe.execute(both).pipe(halting))).toMatchObject({
+        _tag: "TxReverted",
+        cause: { message: "EVM error StackUnderflow" },
+      });
+      const more = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n), itself(3n), pay(1n)]));
+      const over = yield* Effect.flip(Safe.execute(more));
+      expect(over).toMatchObject(lacks);
+      expect(over.message).toContain("holds 3.5 ether, and this transaction sends 4 ether");
+    }).pipe(as(alice)),
+  );
+
   it.effect.each(Safes.versions)("names the call that reverts, and why: %s", (version) =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ version, owners: ABC });
@@ -365,7 +403,9 @@ anvil("A Safe, one step at a time", (it) => {
         const prepared = yield* Safe.prepare(safe, [probe.fail()]);
         const signed = yield* Safe.sign(yield* having(prepared, { safeTxGas: 60_000n }));
         const left = yield* Safe.propose(signed);
-        const [receipt] = yield* Tx.wait(yield* Safe.execute(signed));
+        // sent by hand: `Safe.execute` runs it first, and does not send it
+        const data = yield* bytesOf(signed);
+        const receipt = yield* sendNow(alice.address, { to: safe, data });
         expect(receipt!.status).toBe("success");
         // who waits for what the Safe did is told so, whatever the receipt says
         const waited = Tx.wait(left).pipe(Effect.provide(Safe.signer(safe)));
@@ -373,7 +413,7 @@ anvil("A Safe, one step at a time", (it) => {
         // the chain alone says a success: the signer says what it knows more
         const status = Signer.Sender.use((sender) => sender.status(left));
         expect(yield* status.pipe(Effect.provide(Safe.signer(safe)))).toEqual({
-          _tag: "reverted",
+          _tag: "Reverted",
           hashes: [receipt!.transactionHash],
           data: "0x",
         });
@@ -418,8 +458,10 @@ anvil("A Safe, one step at a time", (it) => {
               : Erc20(token).balanceOf(safe);
           const before = yield* held;
           const signed = yield* Safe.sign(transaction, { refund: true });
-          // an estimate is made with no gas price, and counts no refund in ether
-          yield* Tx.wait(yield* Safe.execute(signed).pipe(Tx.fields({ gas: 1_000_000n })));
+          // by hand: the Safe pays also for calls that fail, which `Safe.execute` does not send
+          const data = yield* bytesOf(signed);
+          const { address: from } = alice;
+          yield* Eth.sendTransactionSync({ from, to: safe, data, gas: 1_000_000n });
           const paid = before - (yield* held);
           expect(paid).toBeGreaterThan(0n);
           expect(last).toMatchObject({ _tag: "Refund" });
@@ -432,16 +474,18 @@ anvil("A Safe, one step at a time", (it) => {
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ version, owners: ABC });
       const prepared = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]));
+      yield* Safe.propose(prepared);
       const rejection = yield* Safe.rejection(prepared);
       expect(rejection.fields).toMatchObject({ to: safe, value: 0n, data: "0x", nonce: 0 });
       expect(rejection.confirmations).toEqual([]);
       yield* Tx.wait(yield* Safe.execute(yield* Safe.sign(rejection)));
       expect(yield* Safe.status(rejection)).toMatchObject({ _tag: "Executed" });
-      // the logs of the last blocks may be those of a node behind: it is said ten blocks later
-      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      // nobody is asked to sign or execute it, and it is said to be dead ten blocks later
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "NonceUsed" });
+      expect(yield* Safe.waiting(safe)).toEqual([]);
       // a Safe that was not there ten blocks ago too
       yield* Anvil.mine(5);
-      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "NonceUsed" });
       yield* Anvil.mine(5);
       expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Replaced" });
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);

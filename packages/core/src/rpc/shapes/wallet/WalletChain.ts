@@ -5,11 +5,7 @@ import { optional } from "../../../internal/schema.ts";
 
 const Urls = Schema.Array(Schema.String);
 
-/**
- * The chain to add. The EIP only requires `chainId`, but a wallet that does
- * not know the chain rejects it without a name, a currency and RPC URLs.
- */
-export const schema = Schema.Struct({
+const fields = {
   chainId: Quantity.numberSchema,
   chainName: optional(Schema.String),
   nativeCurrency: optional(
@@ -18,5 +14,16 @@ export const schema = Schema.Struct({
   rpcUrls: optional(Urls),
   blockExplorerUrls: optional(Urls),
   iconUrls: optional(Urls),
-});
-export type WalletChain = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: WalletChain;
+}
+
+/**
+ * The chain to add. The EIP only requires `chainId`, but a wallet that does
+ * not know the chain rejects it without a name, a currency and RPC URLs.
+ */
+export const schema: schema = Schema.Struct(fields);
+/** The chain to add. */
+export interface WalletChain extends Schema.Struct.Type<typeof fields> {}

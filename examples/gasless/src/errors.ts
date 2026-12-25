@@ -1,10 +1,8 @@
-import { Err, type Revert, type Signer, type Tx } from "@ethect/core";
+import type { Revert, Signer, Tx } from "@ethect/core";
 import type { Effect } from "effect";
 import type { ServerError } from "./ask.ts";
-import { errors } from "./contracts.ts";
+import type { ContractError } from "./contracts.ts";
 import type { prepare, settle, sign } from "./operation.ts";
-
-type ContractError = InstanceType<(typeof errors)[number]>;
 
 /** What the page can fail with. */
 export type Failure =
@@ -57,8 +55,6 @@ export const inWords = (error: Failure): string => {
         default:
           return `This was refused, and nothing was moved: ${error.message}`;
       }
-    case "EstimateReverted":
-      return reverted(Err.decode(errors, error.data ?? "0x"));
     case "TxReverted":
       // The vault did not refuse: what is left was not enough for the gas, which is taken last.
       if (error.undone) {

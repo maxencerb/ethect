@@ -78,6 +78,7 @@ export const test = pageTest(WALLET)
 
     let node: Parameters<World["node"]>[0] = "up";
     let carrier: Parameters<World["relay"]>[0] = "up";
+    const carried = new Set<() => Promise<void>>();
     const reach = async (context: BrowserContext) => {
       await context.route(`${NODE}**`, async (route) => {
         if (node === "silent") return; // until the page goes
@@ -87,6 +88,7 @@ export const test = pageTest(WALLET)
       });
       await context.routeWebSocket(`${RELAY}/**`, (socket) => {
         if (carrier === "down") return void socket.close();
+        carried.add(() => socket.close());
         const real = new WebSocket(socket.url().replace(RELAY, relayUrl));
         const early: Array<string> = [];
         socket.onMessage((message) =>
@@ -114,7 +116,12 @@ export const test = pageTest(WALLET)
       address,
       run: (effect) => runtime.runPromise(effect),
       node: (next) => void (node = next),
-      relay: (next) => void (carrier = next),
+      relay: (next) => {
+        carrier = next;
+        if (next === "up") return;
+        for (const close of carried) void close();
+        carried.clear();
+      },
       faster: (times) => faster(page.context(), times),
       tab: async () => {
         const tab = await page.context().newPage();
@@ -139,7 +146,7 @@ export const test = pageTest(WALLET)
         };
         const program = ManagedRuntime.make(
           WalletConnect.onRelay({ metadata: { ...metadata, ...of }, chains }).pipe(
-            Layer.provide(Relay.webSocket({ url: RELAY })),
+            Layer.provide(Relay.webSocket(RELAY)),
             Layer.provide(KeyValueStore.layerMemory),
             Layer.provide(
               Layer.succeed(Socket.WebSocketConstructor)(

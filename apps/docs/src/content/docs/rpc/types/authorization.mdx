@@ -6,7 +6,7 @@ description: An EIP-7702 authorization, which is an account's signed permission 
 An EIP-7702 authorization: an account's signed permission to run the code of a contract as its
 own. A transaction of type `"eip7702"` carries a list of them.
 
-```ts {9-12}
+```ts
 import { Effect } from "effect";
 import { type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -67,4 +67,4 @@ const targets = (list: Authorization.List) =>
 - **`r` and `s` are hex, not numbers.** A node sends and takes them as quantities, so they can
   be shorter than 32 bytes. Zeros in front are left out, in both directions.
 - **On the account.** Once the transaction is mined, the code of the account is `0xef0100`
-  followed by `address`. Read it with [`Delegation.of`](/reference/delegation/of/).
+  followed by `address`. Read it with [`Delegation.get`](/reference/delegation/get/).

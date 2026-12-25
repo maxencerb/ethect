@@ -676,7 +676,14 @@ function signaturesOf(symbol: TsSymbol): Param[][] {
     signature.getParameters().flatMap((parameter): Param[] => {
       // The params of a definition are one rest param, a tuple whose labels are their names.
       const type = checker.getTypeOfSymbol(parameter);
-      if (!type.isTupleType()) return [{ name: undefined, optional: false }];
+      if (!type.isTupleType()) {
+        // A signature written by hand has a param for each.
+        const written = parameter.valueDeclaration?.resolve();
+        const named = written !== undefined && isParameterDeclaration(written);
+        if (!named || written.dotDotDotToken !== undefined)
+          return [{ name: undefined, optional: false }];
+        return [{ name: parameter.name, optional: written.questionToken !== undefined }];
+      }
       const { elementFlags, labeledElementDeclarations } = type.getTarget();
       return elementFlags.map((flags, index) => {
         const name = labeledElementDeclarations?.[index]?.resolve()?.name;
@@ -1170,7 +1177,7 @@ function slips(source: string): string[] {
 // --- the pages themselves --------------------------------------------------
 
 const specifiers = new Set(opened.map(({ specifier }) => specifier));
-const pendingTraces = new Set([...Object.keys(traces), "guides/reading"]);
+const pendingTraces = new Set([...Object.keys(traces), "guides/contracts"]);
 const importPath = new RegExp(
   `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.json)?`,
   "g",
@@ -1182,7 +1189,7 @@ for (const file of await contentFiles(contentDir)) {
   const sections = source.match(/^#{2,6} Under the hood$/gim) ?? [];
   const players = source.match(/^<(?:Portfolio|Trace) \/>$/gm) ?? [];
   if (sections.length || players.length) {
-    const player = slug === "guides/reading" ? "Portfolio" : "Trace";
+    const player = slug === "guides/contracts" ? "Portfolio" : "Trace";
     if (
       sections.length !== 1 ||
       players.length !== 1 ||

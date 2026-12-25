@@ -218,11 +218,11 @@ anvil("Signer.wallet: several calls", (it) => {
         ],
       });
 
-      assert.deepStrictEqual(yield* signer.status(handle), { _tag: "pending" });
+      assert.deepStrictEqual(yield* signer.status(handle), { _tag: "Pending" });
       yield* Chain.mine();
       const status = yield* signer.status(handle);
-      assert.strictEqual(status._tag, "included");
-      const hashes = status._tag === "included" ? status.hashes : [];
+      assert.strictEqual(status._tag, "Included");
+      const hashes = status._tag === "Included" ? status.hashes : [];
       assert.strictEqual(hashes.length, 1);
       // the hash is enough: the receipt is the node's to give
       const receipt = yield* Chain.mined(hashes[0]!);
@@ -247,10 +247,10 @@ anvil("Signer.wallet: several calls", (it) => {
       // an id of the signer's own making: 32 bytes
       assert.match(pending.id, /^0x[0-9a-f]{64}$/);
       const status = yield* Effect.repeat(signer.status(pending), {
-        until: (status) => status._tag !== "pending",
+        until: (status) => status._tag !== "Pending",
       });
-      assert.strictEqual(status._tag, "reverted");
-      const [hash] = status._tag === "reverted" ? status.hashes : [];
+      assert.strictEqual(status._tag, "Reverted");
+      const [hash] = status._tag === "Reverted" ? status.hashes : [];
       assert.strictEqual((yield* Chain.mined(hash!)).status, "reverted");
       assert.strictEqual(yield* valueOf(probe), 0n);
     }),
@@ -380,9 +380,9 @@ anvil("Signer.wallet: several calls", (it) => {
       const first = yield* submit;
       assert.deepStrictEqual(yield* submit, first);
       const status = yield* Effect.repeat(signer.status(first as never), {
-        until: (status) => status._tag !== "pending",
+        until: (status) => status._tag !== "Pending",
       });
-      assert.strictEqual(status._tag, "included");
+      assert.strictEqual(status._tag, "Included");
       // the deployment, then one transaction for the batch: not two
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), 2);
     }),

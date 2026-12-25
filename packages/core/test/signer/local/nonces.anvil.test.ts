@@ -4,6 +4,7 @@ import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../../src/chains.ts";
 import { parseTransaction } from "viem";
 import {
+  Address,
   type Hash,
   type Hex,
   RpcError,
@@ -19,6 +20,7 @@ import * as Chain from "../../harness/chain.ts";
 import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
 import * as Leased from "../../harness/leased.ts";
+import { hurry } from "../../harness/hurry.ts";
 import {
   Alice,
   alice,
@@ -67,8 +69,9 @@ anvil("the nonces of a local signer", (it) => {
         assert.deepStrictEqual(pending.nonces, [0]);
         yield* receipts(pending);
       }).pipe(counter.provide);
-      // each send asked for the fees, and beside them whether an earlier nonce is missing
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
+      // each send asked for the fees, and beside them whether an earlier nonce is missing. The
+      // refusal asked whether the nonce is used
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 3);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 2);
     }).pipe(Effect.provide(Alice)),
   );
@@ -107,12 +110,51 @@ anvil("the nonces of a local signer", (it) => {
       }).pipe(counter.provide);
       // nonce 0, then nonce 1 refused, then nonce 2
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 3);
-      // the refused one is not the signer's own, mined after an answer that was lost: a node may
-      // be late to show it, and is asked for three seconds
-      assert.strictEqual(counter.count("eth_getTransactionByHash"), 5);
+      // the refused one may be the signer's own, mined after an answer that nobody heard: the block
+      // that used the nonce has another one, and proves that it is not
+      assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
+      assert.strictEqual(counter.count("eth_getTransactionBySenderAndNonce"), 1);
       // the account's count was read at first, and again after the refusal
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
+      const read = counter.requests.filter(
+        ({ method, params }) =>
+          method === "eth_getTransactionCount" && (params as [string, string])[1] === "pending",
+      );
+      assert.lengthOf(read, 2);
       assert.strictEqual(yield* mined(alice.address), 3);
+    }).pipe(Effect.provide(Alice), hurry),
+  );
+
+  it.effect("sent twice by the platform, and a node that shows nothing: paid once", () =>
+    Effect.gen(function* () {
+      const nobody = Address.makeUnsafe(`0x${"c4".repeat(20)}`);
+      let isBehind = true;
+      // Chromium, when a connection closes before the answer: the program hears of the second copy
+      const chromium = Effect.updateService(Transport.Transport, (inner) => ({
+        ...inner,
+        request: (method: string, params: Transport.Params) =>
+          method === "eth_sendRawTransaction"
+            ? Effect.andThen(
+                Effect.exit(inner.request(method, params)),
+                Effect.suspend(() => inner.request(method, params)),
+              )
+            : method === "eth_getTransactionByHash" && isBehind
+              ? Effect.succeed(null)
+              : inner.request(method, params),
+      }));
+      const counter = Counting.make();
+      const pending = yield* sent(alice.address, [pay(nobody, 7n)]).pipe(chromium, counter.provide);
+      isBehind = false;
+      assert.deepStrictEqual(pending.nonces, [0]);
+      yield* receipts(pending);
+      assert.strictEqual(yield* Eth.getBalance(nobody), 7n);
+      assert.strictEqual(
+        new Set(
+          counter.requests
+            .filter(({ method }) => method === "eth_sendRawTransaction")
+            .map(({ params }) => (params as ReadonlyArray<string>)[0]),
+        ).size,
+        1,
+      );
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -131,7 +173,7 @@ anvil("the nonces of a local signer", (it) => {
       assert.deepStrictEqual(pending.nonces, [0]);
       yield* receipts(pending);
       assert.strictEqual(yield* mined(alice.address), 1);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("an answer that is lost: the node has it already, pending or mined", () =>
@@ -175,7 +217,7 @@ anvil("the nonces of a local signer", (it) => {
       // the count, once beside the fees of each
       assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 2);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("a fee bump with mining paused: the same nonce, more fees, the second is mined", () =>
@@ -373,32 +415,50 @@ anvil("one key on several chains", (it) => {
 
 anvil("pipelined nonces", (it) => {
   const Fast = Signer.privateKey(keyOf(alice), {
-    nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+    nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
   });
 
   /**
    * A broadcast that refuses the transaction at `nonce`, the first time it
-   * comes, once `after` others were accepted.
+   * comes, once `after` others were accepted. Those at `held` and above wait
+   * until another one was accepted at the nonce that was refused, and the
+   * refusal waits for the first of them.
    */
-  const refusingOnce = (nonce: number, after = 0) => {
+  const refusingOnce = (nonce: number, { after = 0, held = Infinity } = {}) => {
     let refused = false;
+    let retaken = false;
+    let waiting = held === Infinity;
     let inFlight = 0;
     const seen = { most: 0, accepted: 0 };
-    const accept = (raw: Hex.Hex) =>
-      Effect.tap(toNode(raw), () => Effect.sync(() => void seen.accepted++));
+    const until = (isOver: () => boolean) =>
+      Effect.repeat(Effect.sleep("5 millis"), { until: isOver });
     const broadcast = Tx.Broadcast.of({
       send: (raw) =>
-        Effect.suspend(() => {
-          seen.most = Math.max(seen.most, ++inFlight);
-          if (nonceOf(raw) !== nonce || refused) return accept(raw);
-          refused = true;
-          return Effect.sleep("5 millis").pipe(
-            Effect.repeat({ until: () => seen.accepted >= after }),
-            Effect.andThen(
-              Effect.fail(RpcError.fromWire({ code: -32000, message: "transaction underpriced" })),
-            ),
-          );
-        }).pipe(Effect.ensuring(Effect.sync(() => void inFlight--))),
+        Effect.gen(function* () {
+          const at = nonceOf(raw);
+          if (at === nonce && !refused) {
+            refused = true;
+            yield* until(() => seen.accepted >= after && waiting);
+            return yield* Effect.fail(
+              RpcError.fromWire({ code: -32000, message: "transaction underpriced" }),
+            );
+          }
+          if (at >= held) {
+            waiting = true;
+            yield* until(() => retaken);
+          }
+          const hash = yield* toNode(raw);
+          seen.accepted++;
+          if (at === nonce) retaken = true;
+          return hash;
+        }).pipe(
+          (sending) =>
+            Effect.suspend(() => {
+              seen.most = Math.max(seen.most, ++inFlight);
+              return sending;
+            }),
+          Effect.ensuring(Effect.sync(() => void inFlight--)),
+        ),
     });
     return { broadcast, seen };
   };
@@ -423,7 +483,9 @@ anvil("pipelined nonces", (it) => {
 
   it.effect("a refusal in the middle: the next send takes the hole first", () =>
     Effect.gen(function* () {
-      const { broadcast } = refusingOnce(20);
+      // Those above it are on their way until a later send takes its nonce. Were all of them over
+      // before the next one asks for a nonce, nobody would seem to come, and the hole be filled
+      const { broadcast } = refusingOnce(4, { held: 5 });
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 50 }, (_, index) => BigInt(index + 1)),
         (value) => Effect.result(sent(alice.address, [pay(bob.address, value)])),
@@ -444,10 +506,10 @@ anvil("pipelined nonces", (it) => {
   );
 
   /** Twenty sends that all take their nonce at once, the one at 10 refused: nothing comes to take it. */
-  const withHole = (gap: "fill" | "leave" | undefined) =>
+  const withHole = (gap: "fill" | "leave") =>
     Effect.gen(function* () {
       const logs: Array<string> = [];
-      const { broadcast } = refusingOnce(10, 19);
+      const { broadcast } = refusingOnce(10, { after: 19 });
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 20 }, (_, index) => BigInt(index + 1)),
         (value) => Effect.result(sent(alice.address, [pay(bob.address, value)])),
@@ -456,7 +518,7 @@ anvil("pipelined nonces", (it) => {
         Effect.provideService(Tx.Broadcast, broadcast),
         Effect.provide(
           Signer.privateKey(keyOf(alice), {
-            nonces: Signer.Nonces.pipelined({ inFlight: 20, ...(gap ? { gap } : {}) }),
+            nonces: Signer.Nonces.pipelined({ inFlight: 20, gap }),
           }),
         ),
         Effect.provide(
@@ -468,19 +530,21 @@ anvil("pipelined nonces", (it) => {
       return logs;
     });
 
-  it.effect("a hole nothing came to take is filled with an empty transaction, by default", () =>
-    Effect.gen(function* () {
-      const logs = yield* withHole(undefined);
-      yield* Effect.repeat(mined(alice.address), { until: (count) => count === 20 });
-      const block = yield* Eth.getBlockByNumber("latest", true);
-      const filler = block!.transactions.find((transaction) => transaction.nonce === 10);
-      assert.strictEqual(filler?.to, alice.address);
-      assert.strictEqual(filler?.value, 0n);
-      assert.strictEqual(filler?.input, "0x");
-      assert.strictEqual(logs.length, 1);
-      assert.include(logs[0], "level=WARN");
-      assert.include(logs[0], `The nonce 10 of ${alice.address} on chain ${ANVIL}`);
-    }),
+  it.effect(
+    'a hole nothing came to take is filled with an empty transaction, with gap: "fill"',
+    () =>
+      Effect.gen(function* () {
+        const logs = yield* withHole("fill");
+        yield* Effect.repeat(mined(alice.address), { until: (count) => count === 20 });
+        const block = yield* Eth.getBlockByNumber("latest", true);
+        const filler = block!.transactions.find((transaction) => transaction.nonce === 10);
+        assert.strictEqual(filler?.to, alice.address);
+        assert.strictEqual(filler?.value, 0n);
+        assert.strictEqual(filler?.input, "0x");
+        assert.strictEqual(logs.length, 1);
+        assert.include(logs[0], "level=WARN");
+        assert.include(logs[0], `The nonce 10 of ${alice.address} on chain ${ANVIL}`);
+      }),
   );
 
   it.effect('and left as it is with gap: "leave"', () =>

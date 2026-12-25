@@ -8,7 +8,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { asked, eventually, reasonOf, user } from "./ethect.ts";
 
-// The guide `guides/wallets`, run as the page has it. Only the provider differs: here it is the
+// The guide `rpc/guides/wallets`, run as the page has it. Only the provider differs: here it is the
 // one of a `TestWallet` over the anvil of the harness, in place of `window.ethereum`.
 
 const ANVIL = 31337;
@@ -217,7 +217,7 @@ anvil("guide: talk to a wallet directly", (it) => {
         yield* Connection.connect(wallet.wallet);
         // `Connection.get` asks the wallet nothing.
         const before = yield* asked(wallet);
-        assert.strictEqual((yield* Connection.get).status, "connected");
+        assert.strictEqual((yield* Connection.get)._tag, "Connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
         // The wallet gets the request, whatever it answers.
         yield* Effect.ignore(permissions);

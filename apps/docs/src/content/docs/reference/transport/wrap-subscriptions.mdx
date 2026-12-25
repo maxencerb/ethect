@@ -21,7 +21,7 @@ subscriptions of the library: two counters.
 
 ## Usage
 
-```ts {7-16,19}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
@@ -61,7 +61,7 @@ connection that replaces a lost one.
 The `items` of each `Transport.Opened` are a stream. Give back another one to read them, or
 to change them.
 
-```ts {7-17}
+```ts
 import { Metric, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -88,7 +88,7 @@ An item is what the node pushed, undecoded: [`Block.watch`](/reference/block/),
 
 `params` are those of `eth_subscribe`, and `next` takes the ones to send.
 
-```ts {5-14}
+```ts
 import { Transport } from "@ethect/core";
 
 /** Every subscription to logs is to the logs of one pool. */
@@ -111,7 +111,7 @@ const onlyPool = Transport.wrapSubscriptions({
 `init` is the one of [`Transport.wrap`](/reference/transport/wrap/#keep-a-model): it is told
 `{ chain, transport }`, and what its effect makes is the `model` of `subscribe`.
 
-```ts {6-26}
+```ts
 import { Effect, Ref, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -145,7 +145,7 @@ const reported = Transport.wrapSubscriptions({
 
 It pipes as a wrap of requests does, and with one.
 
-```ts {12,15,18-25,29}
+```ts
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -237,10 +237,10 @@ type does not compile.
   sees are already [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.webSocket(url), watched)` is a
   member. A wrap alone in the list of a merged transport does not compile.
-- **It ships the streams it follows.** Around `Transport.http` it adds 10.7 kB to a minified
+- **It ships the streams it follows.** Around `Transport.http` it adds 10.6 kB to a minified
   bundle, 3.7 kB gzipped, which is why it is not part of `Transport.wrap`. A WebSocket and a
-  merged transport already ship most of it: around `Transport.webSocket` it adds 1.1 kB, and
-  around a `Transport.fallback` 0.8 kB.
+  merged transport already ship most of it: around `Transport.webSocket` it adds 1.2 kB, and
+  around a `Transport.fallback` 0.9 kB.
 
 ## Errors
 

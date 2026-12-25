@@ -49,6 +49,7 @@
 
 import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -159,8 +160,7 @@ const README_LEFT_OUT: Readonly<Record<string, ReadonlyArray<string>>> = {
   "README.md": [
     `import { NodeServices } from "@effect/platform-node";`,
     `import { assert, layer } from "@effect/vitest";`,
-    `import { Config, Layer, ManagedRuntime, Semaphore, Stream } from "effect";`,
-    `import { FetchHttpClient } from "effect/http";`,
+    `import { Config, ManagedRuntime, Semaphore, Stream } from "effect";`,
     `import { Otlp } from "effect/observability";`,
     `import { Connection, Delegation, Transport, Wallets } from "@ethect/core";`,
     `import { Eth } from "@ethect/core/rpc";`,
@@ -302,6 +302,9 @@ for (const { file, code } of programs) {
   await writeFile(join(scratchDir, file), `${code}\n\nexport {};\n`);
 }
 
+const vitest = createRequire(import.meta.resolve("vite-plus/package.json")).resolve(
+  "vitest/package.json",
+);
 await writeFile(
   join(scratchDir, "tsconfig.json"),
   `${JSON.stringify(
@@ -322,6 +325,8 @@ await writeFile(
         // this app like any other import.
         jsx: "react-jsx",
         types: [],
+        // A reader installs Vitest. Here it is a dependency of Vite+, which only Vite+ can import.
+        paths: { vitest: [join(dirname(vitest), "dist/index.d.ts")] },
       },
       include: ["**/*.ts", "**/*.tsx"],
     },

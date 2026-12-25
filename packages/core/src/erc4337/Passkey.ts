@@ -17,23 +17,21 @@ export { Passkey } from "./passkey/service.ts";
  * What an app remembers of a passkey. Nothing in it is secret. The public key is given once, when
  * the passkey is made: without it the address of the account is lost to the app.
  */
-export interface Credential {
+// No interface: beside a value of its name, a linter takes one for a class, and each spread for a fault.
+export type Credential = {
   /** What the browser calls it, in base64 for URLs. */
   readonly id: string;
   /** `x ‖ y`, 64 bytes. */
   readonly publicKey: Hex.Hex;
   /** The domain it was made for, when the page said one. */
   readonly rpId?: string;
-}
+};
 
-/** The type of {@link credentialSchema}, under a name: the types built on it stay short. */
-export interface credentialSchema extends Schema.Codec<
+/** Its Schema, to store one and to read it back. */
+export const Credential: Schema.Codec<
   Credential,
   { readonly id: string; readonly publicKey: string; readonly rpId?: string }
-> {}
-
-/** The schema of a {@link Credential}, to store one and to read it back. */
-export const credentialSchema: credentialSchema = Schema.Struct({
+> = Schema.Struct({
   id: Schema.String,
   publicKey: Hex.sized(64),
   rpId: Schema.optionalKey(Schema.String),
@@ -49,6 +47,12 @@ export interface CreateOptions {
    * The domain the passkey is for: the one of the page, which is the default, or one above it. A
    * passkey made for `example.com` signs on `app.example.com` too.
    */
+  readonly rpId?: string;
+}
+
+/** Among which passkeys a person picks. */
+export interface PickOptions {
+  /** The domain they were made for: what `create` was given. Default: the domain of the page. */
   readonly rpId?: string;
 }
 
@@ -76,3 +80,19 @@ export const create = (
   options: CreateOptions,
 ): Effect.Effect<Credential, SignerRejected | SignerError, Passkey> =>
   Effect.flatMap(Passkey, ({ create }) => create(options));
+
+/**
+ * Has a person who comes back pick one of the passkeys they made for this domain. The browser says
+ * which one, by its `id`, and not its public key: find that where the app stored the credential.
+ *
+ * The person has shown a finger, a face or a PIN, and nobody has checked it: this signs nobody in.
+ *
+ * ```text
+ * service   Passkey
+ * RPC       none
+ * ```
+ */
+export const pick = (
+  options: PickOptions = {},
+): Effect.Effect<Pick<Credential, "id" | "rpId">, SignerRejected | SignerError, Passkey> =>
+  Effect.flatMap(Passkey, ({ pick }) => pick(options));

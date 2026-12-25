@@ -31,8 +31,8 @@ Install `@ethect/core` together with `effect`, its one peer dependency.
 </Tabs>
 
 To connect wallets on a phone, or to make a wallet that apps connect to, also install
-`@ethect/walletconnect@alpha`. See [Connect with WalletConnect](/guides/walletconnect/), or
-[Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/).
+`@ethect/walletconnect@alpha`. See [Connect with WalletConnect](/walletconnect/guides/connect/), or
+[Make a wallet for WalletConnect apps](/walletconnect/guides/wallet/).
 
 ## Requirements
 
@@ -44,6 +44,23 @@ To connect wallets on a phone, or to make a wallet that apps connect to, also in
 | Type checker | | The package and consumer fixtures are checked with TypeScript 7, `bun check` and tsrs. |
 | Module format | ESM | No CommonJS build: use `import`. |
 | Runtime | | The library uses no Node API. It is tested on Node. |
+
+## One copy of the package
+
+Install one version of `@ethect/core`. A library that has it in its `dependencies`, at another version
+than yours, brings a second copy. npm, pnpm and bun then install both, and none of them warns. List the versions:
+
+```sh
+npm ls @ethect/core   # pnpm why @ethect/core, bun why @ethect/core
+```
+
+With two copies, an `instanceof` check on an error of the other one is `false`: compare `_tag`. Each
+copy also [counts the nonces](/reference/signer/nonces/#one-key-two-transports-or-two-processes) of a key by
+itself: of the payments made at once through both, two can take the same nonce, and only one of them
+is mined. Sign with one copy only.
+
+If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
+`@ethect/walletconnect` does.
 
 ## What each transport needs
 
@@ -102,7 +119,7 @@ The package has one entry point per part of the library.
 | `@ethect/core/rpc` | the low-level layer: the ten namespaces, the wire types, `Method`, `Subscription` | [JSON-RPC](/rpc/) |
 | `@ethect/core/safe` | `Safe`, `SafeQueue`, `SafeApp` | [Safe accounts](/reference/safe/) |
 | `@ethect/core/siwe` | `Siwe`, and `Recap` for what a sign-in grants | [Sign in with Ethereum](/reference/siwe/) |
-| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, `TestPasskey` | [Testing](/reference/testing/) |
+| `@ethect/core/testing` | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, `TestPaymaster`, `TestPasskey` | [Testing](/reference/testing/) |
 
 `@ethect/walletconnect` is another package, with four:
 
@@ -130,7 +147,7 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 
 ## Bundle size
 
-A program ships what it calls: one `eth_getBalance` is 62.9 kB gzipped, 43.7 kB of them Effect.
+A program ships what it calls: one `eth_getBalance` is 52.4 kB gzipped, four fifths of them Effect.
 With esbuild, import each module by its path: see [Bundle size](/getting-started/bundle-size/).
 
 ## Next steps

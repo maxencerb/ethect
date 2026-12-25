@@ -1,6 +1,5 @@
 import { Effect, Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
-import { Signer } from "@ethect/core";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 import { addDevice, readDevice } from "./ask.ts";
 import { NewDevice, Owner } from "./shared.ts";
@@ -64,26 +63,10 @@ export const create = (name: string, joins: boolean) =>
     yield* register(device);
   });
 
-// Until `Passkey` has a way to ask for one that it is not told of.
-/** Has the person pick one of the passkeys they made here. Gives its id. */
-const pick = Effect.tryPromise({
-  try: (signal) =>
-    navigator.credentials.get({
-      signal,
-      publicKey: {
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
-        userVerification: "required",
-      },
-    }),
-  catch: (error) =>
-    error instanceof Error && error.name === "NotAllowedError"
-      ? new Signer.Rejected({ message: "No passkey was picked" })
-      : new Signer.Error({ reason: { _tag: "Unknown" }, message: String(error) }),
-}).pipe(Effect.map((credential) => credential?.id ?? ""));
-
 /** Opens the account of a passkey this device has: after "Leave", or in another browser. */
 export const comeBack = Effect.gen(function* () {
-  const { passkey, name, joins, owner } = yield* readDevice(yield* pick);
+  const { id } = yield* Passkey.pick();
+  const { passkey, name, joins, owner } = yield* readDevice(id);
   yield* keep({ passkey, name, joins, ...(owner && !joins && { owner }) });
 });
 

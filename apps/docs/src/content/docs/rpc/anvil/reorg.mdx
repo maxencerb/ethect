@@ -8,7 +8,7 @@ the new blocks you name.
 
 ## Usage
 
-```ts {12-14}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -22,7 +22,7 @@ const program = Effect.gen(function* () {
   yield* Anvil.mine(4);
   // replace blocks 3 and 4, with one transfer in the new block 3
   yield* Anvil.reorg(2, [[{ from: FROM, to: TO, value: 1n }, 0]]);
-  const block = yield* Eth.getBlockByNumber(3n, false);
+  const block = yield* Eth.getBlockByNumber(3n);
   return {
     head: yield* Eth.blockNumber(),
     transactions: block?.transactions.length,
@@ -45,7 +45,7 @@ numbers. The examples below leave the transport out.
 A transaction can also be given signed and encoded, for instance one that
 [`Eth.signTransaction`](/rpc/eth/sign-transaction/) returned.
 
-```ts {7-11}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -66,16 +66,16 @@ The request goes in the first new block and the signed transaction in the second
 
 After the call, a block number that was read before names another block.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
 const changed = Effect.gen(function* () {
   const [from, to] = yield* Eth.accounts();
   yield* Anvil.mine(2);
-  const before = yield* Eth.getBlockByNumber(2n, false);
+  const before = yield* Eth.getBlockByNumber(2n);
   yield* Anvil.reorg(1, [[{ from, to, value: 1n }, 0]]);
-  const after = yield* Eth.getBlockByNumber(2n, false);
+  const after = yield* Eth.getBlockByNumber(2n);
   return before?.hash !== after?.hash; // true
 });
 ```
@@ -95,7 +95,7 @@ const changed = Effect.gen(function* () {
 How many of the latest blocks to replace. It is at least `1` and at most the height of the
 chain.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -121,7 +121,7 @@ new block to put it in, `0` for the first.
 | transaction | [`Hex.Hex`](/reference/primitives/hex/) | or a signed, encoded transaction |
 | position | `number` | the new block it goes in, from `0` to `depth - 1` |
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 

@@ -9,7 +9,7 @@ A text record of a name, or none when the record is empty.
 
 ## Usage
 
-```ts {13,16}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -39,7 +39,7 @@ The examples below leave the layer out: see [`Ens.layer`](/reference/ens/layer/)
 Each record is one read. Asked for together, they are
 [merged](/reference/call/batching/) into one request.
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Ens } from "@ethect/core/ens";
 

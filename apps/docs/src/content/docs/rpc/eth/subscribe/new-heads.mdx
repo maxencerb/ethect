@@ -7,7 +7,7 @@ A stream of the header of each block added to the chain, pushed by the node as i
 
 ## Usage
 
-```ts {7-11}
+```ts
 import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -43,7 +43,7 @@ The examples below leave the transport out.
 
 `Stream.runForEach` runs an effect per header, for as long as the stream lives.
 
-```ts {7-9}
+```ts
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -69,7 +69,7 @@ const watch = Eth.subscribe
 Fork the stream to keep it running while the program does something else. The subscription and
 the calls share one connection.
 
-```ts {6-9}
+```ts
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -93,7 +93,7 @@ subscription is closed.
 
 A header has no transactions. Ask for the block when you need them.
 
-```ts {7-11}
+```ts
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

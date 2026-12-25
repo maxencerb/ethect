@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Redacted } from "effect";
-import { FetchHttpClient, HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -11,6 +10,7 @@ import {
 } from "viem";
 import { type Call, type Hex, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 import * as Names from "./names.ts";
@@ -273,13 +273,10 @@ describe("an offchain lookup", () => {
       yield* Effect.provide(Ens.text("a.eth", "url"), ens.layer).pipe(
         Effect.withSpan("the program"),
       );
-      // the same client, asked by the program itself in a span, says which trace it is in
-      yield* http.client
-        .execute(HttpClientRequest.get("https://elsewhere.test"))
-        .pipe(Effect.withSpan("the program"));
-      const [ours, theirs] = http.requests;
-      assert.deepStrictEqual(ours!.headers, {});
-      assert.containsAllKeys(theirs!.headers, ["traceparent", "b3"]);
+      assert.deepStrictEqual(
+        http.requests.map(({ headers }) => headers),
+        [{}],
+      );
     }),
   );
 });
@@ -312,42 +309,30 @@ describe("the hosts of Ens.layer", () => {
 });
 
 describe("what fetch is told of a lookup", () => {
-  /** A `fetch` whose server answers every request with a redirect, as the platform's handles one. */
+  /** Effect's client over a `fetch` whose server answers every request with a redirect, as the platform's handles one. */
   const redirecting = (asked: Array<RequestInit>) =>
-    Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
+    MockFetch.over(async (_, init = {}) => {
       asked.push(init);
-      if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+      if (init.redirect === "manual") {
+        return new Response(null, { status: 302, headers: { location: "https://b.test/?key=1" } });
+      }
       // followed: this is what the server it was sent to answers
       return FakeHttp.json({ data: text("from elsewhere") });
     });
 
-  it.effect("no cookie and no redirect, whatever the client of the program says", () =>
+  it.effect("no cookie and no redirect", () =>
     Effect.gen(function* () {
       const asked: Array<RequestInit> = [];
-      const mine = {
-        credentials: "include",
-        redirect: "follow",
-        headers: { "x-app": "1" },
-      } as const;
-      const layer = FetchHttpClient.layer.pipe(
-        Layer.provide(redirecting(asked)),
-        Layer.provideMerge(Layer.succeed(FetchHttpClient.RequestInit)(mine)),
-      );
-      const ens = names(lookup(["https://gateway.test/{data}"]), { layer });
-      const error = yield* Ens.text("a.eth", "url").pipe(
-        Effect.provide(ens.layer),
-        Effect.provide(layer),
-        Effect.flip,
-      );
+      const ens = names(lookup(["https://gateway.test/{data}"]), { layer: redirecting(asked) });
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
       assert.deepStrictEqual(
         asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
-        [{ credentials: "omit", redirect: "error" }],
+        [{ credentials: "omit", redirect: "manual" }],
       );
-      assert.notProperty(asked[0]!.headers, "x-app");
       assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{data} gave no answer: it cannot be reached, or it answered with a redirect",
+        "The gateway https://gateway.test/{data} gave no answer: it redirects to b.test, and is not followed",
       );
     }),
   );

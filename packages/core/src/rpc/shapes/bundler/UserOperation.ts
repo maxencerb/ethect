@@ -52,14 +52,7 @@ const Factory = Schema.String.pipe(
   ),
 );
 
-/**
- * An operation for an entry point from 0.7.
- *
- * - `factory`, `factoryData`: what deploys the sender, in its first operation. The factory is
- *   `"0x7702"` when the sender is an EOA that `eip7702Auth` delegates.
- * - `paymaster` and its three fields: who pays, when it is not the sender.
- */
-export const schema = Schema.Struct({
+const fields = {
   ...shared,
   factory: nullish(Factory),
   factoryData: nullish(Hex.schema),
@@ -67,22 +60,44 @@ export const schema = Schema.Struct({
   paymasterVerificationGasLimit: nullish(Quantity.schema),
   paymasterPostOpGasLimit: nullish(Quantity.schema),
   paymasterData: nullish(Hex.schema),
-});
-export type UserOperation = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: UserOperation;
+}
+
+/**
+ * An operation for an entry point from 0.7.
+ *
+ * - `factory`, `factoryData`: what deploys the sender, in its first operation. The factory is
+ *   `"0x7702"` when the sender is an EOA that `eip7702Auth` delegates.
+ * - `paymaster` and its three fields: who pays, when it is not the sender.
+ */
+export const schema: schema = Schema.Struct(fields);
+/** An operation for an entry point from 0.7. */
+export interface UserOperation extends Schema.Struct.Type<typeof fields> {}
+
+const v06Fields = {
+  ...shared,
+  initCode: Hex.schema,
+  paymasterAndData: Hex.schema,
+};
+/** The type of {@link v06Schema}, under a name: what is built on it stays short. */
+export interface v06Schema extends Schema.Struct<typeof v06Fields> {
+  readonly Type: V06;
+}
 
 /**
  * An operation for entry point 0.6. `initCode` is the factory followed by its data, and
  * `paymasterAndData` the paymaster followed by its own: `"0x"` for none.
  */
-export const v06Schema = Schema.Struct({
-  ...shared,
-  initCode: Hex.schema,
-  paymasterAndData: Hex.schema,
-});
-export type V06 = typeof v06Schema.Type;
+export const v06Schema: v06Schema = Schema.Struct(v06Fields);
+/** An operation for entry point 0.6. */
+export interface V06 extends Schema.Struct.Type<typeof v06Fields> {}
 
 /** An operation in either form. */
 export const anySchema = Schema.Union([v06Schema, schema]);
+/** An operation in either form. */
 export type Any = typeof anySchema.Type;
 
 /** An operation nobody has signed yet, in either form: what a paymaster is shown. */
@@ -90,37 +105,77 @@ export const unsignedSchema = Schema.Union([
   v06Schema.mapFields(Struct.omit(["signature"])),
   schema.mapFields(Struct.omit(["signature"])),
 ]);
+/** An operation nobody has signed yet, in either form: what a paymaster is shown. */
 export type Unsigned = typeof unsignedSchema.Type;
 
-/**
- * The gas an operation needs. The two limits of a paymaster are there for an entry point from
- * 0.7, when the operation has a paymaster.
- */
-export const gasSchema = Schema.Struct({
+const gasFields = {
   preVerificationGas: Quantity.schema,
   verificationGasLimit: Quantity.schema,
   callGasLimit: Quantity.schema,
   paymasterVerificationGasLimit: nullish(Quantity.schema),
   paymasterPostOpGasLimit: nullish(Quantity.schema),
-});
-export type Gas = typeof gasSchema.Type;
+};
+/** The type of {@link gasSchema}, under a name: what is built on it stays short. */
+export interface gasSchema extends Schema.Struct<typeof gasFields> {
+  readonly Type: Gas;
+}
 
-/** What an operation pays per gas. */
-export const feesSchema = Schema.Struct({
+/**
+ * The gas an operation needs. The two limits of a paymaster are there for an entry point from
+ * 0.7, when the operation has a paymaster.
+ */
+export const gasSchema: gasSchema = Schema.Struct(gasFields);
+/** The gas an operation needs. */
+export interface Gas extends Schema.Struct.Type<typeof gasFields> {}
+
+const feesFields = {
   maxFeePerGas: Quantity.schema,
   maxPriorityFeePerGas: Quantity.schema,
-});
-export type Fees = typeof feesSchema.Type;
+};
+/** The type of {@link feesSchema}, under a name: what is built on it stays short. */
+export interface feesSchema extends Schema.Struct<typeof feesFields> {
+  readonly Type: Fees;
+}
 
-/** An operation a bundler knows, and where it is: its place is `null` while it is pending. */
-export const foundSchema = Schema.Struct({
+/** What an operation pays per gas. */
+export const feesSchema: feesSchema = Schema.Struct(feesFields);
+/** What an operation pays per gas. */
+export interface Fees extends Schema.Struct.Type<typeof feesFields> {}
+
+const foundFields = {
   userOperation: anySchema,
   entryPoint: Address.wireSchema,
   blockNumber: Schema.NullOr(Quantity.schema),
   blockHash: Schema.NullOr(Hash.schema),
   transactionHash: Schema.NullOr(Hash.schema),
-});
-export type Found = typeof foundSchema.Type;
+};
+/** The type of {@link foundSchema}, under a name: what is built on it stays short. */
+export interface foundSchema extends Schema.Struct<typeof foundFields> {
+  readonly Type: Found;
+}
+
+/** An operation a bundler knows, and where it is: its place is `null` while it is pending. */
+export const foundSchema: foundSchema = Schema.Struct(foundFields);
+/** An operation a bundler knows, and where it is: its place is `null` while it is pending. */
+export interface Found extends Schema.Struct.Type<typeof foundFields> {}
+
+const receiptFields = {
+  userOpHash: Hash.schema,
+  entryPoint: nullish(Address.wireSchema),
+  sender: Address.wireSchema,
+  nonce: Quantity.schema,
+  paymaster: ifValid(Address.wireSchema),
+  actualGasCost: Quantity.schema,
+  actualGasUsed: Quantity.schema,
+  success: Schema.Boolean,
+  reason: optional(Schema.String),
+  logs: Schema.Array(Log.schema),
+  receipt: Receipt.schema,
+};
+/** The type of {@link receiptSchema}, under a name: what is built on it stays short. */
+export interface receiptSchema extends Schema.Struct<typeof receiptFields> {
+  readonly Type: OperationReceipt;
+}
 
 /**
  * What became of an operation.
@@ -134,17 +189,6 @@ export type Found = typeof foundSchema.Type;
  * `entryPoint` and `paymaster` are absent when the bundler leaves them out. When the sender
  * paid, some bundlers write the zero address as the paymaster, and others none.
  */
-export const receiptSchema = Schema.Struct({
-  userOpHash: Hash.schema,
-  entryPoint: nullish(Address.wireSchema),
-  sender: Address.wireSchema,
-  nonce: Quantity.schema,
-  paymaster: ifValid(Address.wireSchema),
-  actualGasCost: Quantity.schema,
-  actualGasUsed: Quantity.schema,
-  success: Schema.Boolean,
-  reason: optional(Schema.String),
-  logs: Schema.Array(Log.schema),
-  receipt: Receipt.schema,
-});
-export type OperationReceipt = typeof receiptSchema.Type;
+export const receiptSchema: receiptSchema = Schema.Struct(receiptFields);
+/** What became of an operation. */
+export interface OperationReceipt extends Schema.Struct.Type<typeof receiptFields> {}

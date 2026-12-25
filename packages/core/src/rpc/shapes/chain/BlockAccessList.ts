@@ -11,17 +11,25 @@ import * as Quantity from "../../../primitives/Quantity.ts";
 const change = <Value extends Schema.Top>(value: Value) =>
   Schema.Array(Schema.Struct({ index: Quantity.numberSchema, value }));
 
-/** What a block did to one account. */
-export const accountSchema = Schema.Struct({
+const accountFields = {
   address: Address.wireSchema,
   storageChanges: Schema.Array(Schema.Struct({ key: Word.schema, changes: change(Word.schema) })),
   storageReads: Schema.Array(Word.schema),
   balanceChanges: change(Quantity.schema),
   nonceChanges: change(Quantity.numberSchema),
   codeChanges: Schema.Array(Schema.Struct({ index: Quantity.numberSchema, code: Hex.schema })),
-});
-export type Account = typeof accountSchema.Type;
+};
+/** The type of {@link accountSchema}, under a name: what is built on it stays short. */
+export interface accountSchema extends Schema.Struct<typeof accountFields> {
+  readonly Type: Account;
+}
+
+/** What a block did to one account. */
+export const accountSchema: accountSchema = Schema.Struct(accountFields);
+/** What a block did to one account. */
+export interface Account extends Schema.Struct.Type<typeof accountFields> {}
 
 /** The access list of a block. */
 export const schema = Schema.Array(accountSchema);
+/** The access list of a block. */
 export type BlockAccessList = typeof schema.Type;

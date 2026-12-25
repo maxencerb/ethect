@@ -83,7 +83,7 @@ const signedByAccount = (paymasterAndData: Hex.Hex): Hashed<Hex.Hex> => {
   // an empty signature is none: the entry point then hashes the bytes as they are
   const signed: Hex.Hex = `0x${paymasterAndData.slice(2, length - 20 - signature)}`;
   return Result.succeed(
-    signature === 0 ? paymasterAndData : Hex.concat(signed, PAYMASTER_SIGNATURE),
+    signature === 0 ? paymasterAndData : Hex.concat([signed, PAYMASTER_SIGNATURE]),
   );
 };
 
@@ -102,7 +102,7 @@ const toSign = (operation: Unsigned, { version }: On["entryPoint"]): Hashed<Pack
     return {
       ...packed,
       paymasterAndData,
-      initCode: Hex.concat(eip7702Auth.address, factoryData),
+      initCode: Hex.concat([eip7702Auth.address, factoryData]),
     };
   });
 

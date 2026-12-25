@@ -1,0 +1,154 @@
+---
+title: Run your own relay
+description: Start a WalletConnect relay on your machine, and send an app and a wallet to it. For tests, for work with no network, and for an app and a wallet that are both yours.
+---
+
+A relay carries the messages of an app and a wallet. With your own, you need no Reown account, no project
+id and no network. It needs one package more:
+
+```sh
+npm install @ethect/walletconnect@alpha @ethect/core@alpha effect @effect/platform-node
+```
+
+```ts title="relay.ts"
+import { createServer } from "node:http";
+import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
+import { Layer } from "effect";
+import { HttpRouter } from "effect/http";
+import { RelayServer } from "@ethect/walletconnect/server";
+
+// ws://localhost:8787
+const Server = HttpRouter.serve(RelayServer.layer()).pipe(
+  Layer.provide(
+    NodeHttpServer.layer(createServer, { port: 8787, host: "127.0.0.1" }),
+  ),
+);
+
+NodeRuntime.runMain(Layer.launch(Server));
+```
+
+This one is for the programs of your machine. For a phone or a server, give it [the address clients use](/walletconnect/server/#layer).
+
+| You have | Use |
+| --- | --- |
+| an app and a wallet in one program, as in a test | [`Relay.memory`](/walletconnect/relay/#memory): there is no server to start |
+| an app and a wallet in two programs, or the official SDK in a test | this server |
+| a machine with no network | this server |
+| your own app, for your own wallet | this server, [on the internet](/walletconnect/server/#on-the-internet) |
+| **people with MetaMask, Rainbow or any other wallet** | [Reown's relay](/walletconnect/relay/#reown), and not this one |
+
+:::caution[The wallets people have cannot come to your relay]
+A wallet picks its relay itself, and those pick Reown's. A code cannot send them to another one: a wallet that scans
+the code of an app on your relay looks for it on Reown's, where no app answers.
+:::
+
+## Both sides go to it
+
+Each side names the address:
+
+```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const app = {
+  name: "My app",
+  description: "",
+  url: "https://example.com",
+  icons: [],
+};
+const wallet = {
+  name: "My wallet",
+  description: "",
+  url: "https://example.org",
+  icons: [],
+};
+
+// No project id: this relay does not ask for one.
+const Mine = Relay.webSocket("ws://localhost:8787").pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
+
+const AppLive = WalletConnect.onRelay({
+  metadata: app,
+  chains: [mainnet],
+}).pipe(Layer.provide(Relay.acrossTabs(Mine)));
+
+const WalletLive = Wallet.onRelay({ metadata: wallet }).pipe(
+  Layer.provide(Mine),
+);
+```
+
+With the official SDK, it is the option `relayUrl: "ws://localhost:8787"`. The SDK wants a `projectId` all the same:
+32 zeros will do. `@walletconnect/universal-provider` 2.21.8 and `@reown/walletkit` 1.2.10 were tried on it, with the
+other half of this package and with each other. Later versions were not.
+
+### On a free port
+
+In a test, let the machine choose: `port: 0`. The server says which one it got.
+
+```ts
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { NodeHttpServer } from "@effect/platform-node";
+import { Effect, Layer } from "effect";
+import { HttpRouter } from "effect/http";
+import { RelayServer } from "@ethect/walletconnect/server";
+
+/** Serves a relay until the scope closes, and gives its address. */
+const serve = Effect.gen(function* () {
+  const server = createServer();
+  yield* Layer.build(
+    HttpRouter.serve(RelayServer.layer()).pipe(
+      Layer.provide(
+        NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" }),
+      ),
+    ),
+  );
+  return `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+```
+
+## Test it with no network
+
+Both sides run in one program over [`Relay.memory`](/walletconnect/relay/#memory).
+[`Wallet.unattended`](/walletconnect/wallet/#unattended) says yes to everything, which also gives an app a
+wallet for its tests.
+
+```ts
+import { Effect, Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Signer } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const metadata = {
+  name: "Test",
+  description: "",
+  url: "https://example.com",
+  icons: [],
+};
+
+const BothSides = Layer.mergeAll(
+  WalletConnect.onRelay({ metadata, chains: [anvil] }),
+  Wallet.onRelay({ metadata }),
+).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
+
+const test = Effect.gen(function* () {
+  yield* Effect.forkScoped(Wallet.unattended({ chains: [anvil] }));
+  const { uri, approval } = yield* WalletConnect.connect();
+  yield* Wallet.pair(uri);
+  const session = yield* approval;
+  return yield* Signer.signMessage("Hello").pipe(
+    Effect.provide(session.signer),
+  );
+}).pipe(Effect.scoped, Effect.provide(BothSides));
+```
+
+Still to provide: `Signer.privateKey(key)`, `Transport.chains([anvil])` and `FetchHttpClient.layer`. No node is
+needed to sign a message.

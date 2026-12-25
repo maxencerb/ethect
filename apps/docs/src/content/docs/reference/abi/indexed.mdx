@@ -7,7 +7,7 @@ Marks a field of an event as stored in a topic, which is what lets a filter matc
 
 ## Usage
 
-```ts {5,6}
+```ts
 import { Abi, Ev } from "@ethect/core";
 
 // event Transfer(address indexed from, address indexed to, uint256 value)
@@ -30,7 +30,7 @@ stores the hash of its value, and the value itself is not in the log.
 `Abi` knows which of its types those are, so you write the same thing. The field is then the
 hash, typed as hex.
 
-```ts {5-6,9-12}
+```ts
 import { Abi, Ev, type Hex } from "@ethect/core";
 
 // event Posted(string indexed topic, uint256[] indexed ids, string text)
@@ -57,7 +57,7 @@ A type of your own is a new type, and it no longer says that it is a
 [reference type](/reference/abi/#reference-types). For a type of your own built on a
 `string`, `bytes`, an array, a tuple or a struct, say `"hash"`.
 
-```ts {5-7,11}
+```ts
 import { Brand } from "effect";
 import { Abi, Ev } from "@ethect/core";
 
@@ -98,7 +98,7 @@ that can.
 
 The type of the field, as the contract declares it.
 
-```ts {4-5}
+```ts
 import { Abi } from "@ethect/core";
 
 const owner = Abi.indexed(Abi.address);
@@ -119,7 +119,7 @@ A type of your own built on one does.
 - **A type marked the wrong way is not a type.** A type of your own built on a `string`,
   marked without `"hash"`, is typed as its values, which no topic holds. `Abi.indexed` does
   not throw: every use of such a type fails with an
-  [`AbiError`](/reference/errors/abi-error/) that says how to mark it, and an event with such
+  [`AbiError`](/reference/abi/error/) that says how to mark it, and an event with such
   a field decodes no log. The same goes for `Abi.indexed(Abi.address, "hash")`.
 - **A filter takes what the topic holds.** For a field stored as its hash, that is the hash:
   hash the text yourself to match it.

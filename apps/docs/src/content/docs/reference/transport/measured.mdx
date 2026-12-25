@@ -14,7 +14,7 @@ What a transport pushes is measured by
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -61,7 +61,7 @@ And these, each where it applies:
 The spans go to Effect's `Tracer`, and the metrics to Effect's registry of metrics. Anything
 that exports those exports these: here the OTLP exporter of `effect/observability`.
 
-```ts {12-15,18}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Otlp } from "effect/observability";
@@ -94,7 +94,7 @@ const block = await Eth.blockNumber().pipe(
 [`Transport.metrics`](#metrics) holds the metrics as values. One series is one set of
 attributes:
 
-```ts {5-12}
+```ts
 import { Effect, Metric } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -117,7 +117,7 @@ of those that were answered is `ethect_transport_duration` with `outcome: "ok"`.
 Around one member of a [merged transport](/reference/transport/fallback/) it measures that
 node. Around the merged transport it measures each request of the program once.
 
-```ts {12-13,21}
+```ts
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -147,7 +147,7 @@ const whole = base.pipe(
 It measures what is under it. After a limit, the time includes the wait for a permit. Before
 it, the time is the node's alone.
 
-```ts {8,11}
+```ts
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -192,9 +192,9 @@ and its buckets double from 0.5 ms.
 
 - **It is asked for.** No transport records a metric by itself, and a program that does not
   name `Transport.measured` ships neither the metrics nor the wrap. Around `Transport.http` it
-  adds 6.4 kB to a minified bundle, 2.3 kB gzipped: 0.9 kB are
+  adds 6.4 kB to a minified bundle, 2.3 kB gzipped: 1.0 kB are
   [the wrap](/reference/transport/wrap/#behavior), and the rest is Effect's `Metric`. Around a
-  `Transport.fallback` it adds 6.1 kB, 2.3 kB gzipped.
+  `Transport.fallback` it adds 6.2 kB, 2.3 kB gzipped.
 - **It measures requests, and ships nothing of streams.** A program over HTTP that names it
   ships no code for subscriptions: those have
   [a wrap of their own](/reference/transport/measured-subscriptions/).

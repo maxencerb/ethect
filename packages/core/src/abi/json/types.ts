@@ -312,7 +312,7 @@ type Failures<Errs> = InstanceType<Extract<Errs[keyof Errs], Err.Any>>;
  *
  * A loose contract is the one of an ABI that is only known when the program runs: under any
  * name, a definition of any kind, whose function takes any arguments and returns `unknown`.
- * `Fn.is`, `Ev.is` and `Err.is` tell them apart.
+ * `Fn.isFn`, `Ev.isEv` and `Err.isErr` tell them apart.
  */
 export type FromJson<Json extends ReadonlyArray<unknown>> = number extends Json["length"]
   ? Readonly<

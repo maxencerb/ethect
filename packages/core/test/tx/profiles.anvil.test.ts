@@ -150,9 +150,7 @@ for (const { name, options, expected } of wallets) {
           yield* wallet.unlock;
           return [locked, yield* Tx.plan(calls)] as const;
         }).pipe(
-          Effect.provide(
-            Signer.wallet(wallet.provider, { capabilitiesRequestTimeout: "1 second" }),
-          ),
+          Effect.provide(Signer.wallet(wallet.provider, { capabilitiesTimeout: "1 second" })),
         );
 
         assert.deepStrictEqual(

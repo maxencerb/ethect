@@ -8,7 +8,7 @@ import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { arrived, between, bob, ether, funded, giving, key } from "./kit.ts";
+import { arrived, between, bob, ether, funded, giving, key, sentTo } from "./kit.ts";
 import { deploySimple, simple, type Version } from "./simple.ts";
 
 const usual = { "0.7": EntryPoint.v07, "0.8": EntryPoint.v08 };
@@ -56,7 +56,7 @@ anvil("An account of one's own, on each entry point", (it) => {
             Effect.flatMap((operation) => UserOperation.sign(account, operation)),
           );
         const first = yield* signed(0n);
-        const hash = yield* UserOperation.send(deployed.entryPoint, first);
+        const hash = yield* sentTo(deployed.entryPoint, first);
         const { chainId } = yield* Bundler.Bundler;
         assert.strictEqual(
           hash,

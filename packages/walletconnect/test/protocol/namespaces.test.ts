@@ -183,7 +183,11 @@ describe("what a wallet approves", () => {
     });
 
   it("is what it has, for an app that names nothing", () => {
-    const grant = Result.getOrThrow(agreed({}, {}, { accounts: [Address.makeUnsafe(bob)] }));
+    const twice = {
+      accounts: [Address.makeUnsafe(bob)],
+      methods: [...has.methods, ...has.methods],
+    };
+    const grant = Result.getOrThrow(agreed({}, {}, twice));
     assert.deepStrictEqual(grant, {
       accounts: [
         { address: Address.makeUnsafe(bob), chainId: 1 },

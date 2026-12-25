@@ -15,7 +15,7 @@ This follows the source of Safe\{Wallet}, and Safe's own SDK is run against
 you ship it.
 :::
 
-```ts {10-13}
+```ts
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -25,10 +25,10 @@ import { SafeApp, SafeQueue } from "@ethect/core/safe";
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   // the Safe, before the wallets of the browser
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   // what its owners were asked for
-  Layer.provideMerge(SafeQueue.layer()),
+  Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
 );
@@ -50,7 +50,7 @@ The transaction waits in the queue of the Safe, which Safe's service keeps.
 the same. This page pays salaries, one transaction for however many people.
 
 <Files>
-```tsx title="Payroll.tsx" {17-20,42,48-56}
+```tsx title="Payroll.tsx"
 import { useMemo, useState } from "react";
 import { Effect, Result, type Stream } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -133,7 +133,7 @@ const Progress = ({
   sentences: Stream.Stream<string, never, Services>;
 }) => <p>{useStream(sentences, "â€¦")}</p>;
 ```
-```ts title="payments.ts" {12,21,25-26}
+```ts title="payments.ts"
 import { Effect, Result, Schedule, Stream } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
@@ -179,6 +179,8 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
     }
     case "Confirmed":
       return "Signed. An owner has to execute it";
+    case "NonceUsed":
+      return "The Safe did something: looking whether it was this";
     // `status.hash` is the transaction: this one can be linked to
     case "Executed":
       return "Paid";
@@ -191,7 +193,7 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
   }
 };
 ```
-```tsx title="ethect.tsx" {6,11-13,46}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -202,9 +204,9 @@ import { SafeApp, SafeQueue } from "@ethect/core/safe";
 // The file of "Let the user pick a wallet", with the lines that are marked.
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
-  Layer.provideMerge(SafeQueue.layer()),
+  Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
 );
@@ -262,7 +264,7 @@ The states are the ones of [`Safe.Status`](/reference/safe/#safestatus). `Execut
 ## Open it in a Safe
 
 [`Connection.reconnect`](/reference/connection/connect/#reconnect) is the same line as for
-[any wallet around a page](/guides/inside-a-wallet/). The same build works everywhere:
+[any wallet around a page](/reference/wallets/#the-wallet-a-page-runs-in). The same build works everywhere:
 
 | The page is open in | `Connection.reconnect` |
 | --- | --- |
@@ -317,7 +319,7 @@ Measured on anvil 1.9.0 with a Safe 1.4.1 of one owner. Each further owner takes
 for a token that does more than USDC. Submit the parts one after the other: each is a transaction with
 a window of its own, and the owners sign and execute them in order.
 
-```ts {7}
+```ts
 import { Array, Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -353,7 +355,7 @@ Safe\{Wallet} writes the short name of the chain before an address: `eth:0x5afeâ
 address for [`Address.makeResult`](/reference/primitives/address/). Where people paste one, check the
 name and take it off:
 
-```ts {9-14}
+```ts
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
@@ -377,7 +379,7 @@ export const pasted = (text: string) => {
 that gives `SignerRejected`, yet the Safe keeps what was signed. Look for that signature first. When
 there is none, the answer takes 5 seconds: show that something is happening.
 
-```ts title="sign-in.ts" {9,13-15}
+```ts title="sign-in.ts"
 import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
@@ -407,7 +409,7 @@ export const signIn = (message: string) =>
 - **To sign in with Ethereum**, write the text with [`Siwe.make`](/reference/siwe/make/), and check
   it with [`Siwe.verify`](/reference/siwe/verify/) on your server, which takes the signature of a
   Safe. A nonce lasts 10 minutes there by default: give several owners
-  [a longer `lifetime`](/reference/siwe/nonces/#noncesinmemory).
+  [a longer `timeToLive`](/reference/siwe/nonces/#optionstimetolive-optional).
 - **A sign-in the user gives up in your page stays open in Safe\{Wallet}.** The next prompt fails
   with `SignerError`, and says to close that window first.
 - **Check any other message with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, which asks
@@ -419,9 +421,9 @@ To send from a Safe in your own page or a server, see [Send from a Safe](/guides
 
 [`TestSafe`](/reference/testing/test-safe/) plays Safe\{Wallet} around your app, on a local node,
 and the test plays the owners. Your app keeps its layers, with `page.layer` in place of
-`SafeApp.layer()`, and `page.queue` in place of `SafeQueue.layer()`.
+`SafeApp.layer()`, and `page.queue` in place of `SafeQueue.hosted()`.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import type { TestSafe } from "@ethect/core/testing";
@@ -451,7 +453,7 @@ only, and sends nothing to any other site.
 <Requests>
   <Phase when="the page opens">
     <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo" repeat="until it answers. In a browser that does not name the site around, the app goes on after 2 s">which Safe, which chain, which owners</Request>
-    <Request to="program" gives="`connected`">the state, with the Safe as the account</Request>
+    <Request to="program" gives="`Connected`">the state, with the Safe as the account</Request>
   </Phase>
   <Phase when="`Safe.waiting(safe)`">
     <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe</Request>

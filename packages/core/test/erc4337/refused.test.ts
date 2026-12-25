@@ -109,6 +109,13 @@ describe("UserOperation.Refused", () => {
     });
   }
 
+  it("reads AA10 where Rundler looks for the account itself, and names no code", () => {
+    const message = `precheck failed: sender ${sender} is an existing contract, but initCode is nonempty`;
+    const refusal = read(RpcError.fromWire({ code: -32000, message }), about);
+    assert.deepStrictEqual([refusal.reason._tag, refusal.code], ["Deployment", "AA10"]);
+    assert.include(refusal.message, `The account ${sender} is on Anvil already, or about to be`);
+  });
+
   it("reads every code of the entry point", () => {
     const codes: { readonly [reason in UserOperation.Reason["_tag"]]?: ReadonlyArray<string> } = {
       Deployment: ["AA10", "AA13", "AA14", "AA15", "AA20"],
@@ -188,7 +195,7 @@ describe("UserOperation.Refused", () => {
       const error = asSignerError(refusal);
       assert.isTrue(error instanceof Signer.Error);
       assert.deepStrictEqual(
-        [error._tag, error.message, UserOperation.refused(error)],
+        [error._tag, error.message, UserOperation.reasonOf(error)],
         ["SignerError", refusal.message, Option.some(refusal)],
       );
       const codec = Schema.toCodecJson(Err.schema(Signer.Error));
@@ -196,9 +203,9 @@ describe("UserOperation.Refused", () => {
         yield* Schema.encodeEffect(codec)(error),
       );
       assert.strictEqual(back.message, refusal.message);
-      assert.deepStrictEqual(UserOperation.refused(back), Option.none());
+      assert.deepStrictEqual(UserOperation.reasonOf(back), Option.none());
       assert.deepStrictEqual(
-        UserOperation.refused(new Signer.Error({ reason: { _tag: "Unknown" }, message: "no" })),
+        UserOperation.reasonOf(new Signer.Error({ reason: { _tag: "Unknown" }, message: "no" })),
         Option.none(),
       );
     }),

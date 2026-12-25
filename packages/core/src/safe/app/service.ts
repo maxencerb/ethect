@@ -4,13 +4,13 @@ import type { SafeAppError } from "../../internal/safeAppError.ts";
 /**
  * What is known of the page around.
  *
- * - `"asking"`: it did not say yet that it is a Safe. Where the browser names Safe{Wallet} as the
+ * - `Asking`: it did not say yet that it is a Safe. Where the browser names Safe{Wallet} as the
  *   page around, it stays so until the Safe answers, however long it takes.
- * - `"safe"`: it did.
- * - `"other"`: it is no Safe, or it did not say in 2 seconds, in a browser that does not name it.
- *   An answer that comes later still makes it `"safe"`.
+ * - `Safe`: it did.
+ * - `Outside`: it is no Safe, or it did not say in 2 seconds, in a browser that does not name it.
+ *   An answer that comes later still makes it `Safe`.
  */
-export type Around = "asking" | "safe" | "other";
+export type Around = { readonly _tag: "Asking" | "Safe" | "Outside" };
 
 /** The page around this one, when it is Safe{Wallet}: one listener and one handshake for all. */
 export class SafeApp extends Context.Service<

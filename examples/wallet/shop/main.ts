@@ -16,13 +16,12 @@ const App = Layer.merge(
     metadata: { name: "Flower shop", description: "", url: location.origin, icons: [] },
     chains: [chain],
   }).pipe(
-    Layer.provide(
-      Relay.acrossTabs(Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })),
-    ),
+    Layer.provide(Relay.acrossTabs(Relay.webSocket(VITE_RELAY_URL ?? "ws://localhost:8787"))),
   ),
   Transport.layer(chain),
 ).pipe(
-  Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
+  Layer.provide(Wallets.storage),
+  Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
 );
 const runtime = ManagedRuntime.make(App);
 

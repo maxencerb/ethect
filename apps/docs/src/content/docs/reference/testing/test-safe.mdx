@@ -27,12 +27,11 @@ import { TestSafe } from "@ethect/core/testing";
 The app keeps its layers, with `page.layer` in place of
 [`SafeApp.layer()`](/reference/safe/app/layer/). Here two owners have to sign.
 
-```ts title="payment.test.ts" collapse={1-23} {27-30,34,41-42}
+```ts title="payment.test.ts" collapse={1-18}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Block, Connection, Signer, Transport, Tx } from "@ethect/core";
+import { Block, Connection, Signer, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { SafeApp } from "@ethect/core/safe";
@@ -40,11 +39,7 @@ import { AnvilNode, TestSafe } from "@ethect/core/testing";
 
 // A fresh anvil per test, asked for new blocks every 10 ms.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 const quickly = Effect.provideService(Block.Interval, "10 millis");
 
@@ -85,7 +80,7 @@ The examples below leave the node and the layers out.
 
 `page.leaveNext` keeps the window open, so that a test can look at the page meanwhile.
 
-```ts {10,13}
+```ts
 import { Effect, Fiber } from "effect";
 import { Tx } from "@ethect/core";
 import type { Address } from "@ethect/core";
@@ -106,10 +101,10 @@ const paying = Effect.fn(function* (
 ### The next owner opens the app
 
 `page.as(bob)` is the same Safe in bob's browser, and `page.queue` is what Safe's service has of it:
-give it in place of [`SafeQueue.layer()`](/reference/safe/queue/). This is the test of a page that
+give it in place of [`SafeQueue.hosted()`](/reference/safe/queue/). This is the test of a page that
 shows [what waits for the owners](/guides/inside-a-safe/).
 
-```ts {15-18,23-25}
+```ts
 import { Effect, Layer } from "effect";
 import { Connection, Signer, Tx } from "@ethect/core";
 import type { Address } from "@ethect/core";
@@ -144,7 +139,7 @@ const handedOver = Effect.fn(function* (
 With no option, the first account of the node is the only owner. A transaction is executed as soon
 as it is submitted, and `Tx.send` gives its receipt.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 import { TestSafe } from "@ethect/core/testing";
@@ -164,8 +159,11 @@ Each of these is what a page has to show one day.
 | `page.refuseNext`, before a submit | `SignerRejected` |
 | `page.leaveNext`, before a submit | the window stays open, until `page.sign` or `page.close` |
 | `page.batchNext`, before a submit | nothing: the user chose "Add to batch", and the window closes without a word |
-| `page.reject(id)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxLost` |
+| `page.reject(id)`, then `Anvil.mine(10)` | [`Replaced`](/reference/safe/#safestatus), and `Tx.wait` fails with `TxLost` |
 | `page.fail(id)` | `Failed`, and `Tx.wait` fails with `TxLost` |
+| `page.lag`, then `page.execute(id)` | Safe's service calls it cancelled. The app looks at the node, and says `Executed` |
+| `page.lag`, then `page.reject(id)` | `NonceUsed`, until `page.catchUp` |
+| `page.goTo(other)`, then a submit | `SignerError` `Unauthorized`: the page is still of the first Safe |
 | `page.execute(id)`, when a call reverts | still `Confirmed`: a Safe can try again |
 | `TestSafe.make({ readOnly: true })` | [`SafeApp.info`](/reference/safe/app/info/) says so, and every submit is refused |
 | `page.layer`, provided again | the page is opened again: what waits is still there |
@@ -188,6 +186,9 @@ Each of these is what a page has to show one day.
 | `execute(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The last owner who signed executes a transaction. It gives the hash of the one that ran it, once that one is in a block. |
 | `fail(id)` | `Effect<Hash.Hash, TestSafe.Error>` | The same, and its calls revert while its nonce is used. |
 | `reject(id)` | `Effect<void, TestSafe.Error>` | The owners execute an empty transaction with its nonce. |
+| `goTo(other)` | `Effect<void>` | The user goes to the Safe of another `TestSafe`, and the app is not loaded again. `goTo(page)` is back. |
+| `lag` | `Effect<void>` | Safe's service is late: it calls what runs from now on cancelled, as the real one does until it has seen it. |
+| `catchUp` | `Effect<void>` | Safe's service has seen all that ran. |
 | `refuseNext` | `Effect<void>` | The user closes the next prompt. |
 | `leaveNext` | `Effect<void>` | The user leaves the next prompt open. |
 | `batchNext` | `Effect<void>` | The user chooses "Add to batch" for the next transaction. The calls are in no transaction of the Safe. |
@@ -271,6 +272,8 @@ signature is `"0x"`, once that transaction is executed.
   has. For any other owner, the contract says that they approved it on chain.
 - **The signature of a message is not the owners'.** The contract says that it is good, so
   [`Signature.verifyMessage`](/reference/signature/verify-message/) does too.
+- **It is quicker than the real page.** Safe's service sees an execution at once: `lag` makes it late.
+  It is never down, no owner deletes a transaction, and it always says the version of the Safe.
 - **It has one window, as the real page.** A prompt that comes while it is open closes the first
   and hears "Transaction was rejected" itself. With `SafeApp.wallets`
   that second prompt is [refused](/reference/safe/app/wallets/#the-window-of-safewallet) before it is sent.

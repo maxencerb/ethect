@@ -9,7 +9,8 @@
  * left out       a read on its way, a kept revert, at a block hash (Call.dehydrate only), a
  *                memory not shared by chain, Fn.firstOf, a value that does not encode back
  *                to itself, or whose encoding throws
- * an entry       <chain id>:<key>: { answer: the bytes as hex, until: expiresAt, if any }
+ * an entry       <chain id>:<key>: { answer: the bytes as hex, at: when its node was asked,
+ *                until: expiresAt, if any }
  * one key twice  a function and its twin by Fn.rules: the earlier end wins
  * ```
  */
@@ -18,7 +19,7 @@ import { encodeParameters } from "../../abi/codec/parameters.ts";
 import { decodeOutput, type Outputs, TypeId } from "../../contract/internal/function.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { Options } from "../read.ts";
-import { Caching, type Dehydrated, type Memory, type Note } from "./configuration.ts";
+import { ages, Caching, type Dehydrated, type Memory, type Note } from "./configuration.ts";
 
 /**
  * The bytes a value could have been decoded from, by its function's outputs: as its types
@@ -71,13 +72,19 @@ const put = (
     }
   });
   if (answer === undefined) return;
+  const at = ages.get(fiber)?.at;
   const where = `${memory.chainId}:${key}`;
   const before = into[where];
   if (
     before === undefined ||
     (expiresAt !== undefined && (before.until === undefined || expiresAt < before.until))
   )
-    into[where] = expiresAt === undefined ? { answer } : { answer, until: expiresAt };
+    into[where] = {
+      answer,
+      // none for an answer the program set
+      ...(at !== undefined && { at }),
+      ...(expiresAt !== undefined && { until: expiresAt }),
+    };
 };
 
 /**
@@ -87,24 +94,24 @@ const put = (
  * on a server, what every request read. Send it for what every visitor may see, the tokens'
  * metadata or what a build read, and `Call.recorded` for one visitor's render.
  *
- * Each entry holds its answer encoded back to bytes, as hex, so a bigint never travels: the
- * bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its
- * first. An answer is sent only when those bytes decode back to it with its function: a browser
- * decodes an entry with whatever definition reads its key, so both sides read with the same
- * definitions. Each entry holds when the answer ends, in the clock's milliseconds, absent for
- * never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
+ * Each entry holds its answer encoded back to bytes, as hex, so a bigint never travels: the bytes
+ * the contract answered, except through an `Abi.oneOf` read by a type that is not its first. An
+ * answer is sent only when those bytes decode back to it with its function: a browser decodes an
+ * entry with whatever definition reads its key, so both sides read with the same definitions. Each
+ * entry holds when its node was asked and when the answer ends, in the clock's milliseconds, the
+ * end absent for never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
  *
  * Left out: an answer at a block hash, as a store leaves it (`Call.recorded` gives those), a kept
  * revert, a read on its way, an answer under `Call.caching({ shared: false })` or of a transport
  * given for no chain or for a `local` chain as anvil, the answers of `Fn.firstOf`, an entry
  * hydrated that no read took yet, and a value that does not come back the same: one whose encoding
  * throws, as a one-way `Abi.map`'s, or one an `Abi.oneOf` holds that its first type does not
- * encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a
+ * encode, as a number in `Abi.oneOf([Abi.string, Abi.uint256])`. The same is by `Equal.equals`: a
  * value holding a function made at each decode, or compared by reference (`Equal.byReference`), is
  * never sent. A function the program keeps out of the store, `Call.rule(fn, { store: false })`, is
- * in it. What is sent is what the memories hold, and a memory holds 1,000 answers of its function
- * by default: a build reading the symbols of 2,000 tokens sends 1,000 of them, unless `capacity` is
- * raised, by `Call.caching`, `Call.rule` or the definition's `cache`. Where there is no `WeakRef`,
+ * in it. What is sent is what the memories hold: 10,000 answers for the metadata of `Erc20`, 1,000
+ * for a function whose rule names no `capacity`. A build that reads more sends the last ones,
+ * unless `Call.rule` raises it. Where there is no `WeakRef`,
  * no memory is walked: it gives nothing. It never fails, and never dies for a value.
  *
  * ```ts

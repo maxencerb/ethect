@@ -79,7 +79,7 @@ anvil("guides/nonces", (it) => {
     Effect.gen(function* () {
       const to = yield* recipient;
       const Bot = Signer.privateKey(keyOf(alice), {
-        nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+        nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
       });
       const receipts = yield* Effect.forEach(
         Array.from({ length: 20 }, () => ({ to, value: 1n })),
@@ -155,10 +155,8 @@ anvil("guides/nonces", (it) => {
       const node = yield* AnvilNode.AnvilNode;
       // A process has a transport of its own, and so a counter of its own for the account.
       const other = yield* Layer.build(
-        Transport.layer(local.pipe(Transport.http(node.httpUrl))).pipe(
-          Layer.provide(FetchHttpClient.layer),
-        ),
-      );
+        Transport.layer(local.pipe(Transport.http(node.httpUrl))),
+      ).pipe(Effect.provide(FetchHttpClient.layer));
       yield* Chain.automine(false);
       // Both have their nonce before either transaction reaches the node, as two processes
       // that start together do: the bytes are held until both are signed.

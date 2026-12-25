@@ -10,7 +10,7 @@ Asks the connected wallet to show a token in its list
 
 ## Usage
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Address, Connection } from "@ethect/core";
 
@@ -33,7 +33,7 @@ const showUsdc = Connection.watchAsset({
 Read the symbol and the decimals from the contract. MetaMask refuses a token whose request does
 not say the same as its contract.
 
-```ts {6-13}
+```ts
 import { Effect } from "effect";
 import { type Address, Connection, Erc20 } from "@ethect/core";
 
@@ -55,7 +55,7 @@ const showShares = (vault: Address.Address) =>
 Most wallets look for the token on the chain they are on. Ask for that chain first. Rabby looks on
 every chain it knows.
 
-```ts {9-10}
+```ts
 import { Effect } from "effect";
 import { Address, Connection } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -105,7 +105,7 @@ The token to show.
   `Connection.disconnect`. Interrupt it, or add `Effect.timeout`: the wallet may still show its
   window.
 - **The connection does not change.** The state is the same before and after.
-- **It waits for a reconnection.** While the state is `reconnecting` and
+- **It waits for a reconnection.** While the state is `Reconnecting` and
   [`reconnect`](/reference/connection/connect/#reconnect) runs, it waits for it to end.
 
 ### What each wallet does

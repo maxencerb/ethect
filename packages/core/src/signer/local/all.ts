@@ -1,4 +1,5 @@
 import { Context, Effect, identity, Layer, Option } from "effect";
+import { asking, own } from "../../internal/limit.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
 import { Authorizer, type Both, Digests, Sender, Signer } from "../service.ts";
@@ -73,7 +74,11 @@ const joined = (built: ReadonlyArray<Both>): Both => {
       accounts: senders.accounts,
       capabilities: (account, chainId) =>
         senders.ask(account, (sender) => sender.capabilities(account, chainId)),
-      submit: (request) => senders.ask(request.from, (sender) => sender.submit(request)),
+      signsHere: (account) =>
+        senders.ask(account, (sender) => sender.signsHere?.(account) ?? Effect.succeed(false)),
+      submit: own((request) =>
+        senders.ask(request.from, (sender) => asking(sender, "submit", request)),
+      ),
       replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
       signTransaction: (account, call, fields) =>
@@ -124,7 +129,7 @@ type Built<L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>> = La
  * are an `Authorizer`, so are they together, for the accounts of those. So for `Digests`.
  */
 export const all = <const L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>>(
-  ...signers: L
+  signers: L,
 ): Layer.Layer<
   Signer | Sender | Extract<Layer.Success<L[number]>, Authorizer | Digests>,
   Layer.Error<L[number]>,

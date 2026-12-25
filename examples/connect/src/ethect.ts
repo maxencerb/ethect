@@ -17,7 +17,7 @@ const on = DEV ? anvil : mainnet;
 export const chain = url ? on.pipe(Transport.http(url)) : on;
 
 /** Reads from the node of the chain. */
-const Network = Transport.layer(chain).pipe(Layer.provideMerge(FetchHttpClient.layer));
+const Network = Transport.layer(chain);
 
 /** What Coinbase Wallet and a phone show of this page. */
 const app = {
@@ -36,24 +36,22 @@ const Remote = Layer.mergeAll(
   CoinbaseWallet.layer(DEV ? { ...app, url: `${location.origin}/stand-ins/popup.html` } : app),
   DEV
     ? WalletConnect.onRelay(app).pipe(
-        Layer.provide(
-          Relay.acrossTabs(Relay.webSocket({ url: `ws://${location.host}/__stand-ins/relay` })),
-        ),
+        Layer.provide(Relay.acrossTabs(Relay.webSocket(`ws://${location.host}/__stand-ins/relay`))),
       )
     : WalletConnect.layer({
         ...app,
         projectId: import.meta.env["VITE_REOWN_PROJECT_ID"] as string,
       }),
-).pipe(Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal]));
+).pipe(Layer.provide(Wallets.storage));
 
 /** Every wallet, in the order the page lists them. */
-const Every = Wallets.all(
+const Every = Wallets.all([
   SafeApp.wallets, // the Safe around the page
   Wallets.browser, // the extensions, or the app the page is open in
   CoinbaseWallet.wallets, // a passkey, in a popup
   WalletConnect.wallets, // a phone
   DEV ? localKey() : Wallets.of([]), // an account of the local node
-);
+]);
 
 /** The page has all of these, and signs with the wallet that is connected, also after a reload. */
 const App = Signer.connected().pipe(
@@ -61,6 +59,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Every),
   Layer.provideMerge(Remote),
   Layer.provideMerge(Network),
+  Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
 );
 export type Services = Layer.Success<typeof App>;
 

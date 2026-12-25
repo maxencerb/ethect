@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 Declare a struct of EIP-712 typed data once. The compiler checks each message you sign, and the
 same struct encodes the argument of the contract that checks the signature.
 
-```ts {4-9,18-26}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
@@ -56,7 +56,7 @@ Typed data that comes as JSON, from a server or another app, goes to
 `name` is the name the contract has for the struct. `fields` are its fields, in the same order:
 the order is part of the hash. Each is a [type of `Abi`](/reference/abi/), or another struct.
 
-```ts {11-12}
+```ts
 import { Abi, TypedData } from "@ethect/core";
 
 const Item = TypedData.make("Item", {
@@ -80,7 +80,7 @@ to sign. `Order.name` is the name of the struct.
 It is a type of `Abi` too: the message you signed is what
 [`Abi.encode`](/reference/abi/encode/) and a function take.
 
-```ts {9,18-22}
+```ts
 import { Effect } from "effect";
 import { Abi, Fn, Signer, TypedData, type Address } from "@ethect/core";
 

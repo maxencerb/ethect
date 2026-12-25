@@ -8,11 +8,9 @@ const PAUSE = 700;
 
 /** One question, and its two buttons. The title is ours: what the app wrote is in a box that says so. */
 export function QuestionView({
-  more,
   question: { answer, app, request, words },
 }: {
   readonly question: Question;
-  readonly more: number;
 }) {
   const [isReady, setReady] = useState(false);
   useEffect(() => {
@@ -59,7 +57,6 @@ export function QuestionView({
           </button>
         )}
       </div>
-      {more > 0 && <p>{more} more after this one</p>}
     </section>
   );
 }

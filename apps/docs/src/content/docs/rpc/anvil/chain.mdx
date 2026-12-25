@@ -25,7 +25,7 @@ holds.
 
 Sets the chain id of the node.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -43,7 +43,7 @@ const chainId = Effect.gen(function* () {
 
 Sets the address that receives block rewards: the `miner` of the blocks to come.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -66,14 +66,14 @@ const coinbase = Effect.gen(function* () {
 
 Sets the gas limit of the blocks to come.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
 const gasLimit = Effect.gen(function* () {
   yield* Anvil.setBlockGasLimit(20_000_000n);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.gasLimit; // 20000000n
 });
 ```
@@ -87,7 +87,7 @@ const gasLimit = Effect.gen(function* () {
 Sets the lowest gas price the node accepts, in wei. It is a setting of chains without a base
 fee, and anvil refuses it once EIP-1559 is active, which it is by default.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -109,14 +109,14 @@ const outcome = Anvil.setMinGasPrice(1n).pipe(
 
 Sets the base fee of the next block, in wei.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
 const baseFee = Effect.gen(function* () {
   yield* Anvil.setNextBlockBaseFeePerGas(2_000_000_000n);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.baseFeePerGas; // 2000000000n
 });
 ```
@@ -131,7 +131,7 @@ const baseFee = Effect.gen(function* () {
 
 Sets the `prevRandao` of the next block, which a block carries in its `mixHash` field.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -139,7 +139,7 @@ const randao = Effect.gen(function* () {
   const prevRandao = `0x${"01".padStart(64, "0")}` as const;
   yield* Anvil.setNextBlockPrevRandao(prevRandao);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.mixHash;
   // "0x0000000000000000000000000000000000000000000000000000000000000001"
 });
@@ -153,7 +153,7 @@ const randao = Effect.gen(function* () {
 
 Sets the parent beacon block root of the next block.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -161,7 +161,7 @@ const root = Effect.gen(function* () {
   const parentBeaconBlockRoot = `0x${"02".padStart(64, "0")}` as const;
   yield* Anvil.setNextBlockParentBeaconBlockRoot(parentBeaconBlockRoot);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.parentBeaconBlockRoot;
   // "0x0000000000000000000000000000000000000000000000000000000000000002"
 });

@@ -13,7 +13,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import type { Known } from "../../tx/declared.ts";
 import type { Unsure } from "../../tx/errors.ts";
 import * as Revert from "../Revert.ts";
-import { hold } from "./asked.ts";
+import { amongCalls, callsBeside, hold } from "./asked.ts";
 import type { Any } from "./call.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
@@ -116,16 +116,19 @@ export const decode = (
 
 /**
  * A revert a reader gave, read with the errors of its function. One nothing reads keeps its
- * `cause`, and is a new one all the same: each reader says of which call its own is.
+ * `cause` and the multicall it came from, and is a new one all the same: each reader says of which
+ * call its own is.
  */
 export const read = (
   errors: ReadonlyArray<new (value: any) => unknown>,
   revert: Revert.Unknown,
 ): unknown => {
   const error = decode(errors, revert.data);
-  return error instanceof Revert.Unknown && revert.cause !== undefined
-    ? new Revert.Unknown({ selector: error.selector, data: error.data, cause: revert.cause })
-    : error;
+  if (!(error instanceof Revert.Unknown)) return error;
+  const { selector, data } = error;
+  const { cause } = revert;
+  const mine = cause === undefined ? error : new Revert.Unknown({ selector, data, cause });
+  return amongCalls(mine, callsBeside(revert));
 };
 
 /**
@@ -141,7 +144,7 @@ export const dataOf = (
     return Result.fail(new AbiError({ message }));
   }
   return Result.map(Fields.encode(fields, error), (body) =>
-    Hex.concat(selector, Hex.fromBytes(body)),
+    Hex.concat([selector, Hex.fromBytes(body)]),
   );
 };
 

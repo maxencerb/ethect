@@ -120,8 +120,8 @@ const Recorded = Layer.unwrap(
       mainnet.pipe(yield* anvilAt(ethereum)),
       base.pipe(replayed(read<Answers>("base"))),
       optimism.pipe(replayed(read<Answers>("optimism"))),
-    ]).pipe(Layer.provide(FetchHttpClient.layer));
-    return Layer.merge(chains, as(alice));
+    ]);
+    return Layer.merge(chains, as(alice)).pipe(Layer.provide(FetchHttpClient.layer));
   }),
 );
 
@@ -135,10 +135,8 @@ const Local = Layer.unwrap(
       [anvilAt(ethereum), anvilAt(onBase, "--network", "optimism")],
       { concurrency: "unbounded" },
     );
-    const chains = Transport.chains([mainnet.pipe(l1), base.pipe(l2)]).pipe(
-      Layer.provide(FetchHttpClient.layer),
-    );
-    return Layer.merge(chains, as(alice));
+    const chains = Transport.chains([mainnet.pipe(l1), base.pipe(l2)]);
+    return Layer.merge(chains, as(alice)).pipe(Layer.provide(FetchHttpClient.layer));
   }),
 );
 

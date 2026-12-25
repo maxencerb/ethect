@@ -19,7 +19,8 @@ import { accounts } from "../crypto/keys.ts";
 import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { page } from "../harness/browser.ts";
 import { deploy } from "../harness/deploy.ts";
-import { between, bob, funded, giving, hurried, key, setup } from "../erc4337/kit.ts";
+import { jump } from "../harness/hurry.ts";
+import { between, bob, funded, giving, key, setup } from "../erc4337/kit.ts";
 import { type Asked, guide, paid, type Post, served, USDC, usdc, World } from "./gasless.ts";
 
 // The programs of `guides/smart-accounts`, taken from the page: from an empty page to the deposit.
@@ -381,7 +382,7 @@ it.live("what a person is told: done, what is wrong, or that nobody knows", () =
       (request) => (method, params) =>
         method === "eth_getUserOperationByHash" ? Effect.succeed(null) : request(method, params),
     );
-    const lost = yield* hurried(said).pipe(Effect.provide(Mine), forgetting, Effect.provide(Lost));
+    const lost = yield* jump(said).pipe(Effect.provide(Mine), forgetting, Effect.provide(Lost));
     assert.strictEqual(lost, "This may still go through. Look at your balance first.");
     assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
   }).pipe(Effect.scoped, Effect.provide(World)),

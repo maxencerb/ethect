@@ -9,7 +9,7 @@ import {
   type TransportError,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Context, Effect, type Layer, type Scope, Semaphore, Stream } from "effect";
+import { Context, Effect, Layer, Schedule, type Scope, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
@@ -20,17 +20,24 @@ type Pushing = Transport.Transport | Transport.Subscriptions;
 const http = Transport.http("http://localhost:8545");
 const batched = Transport.http("http://localhost:8545", { batch: { maxSize: 10 } });
 const webSocket = Transport.webSocket("ws://localhost:8545");
-const httpFromEnv = Transport.httpFromEnv("RPC_URL", { batch: { maxSize: 10 } });
-const webSocketFromEnv = Transport.webSocketFromEnv("RPC_WS_URL");
+expectType<
+  Same<
+    ReturnType<typeof Transport.webSocket>,
+    Transport.Connector<Socket.WebSocketConstructor, Transport.Transport | Transport.Subscriptions>
+  >
+>();
+Transport.webSocket(new URL("wss://node.example/ws"));
 const ipc = Transport.ipc();
+const httpFromEnv = Transport.httpFromEnv("RPC_URL", { headers: { "x-api-key": "key" } });
+const webSocketFromEnv = Transport.webSocketFromEnv("RPC_URL");
 declare const provider: Eip1193.Provider;
 const wallet = Transport.eip1193(provider);
 
-// each is the way to reach a node, for the chain it is piped into
+// each is the way to reach a node, for the chain it is piped into, and asks for what it reaches
+// it with: the client and the constructor are the ones of Effect, and a program gives them
 expectType<Same<typeof http, Transport.Connector<HttpClient.HttpClient>>>();
 expectType<Same<typeof batched, typeof http>>();
 expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
-// a URL read from the environment changes nothing of it
 expectType<Same<typeof httpFromEnv, typeof http>>();
 expectType<Same<typeof webSocketFromEnv, typeof webSocket>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
@@ -105,10 +112,28 @@ expectType<
 >();
 const calls = Transport.fallback([http, batched], { cooldown: "10 seconds" });
 expectType<Same<typeof calls, typeof http>>();
-Transport.fallback([http, own], { when: (error) => error._tag === "TransportError" });
-Transport.fallback([http, own], { when: Transport.isNodeFailure, cooldown: 0 });
+Transport.fallback([http, own], { while: (error) => error._tag === "TransportError" });
+Transport.fallback([http, own], { while: Transport.isNodeFailure, cooldown: 0 });
+
+// `when` was the word for `while`: it is refused where a type of options lets any other field by
+const no = () => false;
+const once = { when: no, schedule: Schedule.recurs(1) };
+const early = { when: no, cooldown: 0 };
+// @ts-expect-error `Retries` has no `when`
+Layer.succeed(Transport.Retries, once);
+// @ts-expect-error nor around a program
+Effect.void.pipe(Effect.provideService(Transport.Retries, once));
+// @ts-expect-error nor as what an effect gives
+Layer.effect(Transport.Retries)(Effect.succeed(once));
+// @ts-expect-error `fallback` has none
+Transport.fallback([http, own], early);
+// @ts-expect-error nor has `weighted`
+Transport.weighted([http, own], early);
 expectType<
-  Same<Parameters<Transport.When>[0], RpcError.RpcError | TransportError.TransportError>
+  Same<
+    Parameters<typeof Transport.isNodeFailure>[0],
+    RpcError.RpcError | TransportError.TransportError
+  >
 >();
 // @ts-expect-error a member is a transport for a chain to come, and no layer
 Transport.fallback([http, pushing]);
@@ -121,7 +146,7 @@ expectType<Same<typeof shared, Transport.Connector<HttpClient.HttpClient | "Mine
 // @ts-expect-error each member comes with its weight
 Transport.weighted([http, own]);
 
-const routed = Transport.custom([http, webSocket, wallet], (request, members) => {
+const routed = Transport.routed([http, webSocket, wallet], (request, members) => {
   // the request as it goes, and one member for each transport of the list
   expectType<Same<typeof request, Transport.Request>>();
   expectType<
@@ -147,13 +172,13 @@ const nested = Transport.fallback([shared, routed]);
 expectType<
   Same<
     typeof nested,
-    Transport.Connector<HttpClient.HttpClient | "Mine" | Socket.WebSocketConstructor, Pushing>
+    Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor | "Mine", Pushing>
   >
 >();
 expectType<
   Same<
     ReturnType<typeof Transport.layer<ReturnType<typeof nested>>>,
-    Of<Pushing, HttpClient.HttpClient | "Mine" | Socket.WebSocketConstructor>
+    Of<Pushing, HttpClient.HttpClient | Socket.WebSocketConstructor | "Mine">
   >
 >();
 expectType<
@@ -274,7 +299,7 @@ expectType<
   Same<
     typeof around.member,
     Transport.Connector<
-      Socket.WebSocketConstructor | Audit | Budget | HttpClient.HttpClient,
+      HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget,
       Pushing
     >
   >
@@ -308,7 +333,7 @@ Transport.fallback([http, logged]);
 // @ts-expect-error nor a wrap of subscriptions
 Transport.fallback([http, streamed]);
 // @ts-expect-error nor one of the library
-Transport.custom([http, Transport.measured], (request, members) => members[0].request(request));
+Transport.routed([http, Transport.measured], (request, members) => members[0].request(request));
 Transport.weighted([
   [http, 3],
   // @ts-expect-error nor with a weight

@@ -1,11 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Latch, Layer, Redacted, Scope } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Layer,
+  Redacted,
+  Scope,
+  Stream,
+} from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
 import { store } from "../harness/app.ts";
 import { drowsy } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
+import * as Page from "../harness/page.ts";
 
 const topic = "0a".repeat(32);
 const other = "0b".repeat(32);
@@ -18,9 +30,14 @@ const message = (text: string, more: Partial<Relay.Outgoing> = {}): Relay.Outgoi
   ...more,
 });
 
-/** Lets the other fibers run until `condition` holds. */
+/** Lets the other fibers run until `condition` holds. Nothing here takes ten thousand turns. */
 const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+  Effect.gen(function* () {
+    for (let turn = 0; !condition(); turn++) {
+      if (turn === 10_000) return assert.fail(`It never came to be: ${condition.toString()}`);
+      yield* Effect.yieldNow;
+    }
+  });
 
 /** Lets everything that waits for no clock happen. */
 const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
@@ -30,13 +47,16 @@ const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow
 /** A client of the relay, with an identity of its own unless a store is given. */
 const client = (
   live: LiveRelay.LiveRelay,
-  options: Partial<Relay.Options> & { readonly store?: KeyValueStore.KeyValueStore } = {},
+  options: Relay.Options & {
+    readonly url?: string | URL | Redacted.Redacted<string>;
+    readonly store?: KeyValueStore.KeyValueStore;
+  } = {},
 ) =>
   Effect.gen(function* () {
-    const { store: given, ...rest } = options;
+    const { store: given, url = "wss://relay.example.com", ...rest } = options;
     const kept = given ?? (yield* store);
     const context = yield* Layer.build(
-      Relay.webSocket({ url: "wss://relay.example.com", projectId: "abc", ...rest }).pipe(
+      Relay.webSocket(url, { projectId: "abc", ...rest }).pipe(
         Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
       ),
     );
@@ -50,31 +70,6 @@ const listening = (relay: Relay.Relay["Service"], name = topic) =>
     yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
     return heard;
   });
-
-/** The page a program is in, for one that has none: it is in front, or not, and has a network. */
-const visible = (state: "visible" | "hidden") =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const network = new EventTarget();
-      const page = Object.assign(new EventTarget(), {
-        state,
-        online: () => network.dispatchEvent(new Event("online")),
-      });
-      Object.defineProperty(page, "visibilityState", { get: () => page.state });
-      Object.assign(globalThis, {
-        document: page,
-        addEventListener: network.addEventListener.bind(network),
-        removeEventListener: network.removeEventListener.bind(network),
-      });
-      return page;
-    }),
-    () =>
-      Effect.sync(() => {
-        for (const name of ["document", "addEventListener", "removeEventListener"]) {
-          Reflect.deleteProperty(globalThis, name);
-        }
-      }),
-  );
 
 describe("a relay over a WebSocket", () => {
   it.effect("opens no socket before it has something to listen to or to say", () =>
@@ -98,7 +93,9 @@ describe("a relay over a WebSocket", () => {
     () =>
       Effect.gen(function* () {
         const live = yield* LiveRelay.make;
-        const relay = yield* client(live, { url: "wss://relay.example.com/v2?region=eu" });
+        const relay = yield* client(live, {
+          url: new URL("wss://relay.example.com/v2?region=eu"),
+        });
         yield* relay.publish(message("one"));
         const [url] = live.dialed;
         assert.strictEqual(url!.searchParams.get("projectId"), "abc");
@@ -236,6 +233,93 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
+  for (const where of ["over a socket", "in this process"]) {
+    it.effect(`${where} is asked for what it kept, and is done once that was read`, () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* where === "over a socket"
+          ? client(live)
+          : Effect.map(Layer.build(Relay.memory), (context) => Context.get(context, Relay.Relay));
+        const sender = where === "over a socket" ? yield* client(live) : relay;
+        yield* sender.publish(message("the end"));
+        const gate = yield* Latch.make(false);
+        const read: Array<string> = [];
+        yield* relay.subscribe(topic, ({ message }) =>
+          Effect.map(gate.await, () => void read.push(message)),
+        );
+        const asking = yield* Effect.forkChild(relay.refresh(topic));
+        yield* settled;
+        assert.isUndefined(asking.pollUnsafe());
+        yield* gate.open;
+        yield* Fiber.join(asking);
+        assert.deepStrictEqual(read, ["the end"]);
+      }),
+    );
+  }
+
+  describe("asked for what it kept", () => {
+    /** Follows a topic, and asks for its messages while `during` holds. */
+    const asking = (live: LiveRelay.LiveRelay, relay: Relay.Relay["Service"]) =>
+      Effect.gen(function* () {
+        const before = live.asked("irn_subscribe").length;
+        const fiber = yield* Effect.forkChild(relay.refresh(topic));
+        yield* until(() => live.asked("irn_subscribe").length > before);
+        yield* settled;
+        assert.isUndefined(fiber.pollUnsafe());
+        return Fiber.join(fiber);
+      });
+
+    it.effect(
+      "is done when nobody listens to the topic any more: the relay never followed it",
+      () =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const relay = yield* client(live);
+          const leaving = yield* Scope.make();
+          live.unanswered.add("irn_subscribe");
+          yield* Effect.forkChild(Scope.provide(listening(relay), leaving));
+          yield* until(() => live.asked("irn_subscribe").length === 1);
+          live.unanswered.clear();
+          const asked = yield* asking(live, relay);
+          yield* Scope.close(leaving, Exit.void);
+          yield* asked;
+        }),
+    );
+
+    it.effect("is done when who had to read a message left", () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        const leaving = yield* Scope.make();
+        yield* (yield* client(live)).publish(message("one"));
+        yield* Scope.provide(
+          relay.subscribe(topic, () => Effect.never),
+          leaving,
+        );
+        const asked = yield* asking(live, relay);
+        yield* Scope.close(leaving, Exit.void);
+        yield* asked;
+      }),
+    );
+
+    it.effect("on a socket that is new waits until the relay follows the topic there", () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        yield* listening(relay);
+        yield* TestClock.adjust("10 seconds");
+        live.unanswered.add("irn_subscribe");
+        live.drop();
+        yield* until(() => live.dialed.length === 2 && live.asked("irn_subscribe").length === 2);
+        live.unanswered.clear();
+        const asked = yield* asking(live, relay);
+        live.drop();
+        yield* TestClock.adjust("5 seconds");
+        yield* asked;
+      }),
+    );
+  });
+
   it.effect("that is closed says so to who waits, and to every call after", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
@@ -289,18 +373,69 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
-  it.effect("sends nothing more for a topic that is left, and forgets what still comes", () =>
+  it.effect("leaves what comes for a topic that is left to who listens to it later", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
       const one = yield* client(live);
       const two = yield* client(live);
-      yield* listening(two, other);
-      const scope = yield* Scope.make();
-      const heard = yield* Scope.provide(listening(two), scope);
-      yield* Scope.close(scope, Exit.void);
+      // the only topic: the relay is not told that it is left, since the socket closes in a second
+      const heard = yield* Effect.scoped(listening(two));
       yield* one.publish(message("one"));
-      yield* until(() => live.unread(topic) === 0);
-      assert.deepStrictEqual(heard, []);
+      yield* settled;
+      assert.deepStrictEqual([heard, live.asked("irn_unsubscribe")], [[], []]);
+      assert.strictEqual(live.unread(topic), 1);
+      // on the same socket: a part of a page that is closed and opened again
+      const again = yield* listening(two);
+      yield* until(() => again.length === 1 && live.unread(topic) === 0);
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("tells the relay that a topic is left, when it listens to others", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* listening(relay, other);
+      yield* Effect.scoped(listening(relay));
+      yield* until(() => live.asked("irn_unsubscribe").length === 1);
+      assert.strictEqual(live.asked("irn_unsubscribe")[0]?.params.topic, topic);
+    }),
+  );
+
+  for (const requestTimeout of ["120", 0, Number.NaN, -1, "0 seconds"] as const) {
+    it.effect(
+      `with a \`requestTimeout\` of ${requestTimeout} fails each call, and opens nothing`,
+      () =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const relay = yield* client(live, { requestTimeout: requestTimeout as "1 minute" });
+          for (const asked of [
+            relay.publish(message("one")),
+            relay.refresh(topic),
+            Effect.scoped(listening(relay)),
+          ]) {
+            const error = yield* Effect.flip(asked);
+            assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+            assert.include(error.message, "`requestTimeout` is a duration above zero");
+          }
+          assert.lengthOf(live.dialed, 0);
+        }),
+    );
+  }
+
+  it.effect("goes on after a reader that died", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const heard: Array<string> = [];
+      yield* (yield* client(live)).subscribe(topic, ({ message }) =>
+        message === "one"
+          ? Effect.die(new Error("a fault of the program"))
+          : Effect.sync(() => void heard.push(message)),
+      );
+      const one = yield* client(live);
+      yield* one.publish(message("one"));
+      yield* one.publish(message("two"));
+      yield* until(() => heard.length === 1);
     }),
   );
 });
@@ -339,6 +474,26 @@ describe("a socket that is lost", () => {
     }),
   );
 
+  it.effect("sends no message once its time is over, though it is back", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unreachable = true;
+      const relay = yield* client(live);
+      const publishing = yield* Effect.forkChild(
+        Effect.flip(relay.publish(message("pay", { until: LiveRelay.START + 10_000 }))),
+      );
+      yield* TestClock.adjust("9 seconds");
+      assert.isUndefined(publishing.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(publishing);
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.include(error.message, "Nothing was sent");
+      live.unreachable = false;
+      yield* TestClock.adjust("20 seconds");
+      assert.lengthOf(live.asked("irn_publish"), 0);
+    }),
+  );
+
   it.effect("is tried again after longer and longer, five seconds at most", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
@@ -357,6 +512,21 @@ describe("a socket that is lost", () => {
       assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "relay.example.com cannot be reached");
       assert.include(error.message, "Nothing was sent");
+    }),
+  );
+
+  it.effect("that neither opens nor fails is given up after ten seconds", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.hanging = true;
+      const publishing = yield* Effect.forkChild((yield* client(live)).publish(message("one")));
+      yield* until(() => live.dialed.length === 1);
+      live.hanging = false;
+      yield* TestClock.adjust("9 seconds");
+      assert.strictEqual(live.dialed.length, 1);
+      yield* TestClock.adjust("1 second");
+      yield* until(() => live.dialed.length === 2);
+      yield* Fiber.join(publishing);
     }),
   );
 
@@ -386,6 +556,34 @@ describe("a socket that is lost", () => {
       }
       assert.strictEqual(live.dialed.length, 1);
       assert.isAtMost(live.frames.length, 12);
+    }),
+  );
+});
+
+describe("a relay that closes a socket it had served", () => {
+  /** A client that listens, and what it hears. Its socket has lasted when it is closed. */
+  const closed = (code: number, reason?: string) =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const heard = yield* listening(yield* client(live));
+      yield* TestClock.adjust("10 seconds");
+      live.drop(code, reason);
+      yield* until(() => live.sockets.size === 0);
+      yield* until(() => live.sockets.size === 1);
+      yield* (yield* client(live)).publish(message("one"));
+      yield* until(() => heard.length === 1);
+      return live;
+    });
+
+  for (const code of [1000, 1001, 1006, 1011, 1013, 4010]) {
+    it.effect(`with ${code} is called again at once`, () => closed(code));
+  }
+
+  it.effect("because the token ran out is called again at once, with a new one", () =>
+    Effect.gen(function* () {
+      const live = yield* closed(3000, "JWT validation error: JWT Token is expired");
+      const tokens = live.dialed.map(({ searchParams }) => searchParams.get("auth"));
+      assert.strictEqual(new Set(tokens).size, tokens.length);
     }),
   );
 });
@@ -523,10 +721,37 @@ describe("a machine that was away", () => {
     ),
   );
 
+  it.effect(
+    "whose clock is set back an hour opens a new socket: how old the last word is, nobody knows",
+    () =>
+      drowsy((sleep) =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const page = yield* client(live);
+          const heard = yield* listening(page);
+          const phone = yield* client(live);
+          yield* TestClock.adjust("6 seconds");
+          // a time server sets the clock, and then the socket dies with nothing to say so
+          sleep(-3_600_000);
+          yield* TestClock.adjust("5 seconds");
+          yield* settled;
+          live.lose(yield* page.id);
+          live.away.clear();
+          yield* phone.publish(message("one", { ttl: 900 }));
+          for (let round = 0; round < 12; round++) {
+            yield* TestClock.adjust("5 seconds");
+            yield* settled;
+          }
+          assert.deepStrictEqual(heard, ["one"]);
+        }),
+      ),
+  );
+
   it.effect("asks first when it is a page that is not in front, whose timers are always late", () =>
     drowsy((sleep) =>
       Effect.gen(function* () {
-        const page = yield* visible("hidden");
+        const page = yield* Page.install;
+        page.state = "hidden";
         const live = yield* LiveRelay.make;
         yield* listening(yield* client(live));
         yield* TestClock.adjust("6 seconds");
@@ -537,19 +762,79 @@ describe("a machine that was away", () => {
         assert.strictEqual(live.dialed.length, 1);
         // in front again a little later: nothing was late, and the socket stays
         page.state = "visible";
-        page.dispatchEvent(new Event("visibilitychange"));
+        page.dispatch("visibilitychange");
         yield* settled;
         assert.strictEqual(live.dialed.length, 1);
         sleep(60_000);
-        page.dispatchEvent(new Event("visibilitychange"));
+        page.dispatch("visibilitychange");
         yield* until(() => live.dialed.length === 2);
+      }),
+    ),
+  );
+
+  it.effect("does not send a message whose time was over meanwhile", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        yield* listening(relay, other);
+        yield* TestClock.adjust("6 seconds");
+        live.unanswered.add("irn_publish");
+        // one went out, and the other found no relay
+        const out = yield* Effect.forkChild(Effect.flip(relay.publish(message("out"))));
+        yield* until(() => live.asked("irn_publish").length === 1);
+        live.unreachable = true;
+        live.drop();
+        yield* until(() => live.sockets.size === 0);
+        const never = yield* Effect.forkChild(Effect.flip(relay.publish(message("never"))));
+        yield* settled;
+        live.unanswered.clear();
+        live.unreachable = false;
+        sleep(3_600_000);
+        yield* TestClock.adjust("5 seconds");
+        yield* settled;
+        assert.strictEqual(live.asked("irn_publish").length, 1);
+        assert.strictEqual((yield* Fiber.join(out)).reason._tag, "Unconfirmed");
+        assert.strictEqual((yield* Fiber.join(never)).reason._tag, "Unreachable");
+      }),
+    ),
+  );
+
+  it.effect("opens no socket in a page that is stopped, until it goes on", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const page = yield* Page.install;
+      const relay = yield* client(live);
+      yield* listening(relay);
+      yield* TestClock.adjust("10 seconds");
+      page.dispatch("freeze");
+      yield* TestClock.adjust("10 seconds");
+      yield* settled;
+      assert.deepStrictEqual([live.dialed.length, live.sockets.size], [1, 0]);
+      page.dispatch("resume");
+      yield* until(() => live.sockets.size === 1);
+    }),
+  );
+
+  it.effect("tries at once when it is awake, after a relay that refused it", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const page = yield* Page.install;
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        live.refusal = "JWT validation error: JWT Token is not yet valid";
+        yield* Effect.flip(listening(relay));
+        live.refusal = undefined;
+        sleep(3_600_000);
+        page.dispatch("visibilitychange");
+        yield* until(() => live.sockets.size === 1);
       }),
     ),
   );
 
   it.effect("tries at once when the network is back", () =>
     Effect.gen(function* () {
-      const page = yield* visible("visible");
+      const page = yield* Page.install;
       const live = yield* LiveRelay.make;
       live.unreachable = true;
       const relay = yield* client(live);
@@ -559,8 +844,126 @@ describe("a machine that was away", () => {
         yield* settled;
       }
       live.unreachable = false;
-      page.online();
+      page.dispatch("online");
       yield* Fiber.join(publishing);
+    }),
+  );
+});
+
+describe("the state of the connection", () => {
+  /** Every state a relay says, without the words of its errors. */
+  const watching = (relay: Relay.Relay["Service"]) =>
+    Effect.gen(function* () {
+      const seen: Array<string | readonly [string, number, string]> = [];
+      yield* relay.changes.pipe(
+        Stream.runForEach((state) =>
+          Effect.sync(
+            () =>
+              void seen.push(
+                state._tag === "Away"
+                  ? [
+                      state._tag,
+                      DateTime.toEpochMillis(state.since) - LiveRelay.START,
+                      state.error.reason._tag,
+                    ]
+                  : state._tag,
+              ),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+      yield* settled;
+      return seen;
+    });
+
+  it.effect("says that it is lost, since when, and that it is back", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const seen = yield* watching(relay);
+      const page = yield* Scope.make();
+      yield* listening(relay).pipe(Scope.provide(page));
+      yield* TestClock.adjust("10 seconds");
+      // one that is replaced at once was never away
+      live.drop();
+      yield* until(() => live.sockets.size === 0);
+      yield* until(() => live.sockets.size === 1);
+      yield* TestClock.adjust("10 seconds");
+      yield* settled;
+      assert.deepStrictEqual(seen.splice(0), [
+        "Idle",
+        "Connecting",
+        "Connected",
+        "Connecting",
+        "Connected",
+      ]);
+      live.unreachable = true;
+      live.drop();
+      for (let second = 0; second < 30; second++) {
+        yield* settled;
+        yield* TestClock.adjust("1 second");
+      }
+      // many attempts failed since, and it is one time away
+      assert.deepStrictEqual(seen.splice(0), ["Connecting", ["Away", 20_000, "Unreachable"]]);
+      // who looks now is told at once
+      assert.deepStrictEqual(yield* watching(relay), [["Away", 20_000, "Unreachable"]]);
+      live.unreachable = false;
+      yield* TestClock.adjust("5 seconds");
+      yield* settled;
+      yield* Scope.close(page, Exit.void);
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+      assert.deepStrictEqual(seen, ["Connected", "Idle"]);
+    }),
+  );
+
+  it.effect("is `Away` as soon as the browser says that the network is gone", () =>
+    Effect.gen(function* () {
+      const page = yield* Page.install;
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* listening(relay);
+      yield* TestClock.adjust("10 seconds");
+      const seen = yield* watching(relay);
+      live.unreachable = true;
+      page.dispatch("offline");
+      yield* settled;
+      assert.deepStrictEqual(seen, ["Connected", "Connecting", ["Away", 10_000, "Unreachable"]]);
+    }),
+  );
+
+  it.effect("is never `Connected` to a relay that refuses the program, and says why", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.refusal = "Project not found";
+      const relay = yield* client(live);
+      const seen = yield* watching(relay);
+      yield* Effect.flip(listening(relay));
+      yield* settled;
+      assert.deepStrictEqual(seen, ["Idle", "Connecting", ["Away", 0, "ProjectId"]]);
+    }),
+  );
+
+  it.effect("ends when the relay is closed, whichever it is, though it was never used", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const own = Relay.webSocket("wss://relay.example.com").pipe(
+        Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(yield* store)]),
+      );
+      for (const [layer, first] of [
+        [own, "Idle"],
+        [Relay.acrossTabs(own), "Idle"],
+        [Relay.memory, "Connected"],
+      ] as const) {
+        const page = yield* Scope.make();
+        const { changes } = Context.get(yield* Layer.buildWithScope(layer, page), Relay.Relay);
+        const seen = yield* Effect.forkChild(Stream.runCollect(changes));
+        yield* settled;
+        yield* Scope.close(page, Exit.void);
+        assert.deepStrictEqual(yield* Fiber.join(seen), [{ _tag: first }]);
+        // and so does one that is asked for later
+        yield* Stream.runDrain(changes);
+      }
     }),
   );
 });
@@ -627,6 +1030,59 @@ describe("a relay that refuses", () => {
       }),
     );
   }
+
+  for (const isFirst of [true, false]) {
+    it.effect(
+      `a call that was given up says nothing of one that was made ${isFirst ? "after" : "before"} it`,
+      () =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const relay = yield* client(live);
+          yield* relay.publish(message("hello"));
+          // the relay answers late, and does not say which call it refuses when it was the last one
+          const answers: Array<() => void> = [];
+          const [socket] = live.sockets;
+          const say = socket!.say.bind(socket!);
+          socket!.say = (frame) => {
+            const isLost = !isFirst && "error" in frame;
+            answers.push(() => say({ ...frame, ...(isLost ? { id: 0 } : {}) }));
+          };
+          const pay = Effect.forkChild(relay.publish(message("pay")));
+          const before = isFirst ? undefined : yield* pay;
+          yield* until(() => answers.length === (isFirst ? 0 : 1));
+          live.saying.set("irn_publish", { error: { code: -32000, message: "Too many" } });
+          const cancelled = yield* Effect.forkChild(relay.publish(message("one")));
+          yield* until(() => answers.length === (isFirst ? 1 : 2));
+          yield* Fiber.interrupt(cancelled);
+          live.saying.clear();
+          const paying = before ?? (yield* pay);
+          yield* until(() => answers.length === 2);
+          for (const answer of isFirst ? answers : answers.toReversed()) {
+            answer();
+            yield* settled;
+          }
+          yield* Fiber.join(paying);
+        }),
+    );
+  }
+
+  it.effect("an error of no call is of the one that waits, when it has the id 0", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* relay.publish(message("hello"));
+      live.unanswered.add("irn_publish");
+      const paying = yield* Effect.forkChild(relay.publish(message("pay")));
+      yield* until(() => live.asked("irn_publish").length === 2);
+      const [socket] = live.sockets;
+      const error = { code: -32000, message: "Too many" };
+      socket!.say({ id: 1234, jsonrpc: "2.0", error });
+      yield* settled;
+      assert.isUndefined(paying.pollUnsafe());
+      socket!.say({ id: 0, jsonrpc: "2.0", error });
+      assert.strictEqual((yield* Effect.flip(Fiber.join(paying))).reason._tag, "Refused");
+    }),
+  );
 
   it.effect("a call says which one, and why", () =>
     Effect.gen(function* () {

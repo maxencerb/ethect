@@ -1,5 +1,5 @@
 /**
- * The Schemas of the errors of encoding, of reverts, of signers, of delegation, of chains, of ENS
+ * The Schemas of the errors of encoding, of events, of reverts, of signers, of delegation, of chains, of ENS
  * and of Safe: built the first time one is asked for, then kept. Each is its own definition, so a
  * program ships the ones it reaches and none of the custom errors' machinery. Those of a request
  * are in `errors/schemas.ts`, those of a send in `tx/schemas.ts`.
@@ -7,9 +7,10 @@
  * Written, an error is its tag and its fields; read back, it is an instance of its class, so
  * `instanceof`, its message and `catchTag` work on both sides.
  */
-import { Schema } from "effect";
+import { Cause, Schema, SchemaGetter } from "effect";
 import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
+import { EvReplaced } from "../../events/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { bare, codecError, rpcError, transportError } from "../../errors/schemas.ts";
@@ -25,6 +26,10 @@ import * as Revert from "../Revert.ts";
 
 export const abiError = once<typeof AbiError>(() =>
   ofClass(AbiError, "AbiError", { message: Schema.String }),
+);
+
+export const evReplaced = once<typeof EvReplaced>(() =>
+  ofClass(EvReplaced, "EvReplaced", { message: Schema.String }),
 );
 
 export const revertReason = once<typeof Revert.Reason>(() =>
@@ -44,6 +49,24 @@ export const revertUnknown = once<typeof Revert.Unknown>(() =>
     cause: Schema.optionalKey(Schema.Union([rpcError(), transportError()])),
   }),
 );
+
+/** What `onSigned` failed with: any value, which a wire carries as it carries a defect. */
+const unknownError = () =>
+  Schema.instanceOf(Cause.UnknownError).pipe(
+    Schema.encodeTo(
+      Schema.TaggedStruct("UnknownError", { message: Schema.String, cause: Schema.Defect() }),
+      {
+        decode: SchemaGetter.transform(
+          ({ cause, message }) => new Cause.UnknownError(cause, message),
+        ),
+        encode: SchemaGetter.transform(({ cause, message }) => ({
+          _tag: "UnknownError" as const,
+          message,
+          cause,
+        })),
+      },
+    ),
+  );
 
 export const signerError = once<typeof SignerError>(() =>
   ofClass(SignerError, "SignerError", {
@@ -65,22 +88,32 @@ export const signerError = once<typeof SignerError>(() =>
         "ReplacementUnderpriced",
         "RequestPending",
         "Unsupported",
+        "TimedOut",
       ]),
     ]),
     message: Schema.String,
-    cause: Schema.optionalKey(Schema.Union([rpcError(), codecError(), safeQueueError()])),
+    cause: Schema.optionalKey(
+      Schema.Union([rpcError(), codecError(), safeQueueError(), unknownError()]),
+    ),
   }),
 );
 
 export const signerRejected = once<typeof SignerRejected>(() =>
   ofClass(SignerRejected, "SignerRejected", {
+    chainId: Schema.optionalKey(Schema.Number),
     message: Schema.String,
   }),
 );
 
 export const delegationSkipped = once<typeof DelegationSkipped>(() =>
   ofClass(DelegationSkipped, "DelegationSkipped", {
-    reason: bare<DelegationSkipped["reason"]["_tag"]>(["Chain", "Nonce", "Code", "Signature"]),
+    reason: bare<DelegationSkipped["reason"]["_tag"]>([
+      "Chain",
+      "Nonce",
+      "Code",
+      "Delegate",
+      "Signature",
+    ]),
     authority: Schema.optionalKey(Address.wireSchema),
     message: Schema.String,
   }),
@@ -148,6 +181,7 @@ export const safeQueueError = once<typeof SafeQueueError>(() =>
   ofClass(SafeQueueError, "SafeQueueError", {
     reason: Schema.Union([
       Schema.TaggedStruct("RateLimited", { retryAt: absent(Schema.DateTimeUtcFromString) }),
+      Schema.TaggedStruct("LogsMissing", { executions: Schema.Number }),
       bare<SafeQueueError["reason"]["_tag"]>([
         "Unauthorized",
         "NotFound",

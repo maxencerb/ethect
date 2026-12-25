@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 The contract of an OP Stack chain that says what a transaction costs beside its gas. Its
 address is the same on every chain, so you do not pass one.
 
-```ts {10-14}
+```ts
 import { type Hex, Address, Call, Erc20, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { GasPriceOracle } from "@ethect/core/op-stack";
@@ -53,7 +53,7 @@ an address.
 
 A read fails with [`Call.Error`](/reference/call/#what-a-read-fails-with). On a chain that is not
 of the OP Stack there is no contract at the address, and what comes back is not a number:
-[`AbiError`](/reference/errors/abi-error/).
+[`AbiError`](/reference/abi/error/).
 
 ## Under the hood
 

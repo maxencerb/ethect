@@ -12,7 +12,7 @@ does.
 can: see [A button with steps](/guides/transaction-button/).
 
 <Files>
-```ts title="deposit.ts" {11-17}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { Script } from "./script";
@@ -35,7 +35,7 @@ const program = Effect.gen(function* () {
 
 const hash = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {9}
+```ts title="script.ts"
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
@@ -95,7 +95,7 @@ fails with `Tx.Unsupported`.
 
 ### Stop
 
-```ts title="stop.ts" {5}
+```ts title="stop.ts"
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 import { Script } from "./script";
@@ -120,9 +120,9 @@ three lines.
 A script that pays people signs the batch, writes the bytes down, and only then sends them. Whatever
 stops it, the next run sends the same bytes, and they can be mined once.
 
-```ts title="payroll.ts" {13-17,25-26,32}
+```ts title="payroll.ts"
 import { Effect } from "effect";
-import { Call, Delegation, Err, Signer, Tx } from "@ethect/core";
+import { Call, Delegation, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
@@ -149,16 +149,14 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
       // once it is mined: the wait says which
       Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
     );
-    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), {
-      errors: Err.of(calls),
-    });
+    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { calls });
     return receipt;
   });
 ```
 
 - **What `sign` gives is text and numbers**: `JSON.stringify` writes it, to a file or a row.
 - **`Tx.delegate` takes the place of any other contract** the account has. Ask
-  [`Delegation.of`](/reference/delegation/of/) first when the account is in a wallet too.
+  [`Delegation.get`](/reference/delegation/get/) first when the account is in a wallet too.
 - **The wait sends nothing again.** A node can forget a transaction: the wait then ends in a
   [`TxLost`](/reference/tx/failures/#txlost), and `settle` is run again.
 - **Read the warning when the wait ends in `TxLost`.** It says why the node did not take the
@@ -174,16 +172,16 @@ For one call, with a table and a lock, see
 A call to an account without code is a success that does nothing. That happens to a batch when a
 [`Delegation.revoke`](/reference/delegation/set/#revoke) of the same key is mined just before it.
 
-Look at what moved when it matters. Each token payment has a
-[`Transfer` log](/reference/ev/decode/) in the receipt. Ether leaves none: there,
-`Delegation.of(me).pipe(Call.block(receipt.blockNumber))` says what the account ran at the end of that
-block. Any other answer than your contract is a doubt.
+`Tx.wait` sees it and fails with a `TxReverted`: none of the calls ran, and they can be signed again.
+Arbitrum, Monad and zkSync count gas in another way: there it is a success. Look at what moved then:
+each token payment has a [`Transfer` log](/reference/ev/decode/) in the receipt. Ether leaves none, and
+[`Delegation.get`](/reference/delegation/get/#at-a-block) at the block of the receipt tells.
 
 ## When a call reverts
 
 None of the calls happens, and you get the error of the one that failed.
 
-```ts {30,35-37}
+```ts
 import { Effect } from "effect";
 import {
   Abi,
@@ -233,7 +231,7 @@ An account with no ether can still delegate. It signs, and your server sends the
 pays the gas.
 
 <Files>
-```ts title="account.ts" {7-9}
+```ts title="account.ts"
 import { Effect, Schema } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
@@ -248,36 +246,43 @@ export const body = Effect.gen(function* () {
   )(authorization);
 });
 ```
-```ts title="server.ts" {13-15,17,19-22}
+```ts title="server.ts"
 import { Data, Effect, Schema } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
 
-class NotOurContract extends Data.TaggedError("NotOurContract")<{}> {}
+class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
 
 const Json = Schema.fromJsonString(Authorization.schema);
+
+/** What you paid for: the account that signed, and its nonce. */
+const paid = new Set<string>();
 
 export const sponsor = (body: string) =>
   Effect.gen(function* () {
     const authorization = yield* Schema.decodeEffect(Json)(body);
-    // Whoever signs chooses the contract: pay for the one you know.
-    if (authorization.address !== Delegation.simple7702.address) {
-      return yield* new NotOurContract();
-    }
-    // Who signed, and that the signature is still good.
-    const account = yield* Delegation.check(authorization);
+    // Who signed, that it is still good, and for the contract you pay for.
+    const account = yield* Delegation.check(authorization, {
+      delegate: Delegation.simple7702.address,
+    });
+    // The same request may come many times before the first is mined.
+    const key = `${account} ${authorization.nonce}`;
+    if (paid.has(key)) return yield* new AlreadyPaid();
+    paid.add(key);
     // An empty transaction: it only carries the signature.
     yield* Tx.send(
       { to: Address.zero },
       { fields: { authorizationList: [authorization] } },
-    );
-    return yield* Delegation.of(account);
+    ).pipe(Effect.tapError(() => Effect.sync(() => paid.delete(key))));
+    return yield* Delegation.get(account);
   });
 ```
 </Files>
 
 The chain ignores a signature that is no longer good, and mines the transaction all the same.
-`check` finds that before you pay, and `Delegation.of` says whether it worked.
+`check` finds that before you pay, and `Delegation.get` says whether it worked.
+
+With several servers, keep `paid` in your database, where the key is unique.
 
 **You pay for the delegation, not for what the account does next.** It still needs ether to send
 its own batches.
@@ -286,7 +291,7 @@ its own batches.
 
 A fresh anvil has no contract, so a batch is refused there. Put the contract at its address first:
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { type Call, Delegation, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
@@ -352,7 +357,7 @@ On a test chain, the approval and the deposit used this much gas:
   `simple7702`, with a second key that has a limit per day.
 - [`Delegation`](/reference/delegation/): every function, and the contracts it knows.
 - [`Delegation.set`](/reference/delegation/set/#set), [`Tx.delegate`](/reference/tx/options/#delegate)
-  and [`Delegation.of`](/reference/delegation/of/): delegate by hand, and read what an account runs.
+  and [`Delegation.get`](/reference/delegation/get/): delegate by hand, and read what an account runs.
 - [How nonces are managed](/guides/nonces/#an-account-that-delegates): what a delegated account
   can send at once.
 - [Gasless deposits and passkeys](/guides/smart-accounts/#keep-the-address-of-a-key): the same

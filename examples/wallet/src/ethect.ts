@@ -28,8 +28,8 @@ const metadata = {
 /** What apps reach the wallet through: a relay on this machine, or the one all apps are on. */
 const Apps = DEV
   ? Wallet.onRelay({ metadata }).pipe(
-      Layer.provide(
-        Relay.acrossTabs(Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })),
+      Layer.provideMerge(
+        Relay.acrossTabs(Relay.webSocket(VITE_RELAY_URL ?? "ws://localhost:8787")),
       ),
     )
   : Wallet.layer({ metadata, projectId: VITE_REOWN_PROJECT_ID ?? "" });
@@ -39,9 +39,8 @@ const layer = (key: Redacted.Redacted<string>) =>
   Layer.mergeAll(Apps, Signer.privateKey(key), Transport.chains(chains)).pipe(
     Layer.provide([
       Wallets.storage, // where the sessions are, and what was asked and is not answered
-      Socket.layerWebSocketConstructorGlobal,
-      FetchHttpClient.layer,
     ]),
+    Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
   );
 export type Services = Layer.Success<ReturnType<typeof layer>>;
 

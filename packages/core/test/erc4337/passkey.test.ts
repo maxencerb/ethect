@@ -140,6 +140,34 @@ describe("Passkey.browser", () => {
     }).pipe(Effect.provide(Passkey.browser)),
   );
 
+  it.effect("asks which one of them all a person who comes back has", () =>
+    Effect.gen(function* () {
+      const asked: Array<PublicKeyCredentialRequestOptions> = [];
+      browser({
+        get: (options) => {
+          asked.push(options);
+          return made(signed(options, true));
+        },
+      });
+      assert.deepStrictEqual(yield* Passkey.pick(), { id: "AQID" });
+      const rpId = "example.com";
+      assert.deepStrictEqual(yield* Passkey.pick({ rpId }), { id: "AQID", rpId });
+      assert.deepStrictEqual(
+        asked.map(({ rpId, allowCredentials, userVerification }) => [
+          rpId,
+          allowCredentials,
+          userVerification,
+        ]),
+        [
+          [undefined, undefined, "required"],
+          [rpId, undefined, "required"],
+        ],
+      );
+      // nobody can have it sign something they chose
+      assert.notDeepEqual(asked[0]!.challenge, asked[1]!.challenge);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+
   it.effect("tells a person who said no from a browser that cannot", () =>
     Effect.gen(function* () {
       const no = Object.assign(new Error("The operation either timed out or was not allowed."), {
@@ -154,6 +182,7 @@ describe("Passkey.browser", () => {
       const said = [
         yield* failure(Passkey.create({ name: "Jane" })),
         yield* failure(sign(one, challenge)),
+        yield* failure(Passkey.pick()),
       ];
       browser({ get: throwing(new TypeError("The rpId is not of this domain")) });
       said.push(yield* failure(sign(one, challenge)));
@@ -166,6 +195,7 @@ describe("Passkey.browser", () => {
       assert.deepStrictEqual(said, [
         ["SignerRejected", "No passkey was made: the person canceled, or took too long"],
         ["SignerRejected", "No passkey was used: the person canceled, or took too long"],
+        ["SignerRejected", "No passkey was picked: the person canceled, or took too long"],
         ["SignerError", "No passkey was used: The rpId is not of this domain"],
         ["SignerError", "The passkey answered with bytes that are no signature"],
         ["SignerError", "There are no passkeys here: they need a browser, and a page over HTTPS"],
@@ -205,7 +235,7 @@ describe("The dialog of the browser", () => {
 describe("Passkey", () => {
   it.effect("a credential is stored as JSON, and read back", () =>
     Effect.gen(function* () {
-      const codec = Schema.fromJsonString(Passkey.credentialSchema);
+      const codec = Schema.fromJsonString(Passkey.Credential);
       for (const credential of [
         { id: "AQID", publicKey },
         { id: "AQID", publicKey, rpId: "example.com" },
@@ -232,6 +262,38 @@ describe("Passkey", () => {
     }
   });
 
+  it.effect("of a test: the last one made for the domain is picked, unless they say no", () =>
+    Effect.gen(function* () {
+      const asked: Array<string | undefined> = [];
+      let isWilling = true;
+      const Person = TestPasskey.layer({
+        origin: "https://app.other.org",
+        approve: ({ kind, credential }) => {
+          if (kind !== "pick") return true;
+          asked.push(credential?.id);
+          return isWilling;
+        },
+      });
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* failure(Passkey.pick()), [
+          "SignerRejected",
+          "There is no passkey to pick",
+        ]);
+        yield* Passkey.create({ name: "Jane" });
+        const mine = yield* Passkey.create({ name: "Jane" });
+        const { publicKey: _, ...above } = yield* Passkey.create({
+          name: "Jane",
+          rpId: "other.org",
+        });
+        assert.deepStrictEqual(yield* Passkey.pick(), { id: mine.id });
+        assert.deepStrictEqual(yield* Passkey.pick({ rpId: "other.org" }), above);
+        isWilling = false;
+        assert.strictEqual((yield* failure(Passkey.pick()))[0], "SignerRejected");
+        assert.deepStrictEqual(asked, [mine.id, above.id, mine.id]);
+      }).pipe(Effect.provide(Person));
+    }),
+  );
+
   it.effect("of a test: refused when the person of the test says so", () =>
     Effect.gen(function* () {
       const credential = yield* Passkey.create({ name: "Jane" });
@@ -246,5 +308,44 @@ describe("Passkey", () => {
         "This TestPasskey never made the passkey AQID",
       ]);
     }).pipe(Effect.provide(TestPasskey.layer({ approve: ({ kind }) => kind === "create" }))),
+  );
+
+  it.effect("refuses the domain of another page, as a browser does", () =>
+    Effect.gen(function* () {
+      const passkeys = yield* Passkey.Passkey;
+      const create = (rpId: string) => passkeys.create({ name: "Ada", rpId });
+      // the page is on app.example.com: its own domain and the one above are its own
+      const above = yield* create("example.com");
+      yield* create("app.example.com");
+      yield* passkeys.sign(above, `0x${"11".repeat(32)}`);
+      for (const rpId of [
+        "example.org",
+        "ample.com",
+        "other.example.com",
+        "a.app.example.com",
+        "com",
+      ]) {
+        const refused = yield* Effect.all([
+          Effect.flip(create(rpId)),
+          Effect.flip(passkeys.pick({ rpId })),
+          Effect.flip(passkeys.sign({ ...above, rpId }, `0x${"11".repeat(32)}`)),
+        ]);
+        for (const { _tag, message } of refused) {
+          assert.strictEqual(_tag, "SignerError");
+          assert.include(message, `The page at app.example.com has no passkeys of ${rpId}`);
+        }
+      }
+      // an app that stores the id and the key, and forgets the domain
+      const { rpId: _, ...stored } = above;
+      for (const asked of [stored, { ...stored, rpId: "app.example.com" }]) {
+        const refused = yield* Effect.flip(passkeys.sign(asked, `0x${"11".repeat(32)}`));
+        assert.strictEqual(refused._tag, "SignerRejected");
+        assert.include(
+          refused.message,
+          "No passkey was used: the person canceled, or took too long",
+        );
+        assert.include(refused.message, "This one is of example.com");
+      }
+    }).pipe(Effect.provide(TestPasskey.layer({ origin: "https://app.example.com" }))),
   );
 });

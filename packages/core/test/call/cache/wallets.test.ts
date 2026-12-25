@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cache, Effect, Layer, type Scope } from "effect";
+import { Cache, Effect, Fiber, Layer, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { type Address, Call, Eip1193, Erc20, Transport } from "../../../src/index.ts";
 import { TestWallet } from "../../../src/testing.ts";
 import { callsOf } from "../aggregates.ts";
@@ -50,7 +51,7 @@ const ten = chain(10, { contracts: multicall3(0n) });
 
 describe("a wallet given for no chain keeps nothing by a rule", () => {
   it.effect(
-    "Eip1193.layer: a rule of its definition, of the program or of a minute keeps nothing; reads on their way are shared",
+    "Eip1193.layer: a rule of its definition, of the program or of a minute keeps nothing, and no read is shared on its way",
     () =>
       Effect.gen(function* () {
         const current = { node: answering(18) };
@@ -71,11 +72,11 @@ describe("a wallet given for no chain keeps nothing by a rule", () => {
         yield* twice(balance).pipe(Effect.provide(minutes), Effect.provide(Eip1193.layer(wallet)));
         assert.strictEqual(ran(current.node), 6);
 
-        // two at once are one call, with a reader that merges nothing
+        // two at once are two calls, with a reader that merges nothing
         yield* together(decimals).pipe(Effect.provide(direct));
-        assert.strictEqual(ran(current.node), 7);
-        yield* together(balance).pipe(Effect.provide(minutes), Effect.provide(direct));
         assert.strictEqual(ran(current.node), 8);
+        yield* together(balance).pipe(Effect.provide(minutes), Effect.provide(direct));
+        assert.strictEqual(ran(current.node), 10);
       }).pipe(Effect.scoped),
   );
 
@@ -86,10 +87,13 @@ describe("a wallet given for no chain keeps nothing by a rule", () => {
       // one transport for both: the memory is the transport's
       yield* Effect.gen(function* () {
         const cache = yield* Call.cacheOf(Erc20.decimals);
-        yield* Cache.set(cache, yield* Call.keyOf(decimals), 6);
+        const key = yield* Call.cacheKey(decimals);
+        yield* Cache.set(cache, key, 6);
         assert.strictEqual(yield* decimals, 18);
+        // nor does what the program asks of it: the rule of the definition is "Infinity"
+        yield* twice(Cache.get(cache, key));
       }).pipe(Effect.provide(Eip1193.layer(wallet)));
-      assert.strictEqual(ran(current.node), 1);
+      assert.strictEqual(ran(current.node), 3);
     }).pipe(Effect.scoped),
   );
 
@@ -122,6 +126,28 @@ describe("a wallet given for no chain keeps nothing by a rule", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "its user moves it while a read is on its way: the same read after it asks the chain it is on now",
+    () =>
+      Effect.gen(function* () {
+        const one = FakeNode.make({
+          contract: () => FakeNode.word(6),
+          before: (method) => (method === "eth_call" ? Effect.sleep("2 seconds") : Effect.void),
+        });
+        const current = { node: one };
+        const wallet = yield* walletOver(current);
+        yield* Effect.gen(function* () {
+          const before = yield* Effect.forkChild(decimals);
+          yield* TestClock.adjust("1 second");
+          current.node = answering(18);
+          const after = yield* Effect.forkChild(decimals);
+          yield* TestClock.adjust("1 second");
+          assert.strictEqual(yield* Fiber.join(before), 6);
+          assert.strictEqual(yield* Fiber.join(after), 18);
+        }).pipe(Effect.provide(Layer.merge(Eip1193.bare(wallet), Call.direct)));
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("given to a chain, it keeps as any transport of that chain: shared or not", () =>
     Effect.gen(function* () {
       // a memory of its own for each: the program's registry holds what chain 10 kept
@@ -147,7 +173,7 @@ describe("a wallet given for no chain keeps nothing by a rule", () => {
           (w: Eip1193.Provider) => ten.pipe(Transport.weighted([[Transport.eip1193(w), 1]])),
           (w: Eip1193.Provider) =>
             ten.pipe(
-              Transport.custom([Transport.eip1193(w)], (request, [only]) => only.request(request)),
+              Transport.routed([Transport.eip1193(w)], (request, [only]) => only.request(request)),
             ),
         ];
         const counts: Array<number> = [];

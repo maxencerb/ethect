@@ -10,8 +10,9 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {14-17,22}
+```ts
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -24,10 +25,9 @@ const metadata = {
 };
 
 // A relay of your own, in place of the one of `WalletConnect.layer`.
-const MyRelay = Relay.webSocket({
-  url: "wss://relay.example.com",
+const MyRelay = Relay.webSocket("wss://relay.example.com", {
   requestTimeout: "10 seconds",
-});
+}).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const WalletConnectLive = WalletConnect.onRelay({
   metadata,
@@ -38,31 +38,35 @@ const WalletConnectLive = WalletConnect.onRelay({
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Relay.reown(options)`](#reown) | layer | Reown's relay, the one every existing wallet is on. |
-| [`Relay.webSocket(options)`](#websocket) | layer | Any other relay that speaks the same protocol. |
+| [`Relay.webSocket(url, options?)`](#websocket) | layer | Any other relay that speaks the same protocol. |
 | [`Relay.memory`](#memory) | layer | A relay in this process. |
 | [`Relay.acrossTabs(relay)`](#acrosstabs) | function | One socket for all the tabs of an app. |
+| [`Relay.changes`](#changes) | stream | Where the connection stands: connected, or away, and since when. |
+| [`Relay.State`](#changes) | type | What `changes` gives. |
 | [`Relay.Options`](#websocket) | type | The options of `webSocket`. |
-| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`. |
+| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`, `changes`. |
 | [`Relay.Outgoing`](#outgoing-and-incoming) | type | A message handed to a relay. |
 | [`Relay.Incoming`](#outgoing-and-incoming) | type | A message a relay hands over. |
 | [`Relay.Error`](#errors) | error | What goes wrong, by `reason`. |
 
 ## reown
 
-- **Type:** `(options: { projectId: string }) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
+- **Type:** `(options: { projectId: string }) => Layer<Relay, never, KeyValueStore | WebSocketConstructor>`
 
 `wss://relay.walletconnect.org`, with the id of your project. `WalletConnect.layer` is already on it:
 name it only to change what is around it.
 
 ## webSocket
 
-- **Type:** `(options: Relay.Options) => Layer<Relay, never, WebSocketConstructor | KeyValueStore>`
+- **Type:** `(url: string | URL | Redacted<string>, options?: Relay.Options) => Layer<Relay, never, KeyValueStore | WebSocketConstructor>`
+
+`url` is the address of the relay, as `wss://relay.example.com`. Give a `Redacted` when it holds a
+secret: then no failure shows it.
 
 | Option | Type | Description |
 | --- | --- | --- |
-| `url` | `string \| Redacted<string>` | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
 | `projectId` | `string`, optional | Sent when the socket opens, for a relay that asks for one. |
-| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. |
+| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. With one that is no duration, or none above zero, each call fails with `InvalidOption`. |
 
 Such a relay is one file away: [`RelayServer`](/walletconnect/server/), for tests, or for an app and a wallet that are
 both yours.
@@ -73,6 +77,10 @@ both yours.
 - **A message that went out is never given up as lost.** The same message is sent again on the next
   connection, until the relay says that it has it or its time is over. It then fails with `Unconfirmed`:
   the other side may have it.
+- **A message is never sent after its time.** A computer that slept for an hour does not send, when it wakes, what was
+  asked before.
+- **A message you no longer wait for is not sent later.** Interrupt `publish` while the relay is away, and it stays
+  unsent. One that is at the relay already stays there.
 - **An identity is made once**, and kept in the `KeyValueStore`. The relay knows your app by it.
 
 ## memory
@@ -96,13 +104,66 @@ client: with a socket in each tab, the answer to one tab could go to another, an
 
 - **A tab that closes loses nothing.** Another one opens the socket, and listens to what the others
   still want. A message no tab had read comes again.
-- **A tab that sleeps is replaced.** If it does not answer in 3 seconds, the tab that asked takes its
-  place.
+- **A tab that the browser stops gives its place at once,** and asks for all it listens to when it is back. If it was not
+  told, it does not answer: 3 seconds later, the tab that asked takes its place.
+- **"Nothing was sent" is only said when it is certain.** When the tab that had the socket is closed or stopped with a
+  message under way, it may have sent it. The next one sends it again, the same message. If no relay answers until its
+  time is over, it fails with `Unconfirmed`, and not with `Unreachable`.
 - **Only sealed messages go between tabs**, and no key.
 
 It takes `navigator.locks` and `BroadcastChannel`, which every browser has since 2022, on a page served
 over `https` or from `localhost`. Without them, on an older version of Node for instance, it changes
-nothing. A recent Node has both: there, the layers of a process that share a store share a socket.
+nothing, and an answer may then go to the wrong tab. A recent Node has both: there, the layers of a process that share a store share a socket.
+
+## changes
+
+- **Type:** `Stream<Relay.State, never, Relay>`
+
+Where the connection stands now, and then each time it changes. What is sent while the relay is away waits, so a page
+that calls it done is wrong: say that it goes out later.
+
+```ts
+import { DateTime, Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+
+const showConnection = Relay.changes.pipe(
+  Stream.runForEach((state) =>
+    Effect.sync(() => {
+      document.querySelector("#connection")!.textContent =
+        state._tag === "Away"
+          ? `Offline since ${DateTime.formatLocal(state.since, { timeStyle: "short" })}. Your answer goes out once you are back.`
+          : "";
+    }),
+  ),
+);
+
+const AppLive = WalletConnect.layer({
+  projectId: "abc",
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
+  chains: [mainnet],
+}).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+```
+
+`WalletConnect.layer` and `Wallet.layer` give the relay they connect through. With `onRelay`, give the relay to
+the program too, with `Layer.provideMerge`.
+
+| `_tag` | Means |
+| --- | --- |
+| `Idle` | Nothing to listen to, and nothing to send. No socket is open. |
+| `Connecting` | A socket is being opened, for the first time or in the place of one that was lost. |
+| `Connected` | The relay answers. One that went silent is found out within a minute, and at once when the browser says that the network is gone. |
+| `Away` | The last attempt failed, and the next ones go on. `since` is when the connection was lost, as a `DateTime.Utc`. `error` says why. |
+
+To look at the state connects nothing. Each tab has the state of the socket they share, and the stream ends when the
+relay is closed.
 
 ## A relay of your own
 
@@ -113,7 +174,8 @@ nothing. A recent Node has both: there, the layers of a process that share a sto
 | `id` | `Effect<string, Relay.Error>` | Who the relay takes this program for. A session goes on under the one it was made with. |
 | `publish` | `(message: Relay.Outgoing) => Effect<void, Relay.Error>` | Done once the relay has the message. A failure says that nothing was sent, except `Unconfirmed`. |
 | `subscribe` | `(topic, receive) => Effect<void, Relay.Error, Scope>` | Runs `receive` for each message of a topic, in order, those that were kept first, until the scope closes. |
-| `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to. It is done before a session says that no answer came. |
+| `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to, and is done once `receive` has read it. A session does it before a request that prompts, and before it says that no answer came. |
+| `changes` | `Stream<Relay.State>` | [Where the connection stands](#changes). The one there is comes first. |
 
 A message may come twice, and so may one this program published. `receive` tells them apart.
 
@@ -125,6 +187,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `message` | `string` | What is sealed. |
 | `tag` | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
 | `ttl` | `number` | On `Relay.Outgoing` alone. How long the relay keeps it, in seconds. |
+| `until` | `number`, optional | On `Relay.Outgoing` alone. When the message is of no use any more, in milliseconds since 1970: do not send it after that. By default, once its `ttl` is over. |
 | `prompt` | `boolean`, optional | On `Relay.Outgoing` alone. Whether to ask for a notification on the phone. |
 | `publishedAt` | `number` | On `Relay.Incoming` alone. When it was published, in seconds since 1970. |
 
@@ -139,6 +202,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `ProjectId` | The relay does not know the project id, or does not allow it on this site. |
 | `Refused` | The relay answered with an error, or refused the token. The message says why: often, the clock of the machine is wrong. |
 | `TooLong` | The message is longer than the relay takes. Reown's takes 399,000 characters for a request, once sealed, and 106,496 for anything else, the answer to a request included. |
+| `InvalidOption` | The `requestTimeout` is no duration, as `"120"`, or none above zero. Nothing was sent. |
 | `Closed` | The layer of the relay is closed. |
 | `Storage` | The identity of this program could not be read or kept. |
 
@@ -150,12 +214,13 @@ A message may come twice, and so may one this program published. `receive` tells
   <Phase when="the first topic, or the first message">
     <Request to="program">reads its identity in the store, or makes one, and signs a token with it</Request>
     <Request to="other" label="the relay">the socket opens, with the token and the project id</Request>
-    <Case when="it closes with 3000" fails="`ProjectId` or `Refused`">the next call tries again</Case>
+    <Case when="it closes with 3000" fails="`ProjectId` or `Refused`">the next call tries again, and so does a machine that wakes</Case>
   </Phase>
   <Phase when="`subscribe`">
     <Request to="other" label="the relay" method="irn_subscribe">one topic. Several go in `irn_batchSubscribe`, up to 500 in one request</Request>
     <Case when="it is refused">asked again, for as long as the connection lasts</Case>
     <Request to="other" label="the relay" method="irn_subscription">a message: `receive` runs, and then it is acknowledged</Request>
+    <Request to="other" label="the relay" method="irn_unsubscribe">once nobody listens to the topic: what comes later is kept there</Request>
   </Phase>
   <Phase when="`publish`">
     <Request to="other" label="the relay" method="irn_publish">`topic`, `message`, `tag`, `ttl` and `prompt`: nothing else is said of it</Request>
@@ -164,8 +229,11 @@ A message may come twice, and so may one this program published. `receive` tells
   <Phase when="nothing was heard for 30 seconds">
     <Request to="other" label="the relay">a question. With no answer in 10 seconds, a new socket is opened</Request>
   </Phase>
-  <Phase when="the machine slept, or the network is back">
+  <Phase when="the machine slept, its clock was set back, or the network is back">
     <Request to="other" label="the relay">a new socket at once: the old one may be dead</Request>
+  </Phase>
+  <Phase when="the browser stops the page">
+    <Request to="other" label="the relay">the socket closes, and opens again when the page goes on</Request>
   </Phase>
   <Phase when="the socket is lost">
     <Request to="other" label="the relay">opened again: at once if it had lasted 5 seconds, else after a pause of 5 seconds at most</Request>

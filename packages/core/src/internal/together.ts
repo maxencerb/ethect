@@ -18,7 +18,8 @@ import { Timeout } from "../transport/timeout.ts";
 /** Where an answer is kept, or the wait for one that is on its way. */
 export interface Place<A, E> {
   readonly get: () => Effect.Effect<A, E> | undefined;
-  readonly set: (answer: Effect.Effect<A, E> | undefined) => void;
+  /** `isDone` says whether the answer came. */
+  readonly set: (answer: Effect.Effect<A, E> | undefined, isDone?: () => boolean) => void;
 }
 
 /**
@@ -36,7 +37,7 @@ export const asked = <A, E, R>(
       if (known !== undefined) return Effect.succeed(known);
       const answer = Deferred.makeUnsafe<A, E>();
       const waiting = Deferred.await(answer);
-      place.set(waiting);
+      place.set(waiting, () => Deferred.isDoneUnsafe(answer));
       return question.pipe(
         // it is nobody's own: it has the time of the node and the default tries, whatever the first
         // one was given

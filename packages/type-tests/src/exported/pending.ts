@@ -9,13 +9,13 @@ import { user } from "./given.js";
 
 // the arguments of a command, and the message that says it went out
 export const Deposit = Schema.Struct({ amount: Schema.BigIntFromString, vault: Schema.String });
-export const Submitted = Schema.Struct({ deposit: Deposit, pending: Tx.pendingSchema });
-export const Remembered = Schema.Option(Tx.pendingSchema);
+export const Submitted = Schema.Struct({ deposit: Deposit, pending: Tx.Pending });
+export const Remembered = Schema.Option(Tx.Pending);
 
 // one way, and the other
 export const encodeSubmitted = Schema.encodeEffect(Submitted);
 export const decodeSubmitted = Schema.decodeUnknownEffect(Submitted);
-export const data = Schema.encodeEffect(Tx.pendingSchema)({
+export const data = Schema.encodeEffect(Tx.Pending)({
   _tag: "Handle",
   kind: "eip5792",
   id: "0x01",
@@ -23,10 +23,10 @@ export const data = Schema.encodeEffect(Tx.pendingSchema)({
   from: user,
   chainId: 1,
 });
-export const back = Effect.flatMap(data, Schema.decodeEffect(Tx.pendingSchema));
+export const back = Effect.flatMap(data, Schema.decodeEffect(Tx.Pending));
 
 // a function of one's own over any fields: its type is said with the fields it is given
 export const withPending = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.Struct({ ...fields, pending: Tx.pendingSchema });
+  Schema.Struct({ ...fields, pending: Tx.Pending });
 export const encodeWith = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.encodeEffect(withPending(fields));

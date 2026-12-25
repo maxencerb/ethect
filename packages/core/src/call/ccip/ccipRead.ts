@@ -1,5 +1,5 @@
 import { Effect, Layer, Result } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClient from "effect/http/HttpClient";
 import * as Revert from "../../contract/Revert.ts";
 import { servers } from "../../internal/http.ts";
 import { TransportError } from "../../errors/TransportError.ts";
@@ -29,8 +29,8 @@ type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
  * asks the server the contract names, and calls the contract back with the answer, which it checks.
  *
  * It is never on by default: the contract chooses the server, and the server is sent the address
- * of the contract, the data it asks with, and the IP address of the program. `hosts` lists the
- * only servers to ask.
+ * of the contract, the data it asks with, and the IP address of the program. What your `HttpClient`
+ * adds to every request, such as a key, goes there too. `hosts` lists the only servers to ask.
  *
  * ```ts
  * const Reads = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
@@ -57,8 +57,7 @@ export const ccipRead = (
   Layer.effect(Reader)(
     Effect.gen(function* () {
       const inner = yield* Reader;
-      const client = yield* HttpClient.HttpClient;
-      const { follow } = following(inner, yield* servers(client, options.hosts));
+      const { follow } = following(inner, yield* servers(options.hosts));
 
       const call: Call.Reader["call"] = (request) =>
         Effect.catchTag(inner.call(request), "RevertUnknown", (revert) =>

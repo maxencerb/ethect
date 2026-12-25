@@ -3,7 +3,7 @@
  * has the request. Of one that went out, nobody can say, and it is `Tx.Lost`.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Signer from "@ethect/core/Signer";
 import * as Transport from "@ethect/core/Transport";
@@ -28,7 +28,7 @@ const failing = (signer: WalletConnect.Session["signer"]) =>
 
 const assertUnsent = (error: Effect.Success<ReturnType<typeof failing>>, reason: string) => {
   assert(error._tag === "SignerError", `${reason} is ${error._tag}`);
-  assert.strictEqual(WalletConnect.reasonOf(error)?._tag, reason);
+  assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(error))._tag, reason);
 };
 
 /** An app with a session, on a relay a test can break. The app is closed with `close`. */
@@ -39,6 +39,7 @@ const connected = Effect.gen(function* () {
   } = {};
   const own: Relay.Relay["Service"] = {
     id: Effect.suspend(() => broken.id ?? relay.id),
+    changes: relay.changes,
     publish: (message) => (broken.publish ?? relay.publish)(message),
     subscribe: (topic, receive) => (broken.subscribe ?? relay.subscribe)(topic, receive),
     refresh: relay.refresh,
@@ -173,6 +174,24 @@ describe("a payment that went out", () => {
     }
   });
 
+  it.effect("carries the `timeout` of `Tx.send` to the phone, and is lost once it is over", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* connected;
+      const sending = yield* Tx.send({ to: bob, value: 1n }, { timeout: "1 minute" }).pipe(
+        Effect.provide(session.signer),
+        Transport.on(1),
+        Effect.provide(scripted({}).layer),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      assert.strictEqual((yield* wallet.next).expiryTimestamp, 60);
+      yield* TestClock.adjust("1 minute");
+      const error = yield* Fiber.join(sending);
+      assert(error._tag === "TxLost");
+      assert.strictEqual(error.reason._tag, "TimedOut");
+    }),
+  );
+
   it.effect("is lost when the wallet does not answer, whatever the relay said of it", () =>
     Effect.gen(function* () {
       const { broken, session, wallet } = yield* connected;
@@ -188,7 +207,7 @@ describe("a payment that went out", () => {
         assert(error._tag === "TxLost");
         assert.strictEqual(error.reason._tag, "Unanswered");
         assert(error.cause instanceof Signer.Error);
-        assert.strictEqual(WalletConnect.reasonOf(error.cause)?._tag, "NoAnswer");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(error.cause))._tag, "NoAnswer");
       }
     }),
   );

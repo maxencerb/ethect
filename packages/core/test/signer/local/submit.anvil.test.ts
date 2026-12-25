@@ -225,6 +225,9 @@ anvil("a local signer sends", (it) => {
       );
       // one estimate of the fees and one simulation for the three, then one send each
       assert.strictEqual(counter.count("eth_simulateV1"), 1);
+      // the block is named: a public node of Sepolia refuses the request without it
+      const simulation = counter.requests.find(({ method }) => method === "eth_simulateV1");
+      assert.strictEqual((simulation!.params as ReadonlyArray<unknown>)[1], "latest");
       assert.strictEqual(counter.count("eth_estimateGas"), 0);
       assert.strictEqual(counter.count("eth_maxPriorityFeePerGas"), 1);
       assert.strictEqual(counter.count("eth_getBlockByNumber"), 1);
@@ -317,10 +320,15 @@ anvil("a local signer sends nothing", (it) => {
     Effect.gen(function* () {
       const contract = yield* deploy(Probe);
       const calls = [probe(contract, set(1n)), probe(contract, set(2n))];
-      const old = Refusing.over({ methods: ["eth_simulateV1"] });
-      const error = yield* Effect.flip(submit(alice.address, calls)).pipe(old);
-      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
-      assert.include(error.message, "eth_simulateV1");
+      const methods = ["eth_simulateV1"];
+      const old = Refusing.over({ methods });
+      // the public node of World Chain, whose code says that the request is invalid
+      const says = { code: -32600, message: "Only core evm requests are allowed." };
+      for (const node of [old, Refusing.over({ methods, says })]) {
+        const error = yield* Effect.flip(submit(alice.address, calls)).pipe(node);
+        assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
+        assert.include(error.message, "eth_simulateV1");
+      }
       assert.strictEqual(yield* mined(alice.address), 1);
 
       const transaction = [{ gas: 60_000n }, { gas: 60_000n }];

@@ -30,3 +30,9 @@ export const refusal = (code: number, message: string, data?: unknown): Refusal 
 
 /** What is wrong is the wallet's, or it does not know what came of the request. */
 export const internal = (message: string): Refusal => refusal(codes.internal, message);
+
+/**
+ * Why a session ends, as this wallet says it to the app. The other tabs of the wallet hear it too,
+ * and know by these words that it was not the app.
+ */
+export const disconnected = { code: 6000, message: "The user disconnected in the wallet" } as const;

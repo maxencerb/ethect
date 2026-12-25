@@ -24,12 +24,14 @@
  *     on top of its own
  *     the same, in the last block        the wait goes on. That block is the last one for a
  *                                        minute → those calls are over
+ *   the first time it says so            is its block final? eth_getBlockByNumber("finalized")
+ *     it is, and as deep as asked        → those calls are over. It is not asked again
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
  * mined after all. Receipts that all say a success ask for nothing.
  */
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Lookout from "../../internal/lookout.ts";
@@ -62,6 +64,15 @@ const elsewhere = ({ transactionHash, blockNumber, blockHash }: Receipt.Receipt)
     reason: { _tag: "MalformedResponse", body: null },
     message: `The node says that the transaction ${transactionHash} is in the block ${blockHash}, and gives another block, or none, at its number, ${blockNumber}. It may be several nodes, one of which is behind: ask another node`,
   });
+
+/**
+ * Waits until the chain has the block of a receipt, for more than a slot of Ethereum: the node may be
+ * behind the one that gave it. Then it fails, as a reorg may have taken that block.
+ */
+export const placed = (receipt: Receipt.Receipt): Effect.Effect<void, Error, Transport> =>
+  Effect.flatMap(ask(getBlockByNumber(receipt.blockNumber, false)), (block) =>
+    block?.hash === receipt.blockHash ? Effect.void : Effect.fail(elsewhere(receipt)),
+  ).pipe(Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 3 }));
 
 /**
  * The transactions as they are when what they rest on holds. Otherwise those whose block the chain
@@ -129,4 +140,34 @@ export const placeOf: (
       ? { _tag: "settled" }
       : { _tag: "last", block: blockHash };
   },
+);
+
+/**
+ * Whether what took the place of other calls did so for good: in the chain, at or below its final
+ * block, and as deep as asked. Its signer then says it once. A node that cannot say proves nothing.
+ */
+export const isFinal: (
+  hash: Hash.Hash,
+  confirmations: Confirmations,
+) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
+  function* (hash, confirmations) {
+    const receipt = yield* Receipts.of(hash);
+    if (receipt === undefined) return false;
+    // what is final is "safe" too
+    const depth = typeof confirmations === "string" ? "finalized" : confirmations;
+    const [block, final, reach] = yield* Effect.all(
+      [
+        ask(getBlockByNumber(receipt.blockNumber, false)),
+        reachOf("finalized"),
+        depth === "finalized" ? Effect.undefined : reachOf(depth),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return (
+      block?.hash === receipt.blockHash &&
+      isDeep("finalized", receipt, final) &&
+      (depth === "finalized" || isDeep(depth, receipt, reach))
+    );
+  },
+  Effect.orElseSucceed(() => false),
 );

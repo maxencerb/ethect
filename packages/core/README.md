@@ -107,7 +107,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/safe`     | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet} |
 | `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
 | `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, |
-|                         | `TestPasskey`                                                                                       |
+|                         | `TestPaymaster`, `TestPasskey`                                                                      |
 
 ## Documentation
 
@@ -116,8 +116,9 @@ of every module, and a page per JSON-RPC method. Five pages to start with:
 
 - [Quick start](https://ethect.dev/getting-started/quick-start/): read from a local node, then
   send it a transaction.
-- [Read from a contract](https://ethect.dev/guides/contracts/) looks up a token balance.
-- [Write to a contract](https://ethect.dev/guides/write-contract/) sends USDC and decodes the receipt.
+- [Read contracts](https://ethect.dev/guides/contracts/): one value, then many in one request.
+- [Send a transaction](https://ethect.dev/guides/transactions/): a token, ether or several calls,
+  with a key or the wallet of a user.
 - [Coming from viem](https://ethect.dev/getting-started/coming-from-viem/): each function you
   know, and its counterpart.
 - [Why ethect](https://ethect.dev/getting-started/why-ethect/): what the package holds, and

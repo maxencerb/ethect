@@ -98,7 +98,7 @@ export const txLost = once<typeof TxLost>(() =>
         replacedBy: absent(Hash.schema),
         sameCalls: absent(Schema.Literal(false)),
       }),
-      bare<TxLost["reason"]["_tag"]>(["Unanswered", "UnknownBatch"]),
+      bare<TxLost["reason"]["_tag"]>(["Unanswered", "UnknownBatch", "TimedOut"]),
     ]),
     pending: Schema.optionalKey(pendingSchema),
     transaction: Schema.optionalKey(Hash.schema),
@@ -109,15 +109,20 @@ export const txLost = once<typeof TxLost>(() =>
 
 export const txUnsupported = once<typeof TxUnsupported>(() =>
   ofClass(TxUnsupported, "TxUnsupported", {
-    reason: bare<TxUnsupported["reason"]["_tag"]>([
-      "Atomic",
-      "UpgradeRejected",
-      "Capability",
-      "Gas",
-      "Signing",
-      "Simulation",
-      "Creation",
-      "Replacement",
+    reason: Schema.Union([
+      Schema.TaggedStruct("OtherCalls", { sent: pendingSchema }),
+      bare<TxUnsupported["reason"]["_tag"]>([
+        "Atomic",
+        "UpgradeRejected",
+        "Capability",
+        "Gas",
+        "Signing",
+        "Simulation",
+        "Creation",
+        "Replacement",
+        "Read",
+        "InvalidOption",
+      ]),
     ]),
     message: Schema.String,
   }),

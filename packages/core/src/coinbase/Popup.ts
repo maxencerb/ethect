@@ -4,9 +4,12 @@
  */
 import { Context, Data, Effect, Layer, type Scope } from "effect";
 
-/** The browser did not let the page open a window. A click lets it. */
+/** The browser did not let the page open a window. A click lets it, unless `clicked` is `true`. */
 export class Refused extends Data.TaggedError("PopupRefused")<{
+  /** `CoinbaseWallet.blocked` gives it to the page, for the person to read. */
   readonly message: string;
+  /** It was asked for in a click, so that another click changes nothing. */
+  readonly clicked?: boolean;
 }> {}
 
 /** A window that was opened. The scope it was opened in closes it. */
@@ -36,6 +39,16 @@ export class Popup extends Context.Service<
   }
 >()("@ethect/core/coinbase/Popup") {}
 
+/** Why nothing opened, and what the person can do. A frame decides what the page in it may open. */
+const refusal = (page: Window, clicked: boolean): Refused => {
+  if (!clicked) return new Refused({ message: "The browser blocked the popup of the wallet" });
+  const outside = page.parent === page ? "" : ", or open this page outside of the frame it is in";
+  return new Refused({
+    clicked,
+    message: `The browser blocks the popup of the wallet, even in a click: allow popups for this page${outside}`,
+  });
+};
+
 const WIDTH = 420;
 const HEIGHT = 700;
 
@@ -52,15 +65,16 @@ export const browser: Layer.Layer<Popup> = Layer.sync(Popup)(() => ({
         Effect.suspend(() => {
           const left = (page.innerWidth - WIDTH) / 2 + page.screenX;
           const top = (page.innerHeight - HEIGHT) / 2 + page.screenY;
+          // read first: a window that opens uses the click up
+          const clicked = page.navigator?.userActivation?.isActive === true;
           const opened = page.open(
             url,
             // a name of its own: under a known one, the browser gives back an old window
             `wallet_${crypto.randomUUID()}`,
             `width=${WIDTH}, height=${HEIGHT}, left=${left}, top=${top}`,
           );
-          return opened === null
-            ? Effect.fail(new Refused({ message: "The browser blocked the popup of the wallet" }))
-            : Effect.succeed(opened);
+          // `null` from a browser. An extension that blocks popups gives what it likes
+          return opened ? Effect.succeed(opened) : Effect.fail(refusal(page, clicked));
         }),
         (opened) => Effect.sync(() => opened.close()),
       );

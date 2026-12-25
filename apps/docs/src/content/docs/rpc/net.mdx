@@ -6,7 +6,7 @@ description: The net namespace. The node's place in the peer-to-peer network, as
 The `net_` namespace: the node's place in the peer-to-peer network. Its network id, whether it
 listens for peers, and how many it has.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -39,7 +39,7 @@ None of them takes a parameter.
 
 Returns the network id. It is usually, but not always, the chain id.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth, Net } from "@ethect/core/rpc";
 
@@ -61,7 +61,7 @@ const ids = Effect.gen(function* () {
 
 Returns whether the node accepts connections from peers.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Net } from "@ethect/core/rpc";
 
@@ -78,7 +78,7 @@ const listening = Net.listening().pipe(
 
 Returns how many peers the node is connected to.
 
-```ts {4-6}
+```ts
 import { Effect } from "effect";
 import { Net } from "@ethect/core/rpc";
 

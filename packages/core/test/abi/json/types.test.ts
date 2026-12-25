@@ -2,7 +2,6 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import type { Cause, Effect } from "effect";
 import { erc20Abi, erc721Abi } from "viem";
 import {
-  type AbiError,
   Abi,
   Address,
   Call,
@@ -153,8 +152,8 @@ describe("the types of Abi.fromJson", () => {
     expectTypeOf(contract.reserves).returns.toEqualTypeOf<
       Fn.Data<{ readonly reserve0: bigint; readonly at: number }, TooLate, "view">
     >();
-    expectTypeOf(Fn.decode(contract.pair, data)).toEqualTypeOf<
-      Effect.Effect<readonly [bigint, boolean], AbiError.AbiError>
+    expectTypeOf(Fn.decodeOutput(contract.pair, data)).toEqualTypeOf<
+      Effect.Effect<readonly [bigint, boolean], Abi.Error>
     >();
   });
 
@@ -259,7 +258,7 @@ describe("the types of Abi.fromJson", () => {
     >();
   });
 
-  it("an ABI that is not `as const` gives a loose contract: Fn.is, Ev.is and Err.is narrow what a key holds", () => {
+  it("an ABI that is not `as const` gives a loose contract: Fn.isFn, Ev.isEv and Err.isErr narrow what a key holds", () => {
     const loaded: ReadonlyArray<unknown> = [
       { type: "function", name: "anything", stateMutability: "view", inputs: [] },
     ];
@@ -270,7 +269,7 @@ describe("the types of Abi.fromJson", () => {
       >
     >();
     const one = loose["anything"];
-    if (Fn.is(one)) {
+    if (Fn.isFn(one)) {
       expectTypeOf(one).toEqualTypeOf<LooseFn>();
       expectTypeOf(one.name).toEqualTypeOf<string>();
       expectTypeOf(one).toBeCallableWith(1n, "anything", { value: 1n });
@@ -278,11 +277,11 @@ describe("the types of Abi.fromJson", () => {
         Fn.Data<unknown, InstanceType<Err.Any>, Fn.Mutability>
       >();
     }
-    if (Ev.is(one)) {
+    if (Ev.isEv(one)) {
       expectTypeOf(one).toEqualTypeOf<Ev.Any>();
       expectTypeOf(one.indexed).toEqualTypeOf<object>();
     }
-    if (Err.is(one)) {
+    if (Err.isErr(one)) {
       expectTypeOf(one).toExtend<Err.Any>();
       expectTypeOf<InstanceType<typeof one>["_tag"]>().toEqualTypeOf<string>();
     }

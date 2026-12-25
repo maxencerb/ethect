@@ -4,6 +4,7 @@ import { base } from "@ethect/core/chains";
 import { type Safe, SafeApp } from "@ethect/core/safe";
 import { TestSafe } from "@ethect/core/testing";
 import { Effect, Layer, type Option, type Scope, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 type Asking<A> = Effect.Effect<A, SafeApp.Error, SafeApp.SafeApp>;
@@ -15,9 +16,10 @@ expectType<Same<typeof SafeApp.wallets, Layer.Layer<Wallets.Wallets, never, Safe
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 type Provided = Layer.Success<typeof App>;
 expectType<
@@ -28,6 +30,9 @@ expectType<
 SafeApp.layer({ origins: [/safe\.global/] });
 // @ts-expect-error with its scheme: this one names no site, and nobody would be trusted
 SafeApp.layer({ origins: ["app.safe.global"] });
+
+// --- the page around ---
+expectType<Same<SafeApp.Around["_tag"], "Asking" | "Safe" | "Outside">>();
 
 // --- the Safe, and what it has ---
 expectType<Same<typeof SafeApp.info, Asking<SafeApp.Info>>>();
@@ -53,6 +58,8 @@ export const progress = SafeApp.changes(pending, { interval: "10 seconds" }).pip
         return `${status.confirmedBy.length} of ${status.required} owners signed`;
       case "Confirmed":
         return "ready to execute";
+      case "NonceUsed":
+        return "over, and not known yet how";
       case "Executed":
       case "Failed":
         return status.hash;

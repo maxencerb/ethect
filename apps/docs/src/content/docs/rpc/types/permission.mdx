@@ -6,7 +6,7 @@ description: A wallet permission (EIP-2255). A method the user lets an app call,
 A wallet permission (EIP-2255): a method the user lets an app call, with the caveats that
 restrict it. The module also holds the request an app makes to get or give back permissions.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -46,7 +46,7 @@ const methods = Effect.gen(function* () {
 
 A `Permission.Request` is a record: by method name, the caveats wanted on it, by caveat name.
 
-```ts {4}
+```ts
 import { type Permission, Wallet } from "@ethect/core/rpc";
 
 // the accounts, with no caveat
@@ -68,7 +68,7 @@ const asked = Wallet.requestPermissions(request);
 
 Decode the accounts of a `restrictReturnedAccounts` caveat with `Address.wireSchema`.
 
-```ts {10-11}
+```ts
 import { Effect, Schema } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";

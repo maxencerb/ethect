@@ -3,7 +3,7 @@
  * the wallet an app is connected to, each a `Layer` providing {@link Signer},
  * which signs, and {@link Sender}, which sends. A key provides {@link Authorizer} too, which
  * signs that an account runs the code of a contract (EIP-7702), and {@link Digests}, which signs
- * any 32 bytes. The signers of the `Signing` module send nothing.
+ * any 32 bytes. The signers of the `SignOnly` module send nothing.
  */
 import type { Duration, Effect } from "effect";
 import type * as Call from "../call/Call.ts";
@@ -123,8 +123,8 @@ export interface Nonces {
 
 // Read when this module loads: the file that makes it imports nothing that leads back here.
 /**
- * Options: how nonces are handed out, one transaction of an account at a time or several. `reset`
- * starts the count over, for a chain that a test took back.
+ * Options: how nonces are handed out. One transaction of an account is sent at a time unless
+ * `pipelined` is asked for. `reset` starts the count over, for a chain that a test took back.
  */
 export const Nonces: typeof nonces = nonces;
 
@@ -153,7 +153,7 @@ export interface WalletOptions {
    * signature per call. Default 3 seconds. The ask is not stopped: its answer is kept when it
    * comes, and the next plan uses it.
    */
-  readonly capabilitiesRequestTimeout?: Duration.Input;
+  readonly capabilitiesTimeout?: Duration.Input;
 }
 
 /** Reads the accounts the signer holds. */

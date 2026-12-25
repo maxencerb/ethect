@@ -17,9 +17,10 @@
  * the layer released   the question ends with it, and who waits is told
  * ```
  */
-import { Clock, Effect, Exit, Result, type Scope } from "effect";
+import { Effect, Exit, Result, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
+import * as Now from "../internal/now.ts";
 import { shared } from "../internal/shared.ts";
 import { chainId as ethChainId } from "../rpc/namespaces/eth/client.ts";
 import { Apart } from "./apart.ts";
@@ -34,13 +35,13 @@ import type { Through } from "./through.ts";
 import { type Node, within } from "./timeout.ts";
 
 /** Whether a node answered, with an error: it was reached, and spoke for itself. */
-const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
+export const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
 
 /**
  * Whether a node says that it has no `eth_chainId`: it is used unchecked, as a relay is that
  * takes transactions and nothing else. One in trouble says nothing of its chain.
  */
-const cannotSay = (error: Error): boolean =>
+export const cannotSay = (error: Error): boolean =>
   error._tag === "RpcError" &&
   (error.reason._tag === "MethodNotFound" ||
     error.reason._tag === "MethodNotSupported" ||
@@ -119,7 +120,7 @@ export const checked = Effect.fnUntraced(function* (
           Effect.suspend(() => send(method, params)),
         );
       }
-      return Effect.flatMap(Clock.currentTimeMillis, (since) =>
+      return Effect.flatMap(Now.now, (since) =>
         Effect.flatMap(asked, (answer) =>
           Effect.flatMap(Effect.result(send(method, params)), (got) =>
             // One that was not answered has its failure: there is nothing to check.

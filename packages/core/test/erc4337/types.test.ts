@@ -9,18 +9,22 @@ import {
   UserOperation,
 } from "../../src/erc4337.ts";
 import {
-  type AbiError,
+  type _,
+  Abi,
   Address,
   type Call,
+  Contract,
   type Delegation,
+  Fn,
   type Hash,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   type Tx,
 } from "../../src/index.ts";
 import { MockProvider } from "../../src/testing.ts";
+import { InsufficientBalance } from "../contract/definitions.ts";
 
 // Values that are never read: the layers and the effects built from them are never run.
 const secret = Redacted.make("never read");
@@ -31,6 +35,11 @@ const account = {} as SmartAccount.SmartAccount;
 const operation = {} as UserOperation.UserOperation;
 const entryPoint = {} as EntryPoint.EntryPoint;
 const call = {} as Call.Call<unknown, never>;
+
+const Mine = Contract.make({
+  payOut: Fn.nonpayable<[amount: _]>()("payOut", { inputs: [Abi.uint256] }),
+  InsufficientBalance,
+})(Address.zero);
 
 type Sends = Signer.Signer | Signer.Sender;
 type Network = Bundler.Bundler | Transport.Transport;
@@ -82,17 +91,17 @@ describe("types of smart accounts", () => {
     const Mine = SmartAccount.signer(SmartAccount.coinbase());
     const over = <R>(owner: Layer.Layer<R, Signer.Error>) => Layer.provide(Mine, owner);
     void (over(key) satisfies Layer.Layer<Sends, Signer.Error, Network>);
-    void (over(Signing.privateKey(secret)) satisfies Layer.Layer<Sends, Signer.Error, Network>);
+    void (over(SignOnly.privateKey(secret)) satisfies Layer.Layer<Sends, Signer.Error, Network>);
     // @ts-expect-error a wallet gives no `Signer.Digests`, which is still needed
     void (over(wallet) satisfies Layer.Layer<Sends, Signer.Error, Network>);
   });
 
   it("the steps of a send are typed as they fail", () => {
-    type Prepared =
+    type Prepared<E = never> =
       | UserOperation.Refused
-      | Signer.Estimate.Reverted
+      | Tx.Reverted<E>
       | Signer.Error
-      | AbiError.AbiError
+      | Abi.Error
       | Tx.Unsupported
       | Transport.Error;
     const prepared = UserOperation.prepare(account, [call], { gas: { callGasLimit: 1n } });
@@ -102,23 +111,31 @@ describe("types of smart accounts", () => {
     expectTypeOf(UserOperation.prepareSponsored(account, [call])).toEqualTypeOf<
       Effect.Effect<UserOperation.Unsigned, Prepared, Paymaster.Paymaster | Network>
     >();
+    // with the errors that the calls declare, as `Tx.send`
+    const paid = UserOperation.prepare(account, [call, Mine.payOut(1n)]);
+    expectTypeOf(paid).toEqualTypeOf<
+      Effect.Effect<UserOperation.Unsigned, Prepared<InsufficientBalance>, Network>
+    >();
     expectTypeOf(UserOperation.sign(account, operation)).toEqualTypeOf<
       Effect.Effect<
         UserOperation.UserOperation,
-        Signer.Rejected | Signer.Error | AbiError.AbiError,
+        Signer.Rejected | Signer.Error | Abi.Error,
         Bundler.Bundler
       >
     >();
-    expectTypeOf(UserOperation.send(entryPoint, operation)).toEqualTypeOf<
+    expectTypeOf(UserOperation.pending(operation, { entryPoint, chainId: 1 })).toEqualTypeOf<
+      Effect.Effect<Tx.Handle, Abi.Error>
+    >();
+    expectTypeOf(UserOperation.send({} as Tx.Pending)).toEqualTypeOf<
       Effect.Effect<
-        Hash.Hash,
-        UserOperation.Refused | AbiError.AbiError | Transport.Error,
+        Tx.Handle,
+        UserOperation.Refused | Signer.Error | Abi.Error | Transport.Error,
         Bundler.Bundler | Transport.Transport
       >
     >();
     // nobody signed it: it is not one that is sent
     // @ts-expect-error an operation without a signature
-    void UserOperation.send(entryPoint, {} as UserOperation.Unsigned);
+    void UserOperation.pending({} as UserOperation.Unsigned, { entryPoint, chainId: 1 });
   });
 
   it("an account of one's own is an object, whose parts are typed", () => {

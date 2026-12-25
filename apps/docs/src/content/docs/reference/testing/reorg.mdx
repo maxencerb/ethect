@@ -10,7 +10,7 @@ gone, neither mined nor pending.
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -38,7 +38,7 @@ page that shows a value per block.
 A transaction that was rolled back is not pending either. Read its bytes before the reorg,
 and send them again after it: the same transaction, in another block.
 
-```ts {8,10}
+```ts
 import { Effect } from "effect";
 import type { Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

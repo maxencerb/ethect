@@ -12,7 +12,7 @@ import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
 import { failureOf, unmeasured } from "../../internal/halts.ts";
 import * as OneBlock from "../../internal/oneBlock.ts";
-import { unserved } from "../../internal/unserved.ts";
+import { refused, unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { estimateGas } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
@@ -22,6 +22,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
+import { isWithoutDelegation } from "../refusals.ts";
 import type * as Fees from "./fees.ts";
 import { added, GasMargin, ofUsed } from "./gasMargin.ts";
 
@@ -32,7 +33,7 @@ type Request = TransactionRequest.TransactionRequest;
  * access list changes what the call costs, the authorizations what code it runs, and a contract
  * can read the names of the blobs.
  */
-const request = (
+export const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
   { accessList, authorizationList, blobVersionedHashes }: Tx.Fields,
@@ -52,12 +53,29 @@ const unapplied = () =>
   });
 
 /**
+ * Geth's words for an account whose code starts as that of one that delegates, on a chain that does
+ * not know what it is, such as Avalanche: it is run, and its first byte is no opcode.
+ */
+const RUN_AS_CODE = /\bopcode 0xef not defined\b/i;
+
+/** What a node that takes no authorization says, or any other failure as it is. */
+const untaken = <E extends { readonly _tag: string; readonly message: string }>(
+  error: E,
+): E | TxUnsupported =>
+  isWithoutDelegation(error) || RUN_AS_CODE.test(error.message)
+    ? new TxUnsupported({
+        reason: { _tag: "Gas" },
+        message: `The node takes no transaction with an authorization: no account delegates on this chain (EIP-7702), or not yet. It says: ${error.message}`,
+      })
+    : error;
+
+/**
  * What `measure` gives for these calls, when the node read their authorizations. One that does
  * not know them says nothing and measures the call alone: too little gas, for code that did not
  * run. An authorization has a cost of its own, so the calls are measured without them too: the
  * same gas `used` in both is that node's.
  */
-const authorized = <A, E, R>(
+const authorized = <A, E extends { readonly _tag: string; readonly message: string }, R>(
   requests: ReadonlyArray<Request>,
   measure: (requests: ReadonlyArray<Request>) => Effect.Effect<A, E, R>,
   used: (measured: A, index: number) => bigint | undefined,
@@ -69,7 +87,9 @@ const authorized = <A, E, R>(
   );
   return Effect.flatMap(
     // without the authorizations a call may well revert: that is no failure of this one
-    Effect.all([measure(requests), Effect.option(measure(without))], { concurrency: "unbounded" }),
+    Effect.all([Effect.mapError(measure(requests), untaken), Effect.option(measure(without))], {
+      concurrency: "unbounded",
+    }),
     ([measured, bare]) =>
       Option.isSome(bare) &&
       lists.some((listed, index) => listed && used(measured, index) === used(bare.value, index))
@@ -77,6 +97,19 @@ const authorized = <A, E, R>(
         : Effect.succeed(measured),
   );
 };
+
+/**
+ * What a node says that takes no state to pretend with a call to measure, as Scroll's does. The call
+ * is not measured without it: an account that delegates in the transaction has its code from there
+ * alone, since nothing is signed yet.
+ */
+const unpretended = <E extends Error>(error: E): E | TxUnsupported =>
+  refused(error)
+    ? new TxUnsupported({
+        reason: { _tag: "Gas" },
+        message: `The node measures no gas on a state that is pretended, such as that of an account that takes code in the same transaction. Set the gas, or use another node. It says: ${error.message}`,
+      })
+    : error;
 
 /**
  * The gas of one call: the limit its fields set, or `eth_estimateGas`, with no
@@ -94,7 +127,9 @@ export const single = (
     : authorized(
         [request(from, call, fields)],
         ([asked]) =>
-          ask(under === undefined ? estimateGas(asked!) : estimateGas(asked!, "latest", under)),
+          under === undefined
+            ? ask(estimateGas(asked!))
+            : Effect.mapError(ask(estimateGas(asked!, "latest", under)), unpretended),
         (gas) => gas,
       );
 

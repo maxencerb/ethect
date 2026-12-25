@@ -3,13 +3,12 @@ title: Call.dehydrate
 description: What a server's memories keep, as plain JSON a browser takes. Call.dehydrate gives everything kept by a rule, Call.recorded what one effect read, Call.hydrate takes it before the first read. Call.Dehydrated is the value.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 What the memories of a server keep, as one plain value a browser takes. The server reads, then
 sends `Call.dehydrate`. The browser runs [`Call.hydrate`](#hydrate) before its first read, and
 the same program finds what the server kept. [`Call.recorded`](#recorded) gives what one effect
-read, in place of everything. [Send the cache to the browser](/guides/hydrate/) puts the three in
-a page.
+read, in place of everything. [Server rendering](/guides/ssr/) has the page.
 
 :::caution[Never in a page about its visitor]
 On a server, `Call.dehydrate` holds what every visitor's page read and kept, each answer under the
@@ -19,7 +18,7 @@ address of its visitor. Such a page sends what its own render read, with [`Call.
 
 ## Usage
 
-```ts {16,27}
+```ts
 import { Effect } from "effect";
 import { Amount, Call, Erc20, type Address } from "@ethect/core";
 
@@ -51,7 +50,7 @@ export const browser = (
   });
 ```
 
-`symbol` and `decimals` are kept for good by the standard, so the server sends both. `balanceOf`
+The standard keeps `decimals` for good and `symbol` for a day, so the server sends both. `balanceOf`
 has no rule: it is not kept, not sent, and the browser asks it.
 
 - **Service:** none. It reads the memories of the [`Call.caching`](/reference/call/caching/) in
@@ -68,29 +67,30 @@ service: run it where the reads ran, under the same `Call.caching`.
 `Call.dehydrate` gives what every request of the server read, whoever read it: the requests share
 one set of memories. Send it for what every visitor may see, or from a build. An answer about a
 visitor, such as an allowance, goes through [`Call.recorded`](#recorded). Reads under a
-`Call.caching` of their own send what they kept alone: see
-[One render, or everything](/guides/hydrate/#one-render-or-everything).
+`Call.caching` of their own send what they kept alone.
 
 ## What is sent
 
 `Call.Dehydrated` is plain data: `JSON.stringify` takes it, and `JSON.parse` gives it back.
 
-```ts {7-10,13-17}
+```ts
 import type { Call } from "@ethect/core";
 
 // the keys are shortened here
 export const sent: Call.Dehydrated = {
   // decimals() of USDC, kept for good:
-  // the word the contract answered, and no end
+  // the word the contract answered, when, and no end
   "1:0xa0b8…eb48:0x313ce567": {
     answer:
       "0x0000000000000000000000000000000000000000000000000000000000000006",
+    at: 1797422420000,
   },
   // allowance(me, spender), kept a minute:
-  // 2500000n as its 32 bytes, and when it ends
+  // 2500000n as its 32 bytes, when it was asked, and when it ends
   "1:latest:0xa0b8…eb48:0xdd62ed3e…": {
     answer:
       "0x00000000000000000000000000000000000000000000000000000000002625a0",
+    at: 1797422420000,
     until: 1797422480000,
   },
 };
@@ -98,8 +98,9 @@ export const sent: Call.Dehydrated = {
 
 | Part | Is |
 | --- | --- |
-| the key | the chain id, then the [key of the read](/reference/call/cache/#keyof): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`, and `:<from>` at the end for a read with a sender. A store has the same key |
+| the key | the chain id, then the [key of the read](/reference/call/cache/#cachekey): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`, and `:<from>` at the end for a read with a sender. A store has the same key |
 | `answer` | the answer encoded back, as hex: the bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its first. A `None` of [`Fn.optional`](/reference/fn/optional/) is `0x`, and so is the answer of a function with no outputs |
+| `at` | when the node was asked, on the same clock. The rule of the browser counts from there. Absent for an answer the program put there itself, with `Cache.set` |
 | `until` | when the answer ends, in milliseconds on the clock of the server: since 1970 on the default clock. Absent for an answer kept for good |
 
 - **A bigint never travels.** The bytes do, and the browser decodes them with its own function at
@@ -133,7 +134,7 @@ are not in it:
 | an answer read on a [local chain](/reference/chain/#a-local-chain), as `anvil` | its id names every node started under it: a browser could not tell which node an answer is of. To try a page that hydrates against anvil, give `Chain.make({ ...anvil, local: false })` |
 | [`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) | its key is its first function's, and its answer can be another's |
 | an entry hydrated that no read took yet | it was never read here |
-| a value that does not come back the same | one whose encoding throws, as a one-way [`Abi.map`](/reference/abi/#abimap)'s, or one an [`Abi.oneOf`](/reference/abi/one-of/) holds that its first type does not encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a value holding a function made at each decode, or compared by reference with `Equal.byReference`, is never sent. A class instance, a `Data.Class`, a `Date`, a `BigDecimal` and a `Uint8Array` are. The browser asks it |
+| a value that does not come back the same | one whose encoding throws, as a one-way [`Abi.map`](/reference/abi/#abimap)'s, or one an [`Abi.oneOf`](/reference/abi/one-of/) holds that its first type does not encode, as a number in `Abi.oneOf([Abi.string, Abi.uint256])`. The same is by `Equal.equals`: a value holding a function made at each decode, or compared by reference with `Equal.byReference`, is never sent. A class instance, a `Data.Class`, a `Date`, a `BigDecimal` and a `Uint8Array` are. The browser asks it |
 | an answer its memory no longer holds | a memory holds [`capacity`](/reference/call/caching/#optionscapacity-optional) answers of a function, 1,000 by default: past it, the one read the longest ago leaves |
 | everything, where there is no `WeakRef` | an old runtime: no memory is tracked, so none is walked. Reads work as before |
 
@@ -145,7 +146,7 @@ any other: `store: false` is about the store alone.
 `Call.recorded(effect)` runs the effect, and gives with its result what its reads asked for and
 is still kept at its end.
 
-```ts {12-14}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -199,10 +200,10 @@ A failure of the effect is its failure.
 
 An answer at a block hash never changes, so every read there is kept, the balance too.
 `Call.recorded` gives them all. The browser reads the same page at that hash, and asks nothing.
-`Call.dehydrate` leaves answers at a hash out, as a store does. `card` and `contracts.ts` are those
-of [Send the cache to the browser](/guides/hydrate/).
+`Call.dehydrate` leaves answers at a hash out, as a store does.
 
-```ts {8-11,21-24} uses="guides/hydrate/card.ts" uses="guides/hydrate/contracts.ts"
+<Files>
+```ts title="pinned.ts"
 import { Effect } from "effect";
 import { Call, type Address, type Hash } from "@ethect/core";
 import { card } from "./card";
@@ -229,12 +230,51 @@ export const resume = (
     );
   });
 ```
+```ts title="card.ts"
+import { Effect } from "effect";
+import { Amount, Call, type Address } from "@ethect/core";
+import { Token } from "./contracts";
+
+// One program for the page: the server runs it, then the browser.
+export const card = (
+  token: Address.Address,
+  spender: Address.Address,
+  me: Address.Address,
+) =>
+  Effect.gen(function* () {
+    const [symbol, decimals, allowance, balance] = yield* Call.all([
+      Token(token).symbol(), // kept for good
+      Token(token).decimals(), // kept for good
+      Token(token).allowance(me, spender), // kept a minute
+      Token(token).balanceOf(me), // not kept
+    ]);
+    const show = (units: bigint) => Amount.format(units, decimals);
+    return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
+  });
+```
+```ts title="contracts.ts"
+import { Address, Contract, Erc20 } from "@ethect/core";
+
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
+export const MORPHO = Address.makeUnsafe(
+  "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+);
+
+// A standard under the program's rules: `allowance` kept a minute.
+// `symbol` and `decimals` are kept for good by the standard itself.
+export const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
+```
+</Files>
 
 ## hydrate
 
 `Call.hydrate(dehydrated)` takes what a server sent into the memories of the program.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -277,11 +317,11 @@ Nothing else is checked when it is given: an entry is looked at by the read that
 - **An entry is taken once.** The first read of its key whose lookup runs takes it out, after
   the memory and before the store and the node. Its bytes are decoded then, with the function of
   that read.
-- **It is served while it has time.** Its `until` is read on the clock of the program. An entry
-  past it is dropped, and the node is asked. One without `until` is served at any time.
-- **Served, it is kept as the program's rule keeps that answer from now, and never past its
-  `until`.** The earlier of the two ends it. A rule that keeps nothing for that value, or
-  `capacity: 0`, serves it once.
+- **It is served while it has time.** It ends at its `until`, or when the program's rule keeps no
+  answer asked at its `at`: the earlier of the two. Past it, it is dropped, and the node is asked.
+- **Served, it is kept until that end.** A rule that keeps nothing for that value, or `capacity: 0`,
+  serves it once.
+- **One with no `at` counts from now**, as if its node had been asked when it is taken.
 - **An entry that is not of its shape, or whose bytes do not decode, is dropped.** The node is
   asked, and the read does not fail.
 - **A fresh read drops it.** [`Call.fresh`](/reference/call/options/#fresh) asks the node and
@@ -292,9 +332,9 @@ Nothing else is checked when it is given: an entry is looked at by the read that
   [local chain](/reference/chain/#a-local-chain) as `anvil`.
 - **It is never written to a store**, and the store is not asked for it.
 - **Run again, it merges.** The later of two entries of a key not read yet wins. Then every entry
-  whose key the program holds leaves, the older ones too. What the program already holds stays: at a navigation, the browser keeps what it has. After a write, read with
-  `Call.fresh`, or drop the key with `Cache.invalidate` on
-  [`Call.cacheOf`](/reference/call/cache/): the node answers.
+  whose key the program holds leaves, the older ones too. What the program already holds stays: at a
+  navigation, the browser keeps what it has. After a write, read with `Call.fresh`, or
+  [`Call.forget`](/reference/call/cache/#forget) the read: the node answers.
 
 ### A hydrated answer is believed
 
@@ -309,11 +349,12 @@ itself travels. Never hydrate what a visitor can write.
 
 - **With one rule on both sides and clocks that agree**, the answer ends when the server's would
   have.
-- **A shorter rule in the browser wins.**
+- **A shorter rule in the browser wins**, counted from when the server's node was asked.
 - **A rule that keeps nothing for that value serves it once.**
 - **At a block hash, or under `"Infinity"`**, the rule keeps it for good: only `until` can end it.
-- **A browser whose clock is behind** keeps an answer at most its own rule's time. One whose
-  clock is ahead drops the entries that have an end, and asks.
+- **A browser whose clock is behind** finds an entry asked at a time to come. It counts as asked now,
+  and is kept no longer than the rule from there. One whose clock is ahead drops the entries sooner,
+  and asks.
 
 ## At build time
 
@@ -322,14 +363,15 @@ the one: a token's metadata is the same for every visitor. The app ships the fil
 it, on the server and in the browser. An imported `.json` file types as what `Call.hydrate`
 takes.
 
-A memory holds 1,000 answers of a function by default, so `Call.dehydrate` sends at most that
-many. For a longer list, raise it while building: `Call.caching({ capacity: 10_000 })`, or
-[`Call.rule`](/reference/call/caching/#rule) for one function.
+A memory holds 10,000 tokens for `decimals`, `symbol` and `name`, and 1,000 answers of any other
+function, so `Call.dehydrate` sends at most that many. For a longer list, raise it while building with
+[`Call.rule`](/reference/call/caching/#rule), or `Call.caching({ capacity })` for a function whose
+definition says none.
 
 On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
 every visitor may see.
 
-```ts {17,23}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -361,7 +403,7 @@ Several chains go in one value: the chain id is in each key, and two values merg
 
 | Type | Is |
 | --- | --- |
-| `Call.Dehydrated` | `{ readonly [key: string]: { readonly answer: string; readonly until?: number } }`: what is sent, keyed by chain and read |
+| `Call.Dehydrated` | `{ readonly [key: string]: { readonly answer: string; readonly at?: number; readonly until?: number } }`: what is sent, keyed by chain and read |
 
 ## Behavior
 
@@ -369,9 +411,9 @@ Several chains go in one value: the chain id is in each key, and two values merg
 - **The time is the program's clock**, as Effect's `Clock` gives it: a `TestClock` moves it in a
   test.
 - **A program that names none of them ships none of them.** A browser that only hydrates ships
-  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 238.5 kB
-  minified with rolldown, `Call.hydrate` adds 0.9 kB, `Call.dehydrate` 0.9 kB and
-  `Call.recorded` 1.0 kB. With esbuild, import `Call` from `@ethect/core/Call`: from
+  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 242.5 kB
+  minified with rolldown, `Call.hydrate`, `Call.dehydrate` and
+  `Call.recorded` add 1.0 kB each. With esbuild, import `Call` from `@ethect/core/Call`: from
   `@ethect/core` it keeps all three, about 2.1 kB.
 - **Where there is no `WeakRef`**, an old runtime, no memory is tracked. `Call.dehydrate` gives
   nothing, `Call.recorded` is whole, and every read works as before.
@@ -392,7 +434,7 @@ whose memory misses looks there before the store.
     <Request to="program">the entries held by key, none decoded. No request</Request>
   </Phase>
   <Phase when="`yield* Erc20(USDC).decimals()`, the first read of its key">
-    <Request to="program" label="memory">a miss. The entry under `1:<key>` taken out, decoded with `decimals`, kept as its rule keeps it and never past its `until`. No request</Request>
+    <Request to="program" label="memory">a miss. The entry under `1:<key>` taken out, decoded with `decimals`, kept as its rule keeps it since its `at`, and never past its `until`. No request</Request>
   </Phase>
   <Phase when="a read with no entry, or past its `until`">
     <Request to="node" label="Call.Reader" method="eth_call({ to, data }, block)">the store, then the node, as with nothing hydrated</Request>

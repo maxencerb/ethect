@@ -1,8 +1,8 @@
 import { NodeServices, NodeSocket } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Schedule, Scope, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";

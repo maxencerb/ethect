@@ -62,7 +62,7 @@ describe.concurrent("the wallet and the shop", () => {
     world.node("up");
     const wallet = await world.tab();
     await unlock(wallet);
-    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
+    await expect(status(shop)).toHaveText(/did not say whether it sent this/);
     await expect(question(wallet)).toHaveCount(0);
     await expect(activity(wallet)).toHaveCount(1);
     await expect(activity(wallet)).toContainText("Done");
@@ -222,6 +222,25 @@ describe.runIf(process.env["NIGHT"]).concurrent("the wallet and the shop, at nig
     await expect(status(wallet)).toHaveText(/relay.* cannot be reached/);
     world.relay("up");
     await connect(wallet, link);
+  });
+
+  test("says that an answer waits while the relay is away, and it goes out later", async ({
+    world,
+  }) => {
+    const { wallet } = world;
+    const app = await world.app();
+    await connect(wallet, app.uri);
+    const signed = app.ask("personal_sign", ["Good morning", world.address]);
+    await expect(title(wallet)).toHaveText("Sign a message");
+    await expect(wallet.getByRole("alert")).toHaveCount(0);
+    world.relay("down");
+    await expect(wallet.getByRole("alert")).toHaveText(/goes out once it is back/);
+    await say(wallet, "Sign");
+    await expect(status(wallet)).toHaveText("Done");
+
+    world.relay("up");
+    expect(await signed).toMatch(/^0x[0-9a-f]{130}$/);
+    await expect(wallet.getByRole("alert")).toHaveCount(0);
   });
 
   test("is made with a password, opens with it alone, and is not made twice", async ({ world }) => {

@@ -9,9 +9,9 @@ its first operation deploys it.
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect, type Redacted } from "effect";
-import { Signer } from "@ethect/core";
+import { SignOnly } from "@ethect/core";
 import { SmartAccount } from "@ethect/core/erc4337";
 
 // where to send funds, before anything is deployed
@@ -19,7 +19,7 @@ const addressOf = (key: Redacted.Redacted<string>) =>
   Effect.gen(function* () {
     const account = yield* SmartAccount.coinbase();
     return account.address;
-  }).pipe(Effect.provide(Signer.privateKey(key)));
+  }).pipe(Effect.provide(SignOnly.privateKey(key)));
 ```
 
 Give it to [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) to send from it.
@@ -29,7 +29,7 @@ Give it to [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) to 
 The same contract, owned by a passkey. The person confirms each operation and each message in
 the dialog of the browser.
 
-```ts {5-7}
+```ts
 import { Layer } from "effect";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 
@@ -44,7 +44,7 @@ const accountOf = (passkey: Passkey.Credential) =>
 Each owner can act alone. **The address depends on the whole list and its order.** Another list is
 another account, which is empty: store the list, and never change it.
 
-```ts {7,9}
+```ts
 import { type Address } from "@ethect/core";
 import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
 
@@ -63,7 +63,7 @@ const shared = (phone: Passkey.Credential, backup: Address.Address) => {
 The account adds an owner to itself, with a call of its contract. Its address stays the same.
 Here, a second passkey:
 
-```ts title="add-passkey.ts" {24,26-29}
+```ts title="add-passkey.ts"
 import { Effect } from "effect";
 import { type _, Abi, Contract, Ev, Fn, type Hex } from "@ethect/core";
 import { Signer, Tx } from "@ethect/core";
@@ -111,7 +111,7 @@ example does it, with `codeOf` in
 
 What `addPasskey` gives is the option `existing`. The second passkey then opens the same account:
 
-```ts {7}
+```ts
 import type { Address } from "@ethect/core";
 import { type Passkey, SmartAccount } from "@ethect/core/erc4337";
 

@@ -11,7 +11,7 @@ Beside others, they are read inside the same `eth_call`, so they are of the same
 
 ## Usage
 
-```ts {11,14-19}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -45,7 +45,7 @@ Each is a [`Call.Read`](/reference/call/read/): an effect, and nothing is asked 
 `yield*` runs it, its [options](/reference/call/options/) are piped, and
 [`Call.all`](/reference/call/all/) reads it beside others.
 
-```ts {5,8}
+```ts
 import { Call, type Address } from "@ethect/core";
 
 // what an account held at a past block
@@ -84,7 +84,7 @@ therefore asked of a contract, with the override, and not of the plain method. I
 contract a group asks, so the value is the one a group gives and the node gives, as the
 override leaves it.
 
-```ts {6}
+```ts
 import { Call, type Address } from "@ethect/core";
 
 // what the account would hold, were it given one ether
@@ -104,7 +104,7 @@ const funded = (user: Address.Address) =>
 - **Each call is a request of its own that carries the override**: one for most, two for a
   hash.
 - **The getter needs Multicall3 at that block.** Where it is not deployed, the read fails with
-  an [`AbiError`](/reference/errors/abi-error/): it returned no data.
+  an [`AbiError`](/reference/abi/error/): it returned no data.
 - **`from` and `gas` alone change nothing of the chain.** A read with only those keeps the
   plain method.
 
@@ -115,7 +115,7 @@ const funded = (user: Address.Address) =>
 The number of the block the read is at. Beside others it is read inside their `eth_call`: it is
 the number of the block those reads ran at, and there is no request before it.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 
@@ -253,7 +253,7 @@ As [any read](/reference/call/#what-a-read-fails-with). None declares an error o
 | Error | When |
 | --- | --- |
 | [`Revert.Unknown`](/reference/revert/#what-is-unknown) | `Call.baseFee` on a chain that has no base fee |
-| [`AbiError`](/reference/errors/abi-error/) | a read with an override, at a block where Multicall3 is not deployed: nothing came back |
+| [`AbiError`](/reference/abi/error/) | a read with an override, at a block where Multicall3 is not deployed: nothing came back |
 | [`TransportError`](/reference/errors/transport-error/) | the node does not have the block the read is at: `MalformedResponse`, "The node has no block …" |
 | [`RpcError`](/reference/errors/rpc-error/), `TransportError` | the node answered with an error, or did not answer |
 
@@ -288,7 +288,7 @@ requests of its own:
     </Case>
   </Phase>
   <Phase when="`Call.baseFee.pipe(Call.stateOverride(state))`">
-    <Request to="node" method="eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, block, { …stateOverride, [the sender]: { balance: 2^200 } })" />
+    <Request to="node" method="eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, block, { …stateOverride, [the sender]: { balance: 2^128 } })" />
   </Phase>
   <Phase when="`Call.blockHash(n).pipe(Call.stateOverride(state))`">
     <Request to="node" method="eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)" />
@@ -307,7 +307,7 @@ In a group, each is one more call of the `aggregate3` that carries the reads:
     <Case when="on ArbOS">the first call is `{ target: ArbSys, callData: arbBlockNumber() }`</Case>
   </Phase>
   <Phase when="`Call.all([Call.baseFee, Erc20(token).balanceOf(a)])`">
-    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^200 } })' />
+    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^128 } })' />
   </Phase>
   <Phase when="`Call.all([Call.blockHash(n), Erc20(token).balanceOf(a)])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ { target: 0x0000F908…2935, callData: n }, getBlockHash(n), balanceOf(a) ]) }, "latest")'>the first call is to the contract of EIP-2935. On ArbOS the second is `ArbSys.arbBlockHash(n)`</Request>

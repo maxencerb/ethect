@@ -11,8 +11,9 @@ A Safe as the signer of a program. `Signer.address` is the Safe, and
 
 ## Usage
 
-```ts {7-11,18}
+```ts
 import { Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
@@ -22,7 +23,8 @@ const treasury = (safe: Address.Address, owner: Redacted.Redacted<string>) =>
     // one of its owners: a key, a KMS, a wallet
     Layer.provide(Signer.privateKey(owner)),
     // where the transaction waits for the others
-    Layer.provideMerge(SafeQueue.layer()),
+    Layer.provideMerge(SafeQueue.hosted()),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 declare const usdc: Address.Address;
@@ -45,7 +47,11 @@ one to be executed takes it, and the other never runs.
 transaction reverts, anyone can take the signature from it, and execute it later. With the same nonce,
 only one of the two can run.
 
-```ts {7-8}
+**It is the same when another account pays for the transaction.** The owner signed then too. After a
+`TxReverted`, read the `nonce` with [`Safe.status`](/reference/safe/status/), and give it to submit again.
+[`Tx.sendOnce`](/reference/tx/send-once/#from-a-safe-that-another-account-pays-for) does it by itself.
+
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -62,7 +68,7 @@ const replace = (pending: Tx.Pending, by: Call.Call<unknown, unknown>) =>
 The owner is the connected wallet. An app whose runtime has
 [`Signer.connected`](/reference/signer/connected/) provides the Safe around a submit.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -75,7 +81,7 @@ const payFrom = (safe: Address.Address, call: Call.Call<unknown, unknown>) =>
 
 The owner is a signer like any other, so it can be a Safe too.
 
-```ts {11}
+```ts
 import { Layer, type Redacted } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -139,13 +145,17 @@ no ether: each one is left in the queue, also when one signature is enough. It n
 **The key must be one of the owners.** Safe's service also lets a delegate propose, who is not an owner:
 ethect does not support this yet.
 
-```ts {6}
+```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, type Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
 const proposes = (safe: Address.Address, kms: Layer.Layer<Signer.Signer>) =>
-  Safe.proposer(safe).pipe(Layer.provide([kms, SafeQueue.layer()]));
+  Safe.proposer(safe).pipe(
+    Layer.provide([kms, SafeQueue.hosted()]),
+    Layer.provide(FetchHttpClient.layer),
+  );
 ```
 
 ## submitted
@@ -154,7 +164,7 @@ const proposes = (safe: Address.Address, kms: Layer.Layer<Signer.Signer>) =>
 
 What the handle of a submit holds. Nothing is asked. It is none for the pending of another signer.
 
-```ts {7}
+```ts
 import { Option } from "effect";
 import type { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";

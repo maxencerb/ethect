@@ -3,9 +3,12 @@ import { Effect, Exit, Fiber, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hash, type Hex, RpcError, Signer, TransportError, Tx } from "../../../src/index.ts";
+import type * as Signature from "../../../src/crypto/Signature.ts";
 import * as Lookout from "../../../src/internal/lookout.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
+import { ofDigests, sending } from "../../../src/signer/local/digests.ts";
 import * as Look from "../../../src/signer/local/look.ts";
+import { signatures } from "../../../src/signer/local/privateKey.ts";
 import { written } from "../../harness/leaks.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf, pay, sent, submit } from "./kit.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
@@ -315,7 +318,7 @@ describe("a transaction the node lost", () => {
   it.effect("one that is on its way is not lost, however long the node takes", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     });
     return Effect.gen(function* () {
       yield* send();
@@ -750,7 +753,7 @@ describe("what a wait says of a nonce, and what is kept there", () => {
 describe("a payment that is lost, sent again at its nonce", () => {
   const strategies: Record<string, Signer.Nonces> = {
     serial: Signer.Nonces.serial,
-    pipelined: Signer.Nonces.pipelined({ inFlight: 4 }),
+    pipelined: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     "a strategy of the program": (() => {
       let next = 0;
       return { use: (_account, _chainId, send) => Effect.suspend(() => send(next++)) };
@@ -776,10 +779,12 @@ describe("a payment that is lost, sent again at its nonce", () => {
             const at = yield* told(first.hashes[0]!, "lost");
             assert.strictEqual(at, nonce, where);
             if (words !== undefined) node.has.set(nonce!, raw!);
+            if (where === "was mined after all") node.use(nonce!, first.hashes[0]);
             node.state.refuses = (raw) => (nonceOf(raw) === nonce ? words : undefined);
-            // "nonce too low" may be said of these bytes: the node is asked for them for 3 seconds
             const again = yield* outcome(send({ ...open, nonce: nonce! }, 1000n));
-            assert.strictEqual(Exit.isSuccess(again), words === undefined, where);
+            // mined, it is these very bytes: the send gives the payment that is there
+            const isThere = where !== "is in the pool again";
+            assert.strictEqual(Exit.isSuccess(again), isThere, where);
             // no other nonce was tried, and one payment is there
             assert.deepStrictEqual(node.sends.map(nonceOf), [nonce, nonce], where);
             assert.deepStrictEqual([...node.has.values()].map(valueOf), [1000n], where);
@@ -857,11 +862,9 @@ describe("a counter", () => {
   it.effect('is past a nonce that is "too low", on a node that still counts it', () => {
     const node = pool();
     node.state.count = 0;
-    node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "nonce too low" : undefined);
+    node.use(0);
     return Effect.gen(function* () {
-      const sending = yield* Effect.forkChild(send());
-      yield* TestClock.adjust("1 minute");
-      assert.deepStrictEqual((yield* Fiber.join(sending)).nonces, [1]);
+      assert.deepStrictEqual((yield* send()).nonces, [1]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
@@ -930,6 +933,76 @@ describe("a counter", () => {
       assert.deepStrictEqual([Counter.take(counter), Counter.take(counter)], [0, 1]);
     }).pipe(node.provide);
   });
+});
+
+describe("a look at many nonces", () => {
+  it.effect("goes through what waits once, and not again for each nonce", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      const counter = yield* Counter.of(alice.address, ANVIL);
+      const keep = (nonce: number, count: number) =>
+        Counter.at(
+          counter,
+          nonce,
+          () => Effect.succeed({ hash: keccak256(`0x${nonce}`), raw: "0x", at: 0 } as const),
+          count,
+        );
+      // one that delegates takes two nonces: from then on, a nonce may be that of an authorization
+      yield* keep(10, 2);
+      for (let nonce = 12; nonce < 62; nonce++) yield* keep(nonce, 1);
+      let walks = 0;
+      const entries = counter.sent[Symbol.iterator].bind(counter.sent);
+      counter.sent[Symbol.iterator] = () => {
+        walks++;
+        return entries();
+      };
+      node.state.count = 10;
+      yield* Look.look(counter);
+      assert.isBelow(walks, 5);
+    }).pipe(node.provide);
+  });
+
+  it.effect("ends when a payment was sent at a nonce that is far off", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      // a time in milliseconds
+      yield* send({ ...set, nonce: 1_798_000_000_000 });
+      const { reason } = yield* missing(send(open));
+      assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 1 });
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect("does not end at what the program gave to a relay, however much that is", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      const given = Signer.Nonces.serial.use(alice.address, ANVIL, () => Effect.succeed("given"));
+      yield* Effect.repeat(given, { times: 299 });
+      const above = yield* send(set, 5n);
+      assert.deepStrictEqual(above.nonces, [301]);
+      yield* node.forget(301);
+      yield* send(open, 6n);
+      assert.strictEqual(valueOf(node.has.get(301)!), 5n);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect(
+    "does not end below what is known to be mined: the nonce missing above is found",
+    () => {
+      const node = pool();
+      return Effect.gen(function* () {
+        const counter = yield* Counter.of(alice.address, ANVIL);
+        yield* send();
+        // a wait saw one mined at 300, and the node is behind it
+        Counter.mined(counter, 300);
+        yield* send({ ...set, nonce: 305 });
+        node.state.count = 0;
+        const { reason } = yield* missing(send(open));
+        assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 301 });
+      }).pipe(node.provide, Effect.provide(Alice));
+    },
+  );
 });
 
 describe("a look that gets no answer", () => {
@@ -1137,7 +1210,7 @@ describe("a nonce nothing of ours is at", () => {
 
   it.effect("that a send has, and signs for an hour, is no failure of the others", () => {
     const node = pool();
-    const nonces = Signer.Nonces.pipelined({ inFlight: 4 });
+    const nonces = Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" });
     return Effect.gen(function* () {
       yield* Effect.forkChild(nonces.use(alice.address, ANVIL, () => Effect.sleep("1 hour")));
       yield* TestClock.adjust(1);
@@ -1369,7 +1442,7 @@ describe("Signer.Nonces", () => {
   it.effect("a nonce given back is filled with the gas the node measures, as on Arbitrum", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.gas = "0x5382"; // 21,378 for a transfer to oneself
@@ -1395,7 +1468,7 @@ describe("Signer.Nonces", () => {
   it.effect("a nonce given back is left to a send that waits for its turn", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.price = "0x3b9aca00";
@@ -1415,7 +1488,7 @@ describe("Signer.Nonces", () => {
   it.effect("a nonce given back that could not be filled is the next one", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.refuses = (raw) => (valueOf(raw) === 1n ? "transaction underpriced" : undefined);
@@ -1557,7 +1630,7 @@ describe("Signer.Nonces.reset", () => {
   it.effect("does not give out a nonce that is on its way", () => {
     const node = pool();
     const Fast = Signer.privateKey(keyOf(alice), {
-      nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     });
     return Effect.gen(function* () {
       node.state.count = 0;
@@ -1670,7 +1743,7 @@ describe("a broadcast of the program", () => {
           ),
       });
       const Fast = Signer.privateKey(keyOf(alice), {
-        nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+        nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
       });
       return Effect.gen(function* () {
         const first = yield* Effect.forkChild(send(open));
@@ -1713,6 +1786,21 @@ describe("interrupted at any step", () => {
       return isOver;
     });
 
+  // The same three transactions at every step: each is signed once.
+  const seen = new Map<Hash.Hash, Signature.Signature>();
+  const Remembering = sending(
+    Effect.map(signatures(keyOf(alice)), ({ address, digest }) =>
+      ofDigests(address, (hash) =>
+        Effect.suspend(() => {
+          const known = seen.get(hash);
+          return known === undefined
+            ? Effect.tap(digest(hash), (signed) => Effect.sync(() => seen.set(hash, signed)))
+            : Effect.succeed(known);
+        }),
+      ),
+    ),
+  );
+
   const ways: Record<string, (counter: Counter.Counter) => Effect.Effect<unknown, unknown, any>> = {
     "a send": () => send(set, 5n),
     "a look": Look.look,
@@ -1736,7 +1824,7 @@ describe("interrupted at any step", () => {
             return isOver;
           }).pipe(node.provide);
         }
-      }).pipe(Effect.provide(Alice)),
+      }).pipe(Effect.provide(Remembering)),
     );
   }
 });

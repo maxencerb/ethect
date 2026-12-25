@@ -14,6 +14,7 @@ import type { SmartAccount } from "../SmartAccount.ts";
 import { delegated, eip7702, type Eip7702Options } from "./eip7702.ts";
 import { execute } from "./execute.ts";
 
+/** Which key the account is, and which version of the contract it runs. */
 export interface Simple7702Options {
   /** Which account of the signer it is. Default: its first one. */
   readonly owner?: Address.Address;
@@ -29,8 +30,9 @@ const contractOf = ({ owner, version = "0.8" }: Simple7702Options) => {
         ? Delegation.simple7702.address
         : ("0xa46cc63ebf4bd77888aa327837d20b23a63a56b5" as Address.Address),
     encode: (calls) =>
-      calls.length === 1 && calls[0]
-        ? Fn.encode(execute(calls[0].to, calls[0].value, calls[0].data))
+      // without a `to` it is a deployment: refused in the words of a batch
+      calls.length === 1 && calls[0]?.to
+        ? Fn.encodeCall(execute(calls[0].to, calls[0].value, calls[0].data))
         : Delegation.simple7702.encode(calls),
   };
   const options: Eip7702Options = { entryPoint: version === "0.8" ? v08 : v09, owner };

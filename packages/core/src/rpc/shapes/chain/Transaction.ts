@@ -22,6 +22,7 @@ const types = {
 
 /** Transaction types by the name of the EIP that introduced them. */
 export const typeSchema = named(types);
+/** Transaction types by the name of the EIP that introduced them. */
 export type Type = typeof typeSchema.Type;
 
 const knownType = Schema.decodeUnknownOption(typeSchema);
@@ -91,39 +92,59 @@ const fees = {
   gasPrice: nullish(Quantity.schema),
 };
 
+const legacyFields = {
+  ...base,
+  type: typed("0x0", "legacy").pipe(Schema.withDecodingDefaultKey(Effect.succeed("0x0"))),
+  gasPrice: Quantity.schema,
+  chainId: nullish(Quantity.numberSchema),
+};
+/** The type of {@link legacySchema}, under a name: what is built on it stays short. */
+export interface legacySchema extends Schema.Struct<typeof legacyFields> {
+  readonly Type: Legacy;
+}
+
 /**
  * A transaction from before typed transactions. Unprotected ones have no
  * `chainId`, and a node that predates types, or keeps to their absence as
  * zkSync does, sends no `type`: it is read as `legacy`.
  */
-export const legacySchema = Schema.Struct({
-  ...base,
-  type: typed("0x0", "legacy").pipe(Schema.withDecodingDefaultKey(Effect.succeed("0x0"))),
-  gasPrice: Quantity.schema,
-  chainId: nullish(Quantity.numberSchema),
-});
-export interface Legacy extends Schema.Schema.Type<typeof legacySchema> {}
+export const legacySchema: legacySchema = Schema.Struct(legacyFields);
+/** A transaction from before typed transactions. */
+export interface Legacy extends Schema.Struct.Type<typeof legacyFields> {}
 
-/** An EIP-2930 transaction: a gas price and an access list. */
-export const eip2930Schema = Schema.Struct({
+const eip2930Fields = {
   ...base,
   ...envelope,
   type: typed("0x1", "eip2930"),
   gasPrice: Quantity.schema,
-});
-export interface Eip2930 extends Schema.Schema.Type<typeof eip2930Schema> {}
+};
+/** The type of {@link eip2930Schema}, under a name: what is built on it stays short. */
+export interface eip2930Schema extends Schema.Struct<typeof eip2930Fields> {
+  readonly Type: Eip2930;
+}
 
-/** An EIP-1559 transaction: a fee cap and a priority fee. */
-export const eip1559Schema = Schema.Struct({
+/** An EIP-2930 transaction: a gas price and an access list. */
+export const eip2930Schema: eip2930Schema = Schema.Struct(eip2930Fields);
+/** An EIP-2930 transaction: a gas price and an access list. */
+export interface Eip2930 extends Schema.Struct.Type<typeof eip2930Fields> {}
+
+const eip1559Fields = {
   ...base,
   ...envelope,
   ...fees,
   type: typed("0x2", "eip1559"),
-});
-export interface Eip1559 extends Schema.Schema.Type<typeof eip1559Schema> {}
+};
+/** The type of {@link eip1559Schema}, under a name: what is built on it stays short. */
+export interface eip1559Schema extends Schema.Struct<typeof eip1559Fields> {
+  readonly Type: Eip1559;
+}
 
-/** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
-export const eip4844Schema = Schema.Struct({
+/** An EIP-1559 transaction: a fee cap and a priority fee. */
+export const eip1559Schema: eip1559Schema = Schema.Struct(eip1559Fields);
+/** An EIP-1559 transaction: a fee cap and a priority fee. */
+export interface Eip1559 extends Schema.Struct.Type<typeof eip1559Fields> {}
+
+const eip4844Fields = {
   ...base,
   ...envelope,
   ...fees,
@@ -131,19 +152,50 @@ export const eip4844Schema = Schema.Struct({
   to: Address.wireSchema,
   maxFeePerBlobGas: Quantity.schema,
   blobVersionedHashes: Schema.Array(Hash.schema),
-});
-export interface Eip4844 extends Schema.Schema.Type<typeof eip4844Schema> {}
+};
+/** The type of {@link eip4844Schema}, under a name: what is built on it stays short. */
+export interface eip4844Schema extends Schema.Struct<typeof eip4844Fields> {
+  readonly Type: Eip4844;
+}
 
-/** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
-export const eip7702Schema = Schema.Struct({
+/** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
+export const eip4844Schema: eip4844Schema = Schema.Struct(eip4844Fields);
+/** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
+export interface Eip4844 extends Schema.Struct.Type<typeof eip4844Fields> {}
+
+const eip7702Fields = {
   ...base,
   ...envelope,
   ...fees,
   type: typed("0x4", "eip7702"),
   to: Address.wireSchema,
   authorizationList: Authorization.listSchema,
-});
-export interface Eip7702 extends Schema.Schema.Type<typeof eip7702Schema> {}
+};
+/** The type of {@link eip7702Schema}, under a name: what is built on it stays short. */
+export interface eip7702Schema extends Schema.Struct<typeof eip7702Fields> {
+  readonly Type: Eip7702;
+}
+
+/** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
+export const eip7702Schema: eip7702Schema = Schema.Struct(eip7702Fields);
+/** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
+export interface Eip7702 extends Schema.Struct.Type<typeof eip7702Fields> {}
+
+const unknownFields = {
+  ...base,
+  to: optional(base.to),
+  nonce: nullish(base.nonce),
+  gas: nullish(base.gas),
+  value: nullish(base.value),
+  input: nullish(base.input),
+  r: nullish(Hex.schema),
+  s: nullish(Hex.schema),
+  type: unknownTypeSchema,
+};
+/** The type of {@link unknownSchema}, under a name: what is built on it stays short. */
+export interface unknownSchema extends Schema.Struct<typeof unknownFields> {
+  readonly Type: Unknown;
+}
 
 /**
  * A transaction of a type this library does not know, such as an L2's deposit
@@ -163,18 +215,9 @@ export interface Eip7702 extends Schema.Schema.Type<typeof eip7702Schema> {}
  * `to` is `null` when the node says `null`, as for a deposit that creates a
  * contract, and absent when the node says nothing.
  */
-export const unknownSchema = Schema.Struct({
-  ...base,
-  to: optional(base.to),
-  nonce: nullish(base.nonce),
-  gas: nullish(base.gas),
-  value: nullish(base.value),
-  input: nullish(base.input),
-  r: nullish(Hex.schema),
-  s: nullish(Hex.schema),
-  type: unknownTypeSchema,
-});
-export interface Unknown extends Schema.Schema.Type<typeof unknownSchema> {}
+export const unknownSchema: unknownSchema = Schema.Struct(unknownFields);
+/** A transaction of a type this library does not know, such as an L2's deposit transaction. */
+export interface Unknown extends Schema.Struct.Type<typeof unknownFields> {}
 
 /** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
 const exactly = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
@@ -184,6 +227,24 @@ const exactly = <const Wire extends string, const Name extends string>(wire: Wir
       encode: SchemaGetter.transform(() => wire),
     }),
   );
+
+const members = [
+  legacySchema.mapFields(Struct.assign({ type: exactly("0x0", "legacy") })),
+  eip2930Schema.mapFields(Struct.assign({ type: exactly("0x1", "eip2930") })),
+  eip1559Schema.mapFields(Struct.assign({ type: exactly("0x2", "eip1559") })),
+  eip4844Schema.mapFields(Struct.assign({ type: exactly("0x3", "eip4844") })),
+  eip7702Schema.mapFields(Struct.assign({ type: exactly("0x4", "eip7702") })),
+  legacySchema,
+  eip2930Schema,
+  eip1559Schema,
+  eip4844Schema,
+  eip7702Schema,
+  unknownSchema,
+] as const;
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Union<typeof members> {
+  readonly Type: Transaction;
+}
 
 /**
  * Any transaction.
@@ -196,22 +257,11 @@ const exactly = <const Wire extends string, const Name extends string>(wire: Wir
  * written with padding (`"0x02"`), no type, and types with no name, and decode
  * as before.
  */
-export const schema = Schema.Union([
-  legacySchema.mapFields(Struct.assign({ type: exactly("0x0", "legacy") })),
-  eip2930Schema.mapFields(Struct.assign({ type: exactly("0x1", "eip2930") })),
-  eip1559Schema.mapFields(Struct.assign({ type: exactly("0x2", "eip1559") })),
-  eip4844Schema.mapFields(Struct.assign({ type: exactly("0x3", "eip4844") })),
-  eip7702Schema.mapFields(Struct.assign({ type: exactly("0x4", "eip7702") })),
-  legacySchema,
-  eip2930Schema,
-  eip1559Schema,
-  eip4844Schema,
-  eip7702Schema,
-  unknownSchema,
-]).annotate({
+export const schema: schema = Schema.Union(members).annotate({
   // what a value that is no object is told, as before the copies, which would be listed by type
   expected: "object",
 });
+/** A transaction of any type, told apart by `type`. */
 export type Transaction = Legacy | Eip2930 | Eip1559 | Eip4844 | Eip7702 | Unknown;
 
 // What a transaction gains by being signed and mined.
@@ -236,4 +286,5 @@ export const unsignedSchema = Schema.Union([
   eip4844Schema.mapFields(Struct.omit(signedTyped)),
   eip7702Schema.mapFields(Struct.omit(signedTyped)),
 ]);
+/** Any transaction before it is signed, as `eth_fillTransaction` returns it. */
 export type Unsigned = typeof unsignedSchema.Type;

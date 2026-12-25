@@ -10,7 +10,7 @@ accounts of a local `anvil`, and each prompt is a `confirm` of the browser. The 
 lists any wallet, and knows nothing of it.
 
 <Files>
-```ts title="dev/wallet.ts" {14,16,18,20}
+```ts title="dev/wallet.ts"
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -40,7 +40,7 @@ Effect.gen(function* () {
   return yield* Effect.never; // it stays for as long as the page
 }).pipe(Effect.scoped, Effect.provide(Node), Effect.runFork);
 ```
-```tsx title="main.tsx" {5}
+```tsx title="main.tsx"
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 
@@ -49,7 +49,7 @@ if (import.meta.env.DEV) void import("./dev/wallet");
 
 createRoot(document.getElementById("root")!).render(<App />);
 ```
-```tsx title="ethect.tsx" {15}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -118,8 +118,8 @@ const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 export function App() {
   const wallets = useWallets();
-  const connection = useConnection({ status: "disconnected" });
-  if (connection.status !== "connected") {
+  const connection = useConnection({ _tag: "Disconnected" });
+  if (connection._tag !== "Connected") {
     return wallets.map((wallet) => (
       <button
         key={wallet.id}
@@ -163,7 +163,7 @@ export function Pay({ to }: { to: Address.Address }) {
   );
 }
 ```
-```ts title="pay.spec.ts" nocheck {5-8,21-25}
+```ts title="pay.spec.ts" nocheck
 import { expect, test } from "@playwright/test";
 
 test("a payment is sent once the user agrees", async ({ page }) => {

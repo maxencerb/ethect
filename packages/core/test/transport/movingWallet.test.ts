@@ -1,16 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Result } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Queue, Result, Stream } from "effect";
 import {
+  Abi,
   type Address,
   Call,
   Eip1193,
   Erc20,
+  Fn,
   type Hex,
   RpcError,
   Signer,
   Transport,
+  TransportError,
   Tx,
 } from "../../src/index.ts";
+import { TestClock } from "effect/testing";
+import { Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import * as FakeNode from "../call/fakeNode.ts";
 import { chain } from "../harness/chains.ts";
@@ -116,7 +121,7 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
     }).pipe(Effect.scoped),
   );
 
-  it.effect("given to a chain, it is asked once whether it is on it", () =>
+  it.effect("given to a chain, its chain is that one, and it is not asked", () =>
     Effect.gen(function* () {
       const current = { node: FakeNode.make({ chainId: 10 }) };
       const provider = walletOver(current);
@@ -125,7 +130,7 @@ describe("a wallet given for no chain, which its user moves with no word", () =>
         Effect.provide(Transport.bare(ten)),
       );
       assert.deepStrictEqual(ids, [10, 10, 10]);
-      assert.deepStrictEqual(methodsOf(provider), ["eth_chainId"]);
+      assert.deepStrictEqual(methodsOf(provider), []);
     }).pipe(Effect.scoped),
   );
 });
@@ -438,4 +443,399 @@ describe("a wallet moved right after it said its chain: what was learnt there is
         }).pipe(Effect.provide(Eip1193.layer(provider)));
       }).pipe(Effect.scoped),
   );
+});
+
+describe("a wallet given for a chain, which its user moves with no word", () => {
+  const OTHER = "0x00000000000000000000000000000000000000aa" as Address.Address;
+  /** The reasons a transport gave for failing. */
+  const reasonOf = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
+    Effect.map(Effect.flip(effect), (error) =>
+      error instanceof TransportError.TransportError ? error.reason._tag : error,
+    );
+  const moved = (onBase: FakeNode.Options = {}, onTen: FakeNode.Options = {}) => {
+    const ten = FakeNode.make({ chainId: 10, contract: () => FakeNode.word(6), ...onTen });
+    const base = FakeNode.make({ chainId: 8453, contract: () => FakeNode.word(18), ...onBase });
+    const current = { node: ten };
+    const provider = walletOver(current);
+    // a memory of its own: what another test read on these chains is not there
+    const layer = Layer.merge(
+      Transport.layer(chain(10).pipe(Transport.eip1193(provider))),
+      Call.caching({}),
+    );
+    return { ten, base, current, provider, layer };
+  };
+
+  it.effect("a read made on another chain fails, and nothing of that chain is kept", () =>
+    Effect.gen(function* () {
+      const { ten, base, current, layer } = moved();
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        current.node = base;
+        // kept for good by its definition: a wrong answer would be there for all later reads
+        assert.strictEqual(yield* reasonOf(Erc20(OTHER).decimals()), "WrongChain");
+        assert.strictEqual(yield* reasonOf(Erc20(OTHER).totalSupply()), "WrongChain");
+        // what is kept is of the chain the wallet was given for
+        assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        current.node = ten;
+        assert.strictEqual(yield* Erc20(OTHER).decimals(), 6);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("what is not a read is not sent to another chain", () =>
+    Effect.gen(function* () {
+      const { base, current, provider, layer } = moved();
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        assert.strictEqual(yield* request("eth_sendTransaction", [{}]), HASH);
+        current.node = base;
+        assert.strictEqual(yield* reasonOf(request("eth_sendTransaction", [{}])), "WrongChain");
+        assert.strictEqual(
+          methodsOf(provider).filter((method) => method === "eth_sendTransaction").length,
+          1,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a read leaves beside the question, and what is no read after it", () =>
+    Effect.gen(function* () {
+      const said = yield* Deferred.make<void>();
+      const { provider, layer } = moved(
+        {},
+        { before: (method) => (method === "eth_chainId" ? Deferred.await(said) : Effect.void) },
+      );
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        const reading = yield* Effect.forkChild(request("eth_blockNumber", []));
+        const sending = yield* Effect.forkChild(request("eth_sendTransaction", [{}]));
+        for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+        // both ask, and the read did not wait for the answer
+        assert.deepStrictEqual(methodsOf(provider).toSorted(), [
+          "eth_blockNumber",
+          "eth_chainId",
+          "eth_chainId",
+        ]);
+        yield* Deferred.succeed(said, undefined);
+        yield* Fiber.join(reading);
+        assert.strictEqual(yield* Fiber.join(sending), HASH);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("one that does not say its chain in time fails the read", () =>
+    Effect.gen(function* () {
+      const { layer } = moved(
+        {},
+        { before: (method) => (method === "eth_chainId" ? Effect.never : Effect.void) },
+      );
+      const reading = yield* Effect.forkChild(
+        Erc20(TOKEN)
+          .totalSupply()
+          .pipe(
+            Effect.provideService(Transport.Timeout, "5 seconds"),
+            Effect.provide(layer),
+            Effect.exit,
+          ),
+      );
+      yield* TestClock.adjust("4 seconds");
+      assert.isUndefined(reading.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(yield* reasonOf(Effect.flatten(Fiber.join(reading))), "Timeout");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a revert is given once the wallet said its chain, as an answer is", () =>
+    Effect.gen(function* () {
+      const { base, current, layer } = moved({
+        contract: () => ({ revert: "0x" }),
+        // the revert is there first
+        before: (method) =>
+          method === "eth_chainId" ? Effect.repeat(Effect.yieldNow, { times: 20 }) : Effect.void,
+      });
+      current.node = base;
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* reasonOf(Erc20(TOKEN).totalSupply()), "WrongChain");
+        const maybe = Fn.optional(Fn.view("decimals", { outputs: Abi.uint8 }));
+        // it is not said to lack the function
+        assert.strictEqual(yield* reasonOf(maybe().at(TOKEN)), "WrongChain");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  describe("moved once it said its chain, before it answers the read", () => {
+    /** On chain 10 when it is asked its chain, on Base when it answers the first read after that. */
+    const between = () => {
+      const made = moved(
+        {},
+        {
+          before: (method) =>
+            Effect.sync(() => {
+              if (method === "eth_chainId") made.current.node = made.base;
+            }),
+        },
+      );
+      return made;
+    };
+    const chainsAsked = (provider: MockProvider.MockProvider) =>
+      methodsOf(provider).filter((method) => method === "eth_chainId").length;
+
+    it.effect("a read that is kept asks its chain again: it fails, and nothing is kept", () =>
+      Effect.gen(function* () {
+        const { ten, current, provider, layer } = between();
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* reasonOf(Erc20(TOKEN).decimals()), "WrongChain");
+          assert.strictEqual(chainsAsked(provider), 2);
+          current.node = FakeNode.make({ chainId: 10, contract: () => FakeNode.word(6) });
+          assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        }).pipe(Effect.provide(layer));
+        assert.isAbove(ten.requests.length, 0);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("in a group, the question is asked once for all, when one of them is kept", () =>
+      Effect.gen(function* () {
+        const { current, provider, layer } = between();
+        const both = Effect.all(
+          [reasonOf(Erc20(TOKEN).decimals()), reasonOf(Erc20(TOKEN).totalSupply())],
+          { concurrency: "unbounded" },
+        );
+        yield* Effect.gen(function* () {
+          assert.deepStrictEqual(yield* both, ["WrongChain", "WrongChain"]);
+          assert.strictEqual(chainsAsked(provider), 2);
+          current.node = FakeNode.make({ chainId: 10, contract: () => FakeNode.word(6) });
+          assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("one that is not kept is not asked twice", () =>
+      Effect.gen(function* () {
+        const { provider, layer } = moved();
+        yield* Effect.gen(function* () {
+          yield* Erc20(TOKEN).totalSupply();
+          assert.strictEqual(chainsAsked(provider), 1);
+          yield* Erc20(TOKEN).decimals();
+          assert.strictEqual(chainsAsked(provider), 3);
+          yield* Erc20(OTHER).decimals().pipe(Call.uncached);
+          assert.strictEqual(chainsAsked(provider), 4);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it.effect.each([
+    { capacity: undefined, kept: "in memory and in a store" },
+    { capacity: 0, kept: "in a store alone" },
+  ])("one that refuses to say its chain is believed, and not kept: $kept", ({ capacity }) =>
+    Effect.gen(function* () {
+      const refused = RpcError.fromWire({ code: 4001, message: "User rejected the request." });
+      const { base, current, layer } = moved(
+        {},
+        { before: (method) => (method === "eth_chainId" ? Effect.fail(refused) : Effect.void) },
+      );
+      const store = new Map<string, string>();
+      const caching = Call.caching({
+        capacity,
+        functions: [Call.rule(Erc20.decimals, { capacity })],
+        store: Effect.succeed({
+          get: (key: string) => Effect.sync(() => store.get(key)),
+          set: (key: string, value: string) => Effect.sync(() => void store.set(key, value)),
+        }),
+      });
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        // read in a group too
+        assert.deepStrictEqual(
+          yield* Call.all([Erc20(TOKEN).decimals(), Erc20(OTHER).decimals()]),
+          [6, 6],
+        );
+        assert.strictEqual(store.size, 0);
+        // it says its chain again, and it is another one
+        current.node = base;
+        assert.strictEqual(yield* reasonOf(Erc20(TOKEN).decimals()), "WrongChain");
+      }).pipe(Effect.provide(Layer.merge(layer, caching)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("it is asked to move back, and for its accounts, wherever it is", () =>
+    Effect.gen(function* () {
+      const { base, current, provider, layer } = moved();
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        current.node = base;
+        // no handler for it: the wallet was given the request, and says that it has no such method
+        const error = yield* Effect.flip(request("wallet_switchEthereumChain", [{}]));
+        assert.notStrictEqual(error.reason._tag, "WrongChain");
+        assert.deepStrictEqual(yield* request("eth_accounts", []), [account]);
+        yield* Effect.flip(request("eth_requestAccounts", []));
+        assert.deepStrictEqual(methodsOf(provider), [
+          "wallet_switchEthereumChain",
+          "eth_accounts",
+          "eth_requestAccounts",
+        ]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("what it pushes is given while it is there, wrapped or in a list too", () =>
+    Effect.gen(function* () {
+      const wrapping = Transport.wrap({ request: (request, next) => next(request) });
+      const placed = [
+        (provider: Eip1193.Provider) => chain(10).pipe(Transport.eip1193(provider)),
+        (provider: Eip1193.Provider) => chain(10).pipe(Transport.eip1193(provider), wrapping),
+        (provider: Eip1193.Provider) =>
+          chain(10).pipe(Transport.fallback([Transport.eip1193(provider)])),
+      ];
+      for (const place of placed) {
+        let on = "0xa";
+        const provider = MockProvider.make([
+          { method: "eth_chainId", respond: () => Effect.sync(() => on) },
+          { method: "eth_subscribe", respond: () => Effect.succeed("0x1") },
+          { method: "eth_unsubscribe", respond: () => Effect.succeed(true) },
+        ]);
+        const push = (result: Hex.Hex) =>
+          Effect.sync(() =>
+            provider.emit("message", {
+              type: "eth_subscription",
+              data: { subscription: "0x1", result },
+            }),
+          );
+        const seen: Array<Hex.Hex> = [];
+        const error = yield* Eth.subscribe.newPendingTransactions().pipe(
+          Stream.runForEach((hash) =>
+            Effect.suspend(() => {
+              seen.push(hash);
+              on = "0x2105";
+              return push(HASH);
+            }),
+          ),
+          Effect.flip,
+          Effect.raceFirst(
+            Effect.andThen(
+              Effect.repeat(Effect.yieldNow, {
+                until: () => methodsOf(provider).includes("eth_subscribe"),
+              }),
+              Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 50 }), push(HASH)),
+            ).pipe(Effect.andThen(Effect.never)),
+          ),
+          Effect.provide(Transport.layer(place(provider))),
+        );
+        assert.deepStrictEqual(seen, [HASH]);
+        assert.isTrue(error._tag === "TransportError" && error.reason._tag === "WrongChain");
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  describe("first in a list", () => {
+    const listed = () => {
+      const made = moved();
+      const http = FakeNode.make({ chainId: 10, contract: () => FakeNode.word(7) });
+      const byHand = Transport.fromLayer(
+        Layer.succeed(Transport.Transport)({
+          request: (method, params) =>
+            /^(wallet_|eth_send)/.test(method)
+              ? Effect.fail(RpcError.fromWire({ code: -32601, message: "no such method" }))
+              : http.transport.request(method, params),
+        }),
+      );
+      const list = Transport.fallback([Transport.eip1193(made.provider), byHand]);
+      const layer = Transport.layer(chain(10).pipe(list));
+      return { ...made, http, layer };
+    };
+
+    it.effect("on another chain, the next one is asked, for a read and for its chain", () =>
+      Effect.gen(function* () {
+        const { base, current, http, layer } = listed();
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* Erc20(TOKEN).totalSupply(), 6n);
+          assert.strictEqual(http.requests.length, 0);
+          current.node = base;
+          assert.strictEqual(yield* Erc20(TOKEN).totalSupply(), 7n);
+          assert.strictEqual(yield* Transport.chainId, 10);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("what it pushed is held by the next one that pushes", () =>
+      Effect.gen(function* () {
+        const NEXT = `0x${"8f".repeat(32)}` as Hex.Hex;
+        let on = "0xa";
+        const items = yield* Queue.unbounded<string>();
+        const provider = MockProvider.make([
+          { method: "eth_chainId", respond: () => Effect.sync(() => on) },
+          { method: "eth_subscribe", respond: () => Effect.succeed("0x1") },
+          { method: "eth_unsubscribe", respond: () => Effect.succeed(true) },
+        ]);
+        const next = Transport.fromLayer(
+          Layer.mergeAll(
+            Layer.succeed(Transport.Transport)({ request: () => Effect.succeed("0xa") }),
+            Layer.succeed(Transport.Subscriptions)({
+              subscribe: () => Stream.make(NEXT),
+              opened: () =>
+                Stream.concat(Stream.make({ id: "0x2", items: Stream.make(NEXT) }), Stream.never),
+            }),
+          ),
+        );
+        const push = Effect.sync(() =>
+          provider.emit("message", {
+            type: "eth_subscription",
+            data: { subscription: "0x1", result: HASH },
+          }),
+        );
+        const list = Transport.fallback([Transport.eip1193(provider), next]);
+        yield* Effect.forkScoped(
+          Eth.subscribe.newPendingTransactions().pipe(
+            Stream.runForEach((hash) => Queue.offer(items, hash)),
+            Effect.provide(Transport.layer(chain(10).pipe(list))),
+          ),
+        );
+        while (!methodsOf(provider).includes("eth_subscribe")) yield* Effect.yieldNow;
+        for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+        yield* push;
+        assert.strictEqual(yield* Queue.take(items), HASH);
+        on = "0x2105";
+        yield* push;
+        assert.strictEqual(yield* Queue.take(items), NEXT);
+        // and the wallet is told to push no more, wherever it is
+        assert.include(methodsOf(provider), "eth_unsubscribe");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("one that does not say its chain in time was given nothing: the next one sends", () =>
+      Effect.gen(function* () {
+        const silent = MockProvider.make([{ method: "eth_chainId", respond: () => Effect.never }]);
+        const next = Transport.fromLayer(
+          Layer.succeed(Transport.Transport)({
+            request: (method) => Effect.succeed(method === "eth_chainId" ? "0xa" : HASH),
+          }),
+        );
+        const list = Transport.fallback([Transport.eip1193(silent), next]);
+        const sending = yield* Effect.forkChild(
+          Transport.Transport.use(({ request }) => request("eth_sendTransaction", [{}])).pipe(
+            Effect.provideService(Transport.Timeout, "5 seconds"),
+            Effect.provide(Transport.layer(chain(10).pipe(list))),
+          ),
+        );
+        yield* TestClock.adjust("5 seconds");
+        assert.strictEqual(yield* Fiber.join(sending), HASH);
+        assert.deepStrictEqual(methodsOf(silent), ["eth_chainId"]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("what it is asked to send is not said to be lost: it was not given it", () =>
+      Effect.gen(function* () {
+        const { base, current, provider, layer } = listed();
+        yield* Effect.gen(function* () {
+          const { request } = yield* Transport.Transport;
+          current.node = base;
+          yield* Effect.flip(request("eth_sendTransaction", [{}]));
+          assert.notInclude(methodsOf(provider), "eth_sendTransaction");
+          // and it can still be asked to move
+          yield* Effect.exit(request("wallet_switchEthereumChain", [{}]));
+          assert.include(methodsOf(provider), "wallet_switchEthereumChain");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+  });
 });

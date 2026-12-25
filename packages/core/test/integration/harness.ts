@@ -45,7 +45,7 @@ const unservedReasons = new Set([
   "RateLimited",
 ]);
 const unservedMessage =
-  /not (available|supported|allowed|whitelisted|enabled|implemented)|unsupported|is disabled|paid plan|token|api key|archive|limit|filter settings/i;
+  /not (available|supported|allowed|whitelisted|enabled|implemented)|unsupported|is disabled|only core evm|paid plan|token|api key|archive|limit|filter settings/i;
 
 let lastAnswer: unknown;
 

@@ -10,49 +10,37 @@
  */
 import { writeFileSync } from "node:fs";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { Call as Reads, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { answerOf, lookups } from "./lookups.ts";
 import { type Call, type Fetch, folder, write } from "./recorded.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import { alone } from "../harness/transports.ts";
 
 const [url, only] = process.argv.slice(2);
 if (url === undefined) throw new Error("Give the HTTP URL of a mainnet node");
 
-const decoder = new TextDecoder();
-
-/** A client that writes down what it sends and what comes back, and passes both on. */
+/** Effect's client over a `fetch` that writes down what it sends and what comes back, and passes both on. */
 const recording = (
   record: (
     request: { method: string; url: string; body?: unknown },
     response: Fetch["response"],
   ) => void,
 ) =>
-  Layer.effect(HttpClient.HttpClient)(
-    Effect.map(HttpClient.HttpClient, (client) =>
-      HttpClient.make((request) =>
-        Effect.gen(function* () {
-          const response = yield* client.execute(request);
-          const text = yield* response.text;
-          const body =
-            request.body._tag === "Uint8Array"
-              ? { body: JSON.parse(decoder.decode(request.body.body)) as unknown }
-              : {};
-          const type = response.headers["content-type"] ?? "";
-          record(
-            { method: request.method, url: request.url, ...body },
-            { status: response.status, type, body: text },
-          );
-          const web = new Response(text, {
-            status: response.status,
-            headers: { "content-type": type },
-          });
-          return HttpClientResponse.fromWeb(request, web);
-        }),
-      ),
-    ),
-  ).pipe(Layer.provide(FetchHttpClient.layer));
+  MockFetch.over(async (input, init = {}) => {
+    const response = await fetch(input, init);
+    const text = await response.text();
+    const type = response.headers.get("content-type") ?? "";
+    record(
+      {
+        method: init.method ?? "GET",
+        url: input as string,
+        ...(typeof init.body === "string" && { body: JSON.parse(init.body) as unknown }),
+      },
+      { status: response.status, type, body: text },
+    );
+    return new Response(text, { status: response.status, headers: { "content-type": type } });
+  });
 
 for (const [file, lookup] of Object.entries(lookups)) {
   if (only !== undefined && only !== file) continue;

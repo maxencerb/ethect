@@ -10,7 +10,7 @@ signs, and the first is the default.
 
 ## Usage
 
-```ts title="accounts.ts" {13-15,22-25}
+```ts title="accounts.ts"
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 import { Mnemonic } from "@ethect/core/mnemonic";
@@ -49,7 +49,7 @@ combine them with [`Signer.all`](/reference/signer/all/).
 The passphrase of BIP-39, the "25th word", is part of what the keys are derived from. Another
 one gives other accounts, and nothing can say that it is wrong: check the address.
 
-```ts {12}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";

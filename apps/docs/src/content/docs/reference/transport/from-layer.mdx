@@ -11,7 +11,7 @@ reach a node, for a chain to come.
 
 ## Usage
 
-```ts {23}
+```ts
 import { Effect, Layer } from "effect";
 import { Call, RpcError, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -52,7 +52,7 @@ A transport that adds something to another one is a
 [`Transport.wrap`](/reference/transport/wrap/). It is given each request of the transport it
 is around, and sends it on.
 
-```ts {7-10,13}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -78,7 +78,7 @@ A wrap pipes after any transport, a layer of your own included:
 A layer that provides [`Subscriptions`](/reference/transport/#subscriptions) too gives a
 transport that pushes.
 
-```ts {9-10}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -91,13 +91,12 @@ const Base = Transport.layer(base.pipe(Transport.fromLayer(Tunnel)));
 // Layer<Transport | Subscriptions, Transport.UnknownChain>
 ```
 
-[Custom transports](/guides/custom-transports/#serve-subscriptions) writes such a layer.
 
 ### With others
 
 A layer of your own is a member like any other.
 
-```ts {7-9}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -127,7 +126,7 @@ layer of the chain needs.
 The layer. It cannot fail to be built: one that can does not compile. Say first what happens
 when it fails, with `Layer.orDie` or `Layer.catch`.
 
-```ts {9,11}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -150,7 +149,7 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
   `MethodNotFound`, as any method it does not know, is used.
 - **A read it fails is asked again**, as with any transport. In a test that counts requests,
   provide [`Transport.Retries`](/reference/transport/retries/#for-one-call) with
-  `{ when: () => false }`.
+  `{ while: () => false }`.
 - **It has no time limit.** `Transport.Timeout` is for HTTP, WebSocket and IPC: set your own.
 - **What the chain sets applies to it.** The layer is the transport of the chain: reads
   through it know [where Multicall3 is and how often blocks come](/reference/transport/layer/#what-the-chain-sets).

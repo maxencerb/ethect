@@ -11,7 +11,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Window } from "happy-dom";
 import { StrictMode, useEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
@@ -24,7 +24,7 @@ import * as FakeNode from "../call/fakeNode.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { eventually } from "./ethect.ts";
 
-// The React files of `guides/hydrate`, as the page has them, rendered by React: the server's HTML
+// The cache of a server given to its browser, as `reference/call/dehydrate` has it, rendered by React: the server's HTML
 // goes into a page of happy-dom, which `browser.tsx`, or `Card.tsx` of a framework, takes over. Two
 // things differ. Each side has a fake node behind its HTTP client, and memories of its own, as two
 // processes have. And what a file does as it loads is a function here, so that a test loads it again.
@@ -87,7 +87,9 @@ const accountIn = (url: string) =>
 
 // --- `render.tsx` ------------------------------------------------------------------------------
 
-const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")));
+const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const page = (url: string) =>
   Effect.gen(function* () {
@@ -126,7 +128,7 @@ const machine = (contract = token, silent = false) => {
           ),
         ),
   );
-  const over = <R, E>(layer: Layer.Layer<R, E, HttpClient.HttpClient>) =>
+  const over = <R, E>(layer: Layer.Layer<R, E>) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         ManagedRuntime.make(
@@ -183,7 +185,11 @@ const mounted = (mount: () => { readonly unmount: () => void }) =>
 /** What `browser.tsx` does as it loads. Gives what React reported, and every text it showed. */
 const loaded = Effect.fnUntraced(function* (contract = token) {
   const { node, over } = machine(contract);
-  const runtime = yield* over(Transport.layer(mainnet.pipe(Transport.http(PUBLIC))));
+  const runtime = yield* over(
+    Transport.layer(mainnet.pipe(Transport.http(PUBLIC))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
   // It reads what the page is as it loads: `window` is there first.
   const { createRoot, hydrateRoot } = yield* Effect.promise(() => import("react-dom/client"));
   const reported: Array<unknown> = [];
@@ -363,7 +369,7 @@ describe("guide: send the cache to the browser, with React", () => {
 // --- `account.ts`, `load.ts` and `Card.tsx`: a framework writes the HTML and carries the data -----
 
 const accountOf = (state: Connection.State) =>
-  state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined;
+  state._tag === "Connected" || state._tag === "Reconnecting" ? state.accounts[0] : undefined;
 
 const [alice, bob] = TestSigner.accounts;
 
@@ -382,7 +388,7 @@ const BOB = "2 USDC, 20 approved";
 /** The `Cookie` header of a visitor who connected this account before. */
 const cookieOf = (account: Address.Address) =>
   Connection.toCookie({
-    status: "reconnecting",
+    _tag: "Reconnecting",
     wallet: "test.wallet",
     accounts: [account],
     chainId: 1,
@@ -434,6 +440,7 @@ const card = Effect.fnUntraced(function* (accounts: ReadonlyArray<Address.Addres
     Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
       Layer.provideMerge(Wallets.of([wallet])),
       Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(PUBLIC)))),
+      Layer.provide(FetchHttpClient.layer),
     ),
   );
   const memories = yield* Effect.promise(() => runtime.context());

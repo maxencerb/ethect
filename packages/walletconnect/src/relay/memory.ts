@@ -1,10 +1,13 @@
-import { Clock, Effect, Queue } from "effect";
+import { Clock, Effect, Queue, type Scope } from "effect";
+import * as Inbox from "./inbox.ts";
 import type { Incoming, Relay } from "./service.ts";
+import * as States from "./states.ts";
 
 interface Topic {
   /** The messages published, each until its time is over. */
   kept: Array<{ readonly message: Incoming; readonly until: number }>;
-  readonly inboxes: Set<Queue.Queue<Incoming>>;
+  /** What each of those who listen has to read, in order. */
+  readonly inboxes: Set<Inbox.Inbox<Incoming>>;
 }
 
 /**
@@ -12,7 +15,9 @@ interface Topic {
  * whoever listens later, for as long as the message lasts. It does not know its clients, so it
  * keeps a message that was read, and gives a side what it published itself.
  */
-export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
+export const make: Effect.Effect<Relay["Service"], never, Scope.Scope> = Effect.gen(function* () {
+  const states = yield* States.make;
+  states.set({ _tag: "Connected" });
   const topics = new Map<string, Topic>();
   const of = (name: string): Topic => {
     const known = topics.get(name) ?? { kept: [], inboxes: new Set() };
@@ -31,7 +36,7 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
       }),
     subscribe: (name, receive) =>
       Effect.gen(function* () {
-        const inbox = yield* Queue.unbounded<Incoming>();
+        const inbox = yield* Inbox.make<Incoming>();
         const now = yield* Clock.currentTimeMillis;
         yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -41,11 +46,16 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
             }
             topic.inboxes.add(inbox);
           }),
-          () => Effect.sync(() => of(name).inboxes.delete(inbox)),
+          () =>
+            Effect.andThen(
+              Effect.sync(() => of(name).inboxes.delete(inbox)),
+              Queue.shutdown(inbox),
+            ),
         );
-        yield* Queue.take(inbox).pipe(Effect.flatMap(receive), Effect.forever, Effect.forkScoped);
+        yield* Inbox.reading(inbox, receive);
       }),
-    // a message is handed over as soon as it is published
-    refresh: () => Effect.void,
+    changes: states.stream,
+    // a message is handed over as soon as it is published: what is left is to read it
+    refresh: (name) => Effect.suspend(() => Inbox.allRead(of(name).inboxes)),
   };
 });

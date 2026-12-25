@@ -44,7 +44,7 @@ export const run: (
   simulated: Simulated,
   around?: TransactionRequest.TransactionRequest,
 ) => Effect.Effect<Between, NotServed | Error, Transport> = Effect.fnUntraced(function* (
-  { from, calls, block, stateOverride, blockOverride, authorizationList },
+  { from, calls, block, stateOverride, blockOverride, authorizationList, traceTransfers },
   around,
 ) {
   const requests = calls.map((encoded, index) =>
@@ -54,6 +54,7 @@ export const run: (
   const asked = {
     ...(blockOverride && { blockOverrides: blockOverride }),
     ...(stateOverride && { stateOverrides: stateOverride }),
+    ...(traceTransfers && { traceTransfers }),
     calls: [...beside, ...requests, ...beside],
   };
   const simulated = yield* OneBlock.run(asked, block).pipe(

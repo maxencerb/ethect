@@ -83,7 +83,7 @@ const counted = (url: string, methods: Array<string>) =>
           }),
         ),
       ),
-    ).pipe(Layer.provide(alone(Transport.http(url))), Layer.provide(FetchHttpClient.layer)),
+    ).pipe(Layer.provide(alone(Transport.http(url)))),
   );
 
 const Chains = (urls: { readonly mainnet: string; readonly base: string }) =>
@@ -238,7 +238,7 @@ live(
     assert.match(yield* heightOf(8453).pipe(Effect.provide(Chains)), /^block \d+$/);
     assert.strictEqual(
       yield* heightOf(10).pipe(Effect.provide(Chains)),
-      "No transport was given for chain 10: Transport.chains has 1, 8453",
+      "No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)",
     );
 
     // In a script: one key signs for the chain of each part of the program.
@@ -277,7 +277,10 @@ live(
       // the same program, expected on mainnet: it stops before it reads
       const refused = yield* onlyOn(1).pipe(Effect.andThen(balance), Effect.flip);
       return { held, refused };
-    }).pipe(Effect.provide(Transport.layer(base.pipe(counted(urls.base, sent)))));
+    }).pipe(
+      Effect.provide(Transport.layer(base.pipe(counted(urls.base, sent)))),
+      Effect.provide(FetchHttpClient.layer),
+    );
     assert.strictEqual(outcome.held, 7_000_000n);
     assert.deepStrictEqual(outcome.refused, new WrongChain({ expected: 1, actual: 8453 }));
     // the node was asked its chain once, with the read: neither check asked anything
@@ -285,7 +288,9 @@ live(
 
     // Under `Transport.on`, the chain is the one of the entry, once its node was checked.
     const onBase: Array<string> = [];
-    const Chains = Transport.chains([base.pipe(counted(urls.base, onBase))]);
+    const Chains = Transport.chains([base.pipe(counted(urls.base, onBase))]).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
     yield* Effect.gen(function* () {
       yield* onlyOn(8453).pipe(Transport.on(8453));
       const refused = yield* onlyOn(1).pipe(Transport.on(8453), Effect.flip);
@@ -295,10 +300,12 @@ live(
 
     // A node given for a chain it is not on gives no answer: what it said is not passed on.
     const wrong: Array<string> = [];
-    const Wrong = Transport.chains([base.pipe(counted(urls.mainnet, wrong))]);
+    const Wrong = Transport.chains([base.pipe(counted(urls.mainnet, wrong))]).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
     const error = yield* balance.pipe(Transport.on(8453), Effect.provide(Wrong), Effect.flip);
     assert.strictEqual(error._tag, "TransportError");
-    assert.include(error.message, "given for chain 8453 is on chain 1");
+    assert.include(error.message, "given for Base (chain 8453) is on chain 1");
     assert.deepStrictEqual(wrong, ["eth_chainId", "eth_call"]);
   }),
 );

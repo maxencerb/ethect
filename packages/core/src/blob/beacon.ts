@@ -9,13 +9,16 @@
  *
  * One blob is asked for at a time: an answer lists blobs in the order of the block, which may
  * have the same blob in another transaction, and does not say which is which. Each request is
- * answered in 30 seconds, or fails: a blob is 262 kB of hex.
+ * answered in 30 seconds, or fails: a blob is 262 kB of hex. A redirect is not followed: the URL
+ * may hold a key, and is for the node that was named.
  */
-import { Duration, Effect, Exit, Layer, Schema } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
+import { Effect, Exit, Layer, Redacted, Schema } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import { askingInSpan, neverElsewhere, notFollowed, requestOf } from "../internal/client.ts";
+import { shared } from "../internal/shared.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/Transport.ts";
-import { named, reveal } from "../transport/url.ts";
+import { asked, attributesOf, named } from "../transport/url.ts";
 import { SIZE } from "./data.ts";
 import { BlobError } from "./errors.ts";
 import { Source } from "./services.ts";
@@ -34,16 +37,17 @@ const Blobs = Schema.Struct({ data: Schema.Array(Hex.schema) });
 
 /** A path of the API on the URL of a node, whose own path and query may hold its key. */
 const at = (url: Transport.Url, path: string, query: Readonly<Record<string, string>>) => {
-  const asked = new URL(reveal(url));
-  asked.pathname = `${asked.pathname.replace(/\/+$/, "")}/eth/v1/${path}`;
-  for (const [name, value] of Object.entries(query)) asked.searchParams.set(name, value);
-  return asked;
+  const { url: node, authorization } = asked(url);
+  const to = new URL(node);
+  to.pathname = `${to.pathname.replace(/\/+$/, "")}/eth/v1/${path}`;
+  for (const [name, value] of Object.entries(query)) to.searchParams.set(name, value);
+  return requestOf(to.href, authorization === undefined ? {} : { authorization });
 };
 
 export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClient.HttpClient> =>
   Layer.effect(Source)(
     Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
+      const ask = (yield* askingInSpan(neverElsewhere))(attributesOf(url));
       const unreachable = (why: string) =>
         new BlobError({
           reason: { _tag: "Unreachable" },
@@ -56,40 +60,41 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
           schema: Schema.Decoder<A>,
           query: Readonly<Record<string, string>> = {},
         ) {
-          const asked = yield* Effect.try({
+          const request = yield* Effect.try({
             try: () => at(url, path, query),
             catch: () => unreachable("has no URL that can be asked"),
           });
-          const response = yield* Effect.mapError(client.get(asked), () =>
+          const { status, elsewhere, text } = yield* Effect.mapError(ask(request), () =>
             unreachable("did not answer"),
           );
-          if (response.status !== 200) {
-            const { message } = unreachable(`answered ${path} with HTTP status ${response.status}`);
+          if (elsewhere !== undefined) {
+            return yield* unreachable(notFollowed(elsewhere, Redacted.isRedacted(url)));
+          }
+          if (status !== 200) {
+            const { message } = unreachable(`answered ${path} with HTTP status ${status}`);
             // the slot is not there: missed, or older than what the node keeps
-            const isAbsent = response.status === 404 && path.startsWith("beacon/blobs/");
+            const isAbsent = status === 404 && path.startsWith("beacon/blobs/");
             return yield* new BlobError({
               reason: { _tag: isAbsent ? "NotFound" : "Unreachable" },
               message,
             });
           }
-          return yield* response.json.pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(schema)),
-            Effect.mapError(() => unreachable(`gave no answer to ${path} that can be read`)),
+          return yield* Effect.mapError(
+            Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text),
+            () => unreachable(`gave no answer to ${path} that can be read`),
           );
         },
         Effect.timeoutOrElse({
           duration: "30 seconds",
           orElse: () => Effect.fail(unreachable("did not answer in 30 seconds")),
         }),
-        // a span is named by the URL, which may hold a key, and its headers cost a page a preflight
-        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       );
 
       /**
        * When the chain began and how long a slot lasts, both in milliseconds. A failure is not
        * kept.
        */
-      const clock = yield* Effect.all([get("beacon/genesis", Genesis), get("config/spec", Spec)], {
+      const asking = Effect.all([get("beacon/genesis", Genesis), get("config/spec", Spec)], {
         concurrency: "unbounded",
       }).pipe(
         Effect.flatMap(([genesis, spec]) => {
@@ -100,8 +105,8 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
             ? Effect.succeed({ start, slot })
             : Effect.fail(unreachable("does not say how long a slot lasts"));
         }),
-        Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)),
       );
+      const clock = Effect.flatten(shared(asking, Exit.isSuccess));
 
       return {
         blobs: Effect.fnUntraced(function* ({ blockTimestamp, hashes, transaction }) {

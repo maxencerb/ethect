@@ -13,6 +13,7 @@ import * as Signature from "@ethect/core/Signature";
 import * as Signer from "@ethect/core/Signer";
 import * as Transport from "@ethect/core/Transport";
 import * as Tx from "@ethect/core/Tx";
+import * as AnvilRpc from "@ethect/core/rpc/Anvil";
 import * as Eth from "@ethect/core/rpc/Eth";
 import { AnvilNode } from "@ethect/core/testing";
 import { WalletConnect } from "../../src/index.ts";
@@ -25,21 +26,8 @@ import { scripted } from "../harness/signing.ts";
 const KEY = Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 const alice = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const bob = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-/** The guide's: the fee of a transaction, fixed before the question. */
-const priced = (request: Wallet.Request) =>
-  Effect.gen(function* () {
-    const { ask } = request;
-    if (ask._tag !== "Transaction" || !ask.sends) return request;
-    const { call, fields, from } = ask;
-    const gas = fields.gas ?? (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
-    const maxFeePerGas = 2n * (yield* Eth.gasPrice());
-    return { ...request, ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } } };
-  }).pipe(
-    Transport.on(request.chainId),
-    Effect.timeout("5 seconds"),
-    Effect.orElseSucceed(() => request),
-  );
+/** Nobody else pays this one. */
+const carol = Address.makeUnsafe(`0x${"ca".repeat(20)}`);
 
 class Anvil extends Context.Service<Anvil, Chain.Chain>()("test/Anvil") {}
 
@@ -58,7 +46,7 @@ const node = Layer.effect(Anvil)(
 /** The node, as the only chain of the app and of the wallet. */
 const chains = Layer.unwrap(
   Anvil.useSync((anvil) => Layer.merge(Transport.layer(anvil), Transport.chains([anvil]))),
-).pipe(Layer.provideMerge(node), Layer.provide(FetchHttpClient.layer));
+).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(node));
 
 const sides = Layer.unwrap(
   Anvil.useSync((anvil) =>
@@ -114,12 +102,39 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
     it.effect("agree on the most a transaction costs: it is what was shown", () =>
       Effect.gen(function* () {
         const anvil = yield* Anvil;
-        const shown: Array<Tx.Fields> = [];
+        const shown: Array<bigint> = [];
+        const costs: Array<unknown> = [];
+        /** The same request, had the app asked something else. */
+        const others = Effect.fnUntraced(function* (request: Wallet.Request, maxFee: bigint) {
+          const calls = [{ to: bob, data: "0x", value: 5n } as const];
+          const several: Wallet.Request = {
+            ...request,
+            ask: {
+              _tag: "Calls",
+              from: alice,
+              calls: [...calls, ...calls],
+              atomicRequired: true,
+              capabilities: {},
+            },
+          };
+          const both = yield* Wallet.estimate(several);
+          costs.push(both.request === several && both.maxFee > maxFee);
+          // on a chain with no node: a message asks nothing of it
+          const message: Wallet.Request = {
+            ...request,
+            chainId: 5,
+            ask: { _tag: "Message", from: alice, message: "0x00" },
+          };
+          costs.push((yield* Wallet.estimate(message)).maxFee);
+          costs.push((yield* Effect.flip(Wallet.estimate({ ...several, chainId: 5 })))._tag);
+        });
         yield* Wallet.run({
           onProposal: ({ approve }) => approve({ chains: [anvil], accounts: [alice] }),
           onRequest: Effect.fnUntraced(function* (asked) {
-            const request = yield* priced(asked);
-            if (request.ask._tag === "Transaction") shown.push(request.ask.fields);
+            const { fee, maxFee, request } = yield* Wallet.estimate(asked);
+            assert.isTrue(fee > 0n && fee <= maxFee);
+            shown.push(maxFee);
+            if (costs.length === 0) yield* others(asked, maxFee);
             yield* Wallet.answer(request);
           }),
         }).pipe(Effect.provide(Signer.privateKey(KEY)), Effect.forkScoped);
@@ -133,18 +148,49 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
           );
           const sent = yield* Eth.getTransactionByHash(transactionHash);
           const [most] = shown.splice(0);
-          assert.strictEqual(most?.gas, fields.gas ?? 21_000n);
-          assert.strictEqual(sent?.gas, most?.gas);
-          assert.strictEqual(sent?.type === "eip1559" && sent.maxFeePerGas, most?.maxFeePerGas);
+          assert.strictEqual(sent?.gas, fields.gas ?? 21_000n);
+          assert.strictEqual(sent?.type === "eip1559" && sent.gas * sent.maxFeePerGas, most);
         }
 
-        // it would fail: the node has no gas for it, and the question is asked all the same
+        assert.deepStrictEqual(costs, [true, 0n, "TransportUnknownChain"]);
+
+        // more than there is: what it costs is known all the same
         const poor = yield* Tx.send({ to: bob, value: 10n ** 30n }).pipe(
           Effect.provide(session.signer),
           Effect.flip,
         );
         assert.strictEqual(poor._tag, "SignerError");
-        assert.deepStrictEqual(shown, [{}]);
+        assert.lengthOf(shown, 1);
+      }),
+    );
+
+    it.effect("lose no payment when another tab sends the same one before the next block", () =>
+      Effect.gen(function* () {
+        const anvil = yield* Anvil;
+        yield* Wallet.run({
+          onProposal: ({ approve }) => approve({ chains: [anvil], accounts: [alice] }),
+          onRequest: Effect.fnUntraced(function* (asked) {
+            const { request } = yield* Wallet.estimate(asked);
+            yield* Wallet.answer(request);
+          }),
+        }).pipe(Effect.provide(Signer.privateKey(KEY)), Effect.forkScoped);
+        const { approval, uri } = yield* WalletConnect.connect();
+        yield* Wallet.pair(uri);
+        const session = yield* approval;
+        const pay = Tx.submit({ to: carol, value: 5n });
+        const inOtherTab = pay.pipe(
+          Effect.provide(Signer.privateKey(KEY)),
+          Effect.provide(Layer.fresh(Transport.layer(anvil))),
+          Effect.provide(FetchHttpClient.layer),
+        );
+        yield* Effect.acquireRelease(AnvilRpc.setAutomine(false), () =>
+          Effect.ignore(AnvilRpc.setAutomine(true)),
+        );
+        yield* pay.pipe(Effect.provide(session.signer));
+        yield* inOtherTab;
+        yield* pay.pipe(Effect.provide(session.signer));
+        yield* AnvilRpc.mine();
+        assert.strictEqual(yield* Eth.getBalance(carol), 15n);
       }),
     );
 

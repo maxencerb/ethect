@@ -163,7 +163,7 @@ Contract.rules(Unruled, {})(QUOTER).quoteExactInputSingle(params).pipe(Effect.as
 export const sent = Tx.send(Unruled(QUOTER).quoteExactInputSingle(params));
 
 // The types of Abi.oneOf take the same room: that is said when it is made, as its value.
-export const text = Abi.oneOf(Abi.string, Abi.bytes32);
+export const text = Abi.oneOf([Abi.string, Abi.bytes32]);
 expectType<Same<typeof text, Abi.Type<string | `0x${string}`>>>();
 
 // === generic wrappers: what a library of the program's own exports ============================
@@ -200,7 +200,8 @@ export const firstOfTwo = <A, B, E, F>(
   first: Fn.Fn<"first", [], A, E, "view", F>,
   second: Fn.Fn<"second", [], B, E, "view", F>,
 ) => Fn.firstOf([first, second], { ask: "inTurn" });
-export const oneOfTwo = <A, B>(first: Abi.Type<A>, second: Abi.Type<B>) => Abi.oneOf(first, second);
+export const oneOfTwo = <A, B>(first: Abi.Type<A>, second: Abi.Type<B>) =>
+  Abi.oneOf([first, second]);
 export const weighed = (maxGas: bigint) => Call.batching({ maxGas });
 // A function that reads, of any mutability that reads, kept a minute.
 export const keptAMinute = <

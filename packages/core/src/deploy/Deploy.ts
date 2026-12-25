@@ -23,7 +23,7 @@ import type * as Fn from "../contract/Fn.ts";
 import { TypeId } from "../contract/internal/function.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, Values } from "../internal/abi.ts";
-import type { Matching, Named, Unnamed } from "../internal/names.ts";
+import type { Defined, Matching, Named, Unnamed } from "../internal/names.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { type Constructor, type Deploy, deployOf, failing, none } from "./define.ts";
 
@@ -144,29 +144,39 @@ export const parse = <const Signatures extends ReadonlyArray<string>>(
 };
 
 /** The bytecode, then what the constructor declares. `Names` are those of its inputs. */
-type Make<Names extends ReadonlyArray<unknown>> = <
-  const Inputs extends ReadonlyArray<Abi.Type<any, any>> = readonly [],
-  const Errors extends ReadonlyArray<Err.Any> = readonly [],
-  const Payable extends boolean = false,
->(
-  bytecode: string,
-  constructor?: {
-    /** The types of what it takes, in order. Left out, it takes nothing. */
-    readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
-    /** The custom errors the constructor can revert with. */
-    readonly errors?: Errors;
-    /** Whether the constructor takes ether. Default `false`. */
-    readonly payable?: Payable;
-  },
-) => Deploy<
-  Named<Values<Inputs>, Names>,
-  InstanceType<Errors[number]>,
-  Payable extends true ? "payable" : "nonpayable",
-  ErrorOf<Inputs>
->;
+type Make<Names extends ReadonlyArray<unknown>> =
+  /**
+   * A contract to deploy: its bytecode, then the types of what its constructor takes, as
+   * `Deploy.make(bytecode, { inputs: [Abi.address] })`.
+   */
+  <
+    const Inputs extends ReadonlyArray<Abi.Type<any, any>> = readonly [],
+    const Errors extends ReadonlyArray<Err.Any> = readonly [],
+    const Payable extends boolean = false,
+  >(
+    bytecode: string,
+    ...constructor: Defined<
+      Names,
+      Inputs,
+      {
+        /** The types of what it takes, in order. Left out, it takes nothing. */
+        readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
+        /** The custom errors the constructor can revert with. */
+        readonly errors?: Errors;
+        /** Whether the constructor takes ether. Default `false`. */
+        readonly payable?: Payable;
+      }
+    >
+  ) => Deploy<
+    Named<Values<Inputs>, Names>,
+    InstanceType<Errors[number]>,
+    Payable extends true ? "payable" : "nonpayable",
+    ErrorOf<Inputs>
+  >;
 
 /** {@link make}: at once, or after a call that names the inputs. */
 interface Maker extends Make<Unnamed> {
+  /** Names the inputs first, for whoever deploys: `Deploy.make<[owner: _]>()(bytecode, { … })`. */
   <Names extends ReadonlyArray<unknown> = Unnamed>(): Make<Names>;
 }
 

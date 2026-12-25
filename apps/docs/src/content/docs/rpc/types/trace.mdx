@@ -6,7 +6,7 @@ description: The tracers a Debug.trace call can run, as data. The options that s
 The tracers a `Debug.trace*` call can run, as data: the options that select each one, the
 schema of what it returns, and the shape of a traced block.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -56,7 +56,7 @@ array with one entry per transaction.
 
 Use it to give a type to a tracer of your own when it runs on a block.
 
-```ts {14-21}
+```ts
 import { Schema } from "effect";
 import { BlockId, Method, Trace } from "@ethect/core/rpc";
 

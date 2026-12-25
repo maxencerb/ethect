@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3, opStack } from "./deployments.ts";
 
-/** Base, an OP Stack chain that settles on Ethereum. */
+/**
+ * Base, an OP Stack chain that settles on Ethereum.
+ *
+ * Given no transport, it is read at a public node: `mainnet.base.org`.
+ */
 export const base: Chain.OpStack = Chain.make({
   id: 8453,
   name: "Base",

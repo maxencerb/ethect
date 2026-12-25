@@ -13,7 +13,7 @@ A content hash, or an address on another chain, is written
 
 ## Usage
 
-```ts {19}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
@@ -40,31 +40,31 @@ The examples below leave the layers out.
 
 ### Several records
 
-A list of calls is sent as one list: [one signature or several](/reference/tx/send/#several-calls),
-as the signer can.
+`records.set` writes them in one transaction: one prompt, and all of them or none.
 
-```ts {7-11}
+```ts
 import { Effect } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 
 const profile = Effect.gen(function* () {
   const records = yield* Ens.records("alice.eth");
-  yield* Tx.send([
-    records.setAddress(yield* Signer.address),
-    records.setText("com.github", "alice"),
-    records.setText("description", ""), // an empty value removes the record
-  ]);
+  yield* Tx.send(
+    records.set({
+      address: yield* Signer.address,
+      // an empty value removes the record
+      text: { "com.github": "alice", description: "" },
+    }),
+  );
 });
 ```
 
 ### The account may not write
 
-With a key, `Tx.send` finds out before it sends anything. In front of a wallet, run
-[`Tx.simulate`](/reference/tx/simulate/) on the calls first. A resolver of ENSv2 says why it
-refuses, one of ENSv1 does not.
+[`Ens.canWrite`](/reference/ens/can-write/) says so before a button is shown. When one is sent anyway,
+the resolver refuses: one of ENSv2 says why, one of ENSv1 does not.
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
@@ -94,9 +94,18 @@ const setUrl = (name: string, url: string) =>
 | `resolver` | the address the calls are sent to |
 | `setText(key, value)` | the call that writes a text record. The [usual keys](/reference/ens/text/#key) are those `Ens.text` reads. An empty value removes the record |
 | `setAddress(address)` | the call that writes the address of the name on Ethereum. The zero address removes it |
+| `set(changes)` | the calls that write several records, in one transaction |
 
-Both give a [`Call.Write`](/reference/call/#what-a-call-is). Its error is
-`Ens.EACUnauthorizedAccountRoles`.
+| `Ens.Changes` | Type | Is |
+| --- | --- | --- |
+| `address` | `Address.Address`, optional | the address of the name on Ethereum |
+| `text` | `{ [key]: string \| undefined }`, optional | the text records to write, by key |
+
+What is left out of `Ens.Changes` stays as it is, and so does a text that is `undefined`: a form can give all
+its fields, with those that changed. An empty text removes the record.
+
+`setText` and `setAddress` give a [`Call.Write`](/reference/call/#what-a-call-is), and `set` a list of
+them. Their error is `Ens.EACUnauthorizedAccountRoles`.
 
 ## Parameters
 
@@ -122,16 +131,21 @@ What a resolver of ENSv2 reverts with when the account may not write the record.
 
 - **ENSv1 and ENSv2 write differently, and this picks.** A resolver of ENSv1 takes the hash of
   the name, one of ENSv2 the name itself. [`Ens.resolver`](/reference/ens/resolver/) says which.
+- **`set` gives a list, for the resolvers from before 2020.** They take one record per transaction, so
+  the list has a call for each, and the first can land without the second. Any other resolver takes
+  them in one: the list has one call. It is empty when nothing is to change.
 - **The calls go where your program sends.** They hold the address of the resolver, and no
-  chain. `Tx.send` uses the transport of the program, not the one of the names: it has to be
-  the same chain.
+  chain. `Tx.send` uses the transport of the program, not the one of the names. On another chain it
+  fails with `TxNoContract`, and sends nothing: pipe [`Transport.on(mainnet)`](/reference/transport/chains/)
+  after it.
 - **Who may write is the resolver's rule.** The table is in
-  [Write a record](/guides/names/#write-a-record).
+  [ENS update](/guides/ens-update/).
 - **A resolver may have the functions, and refuse to write.** The one of `jesse.base.eth` does,
   and so do some from before 2020: `Ens.records` gives the calls, and `Tx.send` fails with
   `TxReverted`.
-- **A record read right after is the new one.** `Tx.send` waits for the block, and a lookup is
-  read at the latest one.
+- **A record read right after is the new one, on the same node.** `Tx.send` waits for the block, and a
+  lookup is read at the latest one. A provider with several nodes can answer from one that is a block
+  behind: show what was written, and read it again later.
 
 ## Errors
 
@@ -159,6 +173,10 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked for the resolver,
   <Phase when='`records.setText("url", value)`, sent' apart>
     <Case when="a resolver of ENSv1">`setText(bytes32 node, string key, string value)`</Case>
     <Case when="a resolver of ENSv2">`setText(bytes name, string key, string value)`</Case>
+  </Phase>
+  <Phase when="`records.set({ address, text })`, sent" apart>
+    <Case when="a resolver that has it">`multicall(bytes[] calls)`, of the calls above and below</Case>
+    <Case when="a resolver from before 2020">each of them, on its own</Case>
   </Phase>
   <Phase when="`records.setAddress(address)`, sent" apart>
     <Case when="a resolver of ENSv1">`setAddr(bytes32 node, address a)`</Case>

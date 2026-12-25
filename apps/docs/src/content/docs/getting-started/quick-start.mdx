@@ -33,7 +33,7 @@ the files below. Any URL of an Ethereum node does after `--fork-url`.
 
 ## 3. Read a value
 
-```ts title="read.ts" {11-16}
+```ts title="read.ts"
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Transport } from "@ethect/core";
@@ -46,7 +46,6 @@ const ACCOUNT = Address.makeUnsafe(
 
 const balance = await Call.balance(ACCOUNT).pipe(
   Effect.provide(Transport.layer(anvil)), // the node to ask
-  // how to send it requests: with `fetch`
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise, // runs it, and gives a promise
 );
@@ -70,10 +69,9 @@ It is the balance in wei: 10,000 ether, as a `bigint`.
   sends nothing and reports no error. End with `Effect.runPromise`, or use `yield*` inside
   `Effect.gen`.
 - **`Effect.provide` gives it what it needs.** [`Transport.layer(anvil)`](/reference/transport/layer/)
-  is the node: `anvil` is the [chain](/reference/chains/) of a local one. That node is reached
-  over HTTP, and `FetchHttpClient.layer` is how. Leave one out, and your editor shows an error at
-  `Effect.runPromise`. `node` checks no types: it stops with
-  `Service not found: effect/HttpClient`.
+  is the node: `anvil` is the [chain](/reference/chains/) of a local one, reached over HTTP. Leave it
+  out, and your editor shows an error at `Effect.runPromise`. `node` checks no types: it stops with
+  `Service not found: @ethect/core/Transport`.
   [This table](/guides/effect-essentials/#the-compiler-names-what-is-missing) says what to add for
   each name.
 
@@ -82,7 +80,7 @@ It is the balance in wei: 10,000 ether, as a `bigint`.
 [`Call.all`](/reference/call/all/) reads several things in one request. Change what is read, and
 the rest of the file stays:
 
-```ts title="reads.ts" {11-15}
+```ts title="reads.ts"
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -123,13 +121,13 @@ There are two ways to make an address:
 | The address is | Use | If it is wrong |
 | --- | --- | --- |
 | written in your source, as here | [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe) | it throws when the file loads |
-| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | the effect fails with `InvalidAddressError` |
+| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | the effect fails with `AddressError` |
 
 ## 5. Send a transaction
 
 This one wraps one ether: `deposit` takes the ether and gives the same amount of WETH.
 
-```ts title="send.ts" {25-31,33-37}
+```ts title="send.ts"
 import { Config, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
@@ -204,7 +202,7 @@ A failure is a value with a tag, and TypeScript knows which ones are possible. O
 handle rejects the promise of `Effect.runPromise`. Here the program handles a node that does not
 answer:
 
-```ts title="careful.ts" {11-13}
+```ts title="careful.ts"
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
@@ -229,9 +227,9 @@ Stop anvil and run `node careful.ts`: it prints `no node at this URL`.
 ## Next steps
 
 - [Effect essentials](/guides/effect-essentials/): the five ideas behind this page.
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/):
+- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/):
   contracts of your own, and what a user pays.
-- [Read many things at once](/guides/reading/) and [Send transactions](/guides/transactions/):
+- [Read many things at once](/guides/contracts/) and [Send transactions](/guides/transactions/):
   what each does, and what it sends.
 - [Choose a transport](/guides/transports/): a real node in place of the local one.
 - [Select a wallet](/guides/wallet-selection/): the same send in a page, signed by its user.

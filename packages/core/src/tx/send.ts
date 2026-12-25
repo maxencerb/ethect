@@ -5,11 +5,11 @@
  * steps = Tx.plan(calls, options), which looks at the first call: is its contract there
  * for each step
  *   pending  = Tx.submit(step, options), which looks at the first call of the later steps
- *   receipts = Tx.wait(pending, { confirmations, errors: Err.of(step.calls) }), where the errors
- *              of the call that reverted come first
+ *   receipts = Tx.wait(pending, { confirmations, calls: step.calls })
  *              without its check of the chain: the step was submitted on this transport
  *              nobody answers → TxLost Unanswered, with the pending
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
+ * with a `timeout`, all of it within that: limited.ts
  *
  * Two rules on top. Under batch "auto", a step of several calls that cannot go together
  * (TxUnsupported Atomic, UpgradeRejected or Gas) becomes a step for each of its calls, from
@@ -21,24 +21,48 @@
  */
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
-import type * as Fn from "../contract/Fn.ts";
 import { about } from "../contract/internal/error.ts";
-import type { Input } from "../internal/calls.ts";
+import { type Input, isCalls } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Sender } from "../signer/service.ts";
+import { sender } from "../signer/local/sender.ts";
+import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { looked } from "./contract.ts";
-import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import {
+  changed,
+  type TxDropped,
+  TxLost,
+  TxPartial,
+  type TxReverted,
+  type TxUnsupported,
+} from "./errors.ts";
 import { lone } from "../internal/beside.ts";
+import { isOurs, leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import { Synced } from "../internal/synced.ts";
+import { limited, timedOut } from "./limited.ts";
 import { Delegating, Options } from "./options.ts";
-import { isCalls, plan } from "./plan.ts";
-import { submit } from "./submit.ts";
+import { plan } from "./plan.ts";
+import { checked, raised } from "./onSigned.ts";
+import { submitting } from "./submit.ts";
 import { heldFor } from "./sync.ts";
-import type { Failure, Fields, Pending, SendOptions, Step } from "./Tx.ts";
+import type {
+  Failure,
+  Fails,
+  Fields,
+  OnSigned,
+  Pending,
+  Reverts,
+  Sendable,
+  SendOptions,
+  Step,
+} from "./Tx.ts";
 import { settled } from "./wait.ts";
+import { checkedDepth } from "./wait/depth.ts";
+
+/** The options of a send, whatever its `onSigned` fails with and needs. */
+type Asked = SendOptions & OnSigned<unknown, any>;
 
 /** What sending needs: a signer that sends, a node to follow what was sent. */
 type Needs = Sender | Transport.Transport;
@@ -70,19 +94,20 @@ const placed =
     before: ReadonlyArray<Receipt.Receipt>,
   ) =>
   (error: Failure<unknown>): Failure<unknown> => {
-    if (error instanceof TxReverted || error instanceof TxDropped || error instanceof TxLost) {
-      const call = error instanceof TxReverted ? error.call : undefined;
+    // by their tags: a signer of a second copy of this package has classes of its own
+    if (error._tag === "TxReverted" || error._tag === "TxDropped" || error._tag === "TxLost") {
+      const call = error._tag === "TxReverted" ? error.call : undefined;
       const failure = changed<TxReverted | TxDropped | TxLost>(error, {
         receipts: [...before, ...error.receipts],
         ...(call !== undefined && { call: first + call }),
       });
-      return failure instanceof TxReverted
+      return failure._tag === "TxReverted"
         ? about(lone(failure, of === 1), calls[call ?? -1])
         : failure;
     }
     if (first === 0) return error;
     // a signer that sends several in a row may have stopped among them
-    const [own, cause] = error instanceof TxPartial ? [error, error.cause] : [undefined, error];
+    const [own, cause] = error._tag === "TxPartial" ? [error, error.cause] : [undefined, error];
     const hashes = before.map(({ transactionHash }) => transactionHash);
     return new TxPartial({
       sent: {
@@ -106,16 +131,18 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
 
 /** One signature, and its receipts. */
 const sign = Effect.fnUntraced(function* (
-  { confirmations, fields: set, ...options }: SendOptions,
+  { confirmations, fields: set, onSigned, ...options }: Asked,
   step: Step<unknown, unknown>,
   first: number,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
   const fields = fieldsOf(set, first, step);
-  const submitted = submit(step, { ...options, ...(fields && { fields }) }) as Effect.Effect<
-    Pending,
-    Failure<unknown>,
-    Needs
-  >;
+  const submitted = submitting(step, {
+    ...options,
+    ...(fields && { fields }),
+    ...(onSigned && {
+      onSigned: (signed, { call, kind }) => onSigned(signed, { call: first + call, kind }),
+    }),
+  }) as Effect.Effect<Pending, Failure<unknown>, Needs>;
   // the account delegates once: in the first transaction
   const pending = yield* first === 0
     ? submitted
@@ -149,32 +176,48 @@ const oneByOne = (step: Step<unknown, unknown>): ReadonlyArray<Step<unknown, unk
   return each;
 };
 
+/** How far a send is: the step it is at, and what the steps before it gave. */
+interface At {
+  step: Step<unknown, unknown> | undefined;
+  first: number;
+  readonly receipts: Array<Receipt.Receipt>;
+}
+
 /** Each step in turn: one is signed once the one before it is in a block. */
-const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
+const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
+  const signer = yield* Sender;
+  yield* checked(signer, options.onSigned, sender(signer, options.from));
+  const { receipts } = at;
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);
   if (miscounts !== undefined) return yield* miscounts;
-  const receipts: Array<Receipt.Receipt> = [];
   let steps: ReadonlyArray<Step<unknown, unknown>> = yield* plan(input, options);
   const several = shared(options.fields, steps.length);
   if (several !== undefined) return yield* several;
-  let first = 0;
   // An argument that is no value of its type is found before anything is signed.
   if (steps.length > 1) {
     yield* Effect.forEach(steps, ({ calls }) => Effect.forEach(calls, Call.encode));
   }
   while (steps[0] !== undefined) {
     const [step, ...next] = steps;
+    const { first } = at;
+    at.step = step;
     // The one rule: calls that cannot go together go one by one.
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
     const signed = yield* sign(options, step, first).pipe(
       Effect.catchIf(
-        (error) => splits && error instanceof TxUnsupported && APART.has(error.reason._tag),
+        (error) => splits && error._tag === "TxUnsupported" && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
       ),
       Effect.mapError(placed(step, { first, of }, receipts)),
     );
-    if (signed instanceof TxUnsupported) {
+    // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
+    const refused = "_tag" in signed;
+    if (!refused || isOurs(signer)) yield* leaves("nothing");
+    if (refused) {
+      yield* Effect.logDebug(
+        `${step.calls.length} calls go one by one, and not as one: ${signed.message}`,
+      );
       const each = oneByOne(step);
       // One set of fields that is of one transaction: refused above when there were other steps.
       const several = shared(options.fields, each.length, signed.message);
@@ -182,7 +225,7 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
       steps = [...each, ...next];
     } else {
       receipts.push(...signed);
-      first += step.calls.length;
+      at.first += step.calls.length;
       steps = next;
     }
   }
@@ -190,12 +233,24 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
 });
 
 /**
- * Sends calls and waits until they are in a block: the verb to start with. It is `plan`, then
- * `submit` and `wait` for each signature. A call is what a contract gives,
- * `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw bytes, or
- * ether alone, `{ to, value }`. `value` goes only with a payable function (`Tx.value`), raw bytes
- * or no data. Its options are its second argument, or piped after it: `Tx.confirmations`,
- * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`, `Tx.sync`. The argument wins.
+ * Sends calls and waits until they are in a block: `Tx.send({ to, value })`,
+ * `Erc20(USDC).transfer(to, amount).pipe(Tx.send)`, or a list of them. One call gives its receipt, a
+ * list gives a list.
+ *
+ * - A list may be several transactions: the first can be mined, and the second fail. A batch the
+ *   wallet refuses becomes one prompt per call. `batch: "atomic"` is all or nothing.
+ * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
+ *   it before the prompt.
+ * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
+ *   `fields` sets both. It sends one transaction at a time, unless `Signer.Nonces` says more.
+ * - A key signs and sends once more after "nonce too low", once a block has another transaction at
+ *   that nonce. It sends again, with the same bytes, what the node forgot.
+ * - The node is asked whether the first call has a contract: once, or three times when it has none.
+ *
+ * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or
+ * piped after it: `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`,
+ * `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each signed transaction before it
+ * leaves, to save it: it is an argument alone.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
  * `InsufficientFunds`, `FeeTooLow`, `RequestPending`, … It is never the `RpcError` reason of
@@ -210,40 +265,34 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
  */
 export const send: <
   // One signature, so that the function is read whole where it is given as a value:
-  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list. A write and a
-  // deployment are named beside the other calls: one whose mutability is a type parameter is
-  // a call too.
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | Call.Creation<any, any, any>
-    | ReadonlyArray<
-        Call.Call<any, any, any> | Call.Write<any, any, any, any> | Call.Creation<any, any, any>
-      >,
+  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list.
+  const I extends Sendable | ReadonlyArray<Sendable>,
+  // what `onSigned` fails with, and what it needs
+  Unsaved = never,
+  Requires = never,
 >(
   calls: I,
-  options?: SendOptions,
+  options?: SendOptions & OnSigned<Unsaved, Requires>,
 ) => Effect.Effect<
   I extends ReadonlyArray<unknown> ? ReadonlyArray<Receipt.Receipt> : Receipt.Receipt,
-  Failure<
-    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-        ? E
-        : never
-      : never,
-    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never
-  >,
-  Sender | Transport.Transport
+  Failure<Reverts<I>, Fails<I>> | NoInfer<Unsaved>,
+  Sender | Transport.Transport | NoInfer<Requires>
 > = Effect.fnUntraced(function* (
   input: Input,
-  given?: SendOptions,
+  given?: Asked,
 ): Effect.fn.Return<any, unknown, Needs> {
-  const options = merge(yield* Options, given);
-  const receipts = yield* run(options, input);
+  const options: Asked = merge(yield* Options, given);
+  yield* checkedDepth(options.confirmations);
+  const at: At = { step: undefined, first: 0, receipts: [] };
+  const sending = limited(run(options, input, at), options.timeout, (reached) => {
+    const { step, first, receipts } = at;
+    const of = isCalls(input) ? input.length : 1;
+    // the last one was mined as the time was over
+    if (step !== undefined && first >= of) return Effect.succeed(receipts);
+    const failure = timedOut(reached, step, first > 0);
+    return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
+  });
+  const receipts = yield* raised(sending);
   return isCalls(input) ? receipts : receipts[0];
   // what it gives and fails with is said by the signature
 }) as never;

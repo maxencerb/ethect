@@ -1,4 +1,4 @@
-import { Data } from "effect";
+import { type Cause, Data } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type { SafeQueueError } from "../internal/safeError.ts";
@@ -42,6 +42,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    *   enough more to take its place
    * - `RequestPending`: the wallet is already asking its user something
    * - `Unsupported`: the wallet does not have the method, or not for this
+   * - `TimedOut`: the `timeout` of a send was over before anything left or any wallet was asked.
+   *   Nothing was sent. Of `Siwe.signIn`: nobody signed in time
    */
   readonly reason:
     | { readonly _tag: "Unauthorized" }
@@ -59,20 +61,30 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | { readonly _tag: "AlreadyKnown" }
     | { readonly _tag: "ReplacementUnderpriced" }
     | { readonly _tag: "RequestPending" }
-    | { readonly _tag: "Unsupported" };
+    | { readonly _tag: "Unsupported" }
+    | { readonly _tag: "TimedOut" };
   readonly message: string;
   /**
    * What the wallet or the node answered, when it answered: its refusal, or an answer that
    * cannot be read, which the `CodecError` holds as its `value`. For a Safe,
-   * why the queue of its transactions failed.
+   * why the queue of its transactions failed. For an `onSigned` that failed after others of a list
+   * went out, what it failed with is the `cause` of an `UnknownError`.
    */
-  readonly cause?: RpcError | CodecError | SafeQueueError;
+  readonly cause?: RpcError | CodecError | SafeQueueError | Cause.UnknownError;
 }> {}
 
 /**
- * Error: the user refused what the wallet asked: to connect, to sign, to switch chain. Exported as
+ * Error: the user refused what the wallet asked: to connect, to sign, to change chain. Exported as
  * `Signer.Rejected`. `Err.schema(Signer.Rejected)` is its Schema.
  */
 export class SignerRejected extends Data.TaggedError("SignerRejected")<{
+  /**
+   * The chain the user refused to go to, or to add: that is what they were asked, and nothing was
+   * signed. Left out when they refused anything else.
+   *
+   * A signer asks a wallet to change chain by itself, before what it has to sign. The user may
+   * have seen that window alone, and not the one of the payment.
+   */
+  readonly chainId?: number;
   readonly message: string;
 }> {}

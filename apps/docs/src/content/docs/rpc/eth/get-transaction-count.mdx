@@ -8,7 +8,7 @@ transaction must carry.
 
 ## Usage
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -37,7 +37,7 @@ transport out.
 With `"pending"` the count includes the transactions of the account that wait in the node's
 pool. Use it to pick a nonce while earlier transactions are not mined.
 
-```ts {11,13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -58,7 +58,7 @@ const nonces = Effect.all({
 
 Pass a block number to read the count the account had at that block.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -85,7 +85,7 @@ The account. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -103,7 +103,7 @@ const nonce = Eth.getTransactionCount(ADDRESS, "latest");
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

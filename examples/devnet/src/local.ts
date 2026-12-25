@@ -17,7 +17,10 @@ const forkBlock = (url: string) =>
   Effect.gen(function* () {
     block ??= yield* Eth.blockNumber();
     return block;
-  }).pipe(Effect.provide(Transport.bare(mainnet.pipe(Transport.http(url)))));
+  }).pipe(
+    Effect.provide(Transport.bare(mainnet.pipe(Transport.http(url)))),
+    Effect.provide(FetchHttpClient.layer),
+  );
 
 /** Starts an anvil with the id of a chain, empty or a fork of mainnet, until the scope closes. */
 export const start = (chain: Chain.Any, fork?: string) =>
@@ -32,15 +35,11 @@ const besides = Layer.merge(
   TestSigner.layer({ unattended: true }),
   Layer.succeed(Block.Interval, "20 millis"),
 );
-const platform = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
+const platform = NodeServices.layer;
 
 /** A fresh node for one chain, which is the `Transport`, and what signs for its accounts. */
 export const chain = (chain: Chain.Chain, { fork }: Options = {}) =>
-  Layer.unwrap(
-    Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-      Transport.layer(chain.pipe(Transport.http(httpUrl))),
-    ),
-  ).pipe(
+  AnvilNode.http(chain).pipe(
     Layer.provideMerge(Layer.effect(AnvilNode.AnvilNode, start(chain, fork))),
     Layer.provideMerge(besides),
     Layer.provide(platform),
@@ -57,4 +56,5 @@ export const chains = (chains: ReadonlyArray<Chain.Chain>, { fork }: Options = {
     Layer.unwrap,
     Layer.provideMerge(besides),
     Layer.provide(platform),
+    Layer.provide(FetchHttpClient.layer),
   );

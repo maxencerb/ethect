@@ -95,12 +95,20 @@ const writeInteger = (out: Output, position: number, value: bigint) => {
 
 const digit = (code: number) => (code <= 57 ? code - 48 : (code | 32) - 87);
 
+/** Engines from 2025 on read hex themselves: from 20 bytes, the call costs less than the loop. */
+type Native = Uint8Array & { readonly setFromHex?: (digits: string) => unknown };
+
 /** Writes the bytes of `hex`, which is whole bytes. Returns how many they are. */
 const writeHex = (out: Output, position: number, hex: string): number => {
   const length = (hex.length - 2) / 2;
+  const bytes: Native = out.bytes;
+  if (length >= 20 && bytes.setFromHex !== undefined) {
+    (bytes.subarray(position, position + length) as Native).setFromHex!(hex.slice(2));
+    return length;
+  }
   for (let index = 0; index < length; index++) {
     const high = digit(hex.charCodeAt(2 + index * 2));
-    out.bytes[position + index] = (high << 4) | digit(hex.charCodeAt(3 + index * 2));
+    bytes[position + index] = (high << 4) | digit(hex.charCodeAt(3 + index * 2));
   }
   return length;
 };

@@ -14,7 +14,7 @@ import { ethect, eventually, last } from "./ethect.ts";
 // as what its hook gives it, and what its two buttons run.
 
 const Sources = (coinbase: TestCoinbase.TestCoinbase) =>
-  Wallets.all(Wallets.browser, CoinbaseWallet.wallets).pipe(
+  Wallets.all([Wallets.browser, CoinbaseWallet.wallets]).pipe(
     Layer.provideMerge(
       CoinbaseWallet.onPopup({
         metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
@@ -36,29 +36,31 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
       yield* eventually(() => last(wallets.renders).length === 1);
       const [wallet] = last(wallets.renders);
       assert.strictEqual(wallet!.name, "Coinbase Wallet (passkey)");
-      assert.isTrue(Exit.isSuccess(yield* click(Connection.connect(wallet!))));
+      yield* Effect.flatten(click(Connection.connect(wallet!)));
 
-      const button = useStream(CoinbaseWallet.blocked, undefined);
+      const button = useStream(CoinbaseWallet.blocked, Option.none());
       yield* eventually(() => button.renders.length === 2);
+      yield* coinbase.close;
       yield* coinbase.block(true);
       const paid = run(Tx.send({ to: bob, value: 1n }));
-      yield* eventually(() => last(button.renders) !== undefined);
+      yield* eventually(() => Option.isSome(last(button.renders)));
       // `open` is blocked too: the button stays
-      yield* click(last(button.renders)!.open);
+      yield* click(Option.getOrThrow(last(button.renders)).open);
       assert.strictEqual(yield* coinbase.opened, 1);
-      assert.isDefined(last(button.renders));
+      assert.isTrue(Option.isSome(last(button.renders)));
 
       yield* coinbase.block(false);
-      yield* click(last(button.renders)!.open);
+      yield* click(Option.getOrThrow(last(button.renders)).open);
       const exit = yield* Effect.promise(() => paid);
-      assert.isTrue(Exit.isSuccess(exit) && exit.value.status === "success");
-      assert.isUndefined(last(button.renders));
+      assert.strictEqual((yield* exit).status, "success");
+      assert.isTrue(Option.isNone(last(button.renders)));
 
       // Cancel: the user said no
+      yield* coinbase.close;
       yield* coinbase.block(true);
       const given = run(Tx.send({ to: bob, value: 1n }));
-      yield* eventually(() => last(button.renders) !== undefined);
-      yield* click(last(button.renders)!.cancel);
+      yield* eventually(() => Option.isSome(last(button.renders)));
+      yield* click(Option.getOrThrow(last(button.renders)).cancel);
       const refused = yield* Effect.promise(() => given);
       const error = Exit.isFailure(refused)
         ? Option.getOrUndefined(Cause.findErrorOption(refused.cause))
@@ -91,7 +93,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
           );
         }),
       );
-      assert.isTrue(Exit.isSuccess(exit) && exit.value.status === "success");
+      assert.strictEqual((yield* exit).status, "success");
     }),
   );
 });

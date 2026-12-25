@@ -1,0 +1,26 @@
+{
+  "name": "@ethect/example-pay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pay somebody in USDC, in one page made with effect/ui",
+  "type": "module",
+  "scripts": {
+    "predev": "vp run @ethect/core#build",
+    "dev": "vp dev",
+    "build": "vp build",
+    "test": "vp test",
+    "typecheck": "tsc --paths null"
+  },
+  "dependencies": {
+    "@ethect/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@ethect/examples-devnet": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

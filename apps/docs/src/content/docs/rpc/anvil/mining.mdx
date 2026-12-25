@@ -25,7 +25,7 @@ node started with plain `anvil` mines a block per transaction: `getAutomine` is 
 
 Returns whether a block is mined as soon as a transaction arrives.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -44,7 +44,7 @@ const automine = Anvil.getAutomine().pipe(
 
 Turns mining a block per transaction on or off.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -54,7 +54,7 @@ const batched = Effect.gen(function* () {
   yield* Eth.sendTransaction({ from, to, value: 1n });
   yield* Eth.sendTransaction({ from, to, value: 2n });
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.transactions.length; // 2
 });
 ```
@@ -68,7 +68,7 @@ const batched = Effect.gen(function* () {
 
 Returns the seconds between two blocks when blocks are mined on a timer.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -88,7 +88,7 @@ const interval = Anvil.getIntervalMining().pipe(
 
 Mines a block every given number of seconds, and no longer one per transaction.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -110,7 +110,7 @@ const timed = Effect.gen(function* () {
 
 Returns whether mining is paused.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -127,7 +127,7 @@ const paused = Anvil.getMiningPaused().pipe(
 
 Pauses or resumes mining, and leaves the mode as it is.
 
-```ts {6,9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -152,7 +152,7 @@ const held = Effect.gen(function* () {
 
 Mines blocks: one by default.
 
-```ts {5,7}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -177,7 +177,7 @@ const mined = Effect.gen(function* () {
 
 Mines blocks and returns them in full, each transaction with what its execution returned.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 

@@ -9,7 +9,7 @@ ethect is built on [Effect](https://effect.website). You need five ideas from it
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
 
-```ts title="pay.ts" {9-10,12-14,17-20,23-24,29-33}
+```ts title="pay.ts"
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -60,7 +60,7 @@ the read: the function, its argument and the address. Nothing is asked, and the 
 run once, twice, or never. `Effect.gen` is the `async` function of Effect, and `yield*` is its
 `await`: it runs a step and gives its result.
 
-```ts {11-12}
+```ts
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
@@ -80,7 +80,7 @@ const richer = (
 - **A `Promise` is work already under way.** An `Effect` is the work itself, which is why it
   can be retried, timed out or cancelled.
 - **`Effect.all([a, b], { concurrency: "unbounded" })` is `Promise.all`.** Reads started
-  together leave as one request: see [Read many things at once](/guides/reading/).
+  together leave as one request: see [Read many things at once](/guides/contracts/).
 - **A `Stream` is to many values what an `Effect` is to one.**
   [Events](/guides/events/#live) are streams.
 
@@ -90,7 +90,7 @@ An `Effect` has three type parameters: what it succeeds with, what it can fail w
 it needs. A failure is a value with a `_tag`. Handling one removes it from the type, so the
 compiler tells you what is left.
 
-```ts {11-13,15-18}
+```ts
 import { Effect } from "effect";
 import { Erc20, Tx, type Address } from "@ethect/core";
 
@@ -125,7 +125,7 @@ The third type parameter is what a program needs: a `Transport` and the `Call.Re
 runs reads over it to read, and the `Sender` of a signer as well to send. Neither is an argument. `Effect.provide` gives them once, where the
 program runs.
 
-```ts {9-12,17-19,21,24}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -140,8 +140,8 @@ const read = Erc20(USDC).balanceOf(TO);
 const send = Erc20(USDC).transfer(TO, 1_000_000n).pipe(Tx.send);
 // Effect<Receipt, …, Sender | Transport>
 
-// A layer builds services. This one builds the
-// `Transport` and its reader, given `fetch`.
+// A layer builds services. This one builds
+// the `Transport` and its reader.
 const Node = Transport.layer(mainnet).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
@@ -164,17 +164,17 @@ A program that lacks something does not compile where it runs, at `Effect.runPro
 line of the error names a service:
 
 ```txt wrap
-Type 'HttpClient' is not assignable to type 'never'
+Type 'Transport' is not assignable to type 'never'
 ```
 
-Run without a type check, the program stops with `Service not found: effect/HttpClient`. On a
+Run without a type check, the program stops with `Service not found: @ethect/core/Transport`. On a
 `ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
 
 | The error says | You provide |
 | --- | --- |
-| `HttpClient` | `FetchHttpClient.layer`, after the transport |
 | `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node. In a program that holds several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
 | `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
+| `HttpClient` | `FetchHttpClient.layer`, after the transport |
 | `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
 | `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
@@ -187,8 +187,8 @@ Run without a type check, the program stops with `Service not found: effect/Http
 - **A write without `Tx.send`** is a call that is not sent. Under `yield*` it has an error of its own:
   `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator`.
 - **Order matters.** A layer gets what it needs from the layers provided after it:
-  `program.pipe(Effect.provide(Transport.layer(chain)), Effect.provide(FetchHttpClient.layer))`. In
-  the other order, the transport still lacks its `HttpClient`.
+  `program.pipe(Effect.provide(Ens.layer()), Effect.provide(Transport.layer(chain)))`. In the other
+  order, the names still lack their `Transport`.
 - **One at a time.** That line names one service of several, and the line above it lists them:
   `Type 'Sender | Transport'`. Add a layer, and read the next one.
 
@@ -231,6 +231,6 @@ a node.
 A transfer the token refuses fails while its gas is estimated: nothing was sent, and the
 program gives its message.
 
-- [Write to a contract](/guides/write-contract/) walks through a complete USDC transfer.
+- [Write to a contract](/guides/transactions/) walks through a complete USDC transfer.
 - [Errors](/guides/errors/): every failure, and how to catch one by its tag or by its reason.
 - [Choose a transport](/guides/transports/): which layer to provide, and where.

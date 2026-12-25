@@ -11,7 +11,7 @@ read does not change. This is CCIP read ([EIP-3668](https://eips.ethereum.org/EI
 
 ## Usage
 
-```ts {11,18}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, type Address, Call, type Hex, Transport } from "@ethect/core";
@@ -48,7 +48,7 @@ Provide the layer to the reads that need it, and the rest of the program follows
 function with a [rule](/reference/call/caching/), provide it to the whole program: its reads share
 one memory, those with the layer and those without.
 
-```ts {6-8,14-18}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, type Address, Call, Erc20, type Hex } from "@ethect/core";
@@ -76,7 +76,7 @@ const worth = (gold: Address.Address, prices: Address.Address, id: Hex.Hex) =>
 
 Contracts you do not know name servers you do not know.
 
-```ts {6}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
@@ -99,10 +99,14 @@ export const Offchain = Call.ccipRead().pipe(
 
 A gateway you are writing is asked over plain `http`, once it is named with its port.
 
-```ts {3}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call } from "@ethect/core";
 
-export const Local = Call.ccipRead({ hosts: ["localhost:8787"] });
+export const Local = Call.ccipRead({ hosts: ["localhost:8787"] }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 ## Returns
@@ -142,8 +146,8 @@ one that carries a key.
 | Bound | Value |
 | --- | --- |
 | scheme | `https`, or `http` to `localhost`, `127.0.0.1` and `[::1]` when `hosts` names them |
-| redirects | none is followed: a server that answers with one gave no answer |
-| requests on their way at once, for all the reads of the layer | 16 |
+| redirects | none is followed. The message names the host it leads to |
+| requests on their way at once, for all the reads of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
 | lookups one read follows, one after the other | 4 |
 | time a server has to answer, its body included | 10 seconds |
 | requests of one lookup and those that follow it | 256 |
@@ -151,7 +155,8 @@ one that carries a key.
 | time of one lookup and those that follow it, from its first request | 30 seconds |
 
 - **The servers are asked in the order of the contract.** A 5xx, an answer that is not hex, a
-  timeout or a refused host goes on to the next. A 4xx stops there, as the EIP says.
+  timeout or a refused host goes on to the next. A 4xx stops there, as the EIP says. A 429
+  does not: a server that is asked too often has refused nothing.
 - **The contract is called back, never another.** It is given the answer, at the block the read named, and
   returns the value or reverts. A lookup in the name of another contract is not followed.
 - **An answer is as good as the check of the contract.** One that checks nothing believes its
@@ -162,7 +167,7 @@ one that carries a key.
   server once.
 - **Only reads follow lookups.** `Tx.send` and the other verbs of `Tx` do not.
 - **A program that does not use it ships none of it.** One that reads contracts and adds it ships
-  8 kB more, minified, 3 kB compressed, beside `effect` and `@noble`.
+  11 kB more, minified, 4 kB compressed.
 
 ## Errors
 
@@ -178,7 +183,7 @@ In a [`Call.all`](/reference/call/all/), a lookup fails its own call, and the ot
 values. A server that is down is then a `Revert.Unknown` too, with the `TransportError` as its
 `cause`.
 
-```ts {13-16}
+```ts
 import { Effect, Result } from "effect";
 import { type Address, Abi, Call, type Hex } from "@ethect/core";
 
@@ -214,7 +219,7 @@ has no `cause`: leave it out.
 
 <Trace />
 
-The reader below is asked first. The `HttpClient` is asked only when a contract says so.
+The reader below is asked first. A server is asked only when a contract says so.
 
 <Requests>
   <Phase when="a read">

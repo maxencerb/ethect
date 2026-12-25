@@ -1,11 +1,12 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Ev, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
+import { cases } from "../harness/night.ts";
 import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
-import { over } from "./unit.ts";
+import { inMemory, it, over } from "./unit.ts";
 
 /** The time of a step. A block comes every two of them. */
 const step = 500;
@@ -133,9 +134,8 @@ const run = Effect.fnUntraced(function* (seed: number) {
 describe("an indexer behind a gateway whose nodes are up to five seconds apart", () => {
   it.effect("saves every log of the chain once, over reorgs, crashes and late saves", () =>
     Effect.gen(function* () {
-      // Seeds 90 and 102 lose logs when what a deep reorg replaced is read again by number.
-      for (const seed of Array.from({ length: 30 }, (_, index) => 90 + index)) {
-        const { saved, chain } = yield* run(seed).pipe(Effect.provide(TestClock.layer()));
+      for (let seed = 1; seed <= cases({ day: 30, night: 500 }); seed++) {
+        const { saved, chain } = yield* run(seed).pipe(inMemory);
         assert.deepStrictEqual(saved, chain, `seed ${seed}`);
       }
     }),

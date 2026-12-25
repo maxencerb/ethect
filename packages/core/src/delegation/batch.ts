@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import { AbiError } from "../errors/AbiError.ts";
 import { word } from "../internal/integer.ts";
+import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
 
@@ -64,15 +65,38 @@ const list = (calls: ReadonlyArray<Call.Encoded>): string => {
   return `${word(32)}${word(items.length)}${offsets.join("")}${items.join("")}`;
 };
 
+/** The first call that is not run as it is written, and why. */
+const misread = (
+  calls: ReadonlyArray<Call.Encoded>,
+  isItself: boolean,
+): Effect.Effect<never, AbiError> | undefined => {
+  const index = calls.findIndex(({ to }) => !to || (isItself && to === Address.zero));
+  return index < 0
+    ? undefined
+    : Effect.fail(
+        new AbiError({
+          message: `calls[${index}] ${
+            calls[index]!.to
+              ? "is to the zero address, and an account of ERC-7821 reads that as a call to itself"
+              : "deploys a contract, and an account that runs a batch creates none"
+          }`,
+        }),
+      );
+};
+
+type Written = Effect.Effect<Hex.Hex, AbiError>;
+
 /** A batch for `Simple7702Account`. */
-export const executeBatch = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex =>
-  `${EXECUTE_BATCH}${list(calls)}`;
+export const executeBatch = (calls: ReadonlyArray<Call.Encoded>): Written =>
+  misread(calls, false) ?? Effect.sync(() => `${EXECUTE_BATCH}${list(calls)}` as const);
 
 /** A batch for an account of ERC-7821, all or nothing. */
-export const execute = (calls: ReadonlyArray<Call.Encoded>): Hex.Hex => {
-  const data = list(calls);
-  return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}`;
-};
+export const execute = (calls: ReadonlyArray<Call.Encoded>): Written =>
+  misread(calls, true) ??
+  Effect.sync(() => {
+    const data = list(calls);
+    return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}` as const;
+  });
 
 /**
  * What `encode` of a delegate gives. Fewer than 4 bytes name no function: an account takes them as
@@ -112,6 +136,10 @@ const bytesAt = (data: Hex.Hex, index: number): Hex.Hex | undefined => {
   const digits = data.slice(start, start + length * 2);
   return digits.length === length * 2 ? `0x${digits}` : undefined;
 };
+
+/** Whether an account is called with a batch, by the function that is named. */
+export const isBatch = (data: Hex.Hex): boolean =>
+  [EXECUTE_BATCH, EXECUTE, EXECUTE_CALIBUR].some((name) => data.startsWith(name));
 
 /** What is known of the call that reverted: its index when the account says it, and its data. */
 export interface Opened {

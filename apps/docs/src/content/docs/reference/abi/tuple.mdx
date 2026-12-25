@@ -7,7 +7,7 @@ Several values as one, by position. A value is a readonly tuple.
 
 ## Usage
 
-```ts {5,13}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -44,7 +44,7 @@ fail with, `never` when there is none.
 
 The types of the components, in order. At least one.
 
-```ts {3,5}
+```ts
 import { Abi } from "@ethect/core";
 
 const Leg = Abi.tuple([Abi.address, Abi.uint24]);
@@ -65,5 +65,5 @@ const Route = Abi.tuple([Abi.array(Leg), Abi.bytes]);
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a value that is not an array, or has another number of elements |
+| [`AbiError`](/reference/abi/error/) | encoding a value that is not an array, or has another number of elements |
 | `AbiError` | encoding an element its type refuses. The message says which: `at [1]` |

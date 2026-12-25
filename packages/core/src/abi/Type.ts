@@ -14,11 +14,19 @@ export type { Indexed, Reference, Type, Value } from "./Abi.ts";
 export const TypeId = "~@ethect/core/Abi/Type";
 
 /**
+ * The mark of a {@link Stop}. A key, and not the class: a type of a second copy of this package has
+ * a class of its own, and what it refuses would be encoded as a value.
+ */
+const StopId = /* @__PURE__ */ Symbol.for("@ethect/core/Abi/Stop");
+
+/**
  * What a codec gives in place of a value: a refusal, which encoding and decoding fail with as
  * an `AbiError`, or the failure of a type of your own (`Abi.mapOrFail`), which they fail with
- * as it is. One class above both, so that a codec asks one `instanceof` of what it gets.
+ * as it is. One mark on both, so that a codec asks one question of what it gets.
  */
-export abstract class Stop {}
+abstract class Stop {
+  readonly [StopId] = true;
+}
 
 /**
  * Why a value is not one of a type: what the failure says, and where in the
@@ -52,14 +60,18 @@ export class Failure<out E> extends Stop {
 
 /** Whether a codec gave no value: a refusal, or the failure of a type of your own. */
 export const isStop = (value: unknown): value is Refusal | Failure<unknown> =>
-  value instanceof Stop;
+  typeof value === "object" && value !== null && StopId in value;
+
+/** Whether it is the failure of a type of your own. */
+export const isFailure = (value: unknown): value is Failure<unknown> =>
+  isStop(value) && "error" in value;
 
 /**
  * The same stop, one level further out: `at` is where it was in the value around it. A
  * refusal says where; the failure of a type of your own is the error it is, wherever it was.
  */
 export const within = <S extends Refusal | Failure<unknown>>(stop: S, at: string | number): S => {
-  if (stop instanceof Refusal) stop.path.unshift(at);
+  if (!isFailure(stop)) stop.path.unshift(at);
   return stop;
 };
 

@@ -14,7 +14,7 @@ This page is for a contract with an address of its own.
 
 `SimpleAccount`, of the authors of ERC-4337, for entry point 0.8:
 
-```ts title="simple-account.ts" {33,35-45}
+```ts title="simple-account.ts"
 import { Effect } from "effect";
 import { type _, Abi, type Address, Contract, Fn, Signer } from "@ethect/core";
 import { EntryPoint, type SmartAccount } from "@ethect/core/erc4337";
@@ -53,9 +53,9 @@ export const simpleAccount = (factory: Address.Address) =>
       entryPoint: EntryPoint.v08,
       deployment: {
         factory,
-        factoryData: yield* Fn.encode(Factory.createAccount(owner, 0n)),
+        factoryData: yield* Fn.encodeCall(Factory.createAccount(owner, 0n)),
       },
-      encodeCalls: (calls) => Fn.encode(executeBatch(calls)),
+      encodeCalls: (calls) => Fn.encodeCall(executeBatch(calls)),
       stubSignature: `0x${"f".repeat(31)}${"0".repeat(33)}7${"a".repeat(63)}1c`,
       signUserOperation: ({ hash }) => signDigest(owner, hash),
       signMessage: refuses,
@@ -93,7 +93,7 @@ The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
 | `entryPoint` | one of [`EntryPoint`](/reference/erc4337/entry-point/) | it decides how the operation is written and hashed |
 | `encodeCalls(calls)` | the data the entry point calls the account with, for one or several [`Execution`](#execution) | each operation |
 | `stubSignature` | a signature of the length of a real one | to estimate the gas, before anybody signs |
-| `signUserOperation(signing)` | the signature of an operation, from a [`Signing`](#signing) | each operation, once |
+| `signUserOperation(signing)` | the signature of an operation, from a [`SignOnly`](#signing) | each operation, once |
 | `signMessage(message, chainId)` | what `isValidSignature` accepts for a message | `Signer.signMessage` |
 | `signTypedData(data, chainId)` | the same for typed data | `Signer.signTypedData` |
 | `deployment` (optional) | `{ factory, factoryData }`. Left out, the account exists | the first operation, and messages signed before it |
@@ -134,7 +134,7 @@ One that signs typed data makes it with
 A modular account (ERC-7579) often says in the nonce which module checks the signature. Give it
 with `nonceKey`, and keep `lane`, the number of the series, in the low bits:
 
-```ts {4}
+```ts
 import type { Address } from "@ethect/core";
 
 const nonceKeyOf = (validator: Address.Address) => (lane: bigint) =>

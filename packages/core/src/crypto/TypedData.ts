@@ -16,7 +16,16 @@ import { ARRAY_REGEXP, domainType, encodeType, problem, type Types } from "./typ
 
 export { TypedDataError as Error } from "./errors.ts";
 
-type Encoded = Result.Result<Elementary.Word, TypedDataError>;
+/** What is wrong with a value, and where it is: `Mail.to.wallet`, `Order.offer[1]`. */
+interface Refused {
+  readonly path: string;
+  readonly problem: string;
+}
+
+type Encoded = Result.Result<Elementary.Word, Refused>;
+
+/** The word of a value that is `depth` values deep in the message. */
+type Encoder = (value: unknown, depth: number) => Encoded;
 
 /**
  * How deep a value can be nested. A value that contains itself never ends, and
@@ -24,65 +33,106 @@ type Encoded = Result.Result<Elementary.Word, TypedDataError>;
  */
 const MAX_DEPTH = 64;
 
+/** The most items an array can have: the words of one more are longer than a text can be. */
+const MAX_ITEMS = 2 ** 23 - 1;
+
 const fail = (message: string) => Result.fail(new TypedDataError({ message }));
 
+const refused = (problem: string, path = ""): Encoded => Result.fail({ path, problem });
+
 /**
- * A failure that names the value it is about by where it is: `Mail.to.wallet`, `Order.offer[1]`.
+ * The same encoder, for structs and arrays: an object met again has the word it had. A value can
+ * hold one object in many places, which `structuredClone` keeps: 60 arrays, each twice in the next,
+ * would be followed 2^60 times.
  */
-const failAt = (path: ReadonlyArray<string>, problem: string) =>
-  fail(`${path.join("")} ${problem}`);
-
-/** Hashes values of the declared types. */
-const hasher = (types: Types) => {
-  const typeHashes = new Map<string, Elementary.Word>();
-
-  /**
-   * The hash of a struct's type, made once, when a value of it is met: an app may declare
-   * thousands.
-   */
-  const typeHash = (name: string): Elementary.Word => {
-    const known = typeHashes.get(name);
+const once = (encode: Encoder): Encoder => {
+  const words = new Map<unknown, Encoded>();
+  return (value, depth) => {
+    const known = words.get(value);
     if (known !== undefined) return known;
-    const made = Hash.keccak256Utf8(encodeType(types, name)).slice(2);
-    typeHashes.set(name, made);
+    const word = encode(value, depth);
+    if (Result.isSuccess(word)) words.set(value, word);
+    return word;
+  };
+};
+
+/**
+ * Hashes values of the declared types.
+ *
+ * It stops at the first value that is refused: one that contains itself twice would be followed
+ * 2^64 times. The path is written on the way out, so a value that is hashed pays nothing for it.
+ */
+const hasher = (types: Types) => {
+  const encoders = new Map<string, Encoder>();
+
+  /** What hashes the values of a type, made once, when a value of it is met: an app may declare thousands. */
+  const encoderOf = (type: string): Encoder => {
+    const known = encoders.get(type);
+    if (known !== undefined) return known;
+    const made = Object.hasOwn(types, type)
+      ? once(structOf(type))
+      : ARRAY_REGEXP.test(type)
+        ? once(arrayOf(type))
+        : elementaryOf(type);
+    encoders.set(type, made);
     return made;
   };
 
-  const struct = (name: string, value: unknown, path: ReadonlyArray<string>): Encoded =>
-    Predicate.isReadonlyObject(value)
-      ? Result.map(
-          Result.all(
-            types[name]!.map((field) =>
-              encode(field.type, value[field.name], [...path, `.${field.name}`]),
-            ),
-          ),
-          (words) => Elementary.hashed(typeHash(name) + words.join("")),
-        )
-      : failAt(path, `is not of type ${name}`);
+  const elementaryOf = (type: string): Encoder => {
+    const encode = Elementary.encoderOf(type);
+    return (value) => {
+      const word = encode(value);
+      return word === undefined ? refused(`is not of type ${type}`) : Result.succeed(word);
+    };
+  };
 
-  const array = (type: string, value: unknown, path: ReadonlyArray<string>): Encoded => {
+  const structOf = (name: string): Encoder => {
+    const fields = types[name]!;
+    const typeHash = Hash.keccak256Utf8(encodeType(types, name)).slice(2);
+    return (value, depth) => {
+      if (!Predicate.isReadonlyObject(value)) return refused(`is not of type ${name}`);
+      let words = typeHash;
+      for (const field of fields) {
+        const word = encode(field.type, value[field.name], depth + 1);
+        if (Result.isFailure(word)) return within(`.${field.name}`, word.failure);
+        words += word.success;
+      }
+      return Result.succeed(Elementary.hashed(words));
+    };
+  };
+
+  const arrayOf = (type: string): Encoder => {
     const [, of = "", length = ""] = ARRAY_REGEXP.exec(type) ?? [];
-    if (!Array.isArray(value)) return failAt(path, `is not of type ${type}`);
-    if (length !== "" && value.length !== Number(length)) {
-      return failAt(path, `has ${value.length} items, and ${type} takes ${length}`);
-    }
-    return Result.map(
+    return (value, depth) => {
+      if (!Array.isArray(value)) return refused(`is not of type ${type}`);
+      if (length !== "" && value.length !== Number(length)) {
+        return refused(`has ${value.length} items, and ${type} takes ${length}`);
+      }
+      if (value.length > MAX_ITEMS) return refused(`has more than ${MAX_ITEMS} items`);
+      let words = "";
       // every index is visited, a hole included
-      Result.all(Array.from(value, (item, index) => encode(of, item, [...path, `[${index}]`]))),
-      (words) => Elementary.hashed(words.join("")),
+      for (let index = 0; index < value.length; index++) {
+        const word = encode(of, value[index], depth + 1);
+        if (Result.isFailure(word)) return within(`[${index}]`, word.failure);
+        words += word.success;
+      }
+      return Result.succeed(Elementary.hashed(words));
+    };
+  };
+
+  const within = (step: string, { path, problem }: Refused) => refused(problem, step + path);
+
+  const encode = (type: string, value: unknown, depth: number): Encoded => {
+    if (value === undefined) return refused("is missing");
+    if (depth > MAX_DEPTH) return refused("is nested too deep");
+    return encoderOf(type)(value, depth);
+  };
+
+  return (type: string, value: unknown): Result.Result<Elementary.Word, TypedDataError> =>
+    Result.mapError(
+      encode(type, value, 1),
+      ({ path, problem }) => new TypedDataError({ message: `${type}${path} ${problem}` }),
     );
-  };
-
-  const encode = (type: string, value: unknown, path: ReadonlyArray<string>): Encoded => {
-    if (value === undefined) return failAt(path, "is missing");
-    if (path.length > MAX_DEPTH) return failAt(path, "is nested too deep");
-    if (Object.hasOwn(types, type)) return struct(type, value, path);
-    if (ARRAY_REGEXP.test(type)) return array(type, value, path);
-    const word = Elementary.encode(type, value);
-    return word === undefined ? failAt(path, `is not of type ${type}`) : Result.succeed(word);
-  };
-
-  return (type: string, value: unknown) => encode(type, value, [type]);
 };
 
 /**

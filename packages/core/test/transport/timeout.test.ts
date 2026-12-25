@@ -1,13 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
-import { Transport } from "../../src/index.ts";
+import { Socket } from "effect/socket";
+import { Eip1193, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 
@@ -26,17 +26,12 @@ const http = (
     ),
   );
 
-/** An HTTP client to several nodes on chain 1: those that `answers` leaves out are silent. */
+/** Several nodes on chain 1: those that `answers` leaves out are silent. */
 const nodes = (answers: (host: string) => boolean) =>
-  Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request) => {
-      const { body } = request.body as { body: Uint8Array };
-      const answer = () =>
-        MockHttp.json(MockHttp.result(JSON.parse(new TextDecoder().decode(body)), "0x1"));
-      return answers(new URL(request.url).host)
-        ? Effect.sync(() => HttpClientResponse.fromWeb(request, answer()))
-        : Effect.never;
-    }),
+  MockFetch.make(({ body, url }) =>
+    answers(new URL(url).host)
+      ? Effect.sync(() => MockHttp.json(MockHttp.result(JSON.parse(body), "0x1")))
+      : Effect.never,
   );
 
 /** A WebSocket to a node that says its chain and nothing else, or that never opens. */
@@ -379,16 +374,39 @@ describe("Transport.Timeout", () => {
     }),
   );
 
-  it.effect("a wallet has none: its user is thinking", () =>
-    Effect.gen(function* () {
-      const provider = MockProvider.make([
-        MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
-        { method: "personal_sign", respond: () => Effect.never },
-      ]);
-      const signing = Transport.Transport.use((wallet) =>
-        wallet.request("personal_sign", ["0x00"]),
-      ).pipe(Effect.provide(Transport.bare(chain(1).pipe(Transport.eip1193(provider)))));
-      assert.strictEqual(yield* ended(signing, "1 day"), undefined);
-    }),
-  );
+  describe("over a wallet", () => {
+    /** A wallet that says its chain, and nothing else. */
+    const provider = MockProvider.make([
+      MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
+      ...["eth_blockNumber", "eth_subscribe", "personal_sign"].map((method) => ({
+        method,
+        respond: () => Effect.never,
+      })),
+    ]);
+
+    it.effect.each([
+      ["of a chain", Transport.bare(chain(1).pipe(Transport.eip1193(provider)))],
+      ["on whichever chain it is", Eip1193.bare(provider)],
+    ] as const)("%s, a read has it, and what asks a person has none", ([, layer]) =>
+      Effect.gen(function* () {
+        const reading = Eth.blockNumber().pipe(Effect.provide(layer));
+        assert.strictEqual(yield* ended(reading, "29 seconds"), undefined);
+        assert.deepStrictEqual(messageOf(yield* ended(reading, "30 seconds")), late("The wallet"));
+        const sooner = Effect.provideService(Transport.Timeout, "2 seconds");
+        assert.deepStrictEqual(
+          messageOf(yield* ended(sooner(reading), "2 seconds")),
+          late("The wallet", "2s"),
+        );
+        const asked = (method: string) =>
+          Transport.Transport.use((wallet) => wallet.request(method, [])).pipe(
+            sooner,
+            Effect.provide(layer),
+          );
+        const subscribing = yield* ended(asked("eth_subscribe"), "2 seconds");
+        assert.strictEqual(messageOf(subscribing)[0], "Timeout");
+        // its user is thinking
+        assert.strictEqual(yield* ended(asked("personal_sign"), "1 day"), undefined);
+      }),
+    );
+  });
 });

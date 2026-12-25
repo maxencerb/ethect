@@ -3,8 +3,9 @@ import { RpcError, Transport } from "../../src/index.ts";
 
 /** What a node does not do. */
 export interface Refusals {
-  /** Methods it does not have: answered `-32601`. */
+  /** Methods it does not have: answered `-32601`, or what `says` holds. */
   readonly methods?: ReadonlyArray<string>;
+  readonly says?: { readonly code: number; readonly message: string };
   /** `eth_call` and `eth_estimateGas` with a state override: answered `-32602`. */
   readonly stateOverrides?: boolean;
   /** `eth_call` and `eth_estimateGas` with a block override: answered `-32602`, as Scroll does. */
@@ -59,7 +60,11 @@ export const over = (refusals: Refusals) =>
         Effect.gen(function* () {
           const args = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
           if (absent.has(method)) {
-            return yield* refuse(-32601, `the method ${method} does not exist`);
+            const { code, message } = refusals.says ?? {
+              code: -32601,
+              message: `the method ${method} does not exist`,
+            };
+            return yield* refuse(code, message);
           }
           const overridden = method === "eth_call" || method === "eth_estimateGas";
           if (refusals.stateOverrides && overridden && args.length > 2) {

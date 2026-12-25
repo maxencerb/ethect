@@ -52,6 +52,21 @@ describe("the same bytes as viem", () => {
     { arbitrary: { runs: 200 } },
   );
 
+  it("where the engine reads no hex itself, as before 2025", () => {
+    const native = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "setFromHex")!;
+    Reflect.deleteProperty(Uint8Array.prototype, "setFromHex");
+    try {
+      same([Abi.address, Abi.bytes32], "address, bytes32", [address, `0x${"a1".repeat(32)}`]);
+      same([Abi.bytes, Abi.bytes], "bytes, bytes", [`0x${"0f".repeat(200)}`, "0x"]);
+      const [upper, lower] = ["AF", "af"].map((byte) =>
+        Result.getOrThrow(Abi.encodeResult(Abi.bytes, `0x${byte.repeat(33)}`)),
+      );
+      assert.strictEqual(upper, lower);
+    } finally {
+      Object.defineProperty(Uint8Array.prototype, "setFromHex", native);
+    }
+  });
+
   it("for every integer size, at its bounds", () => {
     const types = Abi as unknown as Record<string, Abi.Type<number | bigint>>;
     for (let bits = 8; bits <= 256; bits += 8) {

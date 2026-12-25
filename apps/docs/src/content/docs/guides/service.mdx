@@ -1,0 +1,162 @@
+---
+title: Make a service of a contract
+description: Put a contract behind a service of your app. Its methods need no transport and fail with your own errors, and a test replaces it in one line.
+---
+
+The rest of your app asks a `Savings` service what an account holds, and to deposit. It never sees a node, a signer or
+an ABI. You need to know [what a layer is](/guides/effect-essentials/).
+
+## 1. Define
+
+Write what your app needs, in its own words. Each method requires nothing and fails with your own error:
+
+```ts title="Savings.ts"
+import { Context, Data, type Effect } from "effect";
+import type { Address } from "@ethect/core";
+
+export class SavingsError extends Data.TaggedError("SavingsError")<{
+  readonly message: string;
+}> {}
+
+export class Savings extends Context.Service<
+  Savings,
+  {
+    /** What an account holds, in units of the token. */
+    readonly heldBy: (
+      owner: Address.Address,
+    ) => Effect.Effect<bigint, SavingsError>;
+    /** Deposits for the account that signs. */
+    readonly deposit: (amount: bigint) => Effect.Effect<void, SavingsError>;
+  }
+>()("app/Savings") {}
+```
+
+## 2. Write the program
+
+The layer reads and sends with the contract. It takes the services it needs once, with `Effect.context`, and gives them
+to each method:
+
+```ts title="SavingsLive.ts"
+import { Effect, Layer } from "effect";
+import {
+  type Address,
+  type Call,
+  Erc4626,
+  Signer,
+  type Transport,
+  Tx,
+} from "@ethect/core";
+import { Savings, SavingsError } from "./Savings";
+
+type Needs = Transport.Transport | Call.Reader | Signer.Signer | Signer.Sender;
+
+export const SavingsLive = (address: Address.Address) =>
+  Layer.effect(
+    Savings,
+    Effect.gen(function* () {
+      const context = yield* Effect.context<Needs>();
+      const vault = Erc4626(address);
+
+      const method = <A, E extends Error>(effect: Effect.Effect<A, E, Needs>) =>
+        effect.pipe(
+          Effect.mapError(({ message }) => new SavingsError({ message })),
+          Effect.provideContext(context),
+        );
+
+      return {
+        heldBy: (owner) =>
+          method(Effect.flatMap(vault.balanceOf(owner), vault.convertToAssets)),
+        deposit: (amount) =>
+          method(
+            Effect.gen(function* () {
+              const me = yield* Signer.address;
+              yield* vault.deposit(amount, me).pipe(Tx.send);
+            }),
+          ),
+      };
+    }),
+  );
+```
+
+`message` is a sentence for a person, in every failure of ethect. To act on a failure, give it
+[a tag of yours](/guides/errors/) before `method` sees it.
+
+## 3. Wire it
+
+The services of ethect are given here, and nowhere else:
+
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Savings } from "./Savings";
+import { SavingsLive } from "./SavingsLive";
+
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const App = SavingsLive(VAULT).pipe(
+  Layer.provide(Key),
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const program = Effect.gen(function* () {
+  const savings = yield* Savings;
+  return yield* savings.heldBy(OWNER);
+});
+
+console.log(await program.pipe(Effect.provide(App), Effect.runPromise));
+```
+
+## Run it
+
+```sh
+PRIVATE_KEY=0x… node main.ts
+```
+
+It prints what the account holds, such as `0n`.
+
+## Variations
+
+**A service that only reads.** Leave the signer out: `Needs` is `Call.Reader`, and `main.ts` needs no key.
+
+**In a test.** Give another layer. No node runs, and no contract is deployed:
+
+```ts title="savings.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { Address } from "@ethect/core";
+import { Savings } from "./Savings";
+
+const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const Rich = Layer.succeed(Savings, {
+  heldBy: () => Effect.succeed(1_000_000n),
+  deposit: () => Effect.void,
+});
+
+it.effect("shows what the account holds", () =>
+  Effect.gen(function* () {
+    const savings = yield* Savings;
+    assert.strictEqual(yield* savings.heldBy(OWNER), 1_000_000n);
+  }).pipe(Effect.provide(Rich)),
+);
+```
+
+To test `SavingsLive` itself, run it on a local node: [Test your app](/guides/testing/).
+
+## When it fails
+
+| The compiler says | It means |
+| --- | --- |
+| `Type 'Sender \| Signer' is not assignable to type 'never'` | nobody signs: provide a signer to `SavingsLive` |
+| `Type 'Reader \| Transport' is not assignable to type 'never'` | there is no node, or it is provided before the layer that needs it |
+
+## Next
+
+- [Handle errors](/guides/errors/): keep a tag for each failure your app acts on
+- [Test your app](/guides/testing/): the same service on a local node
+- [Effect basics](/guides/effect-essentials/): layers, step by step

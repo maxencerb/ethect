@@ -8,7 +8,7 @@ serve instead of `eth_sendTransaction`. It returns the transaction hash.
 
 ## Usage
 
-```ts {12-16}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -40,7 +40,7 @@ below leave the transport out.
 Try [`Wallet.sendTransaction`](/rpc/eth/send-transaction/) first, and fall back to this
 method when the wallet answers it with the reason `MethodNotFound`.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { type TransactionRequest, Wallet } from "@ethect/core/rpc";
 
@@ -57,7 +57,7 @@ const send = (request: TransactionRequest.TransactionRequest) =>
 The user can refuse the transaction in the wallet. Catch the rejection to carry on without a
 hash.
 
-```ts {13-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -90,7 +90,7 @@ The [hash](/reference/primitives/hash/) of the transaction.
 
 The transaction to send. Every field is optional: the wallet fills in what is missing.
 
-```ts {8-13}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

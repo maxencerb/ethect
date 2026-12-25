@@ -118,7 +118,7 @@ const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
 - **The first call** (optional) names the arguments, for the editor. Without names:
   `Deploy.make(bytecode, { … })`.
 - **`inputs`** (optional): the [types](/reference/abi/types/) of the arguments. Left out, there are
-  none.
+  none. Under names, it has to be there.
 - **`errors`** (optional): the [errors](/reference/err/) it reverts with.
 - **`payable`** (`boolean`, optional): whether it takes ether. Default `false`.
 - **Returns:** [`Deploy.Deploy`](#deploy).
@@ -273,7 +273,7 @@ A contract to deploy. It is a function of the constructor's arguments, and gives
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `data` | `Fn.Data` | the constructor and its arguments, with the `bytecode` |
+| `data` | `Call.CreationData` | the constructor and its arguments, an `Fn.Data`, with the `bytecode` |
 | `value` | `bigint`, optional | wei for a payable constructor, set by [`Tx.value`](/reference/tx/options/#value) |
 
 Sent, it gives a receipt. [Simulated](/reference/tx/simulate/), it gives the code the contract is

@@ -1,17 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { getContractAddress } from "viem";
-import {
-  Abi,
-  AbiError,
-  Address,
-  Call,
-  Contract,
-  Erc20,
-  Erc4626,
-  Fn,
-  Tx,
-} from "../../../src/index.ts";
+import { Abi, Address, Call, Contract, Erc20, Erc4626, Fn, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import * as CompiledSilent from "../../fixtures/contracts/Silent.ts";
 import * as CompiledToken from "../../fixtures/contracts/Token.ts";
@@ -89,9 +79,9 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
       assert.strictEqual(failure.reason._tag, "RevertUnknown");
       // a call that reverted returned nothing to read: no code is asked for it
       const counting = Counting.make();
-      const poor = yield* Effect.flip(Tx.simulate(Erc20(token).transfer(bob, 1n))).pipe(
-        counting.provide,
-      );
+      const poor = yield* Effect.flip(
+        Tx.simulate(Erc20(token).transfer(bob, 1n), { from: bob }),
+      ).pipe(counting.provide);
       assert.instanceOf(poor, Tx.Reverted);
       assert.deepStrictEqual(codesOf(counting), []);
     }),
@@ -107,10 +97,12 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
             ...way,
           }),
         );
-        assert.instanceOf(failure, AbiError.AbiError);
+        assert.instanceOf(failure, Abi.Error);
         assert.strictEqual(failure.message, missing("transfer", NOBODY));
       }
-      const alone = yield* Effect.flip(Tx.simulate(Erc20(NOBODY).approve(bob, 1n)));
+      const alone = yield* Effect.flip(
+        Tx.simulate(Erc20(NOBODY).approve(bob, 1n), { from: alice }),
+      );
       assert.strictEqual(alone.message, missing("approve", NOBODY));
       // any other function has no such reading, and the message names both causes
       const others = [
@@ -118,7 +110,7 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
         ["deposit", Erc4626(NOBODY).deposit(1n, bob)],
       ] as const;
       for (const [name, call] of others) {
-        const read = yield* Effect.flip(Tx.simulate(call));
+        const read = yield* Effect.flip(Tx.simulate(call, { from: alice }));
         assert.strictEqual(
           read.message,
           `${name}: it returned no data: there may be no contract at ${NOBODY}, or the one there does not return what the ABI says`,
@@ -276,7 +268,7 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
         assert.lengthOf(counting.requests, way.method === undefined ? 2 : 1);
       }
       const counting = Counting.make();
-      yield* Tx.simulate(Erc20(token).approve(bob, 1n)).pipe(counting.provide);
+      yield* Tx.simulate(Erc20(token).approve(bob, 1n), { from: alice }).pipe(counting.provide);
       assert.lengthOf(counting.requests, 1);
     }),
   );

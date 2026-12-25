@@ -65,9 +65,47 @@ export interface Span {
 /** The blocks a request for logs is about: a range, or the one block of a hash. */
 export type Blocks = Span | { readonly blockHash: Hash.Hash };
 
+/**
+ * What a log is known by. Its index is not enough: some nodes count the logs of each transaction
+ * from 0, and two logs of a block have one index then. So what it holds is a part of it: two logs are
+ * one when nothing tells them apart.
+ */
+export const keyOf = ({
+  blockHash,
+  transactionHash,
+  logIndex,
+  address,
+  topics,
+  data,
+}: Log.Log): string =>
+  `${blockHash}:${transactionHash}:${logIndex}:${address}:${topics.join()}:${data}`;
+
+/** Whether each log comes after the one before it, so that none is there twice. */
+const isInOrder = (logs: ReadonlyArray<Log.Log>): boolean =>
+  logs.every((log, index) => {
+    if (index === 0) return true;
+    const before = logs[index - 1]!;
+    return log.blockNumber === before.blockNumber
+      ? log.logIndex! > before.logIndex!
+      : log.blockNumber! > before.blockNumber!;
+  });
+
+/** The logs of an answer, each once: a gateway that asks several nodes may give one twice. */
+const once = (logs: ReadonlyArray<Log.Log>): ReadonlyArray<Log.Log> => {
+  if (isInOrder(logs)) return logs;
+  const byKey = new Map<string, Log.Log>();
+  for (const log of logs) {
+    const key = keyOf(log);
+    if (!byKey.has(key)) byKey.set(key, log);
+  }
+  return [...byKey.values()];
+};
+
 /** `eth_getLogs` for these criteria and blocks. Nothing is asked when no log can match. */
 export const logsIn = (
   criteria: Criteria | undefined,
   blocks: Blocks,
 ): Effect.Effect<ReadonlyArray<Log.Log>, Error, Transport> =>
-  criteria === undefined ? Effect.succeed([]) : ask(getLogs({ ...criteria, ...blocks }));
+  criteria === undefined
+    ? Effect.succeed([])
+    : Effect.map(ask(getLogs({ ...criteria, ...blocks })), once);

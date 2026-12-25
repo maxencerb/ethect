@@ -2,10 +2,9 @@
  * The JSON-RPC 2.0 envelope, as plain as strict nodes require: a request is
  * `jsonrpc`, `id`, `method` and `params`, and nothing else.
  */
-import { Effect, Exit, Option, Predicate, Schema } from "effect";
+import { Effect, Exit, Predicate, Schema } from "effect";
 import * as RpcError from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { optional } from "../internal/schema.ts";
 import { toJson } from "../internal/untyped.ts";
 import type { Params } from "./Transport.ts";
 
@@ -41,47 +40,66 @@ export type Message =
   | { readonly _tag: "Notification"; readonly subscription: string; readonly result: unknown }
   | { readonly _tag: "Unreadable"; readonly id: unknown };
 
-const Envelope = Schema.Union([
+const isWire = Schema.is(RpcError.Wire);
+
+/**
+ * Reads one message, already parsed. `http` is the HTTP error status it came with, if any. The
+ * envelope is three fields, looked at by hand: this is on the way of every answer.
+ */
+export const read = (message: unknown, http?: RpcError.Http): Message => {
+  if (!Predicate.isObject(message)) return { _tag: "Unreadable", id: undefined };
+  const { error, id, method, params, result } = message as { readonly [field: string]: unknown };
   // The error for a request the node could not read comes with a `null` id, or none.
-  Schema.Struct({ id: optional(Schema.Unknown), error: RpcError.Wire }),
-  Schema.Struct({ id: Schema.Unknown, result: Schema.Unknown }),
+  if (error !== undefined && isWire(error)) {
+    return { _tag: "Answer", id, outcome: Exit.fail(RpcError.fromWire(error, http)) };
+  }
+  if ("id" in message && "result" in message) {
+    return { _tag: "Answer", id, outcome: Exit.succeed(result) };
+  }
   // `eth_subscription`, or a namespace's own.
-  Schema.Struct({
-    method: Schema.String,
-    params: Schema.Struct({ subscription: Schema.String, result: Schema.Unknown }),
-  }),
-]);
-const decodeEnvelope = Schema.decodeUnknownOption(Envelope);
+  if (Predicate.isString(method) && Predicate.isObject(params)) {
+    const { subscription } = params as { readonly subscription?: unknown };
+    if (Predicate.isString(subscription) && "result" in params) {
+      return { _tag: "Notification", subscription, result: params.result };
+    }
+  }
+  return { _tag: "Unreadable", id };
+};
 
-/** Reads one message, already parsed. `http` is the HTTP error status it came with, if any. */
-export const read = (message: unknown, http?: RpcError.Http): Message =>
-  Option.match(decodeEnvelope(message), {
-    onNone: () => ({
-      _tag: "Unreadable",
-      id: Predicate.hasProperty(message, "id") ? message.id : undefined,
-    }),
-    onSome: (envelope): Message => {
-      if ("params" in envelope) return { _tag: "Notification", ...envelope.params };
-      const outcome =
-        "error" in envelope
-          ? Exit.fail(RpcError.fromWire(envelope.error, http))
-          : Exit.succeed(envelope.result);
-      return { _tag: "Answer", id: envelope.id, outcome };
-    },
-  });
+/**
+ * An id as text, to find its call: a node may echo a number as a string. No call has one that is
+ * anything else, of which a text cannot always be made.
+ */
+export const keyOf = (id: unknown): string =>
+  typeof id === "string" || typeof id === "number" ? String(id) : "";
 
-/** How much of an answer that cannot be read is said: enough to know a page of HTML. */
+/** How much of an answer that cannot be read is said. */
 const shown = 100;
 
-/** What an answer that cannot be read is, with the start of it as it came. */
-const unreadable = (body: unknown): string => {
+/**
+ * Where the title of a page is looked for: its start. In a long one made for it, the search would
+ * hold the thread for seconds.
+ */
+const head = 1024;
+
+/** What an answer starts with, as it came, on one line. A page of HTML is said by its title. */
+export const startOf = (body: unknown): string => {
   const said = typeof body === "string" ? body : JSON.stringify(toJson(body));
-  const line = said
+  const title = /^\s*<[^]*?<title[^>]*>([^<]+)/i.exec(said.slice(0, head))?.[1];
+  const line = (title ?? said)
     .slice(0, 4 * shown)
     .replace(/\s+/g, " ")
     .trim();
-  if (line === "") return "The answer is empty, and not JSON-RPC";
-  return `The answer is not valid JSON-RPC: ${line.length > shown ? `${line.slice(0, shown)}…` : line}`;
+  const start = line.length > shown ? `${line.slice(0, shown)}…` : line;
+  return title === undefined ? start : `a web page, "${start}"`;
+};
+
+/** What an answer that cannot be read is. */
+const unreadable = (body: unknown): string => {
+  const start = startOf(body);
+  return start === ""
+    ? "The answer is empty, and not JSON-RPC"
+    : `The answer is not valid JSON-RPC: ${start}`;
 };
 
 /** The failure of an answer that is not what JSON-RPC allows there. */
@@ -104,11 +122,12 @@ export const stringify = (message: unknown): Effect.Effect<string, TransportErro
       }),
   });
 
-const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-
 /** Parses incoming text as JSON. */
 export const parse = (text: string): Effect.Effect<unknown, TransportError> =>
-  Effect.mapError(decodeJson(text), (cause) => malformed(text, cause));
+  Effect.try({
+    try: () => JSON.parse(text) as unknown,
+    catch: (cause) => malformed(text, cause),
+  });
 
 const decodeSubscriptionId = Schema.decodeUnknownEffect(Schema.String);
 

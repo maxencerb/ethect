@@ -1,11 +1,12 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Option, pipe } from "effect";
 import {
-  type AbiError,
+  Abi,
   type Address,
   type Call,
   Erc20,
   Err,
+  type Fn,
   type Hash,
   type Hex,
   type Revert,
@@ -146,7 +147,7 @@ describe("types of Tx.send", () => {
       | Tx.Unsupported
       | Tx.NoContract
       | Tx.Partial
-      | AbiError.AbiError
+      | Abi.Error
       | Signer.Error
       | Node
     >();
@@ -197,6 +198,39 @@ describe("types of Tx.send", () => {
     >();
   });
 
+  it("takes no call that only reads: it is an effect, and is run", () => {
+    const read = Token(TOKEN).balanceOf(me);
+    const write = Token(TOKEN).transfer(me, 1n);
+    type Refused = Effect.Effect<unknown, unknown, unknown>;
+    expectTypeOf(read).toExtend<Refused>();
+    expectTypeOf(read).not.toExtend<Tx.Sendable>();
+    expectTypeOf(write).toExtend<Tx.Sendable>();
+    // @ts-expect-error This call only reads
+    void Tx.send(read);
+    // @ts-expect-error piped too
+    void read.pipe(Tx.send);
+    // @ts-expect-error nor among others
+    void Tx.send([write, read]);
+    // @ts-expect-error nor to submit
+    void Tx.submit(read);
+    // @ts-expect-error nor in a list to submit
+    void Tx.submit([write, read]);
+    // @ts-expect-error nor to plan
+    void Tx.plan(read);
+    // @ts-expect-error nor to estimate
+    void Tx.estimate([write, read]);
+    // it is simulated, among the calls it comes after
+    void Tx.simulate([write, read], { from: me });
+  });
+
+  it("takes a function whose mutability nobody knows, as one of a JSON ABI read at run time", () => {
+    const loose = Token.transfer(me, 1n) as Fn.Data<unknown, never, Fn.Mutability>;
+    void Tx.send({ to: TOKEN, data: loose });
+    void Tx.send(loose.at(TOKEN) as Call.Write<unknown, never, Fn.Mutability>);
+    const calls: ReadonlyArray<Call.Call> = [pay];
+    void Tx.send(calls);
+  });
+
   it("takes the options of the three, and no id", () => {
     expectTypeOf(Tx.send).toBeCallableWith(deposit, {
       batch: "never",
@@ -216,17 +250,26 @@ describe("types of Tx.send", () => {
 
 describe("types of Tx.estimate", () => {
   type One = readonly [Tx.EstimatedFields];
-  type Estimated<E, C = Tx.Cost<One>> = Effect.Effect<
+  type Estimated<E, C = Tx.Cost<One>, R = Env> = Effect.Effect<
     C,
-    Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
-    Transport.Transport
+    Tx.Reverted<E> | Tx.Unsupported | Signer.Error | Abi.Error | Node,
+    R
   >;
 
-  it("needs a node and no signer, and fails with the errors of every call", () => {
+  it("asks the signer who sends, unless `from` is given: a node is then enough", () => {
+    expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
+    expectTypeOf(Tx.estimate(deposit, { fields: { gas: 1n } })).toEqualTypeOf<Estimated<OfVault>>();
+    expectTypeOf(Tx.estimate(deposit, { from: me })).toEqualTypeOf<
+      Estimated<OfVault, Tx.Cost<One>, Transport.Transport>
+    >();
+    const passed = (options: Tx.EstimateOptions) => Tx.estimate(deposit, options);
+    expectTypeOf<ReturnType<typeof passed>>().toEqualTypeOf<Estimated<OfVault>>();
+  });
+
+  it("fails with the errors of every call", () => {
     expectTypeOf(Tx.estimate([approve, paid, raw, pay, deployment])).toEqualTypeOf<
       Estimated<OfToken | Failed, Tx.Cost>
     >();
-    expectTypeOf(Tx.estimate(deposit)).toEqualTypeOf<Estimated<OfVault>>();
     expectTypeOf(Tx.estimate(pay)).toEqualTypeOf<Estimated<never>>();
     expectTypeOf(Token(TOKEN).transfer(me, 1n).pipe(Tx.estimate)).toEqualTypeOf<
       Estimated<OfToken>
@@ -291,7 +334,7 @@ describe("types of Tx.plan and Tx.submit", () => {
       | Tx.Partial
       | Tx.Lost
       | Tx.Reverted<E>
-      | AbiError.AbiError
+      | Abi.Error
       | Signer.Error
       | Node,
       Env
@@ -323,7 +366,7 @@ describe("types of Tx.wait", () => {
   /** What a wait on what a signer answered gives: it may be for another chain than the transport's. */
   type Waited<E, More = never, R = Transport.Transport> = Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Node | More,
+    Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Node | More,
     R
   >;
 
@@ -331,7 +374,7 @@ describe("types of Tx.wait", () => {
     expectTypeOf(Tx.wait(hash)).toEqualTypeOf<
       Effect.Effect<
         Receipt.Receipt,
-        Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+        Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Node,
         Transport.Transport
       >
     >();
@@ -373,6 +416,30 @@ describe("types of Tx.wait", () => {
     expectTypeOf<
       Extract<Of<typeof failed>["a"], { _tag: "ERC20InvalidSpender" }>
     >().toEqualTypeOf<InvalidSpender>();
+  });
+
+  it("the calls given type it too: those of a step, one call, a list, and of a hash", () => {
+    expectTypeOf(Tx.wait(transactions, { calls: approve })).toEqualTypeOf<Waited<OfToken>>();
+    const calls = [approve, deposit] as const;
+    expectTypeOf(Tx.wait(transactions, { calls })).toEqualTypeOf<Waited<OfVault>>();
+    const options = { calls: [approve, deposit], confirmations: 2 };
+    expectTypeOf(Tx.wait(transactions, options)).toEqualTypeOf<Waited<OfVault>>();
+    const step = stepOf([approve]);
+    expectTypeOf(Tx.wait(transactions, { calls: step.calls })).toEqualTypeOf<Waited<OfToken>>();
+    const ofHash = Tx.wait(hash, { calls: approve });
+    expectTypeOf<Extract<Of<typeof ofHash>["e"], Tx.Reverted<any>>>().toEqualTypeOf<
+      Tx.Reverted<OfToken>
+    >();
+    // with errors that they do not declare
+    const both = Tx.wait(transactions, { calls: pay, errors: Err.of([approve]) });
+    expectTypeOf(both).toEqualTypeOf<Waited<OfToken>>();
+    // @ts-expect-error a record of calls is no list
+    void Tx.wait(transactions, { calls: { approve, deposit } });
+  });
+
+  it("piped bare, it says that nothing is known of a revert", () => {
+    const waited = Effect.flatMap(Effect.succeed(handle as Tx.Pending), Tx.wait);
+    expectTypeOf(waited).toEqualTypeOf<Waited<never, Signer.Error, Env>>();
   });
 
   it("only what says its chain can be on another one: a hash, and a send, cannot", () => {
@@ -419,6 +486,37 @@ describe("types of Tx.receipt", () => {
   });
 });
 
+describe("types of several sends in one Effect.all", () => {
+  it("names what each can fail with, and what it needs", () => {
+    // `Effect.all` expects effects of any failure: that is no reason for the failure to be `any`
+    const both = Effect.all([
+      Tx.send(approve),
+      Tx.submit(approve),
+      Tx.speedUp(transactions),
+      Tx.cancel(transactions),
+    ]);
+    expectTypeOf<Effect.Error<typeof both>>().toEqualTypeOf<
+      | Effect.Error<ReturnType<typeof Tx.send<typeof approve>>>
+      | Effect.Error<ReturnType<typeof Tx.speedUp<never, never>>>
+      | Effect.Error<ReturnType<typeof Tx.submit<typeof approve>>>
+    >();
+    expectTypeOf<Effect.Services<typeof both>>().toEqualTypeOf<
+      Signer.Sender | Transport.Transport
+    >();
+  });
+
+  it("adds what `onSigned` fails with and needs", () => {
+    class NotSaved extends Err.make("NotSaved") {}
+    const onSigned = () => Effect.fail(new NotSaved());
+    const both = Effect.all({
+      sent: Tx.send(approve, { onSigned }),
+      submitted: Tx.submit(approve, { onSigned }),
+    });
+    expectTypeOf<NotSaved>().toExtend<Effect.Error<typeof both>>();
+    expectTypeOf<Effect.Error<typeof both>>().not.toBeAny();
+  });
+});
+
 describe("types of what is pending", () => {
   it("is written as text, and read back as a pending or none", () => {
     expectTypeOf(Tx.toJson).toEqualTypeOf<(pending: Tx.Pending) => string>();
@@ -442,7 +540,7 @@ describe("Tx.isOutcome", () => {
   class TooMuch extends Err.make("TooMuch") {}
   const waiting: Effect.Effect<
     void,
-    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Transport.Error,
+    Tx.Reverted<TooMuch> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.Error,
     Transport.Transport
   > = Effect.never;
 
@@ -456,7 +554,9 @@ describe("Tx.isOutcome", () => {
         return Effect.void;
       }),
     );
-    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<Tx.Lost | Transport.Error>();
+    expectTypeOf<Effect.Error<typeof left>>().toEqualTypeOf<
+      Tx.Lost | Tx.Unsupported | Transport.Error
+    >();
   });
 
   it("narrows in an if, a value of any type included", () => {
@@ -466,5 +566,20 @@ describe("Tx.isOutcome", () => {
     >();
     const other = (error: Tx.Dropped | Tx.Lost) => (Tx.isOutcome(error) ? undefined : error);
     expectTypeOf(other).returns.toEqualTypeOf<Tx.Lost | undefined>();
+  });
+
+  // `Effect.all` expects effects of anything, and what an option gives is not inferred from there
+  it("Tx.sendOnce, several at a time: each failure and each requirement is named", () => {
+    const both = Effect.all([
+      Tx.sendOnce(approve, { key: "a" }),
+      Tx.sendOnce(deposit, { key: "b" }),
+    ]);
+    const one = Tx.sendOnce([approve, deposit], { key: "a" });
+    expectTypeOf<Effect.Error<typeof both>>().not.toBeAny();
+    expectTypeOf<Effect.Services<typeof both>>().not.toBeAny();
+    expectTypeOf<Effect.Error<typeof both>>().toEqualTypeOf<Effect.Error<typeof one>>();
+    expectTypeOf<Effect.Services<typeof both>>().toEqualTypeOf<
+      Tx.Once | Signer.Sender | Transport.Transport
+    >();
   });
 });

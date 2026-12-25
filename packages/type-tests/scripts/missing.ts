@@ -73,7 +73,7 @@ export interface Row {
 }
 
 /** The line the page shows, for this name. */
-const SHOWN = "HttpClient";
+const SHOWN = "Transport";
 
 const sectionOf = (repoRoot: string): string => {
   const text = readFileSync(join(repoRoot, PAGE), "utf8");

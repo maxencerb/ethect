@@ -10,7 +10,7 @@ one, [`Ens.records`](/reference/ens/records/) gives the calls.
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -26,7 +26,8 @@ const found = await Effect.gen(function* () {
   const resolver = yield* Ens.resolver("vitalik.eth");
   return Option.getOrNull(resolver);
 }).pipe(Effect.provide(Names), Effect.runPromise);
-// { address: "0x231b0ee14048e9dccd1d247744d114a4eb5e8e63", takes: "node" }
+// { address: "0x231b0ee14048e9dccd1d247744d114a4eb5e8e63",
+//   takes: "node", multicall: true }
 ```
 
 ### A record Ens.records does not write
@@ -34,7 +35,7 @@ const found = await Effect.gen(function* () {
 A resolver keeps more than text and one address: a content hash, an address per chain. Write
 its function, and give it the name as the resolver takes it.
 
-```ts {5-7,14-15}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, type Hex, Tx } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
@@ -64,6 +65,7 @@ const publish = (name: string, hash: Hex.Hex) =>
 | --- | --- | --- |
 | `address` | `Address.Address` | the contract |
 | `takes` | `"node" \| "name" \| "nothing"` | how it takes a record |
+| `multicall` | `boolean` | whether it takes several records in one transaction |
 
 | `takes` | The resolver | Its functions take |
 | --- | --- | --- |
@@ -85,11 +87,11 @@ it is hashed.
 - **It is the contract that keeps the records.** On mainnet the Universal Resolver gives a relay
   for a name of ENSv1: a contract of ENSv2 that passes reads on, and takes no record. The
   relay is asked which resolver is behind it. viem's `getEnsResolver` gives the relay.
-- **A name under another can have the resolver of its parent.** `jesse.base.eth` has the one of
-  `base.eth`, which answers for the names under it. On mainnet, a name whose parent
-  has an ordinary resolver has none: `Option.none`.
-- **`takes` is what the resolver says of itself** (ERC-165). It does not say that your account
-  may write.
+- **A name under another can have the resolver of its parent**, when that one answers for the names under
+  it (ENSIP-10). `jesse.base.eth` has the one of `base.eth`, and the default resolver of ENSv2 answers
+  for them too. One that does not is `Option.none`: it would take a record that no lookup reads.
+- **`takes` is what the resolver says of itself** (ERC-165). Whether your account may write is
+  [`Ens.canWrite`](/reference/ens/can-write/).
 
 ## Errors
 
@@ -112,9 +114,11 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked, through
     <Request to="program" label="normalise">`"vitalik.eth"`. No request</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data }, "latest")'>`findResolver(bytes name)`</Request>
   </Phase>
-  <Phase when="the contract it gives: three reads together, in one `eth_call` on the reader that batches">
+  <Phase when="the contract it gives: four reads together, in one `eth_call` on the reader that batches">
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`getResolver(bytes name)`, which a relay has</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`supportsInterface`, twice: by name, by node</Request>
-    <Case when="it is a relay">the same three reads, on the resolver it gives. Four relays at most</Case>
+    <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`multicall([])`, which changes nothing: whether it has it</Request>
+    <Case when="the contract is the resolver of a parent">`supportsInterface`, once more: whether it answers for the names under it</Case>
+    <Case when="it is a relay">the same four reads, on the resolver it gives. Four relays at most</Case>
   </Phase>
 </Requests>

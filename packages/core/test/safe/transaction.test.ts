@@ -214,6 +214,19 @@ describe("Safe.describe", () => {
     }),
   );
 
+  it.effect("says that an empty call of the Safe to itself cancels", () =>
+    Effect.gen(function* () {
+      const paid = yield* made({ to: nobody, value: 3n, nonce: 41 });
+      const [only, ...more] = Safe.describe(yield* Safe.rejection(paid));
+      expect(only!.text).toBe(
+        "Cancels what else has the number 41: an empty call of the Safe to itself",
+      );
+      expect(more).toEqual([]);
+      const elsewhere = Safe.describe(yield* made({ to: nobody }));
+      expect(elsewhere[0]!.text).toBe(`An empty call to ${Address.checksum(nobody)}`);
+    }),
+  );
+
   it.effect("names nothing that is not exactly what the function writes", () =>
     Effect.gen(function* () {
       const data = transfer(nobody, 5n);
@@ -285,6 +298,56 @@ describe("Safe.describe", () => {
           atMost: 25n * 10n ** 16n,
         },
       ]);
+    }),
+  );
+
+  it.effect("says an amount of a token it was told of, after its units", () =>
+    Effect.gen(function* () {
+      const at = Address.checksum;
+      const tokens = [{ address: token, symbol: "USDC", decimals: 6 }];
+      const said = Effect.fnUntraced(function* (data: Hex.Hex, given = tokens, to = token) {
+        const contracts = [Erc20(token), Erc20(nobody)];
+        return Safe.describe(yield* made({ to, data }), contracts, { tokens: given })[0]!.text;
+      });
+      const paid = transfer(nobody, 1_500_500_000n);
+      expect(yield* said(paid)).toBe(
+        `transfer(${at(nobody)}, 1500500000 = 1500.5 USDC) on ${at(token)}`,
+      );
+      // another token has no name, whatever its call looks like
+      expect(yield* said(paid, tokens, nobody)).toBe(
+        `transfer(${at(nobody)}, 1500500000) on ${at(nobody)}`,
+      );
+      const { data: from } = yield* Call.encode(Erc20(token).transferFrom(bob.address, nobody, 1n));
+      expect(yield* said(from)).toContain(`${at(nobody)}, 1 = 0.000001 USDC) on`);
+      const most = 2n ** 256n - 1n;
+      const { data: all } = yield* Call.encode(Erc20(token).approve(nobody, most));
+      expect(yield* said(all)).toContain(`, ${most} = unlimited USDC) on`);
+      expect(yield* said(transfer(nobody, most))).not.toContain("unlimited");
+      // a symbol that would say something else stays between quotes, and no decimals say nothing
+      const [usdc] = tokens;
+      expect(yield* said(paid, [{ ...usdc!, symbol: "USDC) on 0x1\n" }])).toContain(
+        '= 1500.5 "USDC) on 0x1\\n") on',
+      );
+      expect(yield* said(paid, [{ ...usdc!, decimals: -1 }])).toContain(", 1500500000) on");
+      const refund = { gasPrice: 2n, baseGas: 500_000_000n, gasToken: token };
+      const last = Safe.describe(yield* made(refund), [], { tokens }).at(-1)!;
+      expect(last.text).toContain(`up to 1000500000 units of the token ${at(token)} = 1000.5 USDC`);
+    }),
+  );
+
+  it.effect("says no amount for a number of a token that is none", () =>
+    Effect.gen(function* () {
+      const Vesting = Contract.make({
+        release: Fn.nonpayable<[to: _, time: _]>()("release", {
+          inputs: [Abi.address, Abi.uint256],
+        }),
+      });
+      const { data } = yield* Call.encode(Vesting(token).release(nobody, 1_800_000_000n));
+      const tokens = [{ address: token, symbol: "USDC", decimals: 6 }];
+      const of = yield* made({ to: token, data });
+      expect(Safe.describe(of, [Vesting(token)], { tokens })[0]!.text).toBe(
+        `release(${Address.checksum(nobody)}, 1800000000) on ${Address.checksum(token)}`,
+      );
     }),
   );
 

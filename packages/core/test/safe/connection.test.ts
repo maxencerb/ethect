@@ -35,18 +35,18 @@ const extension = listed(
 /** The app, with this page around it, and a wallet of the browser beside. */
 const app = (page: Around | undefined, initial?: Connection.State) =>
   Connection.layer(initial === undefined ? {} : { initial }).pipe(
-    Layer.provideMerge(Wallets.all(wallets, Wallets.of([extension]))),
+    Layer.provideMerge(Wallets.all([wallets, Wallets.of([extension])])),
     Layer.provideMerge(Layer.effect(SafeApp)(make(page))),
   );
 
 const remembered: Connection.State = {
-  status: "reconnecting",
+  _tag: "Reconnecting",
   wallet: "io.metamask",
   accounts: [alice],
   chainId: 1,
 };
 const toMetaMask = {
-  status: "connected",
+  _tag: "Connected",
   wallet: "io.metamask",
   accounts: [alice],
   chainId: 1,
@@ -67,7 +67,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     Effect.gen(function* () {
       const [state, waited] = yield* reconnected;
       assert.deepStrictEqual(state, {
-        status: "connected",
+        _tag: "Connected",
         wallet: "safe",
         accounts: [safe],
         chainId: 1,
@@ -91,17 +91,17 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
       yield* Effect.gen(function* () {
         const opening = yield* Effect.forkChild(Connection.reconnect);
         yield* turn;
-        assert.deepStrictEqual(yield* Connection.get, { status: "connecting", wallet: "safe" });
+        assert.deepStrictEqual(yield* Connection.get, { _tag: "Connecting", wallet: "safe" });
         yield* TestClock.adjust("1 second");
         loaded = true;
         yield* TestClock.adjust("1 second");
-        assert.strictEqual((yield* Fiber.join(opening)).status, "connected");
+        assert.strictEqual((yield* Fiber.join(opening))._tag, "Connected");
       }).pipe(Effect.provide(app(loading)));
     }),
   );
 
   const connected = {
-    status: "connected",
+    _tag: "Connected",
     wallet: "safe",
     accounts: [safe],
     chainId: 1,
@@ -112,14 +112,14 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
   const answering = Effect.fnUntraced(function* (page: Around, seconds: number) {
     const states: Array<string> = [];
     yield* Connection.changes.pipe(
-      Stream.runForEach(({ status }) => Effect.sync(() => states.push(status))),
+      Stream.runForEach(({ _tag }) => Effect.sync(() => states.push(_tag))),
       Effect.forkChild,
     );
     const [state, waited] = yield* reconnected;
-    assert.deepStrictEqual(state, { status: "disconnected" });
+    assert.deepStrictEqual(state, { _tag: "Disconnected" });
     assert.strictEqual(waited, 2_000);
     yield* TestClock.adjust((seconds - 2) * 1000);
-    assert.deepStrictEqual(states, ["disconnected", "connecting", "disconnected"]);
+    assert.deepStrictEqual(states, ["Disconnected", "Connecting", "Disconnected"]);
     page.answer("getSafeInfo", info);
     yield* turn;
     // the one that says which Safe it is
@@ -140,7 +140,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
           return Effect.gen(function* () {
             const states = yield* answering(page, seconds);
             assert.deepStrictEqual(yield* Connection.get, connected);
-            assert.deepStrictEqual(states.slice(3), ["connecting", "connected"]);
+            assert.deepStrictEqual(states.slice(3), ["Connecting", "Connected"]);
           }).pipe(Effect.provide(app(page)));
         },
       );
@@ -175,8 +175,8 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
             yield* turn;
             page.answer("getSafeInfo", info);
             yield* turn;
-            assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "safe" });
-          }).pipe(Effect.provide(app(page, { status: "disconnected", left: "safe" })));
+            assert.deepStrictEqual(yield* Connection.get, { _tag: "Disconnected", left: "safe" });
+          }).pipe(Effect.provide(app(page, { _tag: "Disconnected", left: "safe" })));
         },
       );
     }
@@ -191,7 +191,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
       yield* turn;
       page.answer("getSafeInfo", info);
       yield* turn;
-      assert.strictEqual((yield* Connection.get).status, "disconnected");
+      assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
     }).pipe(Effect.provide(app(page)));
   });
 
@@ -213,7 +213,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     const page = around(SITE);
     return Effect.gen(function* () {
       const [state] = yield* reconnected;
-      assert.deepStrictEqual(state, { status: "disconnected" });
+      assert.deepStrictEqual(state, { _tag: "Disconnected" });
       yield* TestClock.adjust("20 seconds");
       page.answer("getSafeInfo", info);
       yield* turn;
@@ -223,7 +223,7 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     }).pipe(
       Effect.provide(
         app(page, {
-          status: "reconnecting",
+          _tag: "Reconnecting",
           wallet: "safe",
           accounts: [safe],
           chainId: 1,
@@ -253,12 +253,23 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
     () =>
       Effect.gen(function* () {
         const [state] = yield* reconnected;
-        assert.deepStrictEqual(state, { status: "disconnected" });
+        assert.deepStrictEqual(state, { _tag: "Disconnected" });
         assert.deepStrictEqual(
           (yield* Wallets.get).map(({ id }) => id),
           ["io.metamask"],
         );
       }).pipe(Effect.provide(app(around()))),
+  );
+
+  it.effect("connects a Safe that says no more than which one it is", () =>
+    Effect.gen(function* () {
+      const [state] = yield* reconnected;
+      assert.deepInclude(state, { wallet: "safe", accounts: [safe], chainId: 1 });
+    }).pipe(
+      Effect.provide(
+        app(around(SITE, { getSafeInfo: () => ({ safeAddress: info.safeAddress, chainId: 1 }) })),
+      ),
+    ),
   );
 
   it.effect("fails to connect a Safe that says nothing that can be read", () =>

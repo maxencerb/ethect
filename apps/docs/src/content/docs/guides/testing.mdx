@@ -8,13 +8,11 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {11-15,23,36,52}
+```ts title="pay.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { type Address, Signer, Transport, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { type Address, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
@@ -29,14 +27,8 @@ const pay = (to: Address.Address) =>
 // wherever it listens. Each test keeps its own answers:
 // a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
-const Chain = Layer.provideMerge(Http, Node).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = AnvilNode.http();
+const Chain = Layer.provideMerge(Http, Node);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   "a payment",
@@ -82,7 +74,7 @@ bun add -d vitest @effect/vitest @effect/platform-node
 - **`TestSigner.accounts` are anvil's ten accounts**, unlocked and with 10,000 ether each.
 - **`@effect/vitest`** makes [Vitest](https://vitest.dev) run a test that is an `Effect`.
   `layer(Chain)` gives every test of the block what `Chain` provides.
-- **`anvil` is a [local chain](/reference/chain/#a-local-chain)**: each test's transport keeps
+- **The chain of `AnvilNode.http()` is a [local chain](/reference/chain/#a-local-chain)**: each test's transport keeps
   answers of its own, and what one test keeps, the next does not read. See
   [What a test keeps](#what-a-test-keeps).
 - **`AnvilNode` needs [Foundry](https://getfoundry.sh)** installed, on your machine and in CI.
@@ -90,7 +82,8 @@ bun add -d vitest @effect/vitest @effect/platform-node
 ## A node per test
 
 `AnvilNode.layer()` starts anvil on a port the OS assigns, and stops it when the layer is
-released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
+released. `AnvilNode.http()` is the transport that reaches it, and `AnvilNode.webSocket()` the same
+over a WebSocket.
 
 | Option of `layer(…)` | Does |
 | --- | --- |
@@ -149,8 +142,9 @@ asked. For what a wallet over a node does not cover:
 | to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
 | the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
 | the same wallet in a real browser | [A wallet for development and Playwright](/guides/browser-wallet/) |
+| a send or a read with no node at all | [`MockProvider.node`](/reference/testing/mock-provider/#node) and [`MockProvider.read`](/reference/testing/mock-provider/#read): they run no contract |
 | an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
-| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/encode-output/), [`Err.encode`](/reference/err/encode/) and [`Ev.encode`](/reference/ev/encode/): the bytes, from the values. See [answering a read](/reference/testing/mock-provider/#answering-a-read) |
+| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/encode-output/), [`Err.encode`](/reference/err/encode/) and [`Ev.encode`](/reference/ev/encode/): the bytes, from the values. To answer a read from its values: [`MockProvider.read`](/reference/testing/mock-provider/#read) |
 
 ## Wallets as they are
 
@@ -158,25 +152,17 @@ asked. For what a wallet over a node does not cover:
 with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
 wallet answers as Ambire does, read in its source.
 
-```ts title="split.test.ts" collapse={1-18} {37,55-57,59-61}
+```ts title="split.test.ts" collapse={1-10}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { type Address, Signer, Transport, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { type Address, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
-const Chain = Layer.provideMerge(Http, Node).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = AnvilNode.http();
+const Chain = Layer.provideMerge(Http, Node);
 
 // What the button does: plan, then a signature and a wait for each step.
 const split = (friends: ReadonlyArray<Address.Address>) =>
@@ -218,7 +204,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
           silent: ["wallet_getCapabilities"],
         });
         const signer = Signer.wallet(wallet.provider, {
-          capabilitiesRequestTimeout: "1 second",
+          capabilitiesTimeout: "1 second",
         });
         // no answer within 1 s: one signature per payment
         yield* split([bob, carol]).pipe(Effect.provide(signer));
@@ -239,7 +225,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   its EIP-7702 list, Rainbow needs a `from`, Rabby has no EIP-5792 at all. Every profile, and the
   file each behaviour was read in: [Profiles](/reference/testing/profiles/).
 - **A wallet may not answer.** Asked while it is locked, Ambire opens its unlock popup and waits.
-  `capabilitiesRequestTimeout` is how long a plan waits before it goes on without the answer.
+  `capabilitiesTimeout` is how long a plan waits before it goes on without the answer.
   `wallet.unlock` gives the late answer, which the next plan uses.
 
 ## A wallet in a real browser
@@ -253,7 +239,7 @@ no extension: it is in the page's list, and asks with the browser's own `confirm
 [`Deploy`](/guides/deploy/) makes a function of a contract's constructor. Give it the bytecode
 your compiler wrote.
 
-```ts title="token.ts" {18-22}
+```ts title="token.ts"
 import { Effect } from "effect";
 import { Abi, type Address, Contract, Deploy, Erc20, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
@@ -304,25 +290,29 @@ the second test reads its own token. Nothing is added beside the transport for t
 | nothing | keeps answers within the test, on its own transport. The cache runs as it does in the app |
 | `Call.caching(false)` | off: every read goes past the cache. Nothing is kept, and no read shares another's lookup. The reader that batches still sends the same call of one wave once |
 
-- **A fork of a chain is not local.** `AnvilNode.layer({ args: ["--fork-url", url] })` given as
-  `mainnet` is chain 1, and shares the memory of mainnet: give it
-  [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives) beside its
-  transport. A chain of your own for development needs it too, unless it says `local: true`.
+- **A fork of a chain is apart from it.** With `AnvilNode.http(mainnet)`, the program is on chain 1,
+  and what it reads of the fork stays with this transport.
+- **A transport made by hand is not.** `mainnet.pipe(Transport.http(url))` shares the memory of
+  mainnet: give it [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives),
+  or a chain that says `local: true`.
 - **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so
   does a function whose definition, `Fn.rules` or `Call.rule` says `cache`. A `balanceOf` is
   asked at each read, in every test.
+- **A test that changes the chain under a token** still reads the `decimals` it kept: after
+  [`Anvil.reset`](/rpc/anvil/fork/) or [`Anvil.setCode`](/rpc/anvil/state/), pipe
+  [`Call.fresh`](/reference/call/options/#fresh), or build the layer of the transport again.
 - **A test that mines and reads again** at `"latest"` gets a new answer for a function with no
   rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
   [`Call.fresh`](/reference/call/options/#fresh) on that read.
 - **A test of the memory itself** gives its own `Call.caching({})` and counts requests on its
-  transport: see [What a later run asks](/guides/cache-rules/#what-a-later-run-asks).
+  transport: see [where a memory lives](/reference/call/caching/#where-a-memory-lives).
 
 ## A reorg in a test
 
 A reorg replaces the last blocks of the chain by others. On the anvil of a test,
 [`AnvilNode.reorg`](/reference/testing/reorg/) rolls the chain back and mines as many empty blocks.
 
-```ts title="reorg.ts" {13}
+```ts title="reorg.ts"
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

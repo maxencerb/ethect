@@ -7,7 +7,7 @@ Sends a transaction that is already signed and encoded. Returns its hash.
 
 ## Usage
 
-```ts {11-17}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -48,7 +48,7 @@ The examples below leave the transport out.
 
 The param is the signed transaction as hex, whatever produced it.
 
-```ts {8}
+```ts
 import { type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -64,7 +64,7 @@ const hash = Eth.sendRawTransaction(transaction);
 The hash of a transaction is the Keccak-256 of its signed bytes, so you can know it without
 the node.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Hash, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -93,7 +93,7 @@ transaction, not that it is mined or that it succeeded.
 The signed transaction, encoded: the type byte followed by the RLP of its fields, or the RLP
 alone for a legacy transaction. An EIP-1559 transaction starts with `0x02`.
 
-```ts {6}
+```ts
 import { type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

@@ -1,0 +1,106 @@
+---
+title: TestPaymaster
+description: A paymaster for tests. A contract on the anvil of the test pays for the operations of a smart account, and the test says which ones it refuses.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+A [`Paymaster`](/reference/erc4337/paymaster/) for tests. A contract on the anvil of the test pays for
+the operations, and the test says which ones it refuses. It needs no service and no key.
+
+```ts
+import { TestPaymaster } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`TestPaymaster.layer(options?)`](#returns) | layer | A paymaster over the node of the test. |
+| [`TestPaymaster.Options`](#parameters) | type | `approve`. |
+
+## Usage
+
+What your program says when the sponsor does not pay. `Chain` is the fork, the bundler and the passkeys
+of [`TestBundler`](/reference/testing/test-bundler/#usage):
+
+```ts title="refusal.test.ts"
+import { assert, layer } from "@effect/vitest";
+import { Effect, type Layer, Option } from "effect";
+import { type Call, type Transport, Tx } from "@ethect/core";
+import {
+  type Bundler,
+  Passkey,
+  SmartAccount,
+  UserOperation,
+} from "@ethect/core/erc4337";
+import { TestPaymaster } from "@ethect/core/testing";
+
+type Services = Bundler.Bundler | Passkey.Passkey | Transport.Transport;
+declare const Chain: Layer.Layer<Services>;
+declare const deposit: Call.Call<void, never>;
+
+const Refuses = TestPaymaster.layer({ approve: () => false });
+
+layer(Chain, { excludeTestServices: true })("a sponsor", (it) => {
+  it.effect("can say no", () =>
+    Effect.gen(function* () {
+      const passkey = yield* Passkey.create({ name: "Ada" });
+      const App = SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey));
+      const error = yield* Tx.submit(deposit).pipe(
+        Effect.provide(App),
+        Effect.flip,
+      );
+      assert(error._tag === "SignerError");
+      const refused = Option.getOrThrow(UserOperation.reasonOf(error));
+      assert.strictEqual(refused.reason._tag, "Paymaster");
+    }).pipe(Effect.provide(Refuses)),
+  );
+});
+```
+
+With `TestPaymaster.layer()`, it pays: the account needs no ETH.
+
+## Returns
+
+`Layer<Paymaster, never, Transport>`
+
+It needs a `Transport` to anvil, with an entry point: on a fork it is there.
+[`TestBundler.deployEntryPoint`](/reference/testing/test-bundler/#without-a-fork) puts one on a new chain.
+
+## Parameters
+
+### options.approve (optional)
+
+- **Type:** `(request: Paymaster.Request) => boolean`
+- **Default:** yes to everything
+
+Whether it pays for an operation. It is asked once for each, before the gas is known. A `false` is a
+[`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/) with the reason `Paymaster`, as when
+a service refuses: nobody signs, and nothing is sent.
+
+## Behavior
+
+- **The first operation adds one transaction**, and one block: it leaves 10 ETH in the entry point, from
+  the last account of the node. It does so again when less than 1 ETH is left, or after `Evm.revert`.
+- **The contract pays for anybody.** It checks nothing, so it is for a test node only. That of a
+  service refuses an operation that was changed after it was sponsored, or that comes too late: this
+  one pays.
+- **It takes no token.** To test a paymaster that is paid in USDC, use the contract of your service on a
+  fork.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="an operation it approves">
+    <Case when="together">
+      <Request to="node" method="eth_call">what it has left in the entry point</Request>
+      <Request to="node" method="eth_getBalance">its own ETH: none</Request>
+    </Case>
+    <Case when="less than 1 ETH is left">
+      <Request to="node" method="anvil_setCode">its contract, at an address nobody has the key of</Request>
+      <Request to="node" method="eth_accounts">who pays for it</Request>
+      <Request to="node" method="eth_sendTransactionSync">`depositTo` of the entry point, with 10 ETH</Request>
+    </Case>
+  </Phase>
+</Requests>

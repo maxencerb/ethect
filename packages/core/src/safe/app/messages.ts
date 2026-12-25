@@ -7,19 +7,19 @@
  * from it                { id, success: true, data }   or   { id, success: false, error: "a text" }
  *
  * the handshake
- *   not in a frame, or the browser names a page around that is not trusted   "other", for good
+ *   not in a frame, or the browser names a page around that is not trusted   Outside, for good
  *   no site is trusted   the same: what is no URL of a site, such as "*", names none
  *   otherwise            getSafeInfo, to each origin that is trusted. Asked again after 100 ms,
  *                        then after twice as long each time, up to 5 s: a page that is loading
  *                        drops what it is sent
  *   an answer            "safe". Everything after it goes to that origin, and is taken from it alone
- *   none in `timeout`    "other", in a browser that does not say who is around the page. The questions
+ *   none in `timeout`    Outside, in a browser that does not say who is around the page. The questions
  *                        go on: an answer that comes later makes it "safe"
  *                        Where the browser named a trusted site, there is no other one it could be:
- *                        "asking" until it answers
+ *                        Asking until it answers
  *
  * a request              waits for the handshake
- *   "other"              SafeAppError Outside
+ *   Outside              SafeAppError Outside
  *   no answer in time    SafeAppError NoAnswer: the page answers nothing to some questions
  *   success: false       SafeAppError Refused
  * ```
@@ -89,8 +89,8 @@ const nowhere = outside("The page is not open in Safe{Wallet}");
 /** For a page that is in no Safe, whatever happens. */
 const other: SafeApp["Service"] = {
   request: () => Effect.fail(nowhere),
-  around: Effect.succeed("other"),
-  changes: Stream.make("other"),
+  around: Effect.succeed({ _tag: "Outside" }),
+  changes: Stream.make({ _tag: "Outside" }),
 };
 
 const refused = (method: string, { error }: Answer) => {
@@ -164,7 +164,7 @@ export const make: (
 
   // --- the handshake --------------------------------------------------------------
 
-  const state = yield* SubscriptionRef.make<Around>("asking");
+  const state = yield* SubscriptionRef.make<Around>({ _tag: "Asking" });
   const found = yield* Deferred.make<string>();
   /** Done when a request no longer has to wait: a Safe answered, or it is late. */
   const known = yield* Deferred.make<void>();
@@ -187,7 +187,7 @@ export const make: (
     Effect.flatMap((origin) => {
       safe = origin;
       waiting.clear();
-      return SubscriptionRef.set(state, "safe");
+      return SubscriptionRef.set<Around>(state, { _tag: "Safe" });
     }),
     Effect.andThen(Deferred.succeed(known, undefined)),
     Effect.forkScoped({ startImmediately: true }),
@@ -196,7 +196,9 @@ export const make: (
   if (frame.parent === undefined) {
     yield* Effect.sleep(timeout).pipe(
       Effect.andThen(
-        SubscriptionRef.update(state, (around) => (around === "asking" ? "other" : around)),
+        SubscriptionRef.update(state, (around): Around =>
+          around._tag === "Asking" ? { _tag: "Outside" } : around,
+        ),
       ),
       Effect.andThen(Deferred.succeed(known, undefined)),
       Effect.forkScoped,

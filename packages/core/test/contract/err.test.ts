@@ -244,7 +244,7 @@ describe("Err.decode", () => {
     ] as const;
     for (const [abi, contract, errorName, args] of cases) {
       const data = encodeErrorResult({ abi, errorName, args } as never);
-      const errors = Object.values(contract).filter(Err.is);
+      const errors = Object.values(contract).filter(Err.isErr);
       const decoded = Err.decode(errors, data) as { readonly _tag: string };
       const expected = decodeErrorResult({ abi, data });
       assert.strictEqual(decoded._tag, expected.errorName);
@@ -367,7 +367,7 @@ describe("Err.of", () => {
     ];
     const errors = Err.of(calls);
     // those of the token, then those the vault adds to them
-    const declared = [...Object.values(Token), ...Object.values(Vault)].filter(Err.is);
+    const declared = [...Object.values(Token), ...Object.values(Vault)].filter(Err.isErr);
     assert.deepStrictEqual<ReadonlyArray<unknown>>(
       errors,
       declared.filter((error, index, all) => all.indexOf(error) === index),

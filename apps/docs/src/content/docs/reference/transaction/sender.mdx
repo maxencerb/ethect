@@ -9,7 +9,7 @@ Gives the account that signed the bytes of a transaction: the one it is from.
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Transaction } from "@ethect/core";
 
@@ -33,7 +33,7 @@ A transaction does not name its sender. It is found in the signature, as a node 
 
 ### Accept the transactions of one account
 
-```ts {9-11}
+```ts
 import { Effect } from "effect";
 import { Address, type Hex, Transaction } from "@ethect/core";
 
@@ -65,7 +65,7 @@ The bytes of a signed transaction.
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-5}
+```ts
 import { Result } from "effect";
 import { type Hex, Transaction } from "@ethect/core";
 

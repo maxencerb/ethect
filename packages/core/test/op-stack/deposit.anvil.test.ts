@@ -214,8 +214,9 @@ local(
       Erc20(token).approve(base.opStack.l1StandardBridge, 300n),
       Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 300n }),
     ]).pipe(Transport.on(mainnet));
-    const deposits = Deposit.of(base, receipts.at(-1)!);
-    yield* derived(receipts.at(-1)!);
+    // whichever of the receipts of the two calls it is in
+    const deposits = Deposit.of(base, { logs: receipts.flatMap(({ logs }) => logs) });
+    assert.deepStrictEqual(deposits.hashes, yield* derived(receipts.at(-1)!));
     const [arrived] = yield* Deposit.wait(deposits).pipe(Transport.on(base));
     assert.strictEqual(arrived!.transactionHash, deposits.hashes[0]);
     assert.strictEqual(yield* Erc20(CBETH).balanceOf(TO).pipe(Transport.on(base)), 300n);
@@ -223,11 +224,9 @@ local(
 );
 
 local(
-  "a deposit is not sent on Base. Further down a list it succeeds there, and there is none to wait for",
+  "a deposit further down a list succeeds on Base, and there is none to wait for",
   Effect.gen(function* () {
     const deposit = Deposit.ether(base, { to: TO, value: 1n });
-    const refused = yield* Effect.flip(Tx.send(deposit));
-    assert.strictEqual(refused._tag, "TxNoContract");
     const receipt = (yield* Tx.send([{ to: TO, value: 1n }, deposit])).at(-1)!;
     assert.strictEqual(receipt.status, "success");
     const none = yield* Effect.flip(Deposit.wait(Deposit.of(base, receipt)));
@@ -237,23 +236,25 @@ local(
 );
 
 local(
-  "on the wrong chain a token is not deposited and nothing is withdrawn: nothing is sent",
+  "on the wrong chain nothing is deposited and nothing is withdrawn: nothing is sent",
   Effect.gen(function* () {
     const { l1StandardBridge: token } = base.opStack;
     const wrong = [
+      [base, Deposit.ether(base, { to: TO, value: 1n })],
       [base, Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 1n })],
       [mainnet, Withdrawal.ether({ to: TO, value: 1n })],
       [mainnet, Withdrawal.erc20({ token: CBETH, to: TO, amount: 1n })],
     ] as const;
-    for (const [chain, call] of wrong) {
-      yield* Effect.gen(function* () {
+    const refusal = ([chain, call]: (typeof wrong)[number]) =>
+      Effect.gen(function* () {
         const before = yield* Eth.getBalance(alice.address, "latest");
         const refused = yield* Effect.flip(Tx.send(call));
         assert(refused._tag === "TxNoContract");
         assert.strictEqual(refused.chainId, chain.id);
         assert.strictEqual(yield* Eth.getBalance(alice.address, "latest"), before);
       }).pipe(Transport.on(chain));
-    }
+    // together: each asks for the code again, for a second and a half
+    yield* Effect.forEach(wrong, refusal, { concurrency: "unbounded" });
   }),
 );
 

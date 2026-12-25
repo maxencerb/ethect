@@ -1,7 +1,10 @@
+import { createECDH } from "node:crypto";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { getCreate2Address, getCreateAddress, keccak256 } from "viem";
 import { Address, Hash, Hex } from "../../src/index.ts";
+import { accounts } from "../crypto/keys.ts";
 
 const zeros = `0x${"00".repeat(32)}` as const;
 const Nonce = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
@@ -48,7 +51,78 @@ describe("Address.fromCreate", () => {
   );
 });
 
+describe("Address.fromPublicKey", () => {
+  it.effect.each(accounts.slice(0, 3))("is the address of the key, as viem says", ({ viem }) =>
+    Effect.gen(function* () {
+      assert.strictEqual<string>(
+        yield* Address.fromPublicKey(viem.publicKey),
+        viem.address.toLowerCase(),
+      );
+    }),
+  );
+
+  it.effect("refuses what is no uncompressed key of secp256k1", () =>
+    Effect.gen(function* () {
+      const [, , { viem }] = accounts as [unknown, unknown, (typeof accounts)[number]];
+      const { publicKey } = viem;
+      const p256 = createECDH("prime256v1");
+      const cases: ReadonlyArray<readonly [publicKey: Hex.Hex, says: string]> = [
+        [Hex.fromBytes(secp256k1.getPublicKey(accounts[2]!.key, true)), "a compressed one"],
+        // with no `04` before it, as some libraries write it
+        [Hex.slice(publicKey, 1), "65 bytes of 0x-prefixed hex that start with 04"],
+        [`0x05${publicKey.slice(4)}`, "that start with 04"],
+        ["0xzz", "got 0xzz"],
+        // a KMS asked for the wrong curve
+        [Hex.fromBytes(Uint8Array.from(p256.generateKeys())), "of another curve"],
+        [Hex.concat([Hex.slice(publicKey, 0, 64), "0x00"]), "it was changed"],
+        [`0x04${"ff".repeat(64)}`, "no point of secp256k1"],
+      ];
+      for (const [given, says] of cases)
+        assert.include((yield* Effect.flip(Address.fromPublicKey(given))).message, says);
+    }),
+  );
+});
+
+describe("Address.fromPublicKey: a coordinate has one writing", () => {
+  const FIELD = secp256k1.Point.Fp.ORDER;
+  // two points of the curve with a coordinate so small that it fits in 32 bytes with the prime added
+  const points = [
+    [1n, 0x4218f20ae6c646b363db68605822fb14264ca8d2587fdd6fbc750d587e76a7een],
+    [0x1fe1e5ef3fceb5c135ab7741333ce5a6e80d68167653f6b2b24bcbcfaaaff507n, 1n],
+  ] as const;
+  const written = (x: bigint, y: bigint): Hex.Hex =>
+    `0x04${[x, y].map((number) => number.toString(16).padStart(64, "0")).join("")}`;
+
+  it.effect.each(points)("the point with x = %s", ([x, y]) =>
+    Effect.gen(function* () {
+      const own = secp256k1.Point.fromAffine({ x, y });
+      own.assertValidity();
+      assert.isDefined(yield* Address.fromPublicKey(written(x, y)));
+      // the same point to anyone who reduces it, and another address
+      const again = x === 1n ? written(x + FIELD, y) : written(x, y + FIELD);
+      const error = yield* Effect.flip(Address.fromPublicKey(again));
+      assert.include(error.message, "no point of secp256k1");
+    }),
+  );
+});
+
 describe("Address.fromCreate2", () => {
+  it.effect("a salt of another size, or that is no hex, says which it is", () =>
+    Effect.gen(function* () {
+      const initCodeHash = Hash.keccak256(Uint8Array.of());
+      for (const [salt, reason] of [
+        ["0x01", "Length"],
+        [`0x${"00".repeat(33)}`, "Length"],
+        [`0x${"zz".repeat(32)}`, "Characters"],
+      ] as const) {
+        const input = { from: Address.zero, salt, initCodeHash };
+        const error = yield* Effect.flip(Address.fromCreate2(input));
+        assert.strictEqual(error.reason._tag, reason);
+        assert.include(error.message, "Expected 32 bytes in salt, got ");
+      }
+    }),
+  );
+
   // the examples of EIP-1014
   it.effect.each([
     [Address.zero, zeros, "0x00", "0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38"],
@@ -105,7 +179,7 @@ describe("Address.fromCreate2", () => {
       const from = Address.zero;
       const initCodeHash = Hash.keccak256Utf8("");
       const error = yield* Effect.flip(Address.fromCreate2({ from, salt: "0x01", initCodeHash }));
-      assert.strictEqual(error._tag, "InvalidHexError");
+      assert.strictEqual(error._tag, "HexError");
       assert.strictEqual(error.value, "0x01");
       assert.strictEqual(error.message, "Expected 32 bytes in salt, got 0x01");
       assert.strictEqual<string>(

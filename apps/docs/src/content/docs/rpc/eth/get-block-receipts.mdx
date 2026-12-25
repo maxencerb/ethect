@@ -8,7 +8,7 @@ when the node does not have the block.
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -31,7 +31,7 @@ transport out.
 
 One request gives the outcome of the whole block.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -48,7 +48,7 @@ const reverted = Effect.gen(function* () {
 
 Each receipt carries the logs its transaction emitted.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -63,7 +63,7 @@ const logs = Effect.gen(function* () {
 
 Name the block by its hash to read the receipts of that exact block.
 
-```ts {4-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -89,7 +89,7 @@ have the block.
 The block: a number, a tag, or an object that names the block by number or by hash. It is
 required.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

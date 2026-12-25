@@ -3,15 +3,15 @@ import { once } from "node:events";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { assert, layer } from "@effect/vitest";
-import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
+import { Effect, Fiber, Layer, Schedule } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
-import { Abi, Address, Connection, Hash, Signing, Transport } from "@ethect/core";
+import { Abi, Address, Connection, Hash, SignOnly, Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { SafeApp } from "@ethect/core/safe";
 import { Siwe } from "@ethect/core/siwe";
-import { AnvilNode, TestSafe } from "@ethect/core/testing";
+import { AnvilNode, TestSafe, TestSigner } from "@ethect/core/testing";
 import { eventually, Local, temporaryFolder } from "@ethect/examples-devnet";
 import { Api } from "../src/server/api.ts";
 import { Store } from "../src/server/Store.ts";
@@ -21,9 +21,7 @@ const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 /** The first account of anvil, by its key. */
 const ALICE = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
-const Alice = Signing.privateKey(
-  Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"),
-);
+const Alice = SignOnly.privateKey(TestSigner.keys[0]);
 
 const database = Effect.map(temporaryFolder, (folder) => join(folder, "sign-in.db"));
 
@@ -269,7 +267,7 @@ layer(Local.chain(anvil), { excludeTestServices: true })("a contract account", (
       const ask = yield* start(yield* database);
       const [alice, bob] = yield* Eth.accounts();
       const page = yield* TestSafe.make({ owners: [alice!, bob!], threshold: 2 });
-      const App = Signing.connected().pipe(
+      const App = SignOnly.connected().pipe(
         Layer.provideMerge(Connection.layer()),
         Layer.provideMerge(SafeApp.wallets),
         Layer.provideMerge(page.layer),

@@ -3,8 +3,9 @@ import type * as HttpClient from "effect/http/HttpClient";
 import type * as Socket from "effect/socket/Socket";
 import type * as Chain from "../chain/Chain.ts";
 import { variable } from "../internal/variable.ts";
-import { type Connector, connect, named, nowhereFor } from "./connector.ts";
-import { layer as overHttp, schemes as httpSchemes } from "./http.ts";
+import { called, type Connector, connect, named, nowhereFor } from "./connector.ts";
+import { batched } from "./batched.ts";
+import { over, schemes as httpSchemes } from "./http.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import type { HttpOptions, SocketOptions } from "./Transport.ts";
 import type { TransportUnknownChain } from "./unknownChain.ts";
@@ -13,11 +14,11 @@ import { layer as overSocket, schemes as socketSchemes } from "./webSocket.ts";
 
 /** What is wrong with a variable that has to hold the URL of a chain. */
 const message = (verb: string, name: string, chain: Chain.Any, wrong: string) =>
-  `${verb} has no URL for chain ${chain.id}: ${wrong.replace("{name}", `the variable ${name}`)}`;
+  `${verb} has no URL for ${called(chain)}: ${wrong.replace("{name}", `the variable ${name}`)}`;
 
 /** The connector of a URL that is read from the environment when the layer is built. */
 const fromEnv =
-  <R, Provided>(
+  <Provided, R>(
     name: string,
     {
       schemes,
@@ -62,20 +63,18 @@ const fromEnv =
  * the program answers too. Its URL is a secret, named `<redacted:RPC_URL>`. One that is not set, or
  * holds no URL, is `TransportUnknownChain`, which names the variable: `Transport.layer` fails with
  * it as it is built, and `Transport.chains` where the chain is first used.
- *
- * It asks for an `HttpClient`, as {@link http} does.
  */
 export const httpFromEnv = (
   name: string,
   options: HttpOptions = {},
 ): Connector<HttpClient.HttpClient> =>
-  fromEnv<HttpClient.HttpClient, Transport>(
+  fromEnv<Transport, HttpClient.HttpClient>(
     name,
     {
       verb: "Transport.httpFromEnv",
       schemes: httpSchemes,
       starts: /^(?:https?:\/)?\//i,
-      transport: (url) => overHttp(url, options),
+      transport: (url) => over(url, options, batched),
     },
     options.timeout,
   );
@@ -84,14 +83,12 @@ export const httpFromEnv = (
  * Transport: {@link webSocket} to the URL in a variable of the environment, for the chain it is
  * piped into: `mainnet.pipe(Transport.webSocketFromEnv("RPC_WS_URL"))`. The variable is read, and
  * one that holds no URL fails, as {@link httpFromEnv} says.
- *
- * It asks for a `Socket.WebSocketConstructor`, as {@link webSocket} does.
  */
 export const webSocketFromEnv = (
   name: string,
   options?: SocketOptions,
 ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  fromEnv<Socket.WebSocketConstructor, Transport | Subscriptions>(
+  fromEnv<Transport | Subscriptions, Socket.WebSocketConstructor>(
     name,
     {
       verb: "Transport.webSocketFromEnv",

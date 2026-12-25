@@ -12,7 +12,6 @@
  * ```
  */
 import type { Error } from "./service.ts";
-import type { When } from "./Transport.ts";
 
 /** The HTTP error status a failure came with. */
 const statusOf = (error: Error): number | undefined => {
@@ -56,6 +55,8 @@ export const refusesAll = (error: Error): boolean => {
  */
 export const isUntaken = (error: Error): boolean => {
   const { reason } = error;
+  // asked its chain first, and sent nothing
+  if (reason._tag === "WrongChain") return true;
   if (reason._tag === "Unreachable") return reason.unsent === true;
   if (reason._tag === "MethodNotFound" || reason._tag === "MethodNotSupported") return true;
   const status = statusOf(error);
@@ -72,7 +73,7 @@ export const isGone = (error: Error): boolean =>
   (error.reason._tag === "ConnectionLost" || error.reason._tag === "Unreachable");
 
 /**
- * Tells whether the same request may be answered in a moment, by the same node: the default `when`
+ * Tells whether the same request may be answered in a moment, by the same node: the default `while`
  * of `Transport.Retries`.
  *
  * ```text
@@ -82,9 +83,12 @@ export const isGone = (error: Error): boolean =>
  * no    any other answer of the node, a revert first
  *       no answer in time: the node may still be working on it
  *       a transport on another chain, or whose layer was released
+ *       a failure that is no `Transport.Error`, such as one of a signer
  * ```
  */
-export const isTransient: When = (error: Error): boolean => {
+export const isTransient = (failure: { readonly _tag: string }): boolean => {
+  if (failure._tag !== "RpcError" && failure._tag !== "TransportError") return false;
+  const error = failure as Error;
   if (isRateLimited(error) || isGone(error)) return true;
   const status = statusOf(error);
   // a node that says why with a 408 ran out of the time it gives a call: it would again

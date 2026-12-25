@@ -7,20 +7,25 @@ import { Deferred, Effect, Exit, type Scope } from "effect";
 /**
  * Asks for a lock, or takes it from whoever has it, until the scope closes. It gives two waits:
  * `got` for the lock, and `lost` for its end, which comes first where a page may not have locks.
+ * `release` gives it back at once, in a page that is about to be stopped.
  */
 export const request = (
   locks: LockManager,
   name: string,
   steal = false,
 ): Effect.Effect<
-  { readonly got: Effect.Effect<void>; readonly lost: Effect.Effect<void> },
+  {
+    readonly got: Effect.Effect<void>;
+    readonly lost: Effect.Effect<void>;
+    readonly release: () => void;
+  },
   never,
   Scope.Scope
 > =>
   Effect.gen(function* () {
     const got = yield* Deferred.make<void>();
     const lost = yield* Deferred.make<void>();
-    yield* Effect.acquireRelease(
+    const release = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const waiting = new AbortController();
         let release = () => {};
@@ -39,17 +44,31 @@ export const request = (
       }),
       (release) => Effect.sync(release),
     );
-    return { got: Deferred.await(got), lost: Deferred.await(lost) };
+    return { got: Deferred.await(got), lost: Deferred.await(lost), release };
   });
 
 /**
- * Keeps the other tabs out of what goes by this name, until the scope closes. Without Web Locks it
- * keeps nobody out: a program that is not a page has its store for itself.
+ * Keeps the other tabs out of what goes by this name, until the scope closes, and says whether it
+ * does. Without Web Locks it keeps nobody out: a program that is not a page has its store for itself.
  */
-export const alone = (name: string): Effect.Effect<void, never, Scope.Scope> =>
+export const alone = (name: string): Effect.Effect<boolean, never, Scope.Scope> =>
   Effect.suspend(() => {
     const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
     return locks === undefined
-      ? Effect.void
-      : Effect.flatMap(request(locks, name), ({ got, lost }) => Effect.raceFirst(got, lost));
+      ? Effect.succeed(false)
+      : Effect.flatMap(request(locks, name), ({ got, lost }) =>
+          Effect.raceFirst(Effect.as(got, true), Effect.as(lost, false)),
+        );
+  });
+
+/** Whether another tab, or this one, has what goes by this name: `alone` would wait for it. */
+export const isHeld = (name: string): Effect.Effect<boolean> =>
+  Effect.promise(async () => {
+    const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
+    try {
+      return (await locks?.query())?.held?.some((lock) => lock.name === name) ?? false;
+    } catch {
+      // a page that may have no locks is alone
+      return false;
+    }
   });

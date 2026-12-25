@@ -8,7 +8,7 @@ when the connection drops and keeps an idle connection alive.
 
 ## Usage
 
-```ts {7-9}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -41,7 +41,7 @@ and later, Bun and Deno have. The call and the subscription travel on the same c
 `@effect/platform-node` has a constructor backed by the `ws` package, for a runtime without
 the global or when you need what `ws` adds.
 
-```ts {8}
+```ts
 import { NodeWS } from "@effect/platform-node";
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
@@ -57,7 +57,7 @@ const WebSocket = Transport.layer(
 By default the transport tries to reconnect forever. Pass a schedule that ends to make calls
 and subscriptions fail once it is spent.
 
-```ts {7-9}
+```ts
 import { Layer, Schedule } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -74,7 +74,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 ```
 
 A subscription that must not miss an item needs this: see
-[Connection lifecycle](/concepts/connection-lifecycle/#the-gap).
+[Connection lifecycle](/reference/transport/reconnecting/#the-gap).
 
 ## Returns
 
@@ -83,7 +83,8 @@ A subscription that must not miss an item needs this: see
 A function from a chain to that chain with its transport:
 `chain.pipe(Transport.webSocket(url))`. The transport provides
 [`Transport`](/reference/transport/#transport) and
-[`Subscriptions`](/reference/transport/#subscriptions), and needs a WebSocket constructor.
+[`Subscriptions`](/reference/transport/#subscriptions), and needs a `WebSocketConstructor`:
+what opens a socket.
 
 It is no layer by itself. [`Transport.layer`](/reference/transport/layer/) and
 [`Transport.chains`](/reference/transport/chains/) take the chain it gives, and it is a
@@ -94,12 +95,12 @@ holds the subscriptions.
 
 ### url
 
-- **Type:** `Transport.Url`
+- **Type:** `Transport.Url | URL`
 
-The WebSocket endpoint, `ws://` or `wss://`: a `string`, or a `Redacted<string>` for a URL
-that is a secret.
+The WebSocket endpoint, `ws://` or `wss://`: a `string`, a `URL`, or a
+`Redacted<string>` for a URL that is a secret.
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -123,8 +124,11 @@ its host. A node that repeats the key alone still shows the key of a plain one.
 [`webSocketFromEnv`](#websocketfromenv) reads it from the environment.
 
 This holds for the failures of calls and of subscriptions, read with `subscribe` or with
-[`opened`](/reference/transport/#opened). The `message` of a socket failure never names the
-URL, secret or not.
+[`opened`](/reference/transport/#opened).
+
+A user and a password in the URL, `wss://user:password@rpc.example.com`, are sent as the
+`Authorization` header on Node, Bun and Deno. A browser takes no header here: it gets the URL as it
+is, and does what it does with one. So does a constructor of your own.
 
 An absent URL is refused by the types. One typed `any`, as Vite types its variables, fails the
 layer with `TransportUnknownChain`, as one with no `wss://` or `ws://` does. A chain has no
@@ -141,7 +145,7 @@ public WebSocket URL to fall back to: give one, or use
 | `keepAlive` | a `Duration` input, or `false` | `"30 seconds"` | How often `net_version` is called to keep the connection open. `false` turns it off. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
 
-```ts {7-8}
+```ts
 import { Layer, Schedule } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -163,7 +167,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 
 `Transport.webSocket` to the URL in a variable of the environment.
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -190,6 +194,11 @@ The variable is read, and one that is missing or wrong is named, as with
 - **A failed attempt, or a connection that ended within 5 seconds of opening, is paced** by
   the `reconnect` schedule: the first pause is 500 ms by default. Until the next connection
   opens, calls fail at once with `Unreachable`.
+- **The server says why it closes.** Its code and its words are in the message: `The socket closed
+  before the node answered: closed with 1008: rate limited`.
+- **The log says that the node is away**, once for each outage, and when it is back. A subscription
+  waits and fails with nothing, so this line is where a wrong URL shows: see
+  [In the log](/reference/transport/reconnecting/#in-the-log).
 - **A URL the socket cannot use fails calls too.** Every call over
   `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
@@ -200,7 +209,7 @@ The variable is read, and one that is missing or wrong is named, as with
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error
   included. No answer before the next one is due closes the connection and reconnects, unless a
   call that was sent before is still waited for: see
-  [Keep-alive](/concepts/connection-lifecycle/#keep-alive).
+  [Keep-alive](/reference/transport/reconnecting/#keep-alive).
 - **A message that is JSON but not JSON-RPC fails the call it names** with
   `MalformedResponse`, and is ignored when it names none. The connection stays open.
 - **Text that is not JSON ends the connection.** The calls in flight fail with
@@ -210,13 +219,13 @@ The variable is read, and one that is missing or wrong is named, as with
 - **Closed with its scope.** The connection closes when the program the layer was provided to
   ends. A call in flight then fails with `Closed`, and a subscription too.
 
-[Connection lifecycle](/concepts/connection-lifecycle/) walks through these cases in order.
+[Connection lifecycle](/reference/transport/reconnecting/) walks through these cases in order.
 
 ## Errors
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `TransportError` | `Unreachable` | the connection cannot be opened, the last one ended within 5 seconds of opening and the next is not open yet, or the reconnect schedule has ended |
+| `TransportError` | `Unreachable` | the connection cannot be opened, for the reason in the message where the platform gives one, the last one ended within 5 seconds of opening and the next is not open yet, or the reconnect schedule has ended |
 | `TransportError` | `ConnectionLost` | the connection closed while the call was in flight, or the keep-alive went unanswered |
 | `TransportError` | `Timeout` | the node did not answer the call in time |
 | `TransportError` | `Closed` | the layer was released while the call was in flight, or before it |

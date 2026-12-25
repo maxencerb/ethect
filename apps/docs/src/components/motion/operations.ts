@@ -644,8 +644,8 @@ export const operations = {
         steps: [
           [
             "Program",
-            '`Call.keyOf` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
-            "Call.keyOf",
+            '`Call.cacheKey` encodes the call. No block: `decimals` is kept for `"Infinity"`.',
+            "Call.cacheKey",
           ],
           ["Program", "`Cache.set` puts the list's `6` under that key.", "Cache.set"],
           [
@@ -809,7 +809,7 @@ export const operations = {
           moves: [
             ["Node", "0x95d89b41", "Reply", "0x00…20…USDC"],
             ["decode", "0x00…20…USDC", "Symbol", "Some(USDC)"],
-            ["store", "Some(USDC)", "Memory", "for good"],
+            ["store", "Some(USDC)", "Memory", "a day"],
           ],
         },
         names: ["Ask", "Decode", "Keep"],
@@ -818,8 +818,8 @@ export const operations = {
           ["Program", "Decode it as `symbol` does, then wrap it: `Some`.", "Some(USDC)"],
           [
             "Program",
-            'The rule of `symbol`, `"Infinity"`, keeps a `Some`: the next read asks nothing.',
-            "Kept for good",
+            'The rule of `symbol`, `"1 day"`, keeps a `Some`: the next read asks nothing.',
+            "Kept a day",
           ],
         ],
       },
@@ -1443,6 +1443,73 @@ export const operations = {
             "Mined receipt",
           ],
           ["Program", "Return the successful receipt, not the hash.", "Return receipt"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/send-once": {
+    question: "How does a second call know that the first one paid?",
+    paths: [
+      {
+        label: "The first call",
+        summary: "Write before the signer is asked, and write its answer before the wait.",
+        demo: {
+          api: 'Tx.sendOnce(transfer, { key: "invoice-7" })',
+          moves: [
+            ["Store", "invoice-7", "Kept", "asked"],
+            ["Wallet", "send 25 USDC", "Hash", "0x9f…1a"],
+            ["Store", "0x9f…1a", "Kept", "0x9f…1a"],
+          ],
+        },
+        names: ["Mark", "Sign", "Keep"],
+        steps: [
+          [
+            "Service",
+            "Hold nothing under the key. `asked` is written there, in one step.",
+            "Tx.Once",
+          ],
+          ["Wallet", "Approve and submit the payment, once. Return the hash.", "One signature"],
+          [
+            "Service",
+            "Take what was sent in the place of `asked`. The wait for its receipt begins after that.",
+            "Tx.toJson(pending)",
+          ],
+        ],
+      },
+      {
+        label: "After a reload",
+        summary: "Find what was sent under the key, and wait for it. Nothing is signed.",
+        demo: {
+          api: 'Tx.sendOnce(transfer, { key: "invoice-7" })',
+          moves: [
+            ["Store", "invoice-7", "Kept", "0x9f…1a"],
+            ["Node", "0x9f…1a", "Receipt", "#105"],
+          ],
+        },
+        names: ["Read", "Wait"],
+        steps: [
+          ["Service", "Return what the last visit sent.", "Tx.fromJson"],
+          ["Node", "Return the successful receipt of the hash.", "Mined receipt"],
+        ],
+      },
+      {
+        label: "Closed too early",
+        summary: "The page closed while the wallet was asking: nobody knows, so nothing is signed.",
+        demo: {
+          api: 'Tx.sendOnce(transfer, { key: "invoice-7" })',
+          moves: [
+            ["Store", "invoice-7", "Kept", "asked"],
+            ["store", "Unanswered", "Error", "Tx.Lost", true],
+          ],
+        },
+        names: ["Read", "Stop"],
+        steps: [
+          ["Service", "Return `asked`: no answer of the wallet was kept.", "Tx.Once"],
+          [
+            "Program",
+            "Fail with `Tx.Lost`. A person looks in the wallet, and `Tx.forget` frees the key.",
+            "Tx.Lost",
+          ],
         ],
       },
     ],

@@ -9,12 +9,18 @@ import { together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { type Error, Transport } from "../../transport/service.ts";
 
+/** What was asked at a head: its answer, or the wait for it. */
+interface Asked {
+  readonly answer: Effect.Effect<any, Error>;
+  isThere: boolean;
+}
+
 /** What the waits of one transport hold together. */
 export interface Shared {
   /** How many transactions are being waited for, by every wait. */
   followed: number;
   /** What was asked at each of the latest heads, by name. */
-  readonly asked: Map<Hash.Hash, Map<string, Effect.Effect<any, Error>>>;
+  readonly asked: Map<Hash.Hash, Map<string, Asked>>;
   /** Whether the node gives the receipts of a block: `false` once it refused to. */
   blockReceipts: boolean;
 }
@@ -23,6 +29,9 @@ export interface Shared {
  * The heads whose answers are kept: a wait that is slower than the others is a few heads behind.
  */
 const KEPT = 4;
+
+/** How long an answer is on its way before who waits for it asks again. */
+const LATE = "5 seconds";
 
 /** The state of each transport: made by its first wait, and gone with the transport. */
 const stateOf = perTransport((): Shared => ({
@@ -38,7 +47,7 @@ export const shared: Effect.Effect<Shared, never, Transport> = Transport.useSync
 const answersAt = ({ asked }: Shared, head: Hash.Hash) => {
   const known = asked.get(head);
   if (known !== undefined) return known;
-  const made = new Map<string, Effect.Effect<any, Error>>();
+  const made = new Map<string, Asked>();
   asked.set(head, made);
   for (const oldest of asked.keys()) {
     if (asked.size <= KEPT) break;
@@ -51,6 +60,9 @@ const answersAt = ({ asked }: Shared, head: Hash.Hash) => {
  * Asks something at a head, once for every wait of the transport: the first to
  * ask sends the request, and the others get its answer. A failure is no answer:
  * those that wait for it get it, and whoever asks next sends the request again.
+ *
+ * An answer that is late may never come: a server that runs each request apart, as Cloudflare
+ * Workers do, stops what a request asked once its visitor is gone. Those who wait for it ask again.
  */
 export const once = <A>(
   head: Block.Head,
@@ -59,15 +71,25 @@ export const once = <A>(
 ): Effect.Effect<A, Error, Transport> =>
   Transport.use((transport) => {
     const answers = answersAt(stateOf(transport), head.hash);
-    return together(
+    const before = answers.get(name);
+    if (before?.isThere) return before.answer as Effect.Effect<A, Error>;
+    let mine: Asked | undefined;
+    const asking = together(
       {
-        get: () => answers.get(name) as Effect.Effect<A, Error> | undefined,
+        get: () => answers.get(name)?.answer as Effect.Effect<A, Error> | undefined,
         set: (answer) => {
-          if (answer === undefined) answers.delete(name);
-          else answers.set(name, answer);
+          if (answer === undefined) return void answers.delete(name);
+          mine = { answer, isThere: false };
+          answers.set(name, mine);
         },
       },
-      ask,
+      Effect.tap(ask, () => Effect.sync(() => void (mine!.isThere = true))),
       Exit.isSuccess,
     );
+    if (before === undefined) return asking;
+    const again = Effect.suspend(() => {
+      if (answers.get(name) === before) answers.delete(name);
+      return once(head, name, ask);
+    });
+    return Effect.timeoutOrElse(asking, { duration: LATE, orElse: () => again });
   });

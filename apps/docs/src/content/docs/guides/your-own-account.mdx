@@ -60,7 +60,7 @@ contract MyAccount is
     }
 }
 ```
-```ts title="my-account.ts" {8-10,13-15}
+```ts title="my-account.ts"
 import { Address, Delegation, Deploy, Hash } from "@ethect/core";
 import artifact from "../out/MyAccount.sol/MyAccount.json" with { type: "json" };
 
@@ -77,7 +77,7 @@ export const Mine = Delegation.erc7821(
   Address.makeUnsafe("0xb5Ad7B96A42bF7EA91880D2E98631fC361B90fB5"),
 );
 ```
-```ts title="script.ts" {9}
+```ts title="script.ts"
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
@@ -90,7 +90,7 @@ export const Script = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
-```ts title="deploy.ts" {8-10}
+```ts title="deploy.ts"
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
 import { deployment } from "./my-account";
@@ -106,7 +106,7 @@ const deploy = Deploy.find(deployment).pipe(
 console.log(await deploy.pipe(Effect.provide(Script), Effect.runPromise));
 // 0xb5Ad…0fB5
 ```
-```ts title="deposit.ts" {11-17}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { Script } from "./script";
@@ -263,7 +263,7 @@ contract BotAccount is MyAccount {
     }
 }
 ```
-```ts title="bot-account.ts" {12-19}
+```ts title="bot-account.ts"
 import { Abi, Address, Delegation, Deploy, Hash } from "@ethect/core";
 import artifact from "../out/BotAccount.sol/BotAccount.json" with { type: "json" };
 
@@ -289,7 +289,7 @@ export const Mine = Delegation.erc7821(
   Address.makeUnsafe("0xeF5853542505FB0b2d4Ab3073335f3D294a2a35a"),
 );
 ```
-```ts title="allow.ts" {11,14}
+```ts title="allow.ts"
 import { Effect } from "effect";
 import { Address, Amount, Signer, Tx } from "@ethect/core";
 import { BotAccount } from "./bot-account";
@@ -310,7 +310,7 @@ export const allow = (bot: Address.Address) =>
     );
   });
 ```
-```ts title="bot.ts" {13-15,17-20}
+```ts title="bot.ts"
 import { Effect } from "effect";
 import { Address, Erc20, Ev, Tx } from "@ethect/core";
 import { BotAccount } from "./bot-account";
@@ -384,7 +384,7 @@ The address it prints goes into that file.
 A change in the contract gives it another address. Your account keeps running the old one, and a batch
 through the new one is refused. Say once that it replaces it:
 
-```ts title="move.ts" {8-10}
+```ts title="move.ts"
 import { Effect } from "effect";
 import { type Address, Signer, Tx } from "@ethect/core";
 import { BotAccount, Mine } from "./bot-account";
@@ -435,7 +435,7 @@ contract PlainAccount {
     }
 }
 ```
-```ts title="plain-account.ts" {16-19}
+```ts title="plain-account.ts"
 import { Abi, Address, Deploy, Fn, Hash } from "@ethect/core";
 import type { Delegation } from "@ethect/core";
 import artifact from "../out/PlainAccount.sol/PlainAccount.json" with { type: "json" };
@@ -453,7 +453,7 @@ const PlainAccount = Abi.parse([
 
 export const Mine: Delegation.Delegate = {
   address: Address.makeUnsafe("0x46d20687a2Ec5D4eb3B1fF972f11eA36EA383331"),
-  encode: (calls) => Fn.encode(PlainAccount.executeBatch(calls)),
+  encode: (calls) => Fn.encodeCall(PlainAccount.executeBatch(calls)),
 };
 ```
 </Files>
@@ -495,7 +495,7 @@ contract GaslessAccount is BotAccount, Account {
     }
 }
 ```
-```ts title="gasless.ts" {6}
+```ts title="gasless.ts"
 import { EntryPoint, SmartAccount } from "@ethect/core/erc4337";
 import { Mine } from "./gasless-account";
 
@@ -536,13 +536,12 @@ Three things to know before the contract holds money: a stranger gets nothing, t
 the next day it is full again. On a node of your machine, with the contract really deployed:
 
 <Files>
-```ts title="account.test.ts" collapse={1-22} {44,60-64,90-93,95-96}
+```ts title="account.test.ts" collapse={1-15}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call, Delegation, Deploy, Erc20 } from "@ethect/core";
-import { Signer, Transport, Tx } from "@ethect/core";
+import { Signer, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
@@ -551,14 +550,8 @@ import { BotAccount, deployment, Mine } from "./bot-account";
 
 // A fresh anvil for each test, and a transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
-const Chain = Layer.provideMerge(Http, Node).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Http = AnvilNode.http();
+const Chain = Layer.provideMerge(Http, Node);
 
 const [owner, bot, stranger, shop] = TestSigner.accounts;
 const Owner = Signer.privateKey(

@@ -303,6 +303,20 @@ describe("the nonces of a transaction that authorizes", () => {
     }).pipe(Effect.provideService(Transport.Transport, node));
   });
 
+  it.effect("are free from what is mined on, when it was cut and the node counts late", () =>
+    five(
+      (counter) =>
+        Effect.gen(function* () {
+          yield* cut((sending) => Counter.at(counter, 5, sending, 3));
+          // a wait saw something else mined at 5, and the node asked next still counts 5
+          Counter.mined(counter, 5);
+          yield* TestClock.adjust("4 seconds");
+          assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [6, 7]);
+        }),
+      { shows: false },
+    ),
+  );
+
   it.effect("are used by its authorizations once it is mined, and not only its own", () =>
     five((counter) =>
       Effect.gen(function* () {
@@ -592,6 +606,16 @@ describe("what a node may have at a nonce, once something else is sent there", (
     ),
   );
 
+  it.effect("is either one too, when a relay did not say that it took the first one", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* accepted(counter, 5);
+        yield* accepted(counter, 5, 1, hashOf("bb"));
+        assert.deepStrictEqual(Counter.hashesAt(counter, 5), [hashOf("aa"), hashOf("bb")]);
+      }),
+    ),
+  );
+
   it.effect("is not what a relay took: that one keeps its nonce when the other is cut", () =>
     five(
       (counter) =>
@@ -654,7 +678,7 @@ describe("two sends at once", () => {
     five(() =>
       Effect.gen(function* () {
         const filled: Array<number> = [];
-        const { use } = Signer.Nonces.pipelined({ inFlight: 3 });
+        const { use } = Signer.Nonces.pipelined({ inFlight: 3, gap: "fill" });
         const sends = <A, E, R>(ending: Effect.Effect<A, E, R>, after: Duration.Input) =>
           Effect.exit(use(alice.address, 1, () => Effect.delay(ending, after)));
         const refused = sends(Effect.fail("not signed"), "1 second");
@@ -1024,6 +1048,23 @@ describe("what a wait hears of a transaction that is lost", () => {
         assert.strictEqual(word(), "here");
         Counter.release(counter, 5);
         assert.isUndefined(word());
+      }),
+    ),
+  );
+
+  it.effect("a wait that says its nonce is answered without a walk over what is kept", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        for (let nonce = 5; nonce < 55; nonce++)
+          yield* accepted(counter, nonce, 1, hashOf(`${nonce + 5}`));
+        let walks = 0;
+        const entries = counter.sent[Symbol.iterator].bind(counter.sent);
+        counter.sent[Symbol.iterator] = () => {
+          walks++;
+          return entries();
+        };
+        Counter.word(counter, { hash: hashOf("59"), nonce: 54 }, 0);
+        assert.strictEqual(walks, 0);
       }),
     ),
   );

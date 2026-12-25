@@ -1,7 +1,7 @@
 import type { Trace } from "./trace.ts";
 
 export const signing = {
-  "reference/signing": {
+  "reference/sign-only": {
     question: "What does the sign-in example ask of the signer?",
     paths: [
       {
@@ -72,14 +72,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/connected": {
+  "reference/sign-only/connected": {
     question: "Which wallet signs the login message?",
     paths: [
       {
         label: "Connected",
         summary: "Sign in with the active wallet session.",
         demo: {
-          api: "Signing.connected() → signMessage",
+          api: "SignOnly.connected() → signMessage",
           moves: [
             ["store", "account A", "Address", "0xf39f…2266"],
             ["pack", ["wallet A", "account A"], "Session", "Active"],
@@ -111,7 +111,7 @@ export const signing = {
         label: "Reconnecting",
         summary: "Wait for the wallet to confirm the saved account before signing.",
         demo: {
-          api: "Signing.connected() → reconnect",
+          api: "SignOnly.connected() → reconnect",
           moves: [
             ["decode", "cookie", "Address", "0xf39f…2266"],
             ["wait", "reconnect", "Session", "Waiting"],
@@ -133,7 +133,7 @@ export const signing = {
         label: "Stored only",
         summary: "See why an address in storage cannot sign by itself.",
         demo: {
-          api: "Signing.connected() → Disconnected",
+          api: "SignOnly.connected() → Disconnected",
           moves: [
             ["decode", "cookie", "Address", "0xf39f…2266"],
             ["test", ["stored A", "no session"], "Session", "Missing", true],
@@ -144,7 +144,7 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Read the remembered account from a `reconnecting` state.",
+            "Read the remembered account from a `Reconnecting` state.",
             "Remembered address",
           ],
           ["Signer", "Find no live session and no `reconnect` in progress.", "No session"],
@@ -157,14 +157,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/from-sign": {
+  "reference/sign-only/from-sign": {
     question: "What does the KMS see when it signs an order?",
     paths: [
       {
         label: "Matching key",
         summary: "Recover the missing parity bit from the remote signature and expected address.",
         demo: {
-          api: "Signing.fromSign → signTypedData",
+          api: "SignOnly.fromSign → signTypedData",
           moves: [
             ["hash", ["EIP-712", "order"], "Digest", "0x7d…24"],
             ["KMS", "0x7d…24", "Signature", "r ‖ s"],
@@ -192,7 +192,7 @@ export const signing = {
         label: "Wrong key",
         summary: "Try both parities and reject a signature from a different key.",
         demo: {
-          api: "Signing.fromSign → InvalidKey",
+          api: "SignOnly.fromSign → InvalidKey",
           moves: [
             ["store", "0x7d…24", "Digest", "0x7d…24"],
             ["KMS", "0x7d…24", "Key", "Other key"],
@@ -214,14 +214,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/make": {
+  "reference/sign-only/make": {
     question: "What does the device get to sign, and what gets checked?",
     paths: [
       {
         label: "Message",
         summary: "Compare the digest a key signs with the message a device receives.",
         demo: {
-          api: "Signing.make → signMessage",
+          api: "SignOnly.make → signMessage",
           moves: [
             ["hash", ["EIP-191", "hello"], "Digest", "0x50b2…7750"],
             ["decode", "hello", "Input", "0x6865…6f"],
@@ -253,7 +253,7 @@ export const signing = {
         label: "Typed data",
         summary: "Compare the typed data shown for approval with its EIP-712 digest.",
         demo: {
-          api: "Signing.make → signTypedData",
+          api: "SignOnly.make → signTypedData",
           moves: [
             ["hash", ["EIP-712", "order"], "Digest", "0x988a…041e"],
             ["pack", ["maker", "1000000n", "expiry"], "Input", "Order"],
@@ -360,14 +360,57 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/private-key": {
+  "reference/sign-only/page": {
+    question: "What does a page that signs in do with its wallets?",
+    paths: [
+      {
+        label: "Next visit",
+        summary: "Find the wallet of the last visit, then sign with it.",
+        demo: {
+          api: "SignOnly.page({ wallets })",
+          moves: [
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Connected"],
+            ["Wallet", "personal_sign", "Signature", "0x5a5a…1b"],
+          ],
+        },
+        names: ["Ask", "Connect", "Sign"],
+        steps: [
+          [
+            "Wallet",
+            "The one the cookie remembers answers `eth_accounts` without a prompt.",
+            "eth_accounts",
+          ],
+          ["Program", "Become `Connected`.", "State: Connected"],
+          ["Wallet", "Ask its user to sign the message. Nothing is sent.", "personal_sign"],
+        ],
+      },
+      {
+        label: "remember: false",
+        summary: "Read no cookie, and ask no wallet before a click.",
+        demo: {
+          api: "SignOnly.page({ wallets, remember: false })",
+          moves: [
+            ["store", "MetaMask, Rabby", "Wallets", "2"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["List", "Start"],
+        steps: [
+          ["Program", "Build the `wallets`: the browser lists what is installed.", "Wallets"],
+          ["Program", "Start as `Disconnected`, and wait for a click.", "Connection.layer()"],
+        ],
+      },
+    ],
+  },
+  "reference/sign-only/private-key": {
     question: "How does one key sign both values without a node?",
     paths: [
       {
         label: "Valid key",
         summary: "Derive the address and sign a message and an order with one key.",
         demo: {
-          api: "Signing.privateKey → hello + order",
+          api: "SignOnly.privateKey → hello + order",
           moves: [
             ["hash", "public key", "Owner", "0xf39f…2266"],
             ["sign", "hello", "Message", "65 bytes"],
@@ -397,7 +440,7 @@ export const signing = {
         label: "Invalid key",
         summary: "Reject the key during setup before signing any data.",
         demo: {
-          api: "Signing.privateKey → InvalidKey",
+          api: "SignOnly.privateKey → InvalidKey",
           moves: [
             ["store", "Redacted", "Key", "Hidden"],
             ["test", ["31 bytes", "32 needed"], "Length", "31", true],
@@ -421,14 +464,14 @@ export const signing = {
       },
     ],
   },
-  "reference/signing/wallet": {
+  "reference/sign-only/wallet": {
     question: "When does the wallet need to change chains to sign?",
     paths: [
       {
         label: "Message",
         summary: "Ask the wallet to sign the UTF-8 bytes of a message.",
         demo: {
-          api: "Signing.wallet → personal_sign",
+          api: "SignOnly.wallet → personal_sign",
           moves: [
             ["decode", "Sign in as…", "Text", "0x5369…36"],
             ["pack", ["0x5369…36", "0xf39f…2266"], "Request", "2 params"],
@@ -454,7 +497,7 @@ export const signing = {
         label: "Switch",
         summary: "Move to the requested chain before showing a typed-data prompt.",
         demo: {
-          api: "Signing.wallet → signTypedData",
+          api: "SignOnly.wallet → signTypedData",
           moves: [
             ["pack", ["Order", "chain 1"], "Target", "1"],
             ["Wallet", "eth_chainId", "Chain", "8453"],
@@ -484,7 +527,7 @@ export const signing = {
         label: "Fail",
         summary: "Keep the current chain and reject a mismatched request.",
         demo: {
-          api: 'Signing.wallet → onWrongChain: "fail"',
+          api: 'SignOnly.wallet → onWrongChain: "fail"',
           moves: [
             ["store", "chain 1", "Target", "1"],
             ["Wallet", "eth_chainId", "Chain", "8453"],
@@ -862,7 +905,7 @@ export const signing = {
           ],
           [
             "Wallet",
-            "Return no accounts, leaving the connection `disconnected`.",
+            "Return no accounts, leaving the connection `Disconnected`.",
             "eth_accounts → []",
           ],
           ["Signer", "Fail with `Disconnected` before asking any wallet to send.", "Disconnected"],
@@ -1997,6 +2040,37 @@ export const signing = {
       },
     ],
   },
+  "reference/signature/from-der": {
+    question: "How do 71 bytes of a KMS become 64?",
+    paths: [
+      {
+        label: "Read",
+        summary: "Read two integers of any length, and write each as 32 bytes.",
+        demo: {
+          api: "Signature.fromDer(der)",
+          moves: [
+            ["decode", "30 45 02 21 00…", "DER", "r:33 s:32"],
+            ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
+            ["pack", ["r:32", "s:32"], "Bytes", "64"],
+          ],
+        },
+        names: ["Split", "Check", "Write"],
+        steps: [
+          [
+            "Program",
+            "Read `r` and `s`: a number with its first bit set has a zero in front.",
+            "r, s",
+          ],
+          [
+            "Program",
+            "Check that both are above zero and below the order of the curve.",
+            "In range",
+          ],
+          ["Program", "Write each as 32 bytes: what `Signer.fromSign` takes.", "r‖s"],
+        ],
+      },
+    ],
+  },
   "reference/signature/verify": {
     question: "When does verifying a signed digest need a node?",
     paths: [
@@ -2063,18 +2137,24 @@ export const signing = {
           api: "Signature.verify → ERC-6492",
           moves: [
             ["pack", ["factory", "calldata", "signature"], "Wrapper", "ERC-6492"],
+            ["Node", "eth_getCode", "Wallet", "No code"],
             ["Node", "validator", "Wallet", "Simulated"],
             ["execute", "factory call", "Wallet", "Trial only"],
             ["execute", "ERC-1271", "Wallet", "0x1626ba7e"],
             ["decode", "0x01", "Verified", "true"],
           ],
         },
-        names: ["Wrapper", "Unwrap", "Simulate", "Verify", "Result"],
+        names: ["Wrapper", "Look", "Unwrap", "Simulate", "Verify", "Result"],
         steps: [
           [
             "Program",
-            "Pass the unmatched ERC-6492 signature intact to the validator.",
+            "Read at the end of the signature that it says how to deploy its account.",
             "ERC-6492 wrapper",
+          ],
+          [
+            "Node",
+            "Find no code at the address. A deployed account would be asked as it is.",
+            "eth_getCode",
           ],
           [
             "Node",
@@ -2286,8 +2366,8 @@ export const signing = {
           ["Wallet", "Report the current chain through `eth_chainId`.", "eth_chainId"],
           [
             "Program",
-            "Listen for wallet events and return `connected` with accounts and chain.",
-            "State: connected",
+            "Listen for wallet events and return `Connected` with accounts and chain.",
+            "State: Connected",
           ],
         ],
       },
@@ -2300,15 +2380,15 @@ export const signing = {
             ["store", "MetaMask", "State", "Connecting"],
             ["Wallet", "accounts?", "Reply", "4001", true],
             ["decode", "4001", "State", "Disconnected"],
-            ["store", "disconnected", "Prompts", "1 total"],
+            ["store", "Disconnected", "Prompts", "1 total"],
           ],
         },
         names: ["Prompt", "Refuse", "Reject", "State"],
         steps: [
           [
             "Program",
-            "Show `connecting` for the chosen wallet while its prompt is open.",
-            "State: connecting",
+            "Show `Connecting` for the chosen wallet while its prompt is open.",
+            "State: Connecting",
           ],
           ["Wallet", "Reject `eth_requestAccounts` with code `4001`.", "User refusal: 4001"],
           ["Program", "Restore the previous state and catch `SignerRejected`.", "SignerRejected"],
@@ -2334,13 +2414,13 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Start the connection layer in its default `disconnected` state.",
-            "State: disconnected",
+            "Start the connection layer in its default `Disconnected` state.",
+            "State: Disconnected",
           ],
           ["Service", "Return an empty list from `Wallets.get`.", "Wallets.get → []"],
           [
             "Program",
-            "Read `disconnected` from `Connection.get` without a wallet request.",
+            "Read `Disconnected` from `Connection.get` without a wallet request.",
             "No connection",
           ],
         ],
@@ -2365,7 +2445,7 @@ export const signing = {
         },
         names: ["Provider", "Accounts", "Chain", "Session", "Address"],
         steps: [
-          ["Program", "Set `connecting` and get the selected wallet’s provider.", "Get provider"],
+          ["Program", "Set `Connecting` and get the selected wallet’s provider.", "Get provider"],
           [
             "Wallet",
             "Prompt with `eth_requestAccounts` and return at least one account.",
@@ -2396,7 +2476,7 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Start in `reconnecting` and find the remembered wallet by ID.",
+            "Start in `Reconnecting` and find the remembered wallet by ID.",
             "Find saved wallet",
           ],
           [
@@ -2407,7 +2487,7 @@ export const signing = {
           ["Wallet", "Report the current chain with `eth_chainId`.", "eth_chainId"],
           [
             "Program",
-            "Use those answers instead of the stored values and return `connected`.",
+            "Use those answers instead of the stored values and return `Connected`.",
             "Session confirmed",
           ],
         ],
@@ -2426,7 +2506,7 @@ export const signing = {
         },
         names: ["Find", "Ask", "Prompt", "Connect"],
         steps: [
-          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          ["Program", "Find the wallet with `host: true` and set `Connecting`.", "Find host"],
           [
             "Wallet",
             "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
@@ -2437,7 +2517,7 @@ export const signing = {
             "Prompt with `eth_requestAccounts`, and the user approves.",
             "eth_requestAccounts",
           ],
-          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+          ["Wallet", "Answer `eth_chainId`. The state is `Connected`.", "Connected"],
         ],
       },
       {
@@ -2461,8 +2541,8 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `disconnected` without asking for the chain or prompting again.",
-            "State: disconnected",
+            "Return `Disconnected` without asking for the chain or prompting again.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2482,7 +2562,7 @@ export const signing = {
           ["Program", "Stop waiting for any open connection prompt.", "Cancel prompt"],
           [
             "Service",
-            "Set `disconnected`, with the wallet as `left`, and remove the listeners.",
+            "Set `Disconnected`, with the wallet as `left`, and remove the listeners.",
             "Close session",
           ],
           [
@@ -2490,6 +2570,49 @@ export const signing = {
             "Send an installed wallet no request. It keeps the permission it gave.",
             "Access unchanged",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/page": {
+    question: "What do the wallets of a page do as it opens?",
+    paths: [
+      {
+        label: "Remembered",
+        summary: "Read which wallet the last visit left, and ask it again.",
+        demo: {
+          api: "Connection.page({ wallets })",
+          moves: [
+            ["decode", "%7B%22v…", "Cookie", "0xf39f…2266"],
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Connected"],
+          ],
+        },
+        names: ["Read", "Ask", "Connect"],
+        steps: [
+          ["Program", "Read which wallet the cookie remembers.", "Read cookie"],
+          ["Wallet", "Answer `eth_accounts` without a prompt.", "eth_accounts"],
+          [
+            "Program",
+            "Become `Connected`: what the page signs goes to this wallet.",
+            "Signer.connected",
+          ],
+        ],
+      },
+      {
+        label: "remember: false",
+        summary: "Read no cookie, and ask no wallet before a click.",
+        demo: {
+          api: "Connection.page({ wallets, remember: false })",
+          moves: [
+            ["store", "MetaMask, Rabby", "Wallets", "2"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["List", "Start"],
+        steps: [
+          ["Program", "Build the `wallets`: the browser lists what is installed.", "Wallets"],
+          ["Program", "Start as `Disconnected`, and wait for a click.", "Connection.layer()"],
         ],
       },
     ],
@@ -2515,15 +2638,15 @@ export const signing = {
           ["Program", "Read `document.cookie` with `Connection.fromCookie`.", "Read cookie"],
           [
             "Program",
-            "Start as `reconnecting`, with the account of the last visit.",
-            "State: reconnecting",
+            "Start as `Reconnecting`, with the account of the last visit.",
+            "State: Reconnecting",
           ],
           [
             "Wallet",
             "Answer `eth_accounts` without a prompt: the user is on another account now.",
             "eth_accounts",
           ],
-          ["Program", "Become `connected`, with what the wallet says now.", "State: connected"],
+          ["Program", "Become `Connected`, with what the wallet says now.", "State: Connected"],
           [
             "Program",
             "Write the new state with `Connection.toCookie`, for the visit after.",
@@ -2546,7 +2669,7 @@ export const signing = {
           ["Program", "Find no `document`: a server imports the same file.", "No document"],
           [
             "Program",
-            "Start as `disconnected`. No cookie is read or written, and no wallet is asked.",
+            "Start as `Disconnected`. No cookie is read or written, and no wallet is asked.",
             "Connection.layer()",
           ],
         ],
@@ -2610,8 +2733,8 @@ export const signing = {
           ["Program", "Decode its value and validate the JSON with `fromJson`.", "Decode cookie"],
           [
             "Program",
-            "Return `reconnecting` with the wallet ID, accounts and chain.",
-            "State: reconnecting",
+            "Return `Reconnecting` with the wallet ID, accounts and chain.",
+            "State: Reconnecting",
           ],
           ["Program", "Use the address for display, not as proof of identity.", "Display address"],
         ],
@@ -2633,8 +2756,8 @@ export const signing = {
           ["Program", "Reject the incomplete percent escape at the end.", "Incomplete escape"],
           [
             "Program",
-            "Return `disconnected` without throwing or contacting the wallet.",
-            "State: disconnected",
+            "Return `Disconnected` without throwing or contacting the wallet.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2674,8 +2797,8 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `reconnecting`: the wallet has not confirmed the accounts yet.",
-            "State: reconnecting",
+            "Return `Reconnecting`: the wallet has not confirmed the accounts yet.",
+            "State: Reconnecting",
           ],
         ],
       },
@@ -2694,14 +2817,14 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Read the `disconnected` state from `Connection.changes`.",
+            "Read the `Disconnected` state from `Connection.changes`.",
             "Connection.changes",
           ],
           ["Program", 'Replace the old stored connection with `{"v":1}`.', '{"v":1}'],
           [
             "Program",
-            "Read it back as `disconnected`, with no wallet to reconnect.",
-            "State: disconnected",
+            "Read it back as `Disconnected`, with no wallet to reconnect.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2730,8 +2853,8 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `disconnected` rather than a partial list or an error.",
-            "State: disconnected",
+            "Return `Disconnected` rather than a partial list or an error.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2762,8 +2885,8 @@ export const signing = {
           ],
           [
             "Service",
-            "Start in `reconnecting` without asking the wallet anything.",
-            "State: reconnecting",
+            "Start in `Reconnecting` without asking the wallet anything.",
+            "State: Reconnecting",
           ],
           [
             "Wallet",
@@ -2805,8 +2928,8 @@ export const signing = {
           ],
           [
             "Service",
-            "Set `disconnected` if the wallet misses that second deadline.",
-            "State: disconnected",
+            "Set `Disconnected` if the wallet misses that second deadline.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2826,7 +2949,7 @@ export const signing = {
           ["Program", "Read a saved account from the request cookie as `initial`.", "Read cookie"],
           [
             "Service",
-            "Expose `reconnecting` over the fixed list `Wallets.of([])`.",
+            "Expose `Reconnecting` over the fixed list `Wallets.of([])`.",
             "Wallets.of([])",
           ],
           [
@@ -2887,8 +3010,8 @@ export const signing = {
           ],
           [
             "Service",
-            "Set `disconnected` and remove the listeners without `eth_accounts`.",
-            "State: disconnected",
+            "Set `Disconnected` and remove the listeners without `eth_accounts`.",
+            "State: Disconnected",
           ],
           [
             "Program",
@@ -2916,7 +3039,7 @@ export const signing = {
           ["Wallet", "Return a nonempty list of accounts.", "Accounts retained"],
           [
             "Service",
-            "Keep the state `connected` with the accounts just returned.",
+            "Keep the state `Connected` with the accounts just returned.",
             "Stay connected",
           ],
         ],
@@ -3379,11 +3502,11 @@ export const signing = {
         },
         names: ["Start", "Prompt", "Accounts", "Chain", "State"],
         steps: [
-          ["Program", "Check the fields, and set `connecting`.", "Connecting"],
+          ["Program", "Check the fields, and set `Connecting`.", "Connecting"],
           ["Wallet", "Prompt once: which account, and the message to sign.", "wallet_connect"],
           ["Wallet", "Give the accounts, with no second prompt.", "eth_requestAccounts"],
           ["Wallet", "Give the chain.", "eth_chainId"],
-          ["Program", "Set `connected`, and give the message with its signature.", "Signed in"],
+          ["Program", "Set `Connected`, and give the message with its signature.", "Signed in"],
         ],
       },
       {
@@ -3405,7 +3528,7 @@ export const signing = {
           ["Wallet", "Refuse the method, with no prompt.", "wallet_connect"],
           ["Wallet", "Prompt a first time, for the account.", "eth_requestAccounts"],
           ["Wallet", "Give the chain.", "eth_chainId"],
-          ["Program", "Set `connected`.", "Connected"],
+          ["Program", "Set `Connected`.", "Connected"],
           ["Wallet", "Prompt a second time, for the signature.", "personal_sign"],
         ],
       },
@@ -3423,7 +3546,7 @@ export const signing = {
         },
         names: ["Start", "Refuse", "Restore"],
         steps: [
-          ["Program", "Set `connecting`.", "Connecting"],
+          ["Program", "Set `Connecting`.", "Connecting"],
           ["Wallet", "The user says no. Nothing else is asked.", "User refusal"],
           ["Program", "Set the state it had, and fail with `SignerRejected`.", "SignerRejected"],
         ],
@@ -3746,7 +3869,7 @@ export const signing = {
         },
         names: ["Leave", "Forget"],
         steps: [
-          ["Program", "Run `Connection.disconnect`: the state changes first.", "disconnected"],
+          ["Program", "Run `Connection.disconnect`: the state changes first.", "Disconnected"],
           [
             "Wallet",
             "Give up the page’s permission on `eth_accounts`, within one second.",
@@ -4173,7 +4296,7 @@ export const signing = {
         label: "Delegating",
         summary: "An account signs, a transaction carries it, and a call to the account runs code.",
         demo: {
-          api: "Delegation.set → Delegation.of",
+          api: "Delegation.set → Delegation.get",
           moves: [
             ["pack", ["chain 1", "simple7702", "nonce 7"], "Signed", "3 fields"],
             ["sign", "0x0091…8826", "Signed", "r, s, parity"],
@@ -4319,14 +4442,14 @@ export const signing = {
       },
     ],
   },
-  "reference/delegation/of": {
+  "reference/delegation/get": {
     question: "How is the contract of an account found?",
     paths: [
       {
         label: "Delegates",
         summary: "Read the address in the code of the account.",
         demo: {
-          api: "Delegation.of(account)",
+          api: "Delegation.get(account)",
           moves: [
             ["Node", "eth_getCode", "Code", "0xef0100e6ca…"],
             ["test", ["23 bytes", "0xef0100"], "Code", "Delegated"],
@@ -4344,7 +4467,7 @@ export const signing = {
         label: "Does not",
         summary: "An account without code, and a contract, delegate to none.",
         demo: {
-          api: "Delegation.of(account)",
+          api: "Delegation.get(account)",
           moves: [
             ["Node", "eth_getCode", "Code", "0x"],
             ["test", ["0 bytes", "0xef0100"], "Delegate", "None", true],
@@ -4652,6 +4775,47 @@ export const signing = {
       },
     ],
   },
+  "reference/safe/get": {
+    question: "How is a transaction found once the queue has dropped it?",
+    paths: [
+      {
+        label: "Waiting",
+        summary: "The queue has it, and its hash is computed here.",
+        demo: {
+          api: "Safe.get(safe, 0x9f…e1)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Found", "#42"],
+            ["test", ["hash of the fields", "0x9f…e1"], "Hash", "The same"],
+          ],
+        },
+        names: ["Ask", "Hash"],
+        steps: [
+          ["Service", "Give the fields and the signatures of this hash.", "SafeQueue.get"],
+          ["Program", "Hash the fields again: they are of this hash.", "EIP-712 hash"],
+        ],
+      },
+      {
+        label: "Executed",
+        summary: "The chain has all of it, in the transaction that ran it.",
+        demo: {
+          api: "Safe.get(safe, 0x9f…e1)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Fields", "Not there", true],
+            ["Node", "eth_getLogs", "Ran in", "0x51…c4"],
+            ["Node", "0x51…c4", "Fields", "In its calldata"],
+            ["test", ["hash of the fields", "0x9f…e1"], "Hash", "The same"],
+          ],
+        },
+        names: ["Ask", "Logs", "Calldata", "Hash"],
+        steps: [
+          ["Service", "It has dropped the transaction.", "SafeQueueError NotFound"],
+          ["Node", "A log of the Safe has this hash.", "ExecutionSuccess"],
+          ["Node", "Give the transaction that left the log.", "eth_getTransactionByHash"],
+          ["Program", "Read the fields in its calldata, and hash them.", "EIP-712 hash"],
+        ],
+      },
+    ],
+  },
   "reference/safe/sign": {
     question: "What does an owner sign, and who computed it?",
     paths: [
@@ -4826,7 +4990,7 @@ export const signing = {
         demo: {
           api: "Safe.changes(pending)",
           moves: [
-            ["Node", "nonce = 43", "Nonce 42", "Used"],
+            ["Node", "nonce = 43", "Status", "NonceUsed"],
             ["Node", "eth_getLogs", "Logs", "3 of 3"],
             ["wait", "10 blocks", "Logs", "Settled"],
             ["store", "For good", "Status", "Replaced"],
@@ -4834,7 +4998,7 @@ export const signing = {
         },
         names: ["Used", "Look", "Wait", "Replaced"],
         steps: [
-          ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
+          ["Node", "The Safe is past the nonce of the transaction.", "NonceUsed"],
           ["Node", "One log per nonce used, and none has this hash.", "eth_getLogs"],
           ["Program", "Ask again until the other one is 10 blocks deep.", "10 blocks"],
           ["Program", "It never will be executed: a program can send again.", "Replaced"],

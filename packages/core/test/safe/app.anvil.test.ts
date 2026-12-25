@@ -71,7 +71,7 @@ anvil("An app in a Safe", (it) => {
       yield* opened(page)(
         Effect.gen(function* () {
           assert.deepStrictEqual(yield* Connection.get, {
-            status: "connected",
+            _tag: "Connected",
             wallet: "safe",
             accounts: [page.address],
             chainId: 31337,
@@ -279,6 +279,28 @@ anvil("An app in a Safe", (it) => {
     }),
   );
 
+  it.effect("is told what became of a prompt its time limit gave up on", () =>
+    Effect.gen(function* () {
+      const page = yield* TestSafe.make();
+      const { asked, layer } = yield* noticed(page);
+      yield* opened({ ...page, layer })(
+        Effect.gen(function* () {
+          yield* page.leaveNext;
+          const submitting = yield* Effect.forkChild(
+            Effect.flip(Tx.submit({ to: bob }, { timeout: "1 second" })),
+          );
+          yield* asked;
+          const lost = yield* Fiber.join(submitting);
+          if (lost._tag !== "TxLost") return assert.fail(`${lost._tag}: ${lost.message}`);
+          // the owner takes their time
+          yield* page.sign;
+          const [receipt] = yield* Tx.wait(lost.pending!);
+          assert.strictEqual(receipt?.status, "success");
+        }),
+      );
+    }),
+  );
+
   it.effect("proposes the next one a minute after the owner chose Add to batch", () =>
     Effect.gen(function* () {
       const { alice, page } = yield* twoOfThree;
@@ -332,7 +354,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(layer),
       );
       yield* Effect.gen(function* () {
@@ -358,7 +380,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(page.layer),
       );
       yield* Effect.gen(function* () {
@@ -392,6 +414,9 @@ anvil("An app in a Safe", (it) => {
         Effect.gen(function* () {
           const replaced = yield* Tx.submit({ to: bob });
           yield* page.reject(yield* waiting(page));
+          // a reorg could still run it in the place of the other
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "NonceUsed");
+          yield* Anvil.mine(10);
           assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Replaced");
           // Safe{Wallet} says 400 of it, as a wallet does of a batch that is still on its way
           assert.strictEqual((yield* Effect.flip(Tx.wait(replaced)))._tag, "TxLost");
@@ -418,6 +443,63 @@ anvil("An app in a Safe", (it) => {
           assert.strictEqual((yield* Tx.wait(poor)).length, 1);
         }),
       );
+    }),
+  );
+
+  it.effect("says what ran before Safe's service has seen it", () =>
+    Effect.gen(function* () {
+      const { page } = yield* twoOfThree;
+      const record = (id: string) =>
+        Effect.map(
+          SafeApp.SafeApp.use((app) => app.request("getTxBySafeTxHash", { safeTxHash: id })),
+          (answer) => (answer as { readonly txStatus: string }).txStatus,
+        );
+      yield* opened(page)(
+        Effect.gen(function* () {
+          yield* page.lag;
+          const paid = yield* Tx.submit({ to: bob });
+          const id = yield* waiting(page);
+          assert.strictEqual(yield* record(id), "AWAITING_CONFIRMATIONS");
+          yield* page.confirm(id, bob);
+          const hash = yield* page.execute(id);
+          assert.strictEqual(yield* record(id), "CANCELLED");
+          assert.deepInclude(yield* SafeApp.status(paid), { _tag: "Executed", hash });
+
+          const replaced = yield* Tx.submit({ to: bob });
+          yield* page.reject(yield* waiting(page));
+          yield* Anvil.mine(10);
+          // it has no record yet of the one that took the nonce
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "NonceUsed");
+          yield* page.catchUp;
+          assert.strictEqual(yield* record(id), "SUCCESS");
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Replaced");
+        }),
+      );
+    }),
+  );
+
+  it.effect("proposes nothing to the owners of another Safe the user went to", () =>
+    Effect.gen(function* () {
+      const { alice, page } = yield* twoOfThree;
+      const other = yield* TestSafe.make({ owners: [alice, bob], threshold: 2 });
+      yield* opened(page)(
+        Effect.gen(function* () {
+          yield* page.goTo(other);
+          const { address } = yield* SafeApp.info;
+          assert.strictEqual(address, other.address);
+          const refused = yield* Effect.flip(Tx.submit({ to: bob }));
+          assert.strictEqual(refused._tag === "SignerError" && refused.reason._tag, "Unauthorized");
+          assert.deepStrictEqual([...(yield* page.waiting), ...(yield* other.waiting)], []);
+          yield* page.goTo(page);
+          yield* Tx.submit({ to: bob });
+          assert.strictEqual((yield* page.waiting).length, 1);
+          assert.strictEqual((yield* other.waiting).length, 0);
+        }),
+      );
+      // a page that is loaded again is of the Safe that is shown
+      yield* page.goTo(other);
+      yield* opened(page)(Tx.submit({ to: bob }));
+      assert.strictEqual((yield* other.waiting).length, 1);
     }),
   );
 

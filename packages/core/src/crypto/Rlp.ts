@@ -135,7 +135,7 @@ const contentAt = (
  * level costs them a few bytes, so without a limit they could exhaust the stack. Nothing Ethereum
  * writes nests more than a few levels.
  */
-const DEEPEST = 64;
+export const DEEPEST = 64;
 
 /**
  * Decodes the one item `bytes` are the encoding of: what {@link encode} gives back the same

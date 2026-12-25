@@ -7,7 +7,7 @@ import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
-```ts title="pay.ts" {31-33}
+```ts title="pay.ts"
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -82,7 +82,7 @@ What the node answers to a send decides what becomes of its nonce.
 | --- | --- | --- |
 | accepts the transaction | is used: the counter moves on | goes on to wait for its receipt |
 | refuses it: no funds, a fee too low | is given back: the next send takes it | fails with a [`Signer.Error`](/guides/send-errors/), whose `reason` says why |
-| says "nonce too low" | was used elsewhere | is tried once more, after the count is read again |
+| says "nonce too low" | is used | is tried once more, when a block has [another transaction](/reference/signer/nonces/#nonce-too-low) at it. Otherwise it goes on to wait for its receipt |
 | answers HTTP 401 or 403 | is given back | fails at once with a `TransportError`: nothing was sent |
 | does not answer | is kept | sends the same bytes again, for two minutes. Then it goes on to wait for its receipt |
 
@@ -101,7 +101,7 @@ What the node answers to a send decides what becomes of its nonce.
 One refusal is worth trying again by itself: a fee that went up between the estimate and the
 send.
 
-```ts {8-11}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -124,24 +124,25 @@ below the base fee, and keep it waiting.
 With the default, a transaction leaves when the one before it was accepted.
 `Signer.Nonces.pipelined` lets several be on their way at once.
 
-```ts {3-4}
+```ts
 import { Signer } from "@ethect/core";
 
 const Bot = Signer.privateKeyFromEnv("PRIVATE_KEY", {
-  nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
 });
 ```
 
 The lock now covers only taking the number. Sixteen transactions are signed and sent
 together, and the program above does not change.
 
-| Transactions | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight })` |
+| Transactions | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight, gap })` |
 | --- | --- | --- |
 | On their way to the node at once | one | up to `inFlight` |
 | A refused transaction | leaves nothing behind | leaves a hole: the transactions above it wait |
-| The hole | cannot happen | is taken by the next send. With no send left, an empty transaction to yourself fills it |
+| The hole | cannot happen | is taken by the next send. With no send left, `gap` says what to do |
 
-Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` turns it off.
+`gap: "fill"` sends an empty transaction to yourself there. It costs the gas of a transfer, and logs a
+warning. With `gap: "leave"` the later ones wait until you send again.
 
 ## An account that delegates
 
@@ -184,7 +185,7 @@ transaction, or you set a nonce too high. When something it sent waits above, yo
 fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing is sent behind the
 hole. The reason has the `nonce` to fill.
 
-```ts title="fill.ts" {10-15}
+```ts title="fill.ts"
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -215,6 +216,7 @@ processes that send through one still take the same nonce.
 | The other transaction at that nonce is | The node | What happens |
 | --- | --- | --- |
 | in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |
+| pending, and the same in every byte | knows it already | both sends give one hash: two equal payments are made once |
 | pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `ReplacementUnderpriced` |
 | pending, and yours pays a tenth more | takes yours in its place | the other process's transaction is gone |
 
@@ -245,6 +247,7 @@ for a signer that signs in your program, such as
   </Phase>
   <Phase when='after "nonce too low"'>
     <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>
+    <Request to="node" method="eth_getTransactionBySenderAndNonce(account, nonce)">another one, in a block</Request>
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again, and one more try</Request>
   </Phase>
 </Requests>

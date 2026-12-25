@@ -1,11 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, RpcError, Transport, Tx } from "../../src/index.ts";
+import { type Address, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { lies } from "../signer/lies.ts";
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
+
+it.effect("has the key of each account, which no log shows", () =>
+  Effect.gen(function* () {
+    const addresses = yield* Effect.forEach(TestSigner.keys, (key) =>
+      Signer.address.pipe(Effect.provide(Signer.privateKey(key))),
+    );
+    assert.deepStrictEqual(addresses, [...TestSigner.accounts]);
+    assert.notInclude(JSON.stringify(TestSigner.keys), "ac0974");
+  }),
+);
 
 /** A node that has the key of `alice`, and answers a transaction with an error. */
 const node = (error: { readonly code: number; readonly message: string }, placed = true) =>

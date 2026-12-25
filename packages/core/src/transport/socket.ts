@@ -10,6 +10,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { identity } from "effect/Function";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
 import { growing } from "../internal/growing.ts";
@@ -21,6 +22,7 @@ import { type Error, Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 import { limited } from "./timeout.ts";
 import type { SocketOptions as Options } from "./Transport.ts";
+import { whyOf } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { SocketOptions as Options } from "./Transport.ts";
@@ -45,20 +47,58 @@ type State =
   | { readonly _tag: "Connected"; readonly connection: number; readonly since: number }
   | { readonly _tag: "Down" | "Abandoned"; readonly error: TransportError };
 
-/** There is no connection: a call that waited for one was not written. */
-const unreachable = (cause: unknown) =>
-  new TransportError({
-    reason: { _tag: "Unreachable", unsent: true },
-    message: "The node cannot be reached",
-    cause,
-  });
+/** The codes a socket closes with when nobody gave one. */
+const uncoded: ReadonlySet<number> = new Set([1000, 1005, 1006]);
 
-const connectionLost = (cause?: unknown) =>
-  new TransportError({
-    reason: { _tag: "ConnectionLost" },
-    message: "The socket closed before the node answered",
+/**
+ * Why there is no connection, as far as the platform tells: a browser tells a page nothing, and
+ * neither does the `WebSocket` of Node. A package such as `ws` tells the HTTP status.
+ */
+const whyNot = (cause: unknown): string => {
+  if (!(cause instanceof Socket.SocketError)) return whyOf(cause);
+  const { reason } = cause;
+  switch (reason._tag) {
+    case "SocketOpenError":
+      if (reason.status !== undefined) return `HTTP status ${reason.status}`;
+      return reason.kind === "Timeout" ? "it did not open in time" : whyOf(reason.cause);
+    case "SocketCloseError":
+      // what the server says as it closes, such as `1008: rate limited`
+      return reason.closeReason || !uncoded.has(reason.code) ? `closed with ${reason.message}` : "";
+    default:
+      return whyOf(reason.cause);
+  }
+};
+
+/** Why the last connection ended, where there was one: it lasted less than `settledAfter`. */
+const lately = (cause: unknown): string | undefined => {
+  if (!(cause instanceof TransportError)) return undefined;
+  if (cause.reason._tag !== "ConnectionLost") return cause.message;
+  const why = whyNot(cause.cause);
+  return `the last connection closed soon after it opened${why === "" ? "" : `, ${why}`}`;
+};
+
+/** There is no connection to `name`: a call that waited for one was not written. */
+const unreachable = (name: string) => (cause: unknown) => {
+  const why = lately(cause) ?? whyNot(cause);
+  return new TransportError({
+    reason: { _tag: "Unreachable", unsent: true },
+    message: `${name} cannot be reached${
+      why === ""
+        ? ", and the platform does not say why: the node is down, the URL is wrong, or the server refuses it (HTTP 401, 429)"
+        : `: ${why}`
+    }`,
     cause,
   });
+};
+
+const connectionLost = (cause?: unknown) => {
+  const why = whyNot(cause);
+  return new TransportError({
+    reason: { _tag: "ConnectionLost" },
+    message: `The socket closed before the node answered${why === "" ? "" : `: ${why}`}`,
+    cause,
+  });
+};
 
 /**
  * A transport over the `Socket` in context: one connection, shared by every
@@ -71,23 +111,46 @@ const connectionLost = (cause?: unknown) =>
  * - One in flight when the layer is released fails with `Closed`.
  * - Subscriptions wait for a connection, and survive losing one: each is
  *   issued again on the next.
+ *
+ * A subscription that waits fails with nothing, so the log says that the node is away: a warning
+ * for an outage, however often it is tried, and a line for its end. An outage starts when a try to
+ * connect fails, and ends with a connection that lasts. A server that closes a connection now and
+ * then, and takes the next one, has none: over a week that would be hundreds of lines with nothing
+ * to do about them, so they are for the level of debug. What is logged is written by `seal`, as the
+ * failures are for their caller.
  */
 export const layer = (
   framing: Framing,
   name: string,
   options: Options = {},
+  seal: (error: Error) => Error = identity,
 ): Layer.Layer<Transport | Subscriptions, never, Socket.Socket> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const socket = yield* Socket.Socket;
       const scope = yield* Effect.scope;
       const writer = yield* socket.writer;
+      const unreached = unreachable(name);
 
       const state = yield* SubscriptionRef.make<State>({ _tag: "Connecting" });
       const pending = new Map<string, Deferred.Deferred<unknown, Error>>();
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
       let nextId = 0;
       let connections = 0;
+      /** Since when there is no connection that lasts, and whether the log says so. */
+      let outage: { readonly since: number; readonly told: boolean } | undefined;
+
+      /** Ends the outage, once the connection that opened at `since` has lasted. */
+      const lasted = (since: number) =>
+        Effect.suspend(() => {
+          const over = outage;
+          outage = undefined;
+          if (over === undefined || !over.told) return Effect.void;
+          const seconds = Math.max(1, Math.round((since - over.since) / 1000));
+          return Effect.logInfo(
+            `${name} is connected, after ${Duration.format(Duration.seconds(seconds))}`,
+          );
+        }).pipe(Effect.delay(settledAfter));
 
       const failPending = (error: TransportError) =>
         Effect.sync(() => {
@@ -96,10 +159,9 @@ export const layer = (
           for (const call of calls) Deferred.doneUnsafe(call, Exit.fail(error));
         });
 
-      // Ids are compared as text: a node may echo a number as a string.
       const complete = (id: unknown, outcome: JsonRpc.Outcome) =>
         Effect.suspend(() => {
-          const key = String(id);
+          const key = JsonRpc.keyOf(id);
           const call = pending.get(key);
           if (call === undefined) return Effect.void;
           pending.delete(key);
@@ -158,7 +220,7 @@ export const layer = (
             Effect.raceFirst(
               Effect.sleep(period).pipe(
                 Effect.repeat({ while: isBehind }),
-                Effect.andThen(Effect.fail(connectionLost("The keep-alive call was not answered"))),
+                Effect.andThen(Effect.fail(connectionLost("the keep-alive call was not answered"))),
               ),
             ),
           );
@@ -172,9 +234,14 @@ export const layer = (
       // could not be opened, or why it ended. Text that is not JSON ends it,
       // since nothing after it can be trusted to be a whole message.
       const connection = Effect.gen(function* () {
-        const reader = yield* Effect.mapError(socket.reader, unreachable);
+        const reader = yield* socket.reader.pipe(
+          Effect.mapError(unreached),
+          // A socket can also die: its constructor throws on a URL it cannot use.
+          Effect.catchDefect((defect) => Effect.fail(unreached(defect))),
+        );
         const since = yield* Clock.currentTimeMillis;
         yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
+        if (outage !== undefined) yield* Effect.forkScoped(lasted(since));
         const split = framing.splitter();
         const read = Effect.gen(function* () {
           while (true) {
@@ -191,8 +258,8 @@ export const layer = (
         return yield* Effect.raceFirst(read, keepAlive);
       }).pipe(
         Effect.scoped,
-        // A socket can also die: its constructor throws on a URL it cannot use.
-        Effect.catchDefect((defect) => Effect.fail(unreachable(defect))),
+        // It had opened: whatever breaks from then on, the node may have what was written.
+        Effect.catchDefect((defect) => Effect.fail(connectionLost(defect))),
       );
 
       // Every end of a connection is a failure for the schedule to pace,
@@ -202,18 +269,29 @@ export const layer = (
       const attempt = Effect.catch(connection, (error) =>
         Effect.gen(function* () {
           const ended = SubscriptionRef.getUnsafe(state);
-          const settled =
-            ended._tag === "Connected" &&
-            (yield* Clock.currentTimeMillis) - ended.since >= settledAfter;
+          const now = yield* Clock.currentTimeMillis;
+          const settled = ended._tag === "Connected" && now - ended.since >= settledAfter;
           // What the calls in flight are told is why the connection ended;
           // those made until the next one opens, that there is none.
-          const down = error.reason._tag === "Unreachable" ? error : unreachable(error);
+          const down = error.reason._tag === "Unreachable" ? error : unreached(error);
           yield* SubscriptionRef.set(
             state,
             settled ? { _tag: "Connecting" } : { _tag: "Down", error: down },
           );
           yield* failPending(error);
-          if (!settled) return yield* Effect.fail(down);
+          const { since, told } = outage ?? { since: now, told: false };
+          outage = { since, told: told || !settled };
+          if (settled) {
+            return yield* Effect.logDebug(
+              `${name}: another connection is made at once. ${seal(error).message}`,
+            );
+          }
+          if (!told) {
+            yield* Effect.logWarning(
+              `${seal(down).message}. It is tried again, and subscriptions wait`,
+            );
+          }
+          return yield* Effect.fail(down);
         }),
       );
 
@@ -223,7 +301,12 @@ export const layer = (
         Effect.catch((error) =>
           Effect.andThen(
             SubscriptionRef.set(state, { _tag: "Abandoned", error }),
-            failPending(error),
+            Effect.andThen(
+              failPending(error),
+              Effect.logWarning(
+                `${seal(error).message}. It is not tried again: its reconnect schedule has ended`,
+              ),
+            ),
           ),
         ),
         Effect.forkScoped,

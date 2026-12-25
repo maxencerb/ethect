@@ -7,12 +7,16 @@
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
  * by the environment   Transport.httpFromEnv("RPC_URL"), webSocketFromEnv("RPC_WS_URL")
- * several, as one      Transport.fallback([…]), weighted([…]), custom([…], route)
+ * several, as one      Transport.fallback([…]), weighted([…]), routed([…], route)
  * one of your own      Transport.fromLayer(layer)
  * around its requests  Transport.wrap({ init, request }), Transport.measured
  * around what it       Transport.wrapSubscriptions({ init, subscribe }),
  * pushes               Transport.measuredSubscriptions
  * ```
+ *
+ * What opens the connection is given to that layer: an `HttpClient` for HTTP, such as
+ * `FetchHttpClient.layer`, and a `Socket.WebSocketConstructor` for a WebSocket, such as
+ * `Socket.layerWebSocketConstructorGlobal`.
  *
  * A transport of your own is a layer providing the same: `Transport` is one
  * function, and {@link subscriptionsOver} makes `Subscriptions` from a way to
@@ -49,7 +53,6 @@ export {
   TransportUnknownChain as UnknownChain,
 } from "./chains.ts";
 export { fromLayer } from "./connector.ts";
-export { custom } from "./custom.ts";
 export { httpFromEnv, webSocketFromEnv } from "./env.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
@@ -64,6 +67,7 @@ export { Retries } from "./retries.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
 export { Timeout } from "./timeout.ts";
+export { routed } from "./routed.ts";
 export { webSocket } from "./webSocket.ts";
 export { weighted } from "./weighted.ts";
 export { wrap } from "./wrap.ts";
@@ -123,6 +127,12 @@ export interface HttpOptions {
    */
   readonly traceHeaders?: boolean;
   /**
+   * Headers sent with each request, such as the key of a node: `{ "x-api-key": key }`. A value
+   * may be `Redacted`. None is in a failure, a log or a span. From a page, the browser first asks
+   * the node whether it takes them.
+   */
+  readonly headers?: Readonly<Record<string, string | Redacted.Redacted<string>>>;
+  /**
    * How long the node has to answer one request, its body included. 30 seconds by default, and
    * `"Infinity"` for no limit. The reference `Transport.Timeout` comes before it, for one call.
    */
@@ -179,8 +189,8 @@ export interface PushConnection {
 
 /**
  * A chain with how it is reached: what a connector makes of a chain. `R` is what its
- * transport needs (an HTTP client, a WebSocket constructor), and `Provided` what it gives:
- * `Transport`, and `Subscriptions` too when it can push.
+ * transport needs, such as the `HttpClient` of `Transport.http`, and `Provided` what it
+ * gives: `Transport`, and `Subscriptions` too when it can push.
  */
 export interface Connected<R = never, Provided = Transport> extends Chain.Any {
   readonly transport: Layer.Layer<Provided, never, R>;
@@ -232,9 +242,6 @@ export interface Member {
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
 }
 
-/** Whether a failure is worth asking again, of another member or of the same node. */
-export type When = (error: Error) => boolean;
-
 /** How `Transport.fallback` and `Transport.weighted` move on from a member that fails. */
 export interface Retrying {
   /**
@@ -243,7 +250,9 @@ export interface Retrying {
    * another node gives the same one. Of what sends a transaction, all but a known refusal
    * moves on too.
    */
-  readonly when?: When;
+  readonly while?: (error: Error) => boolean;
+  /** @deprecated It is `while`, as `Transport.Retries` has it. */
+  readonly when?: "It is `while`, as `Transport.Retries` has it";
   /**
    * How long a member that failed is asked after the others. 30 seconds by default, and `0`
    * for never.

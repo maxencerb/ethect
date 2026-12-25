@@ -7,7 +7,7 @@ An array of a Solidity type, of any length or of a fixed one.
 
 ## Usage
 
-```ts {4,5,9}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -24,7 +24,7 @@ const program = Effect.gen(function* () {
 
 An array is a type, so it is an item too. Read it inside out, as Solidity does.
 
-```ts {4,6}
+```ts
 import { Abi } from "@ethect/core";
 
 // bool[3][]: any number of rows of three
@@ -35,7 +35,7 @@ const Paths = Abi.array(Abi.array(Abi.address), 2);
 
 ### Arrays of structs
 
-```ts {4}
+```ts
 import { Abi } from "@ethect/core";
 
 const Order = Abi.struct({ maker: Abi.address, amount: Abi.uint256 });
@@ -65,7 +65,7 @@ The type of every item: an elementary type, a struct, a tuple, another array, or
 
 The number of items, for `T[length]`. Left out, the array is `T[]` and takes any number.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -87,6 +87,6 @@ const failure = Effect.flip(Abi.encode(Pair, [1]));
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a value that is not an array, or not of the fixed length |
+| [`AbiError`](/reference/abi/error/) | encoding a value that is not an array, or not of the fixed length |
 | `AbiError` | encoding an item its type refuses. The message says which: `at [1]` |
 | `AbiError` | decoding a length that the data cannot hold |

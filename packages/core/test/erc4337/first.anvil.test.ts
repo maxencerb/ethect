@@ -16,7 +16,8 @@ import {
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
+import { jump } from "../harness/hurry.ts";
 import { eventually, quickly } from "../tx/kit.ts";
 import { chain } from "./delegated.ts";
 import {
@@ -26,7 +27,6 @@ import {
   deployed,
   funded,
   giving,
-  hurried,
   key,
   Mine,
   recorded,
@@ -109,7 +109,7 @@ anvil("The first operation of an account", (it) => {
         const passkey = yield* Passkey.Passkey;
         let dialogs = 0;
         const Counted = Layer.succeed(Passkey.Passkey)({
-          create: passkey.create,
+          ...passkey,
           sign: (credential, challenge) =>
             Effect.suspend(() => {
               dialogs += 1;
@@ -227,9 +227,23 @@ anvil("The first operation of an account", (it) => {
     );
   }
 
-  for (const [name, firstNonceKey] of [
-    ["the same nonce", 0n],
-    ["a lane of its own", 9n],
+  /** Says as Rundler does that the account is there. */
+  const asRundler = between(
+    (request) => (method, params) =>
+      Effect.mapError(request(method, params), (error) =>
+        error._tag === "RpcError" && /AA10/.test(error.message)
+          ? RpcError.fromWire({
+              code: -32000,
+              message: `precheck failed: sender ${bob} is an existing contract, but initCode is nonempty`,
+            })
+          : error,
+      ),
+  );
+
+  for (const [name, firstNonceKey, said] of [
+    ["the same nonce", 0n, between((request) => request)],
+    ["a lane of its own", 9n, between((request) => request)],
+    ["a lane of its own, as Rundler says it", 9n, asRundler],
   ] as const) {
     it.effect(`is signed again, once, when another program was there first, with ${name}`, () =>
       Effect.gen(function* () {
@@ -253,7 +267,13 @@ anvil("The first operation of an account", (it) => {
         });
         yield* Effect.gen(function* () {
           yield* Tx.send(giving(token, yield* funded));
-        }).pipe(Effect.provide(Mine()), provide, overtaken, Effect.provide(TestBundler.layer()));
+        }).pipe(
+          Effect.provide(Mine()),
+          provide,
+          overtaken,
+          said,
+          Effect.provide(TestBundler.layer()),
+        );
         assert.deepStrictEqual(deploying(operations), [true, false]);
         assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
       }),
@@ -268,10 +288,10 @@ anvil("The first operation of an account", (it) => {
         const me = yield* funded;
         const first = yield* Tx.submit(giving(token, me));
         assert(first._tag === "Handle");
-        const error = yield* Effect.flip(hurried(Tx.submit(Token(token).mint(me, 1n))));
+        const error = yield* Effect.flip(jump(Tx.submit(Token(token).mint(me, 1n))));
         assert(error._tag === "SignerError");
         assert.strictEqual(
-          Option.getOrThrow(UserOperation.refused(error)).reason._tag,
+          Option.getOrThrow(UserOperation.reasonOf(error)).reason._tag,
           "Deployment",
         );
         assert.strictEqual(
@@ -333,7 +353,7 @@ anvil("The first operation of an account", (it) => {
         assert(first._tag === "Handle");
         const next = Tx.submit(Token(token).transfer(bob, 1n));
         for (const times of [2, 3]) {
-          const error = yield* Effect.flip(hurried(next));
+          const error = yield* Effect.flip(jump(next));
           assert.strictEqual(
             error.message,
             `The account ${me} is not there yet, and nobody can say whether its first operation, ${first.id}, is on its way. This one waited two minutes for it, and was not sent`,
@@ -387,7 +407,7 @@ anvil("The first operation of an account", (it) => {
       const { operations, provide } = recorded();
       const pay = (amount: bigint) =>
         Effect.flatMap(funded, (me) => Tx.submit(giving(token, me, amount)));
-      const lost = yield* hurried(pay(4n)).pipe(
+      const lost = yield* jump(pay(4n)).pipe(
         Effect.provide(Mine()),
         provide,
         between(
@@ -407,10 +427,10 @@ anvil("The first operation of an account", (it) => {
         );
         assert.include(late.message, "AA10");
         assert.strictEqual(operations.at(-1)!.nonce, first!.nonce);
-        // it knows nothing of the lost one, and does not say what it cannot prove
+        // it did not send the lost one, and proves it from what the handle holds
         const { status } = yield* Signer.Sender;
         assert(lost._tag === "Handle");
-        assert.strictEqual((yield* status(lost))._tag, "pending");
+        assert.strictEqual((yield* status(lost))._tag, "Dropped");
       }).pipe(Effect.provide(Mine()), provide);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),
@@ -427,7 +447,7 @@ anvil("The first operation of an account", (it) => {
         const me = yield* Signer.address;
         const mint = Tx.send(Token(token).mint(bob, 1n));
         yield* Effect.all([mint, mint, mint], together);
-        assert.deepStrictEqual(yield* Delegation.of(me), Option.some(delegate));
+        assert.deepStrictEqual(yield* Delegation.get(me), Option.some(delegate));
         // and again, once somebody took the code away
         yield* Delegation.revoke.pipe(Effect.provide(Signer.privateKey(key(0))));
         yield* Effect.all([mint, mint], together);

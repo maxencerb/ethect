@@ -17,6 +17,7 @@ import {
   DateTime,
   Deferred,
   Effect,
+  PubSub,
   Queue,
   Result,
   type Scope,
@@ -29,13 +30,15 @@ import { unsupported, type WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import * as Sessions from "../protocol/sessions.ts";
 import { Relay } from "../relay/service.ts";
 import * as Batches from "./batches.ts";
 import * as Pairings from "./pairings.ts";
 import * as Requests from "./requests.ts";
-import type { Session, Wallet } from "./service.ts";
+import { disconnected } from "./codes.ts";
+import type { Ended, Session, Wallet } from "./service.ts";
 
 type Kept = Sessions.Session<Sessions.Kept>;
 
@@ -60,8 +63,15 @@ export const make = ({
     const store = yield* KeyValueStore.KeyValueStore;
     const channel = yield* Channel.make(relay);
     const batches = Batches.make(store);
-    /** The topics of the sessions that ended: what was kept for them goes. */
-    const ended = yield* Queue.unbounded<string>();
+    /** The sessions that ended, as they were: what was kept for them goes. */
+    const ended = yield* Queue.unbounded<{
+      readonly session: Kept;
+      readonly last: Sessions.Kept;
+    }>();
+    /** The same, told to who renders them. */
+    const over = yield* PubSub.unbounded<Ended>({ replay: 100 });
+    /** What is known of the end of a session. Nothing is told of one that was never made. */
+    const ends = new WeakMap<Kept, "App" | "Undone">();
 
     /** What apps ask. A session that was kept may say something before this is made. */
     const asked = yield* Deferred.make<Requests.Requests>();
@@ -74,6 +84,7 @@ export const make = ({
       store,
       folder: "walletconnect/wallet/",
       schema: Sessions.Kept,
+      farewell: disconnected,
       receive: (session, request) => {
         switch (request.method) {
           case "wc_sessionRequest":
@@ -85,8 +96,11 @@ export const make = ({
         }
       },
       answered: (session, id) => requested(({ answered }) => answered(session, id)),
-      changed: ({ topic }, _before, after) => {
-        if (after === undefined) Queue.offerUnsafe(ended, topic);
+      deleted: (session, { params }) => {
+        if (Read.fields(params)["message"] !== disconnected.message) ends.set(session, "App");
+      },
+      changed: (session, last, after) => {
+        if (after === undefined) Queue.offerUnsafe(ended, { session, last });
       },
     });
 
@@ -160,10 +174,10 @@ export const make = ({
     /** The sessions as a wallet sees them: the same object each time it asks. */
     const lives = new WeakMap<Kept, Session>();
 
-    const seen = (session: Kept): Session => {
+    const seen = (session: Kept, last?: Sessions.Kept): Session => {
       const known = lives.get(session);
       if (known !== undefined) return known;
-      const { peer } = SubscriptionRef.getUnsafe(session.record)!;
+      const { peer } = last ?? SubscriptionRef.getUnsafe(session.record)!;
       const live: Session = {
         topic: session.topic,
         app: peer,
@@ -228,6 +242,8 @@ export const make = ({
       seen,
       sessions,
       store,
+      refused: (session) => void ends.set(session, "App"),
+      undone: (session) => void ends.set(session, "Undone"),
     });
 
     /** Forgets the batches of every session that is no longer there. */
@@ -239,7 +255,13 @@ export const make = ({
     yield* Effect.gen(function* () {
       yield* tidy;
       while (true) {
-        yield* requests.ended(yield* Queue.take(ended));
+        const { last, session } = yield* Queue.take(ended);
+        const byTime: Ended["_tag"] = last.expiry <= (yield* seconds) ? "Expired" : "Wallet";
+        const how = ends.get(session) ?? byTime;
+        if (how !== "Undone") {
+          yield* PubSub.publish(over, { _tag: how, session: seen(session, last) });
+        }
+        yield* requests.ended(session.topic);
         yield* tidy;
       }
     }).pipe(Effect.forkScoped);
@@ -254,6 +276,7 @@ export const make = ({
           Effect.as(Effect.logWarning(error.message, error), listed(sessions.known())),
         ),
       ),
+      ended: Stream.fromPubSub(over),
       batches,
     };
   });

@@ -6,7 +6,7 @@ import {
   Connection,
   Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Transport,
   Wallets,
 } from "../../src/index.ts";
@@ -198,7 +198,7 @@ anvil("Signer.connected", (it) => {
         yield* Connection.connect(wallet.wallet);
         const connecting = yield* Effect.forkChild(Connection.connect(silent));
         yield* turn;
-        // `connecting` is not connected: the app shows a prompt, and no account
+        // `Connecting` is not connected: the app shows a prompt, and no account
         assert.strictEqual(tagged(yield* Effect.flip(Signer.accounts)), "SignerError Disconnected");
         const signer = yield* Signer.Signer;
         const error = yield* Effect.flip(signer.signMessage(alice, "0x01"));
@@ -257,7 +257,7 @@ anvil("Signer.connected", (it) => {
   it.effect("on a server: the account of the cookie, reads that work, no signature", () =>
     Effect.gen(function* () {
       const cookie = Connection.toJson({
-        status: "connected",
+        _tag: "Connected",
         wallet: "io.metamask",
         accounts: [alice, bob],
         chainId: 8453,
@@ -283,7 +283,7 @@ anvil("Signer.connected", (it) => {
       const source = yield* announcing;
       const stored = Connection.fromJson(
         Connection.toJson({
-          status: "connected",
+          _tag: "Connected",
           wallet: wallet.wallet.id,
           accounts: [alice],
           chainId: ANVIL,
@@ -298,7 +298,7 @@ anvil("Signer.connected", (it) => {
         assert.isUndefined(sending.pollUnsafe());
         assert.deepStrictEqual(yield* wallet.requests, []);
         yield* source.announce(wallet.wallet);
-        assert.strictEqual((yield* Fiber.join(reconnecting)).status, "connected");
+        assert.strictEqual((yield* Fiber.join(reconnecting))._tag, "Connected");
         assert.strictEqual((yield* Chain.mined(yield* Fiber.join(sending))).from, alice);
       }).pipe(app(source.layer, { initial: stored, reconnectTimeout: "1 hour" }));
     }),
@@ -309,7 +309,7 @@ anvil("Signer.connected", (it) => {
       // the wallet is there, and its accounts never come
       const silent = listed("silent.wallet", scripted({ eth_accounts: () => Effect.never }));
       const stored: Connection.State = {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: "silent.wallet",
         accounts: [alice],
         chainId: ANVIL,
@@ -319,7 +319,7 @@ anvil("Signer.connected", (it) => {
         yield* turn;
         const error = yield* Effect.flip(pay(bob));
         assert.strictEqual(tagged(error), "SignerError Disconnected");
-        assert.strictEqual((yield* Fiber.join(reconnecting)).status, "disconnected");
+        assert.strictEqual((yield* Fiber.join(reconnecting))._tag, "Disconnected");
       }).pipe(app(Wallets.of([silent]), { initial: stored, reconnectTimeout: "50 millis" }));
     }),
   );
@@ -329,7 +329,7 @@ anvil("Signer.connected", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [] });
       const source = yield* announcing;
       const stored: Connection.State = {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: wallet.wallet.id,
         accounts: [alice],
         chainId: ANVIL,
@@ -342,7 +342,7 @@ anvil("Signer.connected", (it) => {
         assert.isUndefined(sending.pollUnsafe());
         // the wallet is there, and the user has removed its accounts since
         yield* source.announce(wallet.wallet);
-        assert.strictEqual((yield* Fiber.join(reconnecting)).status, "disconnected");
+        assert.strictEqual((yield* Fiber.join(reconnecting))._tag, "Disconnected");
         const error = yield* Fiber.join(sending);
         assert.strictEqual(tagged(error), "SignerError Disconnected");
         assert.strictEqual(error.message, "No wallet is connected");
@@ -355,10 +355,10 @@ anvil("Signer.connected", (it) => {
 /** The layers of an app that only signs, over the node of the test. */
 const signingApp = (wallets: Layer.Layer<Wallets.Wallets>) =>
   Effect.provide(
-    Signing.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(wallets)),
+    SignOnly.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(wallets)),
   );
 
-anvil("Signing.connected", (it) => {
+anvil("SignOnly.connected", (it) => {
   it.effect("signs with the connected wallet, and with another once that one is", () =>
     Effect.gen(function* () {
       const first = yield* TestWallet.make({ accounts: [alice] });

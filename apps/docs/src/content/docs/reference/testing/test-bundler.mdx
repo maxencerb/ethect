@@ -24,12 +24,11 @@ import { TestBundler } from "@ethect/core/testing";
 
 On a fork of a real chain, the entry points and the factories of the accounts are there:
 
-```ts title="smart.test.ts" {22-24,29-30}
+```ts title="smart.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Signer, Transport, Tx } from "@ethect/core";
+import { Address, Signer, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -40,11 +39,7 @@ const BOB = Address.makeUnsafe("0x000000000000000000000000000000000000b0b0");
 const Node = AnvilNode.layer({
   args: ["--fork-url", "https://mainnet.base.org"],
 }).pipe(Layer.provide(NodeServices.layer));
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-    Transport.layer(base.pipe(Transport.http(httpUrl))),
-  ),
-).pipe(Layer.provideMerge(Node), Layer.provide(FetchHttpClient.layer));
+const Fork = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
 // the bundler and the passkeys, over that node
 const Chain = Layer.mergeAll(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Fork),
@@ -71,7 +66,7 @@ A bundler puts the operations of several accounts in one transaction. With `manu
 keeps what it is given until you run `TestBundler.bundle`. It is for a test of what your program
 shows while an operation is pending, or of two operations in one bundle.
 
-```ts {6,11}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { TestBundler } from "@ethect/core/testing";
@@ -94,7 +89,7 @@ init code that its authors publish in
 [`@account-abstraction/contracts`](https://www.npmjs.com/package/@account-abstraction/contracts):
 ethect does not contain it, because its license is GPL-3.0.
 
-```ts {6}
+```ts
 import type { Hex } from "@ethect/core";
 import { TestBundler } from "@ethect/core/testing";
 
@@ -126,7 +121,7 @@ Keeps the operations until [`TestBundler.bundle`](#several-operations-in-one-tra
 ## Behavior
 
 - **It refuses as a bundler does.** A wrong signature, a used nonce or an account without ETH
-  gives a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) with the code of
+  gives a [`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/) with the code of
   the entry point.
 - **The same operation given twice is "already known"** until it is in a block, as a real bundler
   says. Another one with its nonce is refused until then.

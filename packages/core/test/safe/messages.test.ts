@@ -39,8 +39,8 @@ describe("the handshake", () => {
       const stranger = around(OTHER);
       for (const frame of [undefined, stranger]) {
         const app = yield* make(frame);
-        assert.strictEqual(yield* app.around, "other");
-        assert.deepStrictEqual(yield* Stream.runCollect(app.changes), ["other"]);
+        assert.deepStrictEqual(yield* app.around, { _tag: "Outside" });
+        assert.deepStrictEqual(yield* Stream.runCollect(app.changes), [{ _tag: "Outside" }]);
         const error = yield* Effect.flip(app.request("getSafeInfo"));
         assert.strictEqual(error.reason._tag, "Outside");
       }
@@ -63,7 +63,7 @@ describe("the handshake", () => {
       assert.deepStrictEqual(counts, [1, 1, 2, 3, 4, 5]);
       page.answer("getSafeInfo", {});
       yield* turn;
-      assert.deepStrictEqual(states, ["asking", "safe"]);
+      assert.deepStrictEqual(states, [{ _tag: "Asking" }, { _tag: "Safe" }]);
       yield* TestClock.adjust("1 minute");
       assert.strictEqual(page.sent.length, 5);
       assert.isTrue(page.sent.every(({ to }) => to === SITE));
@@ -83,7 +83,7 @@ describe("the handshake", () => {
       assert.strictEqual(page.sent.length, asked + 1);
       page.answer("getSafeInfo", {});
       yield* turn;
-      assert.strictEqual(yield* app.around, "safe");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Safe" });
     }),
   );
 
@@ -93,13 +93,13 @@ describe("the handshake", () => {
       const app = yield* speaking(page);
       const states = yield* watched(app);
       yield* TestClock.adjust("1999 millis");
-      assert.strictEqual(yield* app.around, "asking");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Asking" });
       const early = yield* failing(app.request("sendTransactions"), "1 millis");
       assert.strictEqual(early.reason._tag, "Outside");
       yield* TestClock.adjust("2 seconds");
       page.answer("getSafeInfo", {});
       yield* turn;
-      assert.deepStrictEqual(states, ["asking", "other", "safe"]);
+      assert.deepStrictEqual(states, [{ _tag: "Asking" }, { _tag: "Outside" }, { _tag: "Safe" }]);
       const late = yield* Effect.forkChild(app.request("getSafeInfo"), { startImmediately: true });
       page.answer("getSafeInfo", "the Safe");
       assert.strictEqual(yield* Fiber.join(late), "the Safe");
@@ -119,12 +119,12 @@ describe("the handshake", () => {
         const states = yield* watched(app);
         const early = yield* Effect.forkChild(app.request("rpcCall"), { startImmediately: true });
         yield* TestClock.adjust(seconds * 1_000);
-        assert.deepStrictEqual(states, ["asking"]);
+        assert.deepStrictEqual(states, [{ _tag: "Asking" }]);
         assert.isUndefined(early.pollUnsafe());
         assert.deepStrictEqual(page.asked(), []);
         page.answer("getSafeInfo", {});
         yield* turn;
-        assert.deepStrictEqual(states, ["asking", "safe"]);
+        assert.deepStrictEqual(states, [{ _tag: "Asking" }, { _tag: "Safe" }]);
         page.answer("rpcCall", "0x1");
         assert.strictEqual(yield* Fiber.join(early), "0x1");
       }),
@@ -135,9 +135,9 @@ describe("the handshake", () => {
     Effect.gen(function* () {
       const app = yield* speaking(around(), { timeout: "10 seconds" });
       yield* TestClock.adjust("9 seconds");
-      assert.strictEqual(yield* app.around, "asking");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Asking" });
       yield* TestClock.adjust("1 second");
-      assert.strictEqual(yield* app.around, "other");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Outside" });
     }),
   );
 
@@ -154,10 +154,10 @@ describe("the handshake", () => {
       page.answer("getSafeInfo", {}, OTHER);
       page.answer("getSafeInfo", {}, SITE);
       yield* turn;
-      assert.strictEqual(yield* app.around, "asking");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Asking" });
       page.answer("getSafeInfo", {}, theirs);
       yield* turn;
-      assert.strictEqual(yield* app.around, "safe");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Safe" });
 
       const asking = yield* Effect.forkChild(app.request("rpcCall"), { startImmediately: true });
       assert.strictEqual(page.sent.at(-1)!.to, theirs);
@@ -172,7 +172,7 @@ describe("the handshake", () => {
     Effect.gen(function* () {
       const nobody = around();
       const app = yield* speaking(nobody, { origins: ["*", "", "safe.example", "file:///safe"] });
-      assert.strictEqual(yield* app.around, "other");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Outside" });
       assert.deepStrictEqual(nobody.sent, []);
       assert.strictEqual(nobody.listeners(), 0);
 
@@ -211,19 +211,19 @@ describe("the handshake", () => {
       page.say(null);
       page.say(undefined);
       yield* turn;
-      assert.strictEqual(yield* app.around, "asking");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Asking" });
       // one that refuses to say what it is did not say it is a Safe
       page.refuse("getSafeInfo", "No");
       yield* turn;
-      assert.strictEqual(yield* app.around, "asking");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Asking" });
       page.say({ id, success: true, data: {} });
       yield* turn;
       // that question was answered already
-      assert.strictEqual(yield* app.around, "asking");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Asking" });
       yield* TestClock.adjust("100 millis");
       page.answer("getSafeInfo", {});
       yield* turn;
-      assert.strictEqual(yield* app.around, "safe");
+      assert.deepStrictEqual(yield* app.around, { _tag: "Safe" });
     }),
   );
 

@@ -10,19 +10,19 @@ plain data: it can be stored in a cookie and rendered from on a server.
 [`Signer.connected`](/reference/signer/connected/) signs with the wallet of that state,
 whichever it is at the time.
 
-```ts {5,11}
-import { Effect, Layer } from "effect";
+```ts
+import { Effect } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// The connection of an app, over the wallets of the browser.
-const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
+// The wallets of the browser, and the one that is connected.
+const App = Connection.page({ wallets: Wallets.browser });
 
 const program = Effect.gen(function* () {
   const [wallet] = yield* Wallets.get;
   // no wallet is installed
   if (wallet === undefined) return yield* Connection.get;
   return yield* Connection.connect(wallet); // the wallet prompts
-  // { status: "connected", wallet: "io.metamask",
+  // { _tag: "Connected", wallet: "io.metamask",
   //   accounts: ["0x…"], chainId: 1 }
 }).pipe(
   // the user closed the prompt: the state is as it was
@@ -34,42 +34,45 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 
 | Export | Kind | Description |
 | --- | --- | --- |
+| [`Connection.page(options)`](/reference/connection/page/) | layer | The wallets of a page in one layer: the list, the connection and the signer. |
 | [`Connection.remembered(options?)`](/reference/connection/remembered/) | layer | The connection of a page, over its [`Wallets`](/reference/wallets/). It finds the wallet again at the next visit. |
 | [`Connection.layer(options?)`](/reference/connection/layer/) | layer | The connection of a test or a server, which keeps nothing. `initial` is what it starts from. |
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |
-| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), which may prompt, or else the remembered one, which does not. |
+| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/reference/wallets/#the-wallet-a-page-runs-in), which may prompt, or else the remembered one, which does not. |
 | [`Connection.cancel`](/reference/connection/connect/#cancel) | effect | Gives up the wallet that is being asked. The state is the one before. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
 | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/) | function | Asks the wallet to show a token in its list. |
 | [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
+| [`Connection.Options`](/reference/connection/layer/#parameters) | type | What `Connection.layer` takes. |
 | [`Connection.toCookie(state, options?)`](/reference/connection/cookie/) | function | The state as a cookie: the text to give to `document.cookie`, or to send as `Set-Cookie`. |
 | [`Connection.fromCookie(cookies, options?)`](/reference/connection/cookie/#fromcookie) | function | Reads it back from `document.cookie` or a `Cookie` header. It never fails. |
 | [`Connection.CookieOptions`](/reference/connection/cookie/#parameters) | type | The name and the attributes of that cookie. |
 | [`Connection.toJson(state)`](/reference/connection/json/) | function | The state as text, for local storage or a framework that holds the cookie. |
 | [`Connection.fromJson(text)`](/reference/connection/json/#fromjson) | function | Reads it back. It never fails. |
 | [`Connection.Connection`](#the-service) | service | The connection: what the functions above go to. |
-| [`Connection.State`](/reference/connection/state/) | type | Any of the four states below. |
+| [`Connection.State`](/reference/connection/state/) | type, schema | Any of the four states below. |
 | [`Connection.Session`](#session) | type | The connected wallet, for as long as it is: its `provider` and a `scope`. |
 
 ## The three pieces
 
 <ThreeLayers />
 
-Each is a layer, and each needs the one above it:
+[`Connection.page`](/reference/connection/page/) is the three in one. Each is a layer, and each needs
+the one above it:
 [`Wallets`](/reference/wallets/), [`Connection.remembered`](/reference/connection/remembered/) and
 [`Signer.connected`](/reference/signer/connected/).
 
 ## The states
 
-| Type | `status` | Holds |
+| Type | `_tag` | Holds |
 | --- | --- | --- |
-| `Connection.Disconnected` | `"disconnected"` | `left`: the wallet the user left, if any. `asked`, from storage: the wallet that was being asked |
-| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked. `replaces`: the connection it takes the place of, if any. `left`, as before |
-| `Connection.Reconnecting` | `"reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
-| `Connection.Connected` | `"connected"` | `wallet`, `accounts` with the active one first, `chainId` |
+| `Connection.Disconnected` | `"Disconnected"` | `left`: the wallet the user left, if any. `asked`, from storage: the wallet that was being asked |
+| `Connection.Connecting` | `"Connecting"` | `wallet`: the one that is being asked. `replaces`: the connection it takes the place of, if any. `left`, as before |
+| `Connection.Reconnecting` | `"Reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
+| `Connection.Connected` | `"Connected"` | `wallet`, `accounts` with the active one first, `chainId` |
 
 [`Connection.State`](/reference/connection/state/) says what moves the state from one to the
 other.
@@ -106,7 +109,7 @@ The wallet to sign with. It is what a signer that follows the connection uses, a
 program uses for a request that is the wallet's alone, such as
 [`wallet_getPermissions`](/rpc/wallet/permissions/#getpermissions).
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";

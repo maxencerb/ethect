@@ -6,7 +6,7 @@ description: With batching on, the HTTP transport sends the calls made together 
 With `batch`, the HTTP transport sends the calls made together as one JSON-RPC batch: one
 request and one response for many calls.
 
-```ts {8,11-14}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -43,7 +43,7 @@ batch: the transport [checks the chain of its node](/reference/transport/layer/)
 By default a batch collects the calls that start in the same tick. Calls that run one after
 the other never meet.
 
-```ts {7,12-13}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -79,7 +79,7 @@ from the others: they would wait for it, and run out of [their time](/reference/
 `window` keeps the batch open for a duration, so calls from different parts of a program can
 share it.
 
-```ts {7-9}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -98,7 +98,7 @@ Every call then waits up to 10 ms before it leaves. That is the price of the wid
 
 `maxSize` caps the calls in one batch, 1000 by default. More calls make more batches.
 
-```ts {16}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -114,7 +114,7 @@ const Http = Transport.layer(
 // 250 calls: three requests, of 100, 100 and 50 calls
 const blocks = Effect.forEach(
   Array.from({ length: 250 }, (_, index) => BigInt(index)),
-  (number) => Eth.getBlockByNumber(number, false),
+  (number) => Eth.getBlockByNumber(number),
   { concurrency: "unbounded" },
 ).pipe(Effect.provide(Http));
 ```
@@ -125,7 +125,7 @@ Hosted endpoints limit the size of a batch. Set `maxSize` to their limit.
 
 A batch is not all or nothing. Each call succeeds or fails with its own answer.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

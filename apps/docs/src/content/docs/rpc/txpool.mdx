@@ -6,7 +6,7 @@ description: The txpool namespace. What waits in the node's transaction pool, as
 The `txpool_` namespace: what waits in the node's transaction pool, as counts, as transactions
 in full or as one line of text each.
 
-```ts {12,13}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -57,7 +57,7 @@ earlier nonce of its sender. The four result types are on the
 
 Returns how many transactions are pending and how many are queued.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Txpool } from "@ethect/core/rpc";
 
@@ -74,7 +74,7 @@ const waiting = Txpool.status().pipe(
 
 Returns every transaction in the pool, by sender then by nonce.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 
@@ -100,7 +100,7 @@ const queuedHash = Effect.gen(function* () {
 
 Returns the transactions of one sender in the pool, by nonce.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 
@@ -124,7 +124,7 @@ const nonces = Effect.gen(function* () {
 
 Returns every transaction in the pool as one line of text, by sender then by nonce.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth, Txpool } from "@ethect/core/rpc";
 

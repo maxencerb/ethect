@@ -6,8 +6,9 @@ import { getFilterChanges, newFilter, uninstallFilter } from "../../rpc/namespac
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import { isRateLimited } from "../../transport/failures.ts";
-import type { Error, Transport } from "../../transport/service.ts";
+import type { Transport } from "../../transport/service.ts";
 import type { Asked, Source } from "../Source.ts";
+import type { Failure } from "../reading.ts";
 import * as Given from "./given.ts";
 
 /**
@@ -48,7 +49,7 @@ const logsOf = (changes: ReadonlyArray<Hash.Hash | Log.Log>) =>
 export const installed = (
   asked: Asked,
   given: Given.Given,
-): Stream.Stream<Given.Told, Error, Transport> => {
+): Stream.Stream<Given.Told, Failure, Transport> => {
   const { fromBlock: _, ...criteria } = asked;
 
   /** One filter, removed from the node when the stream leaves it. */
@@ -83,17 +84,11 @@ export const installed = (
     }),
   );
 
-  const filters: Stream.Stream<Given.Told, Error, Transport> = one.pipe(
+  const filters: Stream.Stream<Given.Told, Failure, Transport> = one.pipe(
     Stream.catchTag("Lost", (lost) => (lost.kept ? filters : Given.read(asked, given))),
   );
   return filters;
 };
 
 /** `eth_newFilter`, then `eth_getFilterChanges` at every interval. */
-export const filter: Source = {
-  logs: (asked) =>
-    Stream.suspend(() => {
-      const given = Given.from(asked.fromBlock);
-      return Given.each(installed(asked, given), given);
-    }),
-};
+export const filter: Source = Given.source(installed);

@@ -18,7 +18,8 @@
  * and refuses a send        that deployed it: the send then starts again, and deploys it
  * ```
  */
-import { Data, Deferred, Effect, Exit, Semaphore } from "effect";
+import { Data, Deferred, Effect, Exit } from "effect";
+import { turns } from "../../internal/alive.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type { Arrival } from "../operation/prepare.ts";
 
@@ -31,15 +32,21 @@ export class Away extends Data.TaggedError("Away") {}
 export interface First<E, R> {
   /** What puts the account on the chain: nothing once it is there. */
   readonly arrival: Effect.Effect<Arrival, E, R>;
-  /** Runs a send when its turn comes, with what it has to carry. */
-  readonly inTurn: <E2, R2>(
-    send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<Hash.Hash, E2 | Away, R2>,
-  ) => Effect.Effect<Hash.Hash, E | E2, R | R2>;
+  /**
+   * Runs a send when its turn comes, with what it has to carry. One that carries something says so
+   * with `begun` once its operation is on its way. One that gives nothing found another one on its
+   * way, and said that with `begun`: it runs again once that one is over.
+   */
+  readonly inTurn: <A, E2, R2>(
+    send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<A | void, E2 | Away, R2>,
+  ) => Effect.Effect<A, E | E2, R | R2>;
   /**
    * An operation keeps no other waiting any more, whoever looked: it is over, or its account is
    * there without it. One that ran did so in an account that is there.
    */
   readonly over: (hash: Hash.Hash, ran: boolean) => void;
+  /** An operation that puts the account there is on its way: the others wait for its end. */
+  readonly begun: (hash: Hash.Hash) => void;
 }
 
 export const make = <E, R>({
@@ -63,7 +70,7 @@ export const make = <E, R>({
   /** An account that was there is no more: what was known of it is to be forgotten. */
   readonly away: () => void;
 }): First<E, R> => {
-  const turn = Semaphore.makeUnsafe(1);
+  const turn = turns(1);
   let there = false;
   /** The operation that puts the account there, while the others wait for it. */
   let first: { readonly hash: Hash.Hash; readonly isOver: Deferred.Deferred<void> } | undefined;
@@ -95,24 +102,27 @@ export const make = <E, R>({
     there = ran;
   };
 
+  const begun = (hash: Hash.Hash) => {
+    first = { hash, isOver: Deferred.makeUnsafe() };
+  };
+
   return {
     arrival,
     over,
-    inTurn: <E2, R2>(
+    begun,
+    inTurn: <A, E2, R2>(
       send: (
         arrival: Effect.Effect<Arrival, E | Away, R>,
-      ) => Effect.Effect<Hash.Hash, E2 | Away, R2>,
+      ) => Effect.Effect<A | void, E2 | Away, R2>,
     ) => {
       /** The send that puts the account there: alone, and once nothing does. */
-      const alone = turn.withPermit(
+      const alone = turn(
         Effect.gen(function* () {
           // the send before this one may have found the account, or be the first
           if (there || first !== undefined) return undefined;
           const found = yield* arrival;
           if (found.factory === undefined) return undefined;
-          const hash = yield* send(Effect.succeed(found));
-          first = { hash, isOver: Deferred.makeUnsafe() };
-          return hash;
+          return yield* send(Effect.succeed(found));
         }),
       );
       /** A send of an account that is there, beside the others. Nothing when it is no more. */
@@ -131,7 +141,7 @@ export const make = <E, R>({
             (gone) => (gone ? Effect.sync(away) : Effect.fail(error)),
           ),
         ),
-      ) as Effect.Effect<Hash.Hash | undefined, E2, R | R2>;
+      ) as Effect.Effect<A | undefined, E2, R | R2>;
       return Effect.gen(function* () {
         while (true) {
           const sent = yield* there ? beside : alone;
@@ -142,7 +152,7 @@ export const make = <E, R>({
           yield* Effect.raceFirst(ended(before.hash), Deferred.await(before.isOver));
           over(before.hash, false);
         }
-      }) as Effect.Effect<Hash.Hash, E | E2, R | R2>;
+      }) as Effect.Effect<A, E | E2, R | R2>;
     },
   };
 };

@@ -12,7 +12,7 @@ are what the account has to sign.
 
 Write a transaction on one machine, and sign it on another that is offline.
 
-```ts {18,26}
+```ts
 import { Effect } from "effect";
 import { Address, type Signature, Transaction } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -75,7 +75,7 @@ A transaction before it is signed. What a field may be:
 | --- | --- | --- |
 | `chainId` | `number \| undefined` | every type. `undefined` only in a `legacy` one |
 | `to` | `Address \| undefined` | every type. `undefined` creates a contract, except in `eip4844` and `eip7702` |
-| `data` | `Hex` | every type |
+| `data` | `Hex` | every type. Two digits for each byte |
 | `value` | `bigint` | every type |
 | `nonce` | `number` | every type |
 | `gas` | `bigint` | every type |
@@ -94,7 +94,7 @@ One interface holds the five types. TypeScript does not check the fields against
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-7}
+```ts
 import { Result } from "effect";
 import { type Signature, Transaction } from "@ethect/core";
 

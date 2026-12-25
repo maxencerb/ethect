@@ -3,12 +3,13 @@
  * node forgot of an account, and an ear for what became of its transactions. A wait knows nothing
  * of nonces or signed bytes, so a program that only waits ships neither.
  */
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import type { RpcError } from "../errors/RpcError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { Transport } from "../transport/service.ts";
 import { chainId as transportChainId } from "./chainId.ts";
+import { now } from "./now.ts";
 
 /** What a wait concluded of one transaction. */
 export interface Over {
@@ -99,7 +100,7 @@ export const word = (
   Effect.flatMap(of(sent?.from), (known) =>
     known.length === 0
       ? Effect.succeed(undefined)
-      : Effect.map(Clock.currentTimeMillis, (now) => {
+      : Effect.map(now, (now) => {
           const words = known.map((one) => one.word({ hash, nonce: sent?.nonce }, now));
           return words.find((word) => word !== undefined);
         }),

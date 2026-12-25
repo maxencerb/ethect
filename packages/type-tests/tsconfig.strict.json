@@ -1,0 +1,7 @@
+{
+  // An application set up with `strict` and no more, as most templates do: an optional field may
+  // also be `undefined`. For what that changes in the types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "exactOptionalPropertyTypes": false },
+  "include": ["src/senders.ts"]
+}

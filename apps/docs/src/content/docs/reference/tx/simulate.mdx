@@ -1,17 +1,17 @@
 ---
 title: Tx.simulate
-description: Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is sent, and no signer is needed.
+description: Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is sent.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is
-sent, and no signer is needed. Give `from`, the account that would send: without it, the calls are
-made from the zero address.
+sent. The calls are made from the account that would send them: the one of the
+[signer](/reference/signer/), or `from`, and then no signer is needed.
 
 ## Usage
 
-```ts {13-19}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -60,10 +60,26 @@ export const wrap = Fn.payable("deposit");
 The simulation says what sending would do. Here the user has to hold the 100 USDC, or it
 fails with `Tx.Reverted` as the deposit would: see [a call that reverts](#a-call-that-reverts).
 
-Without `from`, the answer is that of the zero address. It holds some WETH, so
-`Tx.simulate(Erc20(WETH).transfer(to, 1n))` gives `true` where the same transfer reverts for a user
-who has none. When a call reverts, its message says it: ``simulated from the zero address: give
-`from` ``. The examples below leave the transport out.
+The examples below leave the transport out.
+
+### Before a send
+
+With the signer of the program, `from` is not repeated: the simulation is from the account that
+[`Tx.send`](/reference/tx/send/#with-a-wallet-check-first) sends from. A wallet is then asked only for
+what would go through.
+
+```ts
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Vault } from "./vault";
+
+const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Effect.gen(function* () {
+    const call = Vault(vault).deposit(amount, me);
+    yield* Tx.simulate(call);
+    return yield* Tx.send(call);
+  });
+```
 
 ### A call that reverts
 
@@ -71,7 +87,7 @@ The simulation fails with [`Tx.Reverted`](/reference/tx/failures/#txreverted). `
 and `reason` is one of the errors the calls declare, or a
 [plain revert](/reference/revert/).
 
-```ts {18-21}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
@@ -104,7 +120,7 @@ measures each call as its own transaction, after the ones before it. With that m
 `gas` has one limit per call and is never `undefined`: `gas[0]` is a `bigint`, with nothing to
 check.
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
@@ -128,7 +144,7 @@ const limits = (
 
 One call is a tuple of one result. It is a plain `eth_call` from the sender.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
@@ -144,7 +160,7 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 `stateOverride` changes the balance, the code or the storage of accounts for the time of the
 simulation. Here the sender is given the ether it wraps.
 
-```ts {13}
+```ts
 import { Tx, type Address } from "@ethect/core";
 import { wrap } from "./vault";
 
@@ -168,7 +184,7 @@ const wrapped = (weth: Address.Address, user: Address.Address) =>
 `blockOverride` changes the block the calls see: its `time`, its `number`. Here a deposit is
 run as it would be in ten minutes, when a limit in time may have passed.
 
-```ts {11}
+```ts
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
@@ -190,7 +206,7 @@ gives the sender, [`Call.block`](/reference/call/options/#block) the block,
 [`Call.stateOverride`](/reference/call/options/#stateoverride) the state and
 [`Call.blockOverride`](/reference/call/options/#blockoverride) the fields of the block.
 
-```ts {7-8}
+```ts
 import { Call, Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
@@ -213,6 +229,8 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 ## Returns
 
 `Effect<Tx.Simulation<Calls>, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>`
+with `{ from }`. Without it, the `Signer.Sender` is needed too, and `Signer.Error` is when it
+gives no account.
 
 A `Tx.Simulation`:
 
@@ -240,7 +258,7 @@ For a list whose length is not known, `gas` is a `ReadonlyArray<bigint>`.
 
 ### calls
 
-- **Type:** `Call.Call<A, E>`, or an array of them
+- **Type:** `Tx.Simulatable | ReadonlyArray<Tx.Simulatable>`: a [`Tx.Sendable`](/reference/tx/send/#txsendable), or the call of a function that only reads
 
 One [call](/reference/call/) or several: a function bound at an address,
 `Erc20(usdc).approve(vault, amount)`, or `{ to, data, value }` with raw bytes. They run in
@@ -251,10 +269,13 @@ function, piped as [`Tx.value`](/reference/tx/options/), beside raw bytes, or al
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
-  the zero address, and then a call that reverts says so in its message
+  the first account of the signer, as for [`Tx.send`](/reference/tx/send/)
 
 The sender of every call: what each contract sees as `msg.sender` and as `tx.origin`. Value is
 paid from its balance.
+
+With this key, the program needs no signer. `Tx.from` piped around does not change what the type
+asks for: a call simulated for an account you only know the address of takes the key.
 
 ### options.block (optional)
 
@@ -317,7 +338,7 @@ can revert where the transaction would not. See
 [what the executor cannot do](#what-the-executor-cannot-do). With `Tx.delegate` around it, the
 named method fails with `Tx.Unsupported`: the executor would take the place of the new code.
 
-```ts {14}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 
@@ -399,7 +420,8 @@ contracts take one from an account.
 ## Behavior
 
 - **Each call sees the ones before it.** An approval is there for the deposit that follows.
-- **Nothing is written.** The chain is as it was. Nothing is signed, and no signer is asked.
+- **Nothing is written.** The chain is as it was. Nothing is signed. The signer is asked for its accounts, and only
+  when no sender is given.
 - **The first call that fails is the failure.** It says which call. What the calls before it
   returned is not given.
 - **A revert is read with the errors of the call that failed, then with those of the other
@@ -440,7 +462,7 @@ contracts take one from an account.
   simulation fails with an `AbiError`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.
-- **No call, no request.** `results` is empty.
+- **No call, no request.** `results` is empty, and the signer is not asked.
 
 ## Errors
 
@@ -452,7 +474,8 @@ contracts take one from an account.
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Simulation` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
 | `Tx.Unsupported` | `Simulation` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `Simulation` | `method: "override"` with a call that creates a contract. Nothing is sent |
-| [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
+| [`Signer.Error`](/reference/signer/#failures) | `Unauthorized`, `Disconnected` | no `from`, and the signer gives no account |
+| [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
 | `RpcError` | `BlockGasLimitExceeded` (`-38015`), or `IntrinsicGasTooLow` (`-38013`) with "intrinsic gas too high" from anvil | the list is too long: with `eth_simulateV1` its calls share the gas of one block, and those before left too little for the next one, though none failed. Cut the list: [how many payments fit](/guides/inside-a-safe/#pay-a-long-list) in one transaction |
@@ -462,11 +485,13 @@ contracts take one from an account.
 
 <Trace />
 
-One service is asked: the `Transport`. No [`Call.Reader`](/reference/call/reader/) is used, so
+The `Transport` is asked, and the [`Signer.Sender`](/reference/signer/) for its accounts when no
+sender is given. No [`Call.Reader`](/reference/call/reader/) is used, so
 a simulation is never batched with reads.
 
 <Requests>
   <Phase when="`Tx.simulate(calls, { from, block, stateOverride, blockOverride, method })`">
+    <Request to="signer" method="accounts">the first one sends. Not asked with a `from`, given or piped</Request>
     <Request to="program">every call is encoded. No request</Request>
   </Phase>
   <Phase when="one call, no method named">

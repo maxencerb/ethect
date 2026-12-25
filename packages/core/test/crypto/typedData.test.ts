@@ -6,7 +6,7 @@ import * as Signature from "../../src/crypto/Signature.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { encodeType } from "../../src/crypto/typedData/types.ts";
 import { Hex, type Signer } from "../../src/index.ts";
-import { Account, accounts, ok } from "./keys.ts";
+import { Account, accounts, ok, Whole } from "./keys.ts";
 import * as Fixtures from "./typedData.fixtures.ts";
 
 const { mail, permit, permit2Batch } = Fixtures;
@@ -51,7 +51,7 @@ const Order = Schema.Struct({
   open: Schema.Boolean,
   selector: Hex.sized(4),
   root: Hex.sized(32),
-  payload: Hex.schema,
+  payload: Whole,
   note: Schema.String,
   path: Schema.Array(Hex.sized(20)),
   fills: Schema.Array(Schema.Struct({ taker: Hex.sized(20), filled: Uint(128) })),
@@ -107,6 +107,52 @@ describe("TypedData", () => {
       }
     }),
   );
+
+  it("hashes an object that is in many places once for each type it has there", () => {
+    let reads = 0;
+    // 30 objects, each twice in the next: 2^30 ways to the last one
+    let message: Record<string, unknown> = { next: [] };
+    for (let level = 0; level < 30; level++) {
+      const next = [message, message];
+      message = Object.defineProperty({}, "next", { get: () => (reads++, next) });
+    }
+    const types = { Node: [{ name: "next", type: "Node[]" }] };
+    ok(TypedData.digest({ domain: {}, types, primaryType: "Node", message }));
+    assert.strictEqual(reads, 30);
+
+    // the same object under two types, and in a list: as if each were written out
+    const point = { x: 1n, y: 2n };
+    const both = (written: (value: object) => object) => ({
+      domain: {},
+      types: {
+        Pair: [
+          { name: "a", type: "Point" },
+          { name: "b", type: "Tniop" },
+          { name: "all", type: "Point[]" },
+        ],
+        Point: [
+          { name: "x", type: "uint8" },
+          { name: "y", type: "uint256" },
+        ],
+        Tniop: [
+          { name: "y", type: "uint256" },
+          { name: "x", type: "uint8" },
+        ],
+      },
+      primaryType: "Pair",
+      message: {
+        a: written(point),
+        b: written(point),
+        all: [written(point), written(point)],
+      },
+    });
+    const shared = both((value) => value);
+    assert.strictEqual(ok(TypedData.digest(shared)), hashTypedData(shared as never));
+    assert.strictEqual(
+      ok(TypedData.digest(shared)),
+      ok(TypedData.digest(both((value) => ({ ...value })))),
+    );
+  });
 
   it("builds the domain from the fields it has, in the order of the standard", () => {
     const fields = {
@@ -368,6 +414,7 @@ describe("TypedData", () => {
       ],
       ["fixed bytes that are not hex", one("bytes2", "0xzzzz"), "Box.value is not of type bytes2"],
       ["bytes that are not hex", one("bytes", "hello"), "Box.value is not of type bytes"],
+      ["bytes that end with half of one", one("bytes", "0x123"), "Box.value is not of type bytes"],
       ["bytes that are a number", one("bytes", 5), "Box.value is not of type bytes"],
       [
         "an array that is not one",
@@ -443,6 +490,31 @@ describe("TypedData", () => {
       };
       assert.include(refusal(loop), "Everything.chain.next[0].next[0]");
       assert.include(refusal(loop), "is nested too deep");
+    });
+
+    it("a value that contains itself twice, without following each of the 2^64 ways", () => {
+      let reads = 0;
+      const link = {
+        get next() {
+          if (++reads > 1000) throw new Error("It is followed again and again");
+          return [link, link];
+        },
+      };
+      const types = { Link: [{ name: "next", type: "Link[]" }] };
+      const loop = { domain: {}, types, primaryType: "Link", message: link };
+      assert.match(refusal(loop), /^Link(\.next\[0\]){32} is nested too deep$/);
+    });
+
+    it("the first of the values that are wrong", () => {
+      assert.strictEqual(
+        refusal(one("uint8[]", [1, 256, 257])),
+        "Box.value[1] is not of type uint8",
+      );
+    });
+
+    it("an array of more items than their words can be put together", () => {
+      const items = Array.from({ length: 2 ** 23 }, () => 1);
+      assert.strictEqual(refusal(one("uint8[]", items)), "Box.value has more than 8388607 items");
     });
 
     it("a type of 300,000 characters, in no time", () => {

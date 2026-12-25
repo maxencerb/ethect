@@ -94,8 +94,9 @@ describe("Hex: text", () => {
     Effect.gen(function* () {
       for (const hex of ["0xff", "0xc3", "0xzz"] as const) {
         const error = yield* Effect.flip(Hex.toUtf8(hex));
-        assert.strictEqual(error._tag, "InvalidHexError");
+        assert.strictEqual(error._tag, "HexError");
         assert.strictEqual(error.value, hex);
+        assert.strictEqual(error.reason._tag, hex === "0xzz" ? "Characters" : "NotText");
       }
       assert.include((yield* Effect.flip(Hex.toUtf8("0xff"))).message, "Expected UTF-8 bytes");
     }),
@@ -111,10 +112,51 @@ describe("Hash.keccak256Hex", () => {
     }),
   );
 
-  it.effect("fails on what is no hex", () =>
+  it.effect("says what is wrong with a hash: its characters, or how many there are", () =>
+    Effect.gen(function* () {
+      const reasonOf = (text: string) =>
+        Effect.map(Effect.flip(Hash.make(text)), ({ reason }) => reason._tag);
+      assert.strictEqual(yield* reasonOf("0x1234"), "Length");
+      assert.strictEqual(yield* reasonOf(`0x${"zz".repeat(32)}`), "Characters");
+    }),
+  );
+
+  it.effect("fails on what is no hex, or half a byte", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Hash.keccak256Hex("0xnope"));
-      assert.strictEqual(error._tag, "InvalidHexError");
+      assert.strictEqual(error._tag, "HexError");
+      const none = yield* Effect.flip(Hash.keccak256Hex(undefined as never));
+      assert.strictEqual(
+        none.message,
+        "Expected a 0x-prefixed hex string, got a value of type undefined",
+      );
+      const half = yield* Effect.flip(Hash.keccak256Hex("0x123"));
+      assert.strictEqual(half.message, "Expected two hex digits for each byte, got 0x123");
+    }),
+  );
+});
+
+describe("Hash.sha256", () => {
+  it("gives the hash of the standard", () => {
+    // FIPS 180-4, the example of one block
+    assert.strictEqual(
+      Hash.sha256(new TextEncoder().encode("abc")),
+      "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+
+  it.effect.prop("hashes hex as its bytes, as viem does", [Schema.Uint8Array], ([bytes]) =>
+    Effect.gen(function* () {
+      const hex = Hex.fromBytes(bytes);
+      assert.strictEqual(yield* Hash.sha256Hex(hex), viem.sha256(hex));
+      assert.strictEqual(yield* Hash.sha256Hex(hex), Hash.sha256(bytes));
+    }),
+  );
+
+  it.effect("fails on what is no hex, or half a byte", () =>
+    Effect.gen(function* () {
+      for (const hex of ["0xnope", "0x123"] as const)
+        assert.strictEqual((yield* Effect.flip(Hash.sha256Hex(hex)))._tag, "HexError");
     }),
   );
 });

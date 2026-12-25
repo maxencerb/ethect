@@ -1,9 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
-import { Abi, type Address } from "../../src/index.ts";
+import { Abi, type Address, type Hex } from "../../src/index.ts";
 import { encodeParameters } from "../../src/abi/codec/parameters.ts";
 import { left, words } from "./words.ts";
-import type { AbiError } from "../../src/errors/AbiError.ts";
+import { AbiError } from "../../src/errors/AbiError.ts";
 
 const address = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" as Address.Address;
 
@@ -259,4 +259,45 @@ describe("Abi.encodeResult", () => {
       assert.strictEqual(Result.getOrThrow(Result.flip(Abi.encodeResult([Even], [3n]))), "odd");
     }),
   );
+});
+
+describe("Abi.decodeResult and Abi.encodePackedResult", () => {
+  const Odd = Abi.uint8.pipe(
+    Abi.mapOrFail({
+      decode: (value: number) =>
+        value % 2 === 1 ? Result.succeed(value) : Result.fail("even" as const),
+      encode: (value: number) =>
+        value % 2 === 1 ? Result.succeed(value) : Result.fail("even" as const),
+    }),
+  );
+
+  it.effect("give what the effects give, for one value and for several", () =>
+    Effect.gen(function* () {
+      const types = [Abi.uint8, Abi.string] as const;
+      const data = yield* Abi.encode(types, [1, "one"]);
+      const several: Result.Result<readonly [number, string], AbiError> = Abi.decodeResult(
+        types,
+        data,
+      );
+      assert.deepStrictEqual(several, Result.succeed(yield* Abi.decode(types, data)));
+      const text = yield* Abi.encode(Abi.string, "one");
+      const one: Result.Result<string, AbiError> = Abi.decodeResult(Abi.string, text);
+      assert.deepStrictEqual(one, Result.succeed("one"));
+      assert.deepStrictEqual(
+        Abi.encodePackedResult(types, [1, "one"]),
+        Result.succeed(yield* Abi.encodePacked(types, [1, "one"])),
+      );
+    }),
+  );
+
+  it("fail with the same errors, the one of a type of your own included", () => {
+    const why = <E>(result: Result.Result<unknown, E>) => Result.getOrThrow(Result.flip(result));
+    const two: Hex.Hex = `0x${"2".padStart(64, "0")}`;
+    assert.instanceOf(why(Abi.decodeResult(Abi.bool, two)), AbiError);
+    assert.instanceOf(why(Abi.decodeResult(Abi.bool, "0x0")), AbiError);
+    assert.instanceOf(why(Abi.encodePackedResult([Abi.uint8], [256])), AbiError);
+    assert.strictEqual(why(Abi.decodeResult(Odd, two)), "even");
+    assert.strictEqual(why(Abi.decodeResult([Odd], two)), "even");
+    assert.strictEqual(why(Abi.encodePackedResult([Odd], [2])), "even");
+  });
 });

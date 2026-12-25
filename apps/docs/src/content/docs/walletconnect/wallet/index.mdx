@@ -7,9 +7,9 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A wallet that the apps of WalletConnect can reach. It reads the code an app shows, and gives you what the
 app proposes and asks, for the user to say yes or no. It is imported from `@ethect/walletconnect/wallet`.
-The guide is [Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/).
+The guide is [Make a wallet for WalletConnect apps](/walletconnect/guides/wallet/).
 
-```ts {14-17,22,25}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -46,17 +46,19 @@ const wallet = Wallet.run({ onProposal, onRequest });
 | [`Wallet.pair(uri)`](#pair) | function | Reads the code an app shows. |
 | [`Wallet.run(handlers)`](#run) | function | Has your screens asked, one question at a time, until it is interrupted. |
 | [`Wallet.proposals`](#proposals) | stream | The apps that wait for a yes or a no. |
-| [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | type | An app that asks for a session: `approve`, `reject`. |
+| [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | type | An app that asks for a session: `preview`, `approve`, `reject`. |
 | [`Wallet.Offer`](/walletconnect/wallet/proposal/#approve) | type | What the wallet has for it: chains, accounts, methods. |
 | [`Wallet.requests`](#requests) | stream | What apps ask, until it is answered. |
 | [`Wallet.Request`](/walletconnect/wallet/request/) | type | One of them: `ask`, `answerWith`, `reject`. |
 | [`Wallet.Ask`](/walletconnect/wallet/request/#ask) | type | What it asks, read: a message, typed data, a transaction, calls. |
+| [`Wallet.estimate(request)`](/walletconnect/wallet/request/#estimate) | function | What it costs, before the user says yes. |
 | [`Wallet.answer(request)`](/walletconnect/wallet/request/#answer) | function | Does what is asked, once, and tells the app. |
 | [`Wallet.handle(request)`](/walletconnect/wallet/request/#handle) | function | Does what is asked, and tells nobody. |
 | [`Wallet.visible(text)`](#visible) | function | A text with nothing hidden in it. |
 | [`Wallet.Refusal`](/walletconnect/wallet/request/#refusal) | error | What an app is told in place of a result. |
 | [`Wallet.sessions`](#sessions) | effect | The apps the wallet is connected to. |
 | [`Wallet.changes`](#changes) | stream | The same list, and again each time it changes. |
+| [`Wallet.ended`, `Wallet.Ended`](#ended) | stream, type | Each session that ends, and who ended it. |
 | [`Wallet.Session`](/walletconnect/wallet/session/) | type | A session with an app: `update`, `extend`, `emit`, `disconnect`. |
 | [`Wallet.Approved`, `Wallet.Account`](/walletconnect/wallet/session/#get) | type | What a session allows, and an account of it. |
 | [`Wallet.methods`](#methods) | constant | The methods `handle` does. |
@@ -68,15 +70,18 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 ## layer
 
-- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet, never, KeyValueStore | WebSocketConstructor>`
+- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet | Relay, never, KeyValueStore | WebSocketConstructor>`
 
 | Option | Type | Description |
 | --- | --- | --- |
 | `projectId` | `string` | The id of your project, made on [dashboard.reown.com](https://dashboard.reown.com). |
 | `metadata` | [`Wallet.Metadata`](/walletconnect/#metadata) | What apps show of your wallet. Its `redirect` is how an app opens it again on a phone. |
 
-The two services it needs are those of
-[an app's layer](/walletconnect/#layer), for the browser and for Node.
+The store it needs is the one of [an app's layer](/walletconnect/#layer), for the browser and for
+Node.
+
+It gives its relay beside `Wallet`: your page can say that the network is away with
+[`Relay.changes`](/walletconnect/relay/#changes).
 
 :::caution[The store holds keys, and what was asked]
 The store has the keys of the sessions as text, the requests that wait, and which ones were done. Whoever
@@ -103,7 +108,7 @@ Reads the text of a code, `wc:…`. Once it is done, what the app proposes is on
 
 | It fails with | When |
 | --- | --- |
-| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. |
+| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. On a device whose clock is five minutes ahead, every code is. |
 | `Unreachable` | The relay did not answer in 10 seconds. The code may still be good: read it again once the network is back. |
 | `NoAnswer` | The relay is there, and no proposal came in 10 seconds: the code was used, or its page is closed. |
 | `Unsupported` | The app requires an account that is not on an Ethereum chain. The app is told. |
@@ -119,16 +124,35 @@ The loop of a wallet. It runs until it is interrupted, so fork it.
 | `onProposal` | a [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | asks the user, then runs `approve` or `reject` |
 | `onRequest` | a [`Wallet.Request`](/walletconnect/wallet/request/) | asks the user, then runs [`Wallet.answer`](/walletconnect/wallet/request/#answer) or `reject` |
 
-- **One question of each kind at a time**, the first one first.
+- **One question at a time**, an app that connects or a request. The next one comes when your handler ends.
 - **A question closes when nobody waits for its answer.** The app is gone, the time is over, or another tab
   answered: the handler is interrupted. An answer that has begun goes on to its end. If it fails, the handler has 5
   seconds to say why.
 - **What only reads is answered at once**, also while a question is open. `onRequest` never gets a `Read`.
-- **A handler that fails is logged**, and so is one that ends with no answer. The next question comes. Nothing is
-  refused for the user: what was not answered waits until its time is over, and is asked again when the wallet next
-  starts.
+- **A handler that fails is logged**, and so is one that ends while its question still waits. The next question comes.
+  Nothing is refused for the user: what was not answered waits until its time is over, and is asked again when the
+  wallet next starts.
 
-For another order, such as several questions at once, run the two streams below yourself.
+An app says itself how long it waits, and that may be days. A question that nobody answers holds the next ones for
+as long, so give your handler a time limit:
+
+```ts
+import { Effect, Option } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (question: Wallet.Request) => Effect.Effect<boolean>;
+
+const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const said = yield* Effect.timeoutOption(confirm(request), "2 minutes");
+  const yes = Option.getOrElse(said, () => false);
+  yield* yes === true ? Wallet.answer(request) : request.reject;
+});
+```
+
+The limit is on the question alone. One around `Wallet.answer` would cut a payment in the middle.
+
+For another order, such as several questions at once, run the two streams below yourself. Put no question over
+another: a click meant for the one below would answer the one on top.
 
 ## proposals
 
@@ -145,9 +169,9 @@ code is good.
 [What apps ask](/walletconnect/wallet/request/), the first one first, then each new one. Run the stream twice and
 each run gets every request. A request that is over before you reach it is skipped.
 
-[`Wallet.run`](#run) is made of it. This one shows up to three questions at once:
+[`Wallet.run`](#run) is made of it. This one shows up to three questions beside each other:
 
-```ts {9,16-19,21-22}
+```ts
 import { Effect, Stream } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
@@ -188,6 +212,33 @@ included. A session is the same object each time.
 
 The same list now, and again each time a session is made, changed or ended.
 
+## ended
+
+- **Type:** `Stream<Wallet.Ended, never, Wallet>`
+
+Each session that ends, `{ _tag, session }`, to tell the user why an app is gone from the list. A run of the stream
+begins with those that ended since the wallet opened, the last 100 of them.
+
+| `_tag` | Who ended it |
+| --- | --- |
+| `App` | The app disconnected, also while the wallet was closed. |
+| `Wallet` | [`disconnect`](/walletconnect/wallet/session/#disconnect), in this tab or another one. |
+| `Expired` | Nobody. Its seven days are over. |
+
+```ts
+import { Effect, Stream } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const telling = Wallet.ended.pipe(
+  Stream.filter(({ _tag }) => _tag === "App"),
+  Stream.runForEach(({ session }) =>
+    Effect.log(`${session.app.name} disconnected`),
+  ),
+);
+```
+
+A session whose seven days ended while the wallet was closed is gone from the list, and is not in this stream.
+
 ## methods
 
 - **Type:** `ReadonlyArray<string>`
@@ -212,7 +263,7 @@ does.
 A text with nothing hidden in it. A character that is not seen, or that turns the others around, is written out:
 with one of those, `Pay 1 : 5000` shows as `Pay 5000 : 1`.
 
-```ts {4}
+```ts
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 const turned = `Pay ${String.fromCodePoint(0x202e)}1 : 5000`;
@@ -239,10 +290,10 @@ interrupted, so fork it.
 ## Test your screens
 
 `Wallet.Wallet` is the service the functions above need: `pair`, `proposals`, `requests`, `sessions`,
-`changes`, and `batches`, where `handle` keeps each `Wallet.Batch` it sent. A test of your screens gives its
+`changes`, `ended`, and `batches`, where `handle` keeps each `Wallet.Batch` it sent. A test of your screens gives its
 own:
 
-```ts {4-15}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
@@ -253,6 +304,7 @@ const asking = (request: Wallet.Request) =>
     requests: Stream.make(request),
     sessions: Effect.succeed([]),
     changes: Stream.make([]),
+    ended: Stream.empty,
     batches: {
       get: () => Effect.succeed(undefined),
       set: () => Effect.void,

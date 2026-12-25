@@ -3,6 +3,7 @@ import { Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { RpcError, Signer, Tx } from "../../../src/index.ts";
+import { dateSet } from "../../harness/dateSet.ts";
 import * as Lookout from "../../../src/internal/lookout.ts";
 import { handed, Synced } from "../../../src/internal/synced.ts";
 import type * as Receipt from "../../../src/rpc/shapes/chain/Receipt.ts";
@@ -79,7 +80,9 @@ const pays = (value: bigint, fields: Tx.Fields = open) =>
 const timesSent = (node: Node, value: bigint) =>
   node.sends.filter((raw) => valueOf(raw) === value).length;
 
-const Fast = Signer.privateKey(keyOf(alice), { nonces: Signer.Nonces.pipelined({ inFlight: 4 }) });
+const Fast = Signer.privateKey(keyOf(alice), {
+  nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
+});
 
 /** The ways a send is cut: while its answer is held, and in its round trip. */
 const ways = [
@@ -764,7 +767,8 @@ describe("a request that is held, and refused", () => {
       const node = refusing(RpcError.fromWire({ code, message }), "insufficient funds");
       return Effect.gen(function* () {
         assert.include((yield* Effect.flip(go(held(send())))).message, "insufficient funds");
-        assert.strictEqual(node.count(HASH), 0);
+        // no answer is in doubt: it is looked for once, as after any refusal
+        assert.strictEqual(node.count(HASH), 1);
         assert.deepStrictEqual((yield* go(send())).nonces, [0]);
       }).pipe(node.provide, Effect.provide(Alice));
     });
@@ -797,4 +801,28 @@ describe("what does not wait for its block", () => {
       assert.isUndefined(yield* handed(hash));
     }).pipe(Effect.provideService(Synced, { receipts }));
   });
+});
+
+describe("the clock of the machine is set back an hour, once a send was cut", () => {
+  it.effect(
+    "the next payment leaves after three seconds, and what the node forgets goes again",
+    () => {
+      const node = showing(true);
+      return Effect.gen(function* () {
+        yield* TestClock.adjust("2 hours");
+        const date = yield* dateSet;
+        yield* Effect.gen(function* () {
+          yield* cut(node, send(set, 1n), true);
+          yield* date.by(-3_600_000);
+          assert.strictEqual(
+            yield* Effect.map(go(send(set, 2n), 4), ({ nonces }) => nonces?.[0]),
+            0,
+          );
+          yield* node.forget(0);
+          assert.strictEqual(yield* pays(3n), 1);
+          assert.deepStrictEqual(node.paid(), [2n, 3n]);
+        }).pipe(date.provide);
+      }).pipe(node.provide, Effect.provide(Alice));
+    },
+  );
 });

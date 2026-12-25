@@ -88,16 +88,16 @@ const standing = (
 ): Effect.Effect<Tx.Handle.Status, SignerError> => {
   switch (Math.floor(status / 100)) {
     case 1:
-      return Effect.succeed({ _tag: "pending" });
+      return Effect.succeed({ _tag: "Pending" });
     case 2:
-      return Effect.succeed({ _tag: "included", hashes });
+      return Effect.succeed({ _tag: "Included", hashes });
     case 4:
       return Effect.fail(gaveUp(id, status));
     case 5:
     case 6:
       return hashes.length === 0
         ? Effect.fail(gaveUp(id, status))
-        : Effect.succeed({ _tag: "reverted", hashes });
+        : Effect.succeed({ _tag: "Reverted", hashes });
     default:
       return Effect.fail(
         unknown(`The wallet answered a status that EIP-5792 does not define: ${status}`),

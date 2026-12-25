@@ -74,11 +74,15 @@ A chain from `@ethect/core/chains` is enough: it is reached at its public RPC. P
 your own transport when you want more.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(mainnet);
+const Mainnet = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example")));
+const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const Resilient = Transport.layer(
   mainnet.pipe(
@@ -87,9 +91,12 @@ const Resilient = Transport.layer(
       Transport.http("https://ethereum-rpc.publicnode.com"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Multichain = Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]);
+const Multichain = Transport.chains([
+  mainnet,
+  base.pipe(Transport.http("https://base.example")),
+]).pipe(Layer.provide(FetchHttpClient.layer));
 const onBase = Call.blockNumber.pipe(Transport.on(base));
 ```
 
@@ -126,7 +133,7 @@ The key is read from the environment as a `Redacted`: it never ends up in a log 
 
 ```ts
 const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
-const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.layer));
+const Script = Layer.merge(Mainnet, Key);
 
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
@@ -145,15 +152,12 @@ The injected provider in one line, or every installed wallet as it announces its
 user picks. The program is the same.
 
 ```ts
-const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum));
 
 const Browser = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Mainnet),
-  Layer.provide(FetchHttpClient.layer),
 );
 const runtime = ManagedRuntime.make(Browser);
 
@@ -175,29 +179,22 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const Phone = WalletConnect.wallets;
 const Passkey = CoinbaseWallet.wallets;
-const Every = Wallets.all(SafeApp.wallets, Wallets.browser, Passkey, Phone);
+const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 ```
 
 ### Test against anvil
 
-A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1: it keeps
-its answers apart from those of mainnet.
+A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1, and what is
+read of it is kept apart from mainnet.
 
 ```ts
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Layer.merge(
-      Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
-      Call.caching({ shared: false }),
-    ),
-  ),
-).pipe(
+const Fork = AnvilNode.http(mainnet).pipe(
   Layer.provideMerge(
     AnvilNode.layer({ args: ["--fork-url", "https://ethereum-rpc.publicnode.com"] }),
   ),
-  Layer.provide([NodeServices.layer, FetchHttpClient.layer]),
+  Layer.provide(NodeServices.layer),
 );
 
 layer(Fork)("deposit", (it) =>
@@ -220,9 +217,10 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 
 ## Examples
 
-Thirteen [apps](examples) to run on a local chain, and to copy to start your own:
+Fourteen [apps](examples) to run on a local chain, and to copy to start your own:
 
 - [`weth`](examples/weth): wrap ether, in a page with no framework
+- [`pay`](examples/pay): pay somebody in USDC, in a page made with `effect/ui`
 - [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
 - [`swap`](examples/swap): swap tokens on Uniswap, in React
 - [`connect`](examples/connect): connect every kind of wallet, in React

@@ -7,7 +7,7 @@ A transport carries JSON-RPC calls to a node or a wallet. It is said for a chain
 `base.pipe(Transport.http(url))` is Base, reached at that URL. The layer of that chain provides
 the `Transport` service, and the `Subscriptions` service when its connection can push.
 
-```ts {7-9}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -45,7 +45,7 @@ Several of them make one:
 | --- | --- |
 | [`Transport.fallback(members, options?)`](/reference/transport/fallback/) | the first member, and the next one when it fails |
 | [`Transport.weighted(members, options?)`](/reference/transport/fallback/#weighted) | a member drawn at random by weight, and the others when it fails |
-| [`Transport.custom(members, route)`](/reference/transport/fallback/#custom) | where your function sends it |
+| [`Transport.routed(members, route)`](/reference/transport/fallback/#routed) | where your function sends it |
 | [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | (a predicate) whether a failure is the node's, so that another node may answer: the default of `fallback` and `weighted` |
 
 One goes around another:
@@ -58,8 +58,14 @@ One goes around another:
 | [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | the wrap that counts the subscriptions a node takes and the items it pushes. Nothing is counted without it |
 | [`Transport.metrics`](/reference/transport/measured/#metrics) | the metrics the two update, for a program that reads them itself |
 
-The [Transports guide](/guides/transports/) explains how to choose one and where the platform
-layers come from.
+What they need is a service of Effect, and you choose its layer:
+
+| Service | On the globals of the platform | On Node, from `@effect/platform-node` |
+| --- | --- | --- |
+| `HttpClient`, of `effect/http` | `FetchHttpClient.layer` | [`NodeHttpClient.layerUndici`](/reference/transport/http/#another-client) |
+| `WebSocketConstructor`, of `effect/socket` | `Socket.layerWebSocketConstructorGlobal` | [`NodeWS.layerWebSocketConstructor`](/reference/transport/web-socket/#on-node-with-the-ws-package) |
+
+The [Transports guide](/guides/transports/) explains how to choose one.
 
 ## The layer of a chain
 
@@ -79,7 +85,7 @@ Sends one call and returns its `result` as the node sent it, undecoded. Every
 [method](/rpc/method/) is written against this service, which is why a definition works
 over every transport.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -104,7 +110,7 @@ Call it directly only for a method you have no definition for and do not want to
 Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
 does not provide it, so a program that subscribes does not compile against HTTP alone.
 
-```ts {5-6}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -133,7 +139,7 @@ The same subscription, said each time the node takes it: when it answers `eth_su
 the connection that is open, then on each connection that replaces it. Use it when you read
 the node besides listening to it.
 
-```ts {14-20}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -208,8 +214,8 @@ at once, and each part of the program says which chain it is on.
 | --- | --- | --- |
 | [`Transport.Retries`](/reference/transport/retries/) | reference | Which failed requests are sent again, and after which pauses. A read is. What sends or signs never is, to the same node. |
 | [`Transport.Timeout`](/reference/transport/retries/#timeout) | reference | How long a node has to answer the requests it is provided to. For every request of a node, give [`timeout`](/reference/transport/http/#less-time-or-more) to its transport. |
-| [`Transport.isTransient`](/reference/transport/retries/#istransient) | function | Whether the same request may be answered in a moment: the default `when` of `Transport.Retries`. |
-| [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | function | Whether another node may answer: the default `when` of `Transport.fallback` and `Transport.weighted`. |
+| [`Transport.isTransient`](/reference/transport/retries/#istransient) | function | Whether the same request may be answered in a moment: the default `while` of `Transport.Retries`. |
+| [`Transport.isNodeFailure`](/reference/transport/fallback/#isnodefailure) | function | Whether another node may answer: the default `while` of `Transport.fallback` and `Transport.weighted`. |
 
 ## Types
 
@@ -223,14 +229,13 @@ at once, and each part of the program says which chain it is on.
 | `Transport.ProvidesSome` | what a transport made of several provides, of the list of its members: `Subscriptions` when one of them pushes |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Request` | a request as a merged transport sees it: `{ method, params }` |
-| `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.custom`](/reference/transport/fallback/#custom) is given |
+| `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.routed`](/reference/transport/fallback/#routed) is given |
 | `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) and `Transport.wrapSubscriptions` give: a function of a chain, alone or with its transport, that gives the chain with its transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs. It is no `Transport.Connector` |
 | `Transport.Self` | what the `request` of a wrap and the `subscribe` of a wrap of subscriptions [are told](/reference/transport/wrap/#self): `{ chain, transport, model }` |
-| `Transport.When` | whether a failure is worth asking again, of another member or of the same node: `(error: Transport.Error) => boolean` |
-| `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `when` and `cooldown` |
+| `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `while` and `cooldown` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
-| `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) and `Transport.httpFromEnv` |
-| `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional), `Transport.webSocketFromEnv` and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |
+| `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) and of `Transport.httpFromEnv` |
+| `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional) and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |
 | `Transport.Opened` | a subscription as the node holds it on one connection: the `id` it answered `eth_subscribe` with, and the `items` it pushes under it. What [`opened`](#opened) emits. |
 | `Transport.PushConnection` | what [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/#connection) takes: `request`, `items`, `scope`, and `connections` and `isLive` for a transport that reconnects |
 | `Transport.PushedItem` | an item a node pushed, under the id of its subscription: `{ subscription, result }` |
@@ -251,5 +256,5 @@ at once, and each part of the program says which chain it is on.
 - **A read that fails is asked again, and what sends is not.** The guide has the table: see
   [when a node fails](/guides/transports/#when-a-node-fails).
 
-[Custom transports](/guides/custom-transports/) shows how to write a layer that provides these
-services, and [`Transport.fromLayer`](/reference/transport/from-layer/) gives it to a chain.
+[`Transport.fromLayer`](/reference/transport/from-layer/) takes a layer of yours that provides these
+services, and [`Transport.wrap`](/reference/transport/wrap/) changes the requests of another transport.

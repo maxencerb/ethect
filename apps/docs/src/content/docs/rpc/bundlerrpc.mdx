@@ -7,7 +7,7 @@ What an ERC-4337 bundler serves ([ERC-7769](https://eips.ethereum.org/EIPS/eip-7
 methods that open bundlers add. To send from a smart account you need none of them: see the
 [guide](/guides/smart-accounts/).
 
-```ts {8,11}
+```ts
 import { Effect } from "effect";
 import type { Hash } from "@ethect/core";
 import { Bundler } from "@ethect/core/erc4337";
@@ -46,7 +46,7 @@ The types are those of [`UserOperation`](/rpc/types/user-operation/).
 Gives a signed operation to the bundler, and returns its hash. The bundler checks it first: an
 operation that would be refused in a block is refused here.
 
-```ts {6}
+```ts
 import type { Address } from "@ethect/core";
 import { Bundler } from "@ethect/core/erc4337";
 import { BundlerRpc, type UserOperation } from "@ethect/core/rpc";
@@ -108,7 +108,7 @@ The entry points the bundler sends operations to, the one it prefers first.
 
 Where Alto, the bundler of Pimlico, has an operation. No standard has this method.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import type { Hash } from "@ethect/core";
 import { Bundler } from "@ethect/core/erc4337";
@@ -143,7 +143,7 @@ const sentIn = (hash: Hash.Hash) =>
 
 The fees that Alto takes now. No standard has this method.
 
-```ts {4}
+```ts
 import { Bundler } from "@ethect/core/erc4337";
 import { BundlerRpc } from "@ethect/core/rpc";
 
@@ -183,5 +183,5 @@ operation answers with an `RpcError`:
 | -32602 | `InvalidParams` | anything else: often the fees or a gas limit |
 
 Bundlers differ in the code they give for one problem.
-[`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) reads the code and the words of
+[`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/) reads the code and the words of
 the message, and has one reason for each problem.

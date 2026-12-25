@@ -18,8 +18,8 @@
  *     nobody has it                      for 2 minutes                       silence.ts   → lost
  *   its nonce is taken
  *     its signer sent others at it       eth_getTransactionByHash of each: the one in a block took it
- *     none, or none of those             at 2 heads in a row, and for 10 seconds: by what?
- *                                                                                    replaced.ts
+ *     none, or none of those             at 2 heads in a row, and for 10 seconds, or at once when it
+ *                                        was taken in a final block: by what?           replaced.ts
  *     the same call, other fees          it was sped up: the new hash is followed
  *     another call                       it is followed too. As deep as asked          → dropped
  *     not found, or not known to be      → lost
@@ -44,7 +44,7 @@ import type { TxDropped, TxLost } from "../errors.ts";
 import type { Depth } from "./depth.ts";
 import { type Content, type Known, knownOf, type Sent, sentBy } from "./known.ts";
 import * as Receipts from "./receipts.ts";
-import { takerOf } from "./replaced.ts";
+import { isTakenForGood, takerOf } from "./replaced.ts";
 import { once } from "./shared.ts";
 import { isSure, seen, type Sign, TAKEN, UNREAD } from "./signs.ts";
 import { unheard, unmined } from "./silence.ts";
@@ -257,7 +257,10 @@ const outrun = Effect.fnUntraced(function* (
   }
   // What took it was looked for, and says nothing sure: only its receipt says more.
   if (tx.lost?.reason._tag === "NonceTaken") return { ...absent, lost: tx.lost };
-  const isTaken = isSure(taken, waited, TAKEN);
+  // One that this wait saw free was taken since: no final block has it yet.
+  const isTaken =
+    isSure(taken, waited, TAKEN) ||
+    (tx.taken === undefined && since === undefined && (yield* isTakenForGood(sent, head)));
   const told = isTaken || tx.unread?.inBlock ? yield* knownOf(hash) : undefined;
   if (told?.block !== undefined) return yield* withoutReceipt(tx, told.block, look);
   if (!isTaken) return { ...absent, unread: tx.unread };

@@ -18,16 +18,18 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
-import type * as Address from "../primitives/Address.ts";
+import { merge } from "../internal/merge.ts";
+import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
-import { value as sending } from "../tx/options.ts";
+import { limited, timedOut } from "../tx/limited.ts";
+import { Options, value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { wait as waitFor } from "../tx/wait.ts";
+import { waitedFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
 import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
@@ -115,23 +117,26 @@ export const erc20 = (
   bridgeERC20To(token, remoteToken, to, amount, gas, data).at(chain.opStack.l1StandardBridge);
 
 /**
- * The transactions of `chain` that a receipt of the L1 creates, those of ERC-20 tokens included.
- * They are the `Tx.Transactions` of the L2: `Deposit.wait` waits for them, and `Tx.toJson`
- * stores them. A receipt with no deposit to `chain` gives no hash, and the wait for none fails:
- * a transaction that deposited nothing looks like this.
+ * The transactions of `chain` that logs of the L1 create, those of ERC-20 tokens included: the logs
+ * of a receipt, or of several, as a list of calls gives. They are the `Tx.Transactions` of the L2:
+ * `Deposit.wait` waits for them, and `Tx.toJson` stores them. Logs with no deposit to `chain` give
+ * no hash, and the wait for none fails: a transaction that deposited nothing looks like this.
  *
  * ```text
  * service   none
  * RPC       none: the hashes are computed from the logs
  * ```
  */
-export const of = (chain: Chain.OpStack, receipt: Receipt.Receipt): Tx.Transactions => {
-  const deposits = transactions(chain, receipt);
+export const of = (
+  chain: Chain.OpStack,
+  from: { readonly logs: Receipt.Receipt["logs"] },
+): Tx.Transactions => {
+  const deposits = transactions(chain, from);
   return {
     _tag: "Transactions",
     hashes: deposits.map(({ hash }) => hash),
     // on the L2 a deposit of a contract comes from another address than the contract's
-    from: deposits[0]?.from ?? receipt.from,
+    from: deposits[0]?.from ?? Address.zero,
     chainId: chain.id,
   };
 };
@@ -177,7 +182,7 @@ const failedIn = ({ logs }: Receipt.Receipt) =>
 
 /** Whether a message was run again since it failed, and succeeded. */
 const wentThrough = (messageHash: Hash.Hash) =>
-  Fn.encode(successfulMessages(messageHash)).pipe(
+  Fn.encodeCall(successfulMessages(messageHash)).pipe(
     // a hash that came from a log is one that can be written
     Effect.orDie,
     Effect.flatMap((input) => ask(ethCall({ to: L2_MESSENGER, input }, "latest"))),
@@ -197,11 +202,11 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
  * The transport is the one of the L2: `Transport.on(base)`.
  *
- * It is `Tx.wait` without `Tx.Dropped` and `Tx.Lost`. A deposit is in a block of the L1: the L2
- * has to include it, however long its node says nothing of the hash. That holds as long as the
- * block does. If the L1 replaces it, the hash is another one and this waits for ever: ask for 5
- * confirmations of the deposit first. The L2 takes the blocks of the L1 later than that, so no time
- * is lost.
+ * It is `Tx.wait` without `Tx.Dropped`, and with `Tx.Lost` only once a `timeout` is over. A deposit
+ * is in a block of the L1: the L2 has to include it, however long its node says nothing of the hash.
+ * That holds as long as the block does. If the L1 replaces it, the hash is another one and this waits
+ * for ever: ask for 5 confirmations of the deposit first. The L2 takes the blocks of the L1 later
+ * than that, so no time is lost.
  *
  * It fails when the deposit did not do what it was for:
  *
@@ -229,18 +234,27 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
   | Tx.Reverted<InstanceType<Errors[number]>>
   | DepositMissing
   | DepositUndelivered
+  | Tx.Lost
+  | Tx.Unsupported
   | Transport.UnknownChain
   | Transport.Error,
   Transport.Transport
-> =>
-  deposits.hashes.length === 0
-    ? Effect.fail(new DepositMissing({ chainId: deposits.chainId }))
-    : waitFor(deposits, options).pipe(
-        Effect.tap(delivered),
-        Effect.catchTag(["TxDropped", "TxLost"], () =>
-          Effect.suspend(() => wait(deposits, options)),
-        ),
-      );
+> => {
+  if (deposits.hashes.length === 0) {
+    return Effect.fail(new DepositMissing({ chainId: deposits.chainId }));
+  }
+  return Effect.flatMap(Options, ({ confirmations, timeout }) => {
+    const asked: Tx.WaitOptions<Errors> = merge({ confirmations, timeout }, options);
+    // one limit for all of them: each starts again when nobody knows of the deposit
+    const waiting: Effect.Effect<any, any, any> = waitedFor(deposits, asked).pipe(
+      Effect.tap(delivered),
+      Effect.catchTag(["TxDropped", "TxLost"], () => Effect.suspend(() => waiting)),
+    );
+    return limited(waiting, asked.timeout, ({ receipts }) =>
+      Effect.fail(timedOut({ left: deposits, receipts })),
+    );
+  });
+};
 
 /**
  * The call that runs again the message of a deposit that failed on the L2, for the L2: the
@@ -248,8 +262,9 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
  * Anyone can send it, and what it gives goes to who the deposit was for.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
- * what the deposit bought. With too little, the messenger succeeds and the message fails again,
- * so that no estimate finds it. {@link wait} says whether it worked.
+ * what the deposit bought, up to the most a transaction may have, 2^24. With too little, the
+ * messenger succeeds and the message fails again, so that no estimate finds it. {@link wait} says
+ * whether it worked.
  *
  * ```text
  * service   Transport, of the L2

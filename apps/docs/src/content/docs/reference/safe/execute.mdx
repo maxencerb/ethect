@@ -10,7 +10,7 @@ account pays the gas.
 
 ## Usage
 
-```ts {11,13}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -27,15 +27,23 @@ const next = (safe: Address.Address) =>
   });
 ```
 
-A transaction made elsewhere may have a `safeTxGas`. Its calls can then fail while the transaction that
-runs them succeeds: `Tx.wait` gives its receipt, and `Safe.status` says `Failed`.
+**A receipt is no proof that the calls were made.** A transaction made elsewhere may have a `safeTxGas`
+or a [refund](/reference/safe/waiting/#saferefund). When its calls fail, the transaction that runs them
+succeeds all the same: `Tx.wait` gives a receipt that says `success`, and `Safe.status` says `Failed`.
+
+`Safe.execute` tries such a transaction with an `eth_call`, with the gas limit it goes out with. When
+the calls would fail now, nothing is sent and the nonce is not used. They can still fail when the state
+changes before the block, so ask `Safe.status`.
+
+**The refusal is of now.** A vault opens tomorrow, a deposit arrives in the next block: keep the
+transaction, and call `Safe.execute` again.
 
 ### With gas and fees of your own
 
 It sends through [`Tx.submit`](/reference/tx/submit/), so the [options](/reference/tx/options/) piped
 after it are for the transaction that is sent.
 
-```ts {5-7}
+```ts
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
@@ -83,7 +91,7 @@ enough.
 transactions of others would approve them unseen. Without `approve: true`, a transaction that lacks a
 signature is not sent, and the message says how many it has.
 
-```ts {5}
+```ts
 import { Safe } from "@ethect/core/safe";
 
 // This owner read it, and gives the last signature by sending it.
@@ -97,6 +105,12 @@ const agreeAndPay = (transaction: Safe.Transaction) =>
 - **A revert names the call that fails inside.** `call` is its place among the `calls`, and `reason`
   what it reverted with. The errors of the contracts are not known here, so a custom error is a
   `RevertUnknown`: read its `data` with [`Err.decode`](/reference/err/decode/).
+- **Calls that fail are not sent**, also when the transaction around them would succeed.
+- **The gas limit is raised when the calls need more.** A node estimates what the transaction around them
+  needs. When its calls run out of gas with that, half as much again is tried, up to 2^24 or the gas of a
+  block. A limit set with `Tx.fields` is tried, and never changed.
+- **A Safe of several owners that sends it proposes it.** It runs another day, so it is not refused for
+  what it would do today. Nothing tries it again when that Safe runs it: ask `Safe.status`.
 - **An execution that reverts uses nothing up.** The nonce is still free, and it can be tried again.
 
 ## Errors
@@ -108,7 +122,9 @@ const agreeAndPay = (transaction: Safe.Transaction) =>
 | `SafeError` | `NoMultiSend` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
 | `SafeError` | `Nonce` | the nonce is used, or a transaction before this one has to run first |
 | `SafeError` | `Mismatch` | the hash, or the calls, are not those of the fields |
-| `TxReverted` | | a call inside reverts |
+| `TxReverted` | | a call inside reverts, now |
+| `SignerError` | `InsufficientFunds` | the Safe has less ether than its calls send to others. The message says how much it holds |
+| `TxUnsupported` | `Gas` | the calls run out of gas: with the limit that was set, with the most a transaction may ask for, or from a contract, whose gas is not set here. Nothing was sent |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
 | `TxLost` | `Unanswered` | the wallet of who pays did not say whether it sent it. `Safe.status(transaction)` says whether the Safe ran it |
 | `SignerRejected`, `SignerError` | | as for [any submit](/reference/tx/submit/) |
@@ -123,6 +139,14 @@ const agreeAndPay = (transaction: Safe.Transaction) =>
     <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe, now</Request>
     <Case when="there are fewer signatures than the threshold">
       <Request to="node" method="eth_call">`approvedHashes`, for each owner who did not sign</Request>
+    </Case>
+    <Case when="it has a `safeTxGas` or a refund">
+      <Request to="node" method="eth_estimateGas">`execTransaction(…)`, when the gas is not set</Request>
+      <Request to="node" method="eth_call">the same with that gas: `false` when its calls would fail inside</Request>
+    </Case>
+    <Case when="they fail with that gas">
+      <Request to="node" method="eth_call" fails="`TxReverted`">the same with no limit: `false` when more gas does not help</Request>
+      <Request to="node" method="eth_call" fails="`TxUnsupported`">with half as much gas again each time, until they run</Request>
     </Case>
     <Request to="signer" label="who pays" method="Sender.submit" gives="a `Tx.Pending`">`execTransaction(…)`, with the signatures sorted by owner</Request>
     <Case when="it would revert">

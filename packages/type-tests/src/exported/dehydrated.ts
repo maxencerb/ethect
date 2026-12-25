@@ -56,14 +56,14 @@ export const takeByHand = (sent: Effect.Success<ReturnType<typeof sendByHand>>) 
   Effect.gen(function* () {
     const erc20 = Token(sent.token);
     const tickers = yield* Call.cacheOf(Token.symbol);
-    yield* Cache.set(tickers, yield* Call.keyOf(erc20.symbol()), sent.ticker);
+    yield* Cache.set(tickers, yield* Call.cacheKey(erc20.symbol()), sent.ticker);
     const decimals = yield* Call.cacheOf(Token.decimals);
-    yield* Cache.set(decimals, yield* Call.keyOf(erc20.decimals()), sent.units);
+    yield* Cache.set(decimals, yield* Call.cacheKey(erc20.decimals()), sent.units);
     // The minute of the rule starts again here: when the server read it is lost.
     const allowances = yield* Call.cacheOf(Token.allowance);
     yield* Cache.set(
       allowances,
-      yield* Call.keyOf(erc20.allowance(me, sent.spender)),
+      yield* Call.cacheKey(erc20.allowance(me, sent.spender)),
       BigInt(sent.spendable),
     );
   });

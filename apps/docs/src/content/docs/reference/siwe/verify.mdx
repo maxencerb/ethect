@@ -10,21 +10,20 @@ is used up.
 
 ## Usage
 
-```ts {15}
+```ts
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
 
-const Server = Layer.merge(
-  Siwe.noncesInMemory(),
-  Transport.layer(mainnet),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Server = Layer.merge(Siwe.Nonces.memory(), Transport.layer(mainnet)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const accountOf = (body: unknown) =>
   Effect.gen(function* () {
-    const signed = yield* Schema.decodeUnknownEffect(Siwe.signedSchema)(body);
+    const signed = yield* Schema.decodeUnknownEffect(Siwe.Signed)(body);
     const message = yield* Siwe.verify(signed, { domain: "app.example.com" });
     return message.address;
   });
@@ -37,7 +36,7 @@ Build `Server` once, for the life of the server: the nonces are kept in it. The
 
 Every refusal is a `SiweRefused` with the rule as its `reason`.
 
-```ts {6-13}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -59,7 +58,7 @@ const outcome = (signed: Siwe.Signed) =>
 A signed-in user can be asked to sign again, before something that matters. Expect the account
 of the session, and the sentence they had to read.
 
-```ts {12-13}
+```ts
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -82,7 +81,7 @@ can hold anything else.
 
 A [ReCap](/reference/siwe/recap/) adds its own sentences to the statement. Expect them as well:
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
@@ -96,12 +95,37 @@ const verify = (signed: Siwe.Signed, recap: Recap.Recap) =>
   });
 ```
 
+### Several hosts
+
+Look up the host of `Origin` in your own list, and expect that one host:
+
+```ts
+import { Siwe } from "@ethect/core/siwe";
+
+const hosts = ["app.example.com", "www.example.com"];
+
+const verify = (request: Request, signed: Siwe.Signed) => {
+  const origin = request.headers.get("origin");
+  const domain = hosts.find((host) => origin === `https://${host}`);
+  // Nothing to expect: it is no site of yours.
+  return domain === undefined ? undefined : Siwe.verify(signed, { domain });
+};
+```
+
+**List only the hosts you trust as much as this one.** A program can write any `Origin`, so what is signed on
+one host of the list signs in to all of them. A preview, or `localhost`, has a server and a list of its own.
+
+### Several chains
+
+Expect one `chainId`, whatever chain the user is on. Or keep `chainId` beside `address` in every session, and
+compare both: at the same address, a contract of another chain can be somebody else's.
+
 ## Returns
 
 `Effect<Siwe.Message, Siwe.Malformed | Siwe.Refused | Siwe.NoncesError | Transport.Error, Siwe.Nonces | Transport.Transport>`
 
-The [message](/reference/siwe/parse/#message). `address` is who signed in, and `chainId` the
-chain of the session.
+The [message](/reference/siwe/parse/#message). `address` is who signed in, in lowercase as every
+address the library gives. `chainId` is the chain of the session.
 
 ## Parameters
 
@@ -113,15 +137,15 @@ The text and its signature, as the browser sent them.
 
 ### Expected
 
-`Siwe.Expected` is what your server expects. `domain` is required. A rule that is left out is
-not checked. A rule that is there and holds `undefined` refuses every message, so an account
+`Siwe.Expected` is what your server expects. `domain` is required, and the scheme is
+`https` unless you say another. Any other rule that is left out is not checked. A rule that is there and holds `undefined` refuses every message, so an account
 missing from a session never means "any account".
 
 | Field | Type | The message has to be |
 | --- | --- | --- |
 | `domain` | `string` | for this host, with its port when it has one |
 | `uri` | `string`, optional | for this URI |
-| `scheme` | `string`, optional | for this scheme. A message without one is for `https` |
+| `scheme` | `string`, optional | for this scheme. Default: `https`, which a message without one is for |
 | `address` | [`Address`](/reference/primitives/address/), optional | of this account |
 | `chainId` | `number`, optional | for this chain |
 | `statement` | `string`, optional | with this statement, the whole of it |
@@ -130,6 +154,31 @@ missing from a session never means "any account".
 Never read it from the request: a sender can put any domain there. It is what stops a signature
 made for another site.
 :::
+
+:::caution[It does not know which browser sent the message]
+Another site can have a visitor's browser send a sign-in of its own, and the visitor is then in
+somebody else's account. Refuse a request whose `Origin` is not your site, as the
+[guide](/guides/sign-in/) does.
+:::
+
+:::caution[An account that is not deployed yet belongs to whoever deploys it]
+Its signature says how to deploy it, and its sender chose that. Most wallets have an address made of their
+first owner, and nobody else can take it. Some accounts can be created by anyone, who then takes them: the
+account of an NFT that is for sale, or one whose factory sets the owner in a second step.
+:::
+
+Do not give such an account what its address was promised, such as a place in a list. A server that wants
+none of them refuses the signature before it verifies it:
+
+```ts
+import type { Siwe } from "@ethect/core/siwe";
+
+// The end of every signature that says how to deploy its account (ERC-6492).
+const isNotDeployed = ({ signature }: Siwe.Signed) =>
+  signature.endsWith("6492".repeat(16));
+```
+
+Some wallets go on writing it once the account is there. They are refused too.
 
 ## Behavior
 
@@ -145,8 +194,13 @@ made for another site.
 - **A contract account is asked on its own chain.** Deployed (ERC-1271) or not yet (ERC-6492).
   When the transport is on another chain than the message, it is refused with `Chain`. See
   [accounts that are contracts](/guides/sign-in/#accounts-that-are-contracts).
+- **A contract that is deployed is asked as it is.** A signature of ERC-6492 holds a call that deploys
+  the account, and its sender chose that call. It runs only when nothing is at the address yet: run
+  first on an account that is there, it could change who owns it for the length of the check.
+- **A deployed account cannot sign in with an owner that is not deployed.** When its owner is a contract
+  too, that contract has to be there: the call that would deploy it does not run. Deploy the owner first.
 - **`issuedAt` is not checked.** It is the clock of the user's device. How long a sign-in may
-  take is the [lifetime of the nonce](/reference/siwe/nonces/#optionslifetime-optional).
+  take is the [lifetime of the nonce](/reference/siwe/nonces/#optionstimetolive-optional).
 - **The time is the `Clock` of Effect.** A test moves it with `TestClock`.
 - **What is checked is the text that came**, byte for byte, and never one written again.
 
@@ -172,7 +226,7 @@ it.
 | `Chain` | it is for another chain than `chainId`. Or no key signed it, and your node is on another chain than the message, so a contract cannot be asked |
 | `NotYetValid` | the time is before its `notBefore` |
 | `Expired` | the time is at its `expirationTime`, or past it |
-| `Signature` | the account did not sign this text |
+| `Signature` | the key of the account did not sign this text, and no contract at the address says it did |
 | `Nonce` | the nonce was used already, is too old, or was never given |
 
 ## Errors
@@ -199,8 +253,10 @@ The last two say nothing about the user: answer 500 or 503, and let them try aga
   <Case when="it is the account">no request</Case>
   <Case when="it is not">
     <Request to="node" method="eth_chainId">once per transport, and only when it was given for no chain</Request>
-    <Request to="node" method="eth_call">the validator of ERC-6492: does this contract say yes?</Request>
-    <Case when="no" fails="`SiweRefused`" />
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account</Request>
+    <Request to="node" method="eth_call">the account itself when it is there, else the validator of ERC-6492: is this signature its own?</Request>
+    <Request to="node" method="eth_call">only when the account itself was asked, and the node answered with an error that is no revert: did the account crash, or is it the node?</Request>
+    <Case when="no, or the account crashes" fails="`SiweRefused`" />
   </Case>
   <Request to="other" label="Siwe.Nonces" method="take(nonce)" gives="the message">whether it was there, and it is no longer</Request>
 </Requests>

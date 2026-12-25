@@ -3,7 +3,6 @@ import { Cause, Effect, Equal, Exit, HashSet, Option, Result, Schema } from "eff
 import { encodeErrorResult } from "viem";
 import {
   Abi,
-  AbiError,
   type Address,
   Call,
   Contract,
@@ -143,6 +142,33 @@ describe("a read that fails says which read it was", () => {
     }),
   );
 
+  it.effect("the words of a contract are cut inside a `Tx.Reverted`, and whole in its reason", () =>
+    Effect.sync(() => {
+      const long = "no ".repeat(400);
+      const reason = new Revert.Reason({ message: long });
+      const short = `${long.slice(0, 1033)}…`;
+      const reverted = new Tx.Reverted({ reason, receipts: [] });
+      assert.strictEqual(reverted.message, `A call reverted: ${short}`);
+      assert.strictEqual(reverted.reason.message, long);
+      // a custom error with a field of that name, and a node that repeats the words
+      const Refused = Err.make("Refused", { message: Abi.string });
+      const refused = new Tx.Reverted({ reason: new Refused({ message: long }), receipts: [] });
+      assert.strictEqual(refused.message, `A call reverted: ${short}`);
+      const cause = RpcError.fromWire({ code: 3, message: long });
+      const repeated = new Tx.Reverted({
+        reason: new Revert.Unknown({ selector: "0x", data: "0x" }),
+        receipts: [],
+        cause,
+      });
+      assert.isBelow(repeated.message.length, 1200);
+      assert.strictEqual(repeated.cause, cause);
+      // several fields are cut one by one, each as it was
+      const Two = Err.make("Two", { a: Abi.string, b: Abi.string });
+      const two = new Tx.Reverted({ reason: new Two({ a: long, b: "end" }), receipts: [] });
+      assert.match(two.message, /…, b: "end"\)$/);
+    }),
+  );
+
   it.effect("a long argument is cut in the message", () =>
     Effect.gen(function* () {
       const Oracle = Contract.make({
@@ -242,14 +268,13 @@ describe("Call.callOf", () => {
 
   it.effect("also when it is an AbiError: it takes the name of no read", () =>
     Effect.gen(function* () {
-      const mine = new AbiError.AbiError({ message: "not listed" });
+      const mine = new Abi.Error({ message: "not listed" });
       const { stack } = mine;
       const Listed = Abi.address.pipe(
         Abi.mapOrFail({
-          decode: (_address: Address.Address): Result.Result<string, AbiError.AbiError> =>
+          decode: (_address: Address.Address): Result.Result<string, Abi.Error> =>
             Result.fail(mine),
-          encode: (_name: string): Result.Result<Address.Address, AbiError.AbiError> =>
-            Result.fail(mine),
+          encode: (_name: string): Result.Result<Address.Address, Abi.Error> => Result.fail(mine),
         }),
       );
       const definition = { outputs: Listed } as const;
@@ -337,9 +362,7 @@ describe("what the read adds to a failure", () => {
         Effect.flip(silent.provide(Erc20(TOKEN).symbol())),
       );
       assert.isTrue(Equal.equals(answers[0], answers[1]));
-      assert.isTrue(
-        Equal.equals(answers[0], new AbiError.AbiError({ message: answers[0]!.message })),
-      );
+      assert.isTrue(Equal.equals(answers[0], new Abi.Error({ message: answers[0]!.message })));
     }),
   );
 

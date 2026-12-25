@@ -1,8 +1,8 @@
 import { assert, vi } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Redis } from "effect/persistence/Redis";
 import { TestClock } from "effect/testing";
+import { FetchHttpClient } from "effect/http";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Address, Connection, Signer, Transport, Wallets } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
@@ -23,11 +23,13 @@ const location = { host: "app.example.com", origin: "https://app.example.com" };
 // --- `server.ts`, `nonce.ts`, `session.ts` and `account.ts` ------------------------------------
 
 /** The server of the page. It has one node: the anvil of the harness stands for mainnet. */
-const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
+const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.Nonces.memory()) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
-    const Server = Layer.merge(nonces, Transport.layer(local.pipe(Transport.http(httpUrl))));
-    const runtime = ManagedRuntime.make(Layer.provide(Server, FetchHttpClient.layer));
+    const Server = Layer.merge(nonces, Transport.layer(local.pipe(Transport.http(httpUrl)))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
+    const runtime = ManagedRuntime.make(Server);
     yield* Effect.addFinalizer(() => runtime.disposeEffect);
 
     const site = new URL("https://app.example.com"); // its `SITE_URL`
@@ -73,7 +75,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
           return yield* refuse(403, `This server is for ${site.origin}`);
         }
         const body = yield* Effect.tryPromise(() => request.json());
-        const signed = yield* Schema.decodeUnknownEffect(Siwe.signedSchema)(body);
+        const signed = yield* Schema.decodeUnknownEffect(Siwe.Signed)(body);
         const { address } = yield* Siwe.verify(signed, { domain: site.host });
         return Response.json(
           { address: Address.checksum(address) },
@@ -194,9 +196,7 @@ const button = (app: Ethect, server: Server) =>
     /** Whether the wallet is on another account than the one signed in. */
     const moved = Effect.promise(async () => {
       const wallet = await app.runtime.runPromise(Connection.get);
-      return (
-        wallet.status === "connected" && Address.checksum(wallet.accounts[0]) !== user!.address
-      );
+      return wallet._tag === "Connected" && Address.checksum(wallet.accounts[0]) !== user!.address;
     });
     /** Whose session the component shows: nobody's when the label is "Sign in". */
     const shown = Effect.map(moved, (moved) => (moved ? null : user!.address));
@@ -220,7 +220,7 @@ const onPick = (
     return yield* askOf(server)("POST", "/api/session", signed);
   });
 
-/** A page with one wallet, connected when `connected` says so. */
+/** A page with one wallet, connected when `Connected` says so. */
 const page = (options: Partial<TestWallet.Options> = {}, connected = true) =>
   Effect.gen(function* () {
     const testWallet = yield* TestWallet.make({ accounts: [aliceKey.address], ...options });
@@ -369,7 +369,7 @@ anvil("guides/sign-in", (it) => {
         assert.deepStrictEqual(exit, Exit.succeed({ address: alice }));
         assert.strictEqual(server.accountOf(server.cookies()), aliceKey.address);
         const state = yield* Effect.promise(() => app.runtime.runPromise(Connection.get));
-        assert.strictEqual(state.status, "connected");
+        assert.strictEqual(state._tag, "Connected");
         assert.deepStrictEqual(someone.prompts, prompts);
       }
     }),
@@ -379,13 +379,13 @@ anvil("guides/sign-in", (it) => {
     Effect.gen(function* () {
       const server = yield* serverOf();
       const { app, testWallet } = yield* page();
-      const states = app.useConnection({ status: "disconnected" });
+      const states = app.useConnection({ _tag: "Disconnected" });
       const on = (account: Address.Address) =>
         Effect.andThen(
           testWallet.setAccounts([account]),
           eventually(() => {
             const state = states.renders.at(-1)!;
-            return state.status === "connected" && state.accounts[0] === account;
+            return state._tag === "Connected" && state.accounts[0] === account;
           }),
         );
       const tab = yield* button(app, server);
@@ -501,7 +501,7 @@ anvil("guides/sign-in", (it) => {
         );
         assert.strictEqual(elsewhere._tag, "SiweMalformed");
         assert.include(elsewhere.message, "chain 5");
-      }).pipe(Effect.provide(Layer.merge(Nodes, Siwe.noncesInMemory())));
+      }).pipe(Effect.provide(Layer.merge(Nodes, Siwe.Nonces.memory())));
     }),
   );
 

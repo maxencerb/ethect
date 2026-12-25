@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { ensUniversalResolver, multicall3 } from "./deployments.ts";
 
-/** Sepolia, the testnet of Ethereum. */
+/**
+ * Sepolia, the testnet of Ethereum.
+ *
+ * Given no transport, it is read at a public node: `11155111.rpc.thirdweb.com`.
+ */
 export const sepolia: Chain.Chain = Chain.make({
   id: 11_155_111,
   name: "Sepolia",

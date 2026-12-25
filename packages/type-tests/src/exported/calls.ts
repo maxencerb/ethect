@@ -32,7 +32,7 @@ export const supplied = {
 };
 export const paid = { to: VAULT, data: wrap(), value: 1n };
 export const raw = { to: VAULT, data, value: 1n };
-export const encoded = Fn.encode(deposit(100n, user));
+export const encoded = Fn.encodeCall(deposit(100n, user));
 
 // the same through the contract
 export const vaultRead = { to: VAULT, data: Vault.balanceOf(user) };

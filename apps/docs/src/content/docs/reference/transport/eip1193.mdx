@@ -19,7 +19,7 @@ documents them: they send the same requests.
 
 ## Usage
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -41,9 +41,9 @@ The layer needs nothing from the platform: the provider is the connection.
 ### As the transport of a chain
 
 Pipe a chain into `Transport.eip1193(provider)`, as into any transport. The wallet is asked
-`eth_chainId` once, with the first request, and one on another chain fails every request.
+`eth_chainId` with every request, and while it is on another chain each read fails.
 
-```ts {9-11}
+```ts
 import { Effect } from "effect";
 import { Address, type Eip1193, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -61,22 +61,43 @@ const supply = Erc20(USDC)
   .pipe(
     Effect.provide(ThroughWallet),
     // the wallet is on another chain
-    Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.catchReason("TransportError", "WrongChain", () =>
       Effect.succeed(undefined),
     ),
   );
 ```
 
-The check is made once. A user who changes chain afterwards is not noticed by this
-transport: an app that follows the wallet uses
-[`Signer.connected`](/reference/signer/connected/) and its own node instead.
+A user changes chain with no word, so an answer is given once the wallet said its chain:
+
+| Request | The wallet is asked its chain |
+| --- | --- |
+| a read | beside it. The answer waits for that, and so does a revert |
+| a read whose answer is [kept](/reference/call/caching/) | beside it, and once more after the answer |
+| `eth_sendTransaction`, a signature | before it |
+| `wallet_…`, `eth_accounts`, `eth_requestAccounts` | no: they pass wherever the wallet is, `wallet_switchEthereumChain` first |
+| what it pushes | with each item. The subscription ends when the wallet is elsewhere |
+
+Wallets answer `eth_chainId` themselves, so no node is asked.
+
+- **What is left.** A read that is not kept can be of another chain when the wallet moves after it
+  said its chain. For one that is kept, the wallet has to leave and come back while it answers.
+- **A wallet that refuses to say its chain is believed.** Its answers are given, and never kept.
+- **The wallet moved back is used again**, with the next request.
+- **A send moves the wallet.** With [`Signer.wallet`](/reference/signer/wallet/#a-wallet-on-another-chain)
+  over the same provider, `Tx.send` asks the wallet to switch, as `onWrongChain` says. The reads
+  after it are on the right chain.
+- **A wallet that waits for its user may hold its reads.** Some answer one request at a time: a read
+  made while a prompt is open then fails after the
+  [`Timeout`](/reference/transport/retries/#timeout). Read through a node of your own to avoid it.
+- **An app that follows the wallet** uses [`Signer.connected`](/reference/signer/connected/)
+  and its own node.
 
 ### Every method, not only the wallet's
 
 A wallet forwards the calls it does not answer itself to its node, so the
 [`Eth`](/rpc/eth/) methods work over the same transport.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth, Wallet } from "@ethect/core/rpc";
@@ -97,7 +118,7 @@ const program = Effect.gen(function* () {
 [`MockProvider`](/reference/testing/mock-provider/) is an EIP-1193 provider that answers from
 handlers, so the same transport runs a program without a wallet.
 
-```ts {6-8,10}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -115,7 +136,7 @@ const chainId = Eth.chainId().pipe(Effect.provide(Eip1193.layer(provider)));
 A wallet's requests never show in the Network tab of a browser. Each one is logged at the
 Debug level once it is answered: set the minimum level to `"Debug"` to see them.
 
-```ts {14}
+```ts
 import { Effect, References } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -164,7 +185,7 @@ returns it without the reader. `Transport.layer` gives the reader to the transpo
 
 An object with `request`, `on` and `removeListener`.
 
-```ts {4-9}
+```ts
 import { Eip1193 } from "@ethect/core";
 
 // Any object of this shape is a provider.
@@ -187,6 +208,9 @@ const Injected = Eip1193.layer(provider);
   `UserRejectedRequest`.
 - **Any other rejection is a `TransportError`** with the reason `MalformedResponse`: the
   provider did not answer in JSON-RPC terms.
+- **A read has 30 seconds**, or what [`Transport.Timeout`](/reference/transport/retries/#timeout)
+  says, and then fails with the reason `Timeout`. What may ask a person has no limit: end it with
+  `Effect.timeout`. The prompt stays open in the wallet.
 - **Subscriptions are the `message` events** of type `eth_subscription`. The transport listens
   for as long as its layer lives. A provider that does not serve `eth_subscribe` fails the
   stream with its own error.
@@ -196,14 +220,14 @@ const Injected = Eip1193.layer(provider);
   level nothing is logged. A provider has no URL and its requests carry no key, so the log
   holds nothing secret.
 - **A member of a merged transport is named `eip1193`.** See
-  [`Transport.custom`](/reference/transport/fallback/#custom).
+  [`Transport.routed`](/reference/transport/fallback/#routed).
 - **No reconnection.** The provider owns its connection. Watch
   [`Eip1193.disconnect`](/reference/eip1193/#disconnect) and
   [`Eip1193.connect`](/reference/eip1193/#connect) to know its state.
 - **Events are separate.** Account and chain changes are not part of the transport: they are
   the streams of the [`Eip1193`](/reference/eip1193/) module.
 
-See [Wallets](/guides/wallets/) for a connect flow built on this transport.
+See [Wallets](/rpc/guides/wallets/) for a connect flow built on this transport.
 
 ## Errors
 
@@ -211,4 +235,6 @@ See [Wallets](/guides/wallets/) for a connect flow built on this transport.
 | --- | --- | --- |
 | `RpcError` | the reason of the code | the provider rejected with a JSON-RPC error object |
 | `TransportError` | `MalformedResponse` | the provider rejected with anything else |
+| `TransportError` | `Timeout` | the wallet did not answer a read in time |
+| `TransportError` | `WrongChain` | as the transport of a chain: the wallet is on another one. `actual` says which |
 | `TransportError` | `Unreachable` | a subscription, on a provider whose events cannot be listened to |

@@ -10,7 +10,7 @@ asked of the user. It fails when there is no contract at the address of the firs
 
 ## Usage
 
-```ts title="steps.ts" {11,18-19}
+```ts title="steps.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
@@ -69,7 +69,7 @@ What `batch` gives for several calls, by what the signer says of itself
 `batch: "never"` gives one step per call from any signer. It asks the signer what it can do only
 when the list has a deployment.
 
-```ts {12}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -92,7 +92,7 @@ const rows = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 `batch: "atomic"` fails before any prompt when the signer cannot run the calls as one.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -111,19 +111,19 @@ most: then it has no capability, and plans one step per call (`Atomic` fails wit
 `TxUnsupported`). The ask is not stopped. Its answer is kept, and the next plan has it at
 once.
 
-The wait is `capabilitiesRequestTimeout`, an option of
+The wait is `capabilitiesTimeout`, an option of
 [`Signer.wallet`](/reference/signer/wallet/#parameters) and
 [`Signer.connected`](/reference/signer/connected/). Asked when the wallet connects, while it is
 unlocked, the answer is there before the first plan:
 
-```ts {8-10}
+```ts
 import { Effect, Stream } from "effect";
 import { Connection, Signer } from "@ethect/core";
 
 // What the wallet can do, asked as soon
 // as it connects: kept for the first plan.
 const warm = Connection.changes.pipe(
-  Stream.filter((state) => state.status === "connected"),
+  Stream.filter((state) => state._tag === "Connected"),
   Stream.runForEach(() =>
     Effect.ignore(Signer.capabilities({ chainId: 8453 })),
   ),
@@ -135,8 +135,8 @@ const warm = Connection.changes.pipe(
 `Effect<ReadonlyArray<Tx.Step<E>>, Tx.Unsupported | Tx.NoContract | Signer.Error | Transport.Error, Sender | Transport>`
 
 The steps, in the order of the calls. `E` is the errors the calls declare: a step carries them
-to [`Tx.submit`](/reference/tx/submit/), and [`Err.of(step.calls)`](/reference/err/of/) gives
-them to [`Tx.wait`](/reference/tx/wait/).
+to [`Tx.submit`](/reference/tx/submit/), and its `calls` give them to
+[`Tx.wait`](/reference/tx/wait/#what-a-revert-may-be).
 
 ### Tx.Step
 
@@ -158,9 +158,9 @@ them: the `data` of a call of a function holds that function, `call.data.fn.name
 
 ### calls
 
-- **Type:** `Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
 
-One [call](/reference/call/), or several.
+One [call](/reference/call/), or several. The call of a function that only reads does not compile.
 
 ### options.batch (optional)
 

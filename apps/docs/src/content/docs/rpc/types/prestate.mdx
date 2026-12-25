@@ -6,7 +6,7 @@ description: The result of the prestateTracer. The accounts an execution touched
 The result of the `prestateTracer`: the accounts an execution touched as they were before it
 and, in diff mode, what became of the ones it changed.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Address, Hash } from "@ethect/core";
@@ -55,7 +55,7 @@ directly.
 | `pre` | `Prestate.Prestate` | the accounts the execution changed, as they were before it |
 | `post` | `Prestate.Prestate` | the same accounts after it, with only the fields that changed |
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Address, Hash } from "@ethect/core";

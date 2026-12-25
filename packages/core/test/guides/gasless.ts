@@ -6,11 +6,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import { Effect, Layer, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { base } from "../../src/chains.ts";
 import { fromV06 } from "../../src/erc4337/operation/forms.ts";
 import { Bundler, EntryPoint, type Paymaster } from "../../src/erc4337.ts";
-import { Address, Hex, Transport } from "../../src/index.ts";
+import { Address, Hex } from "../../src/index.ts";
 import { Anvil, Eth, PaymasterRpc } from "../../src/rpc.ts";
 import type { V06 } from "../../src/rpc/shapes/bundler/UserOperation.ts";
 import { AnvilNode, MockProvider, TestBundler, TestPasskey } from "../../src/testing.ts";
@@ -18,17 +17,14 @@ import { Token } from "../contract/definitions.ts";
 import { setup } from "../erc4337/kit.ts";
 import { sponsor } from "../erc4337/sponsor.ts";
 import * as Leased from "../harness/leased.ts";
+import * as Transports from "../harness/transports.ts";
 import { programs } from "../harness/page.ts";
 import { sendNow } from "../tx/kit.ts";
 
 export const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
 const Node = Leased.layer({ args: ["--chain-id", String(base.id)] });
-const Base = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-    Transport.layer(base.pipe(Transport.http(httpUrl))),
-  ),
-).pipe(Layer.provideMerge(Node), Layer.provide(FetchHttpClient.layer));
+const Base = Transports.http(base).pipe(Layer.provideMerge(Node));
 /** An anvil that is Base, a bundler that sends at once, and the passkeys of a person. */
 export const World = Layer.merge(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Base),
@@ -51,7 +47,7 @@ const service = Effect.gen(function* () {
   const { stub, pay } = yield* sponsor({ ...EntryPoint.v06, version: "0.6" });
   const bundler = yield* Bundler.Bundler;
   const joined = ({ paymaster, paymasterData }: Paymaster.Sponsorship) => ({
-    paymasterAndData: Hex.concat(paymaster, paymasterData),
+    paymasterAndData: Hex.concat([paymaster, paymasterData]),
   });
   const payer = MockProvider.make([
     MockProvider.handler(PaymasterRpc.getPaymasterStubData, () => Effect.succeed(joined(stub))),

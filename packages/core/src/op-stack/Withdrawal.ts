@@ -17,8 +17,8 @@
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
 import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
-import { address, bytes } from "../abi/types/hex.ts";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
+import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
@@ -32,7 +32,6 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
-import { TRANSACTION } from "../signer/local/gasMargin.ts";
 import { value as sending } from "../tx/options.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
@@ -40,6 +39,7 @@ import {
   finalizeWithdrawalTransactionExternalProof,
   type ProveError,
 } from "./OptimismPortal.ts";
+import { logsOf } from "./logs.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
@@ -48,17 +48,17 @@ import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
-import type { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
+import { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
 import { status as statusOf } from "./withdrawal/status.ts";
 
 export {
+  // `Proof.Invalid` of `@ethect/core/rpc`, for who only has this import
+  ProofInvalid,
   WithdrawalNoGame as NoGame,
   WithdrawalUndone as Undone,
   WithdrawalUnsupported as Unsupported,
 };
-// `Proof.Invalid` of `@ethect/core/rpc`: the type of `prove` is named without that import
-export type { ProofInvalid };
 export type { Moved, Retry };
 
 /** A withdrawal that was started. */
@@ -224,7 +224,13 @@ const initiateWithdrawal = Fn.payable<[target: _, gasLimit: _, data: _]>()("init
   inputs: [address, uint256, bytes],
 });
 
-const MessagePassed = Ev.make("MessagePassed", {
+/**
+ * The event of the L2 for each withdrawal that is started. `Ev.logs` finds with it those whose hash
+ * was lost, and {@link of} reads them. `sender` is the account that sent ether. For a token, and
+ * for ether over the bridge, it is the messenger of the L2, whoever started it: {@link describe}
+ * says who.
+ */
+export const MessagePassed = Ev.make("MessagePassed", {
   nonce: indexed(uint256),
   sender: indexed(address),
   target: indexed(address),
@@ -305,10 +311,7 @@ export const of: (
   Transport.Transport
 > = Effect.fnUntraced(function* (chain, { logs }) {
   yield* onChain(chain.id, "The withdrawal", "read it");
-  const started = Ev.decode(
-    MessagePassed,
-    logs.filter(({ address }) => address === MESSAGE_PASSER),
-  );
+  const started = Ev.decode(MessagePassed, logsOf(logs, MESSAGE_PASSER));
   return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined
@@ -379,14 +382,17 @@ export const describe: (withdrawal: Withdrawal) => Moved = described;
  *
  * ```text
  * service   Call.Reader, Transport, of the L1
- * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token, 4 with one proof, and 5 to 11
- *           when claims are looked for, 11 being for a withdrawal of months ago on Base
+ * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token; 2 when it can be
+ *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to choose one, and up
+ *           to 12 on Base once the withdrawal is some hours old. One more when several accounts
+ *           proved it, one more when the claim of its proof fell, and two more when the last games
+ *           of the chain are of a type the portal does not trust
  * ```
  */
 export const status: (
   withdrawal: Withdrawal,
   options?: {
-    /** The only account whose proof counts. The list of all that made one is then not read. */
+    /** The only account whose proof counts. The proofs of the others are then not read. */
     readonly submitter?: Address.Address;
   },
 ) => Effect.Effect<
@@ -494,8 +500,7 @@ export const finalize = (
  * RPC       none
  * ```
  */
-export const retry = ({ messenger, data, gas }: Undelivered): Retry =>
-  again(messenger, data, gas, TRANSACTION);
+export const retry = ({ messenger, data, gas }: Undelivered): Retry => again(messenger, data, gas);
 
 /** The type of {@link schema}, under a name: the types built on it stay short. */
 export interface schema extends Schema.Codec<Withdrawal, schema.Encoded> {}

@@ -41,11 +41,14 @@ const setup = (
       data: configure(urls, BigInt(hops), sender, batched),
     });
     yield* Eth.sendTransactionSync({ from: from!, to: resolver, data });
-    return { resolver, names: Ens.layer({ resolver }).pipe(Layer.provide(http.layer)) };
+    return {
+      resolver,
+      names: Ens.layer({ resolver }).pipe(Layer.provide(http.layer)),
+    };
   });
 
 /** The call of a resolver that `Ens.text(name, key)` asks for, which a gateway is given. */
-const textCall = (name: string, key: string) => Fn.encode(Resolver.text(namehash(name), key));
+const textCall = (name: string, key: string) => Fn.encodeCall(Resolver.text(namehash(name), key));
 
 /** A text record as a gateway answers it. */
 const record = (value: string) =>
@@ -94,11 +97,8 @@ anvil("offchain lookups on a node", (it) => {
           headers: undefined,
         },
       );
-      // what the client says of the body, and nothing of the program
-      assert.deepStrictEqual(Object.keys(request!.headers).toSorted(), [
-        "content-length",
-        "content-type",
-      ]);
+      // what the body is, and nothing of the program
+      assert.deepStrictEqual(Object.keys(request!.headers), ["content-type"]);
     }),
   );
 
@@ -286,6 +286,29 @@ anvil("a batch of offchain lookups, answered by the client", (it) => {
     }),
   );
 
+  it.effect("nor is one that is asked too often: the others are asked, and then it says so", () =>
+    Effect.gen(function* () {
+      const both = ["https://busy.test/{sender}/{data}", "https://other.test/{sender}/{data}"];
+      const busy = () => FakeHttp.json({ message: "slow down" }, 429);
+      const answers = FakeHttp.make(({ url }) =>
+        url.startsWith("https://busy.test") ? busy() : record("other"),
+      );
+      const { names } = yield* setup({ urls: both, batched: true }, answers);
+      const found = yield* Effect.provide(Ens.text("name.eth", "url"), names);
+      assert.deepStrictEqual(found, Option.some("other"));
+
+      const refuses = FakeHttp.make(busy);
+      const none = yield* setup({ urls: both, batched: true }, refuses);
+      const error = yield* failure(Ens.text("name.eth", "url"), none.names);
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://other.test/{sender}/{data} answered with HTTP status 429: slow down",
+      );
+      assert.lengthOf(refuses.requests, 2);
+    }),
+  );
+
   it.effect("nor is one that cannot be reached", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(() => Effect.fail("connection refused"));
@@ -294,7 +317,7 @@ anvil("a batch of offchain lookups, answered by the client", (it) => {
       assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://gateway.test/{sender}/{data} gave no answer: it cannot be reached, or it answered with a redirect",
+        "The gateway https://gateway.test/{sender}/{data} gave no answer: it cannot be reached",
       );
     }),
   );

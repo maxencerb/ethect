@@ -18,9 +18,9 @@ import { run, useConnection, useWallets } from "./ethect";
 export function WalletPicker() {
   const wallets = useWallets(); // fills in as wallets announce themselves
   // follows the wallet
-  const connection = useConnection({ status: "disconnected" });
+  const connection = useConnection({ _tag: "Disconnected" });
 
-  if (connection.status === "connected") {
+  if (connection._tag === "Connected") {
     return (
       <p>
         {Address.checksum(connection.accounts[0])} on chain {connection.chainId}{" "}
@@ -31,7 +31,7 @@ export function WalletPicker() {
     );
   }
   // After a reload, until the wallet answers.
-  if (connection.status === "reconnecting") return <p>Connecting…</p>;
+  if (connection._tag === "Reconnecting") return <p>Connecting…</p>;
   return (
     <ul>
       {wallets.map((wallet) => (
@@ -41,7 +41,7 @@ export function WalletPicker() {
               <img src={wallet.icon} alt="" width={20} height={20} />
             )}
             {wallet.name}
-            {connection.status === "connecting" &&
+            {connection._tag === "Connecting" &&
               connection.wallet === wallet.id &&
               "…"}
           </button>
@@ -64,7 +64,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
-  Layer.provide(FetchHttpClient.layer), // how HTTP requests are made
+  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 
@@ -128,12 +128,12 @@ that nothing asks for until the app connects to that wallet.
   later is added when it does. A component that mounts late gets the whole list.
 - **Listing asks the wallets nothing.** No request, no prompt, no permission.
 - **In a wallet's own browser there is nothing to pick.**
-  [It is connected](/guides/inside-a-wallet/) when the page opens.
+  [It is connected](/reference/wallets/#the-wallet-a-page-runs-in) when the page opens.
   The same goes for [an app opened in Safe\{Wallet}](/guides/inside-a-safe/).
 - **A user may have no wallet installed.** [Coinbase's passkey wallet](/guides/coinbase-wallet/)
   needs none: it opens in a popup. List it after the installed ones.
 - **Wallets on a phone can be in the list too.**
-  [WalletConnect](/guides/walletconnect/#in-a-wallet-picker) adds one entry. See
+  [WalletConnect](/walletconnect/guides/picker/) adds one entry. See
   [Every kind of wallet in one list](#every-kind-of-wallet-in-one-list).
 
 ## Connecting
@@ -143,11 +143,11 @@ is asked anything. The state says how it went, so the picker stores nothing.
 
 | The user | The state becomes | `run` resolves with |
 | --- | --- | --- |
-| clicks a wallet | `connecting`, with the `id` of that wallet | nothing yet |
-| approves | `connected`, with the accounts and the chain | a success: that state |
+| clicks a wallet | `Connecting`, with the `id` of that wallet | nothing yet |
+| approves | `Connected`, with the accounts and the chain | a success: that state |
 | refuses | what it was before the click | a failure: `SignerRejected` |
 | cancels, with a button that runs [`Connection.cancel`](/reference/connection/connect/#cancel) | what it was before the click | an interruption |
-| clicks another wallet meanwhile | `connecting`, with the new wallet | an interruption, for the first click |
+| clicks another wallet meanwhile | `Connecting`, with the new wallet | an interruption, for the first click |
 
 `run` never throws, and its promise never rejects: it resolves with an `Exit`, a success or a
 failure. To show a refusal, turn each outcome into a sentence before you run it.
@@ -189,11 +189,11 @@ the state changes, and every component that calls `useConnection` renders again.
 
 | In the wallet, the user | The state becomes |
 | --- | --- |
-| picks another account | `connected`, with that account first in `accounts` |
-| picks another chain | `connected`, with the new `chainId` |
-| removes your site | `disconnected` |
+| picks another account | `Connected`, with that account first in `accounts` |
+| picks another chain | `Connected`, with the new `chainId` |
+| removes your site | `Disconnected` |
 
-- **`connection.accounts[0]` is the account to show.** A `connected` state always has one.
+- **`connection.accounts[0]` is the account to show.** A `Connected` state always has one.
   It is lowercase, as every `Address` in memory: show
   [`Address.checksum`](/reference/primitives/address/#checksum) of it, its EIP-55 form.
 - **`chainId` is where the wallet is.** Your reads still go to your node. A button brings
@@ -209,7 +209,7 @@ the state changes, and every component that calls `useConnection` renders again.
 it connects at once, with no prompt. To have the wallet forget the page, change the second line of
 `App` in `ethect.tsx`:
 
-```ts {9}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -229,7 +229,7 @@ const App = Signer.connected().pipe(
 **Another account** is picked in the wallet, and your page follows. Say so beside the address.
 MetaMask can also open its list of accounts from your page:
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -252,7 +252,7 @@ A phone, a passkey and the Safe around the page are sources of wallets too.
 `ethect.tsx` above, and the picker stays as it is:
 
 <Files>
-```tsx title="setup.tsx" {20-25,31-37}
+```tsx title="setup.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -272,12 +272,12 @@ const metadata = {
 };
 const app = { metadata, chains: [mainnet] } as const;
 
-const Every = Wallets.all(
+const Every = Wallets.all([
   SafeApp.wallets, // the Safe around the page
   Wallets.browser, // the extensions, or the app the page is open in
   CoinbaseWallet.wallets, // a passkey, in a popup
   WalletConnect.wallets, // a phone
-);
+]);
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
@@ -291,8 +291,8 @@ const App = Signer.connected().pipe(
     ),
   ),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(Wallets.storage),
   Layer.provide([
-    Wallets.storage,
     Socket.layerWebSocketConstructorGlobal,
     FetchHttpClient.layer,
   ]),
@@ -325,6 +325,7 @@ export const useConnection = (initial: Connection.State) =>
 ```
 ```tsx title="Asking.tsx"
 import type { ReactNode } from "react";
+import { Option } from "effect";
 import type { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -342,8 +343,12 @@ export function Asking({
   wallet: Wallets.Wallet;
   connecting: boolean;
 }) {
-  const code = useStream(WalletConnect.code, undefined);
-  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+  const code = Option.getOrUndefined(
+    useStream(WalletConnect.code, Option.none()),
+  );
+  const blocked = Option.getOrUndefined(
+    useStream(CoinbaseWallet.blocked, Option.none()),
+  );
 
   // A phone cannot scan its own screen: a link opens the app of a wallet.
   if (code && isPhone) {
@@ -396,7 +401,7 @@ const Passkey = CoinbaseWallet.wallets.pipe(
 ```
 
 **Say what to do while a wallet is asked.** `Asking.tsx`, the second tab, is shown while the state is
-`connecting`, and beside a button that signs. It draws the code for a phone, and "One moment…" until
+`Connecting`, and beside a button that signs. It draws the code for a phone, and "One moment…" until
 there is one. On a phone, which cannot scan its own screen,
 [`WalletConnect.link`](/walletconnect/wallets/#link) opens the app of a wallet. After a blocked popup, it is a
 button that opens it.
@@ -423,7 +428,7 @@ It runs with no account anywhere: a phone, a popup and a Safe that approve by th
 A price or a balance changes with the blocks. `useStream` shows it, with
 [`Block.refresh`](/reference/block/#refresh):
 
-```tsx title="SharePrice.tsx" {9-11,14,17-19}
+```tsx title="SharePrice.tsx"
 import { BigDecimal, Option, Result, Stream } from "effect";
 import { Address, Block, Erc4626 } from "@ethect/core";
 import { useStream } from "./ethect";

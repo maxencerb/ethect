@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Queue, Result } from "effect";
 import { TestClock } from "effect/testing";
+import { Deadline } from "@ethect/core/Eip1193";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
 import { connected, start, store } from "../harness/app.ts";
@@ -150,6 +151,76 @@ describe("a session as a provider", () => {
       assert.instanceOf(error, Error);
     }),
   );
+
+  describe("for a program that gives up", () => {
+    const paying = { method: "eth_sendTransaction", params: [{ from: alice, to: bob }] };
+    const limited = (session: WalletConnect.Session, deadline: number) =>
+      Effect.provideService(requested(session, paying), Deadline, deadline);
+
+    it.effect("tells the phone when it is over, and says so", () =>
+      Effect.gen(function* () {
+        const { published, relay } = tap(yield* memory);
+        const { approval, uri } = yield* (yield* start(relay, yield* store)).connect();
+        const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+        const session = yield* approval;
+        yield* Effect.orDie(wallet.settled);
+        const sending = yield* Effect.forkChild(Effect.flip(limited(session, 60_000)));
+        // the relay keeps it for longer: it takes no shorter time
+        assert.strictEqual((yield* wallet.next).expiryTimestamp, 60);
+        // but sends it no more once it is over: a tab may sleep before it is sent
+        assert.deepInclude(published.at(-1), { tag: 1108, ttl: 300, until: 60_000 });
+        yield* TestClock.adjust("60 seconds");
+        assert.isUndefined(sending.pollUnsafe());
+        yield* TestClock.adjust("5 seconds");
+        const error = yield* Fiber.join(sending);
+        assert.strictEqual(
+          error.message,
+          "The wallet did not answer eth_sendTransaction before the time limit was over. The wallet may have it: look in it first",
+        );
+        assert.deepStrictEqual(error.data, {
+          _tag: "WalletConnectError",
+          reason: { _tag: "NoAnswer" },
+        });
+      }),
+    );
+
+    it.effect("never gives the phone longer than 15 minutes", () =>
+      Effect.gen(function* () {
+        const { session, wallet } = yield* connected();
+        yield* Effect.forkChild(Effect.exit(limited(session, 3_600_000)));
+        assert.strictEqual((yield* wallet.next).expiryTimestamp, 900);
+      }),
+    );
+
+    it.effect("is not the limit of what only reads: others may wait for the same answer", () =>
+      Effect.gen(function* () {
+        const { session, wallet } = yield* connected({
+          namespaces: approving([1], undefined, { methods: ["wallet_getCallsStatus"] }),
+        });
+        const status = { method: "wallet_getCallsStatus", params: ["0x01"] };
+        yield* requested(session, status).pipe(
+          Effect.provideService(Deadline, 60_000),
+          Effect.exit,
+          Effect.forkChild,
+        );
+        assert.strictEqual((yield* wallet.next).expiryTimestamp, 300);
+      }),
+    );
+
+    it.effect("sends nothing once it is over", () =>
+      Effect.gen(function* () {
+        const { session, wallet } = yield* connected();
+        yield* TestClock.adjust("1 minute");
+        const error = yield* Effect.flip(limited(session, 60_000));
+        assert.strictEqual(
+          error.message,
+          "The time limit was over before eth_sendTransaction was sent to the wallet: nothing was sent",
+        );
+        assert.deepStrictEqual(error.data, { sent: false });
+        assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+      }),
+    );
+  });
 
   it.effect("waits for the wallet though the relay did not say that it has the request", () =>
     Effect.gen(function* () {

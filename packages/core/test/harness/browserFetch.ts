@@ -1,5 +1,4 @@
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import * as MockFetch from "./mockFetch.ts";
 
 /** What a page may send without asking: https://fetch.spec.whatwg.org/#cors-safelisted-request-header */
 const safelisted = ["accept", "accept-language", "content-language"];
@@ -11,7 +10,7 @@ const itsOwn = ["content-length", "host", "connection"];
 const nodeAllows = ["content-type", "authorization", "user-agent"];
 
 /**
- * The HTTP client of a page, in front of a node on another origin. The page asks the node
+ * Effect's client over the `fetch` of a page, in front of a node on another origin. The page asks the node
  * for permission to send the headers of a request, as a browser does, and one that `allows`
  * leaves out fails the request before it is sent. `sent` holds the headers of the others.
  */
@@ -33,11 +32,5 @@ export const make = (
     const body = await new Response(init?.body).json();
     return new Response(JSON.stringify(answer(body)));
   };
-  return {
-    sent,
-    layer: Layer.provide(
-      FetchHttpClient.layer,
-      Layer.succeed(FetchHttpClient.Fetch)(fetch as typeof globalThis.fetch),
-    ),
-  };
+  return { sent, layer: MockFetch.over(fetch) };
 };

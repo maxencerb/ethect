@@ -51,9 +51,9 @@ const TOLD = "HTTP request failed.";
 const errorData = ({ reason }: Unanswered): Effect.Effect<Hex.Hex> =>
   Effect.orElseSucceed(
     reason._tag !== "HttpStatus"
-      ? Effect.map(Abi.encode(Abi.string, TOLD), (body) => Hex.concat(REASON, body))
+      ? Effect.map(Abi.encode(Abi.string, TOLD), (body) => Hex.concat([REASON, body]))
       : Effect.map(Abi.encode([Abi.uint16, Abi.string], [reason.status, TOLD]), (body) =>
-          Hex.concat(HttpError.selector, body),
+          Hex.concat([HttpError.selector, body]),
         ),
     (): Hex.Hex => REASON,
   );

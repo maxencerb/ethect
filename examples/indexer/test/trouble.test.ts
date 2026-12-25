@@ -1,7 +1,7 @@
 import { assert, describe, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted, Ref } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { SqlError } from "effect/sql";
+import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport, TransportError } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
 import { eventually, Local } from "@ethect/examples-devnet";
