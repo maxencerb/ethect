@@ -283,7 +283,7 @@ anvil("a transaction that is signed and not sent", (it) => {
       const creation = yield* refusal({ data: "0x6001" });
       assert.strictEqual(creation._tag === "TxUnsupported" && creation.reason._tag, "Creation");
       const reverts = yield* refusal({ to: alice.address, data: Probe.fail() });
-      assert.strictEqual(reverts._tag === "RpcError" && reverts.reason._tag, "ExecutionReverted");
+      assert.strictEqual(reverts._tag, "TxReverted");
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -639,6 +639,7 @@ anvil("an estimate with Tx.delegate around it", (it) => {
 
   it.effect("refuses the types a transaction with an authorization is not of, as a signature", () =>
     Effect.gen(function* () {
+      yield* chain;
       const step = Tx.delegate(simple7702.address);
       for (const fields of [
         { gasPrice: 1n },

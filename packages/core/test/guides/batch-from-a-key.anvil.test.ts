@@ -94,7 +94,7 @@ anvil("guides/batch-from-a-key", (it) => {
     Effect.gen(function* () {
       const calls = deposit(yield* ready, CAP + 1n);
       const error = yield* Effect.flip(sign(calls));
-      assert.strictEqual(error._tag, "RpcError");
+      assert.strictEqual(error._tag, "TxReverted");
     }).pipe(Effect.provide(Alice), quickly),
   );
 
