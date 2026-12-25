@@ -41,6 +41,13 @@ const PROGRAMS: { readonly [name: string]: (given: string | undefined) => string
   Connection: (layer) => run("Connection.get", layer, "Wallets.browser"),
   Wallets: (layer) => run("Connection.get", "Connection.layer()", layer),
   Ens: (layer) => run('Ens.address("vitalik.eth")', layer, "node"),
+  Once: (layer) =>
+    run(
+      'Tx.sendOnce(token.approve(Address.zero, 1n), { key: "approve" })',
+      layer,
+      "Signer.privateKey(key)",
+      "node",
+    ),
   Scope: (verb) =>
     `Effect.acquireRelease(Effect.void, () => Effect.void).pipe(${verb === undefined ? "" : `${verb}, `}Effect.runPromise);`,
   // a write that is not sent: its own error, then this one where the program runs
