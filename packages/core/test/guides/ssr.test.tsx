@@ -100,7 +100,7 @@ const nothingKept = Effect.andThen(
   Call.forget(Erc20(USDC).symbol()),
   Call.forget(Erc20(USDC).decimals()),
 ).pipe(
-  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.orDie,
 );

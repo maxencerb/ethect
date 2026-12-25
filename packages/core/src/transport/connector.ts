@@ -78,57 +78,86 @@ export const given = (chain: Chain.Chain): Connected<any, any> =>
     ? (chain as Connected<any, any>)
     : nowhere(
         chain,
-        `${called(chain)} has no transport. Give it your node, chain.pipe(Transport.http(url)), or its public one, chain.pipe(Transport.publicNode)`,
+        `${called(chain)} has no transport. Give it one: chain.pipe(Transport.http(url)), or chain.pipe(Transport.http()) for the node that it names`,
       );
 
-/** What to write in place of what `verb` was given for a URL, for a chain. */
-const refusal = (
-  { verb, schemes, instead }: Located,
-  wrong: "absent" | "unreadable",
+/** What a chain with no node says, for each thing that is wrong with its URL. */
+type Refusals = { readonly [Wrong in "absent" | "unreadable"]: string };
+
+/**
+ * The chain with the transport of a URL, named by the host of it. The URL is read when the layer is
+ * built, and not when a chain is piped in. One that is absent, or that nobody could connect to, is a
+ * chain with no node: its failure says what to write, before anything is sent.
+ */
+const reached = <R, Provided>(
   chain: Chain.Chain,
-): string => {
-  if (wrong === "unreadable") {
-    return `${verb} was given a URL that cannot be read for ${called(chain)}: it starts with ${schemes}`;
-  }
-  const other = instead(chain);
-  return `${verb} was given no URL for ${called(chain)}. Give one${other === undefined ? "" : `, or ${other}`}.`;
+  url: Url | URL,
+  transport: Layer.Layer<Provided, never, R>,
+  refusals: Refusals,
+  timeout?: Duration.Input,
+): Connected<R, Provided> => {
+  const checked = Layer.unwrap(
+    Effect.suspend(() => {
+      const wrong = wrongWith(url);
+      return wrong === undefined
+        ? Effect.succeed(transport)
+        : Effect.fail(nowhereFor(chain, refusals[wrong]));
+    }),
+  );
+  // its failure is in the type of a layer made of a chain, and of no transport
+  return connect(chain, named(checked as typeof transport, { name: nameOfUrl(url), timeout }));
 };
 
-/** A connector that is given a URL. */
+/** A transport over a URL: `kind` names its function, and the URLs that a chain names for it. */
 interface Located {
-  /** The function that was given the URL. */
-  readonly verb: string;
+  readonly kind: "http" | "webSocket";
   /** How its URLs start. */
   readonly schemes: string;
-  /** What a program with no URL for a chain may do, where there is something. */
-  readonly instead: (chain: Chain.Chain) => string | undefined;
 }
 
 /**
- * The connector of the transport of a URL, named by the host of it. The URL is read when the
- * layer is built, and not when a chain is piped in. The types ask for one, and a page reads it
- * from its environment, where it is typed `any`. One that is absent, or that nobody could
- * connect to, is a chain with no node: its failure says what to write, before anything is sent.
+ * The connectors of a transport over a URL. `at` is the one of a URL it is given: the types ask for
+ * one, and a page reads it from its environment, where it is typed `any`. `own` is the one of the
+ * first URL that the chain it is piped into names.
  */
-export const located =
-  (from: Located) =>
-  <R, Provided>(
-    url: Url | URL,
-    transport: Layer.Layer<Provided, never, R>,
-    timeout?: Duration.Input,
-  ): Connector<R, Provided> =>
-  (chain) => {
-    const checked = Layer.unwrap(
-      Effect.suspend(() => {
-        const wrong = wrongWith(url);
-        return wrong === undefined
-          ? Effect.succeed(transport)
-          : Effect.fail(nowhereFor(chain, refusal(from, wrong, chain)));
-      }),
-    );
-    // its failure is in the type of a layer made of a chain, and of no transport
-    return connect(chain, named(checked as typeof transport, { name: nameOfUrl(url), timeout }));
+export const located = ({ kind, schemes }: Located) => {
+  const verb = `Transport.${kind}`;
+  /** The first URL that a chain names for it, or `""`. */
+  const ownOf = ({ rpc }: Chain.Chain): string => rpc[kind]?.[0] ?? "";
+  return {
+    at:
+      <R, Provided>(
+        url: Url | URL,
+        transport: Layer.Layer<Provided, never, R>,
+        timeout?: Duration.Input,
+      ): Connector<R, Provided> =>
+      (chain) => {
+        const other =
+          ownOf(chain) === "" ? "" : `, or write ${verb}() for the one that the chain names`;
+        return reached(
+          chain,
+          url,
+          transport,
+          {
+            absent: `${verb} was given no URL for ${called(chain)}. Give one${other}.`,
+            unreadable: `${verb} was given a URL that cannot be read for ${called(chain)}: it starts with ${schemes}`,
+          },
+          timeout,
+        );
+      },
+    own:
+      <R, Provided>(
+        transport: (url: string) => Layer.Layer<Provided, never, R>,
+      ): Connector<R, Provided> =>
+      (chain) => {
+        const url = ownOf(chain);
+        return reached(chain, url, transport(url), {
+          absent: `${called(chain)} has no URL in its rpc.${kind}. Give one, chain.pipe(${verb}(url))`,
+          unreadable: `The first URL in the rpc.${kind} of ${called(chain)} cannot be read: it starts with ${schemes}`,
+        });
+      },
   };
+};
 
 /**
  * Transport: a layer of your own, such as a transport you wrote or the mock of a test. The layer

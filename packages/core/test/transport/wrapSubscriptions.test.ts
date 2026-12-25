@@ -164,7 +164,7 @@ describe("Transport.wrapSubscriptions", () => {
         assert.strictEqual(yield* Eth.blockNumber(), 7n);
       }).pipe(over(chain(1).pipe(node.connector, watched)));
       assert.deepStrictEqual(node.calls, ["eth_chainId", "eth_blockNumber"]);
-      // HTTP, at a URL or at the public node of a chain
+      // HTTP, at a URL or at the node that a chain names
       const web = MockHttp.make((body) =>
         Effect.succeed(
           MockHttp.json(MockHttp.result(body, body.method === "eth_chainId" ? "0x1" : "0x9")),
@@ -173,7 +173,7 @@ describe("Transport.wrapSubscriptions", () => {
       const open = chain(1, { rpc: { http: ["https://public.example"] } });
       for (const wrapped of [
         chain(1).pipe(Transport.http("https://a.example"), watched),
-        open.pipe(Transport.publicNode, watched),
+        open.pipe(Transport.http(), watched),
       ]) {
         yield* Effect.gen(function* () {
           assert.isFalse(yield* canPush);

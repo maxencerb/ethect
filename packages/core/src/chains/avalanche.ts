@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * Avalanche, its C-Chain. Its own node, the second URL, takes 100 blocks of logs in a request.
  * The first one takes 10,000, and has the state of the last two minutes.
  *
- * Its `Transport.publicNode` is `avalanche-c-chain-rpc.publicnode.com`.
+ * `Transport.http()` asks `avalanche-c-chain-rpc.publicnode.com`, a public node.
  */
 export const avalanche: Chain.Chain = Chain.make({
   id: 43_114,

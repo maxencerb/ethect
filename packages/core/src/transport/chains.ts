@@ -100,7 +100,7 @@ const onChain = (
  *
  * No request is made when the layer is built. The node is asked `eth_chainId` with the first
  * request: one on another chain fails every request. The layer fails with `TransportUnknownChain`
- * when its transport found no node: no URL where it looks for one, or no public node.
+ * when its transport found no URL where it looks for one.
  */
 export const bare = <const Entry extends Connected<any, any>>(
   chain: Entry,
@@ -119,14 +119,14 @@ const reads = Layer.succeed(Reader)(complete(batched));
  * );
  * ```
  *
- * With no node of your own, `mainnet.pipe(Transport.publicNode)` asks one that somebody else runs.
+ * With no URL, `mainnet.pipe(Transport.http())` asks the node that the chain names.
  *
  * It is `Transport.bare` and the reader that batches: a call run as an effect,
  * `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs want.
  *
  * No request is made when the layer is built. The node is asked `eth_chainId` with the first
  * request: one on another chain fails every request. The layer fails with `TransportUnknownChain`
- * when its transport found no node: no URL where it looks for one, or no public node.
+ * when its transport found no URL where it looks for one.
  */
 export const layer = <const Entry extends Connected<any, any>>(
   chain: Entry,

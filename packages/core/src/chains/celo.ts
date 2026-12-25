@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * Celo, which settles on Ethereum since it became a rollup. Gas is paid in CELO. The WebSocket is
  * not the one of Celo, which closes after 30 seconds.
  *
- * Its `Transport.publicNode` is `forno.celo.org`.
+ * `Transport.http()` asks `forno.celo.org`, a public node.
  */
 export const celo: Chain.Chain = Chain.make({
   id: 42_220,

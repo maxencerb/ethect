@@ -7,7 +7,7 @@ import { multicall3 } from "./deployments.ts";
  * `eth_simulateV1`: several calls of a private key need the second one, which has the state of the
  * last two minutes.
  *
- * Its `Transport.publicNode` is `polygon-amoy.gateway.tenderly.co`.
+ * `Transport.http()` asks `polygon-amoy.gateway.tenderly.co`, a public node.
  */
 export const polygonAmoy: Chain.Chain = Chain.make({
   id: 80_002,

@@ -3,8 +3,8 @@ import { Effect, Layer, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { anvil as local, mainnet } from "../../src/chains.ts";
-import { Block, Transport } from "../../src/index.ts";
-import { Anvil, Eth } from "../../src/rpc.ts";
+import { Block, Chain, Transport } from "../../src/index.ts";
+import { Anvil, Eth, Web3 } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -29,6 +29,23 @@ anvil("Transport.chains", (it) => {
       const head = yield* Block.watch.pipe(onChain, Stream.runHead);
       assert.strictEqual(Option.getOrThrow(head).number, 3n);
     }).pipe(Effect.provide(Chains)),
+  );
+
+  it.effect("is on the node that a chain names, over HTTP and over a WebSocket", () =>
+    Effect.gen(function* () {
+      const { httpUrl, wsUrl } = yield* AnvilNode.AnvilNode;
+      const mine = Chain.make({ ...local, rpc: { http: [httpUrl], webSocket: [wsUrl] } });
+      const asked = Effect.all({
+        client: Web3.clientVersion(),
+        pushes: Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome),
+      });
+      const http = yield* asked.pipe(Effect.provide(Transport.layer(mine.pipe(Transport.http()))));
+      const webSocket = yield* asked.pipe(
+        Effect.provide(Transport.layer(mine.pipe(Transport.webSocket()))),
+      );
+      assert.match(http.client, /^anvil/);
+      assert.deepStrictEqual([http.pushes, webSocket], [false, { ...http, pushes: true }]);
+    }).pipe(Effect.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer])),
   );
 
   it.effect("refuses a node given for a chain it is not on", () =>

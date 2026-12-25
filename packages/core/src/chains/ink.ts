@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Ink, an OP Stack chain that settles on Ethereum. Multicall3 is there from its first block.
  *
- * Its `Transport.publicNode` is `rpc-gel.inkonchain.com`.
+ * `Transport.http()` asks `rpc-gel.inkonchain.com`, a public node.
  */
 export const ink: Chain.OpStack = Chain.make({
   id: 57_073,

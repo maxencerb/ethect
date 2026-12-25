@@ -52,8 +52,10 @@ Transport.httpConfig(
 Transport.httpConfig("RPC_URL");
 // @ts-expect-error a number is no URL
 Transport.webSocketConfig(Config.Port("PORT"));
-// the public node of a chain is a transport over HTTP, and needs no more
-expectType<Same<typeof Transport.publicNode, typeof http>>();
+// with no URL, it is the node that the chain names, and the same transport
+const [ownHttp, ownWebSocket] = [Transport.http(), Transport.webSocket()];
+expectType<Same<typeof ownHttp, typeof http>>();
+expectType<Same<typeof ownWebSocket, typeof webSocket>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
 // a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or
@@ -288,15 +290,15 @@ const around = {
   // it pushes when its transport does, and only then
   webSocket: Transport.layer(mainnet.pipe(webSocket, streamed)),
   never: Transport.layer(mainnet.pipe(http, streamed)),
-  // the public node of the chain is one like another
-  public: Transport.layer(mainnet.pipe(Transport.publicNode, logged)),
+  // the node that the chain names is one like another
+  own: Transport.layer(mainnet.pipe(Transport.http(), logged)),
   // one after another, and around several transports as one
   both: Transport.layer(mainnet.pipe(Transport.fallback([http, webSocket]), limited, audited)),
   // as a member, it is composed with its transport
   member: Transport.fallback([flow(webSocket, audited), http]),
   // over the chains of a program, each is wrapped where it is written
   chains: Transport.chains([
-    mainnet.pipe(Transport.publicNode, logged),
+    mainnet.pipe(Transport.http(), logged),
     mainnet.pipe(webSocket, audited),
   ]),
 };
@@ -307,7 +309,7 @@ expectType<
 >();
 expectType<Same<typeof around.webSocket, Of<Pushing, Socket.WebSocketConstructor | Audit>>>();
 expectType<Same<typeof around.never, Of<Transport.Transport, HttpClient.HttpClient | Audit>>>();
-expectType<Same<typeof around.public, Of<Transport.Transport, HttpClient.HttpClient>>>();
+expectType<Same<typeof around.own, Of<Transport.Transport, HttpClient.HttpClient>>>();
 expectType<
   Same<
     typeof around.both,

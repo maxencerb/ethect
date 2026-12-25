@@ -147,20 +147,15 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // and of it what asks: nothing of its servers, and nothing that reads a body as a Schema says
     const asks = ["FetchHttpClient", "HttpClient", "HttpClientRequest", "HttpTraceContext"];
     assert.sameMembers(await over(`Transport.http("https://node.example")`), asks);
-    assert.sameMembers(await over("Transport.publicNode"), asks);
+    assert.sameMembers(await over("Transport.http()"), asks);
   });
 
-  it("a program over HTTP ships the batches of a node it gives the URL of, and only then", async () => {
-    const over = (chain: string) =>
-      bundled(`import { Transport } from ${entry("index")}; import { mainnet } from ${entry("chains")};
-        console.log(Transport.layer(${chain}));`);
-    // what gives each call of a batch its own answer
-    const batches = "byId.get(";
-    assert.notInclude(await over("mainnet.pipe(Transport.publicNode)"), batches);
-    const given = await over(`mainnet.pipe(Transport.http("https://node.example"))`);
-    assert.include(given, batches);
-    // the name and password of a URL take no encoder of Effect's
-    assert.notMatch(given, /from "effect\/encoding\/Base64"/);
+  it("the name and the password of a URL take no encoder of Effect's", async () => {
+    const code = await bundled(`import { Transport } from ${entry("index")};
+      import { mainnet } from ${entry("chains")};
+      console.log(Transport.layer(mainnet.pipe(Transport.http("https://node.example"))));`);
+    assert.include(code, "authorization");
+    assert.notMatch(code, /from "effect\/encoding\/Base64"/);
   });
 
   it("a page on a wallet ships no PubSub", async () => {
@@ -421,8 +416,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       `import { Transport } from ${entry("index")};
        import { base, mainnet } from ${entry("chains")};
        console.log(
-         Transport.layer(base.pipe(Transport.publicNode)),
-         Transport.chains([mainnet.pipe(Transport.publicNode), base.pipe(Transport.http("https://base.example"))]),
+         Transport.layer(base.pipe(Transport.http())),
+         Transport.chains([mainnet.pipe(Transport.http()), base.pipe(Transport.http("https://base.example"))]),
        );`,
     );
     assert.deepStrictEqual(holds(one), []);
@@ -659,7 +654,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          );`,
         { external: false },
       );
-    const plain = await reads("Transport.layer(mainnet.pipe(Transport.publicNode))");
+    const plain = await reads("Transport.layer(mainnet.pipe(Transport.http()))");
     assert.include(plain, cache);
     // how the value of a store is read
     const store = "(0x.*)$";
@@ -667,7 +662,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notInclude(plain, store);
     assert.notInclude(plain, "unasked ??=");
     const stored = await reads(
-      "Layer.merge(Transport.layer(mainnet.pipe(Transport.publicNode)), Call.caching({ store: Effect.succeed({ get: () => Effect.succeed(undefined), set: () => Effect.void }) }))",
+      "Layer.merge(Transport.layer(mainnet.pipe(Transport.http())), Call.caching({ store: Effect.succeed({ get: () => Effect.succeed(undefined), set: () => Effect.void }) }))",
     );
     assert.include(stored, store);
   });
@@ -784,7 +779,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          const asset = Fn.view("asset", { outputs: Abi.address });
          Effect.runFork(
            Call.all([asset().at("0x0000000000000000000000000000000000000002"), ${made}]).pipe(
-             Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+             Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
            ),
          );`,
       );
@@ -815,7 +810,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          const asset = Fn.view("asset", { outputs: Abi.address });
          const token2 = Fn.view("token", { outputs: Abi.address });
          Effect.runFork(
-           Call.all([token.decimals(), ${made}]).pipe(Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode)))),
+           Call.all([token.decimals(), ${made}]).pipe(Effect.provide(Transport.layer(mainnet.pipe(Transport.http())))),
          );`,
       );
     const neither = await program(`asset().at("0x0000000000000000000000000000000000000002")`);
@@ -848,7 +843,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          const token = Erc20("0x0000000000000000000000000000000000000001");
          const read = Call.all([token.decimals(), Fn.optional(Erc20.name)().at("0x0000000000000000000000000000000000000001")]);
          Effect.runFork(
-           Effect.andThen(${before}, ${after}).pipe(Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode)))),
+           Effect.andThen(${before}, ${after}).pipe(Effect.provide(Transport.layer(mainnet.pipe(Transport.http())))),
          );`,
       );
     const none = await program("Call, Erc20, Fn, Transport", "Effect.void", "read");
@@ -924,7 +919,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
        Effect.runFork(
          Erc20("0x0000000000000000000000000000000000000001")
            .decimals()
-           .pipe(Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode)))),
+           .pipe(Effect.provide(Transport.layer(mainnet.pipe(Transport.http())))),
        );`,
     );
     assert.include(read, "eth_call");
@@ -946,13 +941,13 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          );`,
       );
     const direct = await program(
-      "Layer.merge(Transport.bare(mainnet.pipe(Transport.publicNode)), Call.direct)",
+      "Layer.merge(Transport.bare(mainnet.pipe(Transport.http())), Call.direct)",
     );
     assert.include(direct, "eth_call");
     assert.notInclude(direct, `"aggregate3"`);
     // on the transport's layer, the reader that batches comes with it
     assert.include(
-      await program("Transport.layer(mainnet.pipe(Transport.publicNode))"),
+      await program("Transport.layer(mainnet.pipe(Transport.http()))"),
       `"aggregate3"`,
     );
   });
@@ -968,11 +963,11 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       );
     // the contract that holds the hashes of the last blocks
     const history = "0x0000f90827f1c53a10cb7a02335b175320002935";
-    const batching = "Transport.layer(mainnet.pipe(Transport.publicNode))";
+    const batching = "Transport.layer(mainnet.pipe(Transport.http()))";
     assert.notInclude(await program("token.decimals()", batching), history);
     assert.include(await program("token.decimals(), Call.blockNumber", batching), history);
     // alone, it brings no multicall
-    const direct = "Layer.merge(Transport.bare(mainnet.pipe(Transport.publicNode)), Call.direct)";
+    const direct = "Layer.merge(Transport.bare(mainnet.pipe(Transport.http())), Call.direct)";
     const alone = await program("Call.blockNumber", direct);
     assert.include(alone, "eth_blockNumber");
     assert.notInclude(alone, `"aggregate3"`);
@@ -990,11 +985,11 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          );`,
       );
     assert.notInclude(
-      await program("Transport.bare(mainnet.pipe(Transport.publicNode))"),
+      await program("Transport.bare(mainnet.pipe(Transport.http()))"),
       `"aggregate3"`,
     );
     assert.include(
-      await program("Transport.layer(mainnet.pipe(Transport.publicNode))"),
+      await program("Transport.layer(mainnet.pipe(Transport.http()))"),
       `"aggregate3"`,
     );
   });
@@ -1011,7 +1006,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
           const wallet = yield* TestWallet.make({ accounts: TestSigner.accounts });
           yield* TestWallet.announce(wallet, { name: "Local wallet" });
           return yield* Effect.never;
-        }).pipe(Effect.scoped, Effect.provide(Transport.layer(anvil.pipe(Transport.publicNode))), Effect.runFork);`,
+        }).pipe(Effect.scoped, Effect.provide(Transport.layer(anvil.pipe(Transport.http()))), Effect.runFork);`,
     };
     assert.include(await bundled(page, { modules, dev: true }), "eip6963:announceProvider");
     const production = await bundled(page, { modules });

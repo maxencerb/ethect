@@ -493,7 +493,7 @@ export const control = Effect.gen(function* () {
 // A test: the same program, on anvil with a local key.
 export const underTest = deposit(100n).pipe(
   Effect.provide(
-    Layer.merge(Signer.privateKey(anvilKey), Transport.layer(anvil.pipe(Transport.publicNode))),
+    Layer.merge(Signer.privateKey(anvilKey), Transport.layer(anvil.pipe(Transport.http()))),
   ),
   Effect.provide(FetchHttpClient.layer),
 );

@@ -119,7 +119,7 @@ describe("Transport.chains", () => {
 });
 
 describe("a chain in the list", () => {
-  it.effect("on its public node is reached over HTTP, at its first URL", () =>
+  it.effect("on the node it names is reached over HTTP, at its first URL", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ chainId: 8453, length: 3 });
       const server = serving(node);
@@ -128,7 +128,7 @@ describe("a chain in the list", () => {
       });
       const height = yield* Eth.blockNumber().pipe(
         Transport.on(base),
-        Effect.provide(Transport.chains([base.pipe(Transport.publicNode)])),
+        Effect.provide(Transport.chains([base.pipe(Transport.http())])),
         Effect.provide(server.layer),
       );
       assert.strictEqual(height, 2n);
@@ -141,7 +141,7 @@ describe("a chain in the list", () => {
     }),
   );
 
-  it.effect("on a node of yours is reached there, and its public one is not asked", () =>
+  it.effect("on a node it is given is reached there, and the one it names is not asked", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ chainId: 8453, length: 3 });
       const server = serving(node);
@@ -155,9 +155,9 @@ describe("a chain in the list", () => {
     }),
   );
 
-  it.effect("with no public node says so where it is asked for one", () =>
+  it.effect("that names no node says so where it is asked for one", () =>
     Effect.gen(function* () {
-      const none = chain(5).pipe(Transport.publicNode);
+      const none = chain(5).pipe(Transport.http());
       const other = chain(1).pipe(Transport.fromLayer(transportOf(MockChain.make()).layer));
       const server = serving(MockChain.make());
       const asked = Eth.blockNumber();
@@ -172,16 +172,16 @@ describe("a chain in the list", () => {
         assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 5);
         assert.strictEqual(
           error.message,
-          "Chain 5 (chain 5) has no public node. Give it one of yours, chain.pipe(Transport.http(url))",
+          "Chain 5 (chain 5) has no URL in its rpc.http. Give one, chain.pipe(Transport.http(url))",
         );
       }
       assert.deepStrictEqual(server.urls, []);
     }),
   );
 
-  it.effect("with a public node that is no URL, says that its own is to be corrected", () =>
+  it.effect("that names a node with no URL says that it is the one to correct", () =>
     Effect.gen(function* () {
-      const mine = chain(5, { rpc: { http: ["rpc.mine.test"] } }).pipe(Transport.publicNode);
+      const mine = chain(5, { rpc: { http: ["rpc.mine.test"] } }).pipe(Transport.http());
       const error = yield* Eth.blockNumber().pipe(
         Effect.provide(Transport.layer(mine)),
         Effect.provide(serving(MockChain.make()).layer),
@@ -189,18 +189,18 @@ describe("a chain in the list", () => {
       );
       assert.strictEqual(
         error.message,
-        "The public node of Chain 5 (chain 5), the first of its rpc.http, is a URL that cannot be read: it starts with https://, or http://",
+        "The first URL in the rpc.http of Chain 5 (chain 5) cannot be read: it starts with https://, or http://",
       );
     }),
   );
 
-  // it has a public node, and is not sent there unasked: that is somebody else's
+  // it names a node, and is not sent there unasked: that may be somebody else's
   const own = chain(5, { rpc: { http: ["https://public.test"] } });
   it.effect.each<readonly [how: string, chain: any]>([
     ["alone", own],
     ["with none", { ...own, transport: undefined }],
     ["with a URL", { ...own, transport: "https://1.test" }],
-    ["from JSON", JSON.parse(JSON.stringify(own.pipe(Transport.publicNode)))],
+    ["from JSON", JSON.parse(JSON.stringify(own.pipe(Transport.http())))],
   ])("given by a program whose types nobody checks, %s, says what to write", ([, alone]) =>
     Effect.gen(function* () {
       const other = chain(1).pipe(Transport.fromLayer(transportOf(MockChain.make()).layer));
@@ -220,7 +220,7 @@ describe("a chain in the list", () => {
           _tag: "TransportUnknownChain",
           chainId: 5,
           message:
-            "Chain 5 (chain 5) has no transport. Give it your node, chain.pipe(Transport.http(url)), or its public one, chain.pipe(Transport.publicNode)",
+            "Chain 5 (chain 5) has no transport. Give it one: chain.pipe(Transport.http(url)), or chain.pipe(Transport.http()) for the node that it names",
         });
       }
       assert.deepStrictEqual(server.urls, []);
@@ -234,9 +234,9 @@ describe("a chain in the list", () => {
         MockChain.make({ chainId: 8453, length: 7 }),
       ];
       const server = serving(open);
-      // one on its public node, and one with a transport that pushes: the list keeps the type of each
+      // one on the node it names, and one with a transport that pushes: the list keeps the type of each
       const list = [
-        chain(1, { rpc: { http: ["https://public.mainnet.test"] } }).pipe(Transport.publicNode),
+        chain(1, { rpc: { http: ["https://public.mainnet.test"] } }).pipe(Transport.http()),
         chain(8453).pipe(Transport.fromLayer(pushingTransportOf(mine))),
       ];
       const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
@@ -306,15 +306,13 @@ describe("Transport.layer", () => {
     }),
   );
 
-  it.effect("of a chain with no transport is HTTP at its first public URL", () =>
+  it.effect("is on the node that the chain names, when it is given no URL", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ chainId: 10, length: 2 });
       const server = serving(node);
       const height = yield* Eth.blockNumber().pipe(
         Effect.provide(
-          Transport.layer(
-            chain(10, { rpc: { http: ["https://op.test"] } }).pipe(Transport.publicNode),
-          ),
+          Transport.layer(chain(10, { rpc: { http: ["https://op.test"] } }).pipe(Transport.http())),
         ),
         Effect.provide(server.layer),
       );

@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * Avalanche Fuji, the testnet of Avalanche. Its own node, the second URL, takes 100 blocks of
  * logs in a request.
  *
- * Its `Transport.publicNode` is `avalanche-fuji-c-chain-rpc.publicnode.com`.
+ * `Transport.http()` asks `avalanche-fuji-c-chain-rpc.publicnode.com`, a public node.
  */
 export const avalancheFuji: Chain.Chain = Chain.make({
   id: 43_113,

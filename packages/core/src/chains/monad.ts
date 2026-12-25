@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Monad.
  *
- * Its `Transport.publicNode` is `rpc.monad.xyz`.
+ * `Transport.http()` asks `rpc.monad.xyz`, a public node.
  */
 export const monad: Chain.Chain = Chain.make({
   id: 143,

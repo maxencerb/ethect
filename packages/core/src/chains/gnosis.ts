@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Gnosis Chain. Gas is paid in xDAI.
  *
- * Its `Transport.publicNode` is `rpc.gnosischain.com`.
+ * `Transport.http()` asks `rpc.gnosischain.com`, a public node.
  */
 export const gnosis: Chain.Chain = Chain.make({
   id: 100,
