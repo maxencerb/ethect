@@ -50,6 +50,29 @@ const asTreasury = (treasury: Address.Address) =>
   Signer.signMessage("approved", { from: treasury });
 ```
 
+### A time limit
+
+A person may never answer: the phone is in a bag, or the prompt is behind another window. Nothing
+times out by itself. `timeout` is the time they have to sign.
+
+```ts
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+
+const agree = Signer.signMessage("I agree to the terms", {
+  timeout: "2 minutes",
+}).pipe(
+  Effect.catchReason("SignerError", "TimedOut", () =>
+    Effect.succeed("Nobody signed. Open your wallet, and try again" as const),
+  ),
+);
+```
+
+- **The prompt may stay open.** A browser wallet cannot be told of the limit. A signature given there
+  later reaches nobody.
+- **A phone is told.** Over [WalletConnect](/walletconnect/session/#give-the-phone-less-time) it drops
+  the question once the time is over.
+
 ## Returns
 
 `Effect<Hex, Signer.Rejected | Signer.Error, Signer.Signer>`
@@ -72,6 +95,16 @@ The message: a text, or bytes as hex.
 
 The account that signs.
 
+### options.timeout (optional)
+
+- **Type:** a `Duration` input, such as `"2 minutes"`
+- **Default:** no limit
+
+How long the person has to sign. See [a time limit](#a-time-limit).
+
+`"120"` is no duration: `"120 seconds"` is. With one that is none, nobody is asked, and it fails with
+`Signer.Error`, reason `Unknown`.
+
 ## Behavior
 
 - **What is signed is not the message alone.** It is the hash of
@@ -86,9 +119,10 @@ The account that signs.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
+| `Signer.Error` | `TimedOut` | the `timeout` was over before anybody signed |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
-| `Signer.Error` | `Unknown` | `raw` is not hex, or has half a byte: `0x123` |
+| `Signer.Error` | `Unknown` | `raw` is not hex, or has half a byte: `0x123`. Or `timeout` is no duration |
 
 ## Under the hood
 

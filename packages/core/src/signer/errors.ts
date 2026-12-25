@@ -45,7 +45,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    * - `RequestPending`: the wallet is already asking its user something
    * - `Unsupported`: the wallet does not have the method, or not for this
    * - `TimedOut`: the `timeout` of a send was over before anything left or any wallet was asked.
-   *   Nothing was sent. Of `Siwe.signIn`: nobody signed in time
+   *   Nothing was sent. Of a signature or of `Siwe.signIn`: nobody signed in time
    */
   readonly reason:
     | { readonly _tag: "Unauthorized" }

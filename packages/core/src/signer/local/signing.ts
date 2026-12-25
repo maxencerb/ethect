@@ -1,4 +1,4 @@
-import { Effect, Result } from "effect";
+import { type Duration, Effect, Result } from "effect";
 import * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import { toCode } from "../../delegation/code.ts";
@@ -24,6 +24,7 @@ import type * as Tx from "../../tx/Tx.ts";
 import { measured } from "../../tx/why.ts";
 import { type SignerRejected, SignerError } from "../errors.ts";
 import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
+import { signedWithin } from "../timeout.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
 import * as Counter from "./counter.ts";
 import { feesOf } from "./drafts.ts";
@@ -33,6 +34,8 @@ import { sender } from "./sender.ts";
 import { explained } from "../unsent.ts";
 import type { Reverted } from "../../tx/Tx.ts";
 
+const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
+
 /** The bytes to sign. Half a byte is refused here: each wallet would read it its own way. */
 const bytesOf = (
   message: string | { readonly raw: Hex.Hex },
@@ -40,38 +43,66 @@ const bytesOf = (
   if (typeof message === "string") return Effect.succeed(Hex.fromUtf8(message));
   const { raw } = message;
   const read = Bytes.wholeResult(raw);
-  return Result.isSuccess(read)
-    ? Effect.succeed(raw)
-    : Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message: read.failure.message }));
+  return Result.isSuccess(read) ? Effect.succeed(raw) : Effect.fail(unknown(read.failure.message));
 };
 
-/**
- * Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. A hash is given as
- * `{ raw: hash }`: as text, the 66 characters it is written with are signed.
- */
-export const signMessage = (
+/** `signMessage` with no time limit: what it takes to have one is left out of a page without it. */
+export const signText = (
   message: string | { readonly raw: Hex.Hex },
-  options: { readonly from?: Address.Address } = {},
+  from?: Address.Address,
 ): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> =>
   Effect.flatMap(
     Effect.suspend(() => bytesOf(message)),
     (bytes) =>
       Signer.use((signer) =>
-        Effect.flatMap(sender(signer, options.from), (from) => signer.signMessage(from, bytes)),
+        Effect.flatMap(sender(signer, from), (from) => signer.signMessage(from, bytes)),
       ),
   );
 
 /**
+ * Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. A hash is given as
+ * `{ raw: hash }`: as text, the 66 characters it is written with are signed.
+ *
+ * With a `timeout`, a person who does not answer in time gives one failure: a `Signer.Error`, reason
+ * `TimedOut`. A phone over WalletConnect is told of the limit, and drops the question.
+ */
+export const signMessage = (
+  message: string | { readonly raw: Hex.Hex },
+  options?: {
+    /** The account that signs. Default: the first of the signer. */
+    readonly from?: Address.Address;
+    /**
+     * How long the person has to sign: `"2 minutes"`. No limit by default. Then it fails with a
+     * `Signer.Error`, reason `TimedOut`. One that is no duration asks nobody.
+     */
+    readonly timeout?: Duration.Input;
+  },
+): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> =>
+  options?.timeout === undefined
+    ? signText(message, options?.from)
+    : signedWithin(options.timeout, unknown)(signText(message, options.from));
+
+/**
  * Signs EIP-712 typed data: what a struct of `TypedData.make` writes, whose message the compiler
- * checks, or data that came as JSON.
+ * checks, or data that came as JSON. Its `timeout` is as that of `signMessage`.
  */
 export const signTypedData = (
   data: TypedData,
-  options: { readonly from?: Address.Address } = {},
-): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> =>
-  Signer.use((signer) =>
-    Effect.flatMap(sender(signer, options.from), (from) => signer.signTypedData(from, data)),
+  options?: {
+    /** The account that signs. Default: the first of the signer. */
+    readonly from?: Address.Address;
+    /**
+     * How long the person has to sign: `"2 minutes"`. No limit by default. Then it fails with a
+     * `Signer.Error`, reason `TimedOut`. One that is no duration asks nobody.
+     */
+    readonly timeout?: Duration.Input;
+  },
+): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> => {
+  const signing = Signer.use((signer) =>
+    Effect.flatMap(sender(signer, options?.from), (from) => signer.signTypedData(from, data)),
   );
+  return options?.timeout === undefined ? signing : signedWithin(options.timeout, unknown)(signing);
+};
 
 /**
  * The fields of a transaction in which `from` delegates too (EIP-7702). They hold the

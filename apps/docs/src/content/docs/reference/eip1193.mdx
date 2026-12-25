@@ -307,7 +307,8 @@ Which wallets hear of it:
 | a browser wallet | Nothing: EIP-1193 has no place for it. The prompt stays open. |
 
 It ends no wait by itself: add `Effect.timeout` to stop your program at the same time. The `timeout` of
-[`Tx.send`](/reference/tx/send/#a-time-limit) and of
+[`Tx.send`](/reference/tx/send/#a-time-limit), of
+[`Signer.signMessage`](/reference/signer/sign-message/#a-time-limit) and of
 [`Siwe.signIn`](/reference/siwe/sign-in/#a-time-limit) does both.
 
 ## Error
