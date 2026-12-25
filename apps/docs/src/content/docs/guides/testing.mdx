@@ -8,7 +8,7 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {11-15,23,36,52}
+```ts title="pay.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -158,7 +158,7 @@ asked. For what a wallet over a node does not cover:
 with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
 wallet answers as Ambire does, read in its source.
 
-```ts title="split.test.ts" collapse={1-18} {37,55-57,59-61}
+```ts title="split.test.ts" collapse={1-18}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -253,7 +253,7 @@ no extension: it is in the page's list, and asks with the browser's own `confirm
 [`Deploy`](/guides/deploy/) makes a function of a contract's constructor. Give it the bytecode
 your compiler wrote.
 
-```ts title="token.ts" {18-22}
+```ts title="token.ts"
 import { Effect } from "effect";
 import { Abi, type Address, Contract, Deploy, Erc20, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
@@ -315,14 +315,14 @@ the second test reads its own token. Nothing is added beside the transport for t
   rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
   [`Call.fresh`](/reference/call/options/#fresh) on that read.
 - **A test of the memory itself** gives its own `Call.caching({})` and counts requests on its
-  transport: see [What a later run asks](/guides/cache-rules/#what-a-later-run-asks).
+  transport: see [where a memory lives](/reference/call/caching/#where-a-memory-lives).
 
 ## A reorg in a test
 
 A reorg replaces the last blocks of the chain by others. On the anvil of a test,
 [`AnvilNode.reorg`](/reference/testing/reorg/) rolls the chain back and mines as many empty blocks.
 
-```ts title="reorg.ts" {13}
+```ts title="reorg.ts"
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

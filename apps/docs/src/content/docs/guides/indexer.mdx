@@ -8,7 +8,7 @@ import { IndexerPages, Phase, Request, Requests, Trace } from '~/components/docs
 Save every deposit of a vault into a store, and keep going as blocks come. Stop it when you
 want: it starts again where it stopped.
 
-```ts title="indexer.ts" {10-11,18-22,27-32}
+```ts title="indexer.ts"
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc4626, Ev, Transport } from "@ethect/core";
@@ -97,7 +97,7 @@ A read that fails is [asked again](/guides/transports/#when-a-node-fails) for ab
 seconds. A node that is away for longer ends the stream with a `TransportError`. To go on by
 itself, the indexer starts again from what it saved:
 
-```ts title="patient.ts" {7,11,16}
+```ts title="patient.ts"
 import { Effect, Schedule, Stream } from "effect";
 import { type Address, Ev } from "@ethect/core";
 import { Deposit, store } from "./indexer";
@@ -148,7 +148,7 @@ covers it:
 
 <IndexerPages />
 
-```ts title="store.ts" {9-15}
+```ts title="store.ts"
 import type { Ev } from "@ethect/core";
 import type { Deposit } from "./indexer";
 

@@ -7,7 +7,7 @@ import { Case, Phase, Request, Requests, SealedRelay, Trace } from '~/components
 
 Connects an app to the wallet on a phone. Your page shows a code, the wallet scans it, and you get a
 wallet that works like any other in ethect. It is the package `@ethect/walletconnect`. The guide is
-[Connect with WalletConnect](/guides/walletconnect/).
+[Connect with WalletConnect](/walletconnect/guides/connect/).
 
 ```ts {12,14,17-26}
 import { Effect, Layer, ManagedRuntime } from "effect";
@@ -91,7 +91,7 @@ It needs two services:
 
 :::caution[The store holds keys]
 The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log
-or span shows one. [What others can read](/guides/walletconnect/#what-others-can-read) says who can do
+or span shows one. [What others can read](/walletconnect/guides/sessions/#what-others-can-read) says who can do
 what with them.
 :::
 
@@ -178,6 +178,24 @@ const sign = Signer.signMessage("Hello").pipe(
   ),
 );
 ```
+
+## What the wallet says of your site
+
+The wallet shows the `name`, `url` and icon of your `metadata`. Write the true address of your site:
+it is what the user checks.
+
+A wallet may also show a mark from **Verify**, a service of Reown that says which site a request came
+from. ethect does not use it, so such a wallet says that it could not verify your site. Connections,
+signatures and transactions work all the same.
+
+- **It takes a hidden frame of another site in your page**, for each request.
+- **It is a hint.** A program that is not a browser can get the mark of any site.
+
+## What it was tried with
+
+An app on ethect was run on Reown's relay against Reown's own wallet kit (`@reown/walletkit` 1.2.10). No
+wallet on a real phone has been tried yet, nor the current version of the kit. If one misbehaves,
+[open an issue](https://github.com/maxencerb/ethect/issues).
 
 ## Under the hood
 

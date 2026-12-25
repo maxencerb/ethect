@@ -11,7 +11,7 @@ session. The message holds a nonce: a random text your server gives, which works
 In the browser, a button. The other files are what it needs from your app.
 
 <Files>
-```tsx title="SignIn.tsx" {11,37-39}
+```tsx title="SignIn.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Exit } from "effect";
 import { Address } from "@ethect/core";
@@ -63,7 +63,7 @@ export function SignIn() {
   );
 }
 ```
-```ts title="ask.ts" {16-25}
+```ts title="ask.ts"
 import { Effect } from "effect";
 
 // A request to your server, and the JSON it answers. It stops with the effect.
@@ -90,7 +90,7 @@ export const fields = Effect.map(
   }),
 );
 ```
-```tsx title="ethect.tsx" {6-10}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signing, Wallets } from "@ethect/core";
@@ -141,7 +141,7 @@ Four routes: functions from a request to a `Response`, for any framework.
 sessions.
 
 <Files>
-```ts title="nonce.ts" {7-9}
+```ts title="nonce.ts"
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 import { chain, runtime } from "./server";
@@ -152,7 +152,7 @@ export const nonce = (): Promise<Response> =>
     Response.json({ nonce, chainId: chain.id }),
   ).pipe(runtime.runPromise);
 ```
-```ts title="session.ts" {18}
+```ts title="session.ts"
 import { Effect, Schema } from "effect";
 import { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -212,7 +212,7 @@ export const signOut = (request: Request): Response => {
   return Response.json({ address: null }, { headers });
 };
 ```
-```ts title="server.ts" {8,14}
+```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
@@ -275,7 +275,7 @@ Every other route reads the account from the cookie: `accountOf(request.headers.
 windows share that cookie, and one of them may still show the account before. So a request that
 changes something names the account the user sees, and the server compares:
 
-```ts title="rename.ts" {7-11}
+```ts title="rename.ts"
 import { Address } from "@ethect/core";
 import { accountOf } from "./server";
 
@@ -341,7 +341,7 @@ The user can try again.
 [Coinbase Wallet with a passkey](/guides/coinbase-wallet/) does in its popup. Any other wallet shows
 two, and the code is the same.
 
-```ts title="onPick.ts" {12}
+```ts title="onPick.ts"
 import { Effect } from "effect";
 import type { Wallets } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -359,7 +359,7 @@ export const onPick = (
 ```
 
 **Inside a wallet's browser, use the first button.** The page is
-[connected as it opens](/guides/inside-a-wallet/), so signing in is one prompt.
+[connected as it opens](/reference/wallets/#the-wallet-a-page-runs-in), so signing in is one prompt.
 
 **Some wallets need the nonce before the click.** A wallet that opens in a window of its own
 needs a click that has just happened, or the browser blocks the window. For such a wallet, the
@@ -375,7 +375,7 @@ If your server reads several chains, the wallet says which one. Sign with the `c
 [`Connection.get`](/reference/connection/state/#get) in place of the server's, and choose the node by
 it, with this in place of the `Siwe.verify` of `session.ts`.
 
-```ts title="verify.ts" {11}
+```ts title="verify.ts"
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -412,7 +412,7 @@ and the next request is from nobody.
 | `SameSite=Lax` | sent | not sent |
 | `SameSite=None; Secure; Partitioned` | sent | sent |
 
-```ts title="cookie.ts" {4}
+```ts title="cookie.ts"
 // In place of `cookie` in `server.ts`.
 export const cookie = (id: string, seconds: number) =>
   `__Host-session=${id}; Max-Age=${seconds}; HttpOnly; Path=/; ` +
@@ -431,7 +431,7 @@ With two instances, the nonce may be given by one and come back to the other. Ke
 a store both read. `Siwe.Nonces` is two functions, here over Redis.
 
 <Files>
-```ts title="redis.ts" {11-15}
+```ts title="redis.ts"
 import { Effect, Layer } from "effect";
 import { Redis } from "effect/persistence/Redis";
 import { Siwe } from "@ethect/core/siwe";
@@ -451,7 +451,7 @@ export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
   })),
 );
 ```
-```ts title="server.ts" {9-11}
+```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { NodeRedis } from "@effect/platform-node";

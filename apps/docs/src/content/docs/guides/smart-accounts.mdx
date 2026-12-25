@@ -9,7 +9,7 @@ Let a person deposit with a finger or a face: no wallet to install, no ether to 
 account is a contract, a *smart account*. A passkey owns it, and you pay for its gas.
 
 <Files>
-```ts title="account.ts" {15-17}
+```ts title="account.ts"
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -33,7 +33,7 @@ export const accountOf = (passkey: Passkey.Credential) => {
   );
 };
 ```
-```ts title="page.ts" {16,31,34}
+```ts title="page.ts"
 import { Effect, ManagedRuntime } from "effect";
 import { Address } from "@ethect/core";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
@@ -72,7 +72,7 @@ export const open = (passkey: Passkey.Credential) => {
   };
 };
 ```
-```ts title="deposit.ts" {12-15}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 
@@ -90,7 +90,7 @@ export const deposit = (
     ]);
   });
 ```
-```ts title="gas.ts" {39-40,53-54}
+```ts title="gas.ts"
 // On your server, at /api/gas.
 import { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -194,7 +194,7 @@ ethect is tested with Alto and Rundler, the open source programs behind Pimlico 
 Your service may ask which of your policies pays. For a page, `gas.ts` writes it. On a server, say it
 where you give the service:
 
-```ts {8}
+```ts
 import type { Redacted } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -236,7 +236,7 @@ holds that key can take the money.
 A key owns the account, and you pay for its gas. Several calls in one `Tx.send` go as one: all of
 them, or none.
 
-```ts title="treasury.ts" {13-15}
+```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
@@ -275,7 +275,7 @@ An account with a key can become a smart account and keep its address
 ([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Its first send does it. Until that one is in
 a block, send nothing else with the key.
 
-```ts {6-7}
+```ts
 import { Layer, type Redacted } from "effect";
 import { Signer } from "@ethect/core";
 import { SmartAccount } from "@ethect/core/erc4337";
@@ -298,7 +298,7 @@ A key that pays for its own gas needs none of this to send both calls as one tra
 [`Tx.estimate`](/reference/tx/estimate/) prices a transaction from a key, which this is not. Take
 the three steps of `Tx.send` one at a time. What the person is shown is then what they sign.
 
-```ts title="review.ts" {15,29,35,44}
+```ts title="review.ts"
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -358,7 +358,7 @@ Run each of them with `accountOf(passkey)`, as `deposit`.
 
 Send, then wait, to know what you can tell the person:
 
-```ts title="outcome.ts" {9,11}
+```ts title="outcome.ts"
 import { Effect } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 
@@ -410,7 +410,7 @@ To act on one refusal, as "add some ETH", read its reason with
 The same steps keep a deposit through a reload: prepare, sign, **store**, send. When the person
 closes the page after they signed, the next visit goes on from there.
 
-```ts title="kept.ts" {20,34}
+```ts title="kept.ts"
 import { Effect, Schema } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import type { Passkey, UserOperation } from "@ethect/core/erc4337";
@@ -468,7 +468,7 @@ contracts, as its [`errors`](/reference/tx/wait/).
 your test, and [`TestPasskey`](/reference/testing/test-passkey/) signs as a browser would. Neither
 needs a key. On a fork, the contracts of the account are already there.
 
-```ts title="deposit.test.ts" {23-25,30,31}
+```ts title="deposit.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";

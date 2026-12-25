@@ -9,7 +9,7 @@ Post data to Ethereum in blobs, the way rollups do (EIP-4844). A blob holds 127 
 price of its own, apart from gas. Nodes keep it for 18 days.
 
 <Files>
-```ts title="post.ts" {10-11}
+```ts title="post.ts"
 import { Effect } from "effect";
 import { Address, Blob, Tx } from "@ethect/core";
 import { Script } from "./script";
@@ -27,7 +27,7 @@ const post = (data: Uint8Array) =>
 const data = new TextEncoder().encode("The transactions of the last hour");
 const hash = await post(data).pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {8-14,22}
+```ts title="script.ts"
 import cKzg from "c-kzg";
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -71,7 +71,7 @@ Computing the proofs takes a library, which you install: `c-kzg` on a server, or
 The chain keeps the names of the blobs, and no contract reads what is in them. A beacon node has
 the data.
 
-```ts {6-7,11}
+```ts
 import { Effect } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
@@ -90,7 +90,7 @@ beacon nodes also keep only a part of each blob. Ask your provider for one that 
 
 **The beacon node is trusted for what is in the blobs, unless you check them:**
 
-```ts {3}
+```ts
 import { Blob } from "@ethect/core";
 
 const Beacon = Blob.checked(Blob.beacon("https://beacon.example"));
@@ -104,7 +104,7 @@ It compares each blob with its name on chain, which takes your KZG library again
 A transaction carries six blobs at most, which is 761 kB of data. Send the rest in more
 transactions.
 
-```ts {7,9-10}
+```ts
 import { Array, Effect } from "effect";
 import { type Address, Blob, Tx } from "@ethect/core";
 
@@ -128,7 +128,7 @@ to `Blob.toBytes`.
 A blob takes 131,072 units of blob gas, whatever it holds. The price of a unit changes with each
 block.
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -166,7 +166,7 @@ paid: `blobGasUsed` and `blobGasPrice`.
 Nodes replace a transaction with blobs only when all three of its fees are doubled. Send its blobs
 again too: what `Tx.submit` gave has their names, and leaves out the data.
 
-```ts {11-14}
+```ts
 import { type Address, type Blob, Tx } from "@ethect/core";
 
 const twice = (fee = 0n) => 2n * fee;

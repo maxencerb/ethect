@@ -13,7 +13,7 @@ Unichain. It takes one transaction on the L2, then two on Ethereum, whose gas is
 there by whoever sends them.
 
 <Files>
-```ts title="deposit.ts" {11-14,16}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -83,7 +83,7 @@ both calls at once.
 If the two addresses are not the same token, the deposit is lost: the bridge keeps the token on
 Ethereum, and gives nothing on Base. So the program asks before it sends.
 
-```ts title="deposit-token.ts" {17-19,22-28}
+```ts title="deposit-token.ts"
 import { Data, Effect } from "effect";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -140,7 +140,7 @@ The first step gives a `Withdrawal`: plain data, all that the later steps need. 
 it back when the user returns.
 
 <Files>
-```ts title="withdraw.ts" {11-12,14}
+```ts title="withdraw.ts"
 import { Effect } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -157,7 +157,7 @@ export const start = (value: bigint) =>
     localStorage.setItem("withdrawal", Withdrawal.toJson(withdrawal!));
   }).pipe(Transport.on(base));
 ```
-```ts title="stored.ts" {4-5}
+```ts title="stored.ts"
 import { Withdrawal } from "@ethect/core/op-stack";
 
 // none: nothing was stored
@@ -178,7 +178,7 @@ A token starts the same way, with
 step needs, or when to come back. `show` runs at each visit. `next` runs on a click.
 
 <Files>
-```ts title="show.ts" {36}
+```ts title="show.ts"
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -217,7 +217,7 @@ export const show = (withdrawal: Withdrawal.Withdrawal) =>
     return sentence(yield* Withdrawal.status(withdrawal));
   }).pipe(Transport.on(mainnet));
 ```
-```ts title="next.ts" {9-11,14-16,20-22}
+```ts title="next.ts"
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -311,7 +311,7 @@ both, with a key that has ether on Ethereum.
 [`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes) is the status as a stream, which
 ends when the withdrawal does.
 
-```ts title="server.ts" {8-9}
+```ts title="server.ts"
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -342,7 +342,7 @@ starts over. Name your account to rely on nobody. Only its proof then counts:
 On an L2 the gas is only part of the cost. The chain also charges for publishing the transaction
 on Ethereum. `Fee.estimate` gives each part before a send, and `Fee.paid` reads them in a receipt.
 
-```ts title="cost.ts" {13-15,20}
+```ts title="cost.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";

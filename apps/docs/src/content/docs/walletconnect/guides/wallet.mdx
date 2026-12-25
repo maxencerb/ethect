@@ -41,7 +41,7 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {20-23,32,38,65-67}
+```ts title="wallet.ts"
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -146,242 +146,6 @@ waits for the answer any more.
 An app also asks which account and which chain it has. Nobody has to see that: `Wallet.run` answers it at once,
 also while a question is open.
 
-## What to show
-
-`request.ask` is what the app asks, read and checked. It is the object that gets signed.
-
-| `ask._tag` | It holds | Show |
-| --- | --- | --- |
-| `Message` | `message` in hex, and its `text` | The text. There is none when the bytes are not text: then show the hex. |
-| `TypedData` | `data`, with only the fields that are signed | The domain, and every field of the message. |
-| `Transaction` | `call`, and `sends` | The address, the ether, and what the data does. |
-| `Calls` | `calls`, and `atomicRequired` | Each call, in order. |
-| `Other` | | A method you added yourself. Check `params` first. |
-
-`ask.from` is the account that signs, and `request.chainId` the chain. Show both, with
-`request.session.app`. The name and the address of an app are what it says of itself: nobody has checked
-them.
-
-**Your wallet writes the first line, and never the app.** An app chooses its own name, and "You receive 1000 ETH" is a
-name like any other. So say first what is given or allowed, and put the app after it, in quotes and cut short.
-[`Tx.preview`](/reference/tx/preview/) runs the calls on your node without sending them, and gives what the account
-would have less of, and what others could take from it afterwards.
-
-```ts title="moves.ts" {11-17,26,43-46}
-import { Effect } from "effect";
-import { Address, Amount, type Call, Tx } from "@ethect/core";
-import { Wallet } from "@ethect/walletconnect/wallet";
-
-// What an app or a token says of itself:
-// on one line, with nothing hidden, and short.
-export const quoted = (text = "") =>
-  `“${Wallet.visible(text).replace(/\s+/g, " ").slice(0, 40)}”`;
-
-// Any token can say that it is USDC: its address is always there.
-const named = ({
-  symbol,
-  token,
-}: {
-  symbol: string | undefined;
-  token: Address.Address;
-}) => `${quoted(symbol)} (${Address.checksum(token)})`;
-
-/** What the calls give and allow, a line for each. */
-export const moves = (
-  calls: ReadonlyArray<Call.Encoded>,
-  from: Address.Address,
-) => {
-  // The ether is that of the calls: a contract
-  // can give it back only when it is tried out.
-  const ether = calls.reduce((sum, { value }) => sum + value, 0n);
-  const sent = ether > 0n ? [`Give ${Amount.format(ether, 18)} ETH`] : [];
-  return Tx.preview(calls, { from, metadata: true }).pipe(
-    Effect.timeout("10 seconds"),
-    Effect.map(({ approvals, changes, unread }) => [
-      ...sent,
-      ...changes.flatMap((change) => {
-        if (change._tag === "Ether" || change.diff >= 0n) return [];
-        const units =
-          change._tag === "Token"
-            ? Amount.format(-change.diff, change.decimals ?? 0)
-            : "one";
-        return [`Give ${units} ${named(change)}`];
-      }),
-      ...approvals.map((approval) => {
-        const isLimited =
-          approval._tag === "Token" && approval.amount < 2n ** 95n;
-        const units = isLimited
-          ? Amount.format(approval.amount, approval.decimals ?? 0)
-          : "all your";
-        return `Let ${Address.checksum(approval.spender)} take ${units} ${named(approval)}`;
-      }),
-      ...(unread.length > 0
-        ? ["It may take more: some of it could not be read"]
-        : []),
-    ]),
-    Effect.catch(({ _tag }) =>
-      Effect.succeed([
-        _tag === "TxReverted"
-          ? "This would fail"
-          : "Nobody can say what this does",
-        ...sent,
-      ]),
-    ),
-    Effect.map((lines) =>
-      lines.length > 0
-        ? lines
-        : ["Nothing that we can see leaves your account"],
-    ),
-  );
-};
-```
-
-```ts title="title.ts" {14,27,48}
-import { Effect } from "effect";
-import { Address, Amount, Transport } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { Wallet } from "@ethect/walletconnect/wallet";
-import { moves, quoted } from "./moves";
-
-/** What your wallet found out, a line for each, then what the app wrote. */
-const what = Effect.fnUntraced(function* (ask: Wallet.Ask) {
-  switch (ask._tag) {
-    case "Message":
-      return { found: ["Sign a text"], written: ask.text ?? ask.message };
-    case "TypedData":
-      return {
-        found: ["Sign terms that may give your tokens away"],
-        written: Wallet.visible(JSON.stringify(ask.data, null, 2)),
-      };
-    case "Transaction":
-    case "Calls": {
-      const calls = ask._tag === "Calls" ? ask.calls : [ask.call];
-      const { gas, maxFeePerGas } = ask._tag === "Calls" ? {} : ask.fields;
-      const isKnown = gas !== undefined && maxFeePerGas !== undefined;
-      // A rollup adds its data fee to this.
-      const fee = isKnown
-        ? `at most ${Amount.format(gas * maxFeePerGas, 18)} ETH`
-        : "not known";
-      return {
-        found: [...(yield* moves(calls, ask.from)), `Fee: ${fee}`],
-        written: calls
-          .map(
-            ({ data, to }) =>
-              `To ${to ? Address.checksum(to) : "a new contract"}: ${data}`,
-          )
-          .join("\n"),
-      };
-    }
-    default:
-      return { found: ["Answer the app"], written: "" };
-  }
-});
-
-/** The text to put above the two buttons. */
-export const title = ({ ask, chainId, session }: Wallet.Request) =>
-  Effect.gen(function* () {
-    const { found, written } = yield* what(ask);
-    const chain = [mainnet, base].find(({ id }) => id === chainId)?.name;
-    const account = "from" in ask ? `, from ${Address.checksum(ask.from)}` : "";
-    const asked = `Asked by ${quoted(session.app.name)}, on ${chain}${account}`;
-    return [...found, asked, written].join("\n");
-  }).pipe(Transport.on(chainId));
-```
-
-An approval then reads "Let 0x7099… take all your “USDC” (0xA0b8…)".
-
-:::caution[A signature alone can give tokens away]
-A permit is typed data. Once it is signed, somebody can take the tokens, and the user pays no fee and sees no
-transaction. Read those you know, and say what they allow, in the words of an approval: "Let 0x7099… take all your
-USDC". [`typedData.ts`](https://github.com/maxencerb/ethect/blob/main/examples/wallet/src/typedData.ts) of the
-[example wallet](https://github.com/maxencerb/ethect/tree/main/examples/wallet) does it for the permits of tokens and of
-Permit2.
-:::
-
-- **The run is what happens now.** A contract can tell that it is tried out, and do something else once it is sent. So
-  the address, the ether of the calls and `data` stay on the screen.
-- **A text hides nothing.** A character that is not seen, or that turns the others around, is written out, such
-  as `⟨U+202E⟩`. This is done for `ask.text` and for the name of an app. For the strings of typed data, do it with
-  [`Wallet.visible`](/walletconnect/wallet/#visible).
-- **The fee and the nonce are your wallet's.** What an app wrote of them for a transaction you send is not used,
-  and not in `ask`. Otherwise an app could have a pending transaction replaced. It can still set `gas`, and a
-  large one makes a large fee: that is why `title` says the most.
-- **Some requests never reach your screen.** ethect refuses an account, a chain or a method that is not in the
-  session, typed data for another chain, and `eth_sign`, which signs bytes nobody can read.
-  [The full list](/walletconnect/wallet/request/#what-an-app-cannot-do).
-
-### The most it can cost
-
-The fee of a transaction is found when it is sent, which is too late to show it. Find it before the question
-instead, and set it in `ask.fields`:
-
-```ts {15-17,19,21-24}
-import { Effect } from "effect";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { Wallet } from "@ethect/walletconnect/wallet";
-import { title } from "./title";
-
-declare const confirm: (text: string) => Effect.Effect<boolean>;
-
-const priced = (request: Wallet.Request) =>
-  Effect.gen(function* () {
-    const { ask } = request;
-    if (ask._tag !== "Transaction" || !ask.sends) return request;
-    const { call, fields, from } = ask;
-    // The app may have set `gas`, to any number.
-    const gas =
-      fields.gas ??
-      (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
-    // Twice the price of now: it still holds if the price goes up meanwhile.
-    const maxFeePerGas = 2n * (yield* Eth.gasPrice());
-    // Your signer uses what is set here, and finds the rest.
-    return {
-      ...request,
-      ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } },
-    };
-  }).pipe(
-    Transport.on(request.chainId),
-    Effect.timeout("5 seconds"),
-    Effect.orElseSucceed(() => request),
-    // `title` says that the fee is not known
-  );
-
-export const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
-  const request = yield* priced(asked);
-  const yes = yield* confirm(yield* title(request));
-  yield* yes === true ? Wallet.answer(request) : request.reject;
-});
-```
-
-The request that is shown is the one that is answered, so the fee can go no higher than the user read.
-`Calls` have no `fields`: your signer finds the fee of each.
-
-### Say what came of it
-
-`Wallet.answer` gives `true` when the app has its answer, and `false` when nobody waited any more: another tab
-answered, or the time was over. Then nothing was done here.
-
-The answer can also be that the signer failed. To say "Done" only when it was, listen to the work itself:
-
-```ts {7-12}
-import { Effect } from "effect";
-import { Wallet } from "@ethect/walletconnect/wallet";
-
-declare const tell: (text: string) => Effect.Effect<void>;
-
-const answer = Effect.fnUntraced(function* (request: Wallet.Request) {
-  const isAnswered = yield* request.answerWith(
-    Wallet.handle(request).pipe(
-      Effect.tap(() => tell("Done")),
-      Effect.tapError(({ message }) => tell(message)),
-    ),
-  );
-  if (!isAnswered)
-    yield* tell("This question was over: nothing was signed here");
-});
-```
-
 ## Nothing is done twice
 
 A phone can close your wallet at any moment, also between the signature and the answer. So `Wallet.answer`
@@ -403,7 +167,7 @@ The app sends the user to your wallet, so the wallet needs something to show. Un
 done, ethect keeps that it began, and not the hash. Write it yourself: a line before the work, and each hash before it
 leaves.
 
-```ts title="recorded.ts" {18,24}
+```ts title="recorded.ts"
 import { Effect } from "effect";
 import { Hash, type Hex, Tx } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -447,7 +211,7 @@ through `Tx.Broadcast`: there, the line that says it began is all there is.
 Each session has the name of its app, `session.app.name`, and `session.disconnect` for a button. Two things are
 yours to do: keep the sessions alive, and tell the apps when the user picks another account.
 
-```ts {9-10,18-20}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -488,77 +252,6 @@ It uses the one in context.
 - **A smart account takes longer.** The app is answered once the transaction has a hash.
 - **Every chain you offer needs a transport** in `Transport.chains`: the wallet sends through your node, and
   not through the app's.
-
-## A method of your own
-
-Name it in the offer, next to those of [`Wallet.methods`](/walletconnect/wallet/#methods). Then answer it with
-[`request.answerWith`](/walletconnect/wallet/request/#answerwith), which gives your work the same
-guarantees.
-
-```ts {8,17-19}
-import { Effect } from "effect";
-import { Signer } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { Wallet } from "@ethect/walletconnect/wallet";
-
-const approve = Effect.fnUntraced(function* ({ approve }: Wallet.Proposal) {
-  const accounts = yield* Signer.accounts;
-  const methods = [...Wallet.methods, "wallet_watchAsset"];
-  return yield* approve({ chains: [mainnet], accounts, methods });
-});
-
-declare const addToken: (
-  params: unknown,
-) => Effect.Effect<boolean, Wallet.Refusal>;
-
-const answer = (request: Wallet.Request) =>
-  request.method === "wallet_watchAsset"
-    ? request.answerWith(addToken(request.params))
-    : Wallet.answer(request);
-```
-
-To refuse, fail with `new Wallet.Refusal({ code: 4001, message: "The user refused" })`.
-
-## Test it with no network
-
-Both sides run in one program over [`Relay.memory`](/walletconnect/relay/#memory).
-[`Wallet.unattended`](/walletconnect/wallet/#unattended) says yes to everything, which also gives an app a
-wallet for its tests.
-
-```ts {16-19,22}
-import { Effect, Layer } from "effect";
-import { KeyValueStore } from "effect/persistence";
-import { Signer } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { WalletConnect } from "@ethect/walletconnect";
-import { Relay } from "@ethect/walletconnect/relay";
-import { Wallet } from "@ethect/walletconnect/wallet";
-
-const metadata = {
-  name: "Test",
-  description: "",
-  url: "https://example.com",
-  icons: [],
-};
-
-const BothSides = Layer.mergeAll(
-  WalletConnect.onRelay({ metadata, chains: [anvil] }),
-  Wallet.onRelay({ metadata }),
-).pipe(Layer.provide([Relay.memory, KeyValueStore.layerMemory]));
-
-const test = Effect.gen(function* () {
-  yield* Effect.forkScoped(Wallet.unattended({ chains: [anvil] }));
-  const { uri, approval } = yield* WalletConnect.connect();
-  yield* Wallet.pair(uri);
-  const session = yield* approval;
-  return yield* Signer.signMessage("Hello").pipe(
-    Effect.provide(session.signer),
-  );
-}).pipe(Effect.scoped, Effect.provide(BothSides));
-```
-
-Still to provide: `Signer.privateKey(key)`, `Transport.chains([anvil])` and `FetchHttpClient.layer`. No node is
-needed to sign a message.
 
 ## What it was tried with
 

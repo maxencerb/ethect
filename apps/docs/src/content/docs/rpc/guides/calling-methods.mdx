@@ -6,7 +6,7 @@ description: Every JSON-RPC method is a function. Pass its params in wire order 
 Every JSON-RPC method is a function of a namespace. You pass its params in wire order, with
 native types, and get the decoded result back in an `Effect`.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -45,7 +45,7 @@ import { Debug, Eth, Wallet } from "@ethect/core/rpc";
 Params are positional, in the order the JSON-RPC method takes them. Their types are native:
 you never write hex for a number.
 
-```ts {7-11}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -78,7 +78,7 @@ See [Values on the wire](/rpc/guides/values/).
 A method that reads state takes a block as its last param: a number, a tag, or an object that
 names the block by hash.
 
-```ts {10-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -106,7 +106,7 @@ The four forms are the [`BlockId`](/rpc/types/block-id/) type. A few methods, su
 A result is decoded before you see it: quantities are `bigint` or `number`, addresses are
 lowercase, a transaction's `type` is a name.
 
-```ts {7-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -133,7 +133,7 @@ const describe = (hash: `0x${string}`) =>
 A few methods return a different type for a different argument. `Eth.getBlockByNumber` returns
 transaction hashes with `false` and whole transactions with `true`.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -154,7 +154,7 @@ The flag is a literal in the type, so the result type follows it. See
 Steps in `Effect.gen` run one after the other. `Effect.all` with a `concurrency` runs them
 together.
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -179,7 +179,7 @@ they travel on the one connection at the same time.
 [`Eth.call`](/rpc/eth/call/) takes calldata as hex and returns the return data as hex. Here
 both are written by hand.
 
-```ts {9-11,13}
+```ts
 import { Effect } from "effect";
 import { Address, Hash, Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -210,7 +210,7 @@ merges with the reads beside it, and types a revert: see
 
 Defining a method is one line, and it is typed in both directions.
 
-```ts {5}
+```ts
 import { Schema } from "effect";
 import { Method } from "@ethect/core/rpc";
 

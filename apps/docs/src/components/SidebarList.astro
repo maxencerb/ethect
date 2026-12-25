@@ -7,10 +7,10 @@ type Entries = StarlightRouteData['sidebar'];
 
 interface Props {
   entries: Entries;
-  path?: string;
+  path: string;
 }
 
-const { entries, path = 'Guides' } = Astro.props;
+const { entries, path } = Astro.props;
 
 function includesPage(item: Entries[number]): boolean {
   return item.type === 'link' ? item.isCurrent : item.entries.some(includesPage);

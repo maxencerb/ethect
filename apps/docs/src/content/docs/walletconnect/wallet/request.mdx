@@ -26,7 +26,7 @@ const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
 });
 ```
 
-The guide has [the text to show](/guides/walletconnect-wallet/#what-to-show) for each kind of question.
+The guide has [the text to show](/walletconnect/guides/show-a-request/#what-to-show) for each kind of question.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ A transaction is of one of two kinds:
 
 | `sends` | The app called | `fields` holds |
 | --- | --- | --- |
-| `true` | `eth_sendTransaction` | the `gas` and the `accessList` the app set. Your wallet decides the fee and the nonce: [what you add here](/guides/walletconnect-wallet/#the-most-it-can-cost) is used. |
+| `true` | `eth_sendTransaction` | the `gas` and the `accessList` the app set. Your wallet decides the fee and the nonce: [what you add here](/walletconnect/guides/show-a-request/#the-most-it-can-cost) is used. |
 | `false` | `eth_signTransaction`: it wants the signed bytes, to send them itself | all the app set, its fee and its nonce too. Show the most it can cost: the value, and `gas` times the highest fee. |
 
 ### What an app cannot do
@@ -111,7 +111,7 @@ Does the work, and tells the app: its result, which is JSON, or its [`Refusal`](
 gives `null`.
 
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
-  start it again. Until the work is done it keeps no hash: [keep a list](/guides/walletconnect-wallet/#keep-a-list-of-what-was-done)
+  start it again. Until the work is done it keeps no hash: [keep a list](/walletconnect/guides/wallet/#keep-a-list-of-what-was-done)
   for the user to look at.
 - **First answer wins.** A second answer does nothing, even from another tab.
 - **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.

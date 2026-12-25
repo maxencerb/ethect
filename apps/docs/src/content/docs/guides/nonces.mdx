@@ -7,7 +7,7 @@ import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
-```ts title="pay.ts" {37-39}
+```ts title="pay.ts"
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -107,7 +107,7 @@ What the node answers to a send decides what becomes of its nonce.
 One refusal is worth trying again by itself: a fee that went up between the estimate and the
 send.
 
-```ts {8-11}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -130,7 +130,7 @@ below the base fee, and keep it waiting.
 With the default, a transaction leaves when the one before it was accepted.
 `Signer.Nonces.pipelined` lets several be on their way at once.
 
-```ts {6-8}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -195,7 +195,7 @@ transaction, or you set a nonce too high. When something it sent waits above, yo
 fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing is sent behind the
 hole. The reason has the `nonce` to fill.
 
-```ts title="fill.ts" {10-15}
+```ts title="fill.ts"
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 

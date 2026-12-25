@@ -74,7 +74,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 ```
 
 A subscription that must not miss an item needs this: see
-[Connection lifecycle](/concepts/connection-lifecycle/#the-gap).
+[Connection lifecycle](/reference/transport/reconnecting/#the-gap).
 
 ## Returns
 
@@ -195,7 +195,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error
   included. No answer before the next one is due closes the connection and reconnects, unless a
   call that was sent before is still waited for: see
-  [Keep-alive](/concepts/connection-lifecycle/#keep-alive).
+  [Keep-alive](/reference/transport/reconnecting/#keep-alive).
 - **A message that is JSON but not JSON-RPC fails the call it names** with
   `MalformedResponse`, and is ignored when it names none. The connection stays open.
 - **Text that is not JSON ends the connection.** The calls in flight fail with
@@ -205,7 +205,7 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
 - **Closed with its scope.** The connection closes when the program the layer was provided to
   ends. A call in flight then fails with `Closed`, and a subscription too.
 
-[Connection lifecycle](/concepts/connection-lifecycle/) walks through these cases in order.
+[Connection lifecycle](/reference/transport/reconnecting/) walks through these cases in order.
 
 ## Errors
 

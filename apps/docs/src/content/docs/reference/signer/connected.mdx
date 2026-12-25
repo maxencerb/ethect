@@ -175,7 +175,7 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 - **A signature waits for a reconnection, and for nothing else.** A send that starts while
   `reconnect` runs waits for it to end. That takes a few seconds at most: see
   [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional). When the page's
-  [host](/guides/inside-a-wallet/) prompts, it takes as long as the user does.
+  [host](/reference/wallets/#the-wallet-a-page-runs-in) prompts, it takes as long as the user does.
   With no `reconnect` running, it fails at once: it never waits for a wallet that nobody is
   looking for.
 - **`connecting` is not connected.** While the user connects a wallet, nothing is signed, even

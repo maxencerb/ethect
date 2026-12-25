@@ -11,7 +11,7 @@ rule for some functions. Without it, each function keeps what its definition say
 per chain for the whole process. A function with no rule, from its definition or from
 `Call.rule`, is read past the cache: what `Call.caching` says does not reach it.
 [Cache reads](/guides/caching/) starts with the common case, and
-[Cache rules in depth](/guides/cache-rules/#who-decides) says who decides between the levels.
+[Which rule wins](#which-rule-wins) says who decides between the levels.
 
 ## Usage
 
@@ -267,7 +267,7 @@ export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
 ### A store and the browser
 
 A store saves the server's requests, and not the browser's: it is behind the server's memory, and the
-page has none of it. To save those, [send the cache to the browser](/guides/hydrate/).
+page has none of it. To save those, [send the cache to the browser](/reference/call/dehydrate/).
 
 - **A warm server writes nothing.** A server whose memory holds the answer asks no node, so its
   store sees nothing of that render. `Call.recorded` sends what the render found in memory too.

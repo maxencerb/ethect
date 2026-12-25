@@ -9,7 +9,7 @@ Read the events of a contract: the past ones, those of one transaction, and the 
 they happen. The example follows the deposits of a vault.
 
 <Files>
-```ts title="deposits.ts" {6,12-15,23,33-37}
+```ts title="deposits.ts"
 import { Effect, Stream } from "effect";
 import { Call, Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
@@ -69,7 +69,7 @@ await program(VAULT).pipe(
 `Erc4626.Deposit` is a class, and a decoded event is an instance of it: its fields by
 name, a `_tag` that is the name of the event, and `log`, which says where it comes from. An
 event of a contract that is not a standard is defined by its signature, `indexed` included:
-see [Read from a contract](/guides/contracts/#a-contract-that-is-not-a-standard).
+see [Read from a contract](/guides/contracts/#1-define).
 `Effect.gen` and `yield*` are the `async` and `await` of [Effect](/guides/effect-essentials/).
 
 ## Under the hood
@@ -111,7 +111,7 @@ stream. The transport determines whether the program polls or the node pushes ne
 one array, in the order of the chain. `args` narrows the request to values of the `indexed`
 fields, which are the only ones a node can match.
 
-```ts {6-15,20}
+```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
@@ -154,7 +154,7 @@ that moves, the shares that are minted, the deposit itself. One pass reads them 
 
 The receipt most often comes from a transaction you just sent:
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Erc4626, Ev, Tx, type Address } from "@ethect/core";
 
@@ -180,7 +180,7 @@ A log that is none of the events you gave is left out, and decoding cannot fail.
 **Push or poll, the same line.** Over HTTP the node is asked at the pace of its blocks. Over a
 WebSocket it pushes each event. You change the transport, and nothing in the program:
 
-```ts {8-10}
+```ts
 import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Address, Transport } from "@ethect/core";

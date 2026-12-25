@@ -105,7 +105,7 @@ row, and when you hold one provider and want no state.
 The two layers work on the same wallet. An app that connects with `Connection` asks for the
 provider of the connected wallet, and uses it for the last row.
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -124,7 +124,7 @@ const permissions = Effect.gen(function* () {
 The user changes account or chain in the wallet at any time. The provider's events are
 streams, and each one registers its listener when it starts to run.
 
-```ts {8-11}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -175,7 +175,7 @@ whenever it is unambiguous, and an answer it cannot read fails with a
 A wallet's requests never show in the Network tab of a browser. Each one is logged at the
 Debug level, with its params and the raw answer:
 
-```ts {12}
+```ts
 import { Effect, References } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";

@@ -3,13 +3,12 @@ title: Call.dehydrate
 description: What a server's memories keep, as plain JSON a browser takes. Call.dehydrate gives everything kept by a rule, Call.recorded what one effect read, Call.hydrate takes it before the first read. Call.Dehydrated is the value.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 What the memories of a server keep, as one plain value a browser takes. The server reads, then
 sends `Call.dehydrate`. The browser runs [`Call.hydrate`](#hydrate) before its first read, and
 the same program finds what the server kept. [`Call.recorded`](#recorded) gives what one effect
-read, in place of everything. [Send the cache to the browser](/guides/hydrate/) puts the three in
-a page.
+read, in place of everything. [Server rendering](/guides/ssr/) has the page.
 
 :::caution[Never in a page about its visitor]
 On a server, `Call.dehydrate` holds what every visitor's page read and kept, each answer under the
@@ -68,8 +67,7 @@ service: run it where the reads ran, under the same `Call.caching`.
 `Call.dehydrate` gives what every request of the server read, whoever read it: the requests share
 one set of memories. Send it for what every visitor may see, or from a build. An answer about a
 visitor, such as an allowance, goes through [`Call.recorded`](#recorded). Reads under a
-`Call.caching` of their own send what they kept alone: see
-[One render, or everything](/guides/hydrate/#one-render-or-everything).
+`Call.caching` of their own send what they kept alone.
 
 ## What is sent
 
@@ -199,10 +197,10 @@ A failure of the effect is its failure.
 
 An answer at a block hash never changes, so every read there is kept, the balance too.
 `Call.recorded` gives them all. The browser reads the same page at that hash, and asks nothing.
-`Call.dehydrate` leaves answers at a hash out, as a store does. `card` and `contracts.ts` are those
-of [Send the cache to the browser](/guides/hydrate/).
+`Call.dehydrate` leaves answers at a hash out, as a store does.
 
-```ts {8-11,21-24} uses="guides/hydrate/card.ts" uses="guides/hydrate/contracts.ts"
+<Files>
+```ts title="pinned.ts" {8-11,21-24}
 import { Effect } from "effect";
 import { Call, type Address, type Hash } from "@ethect/core";
 import { card } from "./card";
@@ -229,6 +227,45 @@ export const resume = (
     );
   });
 ```
+```ts title="card.ts"
+import { Effect } from "effect";
+import { Amount, Call, type Address } from "@ethect/core";
+import { Token } from "./contracts";
+
+// One program for the page: the server runs it, then the browser.
+export const card = (
+  token: Address.Address,
+  spender: Address.Address,
+  me: Address.Address,
+) =>
+  Effect.gen(function* () {
+    const [symbol, decimals, allowance, balance] = yield* Call.all([
+      Token(token).symbol(), // kept for good
+      Token(token).decimals(), // kept for good
+      Token(token).allowance(me, spender), // kept a minute
+      Token(token).balanceOf(me), // not kept
+    ]);
+    const show = (units: bigint) => Amount.format(units, decimals);
+    return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
+  });
+```
+```ts title="contracts.ts"
+import { Address, Contract, Erc20 } from "@ethect/core";
+
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
+export const MORPHO = Address.makeUnsafe(
+  "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+);
+
+// A standard under the program's rules: `allowance` kept a minute.
+// `symbol` and `decimals` are kept for good by the standard itself.
+export const Token = Contract.rules(Erc20, {
+  allowance: { cache: { timeToLive: "1 minute" } },
+});
+```
+</Files>
 
 ## hydrate
 

@@ -12,7 +12,7 @@ does.
 can: see [A button with steps](/guides/transaction-button/).
 
 <Files>
-```ts title="deposit.ts" {11-17}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
 import { Script } from "./script";
@@ -35,7 +35,7 @@ const program = Effect.gen(function* () {
 
 const hash = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {12}
+```ts title="script.ts"
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
@@ -99,7 +99,7 @@ fails with `Tx.Unsupported`.
 
 ### Stop
 
-```ts title="stop.ts" {5}
+```ts title="stop.ts"
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 import { Script } from "./script";
@@ -124,7 +124,7 @@ three lines.
 A script that pays people signs the batch, writes the bytes down, and only then sends them. Whatever
 stops it, the next run sends the same bytes, and they can be mined once.
 
-```ts title="payroll.ts" {13-17,25-26,32}
+```ts title="payroll.ts"
 import { Effect } from "effect";
 import { Call, Delegation, Err, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -187,7 +187,7 @@ block. Any other answer than your contract is a doubt.
 
 None of the calls happens, and you get the error of the one that failed.
 
-```ts {30,35-37}
+```ts
 import { Effect } from "effect";
 import {
   Abi,
@@ -237,7 +237,7 @@ An account with no ether can still delegate. It signs, and your server sends the
 pays the gas.
 
 <Files>
-```ts title="account.ts" {7-9}
+```ts title="account.ts"
 import { Effect, Schema } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
@@ -252,7 +252,7 @@ export const body = Effect.gen(function* () {
   )(authorization);
 });
 ```
-```ts title="server.ts" {13-15,17,19-22}
+```ts title="server.ts"
 import { Data, Effect, Schema } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
@@ -290,7 +290,7 @@ its own batches.
 
 A fresh anvil has no contract, so a batch is refused there. Put the contract at its address first:
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { type Call, Delegation, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";

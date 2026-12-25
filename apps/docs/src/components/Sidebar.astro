@@ -4,20 +4,23 @@ import pkg from '@ethect/core/package.json';
 
 import { parts } from '../../sidebar.mjs';
 import { REPO_URL } from '../../site.mjs';
-import { sectionFor } from './navigation';
+import { tabFor, tabs } from './navigation';
 import PeakIcon from './PeakIcon.astro';
 import SidebarList from './SidebarList.astro';
 import ThemeSelect from './ThemeSelect.astro';
 
 const { sidebar, entry, hasSidebar } = Astro.locals.starlightRoute;
-const section = sectionFor(entry.id);
-const reference = section !== undefined && section !== 'Guides';
+// A page of no tab, as the landing page, shows the guides.
+const current = tabFor(entry.id) ?? tabs[0];
 let offset = 0;
-const [guides, ...packages] = parts.map(({ title, note, groups }) => {
+const drawn = parts.map(({ tab, title, note, groups }) => {
   const entries = sidebar.slice(offset, offset + groups.length);
   offset += groups.length;
-  return { title, note, entries };
+  return { tab, title, note, entries };
 });
+const trees = tabs.map((tab) => ({ ...tab, parts: drawn.filter((part) => part.tab === tab.label) }));
+// The part of the Reference the page is in: the other one is folded.
+const open = entry.id.split('/')[0] === 'rpc' ? 'JSON-RPC' : 'Core API';
 ---
 
 <div class="doc-navigator" data-pagefind-ignore>
@@ -31,34 +34,37 @@ const [guides, ...packages] = parts.map(({ title, note, groups }) => {
   </div>
   <fieldset class="tree-switch">
     <legend class="sr-only">Browse documentation</legend>
-    <label>
-      <input class="sr-only" type="radio" name="docs-tree" value="guides" aria-controls="guides-tree" checked={!reference} autocomplete="off" />
-      <PeakIcon name="guide" size={18} /> Guides
-    </label>
-    <label>
-      <input class="sr-only" type="radio" name="docs-tree" value="reference" aria-controls="reference-tree" checked={reference} autocomplete="off" />
-      <PeakIcon name="reference" size={18} /> Reference
-    </label>
-  </fieldset>
-  <nav class="menu-tree" id="guides-tree" aria-label="Guides">
-    <SidebarList entries={guides.entries} />
-  </nav>
-  <nav class="menu-tree" id="reference-tree" aria-label="Reference">
     {
-      packages.map(({ title, note, entries }) => (
-        <details class="menu-package" data-group={title} open={section === title || (!reference && title === 'Reference')}>
-          <summary>
-            <span class="menu-package-name">
-              <span>{title === 'Reference' ? 'Core API' : title}</span>
-              <code translate="no">{note}</code>
-            </span>
-            <PeakIcon name="chevron" size={16} />
-          </summary>
-          <SidebarList {entries} path={title} />
-        </details>
+      tabs.map(({ label, tree }) => (
+        <label>
+          <input class="sr-only" type="radio" name="docs-tree" value={tree} aria-controls={`${tree}-tree`} checked={tree === current.tree} autocomplete="off" />
+          {label}
+        </label>
       ))
     }
-  </nav>
+  </fieldset>
+  {
+    trees.map(({ label, tree, parts }) => (
+      <nav class="menu-tree" id={`${tree}-tree`} aria-label={label}>
+        {parts.map(({ title, note, entries }) =>
+          title === undefined ? (
+            <SidebarList {entries} path={label} />
+          ) : (
+            <details class="menu-package" data-group={title} open={title === open}>
+              <summary>
+                <span class="menu-package-name">
+                  <span>{title}</span>
+                  <code translate="no">{note}</code>
+                </span>
+                <PeakIcon name="chevron" size={16} />
+              </summary>
+              <SidebarList {entries} path={title} />
+            </details>
+          ),
+        )}
+      </nav>
+    ))
+  }
   <div class="menu-footer">
     <div class="site-social"><SocialIcons /></div>
     <a class="rpc-shortcut" href="/rpc/">JSON-RPC <PeakIcon name="arrow" size={16} /></a>

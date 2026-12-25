@@ -48,7 +48,7 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {13-16}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
@@ -104,7 +104,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/) | No error, where viem's has seven: [`Contract.extend`](/reference/contract/extend/) adds those of a token. `ApprovalForAll` has `owner` |
 | `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/) | The same items. `Deposit` has `owner`, as the EIP names it |
 | `getContract` | a [contract](/reference/contract/) called with an address: `Vault(address)` | It holds no client: the node comes from the layer |
-| `readContract` | [`yield* Erc20(usdc).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/reading/). In viem that is `batch.multicall` on the client |
+| `readContract` | [`yield* Erc20(usdc).balanceOf(owner)`](/reference/call/read/) | Reads issued together [merge into one multicall](/guides/contracts/). In viem that is `batch.multicall` on the client |
 | `readContract` with `blockNumber`, `account`, `stateOverride` | [`Call.block`, `Call.from`, `Call.stateOverride`](/reference/call/options/), piped on the read | On a whole program, they hold for every read inside it |
 | `multicall` | [`Call.all([…])`](/reference/call/all/) | The first failure fails the whole. `mode: "result"` is viem's default, `allowFailure: true` |
 | `ccipRead` on the client, on by default (CCIP read, `OffchainLookup`) | [`Call.ccipRead()`](/reference/call/ccip-read/), a layer over the reader | Off until you provide it: the contract chooses which server is asked. `hosts` names the only ones to ask. ENS names need nothing |
@@ -125,7 +125,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `encodeEventTopics` | [`Ev.encode(Erc20.Transfer, fields)`](/reference/ev/encode/) | It gives the `data` too, and takes every field. For a filter, use the `args` of [`Ev.logs`](/reference/ev/logs/) |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | Its message says the function, the arguments and the contract, except that of `Revert.Reason`, which is the words of the contract. [`Call.callOf`](/reference/call/#callcallof) gives them as data for every one |
 
-See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/).
+See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/).
 
 ## Transactions
 
@@ -134,7 +134,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
 | `generatePrivateKey()` | [`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) | An effect, and the key is a `Redacted` |
 | `mnemonicToAccount(phrase)` | [`Mnemonic.signer(phrase, { paths })`](/reference/mnemonic/signer/), from `@ethect/core/mnemonic` | One signer, one account per path. `Mnemonic.path(n)` is viem's `addressIndex`. Check the phrase first with [`Mnemonic.make`](/reference/mnemonic/make/) |
-| `accountIndex`, `changeIndex`, `path` | the path as a string: `"m/44'/60'/1'/0/0"` | [Which account is at which path](/guides/seed-phrases/#which-account-is-at-which-path) |
+| `accountIndex`, `changeIndex`, `path` | the path as a string: `"m/44'/60'/1'/0/0"` | [Which account is at which path](/reference/mnemonic/private-key/#which-account-is-at-which-path) |
 | `generateMnemonic(english)` | [`Mnemonic.generate(english)`](/reference/mnemonic/generate/) | `{ words: 24 }` where viem takes 256 bits. Ten lists, [each an import](/reference/mnemonic/#the-word-lists) |
 | none: ox has `Keystore` | [`Keystore.decrypt(file, password)`](/reference/keystore/#decrypt) | The files of geth, Foundry and ethers. The key it gives goes to `Signer.privateKey` |
 | `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
@@ -162,7 +162,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/) | `parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes with blobs beside them go through [`Blob.detach`](/reference/blob/attach/#detach) first |
 | `recoverTransactionAddress` | [`Transaction.sender(raw)`](/reference/transaction/sender/) | |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata) | Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
-| `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call | No client holds it. [A few lines](/guides/transactions/#say-which-app-sent-it) say it for all an app sends. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
+| `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call | No client holds it. [A few lines](/reference/call/suffix/#for-all-an-app-sends) say it for all an app sends. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])` | The same line with a key, a wallet that batches, and one that does not |
 | `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/) | The calls are encoded for you, and the first batch delegates. See [Batch from a key](/guides/batch-from-a-key/) |
 | `signAuthorization`, `prepareAuthorization` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) | For a transaction someone else sends |
@@ -212,13 +212,13 @@ this table.
 | wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#the-setup) has them in one file |
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `baseAccount()`, and `coinbaseWallet()` for the passkey wallet | [`CoinbaseWallet.wallets`](/reference/coinbase/#wallets), from `@ethect/core/coinbase`: see [Coinbase Wallet with a passkey](/guides/coinbase-wallet/) |
-| wagmi `walletConnect({ projectId, metadata })` | [`WalletConnect.wallets`](/walletconnect/wallets/), of `@ethect/walletconnect`: see [Connect with WalletConnect](/guides/walletconnect/). There is no modal: your page draws the code that [`WalletConnect.code`](/walletconnect/wallets/#code) gives |
-| `WalletKit` of Reown: `pair`, `session_proposal`, `session_request` | [`Wallet`](/walletconnect/wallet/), of `@ethect/walletconnect/wallet`: `pair`, and [`run`](/walletconnect/wallet/#run) for the two events. See [Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/) |
+| wagmi `walletConnect({ projectId, metadata })` | [`WalletConnect.wallets`](/walletconnect/wallets/), of `@ethect/walletconnect`: see [Connect with WalletConnect](/walletconnect/guides/connect/). There is no modal: your page draws the code that [`WalletConnect.code`](/walletconnect/wallets/#code) gives |
+| `WalletKit` of Reown: `pair`, `session_proposal`, `session_request` | [`Wallet`](/walletconnect/wallet/), of `@ethect/walletconnect/wallet`: `pair`, and [`run`](/walletconnect/wallet/#run) for the two events. See [Make a wallet for WalletConnect apps](/walletconnect/guides/wallet/) |
 | `EthereumProvider` of WalletConnect, its `display_uri` event | [`WalletConnect.connect`](/walletconnect/connect/): `uri`, and a [session](/walletconnect/session/) that is a provider |
 | wagmi `useConnect`, viem `requestAddresses` | [`Connection.connect(wallet)`](/reference/connection/connect/) |
 | wagmi `useConnection`, `watchConnection`, which were `useAccount` and `watchAccount` before wagmi 3 | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect). wagmi also has the wallet forget the page: [`Wallets.revoking`](/reference/wallets/#revoking) does |
-| wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/guides/inside-a-wallet/), even on a first visit |
+| wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/reference/wallets/#the-wallet-a-page-runs-in), even on a first visit |
 | wagmi `storage`, `reconnectOnMount` | [`Connection.remembered()`](/reference/connection/remembered/) in place of `Connection.layer()`: a cookie, and one `reconnect` when the page opens |
 | wagmi `safe()` | [`SafeApp.wallets`](/reference/safe/app/wallets/): see [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
 | Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/guides/send-from-a-safe/#coming-from-safes-sdk) |
@@ -226,9 +226,9 @@ this table.
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
 | wagmi `useWatchAsset`, viem `watchAsset` | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/). It gives nothing, and a no is a `SignerRejected`: viem gives a boolean |
 | wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toCookie(state)`](/reference/connection/cookie/) writes the cookie, and [`Connection.fromCookie(cookies)`](/reference/connection/cookie/#fromcookie) reads it for `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
-| TanStack Query's `dehydrate` and `HydrationBoundary` | [`Call.recorded`](/reference/call/dehydrate/#recorded) and [`Call.hydrate`](/reference/call/dehydrate/#hydrate): see [Send the cache to the browser](/guides/hydrate/) |
+| TanStack Query's `dehydrate` and `HydrationBoundary` | [`Call.recorded`](/reference/call/dehydrate/#recorded) and [`Call.hydrate`](/reference/call/dehydrate/#hydrate): see [Server rendering](/guides/ssr/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
-| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/guides/wallets/) |
+| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/rpc/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
 | wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#the-setup) |
 
@@ -315,7 +315,7 @@ const describe = (error: unknown) => {
 
 ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
 
-```ts {15-21}
+```ts
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 

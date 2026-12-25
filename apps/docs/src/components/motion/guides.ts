@@ -159,202 +159,6 @@ export const guides = {
       },
     ],
   },
-  "guides/cache-rules": {
-    question: "What does a later run of the 20 holders ask?",
-    paths: [
-      {
-        label: "First run",
-        summary: "Twenty rows read a balance, `decimals` and `symbol`. Nothing is kept yet.",
-        demo: {
-          api: "holders: 20 × Call.all",
-          moves: [
-            ["store", "40 reads", "Memory", "empty"],
-            ["Node", "22 calls", "Reply", "1 request"],
-            ["store", ["decimals", "symbol"], "Memory", "2 kept"],
-          ],
-        },
-        names: ["Look up", "Ask", "Keep"],
-        steps: [
-          [
-            "Program",
-            "20 `Call.all`: the 40 reads of `decimals` and `symbol` look in memory, empty yet. `balanceOf` has no rule: past it.",
-            "40 looked up",
-          ],
-          [
-            "Node",
-            "The 20 balances, one `decimals` and one `symbol`, in one `aggregate3`.",
-            "22 calls, 1 request",
-          ],
-          [
-            "Program",
-            "`decimals` and `symbol` are kept for good. The balances have no rule: never kept.",
-            "Kept for good",
-          ],
-        ],
-      },
-      {
-        label: "Later run",
-        summary: "The same twenty rows: only what is not kept leaves the program.",
-        demo: {
-          api: "holders: 20 × Call.all",
-          moves: [
-            ["store", ["decimals", "symbol"], "Memory", "2 kept"],
-            ["Node", "20 calls", "Reply", "1 request"],
-          ],
-        },
-        names: ["Look up", "Ask"],
-        steps: [
-          [
-            "Program",
-            "`decimals` and `symbol` are answered from memory, in each row.",
-            "From memory",
-          ],
-          ["Node", "The 20 balances, in one `aggregate3`.", "20 calls, 1 request"],
-        ],
-      },
-      {
-        label: "Fresh",
-        summary: "After an `approve`, the allowance kept a minute is read again.",
-        demo: {
-          api: "allowance(me, spender).pipe(Call.fresh)",
-          moves: [
-            ["store", "latest:0xa0b8…", "Memory", "5"],
-            ["Node", "0xdd62ed3e", "Reply", "0x00…09"],
-            ["store", "0x00…09", "Memory", "9"],
-          ],
-        },
-        names: ["Kept", "Ask", "Replace"],
-        steps: [
-          ["Program", "The allowance from before the write is kept for a minute.", "Kept: 5"],
-          ["Node", "`Call.fresh` asks the node anyway.", "eth_call"],
-          [
-            "Program",
-            "The new answer takes the place of the old one, for every reader.",
-            "Kept in place: 9",
-          ],
-        ],
-      },
-    ],
-  },
-  "guides/contracts": {
-    family: "exchange",
-    question: "How does a read turn a USDC balance into a bigint?",
-    paths: [
-      {
-        label: "Read",
-        summary:
-          "Read a sample balance of 42 raw units. Follow the address into the calldata and the result back to a bigint.",
-        exchange: {
-          moves: [
-            [0, "local", "Erc20", "balanceOf(me)"],
-            [1.5, "local", "me", "0xf39f…2266"],
-            [3, "encode", "selector", "0x70a08231"],
-            [4.5, "encode", "padded me", "0000…2266"],
-            [6, "send", "eth_call →", "0x70a0…2266"],
-            [7.6, "receive", "← uint256", "0x0000…002a"],
-            [9, "decode", "0x2a → bigint", "42n"],
-            [10.6, "local", "balance", "42n"],
-          ],
-          slots: [
-            ["Selector", [4, "0x70a08231"]],
-            ["Argument", [5.5, "0000…2266"]],
-            ["Balance", [10, "42n"]],
-          ],
-        },
-        names: ["Describe", "Encode", "Call", "Decode"],
-        steps: [
-          [
-            "Program",
-            "`Erc20(USDC).balanceOf(me)` describes the call. Nothing is sent until it runs.",
-            "balanceOf(me)",
-          ],
-          [
-            "Program",
-            "Running it encodes the selector `0x70a08231` and the padded address `me` for `USDC`.",
-            "Encode calldata",
-          ],
-          [
-            "Node",
-            "`eth_call` runs `balanceOf` at the latest block and returns a 32-byte `uint256`.",
-            "eth_call",
-          ],
-          [
-            "Program",
-            "The last byte is `0x2a` and the others are zero. The read gives `42n` in raw token units.",
-            "balance: bigint",
-          ],
-        ],
-      },
-    ],
-  },
-  "guides/write-contract": {
-    family: "exchange",
-    question: "How does `Tx.send` go from a transfer to a receipt?",
-    paths: [
-      {
-        label: "Send",
-        summary:
-          "Send half the USDC balance to `TO`. Sign locally, wait for a receipt and read the amount from its log.",
-        exchange: {
-          moves: [
-            [0, "send", "balanceOf →", "0xf39f…2266"],
-            [1.5, "receive", "← Balance", "42n"],
-            [3, "local", "transfer", "TO, 42n / 2n"],
-            [4.5, "encode", "selector", "0xa9059cbb"],
-            [6, "send", "Estimate →", "TO, 21n"],
-            [7.5, "receive", "← Fees + gas", "nonce 7"],
-            [9, "sign", "Local key", "Sign nonce 7"],
-            [10.5, "encode", "Signed bytes", "0x02f8…91ab"],
-            [12, "send", "Broadcast →", "0x02f8…91ab"],
-            [13.5, "receive", "← Tx hash", "0x9f3c…e21a"],
-            [15, "send", "Receipt? →", "0x9f3c…e21a"],
-            [16.5, "receive", "← Receipt", "Block #105"],
-            [18, "decode", "receipt.logs", "Transfer"],
-            [19.5, "local", "me → TO", "21n"],
-          ],
-          slots: [
-            ["Amount", [3, "42n / 2n"], [4.5, "21n"]],
-            ["Tx hash", [14.8, "0x9f3c…e21a"]],
-            ["Transfer", [19.5, "21n"]],
-          ],
-        },
-        names: ["Balance", "Encode", "Prepare", "Sign", "Submit", "Receipt", "Decode"],
-        steps: [
-          [
-            "Node",
-            "`usdc.balanceOf(me)` reads the signer’s USDC balance. Here it gives `42n` in raw units.",
-            "balanceOf(me)",
-          ],
-          [
-            "Program",
-            "`Tx.send` encodes `usdc.transfer(TO, balance / 2n)` locally. The first four bytes are `0xa9059cbb`.",
-            "transfer(…)",
-          ],
-          ["Node", "Supply fees, estimate gas and return the pending nonce.", "Fees · gas · nonce"],
-          [
-            "Program",
-            "`Signer.privateKey` signs locally. A wallet signer would ask the wallet.",
-            "Sign locally",
-          ],
-          [
-            "Node",
-            "`eth_sendRawTransaction` submits the signed bytes. The node returns a hash to track the transfer.",
-            "Transaction hash",
-          ],
-          [
-            "Node",
-            "`Tx.send` asks for the receipt by hash. Here the first check finds the transfer in block 105.",
-            "Receipt at block 105",
-          ],
-          [
-            "Program",
-            "`Ev.decode` reads `Transfer` from `receipt.logs` locally. Its `value` is half the balance, `21n`.",
-            "Decode Transfer",
-          ],
-        ],
-      },
-    ],
-  },
   "guides/effect-essentials": {
     question: "When does `pay` actually run?",
     paths: [
@@ -514,85 +318,6 @@ export const guides = {
             "Program",
             "Decode the reason for `TxReverted`, or use `RevertUnknown` without data.",
             "Decode reason",
-          ],
-        ],
-      },
-    ],
-  },
-  "guides/errors-across": {
-    question: "How does the browser recover a typed vault error from JSON?",
-    paths: [
-      {
-        label: "Read failure",
-        summary: "Send a typed read error across the network and rebuild it in the browser.",
-        demo: {
-          api: "ReadFailure → Effect.catchTag",
-          moves: [
-            ["Node", "maxDeposit", "Vault", "Paused", true],
-            ["decode", "0xd93c0665", "Server", "EnforcedPause"],
-            ["pack", ["_tag", "EnforcedPause"], "Server", "JSON"],
-            ["decode", "JSON", "Browser", "EnforcedPause"],
-            ["store", "EnforcedPause", "Browser", "Paused"],
-          ],
-        },
-        names: ["Read", "Revert", "Encode", "Restore", "Handle"],
-        steps: [
-          [
-            "Node",
-            "The server’s `maxDeposit(receiver)` call reverts with `EnforcedPause()`.",
-            "maxDeposit(receiver)",
-          ],
-          [
-            "Program",
-            "The server decodes the revert as an `EnforcedPause` instance.",
-            "EnforcedPause",
-          ],
-          [
-            "Program",
-            'The JSON codec for `ReadFailure` writes `{"_tag":"EnforcedPause"}`.',
-            "Encode _tag",
-          ],
-          [
-            "Program",
-            "The browser checks the tag and fields to rebuild the instance.",
-            "Rebuild error",
-          ],
-          ["Program", "`catchTag` returns “The vault is paused”.", "Vault paused"],
-        ],
-      },
-      {
-        label: "Send failure",
-        summary: "Preserve a vault’s custom revert reason when serializing a failed send.",
-        demo: {
-          api: "Tx.Reverted.schema(…)",
-          moves: [
-            ["pack", ["approve", "deposit"], "Calls", "2"],
-            ["pack", ["Err.of", "Reverted"], "Schema", "Ready"],
-            ["pack", ["TxReverted", "EnforcedPause"], "Reason", "JSON"],
-            ["decode", "JSON", "Reason", "EnforcedPause"],
-          ],
-        },
-        names: ["Errors", "Schema", "Encode", "Restore"],
-        steps: [
-          [
-            "Program",
-            "`Err.of(calls)` lists the errors declared for the deposit.",
-            "Err.of(calls)",
-          ],
-          [
-            "Program",
-            "Pass their schemas to `Tx.Reverted.schema` on both sides.",
-            "Tx.Reverted.schema",
-          ],
-          [
-            "Program",
-            "Encode `TxReverted` with the `EnforcedPause` tag inside `reason`.",
-            "Encode reason",
-          ],
-          [
-            "Program",
-            "Decoding restores `reason` as an instance of `EnforcedPause`.",
-            "Restore EnforcedPause",
           ],
         ],
       },
@@ -980,61 +705,6 @@ export const guides = {
       },
     ],
   },
-  "guides/inside-a-wallet": {
-    question: "Who picks the wallet when the page opens inside one?",
-    paths: [
-      {
-        label: "First visit",
-        summary: "Connect the wallet the page runs inside, as the page opens.",
-        demo: {
-          api: "Connection.reconnect → host",
-          moves: [
-            ["select", ["host", "last wallet"], "Wallet", "host"],
-            ["Wallet", "eth_accounts", "Accounts", "[]"],
-            ["Wallet", "accounts?", "Accounts", "0xf39f…2266"],
-            ["Wallet", "eth_chainId", "Chain", "0x1"],
-          ],
-        },
-        names: ["Find", "Ask", "Prompt", "Connect"],
-        steps: [
-          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
-          [
-            "Wallet",
-            "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
-            "eth_accounts → []",
-          ],
-          [
-            "Wallet",
-            "Prompt with `eth_requestAccounts`, and the user approves.",
-            "eth_requestAccounts",
-          ],
-          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
-        ],
-      },
-      {
-        label: "Refused",
-        summary: "Remember the wallet the user said no to, and do not ask it again.",
-        demo: {
-          api: "Connection.reconnect → 4001",
-          moves: [
-            ["Wallet", "accounts?", "Answer", "4001", true],
-            ["store", "host", "Left", "host"],
-            ["test", ["host", "left"], "Next visit", "No prompt"],
-          ],
-        },
-        names: ["Prompt", "Keep", "Reopen"],
-        steps: [
-          ["Wallet", "The user refuses `eth_requestAccounts`.", "4001"],
-          ["Program", "Set `disconnected`, with the wallet as `left`.", "State: disconnected"],
-          [
-            "Program",
-            "With the state in a cookie, `reconnect` finds the host in `left`. It asks nothing until a click.",
-            "Wait for a click",
-          ],
-        ],
-      },
-    ],
-  },
   "guides/multi-chain": {
     question: "Which chain handles each USDC read and the transfer?",
     paths: [
@@ -1136,7 +806,7 @@ export const guides = {
       },
     ],
   },
-  "guides/names": {
+  "guides/ens-lookup": {
     question: "How does the recipient field turn a name into an address?",
     paths: [
       {
@@ -1789,8 +1459,8 @@ export const guides = {
           api: "Tx.send(call, { capabilities })",
           moves: [
             ["Wallet", "100 USDC + sponsor", "Payment", "Asked"],
-            ["Your server", "Who pays the gas?", "Sponsor", "You"],
-            ["Your server", "Sign that you pay", "Sponsor", "Signed"],
+            ["Server", "Who pays the gas?", "Sponsor", "You"],
+            ["Server", "Sign that you pay", "Sponsor", "Signed"],
             ["Wallet", "Confirm", "Payment", "Paid"],
           ],
         },
@@ -2051,13 +1721,13 @@ export const guides = {
   },
   "guides/transactions": {
     family: "guide",
-    question: "When can the script return both transaction hashes?",
+    question: "When does a send of two calls return?",
     paths: [
       {
         label: "Both mined",
         summary:
           "Approve 100 USDC and deposit it with consecutive nonces. Both receipts are ready on the first check.",
-        names: ["Simulate", "Approve", "Deposit", "Wait", "Hashes"],
+        names: ["Simulate", "Approve", "Deposit", "Wait", "Receipts"],
         steps: [
           [
             "Node",
@@ -2081,15 +1751,15 @@ export const guides = {
           ],
           [
             "Program",
-            "`deposit` returns the two hashes in call order. No block watch starts.",
-            "Ordered hashes",
+            "`Tx.send` returns the two receipts in call order. No block watch starts.",
+            "Ordered receipts",
           ],
         ],
       },
       {
         label: "Still pending",
         summary: "Start after both broadcasts. Only the deposit needs another receipt check.",
-        names: ["Check", "Pending", "Watch", "Mined", "Hashes"],
+        names: ["Check", "Pending", "Watch", "Mined", "Receipts"],
         steps: [
           [
             "Program",
@@ -2113,8 +1783,8 @@ export const guides = {
           ],
           [
             "Program",
-            "Return both hashes, approval first. Neither transaction was resent.",
-            "Both hashes",
+            "Return both receipts, approval first. Neither transaction was resent.",
+            "Both receipts",
           ],
         ],
       },
@@ -2258,7 +1928,7 @@ export const guides = {
       },
     ],
   },
-  "guides/wallets": {
+  "rpc/guides/wallets": {
     question: "What does the provider receive when you sign in?",
     paths: [
       {
@@ -2517,7 +2187,7 @@ export const guides = {
       },
     ],
   },
-  "guides/seed-phrases": {
+  "guides/keys": {
     question: "How do twelve words become two accounts that send?",
     paths: [
       {

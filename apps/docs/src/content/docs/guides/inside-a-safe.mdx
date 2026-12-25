@@ -15,7 +15,7 @@ This follows the source of Safe\{Wallet}, and Safe's own SDK is run against
 you ship it.
 :::
 
-```ts {10-13}
+```ts
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -50,7 +50,7 @@ The transaction waits in the queue of the Safe, which Safe's service keeps.
 the same. This page pays salaries, one transaction for however many people.
 
 <Files>
-```tsx title="Payroll.tsx" {17-20,42,48-56}
+```tsx title="Payroll.tsx"
 import { useMemo, useState } from "react";
 import { Effect, Result, type Stream } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -133,7 +133,7 @@ const Progress = ({
   sentences: Stream.Stream<string, never, Services>;
 }) => <p>{useStream(sentences, "â€¦")}</p>;
 ```
-```ts title="payments.ts" {12,21,25-26}
+```ts title="payments.ts"
 import { Effect, Result, Schedule, Stream } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
@@ -191,7 +191,7 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
   }
 };
 ```
-```tsx title="ethect.tsx" {6,11-13,46}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -262,7 +262,7 @@ The states are the ones of [`Safe.Status`](/reference/safe/#safestatus). `Execut
 ## Open it in a Safe
 
 [`Connection.reconnect`](/reference/connection/connect/#reconnect) is the same line as for
-[any wallet around a page](/guides/inside-a-wallet/). The same build works everywhere:
+[any wallet around a page](/reference/wallets/#the-wallet-a-page-runs-in). The same build works everywhere:
 
 | The page is open in | `Connection.reconnect` |
 | --- | --- |
@@ -317,7 +317,7 @@ Measured on anvil 1.9.0 with a Safe 1.4.1 of one owner. Each further owner takes
 for a token that does more than USDC. Submit the parts one after the other: each is a transaction with
 a window of its own, and the owners sign and execute them in order.
 
-```ts {7}
+```ts
 import { Array, Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -353,7 +353,7 @@ Safe\{Wallet} writes the short name of the chain before an address: `eth:0x5afeâ
 address for [`Address.makeResult`](/reference/primitives/address/). Where people paste one, check the
 name and take it off:
 
-```ts {9-14}
+```ts
 import { Result } from "effect";
 import { Address } from "@ethect/core";
 
@@ -377,7 +377,7 @@ export const pasted = (text: string) => {
 that gives `SignerRejected`, yet the Safe keeps what was signed. Look for that signature first. When
 there is none, the answer takes 5 seconds: show that something is happening.
 
-```ts title="sign-in.ts" {9,13-15}
+```ts title="sign-in.ts"
 import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
@@ -421,7 +421,7 @@ To send from a Safe in your own page or a server, see [Send from a Safe](/guides
 and the test plays the owners. Your app keeps its layers, with `page.layer` in place of
 `SafeApp.layer()`, and `page.queue` in place of `SafeQueue.layer()`.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import type { TestSafe } from "@ethect/core/testing";

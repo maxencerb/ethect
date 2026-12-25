@@ -25,10 +25,16 @@ const program = Effect.gen(function* () {
 
 ### What was typed in a form
 
-Read [what a phrase typed in a page means](/guides/seed-phrases/#check-what-a-user-types) first.
+Ask for a phrase only if your app is a wallet. Every script of the page and many browser
+extensions can read what is typed in it: `Redacted` keeps the phrase out of your logs, and
+protects nothing else. Any other app [lets the user pick a wallet](/guides/wallet-selection/) and
+never sees a key.
 
-`message` gives the position of a wrong word and never repeats it. For a sentence of your own per
-reason, see [the guide](/guides/seed-phrases/#check-what-a-user-types).
+In a wallet, set `autocomplete="off"` and `spellcheck="false"` on the field, and keep analytics
+and session replay off that page.
+
+`message` gives the position of a wrong word and never repeats it. `reason` has a tag for each
+[failure](/reference/mnemonic/#failures), for a sentence of your own.
 
 ```ts title="import.ts" {8,11}
 import { Effect, Redacted } from "effect";
@@ -45,6 +51,9 @@ export const check = (field: string) =>
     ),
   );
 ```
+
+Capitals, line breaks and extra spaces are put right. The check does not find every mistake:
+about 1 wrong phrase of 12 words in 16 passes. Show the address before the user goes on.
 
 ## Returns
 

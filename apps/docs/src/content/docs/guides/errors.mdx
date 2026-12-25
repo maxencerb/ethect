@@ -9,7 +9,7 @@ No effect throws. A failure is a value: it has a `_tag` to match on and a `messa
 what happened, and the type of a program lists the failures you have not handled. The example catches the custom
 error of a contract, in a read and in a send.
 
-```ts title="nft.ts" {5-8,15-17,33-35}
+```ts title="nft.ts"
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, Signer, Tx, type Address } from "@ethect/core";
 
@@ -71,7 +71,7 @@ the compiler tells you what is left.
 | `Effect.catchReasons("SignerError", { InsufficientFunds, FeeTooLow })` | several reasons of a failure, one handler each |
 | `Effect.catch(handler)` | everything that is left |
 
-```ts {11-13,15}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { give } from "./nft";
@@ -94,7 +94,7 @@ const giveMessage = (
 A failure has a tag, and many have a `reason` with a tag of its own: `catchTag` handles the first,
 `catchReason` the second.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { give } from "./nft";
@@ -121,7 +121,7 @@ failure as a value.
 A list of tokens holds some that are paused, broken or no token at all. Leave those out, and
 still fail when the node does not answer: `Call.contractTags` is the list of tags to catch.
 
-```ts title="holdings.ts" {11}
+```ts title="holdings.ts"
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -141,7 +141,7 @@ const holding = (token: Address.Address, owner: Address.Address) =>
 An error the contract declares keeps its own tag. Declare it, and add its name to the list to
 skip it too:
 
-```ts title="pausable.ts" {4,10-12}
+```ts title="pausable.ts"
 import { Effect } from "effect";
 import { Abi, Call, Contract, Erc20, type Address } from "@ethect/core";
 
@@ -162,7 +162,7 @@ const symbol = (token: Address.Address) =>
 Reads run together leave in one request, and each still fails on its own. The message says
 which one it was: the function, its arguments and the contract.
 
-```ts title="portfolio.ts" {6,12,15-16}
+```ts title="portfolio.ts"
 import { Effect, Option } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -215,7 +215,7 @@ log shows who called what.
 A router runs commands, and wraps what one of them reverted with in an error of its own, as
 bytes. `Err.decode` reads those bytes with the errors they may be.
 
-```ts title="swap.ts" {20}
+```ts title="swap.ts"
 import { Effect } from "effect";
 import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
 
@@ -253,7 +253,7 @@ bytes. A field named `message` that is a `string` of Solidity is the message its
 The type of a revert's `reason` comes from the type of the calls. A function that takes any
 calls keeps their errors with a `const` type parameter.
 
-```ts title="action.ts" {14-18,22-24,47}
+```ts title="action.ts"
 import { Effect } from "effect";
 import {
   Abi,
@@ -398,7 +398,7 @@ Declared in the failure of a query or of a command, each crosses a wire as its t
 and is read back as an instance of its class. Its message no longer says the read. A program that
 writes no failure ships no Schema for them.
 `Call.Error` and `Transport.Error` are Schemas, of the types of the same name.
-[Errors across a boundary](/guides/errors-across/) declares them in a query and a command.
+[`Err.schema`](/reference/err/schema/) declares the errors of a contract the same way.
 
 - **A custom error is written by its Solidity types.** In JSON, a `uint` is a decimal string
   and an `address` is in EIP-55, read back in any case. See
@@ -432,7 +432,7 @@ a `reason` too: `Effect.catchReason("TransportError", "Unreachable", handler)` h
 that is not there. A read that met a busy or absent node was already
 [asked again](/guides/transports/#when-a-node-fails).
 
-```ts {8-11}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { ownerOf } from "./nft";
