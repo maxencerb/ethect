@@ -95,8 +95,8 @@ as JSON. `Siwe.Signed` is its type, and the schema that reads it where it enters
 import { Effect, Schema } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
-const read = (body: unknown) =>
-  Schema.decodeUnknownEffect(Siwe.Signed)(body); // { message, signature }
+// { message, signature }, or a `SchemaError`
+const read = (body: unknown) => Schema.decodeUnknownEffect(Siwe.Signed)(body);
 ```
 
 | Field | Type | Is |
