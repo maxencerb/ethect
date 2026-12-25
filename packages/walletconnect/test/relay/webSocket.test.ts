@@ -362,18 +362,27 @@ describe("a relay over a WebSocket", () => {
       const live = yield* LiveRelay.make;
       const one = yield* client(live);
       const two = yield* client(live);
-      yield* listening(two, other);
-      const scope = yield* Scope.make();
-      const heard = yield* Scope.provide(listening(two), scope);
-      yield* Scope.close(scope, Exit.void);
+      // the only topic: the relay is not told that it is left, since the socket closes in a second
+      const heard = yield* Effect.scoped(listening(two));
       yield* one.publish(message("one"));
       yield* settled;
-      assert.deepStrictEqual(heard, []);
+      assert.deepStrictEqual([heard, live.asked("irn_unsubscribe")], [[], []]);
       assert.strictEqual(live.unread(topic), 1);
       // on the same socket: a part of a page that is closed and opened again
       const again = yield* listening(two);
       yield* until(() => again.length === 1 && live.unread(topic) === 0);
       assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("tells the relay that a topic is left, when it listens to others", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* listening(relay, other);
+      yield* Effect.scoped(listening(relay));
+      yield* until(() => live.asked("irn_unsubscribe").length === 1);
+      assert.strictEqual(live.asked("irn_unsubscribe")[0]?.params.topic, topic);
     }),
   );
 
@@ -728,6 +737,22 @@ describe("a machine that was away", () => {
     ),
   );
 
+  it.effect("opens no socket in a page that is stopped, until it goes on", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const page = yield* Page.install;
+      const relay = yield* client(live);
+      yield* listening(relay);
+      yield* TestClock.adjust("10 seconds");
+      page.dispatch("freeze");
+      yield* TestClock.adjust("10 seconds");
+      yield* settled;
+      assert.deepStrictEqual([live.dialed.length, live.sockets.size], [1, 0]);
+      page.dispatch("resume");
+      yield* until(() => live.sockets.size === 1);
+    }),
+  );
+
   it.effect("tries at once when it is awake, after a relay that refused it", () =>
     drowsy((sleep) =>
       Effect.gen(function* () {
@@ -927,6 +952,59 @@ describe("a relay that refuses", () => {
       }),
     );
   }
+
+  for (const isFirst of [true, false]) {
+    it.effect(
+      `a call that was given up says nothing of one that was made ${isFirst ? "after" : "before"} it`,
+      () =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const relay = yield* client(live);
+          yield* relay.publish(message("hello"));
+          // the relay answers late, and does not say which call it refuses when it was the last one
+          const answers: Array<() => void> = [];
+          const [socket] = live.sockets;
+          const say = socket!.say.bind(socket!);
+          socket!.say = (frame) => {
+            const isLost = !isFirst && "error" in frame;
+            answers.push(() => say({ ...frame, ...(isLost ? { id: 0 } : {}) }));
+          };
+          const pay = Effect.forkChild(relay.publish(message("pay")));
+          const before = isFirst ? undefined : yield* pay;
+          yield* until(() => answers.length === (isFirst ? 0 : 1));
+          live.saying.set("irn_publish", { error: { code: -32000, message: "Too many" } });
+          const cancelled = yield* Effect.forkChild(relay.publish(message("one")));
+          yield* until(() => answers.length === (isFirst ? 1 : 2));
+          yield* Fiber.interrupt(cancelled);
+          live.saying.clear();
+          const paying = before ?? (yield* pay);
+          yield* until(() => answers.length === 2);
+          for (const answer of isFirst ? answers : answers.toReversed()) {
+            answer();
+            yield* settled;
+          }
+          yield* Fiber.join(paying);
+        }),
+    );
+  }
+
+  it.effect("an error of no call is of the one that waits, when it has the id 0", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* relay.publish(message("hello"));
+      live.unanswered.add("irn_publish");
+      const paying = yield* Effect.forkChild(relay.publish(message("pay")));
+      yield* until(() => live.asked("irn_publish").length === 2);
+      const [socket] = live.sockets;
+      const error = { code: -32000, message: "Too many" };
+      socket!.say({ id: 1234, jsonrpc: "2.0", error });
+      yield* settled;
+      assert.isUndefined(paying.pollUnsafe());
+      socket!.say({ id: 0, jsonrpc: "2.0", error });
+      assert.strictEqual((yield* Effect.flip(Fiber.join(paying))).reason._tag, "Refused");
+    }),
+  );
 
   it.effect("a call says which one, and why", () =>
     Effect.gen(function* () {

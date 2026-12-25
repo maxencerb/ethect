@@ -98,6 +98,8 @@ interface Topic {
 interface Link {
   readonly scope: Scope.Scope;
   readonly write: (text: string) => Effect.Effect<void>;
+  /** The ids of the calls written to it that it did not answer, those given up since included. */
+  readonly unanswered: Set<string>;
   /** The relay said something on it, other than that it does not want this client. */
   served: boolean;
 }
@@ -195,6 +197,7 @@ export const make = (
         if (now >= call.until) return Deferred.fail(call.answer, tooLate(call));
         call.at = now;
         call.first ??= to;
+        to.unanswered.add(call.id);
         return to.write(call.text);
       });
 
@@ -297,10 +300,11 @@ export const make = (
      * not count for what this socket did not read.
      */
     const leave = (from: Link, topic: string) =>
-      Effect.suspend(() =>
-        // listened to again meanwhile
-        topics.has(topic) ? Effect.void : ask("irn_unsubscribe", { topic, id: topic }),
-      ).pipe(Effect.ignore, Effect.forkIn(from.scope, { startImmediately: true }));
+      ask("irn_unsubscribe", { topic, id: topic }).pipe(
+        Effect.ignore,
+        // written before who listens to it again asks for it
+        Effect.forkIn(from.scope, { startImmediately: true }),
+      );
 
     // --- what the relay says ------------------------------------------------------------------
 
@@ -384,10 +388,13 @@ export const make = (
     const answered = (to: Link, id: unknown, frame: { readonly [key: string]: unknown }) => {
       const read = Read.outcomeOf(frame, (error) => ({ error }));
       if (read === undefined) return Effect.void;
-      // The error for a call the relay could not read has the id 0: with one call that waits,
-      // that call is the one.
-      const only = calls.size === 1 ? calls.values().next().value : undefined;
-      const call = calls.get(String(id)) ?? (Result.isFailure(read) ? only : undefined);
+      // The error for a call the relay could not read has the id 0. It is of the one call that has no
+      // answer on this socket, when there is one alone: a payment is not told what another call was.
+      const [first, ...others] = to.unanswered;
+      const isLost = String(id) === "0" && others.length === 0;
+      const of = isLost && first !== undefined ? first : String(id);
+      to.unanswered.delete(of);
+      const call = calls.get(of);
       if (call === undefined) return Effect.void;
       const outcome =
         call.method === "irn_publish" && Result.isSuccess(read) && read.success === false
@@ -483,6 +490,7 @@ export const make = (
         scope: yield* Effect.scope,
         // one that fails is of a socket that is closing: what was written goes on the next
         write: socket.write,
+        unanswered: new Set(),
         served: false,
       };
       yield* Effect.logDebug(`Connected to the relay ${name}`);
