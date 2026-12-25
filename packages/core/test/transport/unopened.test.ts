@@ -206,4 +206,25 @@ describe("a WebSocket URL with a user and a password", () => {
       assert.isUndefined(asked[0]);
     }),
   );
+
+  it.effect("each transport of a program opens its sockets with the constructor it was given", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const over = (name: string) =>
+        alone(Transport.webSocket(`wss://${name}.test`)).pipe(
+          Layer.provide(
+            Layer.succeed(Socket.WebSocketConstructor)((at) => {
+              asked.push(`${name} opens ${new URL(at).host}`);
+              throw new Error("no socket");
+            }),
+          ),
+        );
+      const read = Effect.flip(Eth.chainId());
+      yield* read.pipe(
+        Effect.andThen(read.pipe(Effect.provide(over("two")))),
+        Effect.provide(over("one")),
+      );
+      assert.sameMembers([...new Set(asked)], ["one opens one.test", "two opens two.test"]);
+    }),
+  );
 });
