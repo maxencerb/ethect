@@ -20,8 +20,7 @@ export const signIn: (
     readonly address?: Address.Address;
   },
 ) => Effect.Effect<Signed, Failure, Signer.Signer> = Effect.fnUntraced(function* (fields) {
-  const from = fields.address ?? (yield* Signer.address);
-  const message = yield* make({ ...fields, address: from });
-  const signature = yield* Signer.signMessage(message.text, { from });
+  const message = yield* make({ ...fields, address: fields.address ?? (yield* Signer.address) });
+  const signature = yield* Signer.signMessage(message.text, { from: message.address });
   return { message: message.text, signature };
 });

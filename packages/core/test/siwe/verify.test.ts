@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, DateTime, Effect, Exit, Layer, Redacted, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { privateKeyToAccount } from "viem/accounts";
-import { type Address, Hex, Signing, Transport, TransportError } from "../../src/index.ts";
+import { Address, Hex, Signing, Transport, TransportError } from "../../src/index.ts";
 import { Recap, Siwe } from "../../src/siwe.ts";
 import { accounts } from "../crypto/keys.ts";
 import * as Vectors from "./vectors/index.ts";
@@ -70,6 +70,10 @@ describe("Siwe.signIn", () => {
     Effect.gen(function* () {
       const { message } = yield* signedBy(alice, { address: alice.address });
       assert.strictEqual((yield* Siwe.parse(message)).address, alice.address);
+      // as a page shows it, and as another library gives it
+      const shown = Address.checksum(alice.address) as string as Address.Address;
+      const same = yield* signedBy(alice, { address: shown });
+      assert.strictEqual((yield* Siwe.parse(same.message)).address, alice.address);
       const error = yield* Effect.flip(signedBy(alice, { address: bob.address }));
       assert.strictEqual(error._tag, "SignerError");
     }).pipe(server()),
