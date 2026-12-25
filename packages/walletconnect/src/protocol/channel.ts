@@ -7,6 +7,7 @@
  * ask(topic, key, method, …)      sealed and published. What it gives is the wait for the answer
  * expect(topic, id)               the same wait, for a question asked before this program started,
  *                                 whose id `listen` was given
+ * catchUp(topic, id)              reads what the relay kept, and says whether that answer came
  * tell(topic, key, method, …)     the same as `ask`, for a message nobody answers
  * answer(topic, key, request, …)  the answer to a request, on the topic it came by
  * ```
@@ -61,6 +62,11 @@ export interface Channel {
     until: number,
     ttl: number,
   ) => Effect.Effect<unknown, Messages.Refusal>;
+  /**
+   * Reads what the relay keeps for a topic that is listened to, and says whether the answer to a
+   * question that is waited for was there, or came before.
+   */
+  readonly catchUp: (room: Room, id: number) => Effect.Effect<boolean, RelayError>;
   readonly tell: (
     room: Room,
     method: string,
@@ -255,6 +261,13 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
             ? Effect.fail(over)
             : Effect.ensuring(inTime(room.topic, wait.answer, until, ttl), wait.forget);
         }),
+
+      catchUp: Effect.fnUntraced(function* ({ topic }, id) {
+        // one that nobody waits for any more has its answer
+        const answer = topics.get(topic)?.asked.get(String(id));
+        yield* relay.refresh(topic);
+        return answer === undefined || Deferred.isDoneUnsafe(answer);
+      }),
 
       tell: Effect.fnUntraced(function* (room, method, params) {
         const text = Messages.request(yield* nextId, method, params);

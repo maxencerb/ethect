@@ -60,3 +60,15 @@ export const alone = (name: string): Effect.Effect<boolean, never, Scope.Scope> 
           Effect.raceFirst(Effect.as(got, true), Effect.as(lost, false)),
         );
   });
+
+/** Whether another tab, or this one, has what goes by this name: `alone` would wait for it. */
+export const isHeld = (name: string): Effect.Effect<boolean> =>
+  Effect.promise(async () => {
+    const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
+    try {
+      return (await locks?.query())?.held?.some((lock) => lock.name === name) ?? false;
+    } catch {
+      // a page that may have no locks is alone
+      return false;
+    }
+  });

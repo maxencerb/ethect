@@ -70,9 +70,32 @@ one sees nothing: show it a new code.
 
 ### When the page closes meanwhile
 
-On a phone, the browser may close your page while the user is in the wallet. The code is kept in the
-store for as long as it is good. The next page that builds the layer goes on with it: once the wallet
-approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#sessions).
+On a phone, the browser may close your page while the user is in the wallet. The code is in the store, and
+the next page that builds the layer goes on with it. Read
+[`WalletConnect.sessions`](/walletconnect/session/#sessions) first, then connect:
+
+```ts
+import { Effect } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const showQrCode: (text: string) => void;
+
+const connect = Effect.gen(function* () {
+  const [last] = yield* WalletConnect.sessions;
+  if (last !== undefined) return last;
+  const { uri, approval } = yield* WalletConnect.connect();
+  showQrCode(uri);
+  return yield* approval;
+});
+```
+
+| The user approved the old code | The new page |
+| --- | --- |
+| before it opened | `sessions` has the session. No code is shown |
+| after it showed its own code | the session comes in `WalletConnect.changes` |
+
+An approval is found for five minutes after the code ran out. A second tab leaves the code to the tab that
+shows it.
 
 A code that the user [closed](/walletconnect/wallets/#code), or that your program stopped waiting for,
 is over: no session comes of it. The wallet is told at once, or by the next page when this one closes
@@ -171,6 +194,11 @@ A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` 
     <Case when="no account on a chain that was asked" fails="`Unsupported`">the wallet is told so</Case>
     <Request to="program">writes the session to the store</Request>
     <Request to="other" label="the relay" method="irn_publish" gives="the session">`true`: the wallet knows it is connected</Request>
+  </Phase>
+  <Phase when="the next page, when this one is closed with its code on screen">
+    <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the code again</Request>
+    <Request to="other" label="the relay" method="irn_subscribe">asks what waits there, for the first `sessions`</Request>
+    <Case when="a wallet approved">the session is made as above, and `sessions` has it</Case>
   </Phase>
   <Phase when="`approval` is interrupted, or the code is closed">
     <Request to="program">hides the code, and notes in the store that nobody wants it any more</Request>

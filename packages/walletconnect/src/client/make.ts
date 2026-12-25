@@ -15,7 +15,9 @@
  *                 wallet that approves it is told that nobody is there. It is kept as given up for
  *                 as long, so that the next start tells the wallet when this one ends before it did
  * the next start  a code of a page that was closed goes on: on a phone, the browser closes the page
- *                 while the person is in the wallet. The session that comes is one of `sessions`
+ *                 while the person is in the wallet
+ * sessions        the first time, waits until the relay said whether a wallet approved such a code,
+ *                 5 seconds at most. With no such code, or in another tab, it waits for nothing
  * the wallet      wc_sessionUpdate, wc_sessionEvent: see `record.ts`
  * ```
  */
@@ -46,7 +48,7 @@ import * as Sessions from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
 import { RelayError } from "../relay/errors.ts";
-import { alone } from "../relay/locks.ts";
+import { alone, isHeld } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import { Relay } from "../relay/service.ts";
 import * as Record from "./record.ts";
@@ -76,6 +78,8 @@ const EVENTS: ReadonlyArray<string> = ["chainChanged", "accountsChanged"];
 const SETTLING = "1 minute";
 /** How long the relay has to take a proposal: the person looks at a page that shows no code yet. */
 const PROPOSING = "10 seconds";
+/** How long the first list of the sessions waits for what became of a code of an earlier page. */
+const CATCHING_UP = "5 seconds";
 
 /** What a code that waits for a wallet is listened to with. */
 const Waiting = Schema.Struct({
@@ -532,48 +536,81 @@ export const make = (
 
     /**
      * A code of a page that is closed. Nobody waits for it here: its session is one of `sessions`,
-     * or none when the page gave the code up.
+     * or none when the page gave the code up. `known` is run once it is known whether a wallet
+     * approved it so far.
      */
-    const resume = Effect.fnUntraced(function* (topic: string) {
-      // the tab that shows the code has it for as long as it is there
-      yield* alone(codes.lockOf(topic));
+    const resume = Effect.fnUntraced(function* (topic: string, known: Effect.Effect<unknown>) {
+      const lock = codes.lockOf(topic);
+      // the tab that shows the code has it for as long as it is there, and waits for the wallet
+      if (yield* isHeld(lock)) yield* known;
+      yield* alone(lock);
       const waiting = yield* codes.get(topic);
       if (waiting === undefined) return;
+      const { proposal } = waiting;
+      const isGivenUp = waiting.givenUp === true;
+      if (isGivenUp) yield* known;
       const until = waiting.expiry * 1000;
-      if (until > (yield* Clock.currentTimeMillis) && waiting.relay === (yield* relay.id)) {
+      const now = yield* Clock.currentTimeMillis;
+      // The person may have approved in time, and come back after it. The relay keeps the answer.
+      const lost = until + (isGivenUp ? 0 : Messages.PROPOSAL_TTL * 1000);
+      if (lost > now && waiting.relay === (yield* relay.id)) {
+        const room = pairedAt(waiting);
         const outcome: Outcome = yield* Deferred.make<Session, Failure>();
-        yield* listen(waiting).pipe(Effect.retry(pauses));
-        if (waiting.givenUp === true) {
+        yield* listen(waiting).pipe(
+          Effect.tapError(() => known),
+          Effect.retry(pauses),
+        );
+        if (isGivenUp) {
           yield* Deferred.interrupt(outcome);
           yield* close(waiting);
         }
-        const answer = channel.expect(
-          pairedAt(waiting),
-          waiting.proposal,
-          until,
-          Messages.PROPOSAL_TTL,
+        const answer = channel.expect(room, proposal, until, Messages.PROPOSAL_TTL);
+        const following = follow(waiting, answer, outcome);
+        // No wallet approved so far. When the code is over, none will any more. What the relay does
+        // not say is waited for, and keeps nobody waiting.
+        const nothing = channel.catchUp(room, proposal).pipe(
+          Effect.flatMap((isAnswered) =>
+            isAnswered
+              ? Effect.never
+              : Effect.andThen(known, until > now ? Effect.never : Effect.void),
+          ),
+          Effect.catch(() => Effect.andThen(known, Effect.never)),
         );
-        yield* follow(waiting, answer, outcome);
+        yield* isGivenUp ? following : Effect.raceFirst(following, nothing);
       }
       yield* codes.remove(topic);
     }, Effect.scoped);
 
+    /** Done once it is known what became of the codes of earlier pages, or no relay said it. */
+    const caughtUp = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(caughtUp, undefined));
     yield* codes.names.pipe(
       Effect.flatMap((topics) =>
         Effect.forEach(
           topics,
-          (topic) => Effect.catch(resume(topic), ({ message }) => Effect.logDebug(message)),
+          (topic) =>
+            Effect.gen(function* () {
+              const one = yield* Deferred.make<void>();
+              const known = Deferred.succeed(one, undefined);
+              yield* resume(topic, known).pipe(
+                Effect.catch(({ message }) => Effect.logDebug(message)),
+                Effect.ensuring(known),
+                Effect.forkIn(scope),
+              );
+              yield* Effect.timeoutOption(Deferred.await(one), CATCHING_UP);
+            }),
           { concurrency: "unbounded", discard: true },
         ),
       ),
       Effect.catch(({ message }) => Effect.logDebug(message)),
+      Effect.andThen(Deferred.succeed(caughtUp, undefined)),
       Effect.forkScoped,
     );
 
     return {
       chains: app.chains,
       connect,
-      sessions: list,
+      sessions: Effect.andThen(Deferred.await(caughtUp), list),
       changes: Stream.mapEffect(sessions.changes, () =>
         Effect.catch(list, (error) =>
           Effect.andThen(Effect.logWarning(error.message, error), listed(sessions.known())),
