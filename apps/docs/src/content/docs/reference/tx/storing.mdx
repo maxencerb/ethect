@@ -8,7 +8,7 @@ a local key sent holds its gas and its fees as `bigint`s, and `JSON.stringify` t
 
 ## Usage
 
-```ts title="transfer.ts" {8,13}
+```ts title="transfer.ts"
 import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -84,7 +84,7 @@ signed and you send yourself. It is what `Tx.submit` gives of the same transacti
 Keep `signed`, which is text and numbers. It has the bytes, and the pending is made of it again
 after a reload.
 
-```ts {8,10}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -116,7 +116,7 @@ message, the state of a store. A framework that keeps all of it as encoded data,
 `effect/ui`, takes it as any other field. It decodes JSON data to a [`Tx.Pending`](/reference/tx/wait/#txpending),
 and encodes one to the data `Tx.toJson` writes as text.
 
-```ts {5-8}
+```ts
 import { Effect, Schema } from "effect";
 import { Tx } from "@ethect/core";
 

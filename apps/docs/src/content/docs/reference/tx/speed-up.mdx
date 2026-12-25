@@ -15,7 +15,7 @@ They are for a signer that signs in your program, such as
 
 A bot that raises its fees every three blocks, up to a limit, and cancels after five tries.
 
-```ts title="insist.ts" uses="reference/tx/failures/settled.ts" {18-20,23}
+```ts title="insist.ts" uses="reference/tx/failures/settled.ts"
 import { Effect, Option } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { settled } from "./settled";
@@ -50,7 +50,7 @@ misses one answer says nothing of the payment.
 
 What a wait gives says what became of the call, and not of the last transaction:
 
-```ts {6-7,10-15}
+```ts
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 
@@ -73,7 +73,7 @@ const outcome = (pending: Tx.Pending) =>
 
 A [stored pending](/reference/tx/storing/) is all they need. It holds the call and its fees.
 
-```ts title="buttons.ts" {17,20-21,24-25}
+```ts title="buttons.ts"
 import { Effect, Semaphore } from "effect";
 import { Tx } from "@ethect/core";
 
@@ -114,7 +114,7 @@ const cancel = pressed(Tx.cancel);
 
 ### Fees of your own
 
-```ts {7}
+```ts
 import { Tx } from "@ethect/core";
 
 const gwei = 10n ** 9n;
@@ -244,7 +244,7 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | of several transactions, some were replaced and one was not. `sent` is the pending to go on with |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached |
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 

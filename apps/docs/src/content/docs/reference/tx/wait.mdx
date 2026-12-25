@@ -46,6 +46,9 @@ What [`Tx.submit`](/reference/tx/submit/) returned decides who is asked. Transac
 are followed on your node. A handle is an id that only its signer knows, so the signer is asked.
 When the wallet also named the transactions, your node follows them too.
 
+A wait signs nothing. It can send: when the node forgot a transaction that a local key of this
+program signed, [the same bytes go again](/reference/signer/nonces/#what-the-node-forgets).
+
 ### How a wait ends
 
 A transaction signed twice pays twice. The wait says that one is over only when the chain proves
@@ -94,7 +97,7 @@ another one, the wait fails with `TransportUnknownChain` and asks nothing: a nod
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
-```ts {5-6,10-14}
+```ts
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 
@@ -116,7 +119,7 @@ const onThisChain = (pending: Tx.Pending) =>
 `confirmations` is a number of blocks, the one of the transaction included, or a tag of the
 chain.
 
-```ts {5,7,9}
+```ts
 import { type Hash, Tx } from "@ethect/core";
 
 const depths = (hash: Hash.Hash) => [
@@ -143,7 +146,7 @@ the wait says that something is over, it checks that
 A receipt says that a transaction reverted, and not why. `errors` gives the custom errors to
 read the reason with: [`Err.of(calls)`](/reference/err/of/) gives those of the calls.
 
-```ts {8,10-12}
+```ts
 import { Effect } from "effect";
 import { type Address, Err, Tx } from "@ethect/core";
 import { Token } from "./token";
@@ -184,7 +187,7 @@ it does not, the wait fails with `TxLost`.
 | another call | fails with `TxDropped` `Replaced`, with `replacedBy` |
 | it was not found, or nothing says what one of the two carries | fails with `TxLost` `NonceTaken` |
 
-```ts {7-11,13-15}
+```ts
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 
@@ -331,20 +334,13 @@ ends the wait, so a wallet on a closed phone does not hold it up.
   heard of. What [`Tx.submit`](/reference/tx/submit/) gives is safe to wait for: for such an account, it
   is a handle, and the wallet says which transaction ran the calls. A hash taken from a Safe by
   other means is not, and ends as `TxLost`.
-- **What the node forgot of a local key is sent again**, by its signer, when it runs in the same
-  program and on the same transport. In another program, or after a restart, the bytes are gone
-  and the wait only watches. See
-  [What the node forgets](/reference/signer/nonces/#what-the-node-forgets).
-- **How a wait ends is told to that signer.** What reverted, was dropped or is lost may be signed
-  again by your program, so the signer never sends it again.
-- **Before it says `TxLost`, the wait asks for the transaction once more.** Its signer may be sending
-  it again at that moment: the wait lets it finish first.
+- **A local key hears how its transactions ended**, when it runs in the same program and on the same
+  transport. What reverted, was dropped or is lost may be signed again by your program, so the key
+  never sends it again.
 - **A type that does not say what it carries**, such as [Tempo's `0x76`](/rpc/types/transaction/#a-type-ethect-does-not-know),
   is never said to be replaced: `TxLost` says that its nonce was taken.
 - **A block the node has, without the receipt**, is asked about for a minute. Then the wait fails
   with a `TransportError` that names the block: another node may have it.
-- **No block is needed to look again.** After 15 seconds without one, the wait looks once more.
-  Some test nodes make a block only when a transaction comes.
 
 ### Who keeps a wait going
 
@@ -382,16 +378,9 @@ transport, only the node can say.
 
 - **The signer is asked at each block, and after 4 seconds without one.** A wallet may say that
   a batch is in a block a moment after the block.
-- **A wallet that could not say is asked again.** After three failures in a row, and a minute, the
-  wait fails with its `SignerError`.
 - **A wallet that does not know the batch ends the wait at once**, with `TxLost`, when it named no
   transaction. So does one that says it gave up: some wallets say so of a batch that is still on its
   way. See [the status of a batch](/reference/signer/wallet/#the-status-of-a-batch).
-- **A batch in a block with no transaction named is asked about again**: a wallet may list them
-  a moment later. After three answers and 10 seconds the wait fails with `SignerError` `Unknown`.
-- **A transaction of a batch can lose its nonce.** Its signer may have sent the calls in another
-  one, so it is asked again. When it names the same one after three answers and 10 seconds, the
-  wait fails with `TxLost`.
 - **A smart account or a Safe can prove that something took the place of your calls.** It is asked
   again for 15 seconds, and until the transaction it names is as deep as `confirmations`, with a
   block on top of its own: a reorg before that can still put your calls in a block. One answer is
