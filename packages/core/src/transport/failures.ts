@@ -12,7 +12,6 @@
  * ```
  */
 import type { Error } from "./service.ts";
-import type { When } from "./Transport.ts";
 
 /** The HTTP error status a failure came with. */
 const statusOf = (error: Error): number | undefined => {
@@ -72,7 +71,7 @@ export const isGone = (error: Error): boolean =>
   (error.reason._tag === "ConnectionLost" || error.reason._tag === "Unreachable");
 
 /**
- * Tells whether the same request may be answered in a moment, by the same node: the default `when`
+ * Tells whether the same request may be answered in a moment, by the same node: the default `while`
  * of `Transport.Retries`.
  *
  * ```text
@@ -84,7 +83,7 @@ export const isGone = (error: Error): boolean =>
  *       a transport on another chain, or whose layer was released
  * ```
  */
-export const isTransient: When = (error: Error): boolean => {
+export const isTransient = (error: Error): boolean => {
   if (isRateLimited(error) || isGone(error)) return true;
   const status = statusOf(error);
   // a node that says why with a 408 ran out of the time it gives a call: it would again

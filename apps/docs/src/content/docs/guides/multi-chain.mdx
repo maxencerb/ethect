@@ -229,7 +229,8 @@ export const heightOf = (chainId: number) =>
   Eth.blockNumber().pipe(
     Transport.on(chainId),
     Effect.map((height) => `block ${height}`),
-    // No transport was given for chain 10: Transport.chains has 1, 8453
+    // No transport was given for chain 10: Transport.chains
+    // has Ethereum (chain 1), Base (chain 8453)
     Effect.catchTag("TransportUnknownChain", (error) =>
       Effect.succeed(error.message),
     ),

@@ -3,7 +3,7 @@
  * a fallback moves on to the next node at once, and a pause is made when every node failed.
  *
  * ```text
- * a read                     again when `when` says so, after each pause of `schedule`
+ * a read                     again when `while` says so, after each pause of `schedule`
  * a filter, a subscription   again when the node refused it for its rate, and did not run it
  * anything else              once: it may send, sign or ask a person, and may have arrived
  * the server asks to wait    that long at least, up to 10 seconds. Longer fails at once
@@ -15,15 +15,17 @@ import { isHeld, isRead } from "./methods.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
 import { pause, spread } from "./together.ts";
-import type { When } from "./Transport.ts";
 
-/** How the layer of a chain sends a failed request again: see the reference of the same name. */
+/**
+ * How the layer of a chain sends a failed request again, in the words of `Effect.retry`: see the
+ * reference of the same name.
+ */
 export interface Retries {
   /**
    * Which failures. By default {@link isTransient}: the node is over its rate, was not
    * reached, or its server is in trouble. Only what reads is ever sent again.
    */
-  readonly when?: When;
+  readonly while?: (error: Error) => boolean;
   /**
    * The pauses, and how many. It is given the failure. By default 3 pauses: 250 ms, 500 ms
    * and 1 s, each up to a fifth shorter or longer.
@@ -36,7 +38,7 @@ export interface Retries {
  * read where the request is made: for one call, a part of a program, or all of it.
  *
  * ```ts
- * quote.pipe(Effect.provideService(Transport.Retries, { when: () => false })); // asked once
+ * quote.pipe(Effect.provideService(Transport.Retries, { while: () => false })); // asked once
  *
  * Layer.succeed(Transport.Retries, {
  *   schedule: Schedule.max([Schedule.exponential("500 millis"), Schedule.recurs(8)]),
@@ -79,12 +81,12 @@ export const patient: Through = (request) => (method, params) => {
   if (!read && !isHeld(method)) return request(method, params);
   // Nothing is read of the settings for a call that is answered.
   return Effect.catch(request(method, params), (first) =>
-    Effect.flatMap(Retries, ({ when = isTransient, schedule = pauses }) => {
+    Effect.flatMap(Retries, ({ while: isWorthIt = isTransient, schedule = pauses }) => {
       const again = (error: Error): boolean =>
         (read || isRateLimited(error)) &&
         !settled.has(error.reason._tag) &&
         Duration.isLessThanOrEqualTo(askedFor(error), patience) &&
-        when(error);
+        isWorthIt(error);
       if (!again(first)) return Effect.fail(first);
       let failed: Error | undefined = first;
       // The first try was made: the schedule is given its failure, and paces the others.

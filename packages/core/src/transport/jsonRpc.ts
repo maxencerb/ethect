@@ -66,18 +66,27 @@ export const read = (message: unknown, http?: RpcError.Http): Message => {
   return { _tag: "Unreadable", id };
 };
 
-/** How much of an answer that cannot be read is said: enough to know a page of HTML. */
+/** How much of an answer that cannot be read is said. */
 const shown = 100;
 
-/** What an answer that cannot be read is, with the start of it as it came. */
-const unreadable = (body: unknown): string => {
+/** What an answer starts with, as it came, on one line. A page of HTML is said by its title. */
+export const startOf = (body: unknown): string => {
   const said = typeof body === "string" ? body : JSON.stringify(toJson(body));
-  const line = said
+  const title = /^\s*<[^]{0,4000}?<title[^>]*>([^<]+)/i.exec(said)?.[1];
+  const line = (title ?? said)
     .slice(0, 4 * shown)
     .replace(/\s+/g, " ")
     .trim();
-  if (line === "") return "The answer is empty, and not JSON-RPC";
-  return `The answer is not valid JSON-RPC: ${line.length > shown ? `${line.slice(0, shown)}…` : line}`;
+  const start = line.length > shown ? `${line.slice(0, shown)}…` : line;
+  return title === undefined ? start : `a web page, "${start}"`;
+};
+
+/** What an answer that cannot be read is. */
+const unreadable = (body: unknown): string => {
+  const start = startOf(body);
+  return start === ""
+    ? "The answer is empty, and not JSON-RPC"
+    : `The answer is not valid JSON-RPC: ${start}`;
 };
 
 /** The failure of an answer that is not what JSON-RPC allows there. */

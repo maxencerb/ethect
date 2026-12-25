@@ -252,7 +252,7 @@ const supplyOf = (token: Address.Address) =>
   Erc20(token)
     .totalSupply()
     .pipe(
-      Effect.provideService(Transport.Retries, { when: () => false }),
+      Effect.provideService(Transport.Retries, { while: () => false }),
       Effect.provideService(Transport.Timeout, "2 seconds"),
     );
 ```

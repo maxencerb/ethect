@@ -72,6 +72,10 @@ describe("types of delegation", () => {
     expectTypeOf(Delegation.of(Address.zero)).toEqualTypeOf<
       Effect.Effect<Option.Option<Address.Address>, Transport.Error, Transport.Transport>
     >();
+    // @ts-expect-error options that name no contract check nothing
+    void Delegation.check(authorization, {});
+    // @ts-expect-error `Effect.forEach` gives an index: (each) => Delegation.check(each)
+    void Effect.forEach([authorization], Delegation.check);
     expectTypeOf(Delegation.check(authorization)).toEqualTypeOf<
       Effect.Effect<Address.Address, Delegation.Skipped | Transport.Error, Transport.Transport>
     >();
