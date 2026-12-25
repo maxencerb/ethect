@@ -304,6 +304,8 @@ page has none of it. To save those, [send the cache to the browser](/guides/hydr
 - **Only a memory shared by chain uses it.** With `shared: false`, on a transport given for no
   chain, or on a [local chain](/reference/chain/#a-local-chain) as `anvil`, the store is neither
   asked nor written.
+- **A fork never shares the store of the real chain.** It has the same id, so the same keys: what
+  it answers would be given as the answer of the chain. Give its store a prefix, or none.
 - **`capacity: 0` leaves the store alone** in front of the node: nothing in memory, and a read on
   its way is still shared.
 - **The store has its own size.** `capacity` is the memory's.
