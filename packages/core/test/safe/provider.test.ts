@@ -349,6 +349,28 @@ describe("the provider of a Safe", () => {
     );
   });
 
+  it.effect("goes on when the clock of the machine is set back", () =>
+    Effect.gen(function* () {
+      const { page, request } = yield* opened({
+        getTxBySafeTxHash: () => details("AWAITING_CONFIRMATIONS"),
+      });
+      yield* TestClock.setTime(10 * 3_600_000);
+      yield* request("wallet_getCallsStatus", ID);
+      const first = yield* Effect.forkChild(Effect.flip(request("eth_sendTransaction", { to })));
+      yield* turn;
+      yield* TestClock.setTime(0);
+      const status = yield* Effect.forkChild(request("wallet_getCallsStatus", ID));
+      yield* turn;
+      yield* TestClock.adjust("1 minute");
+      yield* turn;
+      assert.isDefined(status.pollUnsafe());
+      yield* Effect.forkChild(request("eth_sendTransaction", { to }));
+      yield* turn;
+      assert.strictEqual(page.asked().filter((it) => it === "sendTransactions").length, 2);
+      yield* Fiber.join(first);
+    }),
+  );
+
   // Safe{Wallet} keeps the page open when its user goes to a Safe it has shown a moment ago
   it.effect("asks nothing of the owners of another Safe than the one the page was opened in", () =>
     Effect.gen(function* () {
@@ -521,6 +543,29 @@ describe("the provider of a Safe", () => {
         yield* TestClock.adjust("2 seconds");
         assert.strictEqual(yield* status, 400);
         assert.strictEqual(asked("getTxBySafeTxHash").length, 3);
+      }),
+    );
+
+    it.effect("less and less often while the owners take their time", () =>
+      Effect.gen(function* () {
+        const { asked, request } = yield* opened({
+          getTxBySafeTxHash: () => details("AWAITING_CONFIRMATIONS"),
+        });
+        // as a wait does, on a chain with a block every 2 seconds
+        yield* request("wallet_getCallsStatus", ID).pipe(
+          Effect.andThen(Effect.sleep("2 seconds")),
+          Effect.forever,
+          Effect.forkChild,
+        );
+        yield* minutes(1);
+        const first = asked("getTxBySafeTxHash").length;
+        assert.isAtLeast(first, 28);
+        yield* minutes(59);
+        // every 15 seconds in the end: 1,800 would be every 2
+        const hour = asked("getTxBySafeTxHash").length;
+        assert.isBelow(hour, 320);
+        yield* minutes(1);
+        assert.strictEqual(asked("getTxBySafeTxHash").length, hour + 4);
       }),
     );
 

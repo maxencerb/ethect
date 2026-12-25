@@ -146,7 +146,7 @@ library works with it unchanged.
     <Case when="another prompt is open, for less than a minute" fails='`SignerError` `RequestPending`'>nothing is sent</Case>
   </Phase>
   <Phase when="`Tx.wait(handle)`, at each new block">
-    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most">where it stands</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 2 s at most, and every 15 s after some minutes">where it stands</Request>
     <Case when="executed">
       <Request to="wallet" label="Safe{Wallet}" method="rpcCall eth_getTransactionReceipt">its receipt</Request>
     </Case>

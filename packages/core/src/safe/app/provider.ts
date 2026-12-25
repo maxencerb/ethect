@@ -25,8 +25,8 @@
  *                                before the others did
  *   another one is open          -32002, and nothing is posted: see `prompt`
  * a status               100 until it is executed, 200 executed, 400 replaced, 500 failed or reverted.
- *                        Asked at most every 2 seconds for one id: a question that comes sooner waits
- *                        its turn. Asked again for ten minutes while Safe{Wallet} cannot say
+ *                        Asked every 2 seconds at most for one id, and every 15 once it has been 7 minutes:
+ *                        a question that comes sooner waits its turn. Asked again for ten minutes while Safe{Wallet} cannot say
  * a message              refused before anyone is asked, when Safe{Wallet} would sign another one:
  *                        bytes that are no text, and a text that is itself the hex of a text
  *   { messageHash, signature }   given when the hash is the one of the message asked for
@@ -39,11 +39,12 @@
  * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own,
  * with which calls that fail are in a transaction that succeeds.
  */
-import { Clock, Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
+import { Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
 import { ask as isSigned } from "../../crypto/signature/account.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
 import * as Capability from "../../internal/capability.ts";
+import { now } from "../../internal/now.ts";
 import { codes } from "../../internal/rpcCodes.ts";
 import type { SafeAppError } from "../../internal/safeAppError.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -213,7 +214,7 @@ export const make: (
       question: Effect.Effect<A, SafeAppError, SafeApp>,
     ): Effect.fn.Return<A, Refusal, SafeApp> {
       // From when it is asked for, as whoever asks counts it.
-      const since = yield* Clock.currentTimeMillis;
+      const since = yield* now;
       yield* here;
       yield* ready;
       const before = open;
@@ -255,21 +256,23 @@ export const make: (
       return safeTxHash;
     });
 
-    /** When each id may be asked about again. One whose time has come is forgotten. */
-    const turns = new Map<string, number>();
+    /** Since when each batch is asked about, and when it may be again. */
+    const turns = new Map<string, { readonly since: number; readonly turn: number }>();
     /**
-     * A wait asks at each block, and Safe's service counts the questions: they are 2 seconds apart.
+     * A wait asks at each block, for days when the owners take days, and Safe's service counts the
+     * questions. They are 2 seconds apart, then a thirtieth of the time it has been, up to 15 seconds.
      * An answer is never kept for the next one. The last block of a chain that stops would be
      * told what was true before it, and nothing would ask again.
      */
-    const paced = (id: string) =>
-      Clock.clockWith((clock) => {
-        const now = clock.currentTimeMillisUnsafe();
-        turns.forEach((turn, asked) => turn > now || turns.delete(asked));
-        const turn = turns.get(id) ?? now;
-        turns.set(id, turn + 2_000);
-        return Effect.andThen(Effect.sleep(turn - now), patiently(safe.address, id));
-      });
+    const paced = Effect.fnUntraced(function* (id: string) {
+      const asked = yield* now;
+      const { since, turn } = turns.get(id) ?? { since: asked, turn: asked };
+      const next = Math.max(turn, asked);
+      const pause = Math.min(Math.max((next - since) / 30, 2_000), 15_000);
+      turns.set(id, { since, turn: next + pause });
+      yield* Effect.sleep(next - asked);
+      return yield* patiently(safe.address, id);
+    });
 
     const statusCodes = {
       Confirming: 100,
@@ -284,10 +287,10 @@ export const make: (
       if (!Schema.is(Hash.schema)(id)) {
         return yield* refuse(codes.UnknownBundleId, `${id} is no transaction of a Safe`);
       }
-      const now = yield* Effect.mapError(paced(id), refusalOf);
-      const code = statusCodes[now._tag];
-      if (!("hash" in now)) return { ...known, status: code, receipts: [] };
-      const receipt = yield* getTransactionReceipt(now.hash).pipe(
+      const status = yield* Effect.mapError(paced(id), refusalOf);
+      const code = statusCodes[status._tag];
+      if (!("hash" in status)) return { ...known, status: code, receipts: [] };
+      const receipt = yield* getTransactionReceipt(status.hash).pipe(
         Effect.provideService(Transport, page),
         Effect.mapError(({ message }): Refusal => ({ code: codes.InternalError, message })),
       );
@@ -295,9 +298,9 @@ export const make: (
       if (receipt === null) return { ...known, status: 100, receipts: [] };
       // The calls may fail in a transaction that did not. One that reverted after all, in another
       // block than the service saw it in, is what the node says it is.
-      const failed = now._tag === "Failed" || receipt.status === "reverted";
-      const status: "success" | "reverted" = failed ? "reverted" : "success";
-      return { ...known, status: failed ? 500 : code, receipts: [{ ...receipt, status }] };
+      const failed = status._tag === "Failed" || receipt.status === "reverted";
+      const ran: "success" | "reverted" = failed ? "reverted" : "success";
+      return { ...known, status: failed ? 500 : code, receipts: [{ ...receipt, status: ran }] };
     });
 
     // --- signing ------------------------------------------------------------------
