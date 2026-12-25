@@ -13,6 +13,7 @@
  * it, the few requests this makes fit in the limit GitHub gives anyone.
  */
 import { appendFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { profiles } from "../src/testing/profiles.ts";
 
 /** A line range of a file, at a commit. */
@@ -41,9 +42,20 @@ const read = (url: string): Citation => {
   return { repo, commit, path, from: Number(from), to: Number(to ?? from) };
 };
 
+/** Asks five times, over 15 seconds: a server of GitHub that is away for a moment is no change of a wallet. */
+const get = async (url: string, init?: RequestInit, left = 4): Promise<Response> => {
+  const response = await fetch(url, init).catch((error: unknown) => {
+    if (left === 0) throw error;
+  });
+  const away = response === undefined || response.status >= 500 || response.status === 429;
+  if (!away || left === 0) return response!;
+  await setTimeout(1000 * 2 ** (4 - left));
+  return get(url, init, left - 1);
+};
+
 const api = async (path: string): Promise<unknown> => {
   const token = process.env["GITHUB_TOKEN"];
-  const response = await fetch(`https://api.github.com/${path}`, {
+  const response = await get(`https://api.github.com/${path}`, {
     headers: {
       accept: "application/vnd.github+json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -56,7 +68,7 @@ const api = async (path: string): Promise<unknown> => {
 
 /** The file at a ref, or `undefined` when there is no such file there. */
 const raw = async (repo: string, ref: string, path: string): Promise<string | undefined> => {
-  const response = await fetch(`https://raw.githubusercontent.com/${repo}/${ref}/${path}`);
+  const response = await get(`https://raw.githubusercontent.com/${repo}/${ref}/${path}`);
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`${repo}@${ref}/${path}: ${response.status}`);
   return response.text();
