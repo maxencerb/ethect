@@ -198,6 +198,7 @@ asks the wallet what became of it.
 | nothing was sent: refused in the wallet, or it would revert | free |
 | all of it reverted, or [was dropped](/reference/tx/failures/#txdropped) | free |
 | the calls of a [smart account](/reference/erc4337/smart-account/) or of a Safe reverted, in a transaction that is a success | free |
+| a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
 | a receipt | stays: the same call gives the same receipt |
 | a list of calls, where one was made and one reverted | stays |
 | `Tx.Lost`, `Tx.Partial`, or the program stopped | stays |

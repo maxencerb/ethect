@@ -334,13 +334,16 @@ const again = ({ pending, raw }: Sent): Effect.Effect<void, never, Transport.Tra
 };
 
 /**
- * Whether a failure of a wait leaves nothing that was made: the calls may be signed again. Those of a
- * smart account, or of a Safe, revert inside a transaction that is a success.
+ * Whether a failure of a wait leaves nothing that was made: the calls may be signed again. Of calls
+ * that run as one, the transaction may be a success: a smart account or a Safe reverts inside it, and
+ * an account that lost its code runs none of its batch.
  */
-const isUndone = (error: Failure<unknown> | TransportUnknownChain, { _tag }: Pending): boolean =>
+const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pending): boolean =>
   isOutcome(error) &&
   (error.receipts.every(({ status }) => status === "reverted") ||
-    (_tag === "Handle" && error instanceof TxReverted && error.receipts.length === 1));
+    ((pending._tag === "Handle" || pending.atomic === true) &&
+      error instanceof TxReverted &&
+      error.receipts.length === 1));
 
 /**
  * Sends calls once under a key, through a double click, a reload or a crash. What was sent under the
