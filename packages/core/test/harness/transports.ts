@@ -1,10 +1,11 @@
-import { NodeServices, NodeSocket } from "@effect/platform-node";
+import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { anvil } from "../../src/chains.ts";
 import { RpcError, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import * as Leased from "./leased.ts";
 import * as WalletProvider from "./walletProvider.ts";
 
 // Every transport of the harness is given for `anvil`, a local chain: each keeps its own answers,
@@ -58,9 +59,8 @@ export const halting = Effect.updateService(Transport.Transport, (inner) =>
   }),
 );
 
-/** A fresh anvil, started with the given options. */
-export const node = (options?: AnvilNode.Options) =>
-  AnvilNode.layer(options).pipe(Layer.provide(NodeServices.layer));
+/** An anvil with the given options, as new: see `leased.ts`. */
+export const node = Leased.layer;
 
-/** A fresh anvil. */
+/** An anvil, as new. */
 export const Node = node();

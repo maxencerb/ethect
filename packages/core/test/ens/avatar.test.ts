@@ -113,7 +113,9 @@ describe("an avatar record that is a URI", () => {
     Effect.gen(function* () {
       const { avatar, reads, requests } = yield* ours({ record });
       assert.strictEqual(avatar, expected);
-      assert.strictEqual(yield* Effect.promise(() => viems({ record })), expected);
+      // viem leaves a URL on its gateway, unless it is given one
+      const gateways = record.startsWith("https://gateway.") ? { ipfs: "https://ipfs.io" } : {};
+      assert.strictEqual(yield* Effect.promise(() => viems({ record, gateways })), expected);
       // the record was read, and nothing else was asked of anyone: the URL itself is not
       assert.strictEqual(reads.length, 1);
       assert.deepStrictEqual(requests, []);

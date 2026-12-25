@@ -6,7 +6,7 @@ description: >
 
 inputs:
   version:
-    description: The tag of the Foundry release, such as v1.9.0.
+    description: The tag of the Foundry release, such as v1.11.0.
     required: true
   cache:
     description: Whether to keep them in the cache of the repository, and to restore them.
