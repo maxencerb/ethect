@@ -343,8 +343,9 @@ const make = Effect.fnUntraced(function* (
 });
 
 /**
- * A smart account as the signer of a program: `Tx.send` makes one user operation of its calls.
- * The account pays for its gas, with ether it holds or that it left in the entry point.
+ * A smart account as the signer of a program: `Tx.send` makes one user operation of its calls. The
+ * first one deploys the account, or upgrades the account of a key. The account pays for its gas,
+ * with ether it holds or that it left in the entry point.
  *
  * ```text
  * service   gives Signer.Signer and Signer.Sender, from what the account needs, Bundler and
@@ -360,8 +361,8 @@ export const signer = <E, R>(
 
 /**
  * A smart account as the signer of a program, whose gas somebody else pays: each operation is
- * shown to the `Paymaster` before it is signed. A program that forgets to give one does not
- * compile.
+ * shown to the `Paymaster` before it is signed. The first one deploys the account, or upgrades the
+ * account of a key. A program that forgets to give a paymaster does not compile.
  *
  * ```text
  * service   gives Signer.Signer and Signer.Sender, from what the account needs, Bundler,

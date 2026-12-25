@@ -10,14 +10,14 @@ The account of a key, as a smart account that keeps its address and what it hold
 
 ## Usage
 
-```ts {6-7}
+```ts
 import { Layer, type Redacted } from "effect";
-import { Signer } from "@ethect/core";
+import { Signing } from "@ethect/core";
 import { SmartAccount } from "@ethect/core/erc4337";
 
 const upgraded = (key: Redacted.Redacted<string>) =>
   SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
-    Layer.provide(Signer.privateKey(key)),
+    Layer.provide(Signing.privateKey(key)),
   );
 ```
 
@@ -32,7 +32,7 @@ A key that pays for its own gas needs no bundler. To send several calls as one t
 For an account that is upgraded already. It only needs what signs typed data, so a wallet can
 be its owner.
 
-```ts {4}
+```ts
 import { SmartAccount } from "@ethect/core/erc4337";
 
 // it needs a Signer.Signer, and no Signer.Authorizer
@@ -47,7 +47,7 @@ an app. A program that upgrades with a wallet does not compile.
 The same, for a contract you wrote. It takes the
 [`Delegate`](/reference/delegation/batching/#delegate) that `Delegation.batching` takes.
 
-```ts {8}
+```ts
 import { Address, Delegation } from "@ethect/core";
 import { EntryPoint, SmartAccount } from "@ethect/core/erc4337";
 
@@ -71,8 +71,8 @@ has one, and its test.
 | `simple7702Delegated(options?)` | `Effect<SmartAccount, Signer.Error, Signer>` |
 | `eip7702(delegate, options)` | `Effect<SmartAccount, Signer.Error, Signer \| Authorizer>` |
 
-[`Signer.privateKey`](/reference/signer/private-key/) and
-[`Signer.fromSign`](/reference/signer/from-sign/) give both services.
+[`Signing.privateKey`](/reference/signing/private-key/) and
+[`Signing.fromSign`](/reference/signing/from-sign/) give both services.
 
 ## Parameters
 

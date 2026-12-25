@@ -12,7 +12,7 @@ and the operation is not signed. [`sign`](#sign) and [`send`](#send) are the two
 
 Show what an operation can cost, then send it if the person agrees:
 
-```ts {19,21-22}
+```ts
 import { Effect } from "effect";
 import type { Call } from "@ethect/core";
 import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
@@ -72,7 +72,7 @@ back its hash. It fails with [`UserOperation.Refused`](/reference/erc4337/user-o
 It does not wait for a block. [`Tx.wait`](/reference/tx/wait/) does, on a
 [`Tx.Handle`](/reference/tx/wait/#txhandle) that you write around the hash:
 
-```ts title="settle.ts" {13-19,21}
+```ts title="settle.ts"
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Bundler, SmartAccount, UserOperation } from "@ethect/core/erc4337";
@@ -170,13 +170,20 @@ The limits you give are used as they are. With every limit given, the bundler is
 
 <Requests>
   <Phase when="`prepare`">
+    <Request to="node" method="eth_chainId">once, when the transport was made for no chain</Request>
     <Case when="together">
       <Request to="node" method="eth_call">`getNonce(account, key)` of the entry point</Request>
       <Request to="node" method="eth_getCode">for an account that can be deployed or upgraded</Request>
+      <Request to="node" method="eth_getTransactionCount">for one that has to be upgraded: the nonce of its authorization</Request>
       <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
     </Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">`prepareSponsored`</Request>
     <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`UserOperation.Reverted`" />
+    <Case when="the account cannot pay" fails="`UserOperation.Refused`">
+      <Request to="node" method="eth_getBalance">what it holds, for the message</Request>
+      <Request to="node" method="eth_call">what it left in the entry point</Request>
+      <Request to="other" label="the bundler" method="eth_estimateUserOperationGas">once more, as if the account had ETH: how much is missing</Request>
+    </Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterData">`prepareSponsored`</Request>
   </Phase>
   <Phase when="`sign`">

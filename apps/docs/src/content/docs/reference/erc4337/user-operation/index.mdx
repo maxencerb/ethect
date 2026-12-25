@@ -7,7 +7,7 @@ A user operation is what a smart account runs: its calls, the gas they may use, 
 and a signature. [`Tx.send`](/reference/tx/send/) makes, signs and sends them for you. The
 functions here are its steps.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import type { Call } from "@ethect/core";
 import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";

@@ -8,7 +8,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A paymaster is a contract that pays for the gas of an operation. `Paymaster.layer` asks a service
 that has one to pay for your users ([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)).
 
-```ts {8-12}
+```ts
 import { Layer, type Redacted } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -60,7 +60,7 @@ Your contract may take a signature of yours: "I pay for this one". Write the ser
 | `stub(request)` | before the gas is estimated | a `Stub`: fields of the length of the real ones. With `isFinal: true` they are the real ones, and `data` is not asked |
 | `data(request)` | once the gas and the fees are known | a `Sponsorship`: the real fields |
 
-```ts title="my-paymaster.ts" {13-26}
+```ts title="my-paymaster.ts"
 import { Effect, Layer } from "effect";
 import type { Address, Hash, Hex } from "@ethect/core";
 import { Paymaster, UserOperation } from "@ethect/core/erc4337";
@@ -99,7 +99,7 @@ your user reads. The paymaster needs a deposit in the entry point: `depositTo` o
 If you build the wallet, an app may send you `wallet_sendCalls` with a `paymasterService`
 capability: it offers to pay. Ask the service it names, with the context it gives.
 
-```ts title="app-pays.ts" {13}
+```ts title="app-pays.ts"
 import { Layer, type Schema } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
