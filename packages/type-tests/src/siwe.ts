@@ -30,6 +30,10 @@ expectType<
     Effect.Effect<Siwe.Signed, Siwe.Malformed | Signer.Rejected | Signer.Error, Signer.Signer>
   >
 >();
+expectType<Same<typeof signIn, ReturnType<typeof Siwe.signIn>>>();
+Siwe.signIn({ ...fields, nonce: "32891756" }, { timeout: "2 minutes" });
+// @ts-expect-error a number in a text is no duration
+Siwe.signIn({ ...fields, nonce: "32891756" }, { timeout: "120" });
 export const connect = Siwe.connect(wallet, { ...fields, nonce: "32891756" });
 expectType<
   Same<

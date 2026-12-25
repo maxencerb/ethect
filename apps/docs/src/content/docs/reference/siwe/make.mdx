@@ -137,6 +137,7 @@ const textOf = (address: Address.Address, nonce: string, statement: string) =>
 | `"version"` | the text is of another version |
 | `"message"` | the lines are not those of a sign-in message, or the text is too long |
 | `"signature"` | from [`Siwe.verify`](/reference/siwe/verify/): what came with the text is no signature |
+| `"timeout"` | from [`Siwe.signIn`](/reference/siwe/sign-in/#options): its `timeout` is no duration. Nobody was asked |
 
 ## Under the hood
 

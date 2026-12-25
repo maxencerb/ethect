@@ -122,6 +122,9 @@ const confirm = (session: WalletConnect.Session) =>
 The phone has one minute to answer. `Effect.timeout` alone stops the wait in your program: the request
 stays on the phone, and can be signed for 15 minutes.
 
+The `timeout` of [`Siwe.signIn`](/reference/siwe/sign-in/#a-time-limit) and of
+[`Tx.send`](/reference/tx/send/#a-time-limit) does both: it stops the wait, and tells the phone.
+
 ### When the phone does not answer
 
 A phone that is off, or has its wallet closed, says nothing: a session with it looks like any other until
