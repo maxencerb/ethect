@@ -433,6 +433,25 @@ describe("http batching", () => {
     }),
   );
 
+  it.effect("a call that is answered twice has the answer that says it was done", () =>
+    Effect.gen(function* () {
+      const { run } = against(
+        ([first, second]: any) =>
+          Effect.succeed(
+            MockHttp.json([
+              MockHttp.result(first, "0x1"),
+              MockHttp.error(second, -32000, "already known"),
+              MockHttp.error(first, -32000, "already known"),
+              MockHttp.result(second, "0x2"),
+            ]),
+          ),
+        { batch: {} },
+      );
+      const both = Effect.all([Eth.blockNumber(), Eth.gasPrice()], { concurrency: "unbounded" });
+      assert.deepStrictEqual(yield* run(both), [1n, 2n]);
+    }),
+  );
+
   it.effect("leaves an element alone whose id is an object, whatever is in it", () =>
     Effect.gen(function* () {
       const { run } = against(

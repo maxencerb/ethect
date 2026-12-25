@@ -62,13 +62,18 @@ export const batched: Batching = (
     // Answers come back in any order, and a node may leave some out. One
     // that is not JSON-RPC only fails the call it names.
     const byId = new Map<string, JsonRpc.Outcome>();
+    const note = (id: unknown, outcome: JsonRpc.Outcome) => {
+      const key = JsonRpc.keyOf(id);
+      const known = byId.get(key);
+      // Of two answers to a call, the one that says it was done: a payment that a node took, and
+      // refuses the second time, is on its way.
+      if (known === undefined || Exit.isFailure(known)) byId.set(key, outcome);
+    };
     for (const element of json) {
       const message = read(element);
-      if (message._tag === "Answer") {
-        byId.set(JsonRpc.keyOf(message.id), Exit.mapError(message.outcome, seal));
-      }
+      if (message._tag === "Answer") note(message.id, Exit.mapError(message.outcome, seal));
       if (message._tag === "Unreadable") {
-        byId.set(JsonRpc.keyOf(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
+        note(message.id, Exit.fail(seal(JsonRpc.malformed(element))));
       }
     }
     return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());

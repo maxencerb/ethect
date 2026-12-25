@@ -366,7 +366,7 @@ the other chains answer. The message never holds what is in the variable.
 - **Batch answers are matched by id**, in any order. A call whose answer is missing from the
   batch fails alone, with `MalformedResponse`, and so does the call named by an entry that is
   not JSON-RPC. A single error in place of the array fails every call of the batch with that
-  error.
+  error. Of two answers to one call, a result comes before an error.
 - **A call that cannot be written as JSON fails alone** with `Unserializable`. The batch is
   sent without it.
 - **Batching needs concurrency.** Calls share a batch when they start together, as with
